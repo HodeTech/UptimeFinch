@@ -184,13 +184,27 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="until">Grant expires in UTC</label><input id="until" name="until" placeholder="${formatUtc(Math.floor(config.clock() / 1000) * 1000 + 86_400_000)}"></div>
       <div class="field"><label for="approval">Approval ID or existing grant ID</label><input id="approval" name="approval"></div>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
-      <button name="action" value="grant">Apply approved grant</button> <button name="action" value="revoke">Revoke grant</button></form></section>`, session));
+      <button name="action" value="grant">Apply approved grant</button> <button name="action" value="revoke">Revoke grant</button></form></section>
+      <section class="card"><h2>Recovery custody</h2><form method="post" action="/staff/custody">${hidden('csrf', session.csrf)}
+      <div class="field"><label for="custody-subject">Staff ID</label><input id="custody-subject" name="subject" required></div>
+      <div class="field"><label for="custodian-one">First custodian staff ID</label><input id="custodian-one" name="first" required></div>
+      <div class="field"><label for="custodian-two">Second custodian staff ID</label><input id="custodian-two" name="second" required></div>
+      <div class="field"><label for="custody-approval">Approval ID</label><input id="custody-approval" name="approval"></div>
+      <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
+      <button name="action" value="assign">Issue separate custody codes</button></form></section>`, session));
   });
   app.post('/staff/reverify', async (c) => {
     const session = user(c);
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
-    access.reverify(session, field(form, 'code'));
+    try { access.reverify(session, field(form, 'code')); }
+    catch (error) {
+      if (error instanceof AppError && error.status === 403) {
+        return c.html(staffHtml('Authenticator code could not be verified', `<p>Wait for a new code if you just signed in.</p>
+          <p><a href="/staff/authority">Return to staff authority</a></p>`, session), 403);
+      }
+      throw error;
+    }
     return c.redirect('/staff/authority', 303);
   });
   app.post('/staff/invite', async (c) => {
@@ -227,6 +241,28 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       else throw new AppError(422, 'invalid', 'choose an authority action');
     }
     return c.html(staffHtml('Staff authority updated', `<p>Reference <code>${escapeHtml(id)}</code></p>
+      <p><a href="/staff/authority">Return to staff authority</a></p>`, session));
+  });
+  app.post('/staff/custody', async (c) => {
+    const session = user(c);
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    access.requireFresh(session);
+    const subject = field(form, 'subject');
+    const custodians = [field(form, 'first'), field(form, 'second')] as const;
+    const change = controls.custodyChange(subject, custodians);
+    access.requireGrant(session, change.scope, ['org_admin']);
+    let id = field(form, 'approval');
+    const action = field(form, 'action');
+    if (action === 'assign') {
+      const packs = controls.assignCustody(session, id, subject, custodians);
+      return c.html(staffHtml('Recovery custody issued', `<p>Give each synthetic custodian only their code.</p>
+        <ul>${packs.map((pack) => `<li>${escapeHtml(pack.custodianId)} <code>${escapeHtml(pack.code)}</code></li>`).join('')}</ul>`, session));
+    }
+    if (action === 'request') id = controls.request(session, change);
+    else if (action === 'approve') controls.approve(session, id, change);
+    else throw new AppError(422, 'invalid', 'choose a custody action');
+    return c.html(staffHtml('Recovery custody review', `<p>Reference <code>${escapeHtml(id)}</code></p>
       <p><a href="/staff/authority">Return to staff authority</a></p>`, session));
   });
   app.get('/staff', (c) => {
@@ -313,8 +349,10 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ${mayPublish ? `<label><input type="checkbox" name="notify" value="yes"${draft.notify === true ? ' checked' : ''}> Request a subscriber notice after publication</label>` : ''}
       <button>Preview update</button></form></section>` : '<p>Your current grant allows page review.</p>';
     const warning = message ? `<p role="alert">${escapeHtml(message)}</p>` : '';
-    const comparison = conflict && timeline.length ? `<section class="card"><h2>Most recent saved revision</h2>
-      <p class="notice-copy" lang="${timeline[0]!.lang}">${escapeHtml(timeline[0]!.text)}</p></section>` : '';
+    const competing = conflict && timeline.find((entry) => entry.report === submitted?.report);
+    const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
+      <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
+      <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
     return c.html(staffHtml(page.title_en, warning + summary + comparison + form + verification + records, session), conflict ? 412 : message ? 422 : 200);
   }
 

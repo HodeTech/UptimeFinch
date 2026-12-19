@@ -24,7 +24,8 @@ export function createRuntime(config: AppConfig) {
         if (!environment) continue;
         const db = stores.environment(envId);
         const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
-          WHERE env_id = ? AND status = 'pending' GROUP BY page_id ORDER BY MIN(requested_at) LIMIT 20`, [envId]);
+          WHERE env_id = ? AND status = 'pending' GROUP BY page_id
+          ORDER BY MAX(attempts), MIN(requested_at), page_id LIMIT 20`, [envId]);
         for (const item of pending) {
           try {
             projector.publish(pageScope(environment, item.page_id));

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { StoreManager } from '../db/stores.ts';
+import { isContractId } from '../domain/contracts.ts';
 import { formatUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
-import type { Scope } from './registry.ts';
+import { pageFor, type Scope } from './registry.ts';
 import type { Role, StaffAccess, StaffSession } from './staff.ts';
 
 export interface Change {
@@ -52,6 +53,23 @@ export class Controls {
       version: String(target.authority_version), payload: [role, expiresAt] };
   }
 
+  custodyChange(userId: string, custodians: readonly [string, string]): Change {
+    const target = this.db.get<{ home_org_id: string | null; custody_version: number }>(
+      'SELECT home_org_id,custody_version FROM staff_users WHERE id = ? AND status = ?', [userId, 'active']);
+    if (!target?.home_org_id) throw new AppError(404, 'missing', 'staff custody scope unavailable');
+    return {
+      action: 'staff.assign-custody', targetType: 'staff', targetId: userId, scope: { orgId: target.home_org_id },
+      version: String(target.custody_version), payload: [...custodians],
+    };
+  }
+
+  assignCustody(actor: StaffSession, id: string, userId: string, custodians: readonly [string, string]) {
+    return this.execute(actor, id, this.custodyChange(userId, custodians), () => {
+      this.staff.revokeSessions(userId);
+      return this.staff.setRecoveryCodes(userId, custodians);
+    });
+  }
+
   request(actor: StaffSession, change: Change): string {
     return this.checked(actor, change, () => {
       this.staff.requireFresh(actor);
@@ -91,6 +109,14 @@ export class Controls {
   execute<T>(actor: StaffSession, id: string, change: Change, apply: (reviewerId: string) => T): T {
     return this.checked(actor, change, () => {
       this.staff.requireFresh(actor);
+      const versions = change.targetType === 'staff' && this.db.get<{ authority_version: number; custody_version: number }>(
+        'SELECT authority_version,custody_version FROM staff_users WHERE id = ?', [change.targetId],
+      );
+      const currentVersion = versions && (change.action === 'staff.grant' ? versions.authority_version
+        : change.action === 'staff.assign-custody' ? versions.custody_version : undefined);
+      if (typeof currentVersion === 'number' && String(currentVersion) !== change.version) {
+        throw new AppError(412, 'version', 'staff authority changed since approval');
+      }
       const approval = this.db.get<ApprovalRow>('SELECT * FROM control_approvals WHERE id = ?', [id]);
       if (!this.match(approval, change) || approval.status !== 'approved' || approval.requested_by !== actor.userId ||
           !this.staff.matchesGrant(actor.userId, approval.requester_grant_id, change.scope, 'org_admin') ||
@@ -138,11 +164,27 @@ export class Controls {
 
   private checked<T>(actor: StaffSession, change: Change, action: () => T): T {
     try {
-      return this.db.transaction(action);
+      return this.db.transaction(() => {
+        if (!this.validScope(change.scope) || !isContractId(change.targetId)) throw new AppError(403, 'scope', 'invalid control scope');
+        return action();
+      });
     } catch (error) {
-      this.audit.record({ scope: change.scope, actor: { type: 'staff', id: actor.userId }, action: change.action,
-        targetType: change.targetType, targetId: change.targetId, outcome: 'denied' }, 'registry');
+      const scope = this.validScope(change.scope) ? change.scope : {};
+      const targetId = isContractId(change.targetId) && (change.targetType !== 'staff' ||
+        this.db.get('SELECT 1 FROM staff_users WHERE id = ?', [change.targetId])) ? change.targetId : 'unresolved';
+      this.audit.record({ scope, actor: { type: 'staff', id: actor.userId }, action: change.action,
+        targetType: change.targetType, targetId, outcome: 'denied' }, 'registry');
       throw error;
     }
+  }
+
+  private validScope(scope: Scope): boolean {
+    if (!isContractId(scope.orgId) || !this.db.get('SELECT id FROM organizations WHERE id = ?', [scope.orgId])) return false;
+    if (scope.productId === undefined) return scope.envId === undefined && scope.pageId === undefined;
+    if (!isContractId(scope.productId) || !this.db.get('SELECT id FROM products WHERE id = ? AND org_id = ?', [scope.productId, scope.orgId])) return false;
+    if (scope.envId === undefined) return scope.pageId === undefined;
+    const environment = this.stores.getEnvironmentInfo(scope.envId);
+    if (environment?.orgId !== scope.orgId || environment.productId !== scope.productId) return false;
+    return scope.pageId === undefined || (isContractId(scope.pageId) && pageFor(this.stores, scope.envId, scope.pageId) !== undefined);
   }
 }

@@ -111,20 +111,26 @@ export class Editorial {
         }
         const now = Math.floor(this.stores.config.clock() / 1_000) * 1_000;
         const keys = JSON.parse(previous.keys_json) as string[];
-        const items = keys.map((key) => db.get<{ kind: string; state: string | null; clean_streak: number | null; watermark: number | null }>(`
-          SELECT c.kind,d.state,d.clean_streak,d.watermark FROM page_items p JOIN components c ON c.id = p.component_id
-          LEFT JOIN component_display d ON d.component_id = c.id WHERE p.env_id = ? AND p.page_id = ? AND p.public_key = ?
-          AND p.active = 1 AND c.active = 1`, [scope.envId, scope.pageId, key]));
-        if (items.some((item) => !item || (item.kind === 'measured' &&
-            (item.state !== 'operational' || (item.clean_streak ?? 0) < 3 || item.watermark === null || now - item.watermark >= 240_000)))) {
-          throw new AppError(409, 'conflict', 'fresh qualifying recovery evidence required');
-        }
+        const method = this.checkRecoveryState(scope, keys, now);
         db.run(`INSERT OR REPLACE INTO recovery_verifications VALUES (?,?,?,?,?,?,?)`, [previous.id, previous.revision,
-          stableKeys(keys), session.userId, formatUtc(now), items.every((item) => item?.kind === 'manual') ? 'manual' : 'measurement', reference]);
+          stableKeys(keys), session.userId, formatUtc(now), method, reference]);
         this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'report.recovery-verified',
           targetType: 'report', targetId: previous.id, outcome: 'allowed', detail: { revision: previous.revision, reference } });
       });
     });
+  }
+
+  private checkRecoveryState(scope: PageScope, keys: string[], now: number): 'manual' | 'measurement' {
+    const db = this.stores.environment(scope.envId);
+    const items = keys.map((key) => db.get<{ kind: string; state: string | null; clean_streak: number | null; watermark: number | null }>(`
+      SELECT c.kind,d.state,d.clean_streak,d.watermark FROM page_items p JOIN components c ON c.id = p.component_id
+      LEFT JOIN component_display d ON d.component_id = c.id WHERE p.env_id = ? AND p.page_id = ? AND p.public_key = ?
+      AND p.active = 1 AND c.active = 1`, [scope.envId, scope.pageId, key]));
+    if (items.some((item) => !item || (item.kind === 'measured' &&
+        (item.state !== 'operational' || (item.clean_streak ?? 0) < 3 || item.watermark === null || now - item.watermark >= 240_000)))) {
+      throw new AppError(409, 'conflict', 'fresh qualifying recovery evidence required');
+    }
+    return items.every((item) => item?.kind === 'manual') ? 'manual' : 'measurement';
   }
 
   submit(input: { session: StaffSession; envId: string; pageId: string; expected: number; intent: string; body: unknown }): EditorialReceipt {
@@ -190,11 +196,17 @@ export class Editorial {
               throw new AppError(412, 'version', 'reload the source revision');
             }
             if (command.action === 'translate' && (source.lang === command.lang ||
-                source.keys_json !== JSON.stringify(command.keys) || source.next_at !== timestamp(command.nextAt) ||
+                stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) || source.next_at !== timestamp(command.nextAt) ||
                 source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
                 source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
               throw new AppError(422, 'invalid', 'translation must preserve the approved audience and timing');
             }
+          }
+          if (command.action === 'correct' && source && !command.notify &&
+              (stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) ||
+               source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
+               source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
+            throw new AppError(422, 'invalid', 'confirm a corrective notice for the material change');
           }
           if (command.action === 'publish') {
             validatePublication(command, report, now);
@@ -212,6 +224,7 @@ export class Editorial {
                 if (!evidence || evidence.responder_id === session.userId || now - parseUtc(evidence.verified_at) >= 30 * 60_000) {
                   throw new AppError(409, 'conflict', 'current independent responder verification required');
                 }
+                this.checkRecoveryState(scope, command.keys, now);
               }
             }
           }

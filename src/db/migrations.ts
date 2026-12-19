@@ -196,6 +196,24 @@ ALTER TABLE staff_users ADD COLUMN authority_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN custody_json TEXT;
 `,
   },
+  {
+    version: 4,
+    name: 'scoped_custody_authority',
+    sql: `
+ALTER TABLE staff_users ADD COLUMN home_org_id TEXT REFERENCES organizations(id);
+ALTER TABLE staff_users ADD COLUMN custody_version INTEGER NOT NULL DEFAULT 0;
+UPDATE staff_users SET home_org_id = (SELECT MIN(org_id) FROM role_grants WHERE user_id = staff_users.id)
+  WHERE (SELECT COUNT(DISTINCT org_id) FROM role_grants WHERE user_id = staff_users.id) = 1;
+UPDATE staff_users SET recovery_pending = 1 WHERE (
+  SELECT action FROM audit_events WHERE actor_id = staff_users.id
+    AND action IN ('staff.recovery', 'staff.recovery-rotated') AND outcome = 'allowed'
+    ORDER BY at DESC,rowid DESC LIMIT 1
+) = 'staff.recovery';
+UPDATE sessions SET revoked_at = last_seen_at WHERE revoked_at IS NULL AND user_id IN (
+  SELECT id FROM staff_users WHERE recovery_pending = 1
+) AND (requires_rotation = 0 OR custody_json IS NULL);
+`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

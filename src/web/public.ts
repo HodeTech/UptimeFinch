@@ -37,10 +37,11 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       c.header('ETag', etag);
       c.header('Content-Language', lang);
       if (!json) c.header('Vary', 'Accept-Language');
-      if (read.status.stale || now >= parseUtc(read.status.expires)) {
+      const deadline = Math.min(parseUtc(read.status.expires), binding.expiresAt ? parseUtc(binding.expiresAt) : Infinity);
+      if (read.status.stale || now >= deadline) {
         c.header('Cache-Control', 'no-store');
       } else {
-        const ttl = Math.min(30, Math.floor((parseUtc(read.status.expires) - now) / 1000));
+        const ttl = Math.min(30, Math.floor((deadline - now) / 1000));
         c.header('Cache-Control', `public, max-age=${ttl}, must-revalidate`);
         if (c.req.header('if-none-match')?.split(',').some((value) => value.trim() === etag)) return c.body(null, 304);
       }

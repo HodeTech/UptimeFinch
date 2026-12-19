@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -250,6 +250,17 @@ test('one atomic page revision reaches both approved aliases and scopes the HTML
     const response = await f.app.request(`http://${hostname}/v1/status`);
     assert.equal((await response.json() as { revision: number }).revision, revision);
   }
+  const alias = f.bindings.find('alias.localhost');
+  assert.ok(alias);
+  f.bindings.publish(alias, '2026-12-01T10:00:01Z');
+  const expiring = await f.app.request('http://alias.localhost/');
+  assert.equal(expiring.headers.get('cache-control'), 'public, max-age=1, must-revalidate');
+  const directory = path.join(f.config.snapshotDir, f.alpha.envId, f.alpha.pageId);
+  const file = readdirSync(directory).find((name) => name.startsWith(`revision-${revision}-`));
+  assert.ok(file);
+  rmSync(path.join(directory, file));
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 503);
+  f.projector.publish(f.alpha);
   f.bindings.withdraw('alpha.localhost');
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
   assert.equal((await f.app.request('http://alias.localhost/')).status, 200);

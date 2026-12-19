@@ -97,13 +97,13 @@ export class StaffAccess {
     };
   }
 
-  private addUser(input: Credentials) {
+  private addUser(input: Credentials, orgId: string) {
     const at = formatUtc(this.now);
     this.db.run(`INSERT INTO staff_users
-      (id, email, display_name, password_hash, totp_secret_encrypted, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`, [
+      (id, email, display_name, password_hash, totp_secret_encrypted, created_at, updated_at, home_org_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
       input.id, input.email, input.displayName, input.passwordHash,
-      encryptText(this.secret, `statustide/totp/${input.id}`, input.secret), at, at,
+      encryptText(this.secret, `statustide/totp/${input.id}`, input.secret), at, at, orgId,
     ]);
   }
 
@@ -115,7 +115,7 @@ export class StaffAccess {
         throw new AppError(409, 'conflict', 'bootstrap requires an empty registry and separate accounts');
       }
       return prepared.map((user) => {
-        this.addUser(user);
+        this.addUser(user, orgId);
         this.insertGrant(user.id, 'org_admin', { orgId }, 'local-bootstrap', 'local-bootstrap', 'bootstrap',
           this.now + 365 * 24 * 60 * 60_000);
         this.audit.record({ scope: { orgId }, actor: { type: 'bootstrap', id: 'local-bootstrap' },
@@ -135,7 +135,7 @@ export class StaffAccess {
       if (this.db.get('SELECT id FROM staff_users WHERE email = ?', [user.email])) {
         throw new AppError(409, 'conflict', 'account already initialized');
       }
-      this.addUser(user);
+      this.addUser(user, orgId);
       this.audit.record({ scope: { orgId }, actor: { type: 'staff', id: session.userId }, action: 'staff.invite',
         targetType: 'staff', targetId: user.id, outcome: 'allowed' }, 'registry');
       return { id: user.id, email: user.email, password: user.password, totpSecret: user.secret };
@@ -342,10 +342,12 @@ export class StaffAccess {
 
   setRecoveryCodes(userId: string, custodians: readonly [string, string]): { custodianId: string; code: string }[] {
     if (custodians[0] === custodians[1] || custodians.includes(userId) ||
-        !custodians.every((id) => this.db.get('SELECT id FROM staff_users WHERE id = ? AND status = ?', [id, 'active']))) {
+        !custodians.every((id) => this.db.get(`SELECT c.id FROM staff_users c JOIN staff_users u ON u.home_org_id = c.home_org_id
+          WHERE c.id = ? AND c.status = 'active' AND u.id = ?`, [id, userId]))) {
       throw new AppError(422, 'invalid', 'recovery requires two distinct active custodians');
     }
     this.db.run('DELETE FROM recovery_codes WHERE user_id = ? AND used_at IS NULL', [userId]);
+    this.db.run('UPDATE staff_users SET custody_version = custody_version + 1 WHERE id = ?', [userId]);
     return custodians.map((custodianId) => {
       const code = randomToken();
       this.db.run('INSERT INTO recovery_codes (id,user_id,custodian_user_id,code_hash,created_at) VALUES (?,?,?,?,?)',

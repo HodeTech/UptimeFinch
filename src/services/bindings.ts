@@ -20,10 +20,14 @@ export class PublishedBindings {
       throw new Error('invalid public binding');
     }
     ensureDirectory(this.directory);
-    atomicFile(this.file(binding.hostname), JSON.stringify({
+    const file = this.file(binding.hostname);
+    const bytes = JSON.stringify({
       id: binding.id, envId: binding.envId, pageId: binding.pageId, hostname: binding.hostname,
       generation: binding.generation, publicKey: binding.publicKey, fallbackUrl: localFallback(binding.fallbackUrl), expires,
-    }));
+    });
+    if (fs.existsSync(file) && fs.statSync(file).isFile() && fs.statSync(file).size === Buffer.byteLength(bytes) &&
+        fs.readFileSync(file, 'utf8') === bytes) return;
+    atomicFile(file, bytes);
   }
 
   withdraw(hostname: string): void {
@@ -39,7 +43,7 @@ export class PublishedBindings {
       if (record.hostname !== hostname || !isContractId(record.envId) || !isContractId(record.pageId) ||
           !isContractId(record.id) || !isContractId(record.publicKey) || !Number.isSafeInteger(record.generation) ||
           record.generation < 1 || (record.expires && parseUtc(record.expires) <= this.clock())) return undefined;
-      return { ...record, fallbackUrl: localFallback(record.fallbackUrl) };
+      return { ...record, fallbackUrl: localFallback(record.fallbackUrl), expiresAt: record.expires };
     } catch {
       return undefined;
     }

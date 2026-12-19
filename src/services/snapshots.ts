@@ -103,7 +103,7 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
 }
 
 export class SnapshotFiles {
-  private readonly cache = new Map<string, { artifact: Snapshot; deadline: number }>();
+  private readonly cache = new Map<string, { artifact: Snapshot; deadline: number; identity: string }>();
 
   constructor(private readonly directory: string, private readonly clock: () => number) {}
 
@@ -127,9 +127,18 @@ export class SnapshotFiles {
     return pointer;
   }
 
+  private artifactPath(directory: string, pointer: Pointer): string {
+    return path.join(directory, `revision-${pointer.revision}-${pointer.digest}.json`);
+  }
+
+  private artifactIdentity(directory: string, pointer: Pointer): string {
+    const stat = fs.statSync(this.artifactPath(directory, pointer), { bigint: true });
+    if (!stat.isFile() || stat.size > MAX_ARTIFACT_BYTES) throw new Error('invalid snapshot file');
+    return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  }
+
   private artifact(directory: string, pointer: Pointer): Snapshot {
-    const file = path.join(directory, `revision-${pointer.revision}-${pointer.digest}.json`);
-    if (fs.statSync(file).size > MAX_ARTIFACT_BYTES) throw new Error('snapshot exceeds size limit');
+    const file = this.artifactPath(directory, pointer);
     const bytes = fs.readFileSync(file);
     if (sha256Hex(bytes) !== pointer.digest) throw new Error('snapshot digest mismatch');
     const artifact = JSON.parse(bytes.toString('utf8')) as Snapshot;
@@ -162,7 +171,9 @@ export class SnapshotFiles {
     if (!pointer) throw new Error('no projection for host generation');
     const key = JSON.stringify([binding.hostname, binding.id, binding.generation, locale, pointer.revision, pointer.digest]);
     const hit = this.cache.get(key);
-    const artifact = hit && now < hit.deadline ? hit.artifact : this.artifact(directory, pointer);
+    const identity = this.artifactIdentity(directory, pointer);
+    const cached = hit && hit.identity === identity && now < hit.deadline ? hit : undefined;
+    const artifact = cached?.artifact ?? this.artifact(directory, pointer);
     if (artifact.pageKey !== binding.publicKey || !artifact.bindings.some(
       (entry) => entry.id === binding.id && entry.generation === binding.generation,
     )) {
@@ -172,7 +183,7 @@ export class SnapshotFiles {
     const deadline = Math.min(now + 30_000, parseUtc(output.status.expires));
     this.cache.delete(key);
     if (!output.status.stale && deadline > now) {
-      this.cache.set(key, { artifact, deadline: hit && now < hit.deadline ? hit.deadline : deadline });
+      this.cache.set(key, { artifact, identity, deadline: cached?.deadline ?? deadline });
       if (this.cache.size > 256) {
         const oldest = this.cache.keys().next().value;
         if (oldest) this.cache.delete(oldest);
@@ -246,11 +257,11 @@ export class Projector {
           }).sort((a, b) => b.published.localeCompare(a.published) || a.key.localeCompare(b.key)),
         });
         const locales = { en: localized('en'), tr: localized('tr') };
+        for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
         this.files.publish([first, ...aliases], {
           bindings: bindings.map(({ id, generation }) => ({ id, generation })),
           pageKey: target.page.key, revision, generatedAt, watermarkAt: watermark?.watermark ?? null, locales,
         });
-        for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
         db.run('UPDATE pages SET last_published_revision = ? WHERE id = ?', [revision, scope.pageId]);
         db.run(`UPDATE projection_requests SET status = 'published', published_at = ?, published_revision = ?
           WHERE env_id = ? AND page_id = ? AND status = 'pending'`,
