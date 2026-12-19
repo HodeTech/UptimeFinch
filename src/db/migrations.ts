@@ -243,6 +243,12 @@ CREATE INDEX consent_submit_windows ON consent_submit_limits(network_digest,at);
       retired_at INTEGER NOT NULL, cleaned_at INTEGER
     );`,
   },
+  {
+    version: 8,
+    name: 'retired_notice_cleanup_cursor',
+    sql: `ALTER TABLE environment_retirements ADD COLUMN notice_cursor TEXT;
+      ALTER TABLE environment_retirements ADD COLUMN cleanup_attempts INTEGER NOT NULL DEFAULT 0;`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

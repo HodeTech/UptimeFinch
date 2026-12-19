@@ -22,9 +22,9 @@ function enrollmentFile(name: string, contents: unknown) {
   fs.writeFileSync(path.join(fixtureFile, name), JSON.stringify(contents, null, 2), { mode: 0o600, flag: 'wx' });
 }
 try {
-  const starts = minuteStartOf(config.clock()) + MINUTE_MS;
-  const scopes = fixture === 'education' ? [syntheticLearnStack(registry, runtime.intake, starts, config.port).scope,
-    syntheticRelavium(registry, runtime.intake, starts, config.port).scope] : ['alpha', 'beta'].map((key) => registry.seedPage({
+  const starts = () => minuteStartOf(config.clock()) + 2 * MINUTE_MS;
+  const scopes = fixture === 'education' ? [syntheticLearnStack(registry, runtime.intake, starts(), config.port).scope,
+    syntheticRelavium(registry, runtime.intake, starts(), config.port).scope] : ['alpha', 'beta'].map((key) => registry.seedPage({
     orgId: 'local-review', productId: key, envId: `${key}-review`, productName: key === 'alpha' ? 'Alpha' : 'Beta',
     environmentName: 'Synthetic review', key: 'status',
     titles: { en: `${key === 'alpha' ? 'Alpha' : 'Beta'} service status`, tr: `${key === 'alpha' ? 'Alpha' : 'Beta'} hizmet durumu` },

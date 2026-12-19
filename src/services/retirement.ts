@@ -2,6 +2,8 @@ import path from 'node:path';
 import type { StoreManager } from '../db/stores.ts';
 import { DAY_MS, formatUtc } from '../domain/time.ts';
 import { AppError } from '../lib/errors.ts';
+import type { Archives } from './archive.ts';
+import type { LocalMailSink } from './mail.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import { BulletinReader } from './bulletin.ts';
@@ -10,8 +12,8 @@ import type { Consent } from './consent.ts';
 import type { Delivery } from './delivery.ts';
 import type { StaffAccess, StaffSession } from './staff.ts';
 
-interface RetirementRow { env_id: string; approval_id: string; retired_at: number; cleaned_at: number | null }
-interface Host { hostname: string; id: string; page_id: string; generation: number; state: string; fallback_url: string | null }
+interface RetirementRow { env_id: string; approval_id: string; retired_at: number; cleaned_at: number | null; notice_cursor: string | null }
+interface Host { hostname: string; id: string; page_id: string; generation: number; state: string; activated_at: string | null; fallback_url: string | null }
 interface EnvironmentScope { orgId: string; productId: string; envId: string }
 
 export class Retirement {
@@ -19,14 +21,15 @@ export class Retirement {
   private readonly bulletins: BulletinReader;
 
   constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly controls: Controls,
-    private readonly audit: AuditService, private readonly consent: Consent, private readonly delivery: Delivery) {
+    private readonly audit: AuditService, private readonly consent: Consent, private readonly delivery: Delivery,
+    private readonly archives: Archives, private readonly mail: LocalMailSink) {
     this.bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
     this.bulletins = new BulletinReader(path.join(stores.config.bulletinDir, 'public'), stores.config.clock);
   }
 
   private hosts(envId: string): Host[] {
-    return this.stores.registry.all<Host>(`SELECT hostname,id,page_id,generation,state,fallback_url FROM host_bindings
-      WHERE env_id=? AND state<>'retired' ORDER BY hostname,generation`, [envId]);
+    return this.stores.registry.all<Host>(`SELECT hostname,id,page_id,generation,state,fallback_url,activated_at FROM host_bindings
+      WHERE env_id=? ORDER BY hostname,generation`, [envId]);
   }
 
   private record(envId: string) {
@@ -42,7 +45,7 @@ export class Retirement {
   inspect(session: StaffSession, envId: string) {
     const scope = this.scope(envId);
     this.staff.requireGrant(session, { orgId: scope.orgId }, ['org_admin']);
-    return { scope, hosts: this.hosts(envId), retiredAt: this.record(envId)?.retired_at ?? null };
+    return { scope, hosts: this.hosts(envId).filter((host) => host.state !== 'retired'), retiredAt: this.record(envId)?.retired_at ?? null };
   }
 
   change(session: StaffSession, envId: string): Change {
@@ -58,34 +61,29 @@ export class Retirement {
     this.staff.requireFresh(session);
     const prior = this.record(envId);
     if (prior && prior.approval_id !== approval) throw new AppError(409, 'conflict', 'environment already retired');
-    if (!prior) {
-      const change = this.change(session, envId);
+    if (!prior) this.fence(session, scope, approval);
+    this.attemptCleanup(envId);
+    const state = this.record(envId)!;
+    return { retiredAt: state.retired_at, earliestHostReuseAt: state.retired_at + DAY_MS, cleanupComplete: state.cleaned_at !== null };
+  }
+
+  private fence(session: StaffSession, scope: EnvironmentScope, approval: string): void {
+    const { envId } = scope;
+    const change = this.change(session, envId);
+    let staged = false;
+    try {
       this.controls.execute(session, approval, change, () => {
         if (JSON.stringify(this.change(session, envId).payload) !== JSON.stringify(change.payload)) {
-          throw new AppError(412, 'version', 'retirement scope changed');
+          throw new AppError(412, 'version', 'Retirement scope changed. Request approval for the current inventory.');
         }
         const registry = this.stores.registry;
         const db = this.stores.environment(envId);
         const now = Math.floor(this.stores.config.clock() / 1_000) * 1_000;
         const at = formatUtc(now);
-        if (db.get("SELECT id FROM delivery_intents WHERE state IN ('dispatching','uncertain') LIMIT 1")) {
-          throw new AppError(409, 'conflict', 'reconcile outstanding delivery handoffs before retirement');
+        if (db.get("SELECT id FROM delivery_intents WHERE state='dispatching' LIMIT 1")) {
+          throw new AppError(409, 'conflict', 'Wait for the current local delivery handoff to finish, then apply this approval again.');
         }
-        const hosts = this.hosts(envId);
-        for (const host of hosts) {
-          const published = this.bindings.find(host.hostname);
-          if (published && (published.envId !== envId || published.id !== host.id || published.generation !== host.generation)) {
-            throw new AppError(409, 'conflict', 'published host ownership changed');
-          }
-          if (host.state === 'active' && published) {
-            const fallback = host.fallback_url && new URL(host.fallback_url);
-            const copy = fallback && fallback.pathname === '/' && this.bulletins.copy(fallback.hostname);
-            if (!copy || !copy.withdrawn || !hosts.some((peer) => peer.page_id === host.page_id && peer.hostname === new URL(copy.main).hostname)) {
-              throw new AppError(409, 'conflict', 'verify the independent withdrawal bulletin for each published page');
-            }
-          }
-        }
-        for (const host of hosts) this.bindings.withdraw(host.hostname);
+        this.verifyWithdrawal(envId);
         registry.run('INSERT INTO environment_retirements (env_id,approval_id,retired_at) VALUES (?,?,?)', [envId, approval, now]);
         registry.run(`UPDATE host_bindings SET state='retired',retired_at=?,proof_token_hash=NULL,proof_expires_at=NULL,
           proof_verified_at=NULL,proof_resolvers_json=NULL,zone_controlled=0,cert_expires_at=NULL WHERE env_id=? AND state<>'retired'`, [at, envId]);
@@ -97,29 +95,59 @@ export class Retirement {
         for (const contact of contacts) {
           registry.run('INSERT OR IGNORE INTO consent_removals VALUES (?,?,?,?,?)', [envId, contact.page_id, contact.id, contact.generation, now]);
         }
+        staged = true;
+        this.archives.fenceRetirement(envId);
+        this.bindings.closeEnvironment(envId);
       });
+    } catch (error) {
+      if (staged) this.stores.registry.transaction(() => {
+        if (this.record(envId)) return;
+        this.bindings.undoEnvironmentClose(envId);
+        this.archives.undoRetirementFence(envId);
+      });
+      throw error;
     }
-    this.finish(envId);
-    const state = this.record(envId)!;
-    return { retiredAt: state.retired_at, earliestHostReuseAt: state.retired_at + DAY_MS, cleanupComplete: state.cleaned_at !== null };
   }
 
-  finishPending(): void {
-    const pending = this.stores.registry.all<{ env_id: string }>('SELECT env_id FROM environment_retirements WHERE cleaned_at IS NULL ORDER BY retired_at LIMIT 10');
-    for (const { env_id } of pending) {
-      try { this.finish(env_id); }
-      catch {
-        this.audit.record({ scope: { envId: env_id }, actor: { type: 'system', id: 'retirement-cleanup' }, action: 'retirement.cleanup-pending',
-          targetType: 'environment', targetId: env_id, outcome: 'denied' }, 'registry');
+  private verifyWithdrawal(envId: string): void {
+    const hosts = this.hosts(envId);
+    for (const host of hosts) {
+      if (host.state !== 'retired' && !this.bindings.owns(host.hostname, { ...host, envId })) {
+        throw new AppError(409, 'conflict', 'Published host ownership changed. Inspect the active binding before retrying.');
+      }
+      if (!host.activated_at) continue;
+      const fallback = host.fallback_url && new URL(host.fallback_url);
+      const copy = fallback && fallback.pathname === '/' && this.bulletins.copy(fallback.hostname);
+      if (!copy || !copy.withdrawn || !hosts.some((peer) => peer.page_id === host.page_id && peer.hostname === new URL(copy.main).hostname)) {
+        throw new AppError(409, 'conflict', 'Verify the independent withdrawal bulletin for every previously activated page.');
       }
     }
   }
 
-  private finish(envId: string): void {
+  finishPending(): void {
+    const pending = this.stores.registry.all<{ env_id: string }>(`SELECT env_id FROM environment_retirements WHERE cleaned_at IS NULL
+      ORDER BY cleanup_attempts,retired_at,env_id LIMIT 10`);
+    for (const { env_id } of pending) this.attemptCleanup(env_id);
+  }
+
+  private attemptCleanup(envId: string): void {
+    try {
+      this.stores.registry.run('UPDATE environment_retirements SET cleanup_attempts=cleanup_attempts+1 WHERE env_id=? AND cleaned_at IS NULL', [envId]);
+      this.stores.registry.transaction(() => this.clean(envId));
+    } catch {
+      this.audit.record({ scope: { envId }, actor: { type: 'system', id: 'retirement-cleanup' }, action: 'retirement.cleanup-pending',
+        targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+    }
+  }
+
+  private clean(envId: string): void {
     const state = this.record(envId);
     if (!state || state.cleaned_at !== null) return;
     const now = this.stores.config.clock();
     const db = this.stores.environment(envId);
+    for (const host of this.hosts(envId)) {
+      if (this.bindings.owns(host.hostname, { ...host, envId })) this.bindings.withdraw(host.hostname);
+    }
     db.transaction(() => {
       this.delivery.hold(envId, 'retired');
       db.run("UPDATE delivery_intents SET state='cancelled',reason='environment-retired',updated_at=? WHERE state='pending'", [now]);
@@ -133,7 +161,12 @@ export class Retirement {
       db.run('DELETE FROM verification_challenges');
     });
     this.consent.flushVerification(envId);
-    if (db.get('SELECT id FROM verification_cleanup LIMIT 1')) return;
+    const notices = db.all<{ id: string }>('SELECT id FROM delivery_intents WHERE id>? ORDER BY id LIMIT 100', [state.notice_cursor ?? '']);
+    for (const { id } of notices) this.mail.minimize(id);
+    if (notices.length) {
+      this.stores.registry.run('UPDATE environment_retirements SET notice_cursor=? WHERE env_id=?', [notices.at(-1)!.id, envId]);
+    }
+    if (notices.length === 100 || db.get('SELECT id FROM verification_cleanup LIMIT 1')) return;
     this.stores.registry.run('UPDATE environment_retirements SET cleaned_at=? WHERE env_id=? AND cleaned_at IS NULL', [now, envId]);
   }
 }

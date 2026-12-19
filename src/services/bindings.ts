@@ -47,7 +47,29 @@ export class PublishedBindings {
   find(hostname: string): Binding | undefined {
     const record = this.read(hostname);
     if (record?.expiresAt && parseUtc(record.expiresAt) <= this.clock()) return undefined;
+    try {
+      if (record && fs.statSync(this.environmentFence(record.envId), { throwIfNoEntry: false })) return undefined;
+    } catch { return undefined; }
     return record;
+  }
+
+  owns(hostname: string, binding: { envId: string; id: string; generation: number }): boolean {
+    const existing = this.read(hostname);
+    return !existing || (existing.envId === binding.envId && existing.id === binding.id && existing.generation === binding.generation);
+  }
+
+  private environmentFence(envId: string) {
+    return safeDataPath(this.directory, `retired-${envId}`);
+  }
+
+  closeEnvironment(envId: string): void {
+    ensureDirectory(this.directory);
+    atomicFile(this.environmentFence(envId), 'retired\n');
+  }
+
+  undoEnvironmentClose(envId: string): void {
+    fs.rmSync(this.environmentFence(envId), { force: true });
+    if (fs.existsSync(this.directory)) fsyncDirectory(this.directory);
   }
 
   trialFor(hostname: string): string | undefined {

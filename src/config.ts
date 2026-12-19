@@ -39,6 +39,7 @@ export interface ConfigOverrides {
   bindHost?: string;
   port?: number;
   dataDir?: string;
+  bulletinDir?: string;
   serviceHost?: string;
   staffOrigin?: string;
   secret?: string;
@@ -83,7 +84,7 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
     archiveDir: path.join(dataDir, 'archive'),
     mailDir: path.join(dataDir, 'mail'),
     suppressionDbPath: path.join(dataDir, 'suppression.sqlite'),
-    bulletinDir: path.join(dataDir, 'bulletin'),
+    bulletinDir: path.resolve(overrides.bulletinDir ?? path.join(dataDir, 'bulletin')),
     serviceHost: overrides.serviceHost ?? 'status-service.localhost',
     staffOrigin,
     secret,
@@ -105,6 +106,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConf
     bindHost: env.STATUSTIDE_BIND_HOST,
     port: env.STATUSTIDE_PORT ? Number(env.STATUSTIDE_PORT) : undefined,
     dataDir: env.STATUSTIDE_DATA_DIR,
+    bulletinDir: env.STATUSTIDE_BULLETIN_DIR,
     serviceHost: env.STATUSTIDE_SERVICE_HOST,
     staffOrigin: env.STATUSTIDE_STAFF_ORIGIN,
     secret: env.STATUSTIDE_SECRET,
@@ -125,5 +127,6 @@ export function loadReaderConfig(env: NodeJS.ProcessEnv = process.env) {
   if (bindHost !== '127.0.0.1' && bindHost !== '::1') throw new Error('reference runtime binds only to loopback');
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('invalid listen port');
   return { bindHost, port, snapshotDir: path.join(dataDir, 'snapshots'),
-    publicBindingsDir: path.join(dataDir, 'public-bindings'), clock: Date.now };
+    publicBindingsDir: path.join(dataDir, 'public-bindings'),
+    bulletinDir: path.resolve(env.STATUSTIDE_BULLETIN_DIR ?? path.join(dataDir, 'bulletin')), clock: Date.now };
 }

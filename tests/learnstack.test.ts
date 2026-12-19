@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createConfig } from '../src/config.ts';
 import { validateObservationV1, validatePublicStatusV1 } from '../src/domain/contracts.ts';
 import { MINUTE_MS, parseUtc } from '../src/domain/time.ts';
-import { LearnStackExporter, syntheticLearnStack } from '../src/integrations/learnstack.ts';
+import { LearnStackExporter, syntheticLearnStack, type LearnStackTerminal } from '../src/integrations/learnstack.ts';
 import { syntheticRelavium } from '../src/integrations/relavium.ts';
-import { randomToken } from '../src/lib/crypto.ts';
+import { randomToken, totpCode } from '../src/lib/crypto.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
 import { compareSyntheticFirstPeriod } from '../src/services/first-period.ts';
 import { LocalRunner } from '../src/services/local-runner.ts';
 import { monthlyPlanningCost } from '../src/services/release.ts';
+import type { Binding } from '../src/services/registry.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 
@@ -26,18 +27,27 @@ test('education traffic keeps first valid terminal outcomes and suppresses small
   for (let index = 0; index < 20; index += 1) {
     const input = { operation: `fixture-room-${index}`, contributor: `fixture-school-${index % 5}`, journey: 'join', region: 'a',
       startedAt: START, observedAt: START + 8_000, result: 'confirmed' } as const;
+    assert.ok(exporter.admitJoin(input));
     assert.ok(exporter.observe(input));
     assert.equal(exporter.observe({ ...input, observedAt: START + 9_000 }), false);
   }
   const late = { operation: 'fixture-room-late', contributor: 'fixture-school-1', journey: 'join', region: 'a', startedAt: START } as const;
+  assert.ok(exporter.admitJoin(late));
   assert.equal(exporter.observe({ ...late, observedAt: START + 29_000, result: 'timeout' }), false);
   assert.ok(exporter.observe({ ...late, observedAt: START + 31_000, result: 'confirmed' }));
-  assert.ok(exporter.observe({ ...late, operation: 'fixture-room-cancelled', observedAt: START + 4_000, result: 'cancel' }));
+  const cancelled = { ...late, operation: 'fixture-room-cancelled' };
+  assert.ok(exporter.admitJoin(cancelled));
+  assert.ok(exporter.observe({ ...cancelled, observedAt: START + 4_000, result: 'cancel' }));
+  const missing = { ...late, operation: 'fixture-room-missed', startedAt: START + 29_000 };
+  assert.ok(exporter.admitJoin(missing));
+  assert.equal(exporter.observe({ ...missing, journey: 'join-a', result: 'completed', observedAt: now } as unknown as LearnStackTerminal), false);
   for (let index = 0; index < 20; index += 1) {
     assert.ok(exporter.observe({ operation: `fixture-playback-${index}`, contributor: `fixture-school-${index % 4}`,
       journey: 'playback', startedAt: START, observedAt: now, result: 'completed' }));
-    assert.ok(exporter.observe({ operation: `fixture-dominant-${index}`, contributor: `fixture-school-${index < 11 ? 0 : index % 4 + 1}`,
-      journey: 'join', region: 'b', startedAt: START + 21_000, observedAt: now, result: 'confirmed' }));
+    const dominant = { operation: `fixture-dominant-${index}`, contributor: `fixture-school-${index < 11 ? 0 : index % 4 + 1}`,
+      journey: 'join', region: 'b', startedAt: START + 21_000, observedAt: now, result: 'confirmed' } as const;
+    assert.ok(exporter.admitJoin(dominant));
+    assert.ok(exporter.observe(dominant));
   }
   now = START + MINUTE_MS;
   exporter.close(START, true);
@@ -52,11 +62,12 @@ test('education traffic keeps first valid terminal outcomes and suppresses small
   assert.equal(event.kind, 'traffic');
   if (event.kind !== 'traffic') assert.fail('expected traffic');
   assert.equal(event.counts.ok, 20);
-  assert.equal(event.counts.timeout, 1);
+  assert.equal(event.counts.timeout, 2);
   assert.equal(event.counts.cancel, 1);
   assert.doesNotMatch(JSON.stringify(sent), /fixture-school|fixture-room|fixture-playback|fixture-dominant/u);
   assert.deepEqual(exporter.diagnostics, { qualifiedBuckets: 1, withheldBuckets: 5 });
   now += MINUTE_MS;
+  assert.equal(exporter.observe({ ...missing, observedAt: START + 70_000, result: 'confirmed' }), false);
   exporter.close(START + MINUTE_MS, false);
   assert.equal(exporter.buffer.size, 0);
 });
@@ -110,9 +121,13 @@ test('LearnStack partial loss, private cohort gap and revoked exporter use uncha
     for (let item = 0; item < 40; item += 1) {
       const sample = { contributor: `fixture-school-${item % 5}`, startedAt: slot, observedAt: now };
       const lostA = (index === 1 || index === 2) && item < 36;
-      assert.ok(exportTraffic.observe({ ...sample, contributor: index === 6 ? 'fixture-school-0' : sample.contributor,
-        operation: `join-a-${index}-${item}`, journey: 'join', region: 'a', result: lostA ? 'service' : 'confirmed' }));
-      assert.ok(exportTraffic.observe({ ...sample, operation: `join-b-${index}-${item}`, journey: 'join', region: 'b', result: 'confirmed' }));
+      const a = { ...sample, contributor: index === 6 ? 'fixture-school-0' : sample.contributor,
+        operation: `join-a-${index}-${item}`, journey: 'join', region: 'a', result: lostA ? 'service' : 'confirmed' } as const;
+      const b = { ...sample, operation: `join-b-${index}-${item}`, journey: 'join', region: 'b', result: 'confirmed' } as const;
+      assert.ok(exportTraffic.admitJoin(a));
+      assert.ok(exportTraffic.admitJoin(b));
+      assert.ok(exportTraffic.observe(a));
+      assert.ok(exportTraffic.observe(b));
       if (item >= 30) continue;
       for (const journey of ['enrollment', 'lesson-content', 'playback', 'live-media'] as const) {
         assert.ok(exportTraffic.observe({ ...sample, operation: `${journey}-${index}-${item}`, journey, result: 'completed' }));
@@ -153,5 +168,56 @@ test('LearnStack partial loss, private cohort gap and revoked exporter use uncha
   assert.equal(review.alerts.fraction, null);
   assert.equal(review.delivery.longestOptOutDelayMs, null);
   assert.equal(review.expansion, 'held');
-  t.diagnostic(JSON.stringify({ joinA: displays, joinB: 'operational', review }));
+
+  const [admin, alternate] = await runtime.staff.bootstrap(setup.scope.orgId, [
+    { email: 'school-owner@example.test', displayName: 'Education owner' },
+    { email: 'school-alternate@example.test', displayName: 'Education alternate' },
+  ]);
+  assert.ok(admin && alternate);
+  async function login(account: typeof admin) {
+    assert.ok(account);
+    const challenge = await runtime.staff.beginLogin(account.email, account.password);
+    return runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, now - 30_000));
+  }
+  const owner = await login(admin);
+  const reviewer = await login(alternate);
+  runtime.staff.reverify(owner.session, totpCode(admin.totpSecret, now));
+  runtime.staff.reverify(reviewer.session, totpCode(alternate.totpSecret, now));
+  const publisher = await runtime.staff.invite(owner.session, setup.scope.orgId, 'education-publisher@example.test', 'Education publisher');
+  const expires = Math.floor(now / 1_000) * 1_000 + 15 * MINUTE_MS;
+  const grant = runtime.controls.roleGrantChange(publisher.id, 'communications_owner', setup.scope, expires);
+  const approved = runtime.controls.request(owner.session, grant);
+  runtime.controls.approve(reviewer.session, approved, grant);
+  runtime.controls.grant(owner.session, approved, publisher.id, 'communications_owner', setup.scope, expires);
+  const sender = await login(publisher);
+  function enroll(binding: Binding, address: string, keys: string[]) {
+    runtime.consent.enroll(binding, address, { pageWide: keys.length === 0, keys, incidents: true, maintenance: false, lang: 'en' }, 'fixture-local');
+    const output = readdirSync(config.mailDir).map((name) => JSON.parse(readFileSync(path.join(config.mailDir, name), 'utf8')) as {
+      to: string; verificationUrl: string;
+    }).find((message) => message.to === address);
+    assert.ok(output);
+    assert.ok(runtime.consent.confirm(new URL(output.verificationUrl).searchParams.get('proof')!));
+  }
+  const education = bindings.find('learnstack-review.localhost')!;
+  enroll(education, 'join-a-listener@example.test', ['join-a']);
+  enroll(education, 'join-b-listener@example.test', ['join-b']);
+  enroll(bindings.find('relavium-review.localhost')!, 'other-product-listener@example.test', []);
+  const change = runtime.delivery.authorityChange(setup.scope);
+  const send = runtime.controls.request(owner.session, change);
+  runtime.controls.approve(reviewer.session, send, change);
+  runtime.delivery.enable(owner.session, setup.scope, send);
+  runtime.editorial.submit({ session: sender.session, envId: setup.scope.envId, pageId: setup.scope.pageId, expected: 0, intent: 'education-notice',
+    body: { schema: '1.0', action: 'publish', report: 'joining-impact', keys: ['join-a'], stage: 'investigating', lang: 'en',
+      text: 'Joining live lessons in Region A is disrupted.', notify: true, reason: 'confirmed-impact', next: '2026-12-01T09:30:00Z' } });
+  runtime.projector.publish(setup.scope);
+  assert.equal(runtime.delivery.plan(setup.scope.envId), 1);
+  const recipients: string[] = [];
+  assert.equal(runtime.delivery.dispatch(setup.scope.envId, (message) => {
+    recipients.push(message.to);
+    return { state: 'submitted', receipt: runtime.mail.put(message) };
+  }), 1);
+  assert.deepEqual(recipients, ['join-a-listener@example.test']);
+  assert.equal(runtime.delivery.plan(other.scope.envId), 0);
+  assert.equal(runtime.delivery.dispatch(other.scope.envId), 0);
+  t.diagnostic(JSON.stringify({ joinA: displays, joinB: 'operational', localNoticeRecipients: recipients.length, review }));
 });

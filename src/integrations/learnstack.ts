@@ -12,7 +12,7 @@ const PRODUCER = 'classroom-fixture-export';
 const TRAFFIC = {
   'join-a': ['Joining live lessons · Region A', 'Canlı derse katılım · A Bölgesi'],
   'join-b': ['Joining live lessons · Region B', 'Canlı derse katılım · B Bölgesi'],
-  enrollment: ['Enrollment access', 'Kayıt erişimi'],
+  enrollment: ['Enrollment access', 'Derse kayıt bilgilerine erişim'],
   'lesson-content': ['Lesson content', 'Ders içeriği'],
   playback: ['Media playback', 'Medya oynatma'],
   'live-media': ['Live audio and video', 'Canlı ses ve görüntü'],
@@ -34,7 +34,7 @@ export function syntheticLearnStack(registry: Registry, intake: Intake, activeFr
     items: [
       ...SERIES.map((key) => ({ key, kind: 'measured' as const, labels: { en: TRAFFIC[key][0], tr: TRAFFIC[key][1] } })),
       { key: 'sign-in', kind: 'measured', labels: { en: 'Sign-in entry', tr: 'Oturum açma girişi' } },
-      { key: 'recording', kind: 'manual', labels: { en: 'Recording processing', tr: 'Kayıt işleme' } },
+      { key: 'recording', kind: 'manual', labels: { en: 'Recording processing', tr: 'Ders videosu kayıtlarını işleme' } },
     ],
   });
   const components = new Map(registry.stores.environment(scope.envId)
@@ -64,6 +64,12 @@ interface ExampleTerminal {
   startedAt: number;
   observedAt: number;
 }
+interface JoinAdmission {
+  operation: string;
+  contributor: string;
+  startedAt: number;
+  region: 'a' | 'b';
+}
 export type LearnStackTerminal = ExampleTerminal & (
   { journey: 'join'; region: 'a' | 'b'; result: 'confirmed' | Failure } |
   { journey: Exclude<Series, 'join-a' | 'join-b'>; result: 'completed' | Failure }
@@ -83,6 +89,7 @@ export class LearnStackExporter {
   readonly buffer: ExportBuffer;
   readonly diagnostics = { qualifiedBuckets: 0, withheldBuckets: 0 };
   private readonly seen = new Map<string, Terminal>();
+  private readonly admissions = new Map<string, JoinAdmission>();
   private readonly buckets = new Map<number, Map<string, Terminal>>();
   private readonly incomplete = new Set<number>();
   private readonly started: number;
@@ -96,13 +103,29 @@ export class LearnStackExporter {
     this.closedThrough = this.started - MINUTE_MS;
   }
 
+  admitJoin(input: JoinAdmission): boolean {
+    const now = this.clock();
+    this.prune(now);
+    if (!this.validOperation(input) || !['a', 'b'].includes(input.region) || input.startedAt > now) return false;
+    const slot = minuteStartOf(input.startedAt);
+    if (slot < this.started || slot <= this.closedThrough || this.admissions.has(input.operation) || this.seen.has(input.operation)) return false;
+    if (this.admissions.size >= MAX_RETAINED_TERMINALS) {
+      this.incomplete.add(slot);
+      this.incomplete.add(minuteStartOf(input.startedAt + JOIN_DEADLINE_MS));
+      return false;
+    }
+    this.admissions.set(input.operation, { ...input });
+    return true;
+  }
+
   observe(input: LearnStackTerminal): boolean {
     const now = this.clock();
     this.prune(now);
-    if (!/^fixture-(?:school|institution)-[a-z0-9-]{1,38}$/u.test(input.contributor) || !isContractId(input.operation) ||
-        !Number.isSafeInteger(input.startedAt) || !Number.isSafeInteger(input.observedAt) ||
-        input.startedAt > input.observedAt || input.observedAt > now) return false;
+    if (!this.validOperation(input) || !Number.isSafeInteger(input.observedAt) || input.startedAt > input.observedAt || input.observedAt > now) return false;
     const join = input.journey === 'join';
+    const admission = this.admissions.get(input.operation);
+    if (join ? !admission || admission.region !== input.region || admission.startedAt !== input.startedAt || admission.contributor !== input.contributor
+      : admission !== undefined || !['enrollment', 'lesson-content', 'playback', 'live-media'].includes(input.journey)) return false;
     const series = join ? `join-${input.region}` as const : input.journey;
     const source: string = input.result;
     if (!Object.hasOwn(TRAFFIC, series) ||
@@ -137,9 +160,16 @@ export class LearnStackExporter {
       throw new RangeError('LearnStack export requires a closed UTC minute in order');
     }
     this.prune(now);
-    this.closedThrough = slot;
     const eligible = complete && slot >= this.prunedThrough && !this.incomplete.has(slot);
-    const terminals = eligible ? [...(this.buckets.get(slot)?.values() ?? [])] : [];
+    if (eligible) {
+      for (const admission of this.admissions.values()) {
+        const deadline = admission.startedAt + JOIN_DEADLINE_MS;
+        if (minuteStartOf(deadline) !== slot || this.seen.has(admission.operation)) continue;
+        this.observe({ ...admission, journey: 'join', result: 'timeout', observedAt: deadline });
+      }
+    }
+    this.closedThrough = slot;
+    const terminals = eligible && !this.incomplete.has(slot) ? [...(this.buckets.get(slot)?.values() ?? [])] : [];
     for (const series of SERIES) {
       const counts = emptyTrafficCounts();
       const contributors = new Map<string, number>();
@@ -174,6 +204,11 @@ export class LearnStackExporter {
     for (const at of this.incomplete) if (at <= slot) this.incomplete.delete(at);
   }
 
+  private validOperation(input: Pick<ExampleTerminal, 'operation' | 'contributor' | 'startedAt'>) {
+    return /^fixture-(?:school|institution)-[a-z0-9-]{1,38}$/u.test(input.contributor) && isContractId(input.operation) &&
+      Number.isSafeInteger(input.startedAt);
+  }
+
   private prune(now: number): void {
     const oldest = minuteStartOf(now - EXPORT_LIFETIME_MS);
     if (oldest <= this.prunedThrough) return;
@@ -181,5 +216,6 @@ export class LearnStackExporter {
     for (const at of this.buckets.keys()) if (at < oldest) this.buckets.delete(at);
     for (const at of this.incomplete) if (at < oldest) this.incomplete.delete(at);
     for (const [operation, terminal] of this.seen) if (terminal.endedAt < oldest) this.seen.delete(operation);
+    for (const [operation, admission] of this.admissions) if (admission.startedAt + JOIN_DEADLINE_MS < oldest) this.admissions.delete(operation);
   }
 }

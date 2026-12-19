@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { StoreManager } from '../src/db/stores.ts';
+import { Archives } from '../src/services/archive.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
 import { JOINT_CASES, localCandidate, rehearseOpening } from '../src/services/release.ts';
 import { outsideReadback } from '../src/services/domains.ts';
@@ -712,6 +713,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   const f = fixture(t);
   const people = await authorizePublisher(f);
   const opted = subscriber(f, 'retiring@example.test', ['entry']);
+  subscriber(f, 'retiring-second@example.test', ['entry']);
   const removal = f.consent.withdrawalProof(opted.management)!;
   f.projector.publish(f.beta);
   f.editorial.submit({ session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId,
@@ -719,12 +721,36 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
       stage: 'investigating', lang: 'en', text: 'An entry issue is being reviewed.', notify: true,
       reason: 'confirmed-impact', next: '2026-12-01T10:30:00Z' } });
   f.projector.publish(f.alpha);
-  assert.equal(f.delivery.plan(f.alpha.envId), 1);
+  assert.equal(f.delivery.plan(f.alpha.envId), 2);
   await sendAuthority(f, people);
+  let handedOff = '';
+  assert.equal(f.delivery.dispatch(f.alpha.envId, (message) => {
+    handedOff = message.id;
+    f.mail.put(message);
+    return { state: 'uncertain' };
+  }, 1), 1);
+  assert.ok(handedOff);
   const workload = f.intake.credential(f.alpha, { producer: 'alpha-export', kind: 'exporter', series: ['entry'] });
   const betaWorkload = f.intake.credential(f.beta, { producer: 'beta-export', kind: 'exporter', series: ['entry'] });
   const token = await f.intake.token(workload);
   const archive = f.archives.capture(f.alpha.envId);
+  function isolate(name: string) {
+    const db = new StoreManager(createConfig({ dataDir: path.join(f.config.dataDir, name), clock: f.config.clock, secret: f.config.secret }));
+    t.after(() => db.close());
+    return db;
+  }
+  const backup = isolate('archive-only');
+  const target = isolate('target-before-closure');
+  const at = '2026-12-01T10:00:00Z';
+  function registerTarget(store: StoreManager) {
+    store.registry.run('INSERT INTO organizations VALUES (?,?,?)', ['review','Review',at]);
+    store.registry.run('INSERT INTO products VALUES (?,?,?,?)', ['alpha','review','Alpha',at]);
+    store.registry.run('INSERT INTO environments VALUES (?,?,?,0,?)', [f.alpha.envId,'alpha','Alpha',at]);
+  }
+  registerTarget(target);
+  cpSync(f.config.archiveDir, backup.config.archiveDir, { recursive: true });
+  const independentArchives = new Archives(backup);
+  assert.equal(independentArchives.restore(f.alpha.envId, target, f.config.clock()).revision, archive.revision);
   const bulletin = new BulletinPublisher(f.config.bulletinDir, f.config.clock);
   t.after(() => bulletin.close());
   const custodian = 'independent-custodian';
@@ -744,10 +770,19 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.ok(approval);
   assert.equal((await action(people.requester, 'approve', approval)).status, 403);
   assert.equal((await action(people.reviewer, 'approve', approval)).status, 200);
-  assert.equal((await action(people.requester, 'apply', approval)).status, 409);
+  f.bindings.withdraw('alpha.localhost');
+  const incomplete = await action(people.requester, 'apply', approval);
+  assert.equal(incomplete.status, 409);
+  assert.match(await incomplete.text(), /independent withdrawal bulletin/u);
+  f.projector.publish(f.alpha);
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 200);
   const closed = bulletin.publish({ hostname, publisher: custodian, token: capability, expected: 1,
     text: 'This synthetic status page has been withdrawn.', lang: 'en', nextCheck: f.config.clock() + 60_000, withdraw: true });
+  f.stores.registry.exec(`CREATE TRIGGER synthetic_retirement_failure BEFORE INSERT ON environment_retirements
+    BEGIN SELECT RAISE(ABORT, 'synthetic registry outage'); END;`);
+  assert.throws(() => f.retirement.apply(people.requester.session, f.alpha.envId, approval), /synthetic registry outage/u);
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 200);
+  f.stores.registry.exec('DROP TRIGGER synthetic_retirement_failure');
   const applied = await action(people.requester, 'apply', approval);
   assert.equal(applied.status, 200);
   assert.match(await applied.text(), /Local cleanup complete/u);
@@ -771,7 +806,11 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.ok(await f.intake.token(betaWorkload));
   assert.throws(() => f.delivery.authorityChange(f.alpha), AppError);
   assert.equal(f.delivery.dispatch(f.alpha.envId, () => assert.fail('retired delivery handed off')), 0);
-  assert.equal(f.stores.environment(f.alpha.envId).get<{ state: string }>('SELECT state FROM delivery_intents')?.state, 'cancelled');
+  assert.deepEqual(f.stores.environment(f.alpha.envId).all<{ state: string }>('SELECT state FROM delivery_intents ORDER BY state')
+    .map(({ state }) => state), ['cancelled', 'uncertain']);
+  assert.equal(f.mail.receipt(handedOff), `local-${handedOff}`);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(f.config.mailDir, `${handedOff}.json`), 'utf8')),
+    { id: handedOff, kind: 'notice', minimized: true });
   assert.equal(f.stores.environment(f.alpha.envId).get<{ contact_cipher: null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);
   assert.equal(f.consent.status(opted.management), undefined);
   const service = createIngestApp(f.config, f.intake);
@@ -785,6 +824,10 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
     body: new URLSearchParams({ proof: removal }) })).status, 200);
   assert.ok(f.stores.environment(f.alpha.envId).get('SELECT id FROM privacy_requests'));
   assert.ok(f.archives.read(f.alpha.envId, archive.revision));
+  cpSync(f.config.archiveDir, backup.config.archiveDir, { recursive: true });
+  const retiredTarget = isolate('target-after-closure');
+  registerTarget(retiredTarget);
+  assert.throws(() => independentArchives.restore(f.alpha.envId, retiredTarget, f.config.clock(), archive.revision), /retired/u);
   assert.throws(() => f.domains.reserve(people.requester.session, f.beta, 'alpha.localhost'), /cooling down/u);
   f.flushProjections();
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);

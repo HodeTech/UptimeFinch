@@ -294,7 +294,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const retirementLinks = stores.listActiveEnvironmentIds().flatMap((envId) => {
       const info = stores.getActiveEnvironmentInfo(envId);
       if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
-      return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retire">${escapeHtml(info.name)}</a></li>`];
+      return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retire">${escapeHtml(info.name)} · ${escapeHtml(envId)}</a></li>`];
     });
     const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Fresh verification</h2>
       <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}${hidden('return', 'workspace')}
@@ -305,7 +305,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ? `<section class="card"><h2>Environment retirement</h2><ul>${retirementLinks.join('')}</ul></section>` : ''), session));
   });
 
-  function retirementPage(c: Context, session: StaffSession, envId: string, message = '', approval = '') {
+  function retirementPage(c: Context, session: StaffSession, envId: string, message = '', approval = '', status: 200 | 409 | 412 = 200) {
     const target = retirement.inspect(session, envId);
     const name = stores.getEnvironmentInfo(envId)!.name;
     const state = target.retiredAt === null ? `<p>Retirement withdraws all pages in this environment, revokes its writers and stops new mail.
@@ -316,8 +316,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <p><button name="action" value="request">Request retirement</button> <button name="action" value="approve">Approve retirement</button>
       <button name="action" value="apply">Retire environment</button></p></form>`
       : `<p>Retirement recorded at ${timeTag(formatUtc(target.retiredAt))}.</p>`;
-    return c.html(staffHtml(`Retire ${name}`, `<p>Environment <code>${escapeHtml(envId)}</code></p>${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}${state}
-      <p><a href="/staff">Back to status pages</a></p>`, session));
+    return c.html(staffHtml(`Retire ${name}`, `<p>Environment <code>${escapeHtml(envId)}</code></p>
+      ${message ? `<p role="${status === 200 ? 'status' : 'alert'}">${escapeHtml(message)}</p>` : ''}${state}
+      <p><a href="/staff">Back to status pages</a></p>`, session), status);
   }
   app.get('/staff/environments/:env/retire', (c) => retirementPage(c, user(c), c.req.param('env')));
   app.post('/staff/environments/:env/retire', async (c) => {
@@ -336,8 +337,13 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       return retirementPage(c, session, envId, 'Retirement approved. The requester can apply it.', approvalId);
     }
     if (action !== 'apply') throw new AppError(422, 'invalid', 'retirement action unavailable');
-    const result = retirement.apply(session, envId, approvalId);
-    return retirementPage(c, session, envId, result.cleanupComplete ? 'Local cleanup complete.' : 'Publication is withdrawn. Local cleanup is pending.');
+    try {
+      const result = retirement.apply(session, envId, approvalId);
+      return retirementPage(c, session, envId, result.cleanupComplete ? 'Local cleanup complete.' : 'Publication is withdrawn. Local cleanup is pending.');
+    } catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 412)) throw error;
+      return retirementPage(c, session, envId, error.message, approvalId, error.status);
+    }
   });
   function workspace(c: Context, session: StaffSession, env: string, pageId: string, submitted?: Record<string, unknown>, message?: string, conflict = false) {
     const { page, scope } = scopeFor(session, env, pageId);

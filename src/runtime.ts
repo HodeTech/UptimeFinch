@@ -35,7 +35,7 @@ export function createRuntime(config: AppConfig) {
   const delivery = new Delivery(stores, consent, controls, audit, mail);
   const domains = new Domains(stores, staff, controls, audit, projector);
   const archives = new Archives(stores);
-  const retirement = new Retirement(stores, staff, controls, audit, consent, delivery);
+  const retirement = new Retirement(stores, staff, controls, audit, consent, delivery, archives, mail);
 
   function flushProjections(): void {
     retirement.finishPending();

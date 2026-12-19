@@ -6,7 +6,7 @@ import type { StoreManager } from '../db/stores.ts';
 import { envDatabasePath } from '../config.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
 import { DAY_MS } from '../domain/time.ts';
-import { atomicFile } from '../lib/atomic-file.ts';
+import { atomicFile, fsyncDirectory } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { LocalMailSink } from './mail.ts';
@@ -83,6 +83,18 @@ export class Archives {
 
   private directory(envId: string) { return safeDataPath(this.source.config.archiveDir, envId); }
   private label(envId: string) { return `statustide/archive/${envId}`; }
+
+  private retirementFile(envId: string) { return path.join(this.directory(envId), 'retired'); }
+
+  fenceRetirement(envId: string): void {
+    ensureDirectory(this.directory(envId));
+    atomicFile(this.retirementFile(envId), 'retired\n');
+  }
+
+  undoRetirementFence(envId: string): void {
+    fs.rmSync(this.retirementFile(envId), { force: true });
+    if (fs.existsSync(this.directory(envId))) fsyncDirectory(this.directory(envId));
+  }
 
   capture(envId: string, forceCheckpoint = false): { revision: number; capturedAt: number; bytes: number; segment: boolean } {
     const environment = this.source.getEnvironmentInfo(envId);
@@ -162,8 +174,9 @@ export class Archives {
   restore(envId: string, target: StoreManager, expectedThrough: number, selectedRevision?: number): {
     revision: number; checkpointGapMs: number; contactsHeld: number; restoredWatermark: number | null;
   } {
-    if (!this.source.getActiveEnvironmentInfo(envId) || !target.getActiveEnvironmentInfo(envId)) {
-      throw new AppError(403, 'scope', 'active source and isolated target are required');
+    if (this.source.registry.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId]) ||
+        fs.statSync(this.retirementFile(envId), { throwIfNoEntry: false }) || !target.getActiveEnvironmentInfo(envId)) {
+      throw new AppError(403, 'scope', 'retired or invalid restore scope');
     }
     const src = envDatabasePath(this.source.config, envId);
     const dest = envDatabasePath(target.config, envId);

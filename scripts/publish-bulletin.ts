@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import { loadReaderConfig } from '../src/config.ts';
 import { parseUtc } from '../src/domain/time.ts';
 import { atomicFile } from '../src/lib/atomic-file.ts';
 import { BulletinPublisher } from '../src/services/bulletin.ts';
@@ -10,8 +10,8 @@ if (fs.statSync(custodyFile).mode & 0o077) throw new Error('restrict the custody
 const custody = JSON.parse(fs.readFileSync(custodyFile, 'utf8')) as { host: string; publisher: string; token: string; revision: number };
 const copy = JSON.parse(fs.readFileSync(copyFile, 'utf8')) as { text: string; lang: 'en' | 'tr'; nextCheck: string; withdraw?: true };
 if (copy.withdraw !== undefined && copy.withdraw !== true) throw new Error('withdraw must be true when present');
-const capability = new BulletinPublisher(process.env.STATUSTIDE_BULLETIN_DIR ??
-  path.join(path.resolve(process.env.STATUSTIDE_DATA_DIR ?? './data'), 'bulletin'), Date.now);
+const config = loadReaderConfig();
+const capability = new BulletinPublisher(config.bulletinDir, config.clock);
 try {
   const pending = `${custodyFile}.replacement`;
   let recovered = false;

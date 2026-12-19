@@ -25,8 +25,7 @@ if (ingestApp && runtime && writerConfig) {
   addConsentRoutes(ingestApp, writerConfig, runtime.consent);
   addFeedbackRoute(ingestApp, runtime.delivery);
 }
-const bulletin = new BulletinReader(path.join(process.env.STATUSTIDE_BULLETIN_DIR ??
-  path.join(path.dirname(config.snapshotDir), 'bulletin'), 'public'), config.clock);
+const bulletin = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);
 const staffHost = writerConfig && new URL(writerConfig.staffOrigin).host;
 const jobs = runtime && setInterval(() => {
   try {
