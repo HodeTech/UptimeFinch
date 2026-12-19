@@ -673,6 +673,8 @@ test('local release requires version-pinned authority and restores the prior bin
   const input = { bindings: f.bindings, next, authority, sendsHeld: () => true, clock: f.config.clock,
     readback: { a: unavailable, b: unavailable } };
   await assert.rejects(rehearseOpening({ ...input, candidate: incomplete }), AppError);
+  await assert.rejects(rehearseOpening({ ...input, candidate: passed, next: { ...next, expiresAt: 'invalid' } }));
+  assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
   await assert.rejects(rehearseOpening({ ...input, candidate: passed }), AppError);
   assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
   const withdraw = async () => {

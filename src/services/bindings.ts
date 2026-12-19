@@ -27,6 +27,7 @@ export class PublishedBindings {
         (binding.trial !== undefined && !isContractId(binding.trial))) {
       throw new Error('invalid public binding');
     }
+    if (expires !== undefined) parseUtc(expires);
     ensureDirectory(this.directory);
     const file = this.file(binding.hostname);
     const bytes = JSON.stringify({
@@ -61,7 +62,7 @@ export class PublishedBindings {
       if (record.hostname !== hostname || !isContractId(record.envId) || !isContractId(record.pageId) ||
           !isContractId(record.id) || !isContractId(record.publicKey) || !Number.isSafeInteger(record.generation) ||
           record.generation < 1 || (record.trial !== undefined && !isContractId(record.trial)) ||
-          (record.expires && !Number.isFinite(parseUtc(record.expires)))) return undefined;
+          (record.expires !== undefined && !Number.isFinite(parseUtc(record.expires)))) return undefined;
       return { ...record, fallbackUrl: localFallback(record.fallbackUrl), expiresAt: record.expires };
     } catch {
       return undefined;
