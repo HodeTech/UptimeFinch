@@ -7,3 +7,9 @@
 - **Decide.** Hold on incompatible fields, stale response marked healthy, unverified recovery, unsafe disclosure, unresolved consent, missing publisher or any failed mandatory gate. Obtain explicit authority by environment. Portal retains its own opening decision.
 - **Activate.** Promote readers before writers. Check a new scope before widening. Keep all new delivery off until verified. Record an independent read of both addresses, no invented live incident. Review error rate and cursor age through at least three finalized minutes.
 - **Reverse.** Pause new effects. Disable incompatible producer, fence old jobs and revert to the previous compatible reader and writer. Retain evidence and suppression state. Withdraw unsafe aliases or projections and use fallback. Never reverse product transactions. Reconcile receipts and permissions, repeat failing scenarios and record a fresh decision.
+
+## Local qualification and opening rehearsal
+
+Run `npm run qualify:local` from the candidate revision. The command checks the repository, replays observation loss, measures 50, 150 and 300 synthetic terminal outcomes, reads the scoped page under a burst, verifies independent bulletin readback and exercises rollback. Its report records a local result per H case alongside the unverified joint gate. The cost row uses the repository planning model.
+
+Run `STATUSTIDE_BROWSER=/path/to/chromium npm run check:ui` for the local 320 CSS-pixel, keyboard skip link and accessibility-tree smoke checks. A local opening requires an explicit candidate-bound synthetic authorization and successful readback. Public opening remains held until accountable owners attach external evidence and independent approval.

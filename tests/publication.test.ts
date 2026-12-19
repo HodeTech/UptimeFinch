@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { StoreManager } from '../src/db/stores.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
+import { JOINT_CASES, localCandidate, rehearseOpening } from '../src/services/release.ts';
 import { outsideReadback } from '../src/services/domains.ts';
 import { createConfig } from '../src/config.ts';
 import { parseUtc } from '../src/domain/time.ts';
@@ -645,4 +646,22 @@ test('encrypted ordered archive restore preserves history and holds restored con
   assert.equal(isolated.get<{ unknown: number }>('SELECT unknown FROM day_rollups')?.unknown, 1);
   assert.equal(isolated.get<{ contact_cipher: string | null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);
   assert.equal(isolated.get<{ hold_reason: string }>('SELECT hold_reason FROM send_authority')?.hold_reason, 'restore');
+});
+
+test('local release requires version-pinned authority and restores the prior binding on failed readback', async (t) => {
+  const f = fixture(t);
+  f.projector.publish(f.alpha);
+  const previous = f.bindings.find('alpha.localhost')!;
+  const options = { revision: 'abc1234', fixture: 'review-one', map: 'map-one', method: 'M1' as const };
+  const incomplete = localCandidate({ ...options, evidence: [] });
+  const passed = localCandidate({ ...options, evidence: JOINT_CASES.map((caseId) => ({ case: caseId, passed: true, source: 'Qualified local fixture' })) });
+  const next = { ...previous, generation: previous.generation + 1 };
+  const authority = { mode: 'local-synthetic' as const, candidateId: passed.id, expectedHost: next.hostname, authorizedBy: 'review-owner' };
+  const input = { bindings: f.bindings, next, authority, sendsHeld: () => true,
+    readback: async () => [{ vantage: 'a' as const, main: 'unavailable' as const, fallback: 'readable' as const }] };
+  await assert.rejects(rehearseOpening({ ...input, candidate: incomplete }), AppError);
+  await assert.rejects(rehearseOpening({ ...input, candidate: passed }), AppError);
+  assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
+  assert.equal(passed.publicOpening, 'held');
+  assert.ok(passed.externalGates.length > 0);
 });
