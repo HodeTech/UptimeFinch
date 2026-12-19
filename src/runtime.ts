@@ -19,10 +19,10 @@ export function createRuntime(config: AppConfig) {
   const staff = new StaffAccess(stores, audit);
   const controls = new Controls(stores, staff, audit);
   const registry = new Registry(stores, audit);
-  const editorial = new Editorial(stores, staff, audit);
+  const snapshots = new SnapshotFiles(config.snapshotDir, config.clock);
+  const editorial = new Editorial(stores, staff, audit, snapshots);
   const intake = new Intake(stores, audit);
   const evaluator = new Evaluator(stores, staff, audit);
-  const snapshots = new SnapshotFiles(config.snapshotDir, config.clock);
   const projector = new Projector(stores, snapshots);
   const maintenance = new MaintenanceClock(stores, audit);
   const mail = new LocalMailSink(config.mailDir);

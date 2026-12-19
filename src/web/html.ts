@@ -58,7 +58,7 @@ const COPY = {
     noHistory: 'No observation history is available for this period.', corrected: 'Measurement corrected',
     gaps: 'Minutes unknown', availability: 'Observed availability', coverage: 'Measurement coverage', success: 'Request success',
     timeline: 'Public timeline', newer: 'Newer entries', older: 'Older entries', correction: 'Correction of revision',
-    partialPeriod: 'Partial observation period', gap: 'Coverage incomplete', known: 'Known minutes',
+    partialPeriod: 'Partial observation period', gap: 'Coverage incomplete', known: 'Known minutes', provisional: 'Provisional', superseded: 'Superseded by a correction',
   },
   tr: {
     publicStatus: 'Hizmet durumu', operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
@@ -71,7 +71,7 @@ const COPY = {
     noHistory: 'Bu dönem için gözlem geçmişi yok.', corrected: 'Ölçüm düzeltildi',
     gaps: 'Ölçülemeyen dakika', availability: 'Gözlemlenen kullanılabilirlik', coverage: 'Ölçüm kapsamı', success: 'Başarılı istekler',
     timeline: 'Kamusal zaman çizelgesi', newer: 'Daha yeni kayıtlar', older: 'Daha eski kayıtlar', correction: 'Düzeltilen sürüm',
-    partialPeriod: 'Kısmi gözlem dönemi', gap: 'Ölçüm kapsamı eksik', known: 'Ölçülen dakika',
+    partialPeriod: 'Kısmi gözlem dönemi', gap: 'Ölçüm kapsamı eksik', known: 'Ölçülen dakika', provisional: 'Sonuçlar geçici', superseded: 'Düzeltmeyle değiştirildi',
   },
 } as const;
 
@@ -174,12 +174,14 @@ export function historyHtml(read: ReadStatus, zone: string, page: number, compon
       <p><button>${copy.apply}</button></p></form>
     <section class="card"><h2>${copy.history}</h2>${windows.length === 0 ? `<p>${copy.noHistory}</p>` : `<ul class="rows">
       ${windows.slice(offset, offset + perPage).map((item) => `<li><strong>${escapeHtml(item.period)} UTC · ${escapeHtml(labels.get(item.componentKey) ?? item.componentKey)}</strong>
-      <p>${STATES[lang][item.state]}${item.hasGaps ? ` · ${copy.gap}` : ''}${item.partial ? ` · ${copy.partialPeriod}` : ''}${item.corrected ? ` · ${copy.corrected}` : ''}</p>
+      <p>${STATES[lang][item.state]}${item.hasGaps ? ` · ${copy.gap}` : ''}${item.partial ? ` · ${copy.partialPeriod}` : ''}${item.provisional ? ` · ${copy.provisional}` : ''}${item.corrected ? ` · ${copy.corrected}` : ''}</p>
+      ${item.amendedAt ? `<p>${timeTag(item.amendedAt, lang, zone)}</p>` : ''}
       ${item.expected !== undefined ? `<p>${copy.known} ${item.expected - (item.unknown ?? 0)} / ${item.expected}</p>` : ''}
       ${item.availability ? `<p>${copy.availability} ${escapeHtml(item.availability)}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${escapeHtml(item.coverage)}</p>` : ''}
       ${item.success ? `<p>${copy.success} ${escapeHtml(item.success)}</p>` : ''}</li>`).join('')}</ul>`}</section>
     ${updates.length ? `<section class="card"><h2>${copy.timeline}</h2><ol class="rows">${updates.slice(offset, offset + perPage).map((item) => `<li>
       <h3>${escapeHtml(stageLabel(item.stage, lang))} · ${timeTag(item.published, lang, zone)}</h3>
+      ${item.superseded ? `<p><strong>${copy.superseded}</strong></p>` : ''}
       ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}
       ${item.lang !== lang ? `<p>${copy.pending}</p>` : ''}<p class="notice-copy" lang="${item.lang}">${escapeHtml(item.text)}</p>
       ${item.begins && item.ends ? `<p>${timeTag(item.begins, lang, zone)} – ${timeTag(item.ends, lang, zone)}</p>` : ''}</li>`).join('')}</ol></section>` : ''}

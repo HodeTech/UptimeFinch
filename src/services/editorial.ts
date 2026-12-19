@@ -8,6 +8,7 @@ import type { StoreManager } from '../db/stores.ts';
 import type { AuditService } from './audit.ts';
 import { pageFor, requestProjection, type PageScope } from './registry.ts';
 import type { StaffAccess, StaffSession } from './staff.ts';
+import type { SnapshotFiles } from './snapshots.ts';
 
 export interface EditorialReceipt {
   report: string;
@@ -32,6 +33,7 @@ export interface PublicUpdateRow {
   impact: 'down' | 'degraded' | 'operational' | 'unknown' | null;
   until_at: string | null;
   source_revision: number | null;
+  masked_at?: string | null;
 }
 
 interface ReportRow {
@@ -94,7 +96,32 @@ function validatePublication(command: ValidatedEditorialCommandV1, report: Repor
 }
 
 export class Editorial {
-  constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService) {}
+  constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService,
+    private readonly files: SnapshotFiles) {}
+
+  mask(session: StaffSession, scope: PageScope, reportKey: string, revision: number, reason: string): void {
+    if (!isContractId(reportKey) || !Number.isSafeInteger(revision) || revision < 1 || !isContractId(reason)) {
+      throw new AppError(422, 'invalid', 'provide a report, revision and opaque review reason');
+    }
+    this.stores.registry.transaction(() => {
+      this.staff.requireFresh(session);
+      this.staff.requireGrant(session, scope, ['privacy_reviewer']);
+      const db = this.stores.environment(scope.envId);
+      db.transaction(() => {
+        const row = db.get<{ id: string; report_id: string; action: string; source_revision: number | null }>(`SELECT u.id,u.report_id,u.action,u.source_revision FROM updates u JOIN reports r ON r.id=u.report_id
+          WHERE r.key=? AND u.page_id=? AND u.env_id=? AND u.revision=? AND u.public_visible=1`, [reportKey, scope.pageId, scope.envId, revision]);
+        if (!row) throw new AppError(404, 'missing', 'public revision unavailable');
+        const root = row.action === 'translate' ? row.source_revision ?? revision : revision;
+        const at = formatUtc(Math.floor(this.stores.config.clock() / 1_000) * 1_000);
+        db.run(`UPDATE updates SET masked_at=? WHERE report_id=? AND (revision=? OR source_revision=? AND action='translate')`,
+          [at, row.report_id, root, root]);
+        requestProjection(this.stores, scope, 'privacy-mask');
+        this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'editorial.mask', targetType: 'update',
+          targetId: row.id, outcome: 'allowed', detail: { revision, reason } });
+        this.files.maskRevision(scope, reportKey, root);
+      });
+    });
+  }
 
   verifyRecovery(session: StaffSession, scope: PageScope, reportKey: string, reference: string): void {
     if (!isContractId(reference) || !isContractId(reportKey)) throw new AppError(422, 'invalid', 'provide an opaque verification reference');
@@ -216,7 +243,8 @@ export class Editorial {
               if (command.stage === 'awaiting-verification' || (command.stage === 'active' && report?.current_stage !== 'active')) {
                 throw new AppError(409, 'conflict', 'maintenance clock controls start and end');
               }
-              if (command.stage === 'cancelled' && (!previousInterval?.begins_at || now >= parseUtc(previousInterval.begins_at))) {
+              if ((command.stage === 'cancelled' || (command.stage === 'scheduled' && report?.current_stage === 'scheduled')) &&
+                  (!previousInterval?.begins_at || now >= parseUtc(previousInterval.begins_at))) {
                 throw new AppError(409, 'conflict', 'maintenance already began');
               }
               if (command.stage === 'active' && (!previousInterval || previousInterval.begins_at !== timestamp(command.beginsAt) ||

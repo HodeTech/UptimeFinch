@@ -16,7 +16,9 @@ export interface HistoryWindow {
   unknown?: number;
   hasGaps: boolean;
   partial: boolean;
+  provisional: boolean;
   corrected: boolean;
+  amendedAt?: string;
   coverage?: string;
   availability?: string;
   success?: string;
@@ -26,6 +28,7 @@ export interface HistoricalUpdate {
   key: string;
   revision: number;
   correctionOf: number | null;
+  superseded: boolean;
   stage: string;
   keys: string[];
   text: string;
@@ -52,6 +55,7 @@ interface WindowRow {
   revision: number;
   attempts: number;
   completed: number;
+  amended: number | null;
 }
 
 export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', now: number): PageHistory {
@@ -59,7 +63,7 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
   const granularity = page.numeric_granularity ?? 'day';
   const rows = db.all<WindowRow>(`SELECT p.public_key AS componentKey,p.label_en,p.label_tr,
     substr(m.day,1,?) AS period,SUM(m.down) AS down,SUM(m.degraded) AS degraded,SUM(m.operational) AS operational,
-    SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed
+    SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed,MAX(m.amended_at) AS amended
     FROM page_items p JOIN day_rollups m ON m.component_id=p.component_id
     WHERE p.env_id=? AND p.page_id=? AND p.active=1 AND (p.visible_until IS NULL OR p.visible_until>?) AND m.day>=?
     GROUP BY p.id,period ORDER BY period DESC,p.sort_order,p.public_key`,
@@ -67,9 +71,10 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
   const visible = new Set(db.all<{ public_key: string }>(`SELECT public_key FROM page_items WHERE env_id=? AND page_id=? AND active=1
     AND (visible_until IS NULL OR visible_until>?)`, [page.env_id, page.id, now]).map(({ public_key }) => public_key));
   const published = db.all<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id=u.report_id
-    WHERE u.env_id=? AND u.page_id=? AND u.public_visible=1 AND u.created_at>=? ORDER BY u.created_at DESC,u.rowid DESC LIMIT 300`,
+    WHERE u.env_id=? AND u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL AND u.created_at>=? ORDER BY u.created_at DESC,u.rowid DESC LIMIT 300`,
   [page.env_id, page.id, formatUtc(start)]);
   const translated = new Map<string, PublicUpdateRow>();
+  const superseded = new Set(published.filter((item) => item.action === 'correct').map((item) => `${item.report_key}:${item.source_revision}`));
   for (const item of published) {
     const index = `${item.logical_event_id}:${item.source_revision}`;
     if (item.action === 'translate' && item.lang === lang && !translated.has(index)) translated.set(index, item);
@@ -85,7 +90,9 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
         componentKey: row.componentKey, period: row.period,
         state: row.down > 0 ? 'down' : row.degraded > 0 ? 'degraded' : row.operational > 0 ? 'operational' : 'unknown',
         expected: allowed ? metrics.E : undefined, unknown: allowed ? row.unknown : undefined,
-        hasGaps: row.unknown > 0, partial: now < periodEnd || metrics.E !== (periodEnd - periodStart) / 60_000, corrected: row.revision > 0,
+        hasGaps: row.unknown > 0, partial: now < periodEnd || metrics.E !== (periodEnd - periodStart) / 60_000,
+        provisional: now < periodEnd + DAY_MS, corrected: row.revision > 0,
+        amendedAt: row.amended === null ? undefined : formatUtc(Math.floor(row.amended / 1_000) * 1_000),
         availability: allowed && metrics.K >= 20 ? metrics.observedAvailabilityDisplay : undefined,
         coverage: allowed && metrics.E >= 20 ? metrics.coverageDisplay ?? undefined : undefined,
         success: allowed && row.attempts >= 20 ? formatPercentOf(row.completed, row.attempts) : undefined,
@@ -98,6 +105,7 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
       const copy = translated.get(`${item.logical_event_id}:${item.revision}`) ?? item;
       return [{
         key: item.report_key, revision: item.revision, correctionOf: item.source_revision, stage: item.stage,
+        superseded: superseded.has(`${item.report_key}:${item.revision}`),
         keys, text: copy.text, lang: copy.lang, published: item.created_at,
         begins: item.begins_at ?? undefined, ends: item.ends_at ?? undefined,
       }];
@@ -118,7 +126,7 @@ export class MaintenanceClock {
       const schedules = db.all<PublicUpdateRow & { report_id: string; page_id: string; author_id: string }>(
         `SELECT u.*,r.key AS report_key FROM reports r JOIN updates u ON r.id=u.report_id
         WHERE r.env_id=? AND r.kind='maintenance' AND r.current_stage IN ('scheduled','active')
-        AND u.public_visible=1 AND u.action<>'translate' AND u.logical_event_id=(
+        AND u.public_visible=1 AND u.masked_at IS NULL AND u.action<>'translate' AND u.logical_event_id=(
           SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1
         ) AND u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id AND v.logical_event_id=u.logical_event_id AND v.action<>'translate')
         AND ((r.current_stage='scheduled' AND u.begins_at<=?) OR (r.current_stage='active' AND u.ends_at<=?))

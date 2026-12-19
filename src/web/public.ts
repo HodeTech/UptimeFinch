@@ -60,8 +60,8 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       c.header('Content-Language', lang);
       if (!json) c.header('Vary', 'Accept-Language');
       const deadline = Math.min(parseUtc(read.status.expires), binding.expiresAt ? parseUtc(binding.expiresAt) : Infinity);
-      const numeric = historical && read.history.windows.some((item) => item.availability || item.coverage || item.success);
-      if (read.status.stale || now >= deadline || numeric) {
+      const numeric = historical && read.history.windows.some((item) => item.expected !== undefined || item.availability || item.coverage || item.success);
+      if (read.status.stale || now >= deadline || numeric || read.status.notices.length > 0 || (historical && read.history.updates.length > 0)) {
         c.header('Cache-Control', 'no-store');
       } else {
         const ttl = Math.min(30, Math.floor((deadline - now) / 1000));

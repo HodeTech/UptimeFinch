@@ -166,9 +166,10 @@ export class Consent {
           db.run('DELETE FROM verification_cleanup WHERE id=?', [row.id]);
         } catch { /* Retry when the local sink becomes available. */ }
       }
-      for (const row of db.all<{ id: string; outbox_cipher: string }>(
-        'SELECT id,outbox_cipher FROM verification_challenges WHERE expires_at>? AND outbox_cipher IS NOT NULL LIMIT 20', [now])) {
+      for (const row of db.all<Challenge & { outbox_cipher: string }>(
+        'SELECT * FROM verification_challenges WHERE expires_at>? AND outbox_cipher IS NOT NULL LIMIT 20', [now])) {
         try {
+          if (!this.publishedFor(envId, row)) continue;
           const message = JSON.parse(decryptText(this.stores.config.secret, `statustide/verify-mail/${row.id}`, row.outbox_cipher)) as SinkMessage;
           this.sink.put(message);
           db.run('UPDATE verification_challenges SET outbox_cipher=NULL WHERE id=?', [row.id]);
@@ -189,12 +190,7 @@ export class Consent {
         AND binding_generation = ? AND expires_at > ?`,
       [proof.pageId, this.digest('verify', proof.envId, proof.pageId, proof.token), proof.generation, now]);
       if (!row) return undefined;
-      const binding = this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
-        WHERE id = ? AND env_id = ? AND page_id = ? AND generation = ? AND state = 'active'`,
-      [row.binding_id, proof.envId, proof.pageId, proof.generation]);
-      const published = binding && this.bindings.find(binding.hostname);
-      if (!published || published.id !== row.binding_id || published.generation !== row.binding_generation ||
-          published.envId !== proof.envId || published.pageId !== proof.pageId) return undefined;
+      if (!this.publishedFor(proof.envId, row)) return undefined;
       const target = pageFor(this.stores, proof.envId, proof.pageId);
       if (!target) return undefined;
       const options = this.assertPreferences(proof, JSON.parse(row.options_json) as Preferences);
@@ -228,13 +224,22 @@ export class Consent {
     return result;
   }
 
+  private publishedFor(envId: string, row: Challenge): boolean {
+    const binding = this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
+      WHERE id=? AND env_id=? AND page_id=? AND generation=? AND state='active'`,
+    [row.binding_id, envId, row.page_id, row.binding_generation]);
+    const active = binding && this.bindings.find(binding.hostname);
+    return Boolean(active && active.id === row.binding_id && active.generation === row.binding_generation &&
+      active.envId === envId && active.pageId === row.page_id);
+  }
+
   preview(input: string) {
     const proof = this.decode(input);
     if (!proof || !this.stores.getEnvironmentInfo(proof.envId)) return undefined;
     const row = this.stores.environment(proof.envId).get<Challenge>(`SELECT * FROM verification_challenges
       WHERE page_id=? AND verification_digest=? AND binding_generation=? AND expires_at>?`,
     [proof.pageId, this.digest('verify', proof.envId, proof.pageId, proof.token), proof.generation, this.stores.config.clock()]);
-    if (!row) return undefined;
+    if (!row || !this.publishedFor(proof.envId, row)) return undefined;
     const target = pageFor(this.stores, proof.envId, proof.pageId);
     if (!target) return undefined;
     const options = JSON.parse(row.options_json) as Preferences;
@@ -309,6 +314,14 @@ export class Consent {
     return this.stores.registry.transaction(() => db.transaction(() => {
       const current = this.status(input);
       if (!current) return undefined;
+      const binding = db.get<{ binding_id: string }>('SELECT binding_id FROM consent_generations WHERE subscription_id=? AND generation=?',
+        [row.id, row.generation]);
+      const host = binding && this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
+        WHERE id=? AND page_id=? AND env_id=? AND generation=? AND state='active'`, [binding.binding_id, proof.pageId, proof.envId, proof.generation]);
+      const published = host && this.bindings.find(host.hostname);
+      if (!published || published.id !== binding?.binding_id || published.generation !== proof.generation) {
+        throw new AppError(403, 'scope', 'preference changes require the current page binding');
+      }
       if ((options.pageWide && !current.pageWide) || (options.incidents && !current.incidents) ||
           (options.maintenance && !current.maintenance) || (!current.pageWide && options.keys.some((key) => !current.keys.includes(key)))) {
         throw new AppError(422, 'invalid', 'verify expanded preferences through the public page');
@@ -344,30 +357,35 @@ export class Consent {
   }
 
   requestDeletion(input: string): void {
-    const found = this.withdrawalLookup(input);
-    if (!found) return;
-    this.withdraw(input);
-    const { proof, row } = found;
-    this.stores.environment(proof.envId).run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
-      [`erasure-${randomUUID()}`, proof.pageId, row.id, row.generation, this.stores.config.clock()]);
+    this.endSubscription(input, true);
   }
 
   withdraw(input: string): void {
-    const found = this.withdrawalLookup(input);
-    if (!found || !found.row.active) return;
-    const { proof, row } = found;
-    const at = this.stores.config.clock();
-    this.recordRemoval(proof.envId, proof.pageId, row.id, row.generation, at);
-    const db = this.stores.environment(proof.envId);
-    db.transaction(() => {
-      if (db.run(`UPDATE subscriptions SET active=0,revoked_at=?,purge_at=?,contact_cipher=NULL
-        WHERE id=? AND generation=? AND active=1`, [at, at, row.id, row.generation]).changes !== 1) return;
-      db.run('UPDATE consent_generations SET revoked_at = ? WHERE subscription_id = ? AND generation = ?', [at, row.id, row.generation]);
-      const pending = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
-      if (pending) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [pending.id]);
-      db.run('DELETE FROM verification_challenges WHERE page_id = ? AND address_digest = ?', [proof.pageId, row.address_digest]);
-      this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
-        action: 'consent.withdrawn', targetType: 'subscription', targetId: row.id, outcome: 'allowed', detail: { generation: row.generation } });
+    this.endSubscription(input, false);
+  }
+
+  private endSubscription(input: string, remove: boolean): void {
+    this.stores.registry.transaction(() => {
+      const found = this.withdrawalLookup(input);
+      if (!found) return;
+      const { proof, row } = found;
+      const at = this.stores.config.clock();
+      const db = this.stores.environment(proof.envId);
+      db.transaction(() => {
+        if (row.active) {
+          this.recordRemoval(proof.envId, proof.pageId, row.id, row.generation, at);
+          db.run(`UPDATE subscriptions SET active=0,revoked_at=?,purge_at=?,contact_cipher=NULL
+            WHERE id=? AND generation=? AND active=1`, [at, at, row.id, row.generation]);
+          db.run('UPDATE consent_generations SET revoked_at=? WHERE subscription_id=? AND generation=?', [at, row.id, row.generation]);
+          const pending = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
+          if (pending) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [pending.id]);
+          db.run('DELETE FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
+          this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
+            action: 'consent.withdrawn', targetType: 'subscription', targetId: row.id, outcome: 'allowed', detail: { generation: row.generation } });
+        }
+        if (remove) db.run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
+          [`erasure-${randomUUID()}`, proof.pageId, row.id, row.generation, at]);
+      });
     });
   }
 

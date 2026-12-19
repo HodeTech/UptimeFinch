@@ -679,4 +679,33 @@ CREATE TRIGGER day_rollup_update AFTER UPDATE ON minute_history WHEN NEW.edition
 END;
 `,
   },
+  {
+    version: 12,
+    name: 'historical_copy_masks',
+    sql: `ALTER TABLE updates ADD COLUMN masked_at TEXT;`,
+  },
+  {
+    version: 13,
+    name: 'day_amendment_metadata',
+    sql: `
+ALTER TABLE day_rollups ADD COLUMN amended_at INTEGER;
+UPDATE day_rollups SET amended_at=(SELECT MAX(amended_at) FROM minute_history m WHERE m.component_id=day_rollups.component_id
+  AND m.edition='revised' AND strftime('%Y-%m-%d',m.slot/1000,'unixepoch')=day_rollups.day) WHERE corrected>0;
+DROP TRIGGER day_rollup_insert;
+CREATE TRIGGER day_rollup_insert AFTER INSERT ON minute_history WHEN NEW.edition='revised' BEGIN
+  INSERT INTO day_rollups (component_id,day,down,degraded,operational,unknown,corrected,attempts,completed)
+  VALUES (NEW.component_id,strftime('%Y-%m-%d',NEW.slot/1000,'unixepoch'),NEW.state='down',NEW.state='degraded',
+    NEW.state='operational',NEW.state='unknown',NEW.edition_revision>1,
+    CASE WHEN json_extract(NEW.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(NEW.detail_json,'$.traffic.N'),0) ELSE 0 END,
+    CASE WHEN json_extract(NEW.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(NEW.detail_json,'$.traffic.counts.ok'),0) ELSE 0 END)
+  ON CONFLICT(component_id,day) DO UPDATE SET down=down+excluded.down,degraded=degraded+excluded.degraded,
+    operational=operational+excluded.operational,unknown=unknown+excluded.unknown,corrected=corrected+excluded.corrected,
+    attempts=attempts+excluded.attempts,completed=completed+excluded.completed;
+END;
+CREATE TRIGGER day_rollup_amend AFTER UPDATE ON minute_history WHEN NEW.edition='revised' AND NEW.amended_at IS NOT NULL BEGIN
+  UPDATE day_rollups SET amended_at=MAX(COALESCE(amended_at,0),NEW.amended_at)
+    WHERE component_id=NEW.component_id AND day=strftime('%Y-%m-%d',NEW.slot/1000,'unixepoch');
+END;
+`,
+  },
 ];

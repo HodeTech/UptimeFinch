@@ -203,11 +203,11 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     catch (error) {
       if (error instanceof AppError && error.status === 403) {
         return c.html(staffHtml('Authenticator code could not be verified', `<p>Wait for a new code if you just signed in.</p>
-          <p><a href="/staff/authority">Return to staff authority</a></p>`, session), 403);
+          <p><a href="/staff">Return to status pages</a></p>`, session), 403);
       }
       throw error;
     }
-    return c.redirect('/staff/authority', 303);
+    return c.redirect(field(form, 'return') === 'workspace' ? '/staff' : '/staff/authority', 303);
   });
   app.post('/staff/invite', async (c) => {
     const session = user(c);
@@ -286,7 +286,11 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
       ? '<p><a href="/staff/authority">Staff authority</a></p>' : '';
-    return c.html(staffHtml('Status pages', settings + (links.length ? `<ul class="rows">${links.join('')}</ul>`
+    const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Fresh verification</h2>
+      <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}${hidden('return', 'workspace')}
+      <label for="fresh-code">Current authenticator code</label><input id="fresh-code" name="code" inputmode="numeric" required>
+      <p><button>Verify for five minutes</button></p></form></section>` : '';
+    return c.html(staffHtml('Status pages', settings + verify + (links.length ? `<ul class="rows">${links.join('')}</ul>`
       : '<p>No pages are available with your current access.</p>'), session));
   });
   function workspace(c: Context, session: StaffSession, env: string, pageId: string, submitted?: Record<string, unknown>, message?: string, conflict = false) {
@@ -342,6 +346,12 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <button name="action" value="apply">Apply disclosure decision</button></form></section>` : '';
     const privacyQueue = grants.some((grant) => grant.role === 'privacy_reviewer') ? db.all<{ id: string; requested_at: number }>(
       'SELECT id,requested_at FROM privacy_requests WHERE page_id=? AND reviewed_at IS NULL ORDER BY requested_at LIMIT 30', [pageId]) : [];
+    const maskPanel = grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Mask sensitive public text</h2>
+      <form method="post" action="${workspace}/mask">${hidden('csrf', session.csrf)}
+      <div class="field"><label for="mask-report">Report key</label><input id="mask-report" name="report" required></div>
+      <div class="field"><label for="mask-revision">Revision</label><input type="number" min="1" id="mask-revision" name="revision" required></div>
+      <div class="field"><label for="mask-reason">Opaque review reference</label><input id="mask-reason" name="reason" required></div>
+      <button>Mask public copy</button></form></section>` : '';
     const privacyPanel = privacyQueue.length ? `<section class="card"><h2>Deletion requests</h2><ul class="rows">
       ${privacyQueue.map((item) => `<li>${timeTag(formatUtc(Math.floor(item.requested_at / 1000) * 1000))}
       <form method="post" action="${workspace}/privacy">${hidden('csrf', session.csrf)}${hidden('request', item.id)}
@@ -394,7 +404,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + privacyPanel, session), conflict ? 412 : message ? 422 : 200);
+    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + privacyPanel + maskPanel, session), conflict ? 412 : message ? 422 : 200);
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
@@ -431,6 +441,16 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       if (error instanceof TimeFormatError) return workspace(c, session, env, page, undefined, 'Use a valid UTC checkpoint.');
       throw error;
     }
+    return c.redirect(`/staff/pages/${env}/${page}`, 303);
+  });
+
+  app.post('/staff/pages/:env/:page/mask', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const target = scopeFor(session, env, page);
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    editorial.mask(session, target.scope, field(form, 'report'), Number(field(form, 'revision')), field(form, 'reason'));
     return c.redirect(`/staff/pages/${env}/${page}`, 303);
   });
 

@@ -4,7 +4,7 @@ import type { StoreManager } from '../db/stores.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
 import { isContractId, validatePublicStatusV1, type PublicStatusNotice, type ValidatedPublicStatusV1 } from '../domain/contracts.ts';
 import { EVIDENCE_TTL_MS, evaluateSnapshot, rollupGroup, type RawState } from '../domain/m1/index.ts';
-import { formatUtc, parseUtc } from '../domain/time.ts';
+import { DAY_MS, formatUtc, parseUtc } from '../domain/time.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { PublishedBindings } from './bindings.ts';
 import { sha256Hex } from '../lib/crypto.ts';
@@ -51,6 +51,7 @@ interface LocalizedSnapshot {
   items: SnapshotItem[];
   notices: PublicStatusNotice[];
   history?: PageHistory;
+  noticeRevisions?: Record<string, number>;
 }
 
 interface Snapshot {
@@ -80,7 +81,7 @@ export interface ReadStatus {
   history: PageHistory;
 }
 
-function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number, withdrawals: ReadonlyMap<string, number> = new Map(), numericVersion?: number): ReadStatus {
+function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number, withdrawals: ReadonlyMap<string, number> = new Map(), numericVersion?: number, masks: readonly [string, number][] = []): ReadStatus {
   const scoped = snapshot.locales[locale];
   const items = scoped.items.map((item) => ({ ...item, visibleUntil: Math.min(item.visibleUntil ?? Infinity, withdrawals.get(item.key) ?? Infinity) }));
   const visible = items.filter((item) => now < item.visibleUntil);
@@ -104,6 +105,8 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
     evidence: visible, overrideDeadlines: deadlines, now,
   });
   const notices = scoped.notices.flatMap((notice) => {
+    const revision = scoped.noticeRevisions?.[notice.key];
+    if (masks.some(([key, masked]) => key === notice.key && (revision === undefined || revision === masked))) return [];
     const keys = notice.keys.filter((key) => visibleKeys.has(key));
     if (keys.length !== notice.keys.length || keys.length === 0) return [];
     const item = { ...notice, keys };
@@ -133,6 +136,8 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   });
   const history = scoped.history;
   const allowNumbers = numericVersion !== undefined && numericVersion === snapshot.numericVersion;
+  const historyCutoff = Math.floor(now / DAY_MS) * DAY_MS - 89 * DAY_MS;
+  const oldestDay = formatUtc(historyCutoff).slice(0, 10);
   return {
     title: scoped.title, status, fallbackUrl: binding.fallbackUrl,
     manualKeys: new Set(freshItems.filter((item) => item.manual).map((item) => item.key)),
@@ -142,12 +147,13 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
       recoveryChecks: item.expired ? 0 : item.presentation.recoveryChecks,
     }]] : [])),
     history: {
-      windows: (history?.windows ?? []).filter((item) => visibleKeys.has(item.componentKey)).map((item) => {
+      windows: (history?.windows ?? []).filter((item) => visibleKeys.has(item.componentKey) && item.period >= oldestDay.slice(0, item.period.length)).map((item) => {
         if (allowNumbers) return item;
         const { availability: _availability, coverage: _coverage, success: _success, expected: _expected, unknown: _unknown, ...qualitative } = item;
         return qualitative;
       }),
-      updates: (history?.updates ?? []).filter((item) => item.keys.every((key) => visibleKeys.has(key))),
+      updates: (history?.updates ?? []).filter((item) => item.keys.every((key) => visibleKeys.has(key)) &&
+        parseUtc(item.published) >= historyCutoff && !masks.some(([key, revision]) => key === item.key && revision === item.revision)),
     },
   };
 }
@@ -229,7 +235,7 @@ export class SnapshotFiles {
     )) {
       throw new Error('snapshot binding mismatch');
     }
-    const output = viewOf(artifact, binding, locale, now, this.withdrawals(directory), this.numericGate(directory));
+    const output = viewOf(artifact, binding, locale, now, this.withdrawals(directory), this.numericGate(directory), this.masks(directory));
     const deadline = Math.min(now + 30_000, parseUtc(output.status.expires));
     this.cache.delete(key);
     if (!output.status.stale && deadline > now) {
@@ -260,6 +266,30 @@ export class SnapshotFiles {
     const directory = safeDataPath(this.directory, scope.envId, scope.pageId);
     ensureDirectory(directory);
     atomicFile(path.join(directory, 'numeric-gate.json'), JSON.stringify({ version, approved }));
+  }
+
+  maskRevision(scope: Pick<PageScope, 'envId' | 'pageId'>, key: string, revision: number): void {
+    if (!isContractId(key) || !Number.isSafeInteger(revision) || revision < 1) throw new RangeError('invalid public revision');
+    const directory = safeDataPath(this.directory, scope.envId, scope.pageId);
+    ensureDirectory(directory);
+    const masks = this.masks(directory);
+    if (!masks.some(([existing, version]) => existing === key && version === revision)) masks.push([key, revision]);
+    atomicFile(path.join(directory, 'masks.json'), JSON.stringify(masks));
+  }
+
+  private masks(directory: string): [string, number][] {
+    const file = path.join(directory, 'masks.json');
+    try {
+      if (fs.statSync(file).size > 128 * 1024) throw new Error('revision masks exceed size limit');
+      const entries = JSON.parse(fs.readFileSync(file, 'utf8')) as [string, number][];
+      if (!Array.isArray(entries) || entries.some(([key, revision]) => !isContractId(key) || !Number.isSafeInteger(revision))) {
+        throw new Error('invalid revision masks');
+      }
+      return entries;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
   }
 
   private numericGate(directory: string): number | undefined {
@@ -323,12 +353,13 @@ export class Projector {
         const generatedAt = Math.floor(this.stores.config.clock() / 1_000) * 1_000;
         const currentReports = new Map<string, PublicUpdateRow>();
         for (const row of updates) {
-          if (row.action !== 'translate' && !currentReports.has(row.report_key)) currentReports.set(row.report_key, row);
+            if (row.action !== 'translate' && !currentReports.has(row.report_key)) currentReports.set(row.report_key, row);
         }
         const visibleKeys = new Set(activeItems.map((item) => item.public_key));
         const localized = (lang: Locale): LocalizedSnapshot => ({
           title: lang === 'en' ? target.page.title_en : target.page.title_tr,
           history: publicHistory(db, target.page, lang, generatedAt),
+          noticeRevisions: Object.fromEntries([...currentReports.values()].map((item) => [item.report_key, item.revision])),
           items: activeItems.map((item) => ({
             key: item.public_key, label: lang === 'en' ? item.label_en : item.label_tr, state: item.state ?? 'unknown',
             evidenceAt: item.last_at, inheritedEvidenceAt: item.inherited_at,
@@ -337,6 +368,7 @@ export class Projector {
             visibleUntil: item.visible_until ?? undefined,
           })),
           notices: [...currentReports.values()].flatMap((canonical) => {
+            if (canonical.masked_at) return [];
             const keys = JSON.parse(canonical.keys_json) as string[];
             if (keys.length === 0 || keys.some((key) => !visibleKeys.has(key))) return [];
             const translation = updates.find((update) => update.report_key === canonical.report_key &&
