@@ -68,7 +68,7 @@ interface Pointer {
   digest: string;
 }
 
-const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024;
+const MAX_ARTIFACT_BYTES = 6 * 1024 * 1024;
 
 export interface ReadStatus {
   title: string;
@@ -144,7 +144,7 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
     history: {
       windows: (history?.windows ?? []).filter((item) => visibleKeys.has(item.componentKey)).map((item) => {
         if (allowNumbers) return item;
-        const { availability: _availability, coverage: _coverage, success: _success, ...qualitative } = item;
+        const { availability: _availability, coverage: _coverage, success: _success, expected: _expected, unknown: _unknown, ...qualitative } = item;
         return qualitative;
       }),
       updates: (history?.updates ?? []).filter((item) => item.keys.every((key) => visibleKeys.has(key))),

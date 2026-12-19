@@ -16,6 +16,7 @@ const COPY = {
     confirm: 'Confirm email updates', confirmHelp: 'Confirm to activate the preferences requested for this page.',
     activated: 'Subscription verified', unavailable: 'Link unavailable', preferences: 'Email preferences',
     save: 'Save preferences', stop: 'Unsubscribe', withdraw: 'Email updates stopped',
+    delete: 'Request deletion', deletion: 'Deletion request received',
     withdrawHelp: 'Confirm to stop future email updates for this subscription.',
   },
   tr: {
@@ -25,6 +26,7 @@ const COPY = {
     confirm: 'E-posta güncellemelerini onayla', confirmHelp: 'Bu sayfa için seçtiğiniz tercihleri etkinleştirmek için onaylayın.',
     activated: 'Abonelik doğrulandı', unavailable: 'Bağlantı kullanılamıyor', preferences: 'E-posta tercihleri',
     save: 'Tercihleri kaydet', stop: 'Abonelikten çık', withdraw: 'E-posta güncellemeleri durduruldu',
+    delete: 'Silme talebi gönder', deletion: 'Silme talebi alındı',
     withdrawHelp: 'Bu aboneliğe ait yeni e-postaları durdurmak için onaylayın.',
   },
 } as const;
@@ -98,9 +100,16 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
   }
   app.get('/consent/confirm', (c) => {
     if (!hosted(c)) return c.notFound();
-    const lang = locale(c.req.query('lang'));
-    return c.html(page(COPY[lang].confirm, 'StatusTide', lang, `<p>${COPY[lang].confirmHelp}</p><form method="post">
-      ${hidden('proof', c.req.query('proof') ?? '')}${hidden('lang', lang)}<button>${COPY[lang].confirm}</button></form>`));
+    const proof = c.req.query('proof') ?? '';
+    const preview = consent.preview(proof);
+    const lang = preview?.options.lang ?? locale(c.req.query('lang'));
+    const copy = COPY[lang];
+    if (!preview) return c.html(page(copy.unavailable, 'StatusTide', lang, ''), 404);
+    const chosen = preview.options.pageWide ? copy.all : preview.choices
+      .filter((item) => preview.options.keys.includes(item.key)).map((item) => item.label).join(', ');
+    return c.html(page(copy.confirm, preview.title, lang, `<p>${copy.confirmHelp}</p>
+      <p>${escapeHtml(chosen)} · ${[preview.options.incidents ? copy.incidents : '', preview.options.maintenance ? copy.maintenance : ''].filter(Boolean).join(', ')}</p>
+      <form method="post">${hidden('proof', proof)}${hidden('lang', lang)}<button>${copy.confirm}</button></form>`));
   });
   app.post('/consent/confirm', async (c) => {
     if (!hosted(c)) return c.notFound();
@@ -120,8 +129,9 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     const copy = COPY[lang];
     if (!status) return c.html(page(copy.unavailable, 'StatusTide', lang, ''), 404);
     return c.html(page(copy.preferences, 'StatusTide', lang, `<form method="post">
-      ${hidden('proof', proof)}${formFields(lang, status.keys.map((key) => ({ key, label: key })), status)}
-      <p><button>${copy.save}</button></p></form><p><a href="/consent/unsubscribe?proof=${encodeURIComponent(proof)}&amp;lang=${lang}">${copy.stop}</a></p>`));
+      ${hidden('proof', proof)}${formFields(lang, consent.managementChoices(proof), status)}
+      <p><button>${copy.save}</button></p></form><p><a href="/consent/unsubscribe?proof=${encodeURIComponent(consent.withdrawalProof(proof) ?? '')}&amp;lang=${lang}">${copy.stop}</a></p>
+      <form method="post" action="/consent/delete">${hidden('proof', consent.withdrawalProof(proof) ?? '')}${hidden('lang', lang)}<button>${copy.delete}</button></form>`));
   });
   app.post('/consent/preferences', async (c) => {
     if (!hosted(c)) return c.notFound();
@@ -150,5 +160,13 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     const lang = locale(form.get('lang'));
     consent.withdraw(form.get('proof') ?? '');
     return c.html(page(COPY[lang].withdraw, 'StatusTide', lang, ''));
+  });
+  app.post('/consent/delete', async (c) => {
+    if (!hosted(c)) return c.notFound();
+    sameOrigin(c);
+    const form = await readForm(c, 4096);
+    const lang = locale(form.get('lang'));
+    consent.requestDeletion(form.get('proof') ?? '');
+    return c.html(page(COPY[lang].deletion, 'StatusTide', lang, ''));
   });
 }

@@ -419,11 +419,13 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   });
   assert.match(await (await f.app.request(`${origin}/subscribe?lang=tr`)).text(), /Sentetik e-posta adresi/u);
   assert.equal((await submit()).status, 202);
-  assert.equal((await submit()).status, 202);
-  assert.equal((await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin: 'http://beta.localhost' }, body: form })).status, 403);
-  const messages = readdirSync(f.config.mailDir).map((name) => JSON.parse(readFileSync(path.join(f.config.mailDir, name), 'utf8')) as {
+  const mailFiles = () => readdirSync(f.config.mailDir).map((name) => JSON.parse(readFileSync(path.join(f.config.mailDir, name), 'utf8')) as {
     to: string; verificationUrl: string;
   });
+  const oldMail = mailFiles()[0]!;
+  assert.equal((await submit()).status, 202);
+  assert.equal((await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin: 'http://beta.localhost' }, body: form })).status, 403);
+  const messages = [oldMail, ...mailFiles()];
   assert.equal(messages.length, 2);
   assert.equal(messages[0]?.to, 'Synthetic@example.test');
   const pending = f.stores.environment(f.alpha.envId).get<{ verification_digest: string }>(
@@ -442,11 +444,14 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   assert.match(accepted, /Abonelik doğrulandı/u);
   assert.equal(f.consent.status(management)?.lang, 'tr');
   assert.equal(f.consent.status(management.replace(f.alpha.pageId, f.beta.pageId)), undefined);
-  const unsubscribeUrl = `http://${f.config.serviceHost}:8787/consent/unsubscribe?proof=${encodeURIComponent(management)}`;
+  const oldWithdrawal = f.consent.withdrawalProof(management)!;
+  const updated = f.consent.narrow(management, { pageWide: false, keys: ['entry'], incidents: true, maintenance: false, lang: 'en' })!;
+  assert.equal(f.consent.status(updated)?.lang, 'en');
+  const unsubscribeUrl = `http://${f.config.serviceHost}:8787/consent/unsubscribe?proof=${encodeURIComponent(oldWithdrawal)}`;
   assert.equal((await service.request(unsubscribeUrl)).status, 200);
-  assert.equal(f.consent.status(management)?.incidents, true);
+  assert.equal(f.consent.status(updated)?.incidents, true);
   assert.equal((await service.request(unsubscribeUrl, { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) })).status, 204);
-  assert.equal(f.consent.status(management), undefined);
+  assert.equal(f.consent.status(updated), undefined);
   assert.equal(f.stores.environment(f.alpha.envId).get<{ contact_cipher: string | null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);
 });
 
@@ -459,11 +464,15 @@ test('maintenance time boundaries and immutable history remain visible without a
     begins: '2026-12-01T10:01:00Z', ends: '2026-12-01T10:02:00Z',
   };
   f.editorial.submit({ session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 0, intent: 'maintenance-one', body });
+  f.editorial.submit({ session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 1,
+    intent: 'maintenance-translation', body: { ...body, action: 'translate', sourceRevision: 1, lang: 'tr', text: 'Faturalandırma bakımı planlandı.' } });
   f.projector.publish(f.alpha);
   assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Scheduled · Billing/u);
   f.move(60_000);
   assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Maintenance in progress/u);
   f.maintenance.run(f.alpha.envId);
+  f.projector.publish(f.alpha);
+  assert.match(await (await f.app.request('http://alpha.localhost/?lang=tr')).text(), /Faturalandırma bakımı planlandı/u);
   f.move(60_000);
   f.maintenance.run(f.alpha.envId);
   f.projector.publish(f.alpha);
@@ -471,7 +480,7 @@ test('maintenance time boundaries and immutable history remain visible without a
   assert.match(history, /Awaiting verification/u);
   assert.match(history, /UTC\+03:00/u);
   assert.match(history, /No observation history/u);
-  assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 3);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 6);
 });
 
 test('dual-controlled numeric approval is scoped to HTML and revocation immediately gates a learned snapshot', async (t) => {

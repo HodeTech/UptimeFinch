@@ -210,6 +210,20 @@ export class Editorial {
           }
           if (command.action === 'publish') {
             validatePublication(command, report, now);
+            if (kind === 'maintenance') {
+              const previousInterval = report && db.get<{ begins_at: string | null; ends_at: string | null }>(`SELECT begins_at,ends_at FROM updates
+                WHERE report_id=? AND public_visible=1 AND action<>'translate' ORDER BY revision DESC LIMIT 1`, [report.id]);
+              if (command.stage === 'awaiting-verification' || (command.stage === 'active' && report?.current_stage !== 'active')) {
+                throw new AppError(409, 'conflict', 'maintenance clock controls start and end');
+              }
+              if (command.stage === 'cancelled' && (!previousInterval?.begins_at || now >= parseUtc(previousInterval.begins_at))) {
+                throw new AppError(409, 'conflict', 'maintenance already began');
+              }
+              if (command.stage === 'active' && (!previousInterval || previousInterval.begins_at !== timestamp(command.beginsAt) ||
+                !previousInterval.ends_at || now >= parseUtc(previousInterval.ends_at) || (command.endsAt ?? 0) <= now)) {
+                throw new AppError(409, 'conflict', 'amend active work before the approved end');
+              }
+            }
             if (report && (command.stage === 'resolved' || command.stage === 'completed' || report.current_stage === 'resolved')) {
               const previous = db.get<{ revision: number; keys_json: string }>(`SELECT revision,keys_json FROM updates
                 WHERE report_id = ? AND public_visible = 1 AND action <> 'translate' AND logical_event_id = (
@@ -227,6 +241,10 @@ export class Editorial {
                 this.checkRecoveryState(scope, command.keys, now);
               }
             }
+          }
+          if (command.action === 'correct' && kind === 'maintenance' && source &&
+              (source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
+            throw new AppError(409, 'conflict', 'use an approved schedule or extension to change the interval');
           }
           if (command.action === 'correct' && command.impact !== undefined && command.untilAt !== undefined &&
               (source?.impact !== command.impact || source.until_at !== timestamp(command.untilAt))) {

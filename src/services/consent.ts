@@ -6,7 +6,7 @@ import { decryptText, deriveKey, encryptText, hmacSha256Hex, randomToken } from 
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
-import { syntheticAddress, type LocalMailSink } from './mail.ts';
+import { syntheticAddress, type LocalMailSink, type SinkMessage } from './mail.ts';
 import { pageFor, type Binding } from './registry.ts';
 
 const POLICY = 'consent-local-v1';
@@ -38,6 +38,7 @@ export interface SubscriptionRow {
   contact_cipher: string | null;
   generation: number;
   active: number;
+  enrollment_epoch: number;
   binding_generation?: number;
 }
 
@@ -124,38 +125,66 @@ export class Consent {
     const addressDigest = this.digest('address', envId, pageId, email);
     const token = randomToken();
     const id = `verify-${randomUUID()}`;
+    const title = options.lang === 'tr' ? target.page.title_tr : target.page.title_en;
+    const verificationUrl = this.url('/consent/confirm', this.encode(binding, token)) + `&lang=${options.lang}`;
+    const message: SinkMessage = { kind: 'verification', id, to: email,
+      subject: options.lang === 'tr' ? `${title} · e-posta doğrulama` : `Verify your subscription · ${title}`,
+      text: options.lang === 'tr' ? 'Bu sayfanın güncellemelerini almak için e-posta adresinizi doğrulayın.' : 'Verify your email to receive updates from this page.',
+      verificationUrl };
     const prepared = db.transaction(() => {
-      if (!this.activeBinding(binding)) return false;
+      if (!this.activeBinding(binding)) return undefined;
       db.run('DELETE FROM challenge_attempts WHERE at <= ?', [now - DAY_MS]);
       const attempts = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM challenge_attempts WHERE page_id = ? AND address_digest = ?',
         [pageId, addressDigest])!.count;
-      if (attempts >= 3) return false;
+      if (attempts >= 3) return undefined;
       db.run('INSERT INTO challenge_attempts VALUES (?,?,?)', [pageId, addressDigest, now]);
-      db.run(`INSERT INTO verification_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      const prior = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [pageId, addressDigest]);
+      db.run(`INSERT INTO verification_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(page_id,address_digest) DO UPDATE SET id=excluded.id, contact_cipher=excluded.contact_cipher,
         verification_digest=excluded.verification_digest, management_digest=excluded.management_digest, binding_id=excluded.binding_id,
-        binding_generation=excluded.binding_generation, options_json=excluded.options_json, submitted_at=excluded.submitted_at, expires_at=excluded.expires_at`,
+        binding_generation=excluded.binding_generation, options_json=excluded.options_json, submitted_at=excluded.submitted_at, expires_at=excluded.expires_at, outbox_cipher=excluded.outbox_cipher`,
       [id, pageId, addressDigest, encryptText(this.stores.config.secret, this.contactLabel(envId, pageId, addressDigest), email),
         this.digest('verify', envId, pageId, token), this.digest('challenge', envId, pageId, token), binding.id, binding.generation,
-        JSON.stringify(options), now, now + DAY_MS]);
+        JSON.stringify(options), now, now + DAY_MS, encryptText(this.stores.config.secret, `statustide/verify-mail/${id}`, JSON.stringify(message))]);
+      if (prior) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [prior.id]);
       return true;
     });
-    if (prepared) {
-      const verificationUrl = this.url('/consent/confirm', this.encode(binding, token));
-      const title = options.lang === 'tr' ? target.page.title_tr : target.page.title_en;
-      this.sink.put({ kind: 'verification', id, to: email,
-        subject: options.lang === 'tr' ? `${title} · e-posta doğrulama` : `Verify your subscription · ${title}`,
-        text: options.lang === 'tr' ? 'Bu sayfanın güncellemelerini almak için e-posta adresinizi doğrulayın.' : 'Verify your email to receive updates from this page.',
-        verificationUrl });
-    }
+    if (prepared) this.flushVerification(envId);
+  }
+
+  flushVerification(envId: string): void {
+    const db = this.stores.environment(envId);
+    const now = this.stores.config.clock();
+    db.transaction(() => {
+      for (const row of db.all<{ id: string }>('SELECT id FROM verification_challenges WHERE expires_at <= ? LIMIT 50', [now])) {
+        db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [row.id]);
+        db.run('DELETE FROM verification_challenges WHERE id=? AND expires_at<=?', [row.id, now]);
+      }
+      for (const row of db.all<{ id: string }>('SELECT id FROM verification_cleanup LIMIT 50')) {
+        try {
+          this.sink.remove(row.id);
+          db.run('DELETE FROM verification_cleanup WHERE id=?', [row.id]);
+        } catch { /* Retry when the local sink becomes available. */ }
+      }
+      for (const row of db.all<{ id: string; outbox_cipher: string }>(
+        'SELECT id,outbox_cipher FROM verification_challenges WHERE expires_at>? AND outbox_cipher IS NOT NULL LIMIT 20', [now])) {
+        try {
+          const message = JSON.parse(decryptText(this.stores.config.secret, `statustide/verify-mail/${row.id}`, row.outbox_cipher)) as SinkMessage;
+          this.sink.put(message);
+          db.run('UPDATE verification_challenges SET outbox_cipher=NULL WHERE id=?', [row.id]);
+        } catch {
+          // Keep the encrypted message for a later local sink attempt until challenge expiry.
+        }
+      }
+    });
   }
 
   confirm(input: string): { management: string; lang: 'en' | 'tr' } | undefined {
     const proof = this.decode(input);
     if (!proof || !this.stores.getEnvironmentInfo(proof.envId)) return undefined;
     const db = this.stores.environment(proof.envId);
-    const now = this.stores.config.clock();
-    return db.transaction(() => {
+    const result = this.stores.registry.transaction(() => db.transaction(() => {
+      const now = this.stores.config.clock();
       const row = db.get<Challenge>(`SELECT * FROM verification_challenges WHERE page_id = ? AND verification_digest = ?
         AND binding_generation = ? AND expires_at > ?`,
       [proof.pageId, this.digest('verify', proof.envId, proof.pageId, proof.token), proof.generation, now]);
@@ -163,7 +192,9 @@ export class Consent {
       const binding = this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
         WHERE id = ? AND env_id = ? AND page_id = ? AND generation = ? AND state = 'active'`,
       [row.binding_id, proof.envId, proof.pageId, proof.generation]);
-      if (!binding || this.bindings.find(binding.hostname)?.id !== row.binding_id) return undefined;
+      const published = binding && this.bindings.find(binding.hostname);
+      if (!published || published.id !== row.binding_id || published.generation !== row.binding_generation ||
+          published.envId !== proof.envId || published.pageId !== proof.pageId) return undefined;
       const target = pageFor(this.stores, proof.envId, proof.pageId);
       if (!target) return undefined;
       const options = this.assertPreferences(proof, JSON.parse(row.options_json) as Preferences);
@@ -172,21 +203,72 @@ export class Consent {
       const id = current?.id ?? `subscriber-${randomUUID()}`;
       const generation = (current?.generation ?? 0) + 1;
       const managementToken = this.managementToken(proof.envId, proof.pageId, id, generation);
+      const epoch = current ? current.enrollment_epoch + (current.active === 1 ? 0 : 1) : 1;
+      const withdrawal = this.withdrawalToken(proof.envId, proof.pageId, id, epoch);
       const digest = this.digest('manage', proof.envId, proof.pageId, managementToken);
-      db.run(`INSERT INTO subscriptions (id,page_id,address_digest,contact_cipher,generation,management_digest,active)
-        VALUES (?,?,?,?,?,?,1) ON CONFLICT(page_id,address_digest) DO UPDATE SET contact_cipher=excluded.contact_cipher,
-        generation=excluded.generation,management_digest=excluded.management_digest,active=1,revoked_at=NULL,purge_at=NULL`,
-      [id, proof.pageId, row.address_digest, row.contact_cipher, generation, digest]);
+      db.run(`INSERT INTO subscriptions (id,page_id,address_digest,contact_cipher,generation,management_digest,active,enrollment_epoch,withdrawal_digest)
+        VALUES (?,?,?,?,?,?,1,?,?) ON CONFLICT(page_id,address_digest) DO UPDATE SET contact_cipher=excluded.contact_cipher,
+        generation=excluded.generation,management_digest=excluded.management_digest,active=1,revoked_at=NULL,purge_at=NULL,
+        enrollment_epoch=excluded.enrollment_epoch,withdrawal_digest=excluded.withdrawal_digest`,
+      [id, proof.pageId, row.address_digest, row.contact_cipher, generation, digest, epoch,
+        this.digest('withdrawal-lookup', proof.envId, proof.pageId, withdrawal)]);
       db.run('UPDATE consent_generations SET revoked_at = ? WHERE subscription_id = ? AND revoked_at IS NULL', [now, id]);
       db.run('INSERT INTO consent_generations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL)', [
         id, generation, Number(options.pageWide), JSON.stringify(options.keys), Number(options.incidents), Number(options.maintenance),
         options.lang, POLICY, row.binding_id, row.binding_generation, row.submitted_at, now,
       ]);
+      if (current?.active) this.recordRemoval(proof.envId, proof.pageId, current.id, current.generation, now);
+      db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [row.id]);
       db.run('DELETE FROM verification_challenges WHERE id = ?', [row.id]);
       this.audit.record({ scope: target.scope, actor: { type: 'subscriber', id }, action: 'consent.verified',
         targetType: 'subscription', targetId: id, outcome: 'allowed', detail: { generation, policy: POLICY } });
       return { management: this.encode(proof, managementToken), lang: options.lang };
-    });
+    }));
+    if (result) this.flushVerification(proof.envId);
+    return result;
+  }
+
+  preview(input: string) {
+    const proof = this.decode(input);
+    if (!proof || !this.stores.getEnvironmentInfo(proof.envId)) return undefined;
+    const row = this.stores.environment(proof.envId).get<Challenge>(`SELECT * FROM verification_challenges
+      WHERE page_id=? AND verification_digest=? AND binding_generation=? AND expires_at>?`,
+    [proof.pageId, this.digest('verify', proof.envId, proof.pageId, proof.token), proof.generation, this.stores.config.clock()]);
+    if (!row) return undefined;
+    const target = pageFor(this.stores, proof.envId, proof.pageId);
+    if (!target) return undefined;
+    const options = JSON.parse(row.options_json) as Preferences;
+    return { title: options.lang === 'tr' ? target.page.title_tr : target.page.title_en, options,
+      choices: this.componentChoices(proof.envId, proof.pageId, options.lang) };
+  }
+
+  private componentChoices(envId: string, pageId: string, lang: 'en' | 'tr') {
+    return this.stores.environment(envId).all<{ key: string; label_en: string; label_tr: string }>(`
+      SELECT public_key AS key,label_en,label_tr FROM page_items WHERE env_id=? AND page_id=? AND active=1
+      AND (visible_until IS NULL OR visible_until>?) ORDER BY sort_order,public_key`, [envId, pageId, this.stores.config.clock()])
+      .map((item) => ({ key: item.key, label: lang === 'tr' ? item.label_tr : item.label_en }));
+  }
+
+  managementChoices(input: string) {
+    const proof = this.decode(input);
+    const status = this.status(input);
+    if (!proof || !status) return [];
+    const choices = this.componentChoices(proof.envId, proof.pageId, status.lang);
+    return status.pageWide ? choices : choices.filter((item) => status.keys.includes(item.key));
+  }
+
+  private withdrawalToken(envId: string, pageId: string, id: string, epoch: number): string {
+    return this.digest('withdrawal-epoch', envId, pageId, `${id}:${epoch}`);
+  }
+
+  withdrawalProof(input: string): string | undefined {
+    const found = this.manageProof(input);
+    if (!found) return undefined;
+    const { proof, row } = found;
+    const token = this.withdrawalToken(proof.envId, proof.pageId, row.id, row.enrollment_epoch);
+    this.stores.environment(proof.envId).run(`UPDATE subscriptions SET withdrawal_digest=? WHERE id=? AND generation=? AND withdrawal_digest IS NULL`,
+      [this.digest('withdrawal-lookup', proof.envId, proof.pageId, token), row.id, row.generation]);
+    return this.encode(proof, token);
   }
 
   private managementToken(envId: string, pageId: string, id: string, generation: number): string {
@@ -224,7 +306,7 @@ export class Consent {
     const { proof, row } = found;
     const db = this.stores.environment(proof.envId);
     const options = this.assertPreferences(proof, requested);
-    return db.transaction(() => {
+    return this.stores.registry.transaction(() => db.transaction(() => {
       const current = this.status(input);
       if (!current) return undefined;
       if ((options.pageWide && !current.pageWide) || (options.incidents && !current.incidents) ||
@@ -243,22 +325,46 @@ export class Consent {
       db.run('UPDATE consent_generations SET revoked_at=? WHERE subscription_id=? AND generation=?', [now, row.id, row.generation]);
       this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
         action: 'consent.narrowed', targetType: 'subscription', targetId: row.id, outcome: 'allowed', detail: { generation } });
+      this.recordRemoval(proof.envId, proof.pageId, row.id, row.generation, now);
       return this.encode(proof, token);
-    });
+    }));
+  }
+
+  private withdrawalLookup(input: string) {
+    const proofFromLink = this.decode(input);
+    const binding = proofFromLink && this.stores.getEnvironmentInfo(proofFromLink.envId);
+    const withdrawal = proofFromLink && binding && this.stores.environment(proofFromLink.envId).get<SubscriptionRow>(`
+      SELECT * FROM subscriptions WHERE page_id=? AND withdrawal_digest=?`,
+    [proofFromLink.pageId, this.digest('withdrawal-lookup', proofFromLink.envId, proofFromLink.pageId, proofFromLink.token)]);
+    return withdrawal && proofFromLink ? { proof: proofFromLink, row: withdrawal } : this.manageProof(input);
+  }
+
+  private recordRemoval(envId: string, pageId: string, id: string, generation: number, at: number): void {
+    this.stores.registry.run('INSERT OR IGNORE INTO consent_removals VALUES (?,?,?,?,?)', [envId, pageId, id, generation, at]);
+  }
+
+  requestDeletion(input: string): void {
+    const found = this.withdrawalLookup(input);
+    if (!found) return;
+    this.withdraw(input);
+    const { proof, row } = found;
+    this.stores.environment(proof.envId).run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
+      [`erasure-${randomUUID()}`, proof.pageId, row.id, row.generation, this.stores.config.clock()]);
   }
 
   withdraw(input: string): void {
-    const found = this.manageProof(input);
+    const found = this.withdrawalLookup(input);
     if (!found || !found.row.active) return;
     const { proof, row } = found;
     const at = this.stores.config.clock();
-    this.stores.registry.run('INSERT OR IGNORE INTO consent_removals VALUES (?,?,?,?,?)',
-      [proof.envId, proof.pageId, row.id, row.generation, at]);
+    this.recordRemoval(proof.envId, proof.pageId, row.id, row.generation, at);
     const db = this.stores.environment(proof.envId);
     db.transaction(() => {
       if (db.run(`UPDATE subscriptions SET active=0,revoked_at=?,purge_at=?,contact_cipher=NULL
         WHERE id=? AND generation=? AND active=1`, [at, at, row.id, row.generation]).changes !== 1) return;
       db.run('UPDATE consent_generations SET revoked_at = ? WHERE subscription_id = ? AND generation = ?', [at, row.id, row.generation]);
+      const pending = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
+      if (pending) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [pending.id]);
       db.run('DELETE FROM verification_challenges WHERE page_id = ? AND address_digest = ?', [proof.pageId, row.address_digest]);
       this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
         action: 'consent.withdrawn', targetType: 'subscription', targetId: row.id, outcome: 'allowed', detail: { generation: row.generation } });
@@ -273,7 +379,10 @@ export class Consent {
   }
 
   managementUrl(path: string, envId: string, pageId: string, id: string, generation: number, bindingGeneration: number): string {
-    return this.url(path, this.encode({ envId, pageId, generation: bindingGeneration }, this.managementToken(envId, pageId, id, generation)));
+    const row = this.stores.environment(envId).get<{ enrollment_epoch: number }>('SELECT enrollment_epoch FROM subscriptions WHERE page_id=? AND id=?', [pageId, id]);
+    const token = path === '/consent/unsubscribe' && row
+      ? this.withdrawalToken(envId, pageId, id, row.enrollment_epoch) : this.managementToken(envId, pageId, id, generation);
+    return this.url(path, this.encode({ envId, pageId, generation: bindingGeneration }, token));
   }
 
   private url(path: string, proof: string): string {

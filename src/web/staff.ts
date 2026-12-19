@@ -340,6 +340,12 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <p>Reverify your authenticator in <a href="/staff/authority">Staff authority</a> before requesting, reviewing or applying.</p>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
       <button name="action" value="apply">Apply disclosure decision</button></form></section>` : '';
+    const privacyQueue = grants.some((grant) => grant.role === 'privacy_reviewer') ? db.all<{ id: string; requested_at: number }>(
+      'SELECT id,requested_at FROM privacy_requests WHERE page_id=? AND reviewed_at IS NULL ORDER BY requested_at LIMIT 30', [pageId]) : [];
+    const privacyPanel = privacyQueue.length ? `<section class="card"><h2>Deletion requests</h2><ul class="rows">
+      ${privacyQueue.map((item) => `<li>${timeTag(formatUtc(Math.floor(item.requested_at / 1000) * 1000))}
+      <form method="post" action="${workspace}/privacy">${hidden('csrf', session.csrf)}${hidden('request', item.id)}
+      <button>Record deletion review</button></form></li>`).join('')}</ul></section>` : '';
     const verification = grants.some((grant) => grant.role === 'responder') ? `<section class="card"><h2>Record recovery evidence</h2>
       <form method="post" action="${workspace}/verify-recovery">${hidden('csrf', session.csrf)}
       <div class="field"><label for="verify-report">Report key</label><input id="verify-report" name="report" required></div>
@@ -372,7 +378,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="action">Action</label><select name="action" id="action"><option value="draft"${pick('action', 'draft')}>Save private draft</option>
       ${mayPublish ? `<option value="publish"${pick('action', 'publish')}>Publish approved update</option><option value="correct"${pick('action', 'correct')}>Correct a revision</option><option value="translate"${pick('action', 'translate')}>Translate a revision</option>` : ''}</select></div></div>
       <fieldset><legend>Affected components</legend>${items.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${Array.isArray(draft.keys) && draft.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</fieldset>
-      <div class="grid"><div class="field"><label for="stage">Stage</label><select id="stage" name="stage">${EDITORIAL_STAGES.filter((stage) => stage !== 'active' && stage !== 'awaiting-verification').map((stage) => `<option value="${stage}"${pick('stage', stage)}>${escapeHtml(stageLabel(stage, 'en'))}</option>`).join('')}</select></div>
+      <div class="grid"><div class="field"><label for="stage">Stage</label><select id="stage" name="stage">${EDITORIAL_STAGES.map((stage) => `<option value="${stage}"${pick('stage', stage)}>${escapeHtml(stageLabel(stage, 'en'))}</option>`).join('')}</select></div>
       <div class="field"><label for="lang">Language</label><select id="lang" name="lang"><option value="en"${pick('lang', 'en')}>English</option><option value="tr"${pick('lang', 'tr')}>Türkçe</option></select></div></div>
       <div class="field"><label for="text">Public wording</label><textarea id="text" name="text" maxlength="1000" required>${value('text')}</textarea></div>
       <div class="grid"><div class="field"><label for="reason">Reason</label><select id="reason" name="reason">${EDITORIAL_REASONS.map((reason) => `<option value="${reason}"${pick('reason', reason)}>${reason.replace(/-/gu, ' ')}</option>`).join('')}</select></div>
@@ -388,7 +394,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel, session), conflict ? 412 : message ? 422 : 200);
+    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + privacyPanel, session), conflict ? 412 : message ? 422 : 200);
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
@@ -425,6 +431,21 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       if (error instanceof TimeFormatError) return workspace(c, session, env, page, undefined, 'Use a valid UTC checkpoint.');
       throw error;
     }
+    return c.redirect(`/staff/pages/${env}/${page}`, 303);
+  });
+
+  app.post('/staff/pages/:env/:page/privacy', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    const target = scopeFor(session, env, page);
+    stores.registry.transaction(() => {
+      access.requireGrant(session, target.scope, ['privacy_reviewer']);
+      const request = field(form, 'request');
+      if (stores.environment(env).run('UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND page_id=? AND reviewed_at IS NULL',
+        [config.clock(), session.userId, request, page]).changes !== 1) throw new AppError(404, 'missing', 'deletion request unavailable');
+    });
     return c.redirect(`/staff/pages/${env}/${page}`, 303);
   });
 

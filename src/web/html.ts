@@ -58,6 +58,7 @@ const COPY = {
     noHistory: 'No observation history is available for this period.', corrected: 'Measurement corrected',
     gaps: 'Minutes unknown', availability: 'Observed availability', coverage: 'Measurement coverage', success: 'Request success',
     timeline: 'Public timeline', newer: 'Newer entries', older: 'Older entries', correction: 'Correction of revision',
+    partialPeriod: 'Partial observation period', gap: 'Coverage incomplete', known: 'Known minutes',
   },
   tr: {
     publicStatus: 'Hizmet durumu', operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
@@ -70,6 +71,7 @@ const COPY = {
     noHistory: 'Bu dönem için gözlem geçmişi yok.', corrected: 'Ölçüm düzeltildi',
     gaps: 'Ölçülemeyen dakika', availability: 'Gözlemlenen kullanılabilirlik', coverage: 'Ölçüm kapsamı', success: 'Başarılı istekler',
     timeline: 'Kamusal zaman çizelgesi', newer: 'Daha yeni kayıtlar', older: 'Daha eski kayıtlar', correction: 'Düzeltilen sürüm',
+    partialPeriod: 'Kısmi gözlem dönemi', gap: 'Ölçüm kapsamı eksik', known: 'Ölçülen dakika',
   },
 } as const;
 
@@ -158,22 +160,24 @@ export function historyHtml(read: ReadStatus, zone: string, page: number, compon
   const base = component ? `/components/${encodeURIComponent(component.key)}` : '/history';
   const link = (value: number) => `${base}?lang=${lang}&amp;zone=${encodeURIComponent(zone)}&amp;page=${value}`;
   const windows = history.windows.filter((item) => !component || item.componentKey === component.key);
+  const labels = new Map(status.components.map((item) => [item.key, item.label]));
   const updates = history.updates.filter((item) => !component || item.keys.includes(component.key));
   const perPage = 30;
   const offset = (page - 1) * perPage;
   return documentHtml({ title, lang, header: `<a href="/?lang=${lang}"><strong>${escapeHtml(read.title)}</strong></a>`,
     main: `<h1>${escapeHtml(title)}</h1>
-    ${component ? `<p>${STATES[lang][component.state]}
-      ${component.last ? ` · ${copy.last} ${timeTag(component.last, lang, zone)}` : ` · ${copy.noEvidence}`}</p>` : ''}
+    ${component ? `<p>${read.manualKeys.has(component.key) ? copy.manual : `${STATES[lang][component.state]}
+      ${component.last ? ` · ${copy.last} ${timeTag(component.last, lang, zone)}` : ` · ${copy.noEvidence}`}`}</p>` : ''}
     <form method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
       <label for="zone">${copy.zone}</label><input id="zone" name="zone" value="${escapeHtml(zone)}" list="timezones" maxlength="64">
       <datalist id="timezones"><option value="UTC"><option value="Europe/Istanbul"><option value="America/New_York"></datalist>
       <p><button>${copy.apply}</button></p></form>
     <section class="card"><h2>${copy.history}</h2>${windows.length === 0 ? `<p>${copy.noHistory}</p>` : `<ul class="rows">
-      ${windows.slice(offset, offset + perPage).map((item) => `<li><strong>${escapeHtml(item.period)} UTC · ${escapeHtml(item.label)}</strong>
-      <p>${STATES[lang][item.state]}${item.unknown > 0 ? ` · ${copy.gaps} ${item.unknown}` : ''}${item.corrected ? ` · ${copy.corrected}` : ''}</p>
-      ${item.availability ? `<p>${copy.availability} ${item.availability}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${item.coverage}</p>` : ''}
-      ${item.success ? `<p>${copy.success} ${item.success}</p>` : ''}</li>`).join('')}</ul>`}</section>
+      ${windows.slice(offset, offset + perPage).map((item) => `<li><strong>${escapeHtml(item.period)} UTC · ${escapeHtml(labels.get(item.componentKey) ?? item.componentKey)}</strong>
+      <p>${STATES[lang][item.state]}${item.hasGaps ? ` · ${copy.gap}` : ''}${item.partial ? ` · ${copy.partialPeriod}` : ''}${item.corrected ? ` · ${copy.corrected}` : ''}</p>
+      ${item.expected !== undefined ? `<p>${copy.known} ${item.expected - (item.unknown ?? 0)} / ${item.expected}</p>` : ''}
+      ${item.availability ? `<p>${copy.availability} ${escapeHtml(item.availability)}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${escapeHtml(item.coverage)}</p>` : ''}
+      ${item.success ? `<p>${copy.success} ${escapeHtml(item.success)}</p>` : ''}</li>`).join('')}</ul>`}</section>
     ${updates.length ? `<section class="card"><h2>${copy.timeline}</h2><ol class="rows">${updates.slice(offset, offset + perPage).map((item) => `<li>
       <h3>${escapeHtml(stageLabel(item.stage, lang))} · ${timeTag(item.published, lang, zone)}</h3>
       ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}

@@ -616,4 +616,67 @@ CREATE TABLE challenge_attempts (page_id TEXT NOT NULL, address_digest TEXT NOT 
 CREATE INDEX challenge_attempts_lookup ON challenge_attempts(page_id,address_digest,at);
 `,
   },
+  {
+    version: 9,
+    name: 'stable_enrollment_withdrawal',
+    sql: `
+ALTER TABLE subscriptions ADD COLUMN enrollment_epoch INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE subscriptions ADD COLUMN withdrawal_digest TEXT;
+CREATE UNIQUE INDEX subscription_withdrawal ON subscriptions(page_id,withdrawal_digest);
+`,
+  },
+  {
+    version: 10,
+    name: 'verification_outbox_and_deletion_requests',
+    sql: `
+ALTER TABLE verification_challenges ADD COLUMN outbox_cipher TEXT;
+CREATE TABLE verification_cleanup (id TEXT PRIMARY KEY);
+CREATE TABLE privacy_requests (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  subscription_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  requested_at INTEGER NOT NULL,
+  reviewed_at INTEGER,
+  reviewer_id TEXT,
+  UNIQUE(page_id,subscription_id,generation)
+);
+`,
+  },
+  {
+    version: 11,
+    name: 'materialized_revised_day_totals',
+    sql: `
+CREATE TABLE day_rollups (
+  component_id TEXT NOT NULL REFERENCES components(id), day TEXT NOT NULL,
+  down INTEGER NOT NULL, degraded INTEGER NOT NULL, operational INTEGER NOT NULL, unknown INTEGER NOT NULL,
+  corrected INTEGER NOT NULL, attempts INTEGER NOT NULL, completed INTEGER NOT NULL,
+  PRIMARY KEY(component_id,day)
+);
+INSERT INTO day_rollups SELECT component_id,strftime('%Y-%m-%d',slot/1000,'unixepoch'),
+  SUM(state='down'),SUM(state='degraded'),SUM(state='operational'),SUM(state='unknown'),SUM(edition_revision>1),
+  SUM(CASE WHEN json_extract(detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(detail_json,'$.traffic.N'),0) ELSE 0 END),
+  SUM(CASE WHEN json_extract(detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(detail_json,'$.traffic.counts.ok'),0) ELSE 0 END)
+  FROM minute_history WHERE edition='revised' GROUP BY component_id,strftime('%Y-%m-%d',slot/1000,'unixepoch');
+CREATE TRIGGER day_rollup_insert AFTER INSERT ON minute_history WHEN NEW.edition='revised' BEGIN
+  INSERT INTO day_rollups VALUES (NEW.component_id,strftime('%Y-%m-%d',NEW.slot/1000,'unixepoch'),
+    NEW.state='down',NEW.state='degraded',NEW.state='operational',NEW.state='unknown',NEW.edition_revision>1,
+    CASE WHEN json_extract(NEW.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(NEW.detail_json,'$.traffic.N'),0) ELSE 0 END,
+    CASE WHEN json_extract(NEW.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(NEW.detail_json,'$.traffic.counts.ok'),0) ELSE 0 END)
+  ON CONFLICT(component_id,day) DO UPDATE SET down=down+excluded.down,degraded=degraded+excluded.degraded,
+    operational=operational+excluded.operational,unknown=unknown+excluded.unknown,corrected=corrected+excluded.corrected,
+    attempts=attempts+excluded.attempts,completed=completed+excluded.completed;
+END;
+CREATE TRIGGER day_rollup_update AFTER UPDATE ON minute_history WHEN NEW.edition='revised' BEGIN
+  UPDATE day_rollups SET down=down+(NEW.state='down')-(OLD.state='down'),degraded=degraded+(NEW.state='degraded')-(OLD.state='degraded'),
+    operational=operational+(NEW.state='operational')-(OLD.state='operational'),unknown=unknown+(NEW.state='unknown')-(OLD.state='unknown'),
+    corrected=corrected+(NEW.edition_revision>1)-(OLD.edition_revision>1),
+    attempts=attempts+(CASE WHEN json_extract(NEW.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(NEW.detail_json,'$.traffic.N'),0) ELSE 0 END)
+      -(CASE WHEN json_extract(OLD.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(OLD.detail_json,'$.traffic.N'),0) ELSE 0 END),
+    completed=completed+(CASE WHEN json_extract(NEW.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(NEW.detail_json,'$.traffic.counts.ok'),0) ELSE 0 END)
+      -(CASE WHEN json_extract(OLD.detail_json,'$.traffic.complete')=1 THEN COALESCE(json_extract(OLD.detail_json,'$.traffic.counts.ok'),0) ELSE 0 END)
+    WHERE component_id=NEW.component_id AND day=strftime('%Y-%m-%d',NEW.slot/1000,'unixepoch');
+END;
+`,
+  },
 ];

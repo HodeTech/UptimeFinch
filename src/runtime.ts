@@ -35,6 +35,7 @@ export function createRuntime(config: AppConfig) {
         const environment = stores.getEnvironmentInfo(envId);
         if (!environment) continue;
         const db = stores.environment(envId);
+        try { consent.flushVerification(envId); } catch { /* Local verification remains pending when its sink is unavailable. */ }
         try { maintenance.run(envId); }
         catch {
           audit.record({ scope: { envId }, actor: { type: 'system', id: 'maintenance' }, action: 'maintenance.environment-failed',

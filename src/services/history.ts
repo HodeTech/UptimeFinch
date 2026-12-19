@@ -3,18 +3,19 @@ import type { Database } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { computePeriodMetrics, formatPercentOf } from '../domain/m1/metrics.ts';
 import type { RawState } from '../domain/m1/types.ts';
-import { DAY_MS, formatUtc, parseUtc } from '../domain/time.ts';
+import { DAY_MS, formatUtc, parseUtc, utcMonthBounds } from '../domain/time.ts';
 import type { AuditService } from './audit.ts';
 import type { PublicUpdateRow } from './editorial.ts';
 import { pageScope, requestProjection, type PageRow } from './registry.ts';
 
 export interface HistoryWindow {
   componentKey: string;
-  label: string;
   period: string;
   state: RawState;
-  expected: number;
-  unknown: number;
+  expected?: number;
+  unknown?: number;
+  hasGaps: boolean;
+  partial: boolean;
   corrected: boolean;
   coverage?: string;
   availability?: string;
@@ -57,29 +58,34 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
   const start = Math.floor(now / DAY_MS) * DAY_MS - 89 * DAY_MS;
   const granularity = page.numeric_granularity ?? 'day';
   const rows = db.all<WindowRow>(`SELECT p.public_key AS componentKey,p.label_en,p.label_tr,
-    strftime(?,m.slot/1000,'unixepoch') AS period, SUM(m.state='down') AS down, SUM(m.state='degraded') AS degraded,
-    SUM(m.state='operational') AS operational, SUM(m.state='unknown') AS unknown, MAX(m.edition_revision) AS revision,
-    COALESCE(SUM(CASE WHEN json_extract(m.detail_json,'$.traffic.complete')=1 THEN json_extract(m.detail_json,'$.traffic.N') END),0) AS attempts,
-    COALESCE(SUM(CASE WHEN json_extract(m.detail_json,'$.traffic.complete')=1 THEN json_extract(m.detail_json,'$.traffic.counts.ok') END),0) AS completed
-    FROM page_items p JOIN minute_history m ON m.component_id=p.component_id AND m.edition='revised'
-    WHERE p.env_id=? AND p.page_id=? AND p.active=1 AND (p.visible_until IS NULL OR p.visible_until>?) AND m.slot>=?
+    substr(m.day,1,?) AS period,SUM(m.down) AS down,SUM(m.degraded) AS degraded,SUM(m.operational) AS operational,
+    SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed
+    FROM page_items p JOIN day_rollups m ON m.component_id=p.component_id
+    WHERE p.env_id=? AND p.page_id=? AND p.active=1 AND (p.visible_until IS NULL OR p.visible_until>?) AND m.day>=?
     GROUP BY p.id,period ORDER BY period DESC,p.sort_order,p.public_key`,
-  [granularity === 'month' ? '%Y-%m' : '%Y-%m-%d', page.env_id, page.id, now, start]);
+  [granularity === 'month' ? 7 : 10, page.env_id, page.id, now, formatUtc(start).slice(0, 10)]);
   const visible = new Set(db.all<{ public_key: string }>(`SELECT public_key FROM page_items WHERE env_id=? AND page_id=? AND active=1
     AND (visible_until IS NULL OR visible_until>?)`, [page.env_id, page.id, now]).map(({ public_key }) => public_key));
   const published = db.all<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id=u.report_id
     WHERE u.env_id=? AND u.page_id=? AND u.public_visible=1 AND u.created_at>=? ORDER BY u.created_at DESC,u.rowid DESC LIMIT 300`,
   [page.env_id, page.id, formatUtc(start)]);
-  const translated = new Map(published.filter((item) => item.action === 'translate' && item.lang === lang)
-    .map((item) => [`${item.logical_event_id}:${item.source_revision}`, item]));
+  const translated = new Map<string, PublicUpdateRow>();
+  for (const item of published) {
+    const index = `${item.logical_event_id}:${item.source_revision}`;
+    if (item.action === 'translate' && item.lang === lang && !translated.has(index)) translated.set(index, item);
+  }
   return {
     windows: rows.map((row) => {
       const metrics = computePeriodMetrics({ D: row.down, G: row.degraded, H: row.operational, U: row.unknown });
       const allowed = page.numeric_public_approved === 1;
+      const periodStart = parseUtc(`${row.period}${granularity === 'month' ? '-01' : ''}T00:00:00Z`);
+      const periodEnd = granularity === 'month'
+        ? utcMonthBounds(Number(row.period.slice(0, 4)), Number(row.period.slice(5, 7)) - 1).end : periodStart + DAY_MS;
       return {
-        componentKey: row.componentKey, label: lang === 'tr' ? row.label_tr : row.label_en, period: row.period,
+        componentKey: row.componentKey, period: row.period,
         state: row.down > 0 ? 'down' : row.degraded > 0 ? 'degraded' : row.operational > 0 ? 'operational' : 'unknown',
-        expected: metrics.E, unknown: row.unknown, corrected: row.revision > 1,
+        expected: allowed ? metrics.E : undefined, unknown: allowed ? row.unknown : undefined,
+        hasGaps: row.unknown > 0, partial: now < periodEnd || metrics.E !== (periodEnd - periodStart) / 60_000, corrected: row.revision > 0,
         availability: allowed && metrics.K >= 20 ? metrics.observedAvailabilityDisplay : undefined,
         coverage: allowed && metrics.E >= 20 ? metrics.coverageDisplay ?? undefined : undefined,
         success: allowed && row.attempts >= 20 ? formatPercentOf(row.completed, row.attempts) : undefined,
@@ -130,6 +136,17 @@ export class MaintenanceClock {
           VALUES (?,?,?,?,?,?,?,'publish',?,?,?,?,0,'maintenance',?,?,?,?,?,1,?)`,
         [id, envId, item.page_id, item.report_id, revision, id, id, stage, item.keys_json, item.lang, item.text,
           next, item.begins_at, item.ends_at, 'system-maintenance', at, JSON.stringify(scope)]);
+        const translated = db.get<{ lang: 'en' | 'tr'; text: string }>(`SELECT lang,text FROM updates
+          WHERE report_id=? AND logical_event_id=? AND action='translate' AND source_revision=? AND public_visible=1
+          ORDER BY revision DESC LIMIT 1`, [item.report_id, item.logical_event_id, item.revision]);
+        if (translated) {
+          const translationId = `maintenance-copy-${randomUUID()}`;
+          db.run(`INSERT INTO updates (id,env_id,page_id,report_id,revision,logical_event_id,command_id,action,stage,keys_json,lang,text,notify,
+            reason,next_at,begins_at,ends_at,author_id,created_at,public_visible,approved_scope_json,source_revision)
+            VALUES (?,?,?,?,?,?,?,'translate',?,?,?,?,0,'maintenance',?,?,?,?,?,1,?,?)`,
+          [translationId, envId, item.page_id, item.report_id, revision + 1, id, translationId, stage, item.keys_json, translated.lang,
+            translated.text, next, item.begins_at, item.ends_at, 'system-maintenance', at, JSON.stringify(scope), revision]);
+        }
         db.run('UPDATE reports SET current_stage=?,updated_at=? WHERE id=?', [stage, at, item.report_id]);
         db.run('UPDATE pages SET editorial_version=editorial_version+1 WHERE id=?', [item.page_id]);
         requestProjection(this.stores, scope, 'maintenance-clock');

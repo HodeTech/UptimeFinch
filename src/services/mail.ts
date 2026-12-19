@@ -40,4 +40,8 @@ export class LocalMailSink {
     }
     return `local-${message.id}`;
   }
+
+  remove(id: string): void {
+    fs.rmSync(safeDataPath(this.directory, `${id}.json`), { force: true });
+  }
 }
