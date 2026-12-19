@@ -3,6 +3,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { StoreManager } from '../src/db/stores.ts';
+import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
+import { outsideReadback } from '../src/services/domains.ts';
 import { createConfig } from '../src/config.ts';
 import { parseUtc } from '../src/domain/time.ts';
 import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
@@ -30,8 +33,9 @@ function fixture(t: TestContext) {
   }));
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
   const app = createPublicApp(config, bindings, runtime.consent);
-  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains);
   t.after(() => {
+    runtime.delivery.close();
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
   });
@@ -511,4 +515,133 @@ test('dual-controlled numeric approval is scoped to HTML and revocation immediat
   f.controls.approve(people.reviewer.session, request, revoke);
   f.numeric.apply(people.requester.session, f.alpha, request, off);
   assert.doesNotMatch(await (await f.app.request('http://alpha.localhost/history')).text(), /100\.000%/u);
+});
+
+function subscriber(f: Fixture, email: string, keys: string[]) {
+  f.projector.publish(f.alpha);
+  const binding = f.bindings.find('alpha.localhost')!;
+  f.consent.enroll(binding, email, { pageWide: false, keys, incidents: true, maintenance: false, lang: 'en' }, 'fixture-local');
+  const mail = readdirSync(f.config.mailDir).map((name) => JSON.parse(readFileSync(path.join(f.config.mailDir, name), 'utf8')) as { to: string; verificationUrl: string })
+    .find((message) => message.to === email);
+  assert.ok(mail);
+  const proof = new URL(mail.verificationUrl).searchParams.get('proof')!;
+  return f.consent.confirm(proof)!;
+}
+
+async function sendAuthority(f: Fixture, p: Awaited<ReturnType<typeof authorizePublisher>>) {
+  const change = f.delivery.authorityChange(f.alpha);
+  const id = f.controls.request(p.requester.session, change);
+  f.controls.approve(p.reviewer.session, id, change);
+  f.delivery.enable(p.requester.session, f.alpha, id);
+}
+
+test('delivery waits for verified projection and honors withdrawal during retry', async (t) => {
+  const f = fixture(t);
+  const p = await authorizePublisher(f);
+  const opted = subscriber(f, 'opted@example.test', ['entry']);
+  subscriber(f, 'unaffected@example.test', ['billing']);
+  const message = { schema: '1.0', action: 'publish', report: 'entry-case', keys: ['entry'], stage: 'investigating',
+    lang: 'en', text: 'Entry service is delayed.', notify: true, reason: 'confirmed-impact', next: '2026-12-01T10:30:00Z' };
+  f.editorial.submit({ session: p.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId,
+    expected: 0, intent: 'notice-intent', body: message });
+  assert.equal(f.delivery.plan(f.alpha.envId), 0);
+  f.projector.publish(f.alpha);
+  assert.equal(f.delivery.plan(f.alpha.envId), 1);
+  assert.equal(f.delivery.plan(f.alpha.envId), 0);
+  assert.equal(f.delivery.dispatch(f.alpha.envId), 0);
+  await sendAuthority(f, p);
+  assert.equal(f.delivery.dispatch(f.alpha.envId, (mail) => {
+    assert.equal(mail.to, 'opted@example.test');
+    return { state: 'temporary' };
+  }), 1);
+  f.consent.withdraw(f.consent.withdrawalProof(opted.management)!);
+  f.move(60_000);
+  assert.equal(f.delivery.dispatch(f.alpha.envId), 0);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ state: string }>('SELECT state FROM delivery_intents')?.state, 'cancelled');
+});
+
+test('an ambiguous local handoff holds send authority and positive receipt supports authenticated feedback', async (t) => {
+  const f = fixture(t);
+  const p = await authorizePublisher(f);
+  subscriber(f, 'fixture@example.test', ['entry']);
+  f.editorial.submit({ session: p.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 0, intent: 'notice-uncertain',
+    body: { schema: '1.0', action: 'publish', report: 'entry-case', keys: ['entry'], stage: 'investigating',
+      lang: 'en', text: 'Entry service is delayed.', notify: true, reason: 'confirmed-impact', next: '2026-12-01T10:30:00Z' } });
+  f.projector.publish(f.alpha);
+  f.delivery.plan(f.alpha.envId);
+  await sendAuthority(f, p);
+  let messageId = '';
+  assert.equal(f.delivery.dispatch(f.alpha.envId, (mail) => {
+    messageId = mail.id;
+    f.mail.put(mail);
+    return { state: 'uncertain' };
+  }), 1);
+  const db = f.stores.environment(f.alpha.envId);
+  assert.equal(db.get<{ state: string }>('SELECT state FROM delivery_intents')?.state, 'uncertain');
+  assert.equal(db.get<{ enabled: number }>('SELECT enabled FROM send_authority WHERE id=1')?.enabled, 0);
+  assert.equal(f.delivery.reconcile(f.alpha.envId, messageId), true);
+  const feedback = { id: 'local-bounce', intent: messageId, receipt: `local-${messageId}`, account: 'local-sink', region: 'synthetic',
+    kind: 'hard-bounce' } as const;
+  const signed = f.delivery.signature(f.alpha.envId, feedback);
+  assert.throws(() => f.delivery.feedback(f.alpha.envId, feedback, 'invalid'), AppError);
+  assert.equal(f.delivery.feedback(f.alpha.envId, feedback, signed), 'matched');
+  assert.equal(f.delivery.feedback(f.alpha.envId, feedback, signed), 'duplicate');
+  assert.equal(db.get<{ state: string }>('SELECT state FROM delivery_intents')?.state, 'suppressed');
+  assert.equal(f.delivery.dispatch(f.alpha.envId), 0);
+});
+
+test('synthetic domain proof, independent bulletin and two outside reads survive withdrawal', async (t) => {
+  const f = fixture(t);
+  const p = await users(f);
+  const reserved = f.domains.reserve(p.requester.session, f.alpha, 'qualified-alpha.localhost');
+  assert.throws(() => f.domains.prove(p.requester.session, f.alpha, reserved.id, { a: reserved.challenge, b: 'different' }), AppError);
+  f.domains.prove(p.requester.session, f.alpha, reserved.id, { a: reserved.challenge, b: reserved.challenge });
+  f.domains.prepare(p.requester.session, f.alpha, reserved.id, { zoneControlled: true, hostname: reserved.hostname, expiresAt: '2026-12-20T00:00:00Z' });
+  const change = f.domains.change(f.alpha, reserved.id, 'activate');
+  const approval = f.controls.request(p.requester.session, change);
+  f.controls.approve(p.reviewer.session, approval, change);
+  f.domains.activate(p.requester.session, f.alpha, reserved.id, approval);
+  const bulletin = new BulletinPublisher(f.config.bulletinDir, f.config.clock);
+  t.after(() => bulletin.close());
+  const host = 'alpha-bulletin.localhost';
+  const publisher = 'fixture-custodian';
+  const token = bulletin.provision(host, publisher, 'Independent Alpha', 'http://qualified-alpha.localhost:8787/');
+  const independent = new BulletinReader(path.join(f.config.bulletinDir, 'public'), f.config.clock);
+  const attempt = { hostname: host, publisher, token, expected: 1, lang: 'en' as const,
+    text: 'An independent update is available.', nextCheck: f.config.clock() + 60_000 };
+  assert.throws(() => bulletin.publish({ ...attempt, token: p.requester.token }), AppError);
+  assert.equal(bulletin.publish(attempt).version, 2);
+  assert.throws(() => bulletin.publish({ ...attempt, expected: 2 }), AppError);
+  const request = async (hostname: string, route: string) => independent.read(hostname) ?? f.app.request(`http://${hostname}${route}`);
+  const readback = () => outsideReadback({ mainHost: reserved.hostname, fallbackHost: host, page: 'status', clock: f.config.clock, a: request, b: request });
+  assert.ok((await readback()).every((view) => view.main === 'uncertain' && view.fallback === 'readable'));
+  f.domains.suspend(p.requester.session, f.alpha, reserved.id);
+  assert.ok((await readback()).every((view) => view.main === 'unavailable' && view.fallback === 'readable'));
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 200);
+});
+
+test('encrypted ordered archive restore preserves history and holds restored contact authority', (t) => {
+  const f = fixture(t);
+  subscriber(f, 'archived@example.test', ['entry']);
+  const checkpoint = f.archives.capture(f.alpha.envId);
+  assert.equal(checkpoint.segment, false);
+  f.move(60 * 60_000);
+  const db = f.stores.environment(f.alpha.envId);
+  const component = db.get<{ id: string }>('SELECT id FROM components WHERE key=?', ['entry'])!.id;
+  db.run("INSERT INTO minute_history (slot,component_id,edition,state,detail_json) VALUES (?,?,'revised','unknown','{}')",
+    [f.config.clock() - 60_000, component]);
+  assert.equal(f.archives.capture(f.alpha.envId).segment, true);
+  const dir = mkdtempSync(path.join(tmpdir(), 'status-tide-restore-'));
+  const target = new StoreManager(createConfig({ dataDir: dir, secret: f.config.secret, clock: f.config.clock }));
+  t.after(() => { target.close(); rmSync(dir, { recursive: true, force: true }); });
+  const at = '2026-12-01T10:00:00Z';
+  target.registry.run('INSERT INTO organizations VALUES (?,?,?)', ['review','Review fixture',at]);
+  target.registry.run('INSERT INTO products VALUES (?,?,?,?)', ['alpha','review','Alpha fixture',at]);
+  target.registry.run('INSERT INTO environments VALUES (?,?,?,0,?)', [f.alpha.envId,'alpha','Isolated restore',at]);
+  const restored = f.archives.restore(f.alpha.envId, target, f.config.clock() + 60_000);
+  assert.deepEqual(restored, { revision: 2, contactsHeld: 1, missingMs: 60_000 });
+  const isolated = target.environment(f.alpha.envId);
+  assert.equal(isolated.get<{ unknown: number }>('SELECT unknown FROM day_rollups')?.unknown, 1);
+  assert.equal(isolated.get<{ contact_cipher: string | null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);
+  assert.equal(isolated.get<{ hold_reason: string }>('SELECT hold_reason FROM send_authority')?.hold_reason, 'restore');
 });

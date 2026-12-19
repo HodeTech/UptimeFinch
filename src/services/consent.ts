@@ -377,6 +377,8 @@ export class Consent {
           db.run(`UPDATE subscriptions SET active=0,revoked_at=?,purge_at=?,contact_cipher=NULL
             WHERE id=? AND generation=? AND active=1`, [at, at, row.id, row.generation]);
           db.run('UPDATE consent_generations SET revoked_at=? WHERE subscription_id=? AND generation=?', [at, row.id, row.generation]);
+          db.run(`UPDATE delivery_intents SET state='cancelled',reason='withdrawal',updated_at=?
+            WHERE subscription_id=? AND generation=? AND state='pending'`, [at, row.id, row.generation]);
           const pending = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
           if (pending) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [pending.id]);
           db.run('DELETE FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);

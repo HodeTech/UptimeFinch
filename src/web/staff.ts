@@ -8,6 +8,8 @@ import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
+import type { Delivery } from '../services/delivery.ts';
+import type { Domains } from '../services/domains.ts';
 import type { NumericApproval } from '../services/numeric.ts';
 import type { Editorial } from '../services/editorial.ts';
 import { CASE_TRANSITIONS, type CaseState, type Evaluator } from '../services/evaluator.ts';
@@ -41,7 +43,7 @@ function version(value: string): number {
   return Number(match[1]);
 }
 
-export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator, numeric: NumericApproval): Hono {
+export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator, numeric: NumericApproval, delivery: Delivery, domains: Domains): Hono {
   const config = stores.config;
   const app = new Hono();
   const origin = new URL(config.staffOrigin);
@@ -321,10 +323,12 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ? db.get<{ response_json: string }>('SELECT response_json FROM editorial_commands WHERE env_id = ? AND page_id = ? AND command_id = ? AND actor_id = ?',
         [env, pageId, intent, session.userId]) : undefined;
     const workspace = `/staff/pages/${escapeHtml(env)}/${escapeHtml(pageId)}`;
+    const sendState = db.get<{ enabled: number; hold_reason: string | null }>('SELECT enabled,hold_reason FROM send_authority WHERE id=1');
+    const pendingMail = db.get<{ count: number }>("SELECT COUNT(*) AS count FROM delivery_intents WHERE page_id=? AND state='pending'", [pageId])?.count ?? 0;
     const summary = `<p><strong>Environment</strong> ${escapeHtml(info?.name ?? env)} · <strong>Page</strong> ${escapeHtml(page.key)}</p>
       <section class="card"><h2>Publication</h2><p>${pending?.count ? 'Projection pending' : 'Projection current'}</p>
       <p>Published revision ${page.last_published_revision} · Editorial version ${page.editorial_version}</p>
-      <p>Mail delivery is held in the local reference.</p></section>`;
+      <p>${sendState?.enabled ? 'Local mail sink enabled' : 'Mail delivery held'} · ${pendingMail} pending</p></section>`;
     const records = mayDraft ? `<section class="card"><h2>Editorial timeline</h2>
       <form method="get" action="${workspace}"><label for="intent">Your submission reference</label><input id="intent" name="intent" value="${escapeHtml(intent ?? '')}">
       <button>Look up receipt</button></form>
@@ -334,6 +338,32 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ${entry.source_revision ? ` · source ${entry.source_revision}` : ''}</p><p class="notice-copy" lang="${entry.lang}">${escapeHtml(entry.text)}</p>
       ${entry.action === 'draft' ? `<a href="${workspace}?report=${encodeURIComponent(entry.report)}&amp;draft=${entry.revision}">Load this draft</a>` : ''}</li>`).join('')}</ol>`
       : '<p>No editorial revisions yet.</p>'}</section>` : '';
+    const isAdministrator = grants.some((grant) => grant.role === 'org_admin');
+    const hostRows = isAdministrator ? stores.registry.all<{ id: string; hostname: string; state: string; generation: number }>(
+      'SELECT id,hostname,state,generation FROM host_bindings WHERE env_id=? AND page_id=? ORDER BY hostname,generation DESC', [env, pageId]) : [];
+    const domainsPanel = isAdministrator ? `<section class="card"><h2>Domain bindings</h2>
+      <ul class="rows">${hostRows.map((host) => `<li><strong>${escapeHtml(host.hostname)}</strong> · ${escapeHtml(host.state)} · Generation ${host.generation}
+      <br><code>${escapeHtml(host.id)}</code></li>`).join('')}</ul>
+      <form method="post" action="${workspace}/domain">${hidden('csrf', session.csrf)}
+      <div class="field"><label for="host-name">Synthetic hostname</label><input id="host-name" name="hostname"></div>
+      <div class="field"><label for="binding-id">Existing binding ID</label><input id="binding-id" name="binding"></div>
+      <div class="grid"><div class="field"><label for="proof-a">Resolver A TXT result</label><input id="proof-a" name="proofA" autocomplete="off"></div>
+      <div class="field"><label for="proof-b">Resolver B TXT result</label><input id="proof-b" name="proofB" autocomplete="off"></div></div>
+      <div class="field"><label for="certificate-expiry">Synthetic certificate expiry in UTC</label><input id="certificate-expiry" name="expiry"></div>
+      <label><input type="checkbox" name="zone" value="yes"> Confirm synthetic zone control</label>
+      <div class="field"><label for="domain-change">Action for dual review</label><select id="domain-change" name="change">
+      <option value="activate">Activate</option><option value="retire">Retire</option></select></div>
+      <div class="field"><label for="domain-approval">Approval ID</label><input id="domain-approval" name="approval"></div>
+      <p><button name="action" value="reserve">Reserve</button> <button name="action" value="prove">Verify proof</button>
+      <button name="action" value="prepare">Prepare</button> <button name="action" value="suspend">Suspend</button></p>
+      <p><button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
+      <button name="action" value="apply">Apply approved action</button></p></form></section>` : '';
+    const deliveryPanel = isAdministrator ? `<section class="card"><h2>Local mail control</h2><form method="post" action="${workspace}/delivery">
+      ${hidden('csrf', session.csrf)}<div class="field"><label for="send-approval">Approval ID</label><input id="send-approval" name="approval"></div>
+      <div class="field"><label for="reconcile-intent">Uncertain intent ID</label><input id="reconcile-intent" name="intent"></div>
+      <p><button name="action" value="hold">Hold sends</button> <button name="action" value="reconcile">Check local receipt</button></p>
+      <p><button name="action" value="request">Request send authority</button> <button name="action" value="approve">Second approval</button>
+      <button name="action" value="enable">Enable local sink</button></p></form></section>` : '';
     const numericPanel = grants.some((grant) => grant.role === 'org_admin') ? `<section class="card"><h2>Public measurement approval</h2>
       <p>${page.numeric_public_approved ? 'Approved' : 'Disabled'} · Version ${page.numeric_approval_version}</p>
       <form method="post" action="${workspace}/numeric">${hidden('csrf', session.csrf)}
@@ -404,7 +434,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + privacyPanel + maskPanel, session), conflict ? 412 : message ? 422 : 200);
+    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + deliveryPanel + domainsPanel + privacyPanel + maskPanel, session), conflict ? 412 : message ? 422 : 200);
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
@@ -487,6 +517,64 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     else if (action === 'apply') numeric.apply(session, target.scope, approval, choice);
     else throw new AppError(422, 'invalid', 'choose an approval action');
     return c.html(staffHtml('Public measurement decision', `<p>Approval reference <code>${escapeHtml(approval)}</code></p>
+      <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
+  });
+
+  app.post('/staff/pages/:env/:page/domain', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const target = scopeFor(session, env, page);
+    const form = await readForm(c, 8192);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    access.requireFresh(session);
+    access.requireGrant(session, target.scope, ['org_admin']);
+    const action = field(form, 'action');
+    const id = field(form, 'binding');
+    const hostname = field(form, 'hostname');
+    let reference = field(form, 'approval');
+    if (action === 'reserve') {
+      const reserved = domains.reserve(session, target.scope, hostname);
+      return c.html(staffHtml('Synthetic host reserved', `<p>Binding <code>${escapeHtml(reserved.id)}</code></p>
+        <p>Publish the following fixture TXT result on both synthetic resolvers.</p><p><code>${escapeHtml(reserved.challenge)}</code></p>`, session));
+    }
+    if (action === 'prove') domains.prove(session, target.scope, id, { a: field(form, 'proofA'), b: field(form, 'proofB') });
+    else if (action === 'prepare') domains.prepare(session, target.scope, id, { hostname, zoneControlled: field(form, 'zone') === 'yes', expiresAt: field(form, 'expiry') });
+    else if (action === 'suspend') domains.suspend(session, target.scope, id);
+    else {
+      const changeAction = field(form, 'change') === 'retire' ? 'retire' : 'activate';
+      const change = domains.change(target.scope, id, changeAction);
+      if (action === 'request') reference = controls.request(session, change);
+      else if (action === 'approve') controls.approve(session, reference, change);
+      else if (action === 'apply' && changeAction === 'activate') domains.activate(session, target.scope, id, reference);
+      else if (action === 'apply') domains.retire(session, target.scope, id, reference);
+      else throw new AppError(422, 'invalid', 'choose a domain action');
+    }
+    return c.html(staffHtml('Domain binding updated', `<p>${escapeHtml(reference || id)}</p>
+      <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
+  });
+
+  app.post('/staff/pages/:env/:page/delivery', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const target = scopeFor(session, env, page);
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    const scope = { orgId: target.scope.orgId, productId: target.scope.productId, envId: env };
+    access.requireFresh(session);
+    access.requireGrant(session, scope, ['org_admin']);
+    const action = field(form, 'action');
+    let reference = field(form, 'approval');
+    if (action === 'hold') delivery.hold(env, 'operator');
+    else if (action === 'reconcile') {
+      if (!delivery.reconcile(env, field(form, 'intent'))) throw new AppError(409, 'conflict', 'local receipt unavailable');
+    } else {
+      const change = delivery.authorityChange(scope);
+      if (action === 'request') reference = controls.request(session, change);
+      else if (action === 'approve') controls.approve(session, reference, change);
+      else if (action === 'enable') delivery.enable(session, scope, reference);
+      else throw new AppError(422, 'invalid', 'choose a delivery action');
+    }
+    return c.html(staffHtml('Local mail controls updated', `<p>${escapeHtml(reference)}</p>
       <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
   });
 

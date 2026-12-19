@@ -30,3 +30,5 @@ Open the addresses printed by the seed command. It creates two separate syntheti
 `npm run rehearse:observe` creates a temporary synthetic environment and exercises two local runners, signed intake, ordered evaluation and scoped snapshot reading. The report includes observed states and private case counts. The local grant's optional origin constrains the intake host in the harness. External peer and network provenance require separate qualification.
 
 [Documentation map and evidence legend](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Safe reporting](SECURITY.md) · [Agent guidance](AGENTS.md)
+
+The staff workspace includes synthetic domain proof and local mail controls. Local send authority starts held. The publisher can review the current snapshot before independently authorized delivery. The seed also creates separate bulletin custody files. Run `npm start -- --bulletin` with `STATUSTIDE_BULLETIN_DIR` to serve only those public bulletin files. The bulletin publisher uses `npm run publish:bulletin -- CUSTODY.json COPY.json`, with reviewed `text`, `lang` and UTC `nextCheck` in the copy file. Publication rotates the custody token in the protected file.

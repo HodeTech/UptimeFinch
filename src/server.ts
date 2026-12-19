@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { serve } from '@hono/node-server';
 import { loadConfigFromEnv, loadReaderConfig } from './config.ts';
 import { createRuntime } from './runtime.ts';
@@ -6,17 +7,25 @@ import { PublishedBindings } from './services/bindings.ts';
 import { createIngestApp } from './web/ingest.ts';
 import { addConsentRoutes } from './web/consent.ts';
 import { hostnameFromHostHeader } from './domain/domains.ts';
+import { addFeedbackRoute } from './web/feedback.ts';
+import { BulletinReader } from './services/bulletin.ts';
 import { createStaffApp } from './web/staff.ts';
 
-const publicOnly = process.argv.includes('--reader');
+const bulletinOnly = process.argv.includes('--bulletin');
+const publicOnly = bulletinOnly || process.argv.includes('--reader');
 const writerConfig = publicOnly ? undefined : loadConfigFromEnv();
 const config = writerConfig ?? loadReaderConfig();
 const runtime = writerConfig && createRuntime(writerConfig);
 const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
 const publicApp = createPublicApp(config, bindings, runtime?.consent);
-const staffApp = runtime && createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric);
+const staffApp = runtime && createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains);
 const ingestApp = runtime && writerConfig && createIngestApp(writerConfig, runtime.intake);
-if (ingestApp && runtime && writerConfig) addConsentRoutes(ingestApp, writerConfig, runtime.consent);
+if (ingestApp && runtime && writerConfig) {
+  addConsentRoutes(ingestApp, writerConfig, runtime.consent);
+  addFeedbackRoute(ingestApp, runtime.delivery);
+}
+const bulletin = new BulletinReader(path.join(process.env.STATUSTIDE_BULLETIN_DIR ??
+  path.join(path.dirname(config.snapshotDir), 'bulletin'), 'public'), config.clock);
 const staffHost = writerConfig && new URL(writerConfig.staffOrigin).host;
 const jobs = runtime && setInterval(() => {
   try {
@@ -33,7 +42,10 @@ const server = serve({
     const host = (request.headers.get('host') ?? new URL(request.url).host).toLowerCase();
     if (staffApp && host === staffHost) return staffApp.fetch(request, environment);
     if (ingestApp && hostnameFromHostHeader(host) === writerConfig?.serviceHost) return ingestApp.fetch(request, environment);
-    return publicApp.fetch(request, environment);
+    const hostname = hostnameFromHostHeader(host);
+    const fallback = hostname && new URL(request.url).pathname === '/' ? bulletin.read(hostname) : undefined;
+    if (bulletinOnly) return fallback ?? new Response(null, { status: 404 });
+    return fallback ?? publicApp.fetch(request, environment);
   },
 }, (address) => {
   process.stdout.write(`StatusTide local ${publicOnly ? 'reader' : 'reference'} listening on ${address.address}:${address.port}.\n`);
@@ -41,6 +53,7 @@ const server = serve({
 function shutdown() {
   if (jobs) clearInterval(jobs);
   server.close(() => {
+    runtime?.delivery.close();
     runtime?.stores.close();
     process.exitCode = 0;
   });

@@ -44,4 +44,13 @@ export class LocalMailSink {
   remove(id: string): void {
     fs.rmSync(safeDataPath(this.directory, `${id}.json`), { force: true });
   }
+
+  receipt(id: string): string | undefined {
+    try {
+      const file = safeDataPath(this.directory, `${id}.json`);
+      if (fs.statSync(file).size > 16_384) return undefined;
+      const copy = JSON.parse(fs.readFileSync(file, 'utf8')) as SinkMessage;
+      return copy.id === id && copy.kind === 'notice' ? `local-${id}` : undefined;
+    } catch { return undefined; }
+  }
 }

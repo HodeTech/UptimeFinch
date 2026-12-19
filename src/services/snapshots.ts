@@ -389,6 +389,11 @@ export class Projector {
           pageKey: target.page.key, revision, generatedAt, watermarkAt: watermark?.watermark ?? null,
           numericVersion: target.page.numeric_approval_version, locales,
         });
+        for (const published of locales.en.history?.updates ?? []) {
+          db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1
+            AND masked_at IS NULL AND report_id=(SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?)`,
+          [generatedAt, scope.pageId, published.revision, scope.envId, scope.pageId, published.key]);
+        }
         db.run('UPDATE pages SET last_published_revision = ? WHERE id = ?', [revision, scope.pageId]);
         db.run(`UPDATE projection_requests SET status = 'published', published_at = ?, published_revision = ?
           WHERE env_id = ? AND page_id = ? AND status = 'pending'`,

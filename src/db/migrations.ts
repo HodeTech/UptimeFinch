@@ -708,4 +708,43 @@ CREATE TRIGGER day_rollup_amend AFTER UPDATE ON minute_history WHEN NEW.edition=
 END;
 `,
   },
+  {
+    version: 14,
+    name: 'scoped_delivery_ledger',
+    sql: `
+ALTER TABLE updates ADD COLUMN released_at INTEGER;
+ALTER TABLE updates ADD COLUMN delivery_planned_at INTEGER;
+CREATE TABLE send_authority (
+  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 0, hold_reason TEXT, updated_at INTEGER NOT NULL
+);
+INSERT INTO send_authority (id,hold_reason,updated_at) VALUES (1,'unqualified',0);
+CREATE TABLE delivery_intents (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  update_id TEXT NOT NULL REFERENCES updates(id),
+  report_id TEXT NOT NULL REFERENCES reports(id),
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id),
+  generation INTEGER NOT NULL,
+  binding_id TEXT NOT NULL,
+  binding_generation INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','dispatching','submitted','delivered','uncertain','cancelled','expired','rejected','suppressed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  due_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  lease_until INTEGER,
+  receipt TEXT UNIQUE,
+  suppression_digest TEXT,
+  reason TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (page_id,update_id,subscription_id,generation)
+);
+CREATE INDEX delivery_due ON delivery_intents(state,due_at);
+CREATE INDEX delivery_report ON delivery_intents(report_id,subscription_id,generation,created_at);
+CREATE TABLE delivery_feedback (
+  id TEXT PRIMARY KEY, intent_id TEXT, receipt TEXT NOT NULL, kind TEXT NOT NULL, received_at INTEGER NOT NULL, disposition TEXT NOT NULL
+);
+`,
+  },
 ];

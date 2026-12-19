@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfigFromEnv } from '../src/config.ts';
+import { BulletinPublisher } from '../src/services/bulletin.ts';
 import { createRuntime } from '../src/runtime.ts';
 
 const config = loadConfigFromEnv();
@@ -54,7 +55,16 @@ try {
     const recovery = stores.registry.transaction(() => staff.setRecoveryCodes(account.id, [first.id, second.id]));
     for (const item of recovery) enrollmentFile(`custody-${account.id}-${item.custodianId}.json`, item);
   }
-  for (const scope of scopes) runtime.projector.publish(scope);
+  const bulletin = new BulletinPublisher(config.bulletinDir, config.clock);
+  try {
+    for (const scope of scopes) {
+      runtime.projector.publish(scope);
+      const host = `${scope.productId}-bulletin.localhost`;
+      const publisher = `custodian-${scope.productId}`;
+      const token = bulletin.provision(host, publisher, `${scope.productId} independent bulletin`, `http://${scope.productId}.localhost:${config.port}/`);
+      enrollmentFile(`bulletin-${scope.productId}.json`, { host, publisher, token, revision: 1 });
+    }
+  } finally { bulletin.close(); }
   process.stdout.write(`Synthetic enrollment and separate custody files created at ${fixtureFile}.\n`);
   process.stdout.write(`Reader http://alpha.localhost:${config.port}/\nStaff ${config.staffOrigin}/staff/login\n`);
 } finally {
