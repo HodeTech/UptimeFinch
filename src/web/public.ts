@@ -4,6 +4,7 @@ import { hostnameFromHostHeader } from '../domain/domains.ts';
 import { isValidTimeZone, parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import type { Consent } from '../services/consent.ts';
+import { bindingIdentity } from '../services/bindings.ts';
 import type { Binding } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import { configureHttp } from './http.ts';
@@ -38,6 +39,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
   function respond(c: import('hono').Context, json: boolean) {
     const binding = bind(c);
     if (!binding) return c.notFound();
+    c.header('X-StatusTide-Binding', bindingIdentity(binding));
     const requested = c.req.query('lang');
     const accepted = c.req.header('accept-language')?.split(',').map((value) => {
       const [language, quality] = value.trim().toLowerCase().split(';');

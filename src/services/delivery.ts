@@ -14,6 +14,7 @@ import type { PublicUpdateRow } from './editorial.ts';
 import type { LocalMailSink, SinkMessage } from './mail.ts';
 import { pageFor, type Binding, type Scope } from './registry.ts';
 import type { StaffSession } from './staff.ts';
+import { SnapshotFiles } from './snapshots.ts';
 
 type EnvironmentScope = Required<Pick<Scope, 'orgId' | 'productId' | 'envId'>>;
 export type SendResult =
@@ -42,6 +43,7 @@ interface ApprovedUpdate extends PublicUpdateRow {
   page_id: string;
   report_id: string;
   released_at: number;
+  delivery_cursor: string | null;
   masked_at: string | null;
   created_at: string;
   until_at: string | null;
@@ -110,12 +112,14 @@ export class Delivery {
   private readonly suppression: Suppression;
   private readonly bindingFiles: PublishedBindings;
   private readonly feedbackKey: Buffer;
+  private readonly snapshots: SnapshotFiles;
 
   constructor(private readonly stores: StoreManager, private readonly consent: Consent, private readonly controls: Controls,
     private readonly audit: AuditService, private readonly sink: LocalMailSink) {
     this.suppression = new Suppression(stores);
     this.bindingFiles = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
     this.feedbackKey = deriveKey(stores.config.secret, 'statustide/local-mail-feedback');
+    this.snapshots = new SnapshotFiles(stores.config.snapshotDir, stores.config.clock);
   }
 
   close() { this.suppression.close(); }
@@ -149,9 +153,13 @@ export class Delivery {
     const receipt = this.sink.receipt(intentId);
     if (!receipt) return false;
     const db = this.stores.environment(envId);
-    return db.transaction(() => (db.run(`UPDATE delivery_intents SET state='submitted',receipt=?,lease_until=NULL,
-      reason='confirmed-local-receipt',updated_at=? WHERE id=? AND state='uncertain'`,
-    [receipt, this.stores.config.clock(), intentId]).changes === 1));
+    return this.stores.registry.transaction(() => db.transaction(() => {
+      if (db.run(`UPDATE delivery_intents SET state='submitted',receipt=?,lease_until=NULL,
+        reason='confirmed-local-receipt',updated_at=? WHERE id=? AND state='uncertain'`,
+      [receipt, this.stores.config.clock(), intentId]).changes !== 1) return false;
+      this.reconcileFeedback(db, envId, intentId, receipt);
+      return true;
+    }));
   }
 
   plan(envId: string): number {
@@ -167,16 +175,20 @@ export class Delivery {
       for (const update of updates) {
         const isMaintenance = update.begins_at !== null;
         const keys = JSON.parse(update.keys_json) as string[];
-        const deadline = Math.min(update.released_at + EXPIRY,
+        const publishedAt = Math.min(update.released_at, parseUtc(update.created_at));
+        const deadline = Math.min(publishedAt + EXPIRY,
+          update.stage === 'scheduled' && update.begins_at ? parseUtc(update.begins_at) : Infinity,
           update.stage === 'active' && update.ends_at ? parseUtc(update.ends_at) : Infinity);
-        let after = '';
-        while (deadline > now) {
+        if (deadline <= now || this.supersededProgress(db, update)) {
+          db.run('UPDATE updates SET delivery_planned_at=? WHERE id=?', [now, update.id]);
+          this.audit.record({ scope: { envId, pageId: update.page_id }, actor: { type: 'system', id: 'delivery' },
+            action: 'delivery.skip-obsolete', targetType: 'update', targetId: update.id, outcome: 'allowed' });
+          continue;
+        }
           const batch = db.all<Recipient>(`SELECT s.*,g.keys_json,g.page_wide,g.incidents,g.maintenance,g.lang,g.binding_id,g.binding_generation,g.verified_at
             FROM subscriptions s JOIN consent_generations g ON g.subscription_id=s.id AND g.generation=s.generation
             WHERE s.page_id=? AND s.id>? AND s.active=1 AND g.revoked_at IS NULL AND g.verified_at<=?
-            ORDER BY s.id LIMIT 100`, [update.page_id, after, update.released_at]);
-          if (!batch.length) break;
-          after = batch.at(-1)!.id;
+            ORDER BY s.id LIMIT 100`, [update.page_id, update.delivery_cursor ?? '', publishedAt]);
           for (const recipient of batch) {
             const consentKeys = JSON.parse(recipient.keys_json) as string[];
             const matched = isMaintenance ? recipient.maintenance : recipient.incidents;
@@ -195,9 +207,8 @@ export class Delivery {
               recipient.generation, recipient.binding_id, recipient.binding_generation, now, deadline, now, now,
             ]).changes;
           }
-          if (batch.length < 100) break;
-        }
-        db.run('UPDATE updates SET delivery_planned_at=? WHERE id=?', [now, update.id]);
+          if (batch.length === 100) db.run('UPDATE updates SET delivery_cursor=? WHERE id=?', [batch.at(-1)!.id, update.id]);
+          else db.run('UPDATE updates SET delivery_planned_at=? WHERE id=?', [now, update.id]);
       }
       return created;
     });
@@ -229,11 +240,12 @@ export class Delivery {
       try { result = send(claimed.message); }
       catch { result = { state: 'uncertain' }; }
       const { row } = claimed;
-      db.transaction(() => {
+      this.stores.registry.transaction(() => db.transaction(() => {
         const current = this.stores.config.clock();
         if (result.state === 'submitted' && isContractId(result.receipt) && !db.get('SELECT id FROM delivery_intents WHERE receipt=? AND id<>?', [result.receipt, row.id])) {
           db.run(`UPDATE delivery_intents SET state='submitted',receipt=?,lease_until=NULL,updated_at=? WHERE id=? AND state='dispatching'`,
             [result.receipt, current, row.id]);
+          this.reconcileFeedback(db, envId, row.id, result.receipt);
         } else if (result.state === 'temporary' && row.attempts <= RETRIES.length) {
           const delay = RETRIES[row.attempts - 1]! * MINUTE_MS;
           const due = Math.max(current + delay, Number.isFinite(result.retryAfter) ? result.retryAfter! : 0);
@@ -245,7 +257,7 @@ export class Delivery {
           db.run("UPDATE delivery_intents SET state='uncertain',reason='receipt-unconfirmed',updated_at=? WHERE id=? AND state='dispatching'", [current, row.id]);
           this.hold(envId, 'uncertain-handoff');
         }
-      });
+      }));
       processed += 1;
     }
     return processed;
@@ -270,8 +282,14 @@ export class Delivery {
     const binding = this.currentBinding(envId, row);
     const page = pageFor(this.stores, envId, row.page_id);
     const address = subscriber && this.consent.address(envId, subscriber);
-    if (!next || !binding || !page || !subscriber || !address) {
+    if (!next || this.supersededProgress(db, next) || !binding || !page || !subscriber || !address) {
       db.run("UPDATE delivery_intents SET state='cancelled',reason='consent-or-binding-changed',updated_at=? WHERE id=?", [now, row.id]);
+      return 'skipped';
+    }
+    if (!this.snapshots.read(binding, subscriber.lang).history.updates.some(
+      (item) => item.key === next.report_key && item.revision === next.revision,
+    )) {
+      db.run("UPDATE delivery_intents SET state='cancelled',reason='copy-withdrawn',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
     const digest = this.suppression.digest(address);
@@ -294,6 +312,13 @@ export class Delivery {
     } };
   }
 
+  private supersededProgress(db: Database, update: ApprovedUpdate): boolean {
+    return ['identified','monitoring','active'].includes(update.stage) && Boolean(db.get(
+      `SELECT id FROM updates WHERE report_id=? AND revision>? AND action='publish'
+       AND public_visible=1 AND masked_at IS NULL AND released_at IS NOT NULL LIMIT 1`, [update.report_id, update.revision],
+    ));
+  }
+
   private currentBinding(envId: string, row: LedgerRow): Binding | undefined {
     const host = this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
       WHERE env_id=? AND page_id=? AND id=? AND generation=? AND state='active'`, [envId, row.page_id, row.binding_id, row.binding_generation]);
@@ -312,18 +337,38 @@ export class Delivery {
         !verifyHmacBase64Url(this.feedbackKey, input, signature)) throw new AppError(403, 'auth', 'feedback verification failed');
     const db = this.stores.environment(envId);
     const now = this.stores.config.clock();
-    return db.transaction(() => {
-      if (db.get('SELECT id FROM delivery_feedback WHERE id=?', [payload.id])) return 'duplicate';
+    return this.stores.registry.transaction(() => db.transaction(() => {
+      const prior = db.get<{ intent_id: string; receipt: string; kind: string; disposition: string }>(
+        'SELECT intent_id,receipt,kind,disposition FROM delivery_feedback WHERE id=?', [payload.id]);
+      if (prior && (prior.disposition !== 'quarantined' || prior.intent_id !== payload.intent ||
+          prior.receipt !== payload.receipt || prior.kind !== payload.kind)) return 'duplicate';
       const row = db.get<LedgerRow>('SELECT * FROM delivery_intents WHERE id=? AND receipt=?', [payload.intent, payload.receipt]);
       const outcome = row?.suppression_digest ? 'matched' : 'quarantined';
-      db.run('INSERT INTO delivery_feedback VALUES (?,?,?,?,?,?)', [payload.id, row?.id ?? null, payload.receipt, payload.kind, now, outcome]);
-      if (!row?.suppression_digest) return outcome;
-      const blocked = this.suppression.record(row.suppression_digest, payload.kind, payload.id, now);
-      if (blocked) db.run("UPDATE delivery_intents SET state='suppressed',reason=?,updated_at=? WHERE id=?", [payload.kind, now, row.id]);
-      else if (payload.kind === 'delivered') db.run("UPDATE delivery_intents SET state='delivered',updated_at=? WHERE id=? AND state='submitted'", [now, row.id]);
-      this.audit.record({ scope: { envId, pageId: row.page_id }, actor: { type: 'system', id: 'local-feedback' }, action: 'delivery.feedback',
-        targetType: 'intent', targetId: row.id, outcome: 'allowed', detail: { kind: payload.kind, disposition: outcome } });
+      if (prior && !row?.suppression_digest) return 'duplicate';
+      if (prior) db.run('UPDATE delivery_feedback SET disposition=? WHERE id=?', [outcome, payload.id]);
+      else db.run('INSERT INTO delivery_feedback VALUES (?,?,?,?,?,?)', [payload.id, payload.intent, payload.receipt, payload.kind, now, outcome]);
+      if (row?.suppression_digest) this.applyFeedback(db, envId, row, payload.id, payload.kind, now);
       return outcome;
-    });
+    }));
   }
+
+  private applyFeedback(db: Database, envId: string, row: LedgerRow, id: string, kind: LocalFeedback['kind'], now: number) {
+    const blocked = this.suppression.record(row.suppression_digest!, kind, id, now);
+    if (blocked) db.run("UPDATE delivery_intents SET state='suppressed',reason=?,updated_at=? WHERE id=?", [kind, now, row.id]);
+    else if (kind === 'delivered') db.run("UPDATE delivery_intents SET state='delivered',updated_at=? WHERE id=? AND state='submitted'", [now, row.id]);
+    this.audit.record({ scope: { envId, pageId: row.page_id }, actor: { type: 'system', id: 'local-feedback' }, action: 'delivery.feedback',
+      targetType: 'intent', targetId: row.id, outcome: 'allowed', detail: { kind, disposition: 'matched' } });
+  }
+
+  private reconcileFeedback(db: Database, envId: string, intentId: string, receipt: string): void {
+    const row = db.get<LedgerRow>('SELECT * FROM delivery_intents WHERE id=? AND receipt=?', [intentId, receipt]);
+    if (!row?.suppression_digest) return;
+    for (const event of db.all<{ id: string; kind: LocalFeedback['kind']; received_at: number }>(`
+      SELECT id,kind,received_at FROM delivery_feedback WHERE intent_id=? AND receipt=? AND disposition='quarantined'
+      ORDER BY received_at,id`, [intentId, receipt])) {
+      this.applyFeedback(db, envId, row, event.id, event.kind, event.received_at);
+      db.run("UPDATE delivery_feedback SET disposition='matched' WHERE id=?", [event.id]);
+    }
+  }
+
 }

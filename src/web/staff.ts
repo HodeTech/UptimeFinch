@@ -354,7 +354,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="domain-change">Action for dual review</label><select id="domain-change" name="change">
       <option value="activate">Activate</option><option value="retire">Retire</option></select></div>
       <div class="field"><label for="domain-approval">Approval ID</label><input id="domain-approval" name="approval"></div>
-      <p><button name="action" value="reserve">Reserve</button> <button name="action" value="prove">Verify proof</button>
+      <p><button name="action" value="reserve">Reserve</button> <button name="action" value="renew">Renew challenge</button> <button name="action" value="prove">Verify proof</button>
       <button name="action" value="prepare">Prepare</button> <button name="action" value="suspend">Suspend</button></p>
       <p><button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
       <button name="action" value="apply">Apply approved action</button></p></form></section>` : '';
@@ -532,8 +532,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const id = field(form, 'binding');
     const hostname = field(form, 'hostname');
     let reference = field(form, 'approval');
-    if (action === 'reserve') {
-      const reserved = domains.reserve(session, target.scope, hostname);
+    if (action === 'reserve' || action === 'renew') {
+      const reserved = action === 'reserve' ? domains.reserve(session, target.scope, hostname) : domains.renewChallenge(session, target.scope, id);
       return c.html(staffHtml('Synthetic host reserved', `<p>Binding <code>${escapeHtml(reserved.id)}</code></p>
         <p>Publish the following fixture TXT result on both synthetic resolvers.</p><p><code>${escapeHtml(reserved.challenge)}</code></p>`, session));
     }

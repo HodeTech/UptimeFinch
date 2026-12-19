@@ -747,4 +747,9 @@ CREATE TABLE delivery_feedback (
 );
 `,
   },
+  {
+    version: 15,
+    name: 'bounded_delivery_checkpoint',
+    sql: `ALTER TABLE updates ADD COLUMN delivery_cursor TEXT;`,
+  },
 ];

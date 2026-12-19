@@ -12,7 +12,7 @@ import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
 import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { createPublicApp } from '../src/web/public.ts';
-import { PublishedBindings } from '../src/services/bindings.ts';
+import { PublishedBindings, bindingIdentity } from '../src/services/bindings.ts';
 import { addConsentRoutes } from '../src/web/consent.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createStaffApp } from '../src/web/staff.ts';
@@ -613,7 +613,8 @@ test('synthetic domain proof, independent bulletin and two outside reads survive
   assert.equal(bulletin.publish(attempt).version, 2);
   assert.throws(() => bulletin.publish({ ...attempt, expected: 2 }), AppError);
   const request = async (hostname: string, route: string) => independent.read(hostname) ?? f.app.request(`http://${hostname}${route}`);
-  const readback = () => outsideReadback({ mainHost: reserved.hostname, fallbackHost: host, page: 'status', clock: f.config.clock, a: request, b: request });
+  const identity = bindingIdentity(f.bindings.find(reserved.hostname)!);
+  const readback = () => outsideReadback({ mainHost: reserved.hostname, fallbackHost: host, page: 'status', binding: identity, clock: f.config.clock, a: request, b: request });
   assert.ok((await readback()).every((view) => view.main === 'uncertain' && view.fallback === 'readable'));
   f.domains.suspend(p.requester.session, f.alpha, reserved.id);
   assert.ok((await readback()).every((view) => view.main === 'unavailable' && view.fallback === 'readable'));

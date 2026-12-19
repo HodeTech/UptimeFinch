@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { StoreManager } from '../db/stores.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
+import { validatePublicStatusV1 } from '../domain/contracts.ts';
 import { DAY_MS, formatUtc, parseUtc } from '../domain/time.ts';
 import { randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -50,7 +51,7 @@ export class Domains {
 
   reserve(session: StaffSession, scope: PageScope, name: string) {
     const hostname = canonicalizeHostname(name);
-    if (!hostname.endsWith('.localhost') || hostname === this.stores.config.serviceHost || hostname === new URL(this.stores.config.staffOrigin).hostname) {
+    if (!hostname.endsWith('.localhost') || hostname.endsWith('-bulletin.localhost') || hostname === this.stores.config.serviceHost || hostname === new URL(this.stores.config.staffOrigin).hostname) {
       throw new AppError(422, 'invalid', 'a reserved synthetic hostname is required');
     }
     return this.registry.transaction(() => {
@@ -91,6 +92,23 @@ export class Domains {
     });
   }
 
+  renewChallenge(session: StaffSession, scope: PageScope, id: string) {
+    return this.registry.transaction(() => {
+      const row = this.row(scope, id);
+      this.staff.requireFresh(session);
+      this.staff.requireGrant(session, scope, ['org_admin']);
+      if (!['reserved', 'proved', 'prepared', 'suspended'].includes(row.state)) {
+        throw new AppError(409, 'conflict', 'withdraw the live host before renewing proof');
+      }
+      const challenge = randomToken();
+      const expiresAt = formatUtc(this.now + this.stores.config.hostProofTtlMs);
+      this.registry.run(`UPDATE host_bindings SET state='reserved',proof_token_hash=?,proof_expires_at=?,
+        proof_verified_at=NULL,proof_resolvers_json=NULL,zone_controlled=0,cert_expires_at=NULL WHERE id=?`, [sha256Hex(challenge), expiresAt, id]);
+      this.record(session, scope, id, 'renew-proof');
+      return { id, generation: row.generation, hostname: row.hostname, challenge, expiresAt };
+    });
+  }
+
   prepare(session: StaffSession, scope: PageScope, id: string, result: { zoneControlled: boolean; hostname: string; expiresAt: string }): void {
     this.registry.transaction(() => {
       const row = this.row(scope, id);
@@ -108,7 +126,7 @@ export class Domains {
   change(scope: PageScope, id: string, action: 'activate' | 'retire'): Change {
     const row = this.row(scope, id);
     return { action: `domain.${action}`, targetType: 'host', targetId: id, scope, version: String(row.generation),
-      payload: [row.hostname, row.state, row.proof_verified_at, row.cert_expires_at] };
+      payload: [row.hostname, row.state, row.proof_verified_at, row.cert_expires_at, row.proof_token_hash] };
   }
 
   activate(session: StaffSession, scope: PageScope, id: string, approval: string): void {
@@ -164,21 +182,32 @@ export interface WatchdogResult { vantage: 'a' | 'b'; main: 'fresh' | 'uncertain
 
 export async function outsideReadback(input: {
   mainHost: string; fallbackHost: string; page: string;
+  binding: string;
   clock: () => number;
   a: (host: string, path: string) => Promise<Response>;
   b: (host: string, path: string) => Promise<Response>;
 }): Promise<WatchdogResult[]> {
+  async function bounded<T>(receive: () => Promise<T>): Promise<T> {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([receive(), new Promise<never>((_done, reject) => {
+        timeout = setTimeout(() => reject(new Error('outside read deadline')), 2_000);
+      })]);
+    } finally { if (timeout) clearTimeout(timeout); }
+  }
   return Promise.all((['a','b'] as const).map(async (vantage) => {
     const read = input[vantage];
     const [main, fallback] = await Promise.allSettled([
-      read(input.mainHost, '/v1/status').then(async (response) => {
-        if (!response.ok) return 'unavailable' as const;
-        const body = await response.json() as { page?: string; stale?: boolean; state?: string; expires?: string };
+      bounded(() => read(input.mainHost, '/v1/status').then(async (response) => {
+        if (!response.ok || response.headers.get('x-statustide-binding') !== input.binding) return 'unavailable' as const;
+        const json = await response.text();
+        if (Buffer.byteLength(json) > 64 * 1024) return 'unavailable' as const;
+        const body = validatePublicStatusV1(JSON.parse(json));
         if (body.page !== input.page) return 'unavailable' as const;
         return body.stale || body.state === 'unknown' || !body.expires || parseUtc(body.expires) <= input.clock() ? 'uncertain' as const : 'fresh' as const;
-      }),
-      read(input.fallbackHost, '/').then((response) => response.ok && response.headers.get('x-statustide-bulletin') === input.fallbackHost
-        ? 'readable' as const : 'unavailable' as const),
+      })),
+      bounded(() => read(input.fallbackHost, '/').then((response) => response.ok && response.headers.get('x-statustide-bulletin') === input.fallbackHost
+        ? 'readable' as const : 'unavailable' as const)),
     ]);
     return { vantage, main: main.status === 'fulfilled' ? main.value : 'unavailable',
       fallback: fallback.status === 'fulfilled' ? fallback.value : 'unavailable' };

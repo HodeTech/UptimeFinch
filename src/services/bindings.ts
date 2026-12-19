@@ -4,7 +4,12 @@ import { isContractId } from '../domain/contracts.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { parseUtc } from '../domain/time.ts';
 import { atomicFile, fsyncDirectory } from '../lib/atomic-file.ts';
+import { sha256Hex } from '../lib/crypto.ts';
 import { localFallback, type Binding } from './registry.ts';
+
+export function bindingIdentity(binding: Binding): string {
+  return sha256Hex(JSON.stringify([binding.hostname, binding.envId, binding.pageId, binding.id, binding.generation]));
+}
 
 /** The reader's only routing data. Each record contains public identifiers and fallback information. */
 export class PublishedBindings {

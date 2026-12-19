@@ -328,9 +328,14 @@ export class Projector {
       if (!target || target.scope.orgId !== scope.orgId || target.scope.productId !== scope.productId) {
         throw new AppError(403, 'scope', 'projection scope mismatch');
       }
-      const bindings = this.stores.registry.all<BindingRow>(`SELECT id, env_id, page_id, hostname, generation, public_key, fallback_url, cert_expires_at
+      const bindings = this.stores.registry.all<BindingRow & { proof_verified_at: string | null }>(`SELECT id, env_id, page_id, hostname, generation, public_key, fallback_url, cert_expires_at, proof_verified_at
         FROM host_bindings WHERE env_id = ? AND page_id = ? AND state = 'active' AND public_key IS NOT NULL`,
-      [scope.envId, scope.pageId]).map(bindingFromRow);
+      [scope.envId, scope.pageId]).map((row) => {
+        const binding = bindingFromRow(row);
+        if (!row.proof_verified_at) return binding;
+        const proofDeadline = parseUtc(row.proof_verified_at) + this.stores.config.hostReproveMs;
+        return { ...binding, expiresAt: formatUtc(Math.min(proofDeadline, row.cert_expires_at ? parseUtc(row.cert_expires_at) : Infinity)) };
+      });
       const [first, ...aliases] = bindings;
       if (!first) throw new AppError(409, 'conflict', 'no active binding');
       return db.transaction(() => {

@@ -23,7 +23,7 @@ interface BulletinCopy {
 
 function safeHost(name: string) {
   const host = canonicalizeHostname(name);
-  if (!host.endsWith('.localhost')) throw new AppError(422, 'invalid', 'independent synthetic host required');
+  if (!host.endsWith('-bulletin.localhost')) throw new AppError(422, 'invalid', 'independent synthetic bulletin host required');
   return host;
 }
 
@@ -95,7 +95,8 @@ export class BulletinPublisher {
     });
   }
 
-  publish(input: { hostname: string; publisher: string; token: string; expected: number; text: string; lang: 'en' | 'tr'; nextCheck: number }) {
+  publish(input: { hostname: string; publisher: string; token: string; expected: number; text: string; lang: 'en' | 'tr'; nextCheck: number },
+    stageReplacement?: (replacement: { token: string; version: number }) => void) {
     const host = safeHost(input.hostname);
     if (!input.text.trim() || input.text.length > 1_000 || /[<>]|(?:https?|javascript|data):/iu.test(input.text) ||
         !['en','tr'].includes(input.lang)) throw new AppError(422, 'invalid', 'bulletin requires bounded plain wording');
@@ -112,6 +113,7 @@ export class BulletinPublisher {
       const version = old.version + 1;
       const token = randomToken();
       const updated = formatUtc(now);
+      stageReplacement?.({ token, version });
       this.custody.run('UPDATE custody SET digest=?,version=? WHERE hostname=?', [sha256Hex(token), version, host]);
       this.custody.run('INSERT INTO publication_log VALUES (?,?,?,?,?,?,?)',
         [`bulletin-${randomUUID()}`, host, input.publisher, 'independent-local', updated, old.version, version]);
@@ -119,6 +121,23 @@ export class BulletinPublisher {
       atomicFile(safeDataPath(this.directory, 'previous', `${host}-${old.version}.json`), JSON.stringify(old));
       this.write(host, { ...old, text: input.text, lang: input.lang, version, updated, nextCheck: formatUtc(input.nextCheck) });
       return { token, version };
+    });
+  }
+
+  recoverReplacement(input: { hostname: string; publisher: string; oldToken: string; nextToken: string; version: number }): boolean {
+    const host = safeHost(input.hostname);
+    return this.custody.transaction(() => {
+      const row = this.custody.get<{ publisher: string; digest: string; version: number }>('SELECT * FROM custody WHERE hostname=?', [host]);
+      const current = this.reader.copy(host);
+      if (!row || row.publisher !== input.publisher || current?.version !== input.version) return false;
+      const digest = sha256Hex(input.nextToken);
+      if (row.version === input.version && safeEqualText(row.digest, digest)) return true;
+      if (row.version + 1 !== input.version || !safeEqualText(row.digest, sha256Hex(input.oldToken))) return false;
+      this.custody.run('UPDATE custody SET digest=?,version=? WHERE hostname=?', [digest, input.version, host]);
+      this.custody.run('INSERT INTO publication_log VALUES (?,?,?,?,?,?,?)', [
+        `bulletin-${randomUUID()}`, host, input.publisher, 'reconciled-local', current.updated, row.version, input.version,
+      ]);
+      return true;
     });
   }
 

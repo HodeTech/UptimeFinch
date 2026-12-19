@@ -8,12 +8,13 @@ import { DAY_MS } from '../domain/time.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
+import { LocalMailSink } from './mail.ts';
 
 type Data = Record<string, SqlValue>;
-type Tables = Record<string, Data[]>;
+type Tables = Record<string, string>;
 
 interface ArchiveEntry {
-  format: 'statustide-env-1';
+  format: 'statustide-env-1' | 'statustide-env-2';
   environment: string;
   organization: string;
   product: string;
@@ -21,7 +22,7 @@ interface ArchiveEntry {
   revision: number;
   capturedAt: number;
   parent: string | null;
-  tables: Tables;
+  tables: Record<string, string | Data[]>;
 }
 
 interface Materialized {
@@ -31,9 +32,27 @@ interface Materialized {
   digest: string;
   entry: ArchiveEntry;
   tables: Tables;
+  depth: number;
 }
 
 const ARCHIVE_LIMIT = 96 * 1024 * 1024;
+const TABLE_LIMIT = 256 * 1024 * 1024;
+
+function pack(rows: Data[]): string {
+  const json = JSON.stringify(rows);
+  if (Buffer.byteLength(json) > TABLE_LIMIT) throw new Error('archive table exceeds local capacity');
+  return gzipSync(json, { level: 3 }).toString('base64');
+}
+
+function unpack(packed: string): Data[] {
+  const rows = JSON.parse(gunzipSync(Buffer.from(packed, 'base64'), { maxOutputLength: TABLE_LIMIT }).toString('utf8')) as Data[];
+  if (!Array.isArray(rows)) throw new Error('invalid archived table');
+  return rows;
+}
+
+function packEntry(entry: ArchiveEntry): Tables {
+  return Object.fromEntries(Object.entries(entry.tables).map(([name, rows]) => [name, typeof rows === 'string' ? rows : pack(rows)]));
+}
 
 function identifier(key: string): string {
   if (!/^[a-z][a-z0-9_]*$/u.test(key)) throw new Error('invalid schema identifier');
@@ -51,7 +70,7 @@ function version(db: Database): number {
 
 function changes(current: Tables, previous: Tables): Tables {
   return Object.fromEntries(Object.entries(current).filter(([name, rows]) =>
-    JSON.stringify(rows) !== JSON.stringify(previous[name])));
+    rows !== previous[name]));
 }
 
 export class Archives {
@@ -71,12 +90,12 @@ export class Archives {
       const now = this.source.config.clock();
       if (!Number.isSafeInteger(now) || (previous && now < previous.capturedAt)) throw new Error('archive clock moved backward');
       const schema = version(db);
-      const tables = Object.fromEntries(tableNames(db).map((key) => [key, db.all<Data>(`SELECT * FROM ${identifier(key)} ORDER BY rowid`)]));
-      const segment = !!previous && !forceCheckpoint && previous.schema === schema &&
+      const tables = Object.fromEntries(tableNames(db).map((key) => [key, pack(db.all<Data>(`SELECT * FROM ${identifier(key)} ORDER BY rowid`))]));
+      const segment = !!previous && !forceCheckpoint && previous.depth < 23 && previous.schema === schema &&
         Math.floor(previous.capturedAt / DAY_MS) === Math.floor(now / DAY_MS);
       const revision = (previous?.revision ?? 0) + 1;
       const entry: ArchiveEntry = {
-        format: 'statustide-env-1', environment: envId, organization: environment.orgId, product: environment.productId,
+        format: 'statustide-env-2', environment: envId, organization: environment.orgId, product: environment.productId,
         schema, revision, capturedAt: now, parent: segment ? previous.digest : null,
         tables: segment ? changes(tables, previous.tables) : tables,
       };
@@ -98,7 +117,7 @@ export class Archives {
     const payload = decryptText(this.source.config.secret, this.label(envId), fs.readFileSync(file, 'utf8'));
     const json = gunzipSync(Buffer.from(payload, 'base64'), { maxOutputLength: ARCHIVE_LIMIT }).toString('utf8');
     const entry = JSON.parse(json) as ArchiveEntry;
-    if (entry.format !== 'statustide-env-1' || entry.environment !== envId || entry.revision !== revision ||
+    if ((entry.format !== 'statustide-env-1' && entry.format !== 'statustide-env-2') || entry.environment !== envId || entry.revision !== revision ||
         !Number.isSafeInteger(entry.capturedAt) || !Number.isSafeInteger(entry.schema)) throw new Error('archive identity mismatch');
     return { entry, digest: sha256Hex(json) };
   }
@@ -114,18 +133,20 @@ export class Archives {
     let current = this.decode(envId, pointer.revision);
     if (current.digest !== pointer.digest) throw new Error('archive digest mismatch');
     const latest = current;
-    const tables = { ...current.entry.tables };
-    for (let segments = 0; current.entry.parent; segments += 1) {
-      if (segments >= 48 || current.entry.revision <= 1) throw new Error('archive chain exceeds local bound');
+    const tables = packEntry(current.entry);
+    let depth = 0;
+    while (current.entry.parent) {
+      depth += 1;
+      if (depth > 48 || current.entry.revision <= 1) throw new Error('archive chain exceeds local bound');
       const prior = this.decode(envId, current.entry.revision - 1);
       if (prior.digest !== current.entry.parent || prior.entry.schema !== current.entry.schema ||
           prior.entry.organization !== latest.entry.organization || prior.entry.product !== latest.entry.product ||
           prior.entry.capturedAt > current.entry.capturedAt) throw new Error('archive chain integrity mismatch');
-      for (const [name, rows] of Object.entries(prior.entry.tables)) if (!Object.hasOwn(tables, name)) tables[name] = rows;
+      for (const [name, rows] of Object.entries(packEntry(prior.entry))) if (!Object.hasOwn(tables, name)) tables[name] = rows;
       current = prior;
     }
     return { revision: latest.entry.revision, capturedAt: latest.entry.capturedAt, schema: latest.entry.schema,
-      digest: latest.digest, entry: latest.entry, tables };
+      digest: latest.digest, entry: latest.entry, tables, depth };
   }
 
   restore(envId: string, target: StoreManager, expectedThrough: number): { revision: number; missingMs: number; contactsHeld: number } {
@@ -142,7 +163,7 @@ export class Archives {
     return db.transaction(() => {
       if (db.get('SELECT id FROM pages LIMIT 1')) throw new AppError(409, 'conflict', 'isolated target is not empty');
       const names = tableNames(db);
-      if (names.length !== Object.keys(archive.tables).length || !names.every((name) => Array.isArray(archive.tables[name]))) {
+      if (names.length !== Object.keys(archive.tables).length || !names.every((name) => typeof archive.tables[name] === 'string')) {
         throw new Error('archive schema inventory mismatch');
       }
       db.exec('PRAGMA defer_foreign_keys=ON');
@@ -153,7 +174,7 @@ export class Archives {
         db.run(`DELETE FROM ${table}`);
         const fields = db.all<{ name: string }>(`PRAGMA table_info(${table})`).map((item) => item.name);
         const sql = `INSERT INTO ${table} (${fields.map(identifier).join(',')}) VALUES (${fields.map(() => '?').join(',')})`;
-        for (const row of archive.tables[name]!) {
+        for (const row of unpack(archive.tables[name]!)) {
           if (fields.some((field) => !Object.hasOwn(row, field))) throw new Error('archive columns mismatch');
           db.run(sql, fields.map((field) => row[field] ?? null));
         }
@@ -166,6 +187,9 @@ export class Archives {
       db.run("UPDATE send_authority SET enabled=0,version=version+1,hold_reason='restore',updated_at=? WHERE id=1", [now]);
       db.run("UPDATE delivery_intents SET state='uncertain',reason='restored-handoff' WHERE state='dispatching'");
       db.run("UPDATE delivery_intents SET state='cancelled',reason='reverify-consent' WHERE state='pending'");
+      db.run("UPDATE updates SET masked_at=COALESCE(masked_at,created_at) WHERE public_visible=1");
+      db.run('UPDATE page_items SET active=0');
+      db.run('UPDATE pages SET numeric_public_approved=0,numeric_granularity=NULL,numeric_approval_version=numeric_approval_version+1');
       if (db.get('PRAGMA foreign_key_check')) throw new Error('restored environment relations did not verify');
       return { revision: archive.revision, missingMs: expectedThrough - archive.capturedAt, contactsHeld };
     });
@@ -183,9 +207,33 @@ export class Archives {
       db.run('DELETE FROM evaluated_graphs WHERE slot<?', [rawCutoff]);
       db.run('DELETE FROM revised_dirty WHERE slot<?', [rawCutoff]);
       db.run('DELETE FROM delivery_feedback WHERE received_at<?', [now - 30 * DAY_MS]);
+      const mail = new LocalMailSink(this.source.config.mailDir);
+      for (const row of db.all<{ id: string }>("SELECT id FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS])) {
+        mail.remove(row.id);
+      }
       const delivery = db.run("DELETE FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS]).changes;
+      db.run("DELETE FROM case_evidence WHERE case_id IN (SELECT id FROM cases WHERE state='closed' AND closed_at<?)", [now - 90 * DAY_MS]);
+      db.run('DELETE FROM audit_events WHERE at<?', [new Date(now - 400 * DAY_MS).toISOString().replace(/\.\d{3}Z$/u, 'Z')]);
       db.run('DELETE FROM day_rollups WHERE day<?', [new Date(now - 400 * DAY_MS).toISOString().slice(0, 10)]);
+      this.pruneArchives(envId, archived.revision);
       return { observations, minutes, delivery };
     });
+  }
+
+  private pruneArchives(envId: string, head: number): void {
+    const directory = this.directory(envId);
+    const files = fs.readdirSync(directory).flatMap((name) => {
+      const parts = /^archive-(\d+)\.enc$/u.exec(name);
+      return parts ? [{ name, revision: Number(parts[1]) }] : [];
+    }).filter((entry) => entry.revision <= head).sort((a, b) => b.revision - a.revision);
+    let checkpoints = 0;
+    let cutoff = 0;
+    for (const file of files) {
+      if (this.decode(envId, file.revision).entry.parent === null) checkpoints += 1;
+      if (checkpoints === 7) { cutoff = file.revision; break; }
+    }
+    if (cutoff) for (const file of files) {
+      if (file.revision < cutoff) fs.rmSync(path.join(directory, file.name));
+    }
   }
 }
