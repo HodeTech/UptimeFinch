@@ -8,7 +8,7 @@ import { bindingIdentity } from '../services/bindings.ts';
 import type { Binding } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import { configureHttp } from './http.ts';
-import { documentHtml, escapeHtml, historyHtml, publicHtml } from './html.ts';
+import { documentHtml, escapeHtml, historyHtml, publicHeader, publicHtml } from './html.ts';
 import { submitEnrollment, subscriptionHtml } from './consent.ts';
 
 export interface BindingLookup {
@@ -54,14 +54,24 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     const now = config.clock();
     try {
       const read = files.read(binding, lang);
-      if (c.req.path === '/subscribe') return c.html(subscriptionHtml(read.title, lang, read.status.components));
+      if (c.req.path === '/subscribe') {
+        const requested = c.req.query('component');
+        const selected = read.status.components.find((item) => item.key === requested)?.key;
+        return c.html(subscriptionHtml(read.title, lang, read.status.components, {
+          selected, unavailableSelection: !!requested && selected === undefined, fallback: binding.fallbackUrl,
+        }));
+      }
       const component = c.req.param('key');
       if (component && !read.status.components.some((item) => item.key === component)) return c.notFound();
       const historical = c.req.path === '/history' || component !== undefined;
       const zone = c.req.query('zone') ?? 'UTC';
       const page = Number(c.req.query('page') ?? 1);
-      if (historical && (!isValidTimeZone(zone) || !Number.isInteger(page) || page < 1 || page > 300)) return c.notFound();
-      const body = json ? JSON.stringify(read.status) : historical ? historyHtml(read, zone, page, component) : publicHtml(read, now, !!consent);
+      if (historical && (!Number.isInteger(page) || page < 1 || page > 300)) return c.notFound();
+      const historyInput = { zone, page, now, componentKey: component, enrollment: !!consent };
+      if (historical && !isValidTimeZone(zone)) {
+        return c.html(historyHtml(read, { ...historyInput, zone: 'UTC', zoneError: true }), 422);
+      }
+      const body = json ? JSON.stringify(read.status) : historical ? historyHtml(read, historyInput) : publicHtml(read, now, !!consent);
       const etag = `"${sha256Hex(JSON.stringify([binding.id, binding.hostname, binding.generation, read.status.revision, lang, c.req.path, body]))}"`;
       c.header('ETag', etag);
       c.header('Content-Language', lang);
@@ -83,8 +93,11 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       const turkish = lang === 'tr';
       const title = turkish ? 'Güncel durum bilinmiyor' : 'Current status unknown';
       return c.html(documentHtml({
-        title, lang, header: `<strong>${turkish ? 'Hizmet durumu' : 'Service status'}</strong>`,
-        main: `<h1>${title}</h1><p><a href="${escapeHtml(binding.fallbackUrl)}">${turkish ? 'Bağımsız durum duyurusu' : 'Independent bulletin'}</a></p>`,
+        title, lang, header: publicHeader(lang, 'current', { enrollment: false, fallback: binding.fallbackUrl }),
+        main: `<section class="card"><h1>${title}</h1>
+          <p>${turkish ? 'Durum sayfası şu anda yüklenemiyor. Bağımsız duyuruya bakabilir veya tekrar deneyebilirsiniz.' : 'The status page cannot load right now. Check the independent bulletin or try again.'}</p>
+          <p class="actions note-actions"><a class="button" href="${escapeHtml(binding.fallbackUrl)}" rel="alternate">${turkish ? 'Bağımsız durum duyurusu' : 'Independent bulletin'}</a>
+          <a href="/?lang=${lang}">${turkish ? 'Tekrar dene' : 'Try again'}</a></p></section>`,
       }), 503);
     }
   }

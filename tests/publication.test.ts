@@ -210,6 +210,19 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
   const pages = await dashboard.text();
   assert.match(pages, /alpha status/u);
   assert.doesNotMatch(pages, /beta status/u);
+  const workspace = `${origin}/staff/pages/${f.alpha.envId}/${f.alpha.pageId}`;
+  const work = await (await f.staffApp.request(workspace, { headers: { cookie } })).text();
+  const workspaceCsrf = /name="csrf" value="([^"]+)"/u.exec(work)?.[1];
+  assert.ok(workspaceCsrf);
+  assert.match(work, /href="#prepare-update"/u);
+  assert.doesNotMatch(work, /href="#operations"/u);
+  const command = { schema: '1.0', action: 'publish', report: 'fixture-review', stage: 'investigating', keys: ['entry'],
+    lang: 'en', text: 'Copy retained after preview.', notify: false, reason: 'uncertain-impact', next: '2026-12-01T10:30:00Z' };
+  const edited = await f.staffApp.request(`${workspace}/submit`, { method: 'POST', headers: { ...headers, cookie },
+    body: new URLSearchParams({ csrf: workspaceCsrf, decision: 'edit', body: JSON.stringify(command) }) });
+  assert.equal(edited.status, 200);
+  assert.match(await edited.text(), /textarea[^>]*>Copy retained after preview\./u);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ n: number }>('SELECT COUNT(*) AS n FROM updates')?.n, 0);
   const refused = await f.staffApp.request(`${origin}/v1/pages/${f.alpha.pageId}/updates?env=${f.alpha.envId}`, {
     method: 'POST', headers: { ...headers, cookie, 'content-type': 'application/json' }, body: '{}',
   });
@@ -342,6 +355,17 @@ test('regional failure projects once, and a late correction changes only revised
   assert.match(html, /Region A · Unavailable/u);
   assert.match(html, /Region B · Operational/u);
   assert.match(html, /Partial disruption/u);
+  const detail = await f.app.request('http://alpha.localhost/components/entry?lang=tr&zone=Europe%2FIstanbul');
+  const detailHtml = await detail.text();
+  assert.equal(detail.status, 200);
+  assert.match(detailHtml, /Bölge A · Kullanılamıyor/u);
+  assert.match(detailHtml, /UTC\+03:00/u);
+  assert.match(detailHtml, /Son 14 gün · UTC/u);
+  assert.match(detailHtml, /href="\/subscribe\?lang=tr&amp;component=entry"/u);
+  assert.match(detailHtml, /href="\/components\/entry\?lang=en&amp;zone=Europe%2FIstanbul&amp;page=1"/u);
+  const invalidZone = await f.app.request('http://alpha.localhost/history?lang=tr&zone=Nowhere');
+  assert.equal(invalidZone.status, 422);
+  assert.match(await invalidZone.text(), /aria-invalid="true" aria-describedby="zone-error"/u);
   assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cases WHERE symptom = ?', ['impact'])!.n, 1);
   assert.equal((await f.submit(f.west, f.probe('a', 'pass', { id: 'west-two', revision: 2, replaces: 'west-one' }))).status, 202);
   assert.equal(f.evaluator.run(f.alpha.envId).revised, 1);
@@ -424,7 +448,18 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   const submit = () => f.app.request(`${origin}/subscribe`, {
     method: 'POST', headers: { origin }, body: form,
   });
-  assert.match(await (await f.app.request(`${origin}/subscribe?lang=tr`)).text(), /Sentetik e-posta adresi/u);
+  const scopedForm = await f.app.request(`${origin}/subscribe?lang=tr&component=entry`);
+  assert.equal(scopedForm.headers.get('cache-control'), 'no-store');
+  assert.equal(scopedForm.headers.get('referrer-policy'), 'strict-origin');
+  const scopedHtml = await scopedForm.text();
+  assert.match(scopedHtml, /Sentetik e-posta adresi/u);
+  assert.match(scopedHtml, /name="scope" value="selected"[^>]* checked/u);
+  assert.match(scopedHtml, /name="keys" value="entry" checked/u);
+  assert.doesNotMatch(scopedHtml, /name="keys" value="billing" checked/u);
+  assert.match(scopedHtml, /href="\/subscribe\?lang=en&amp;component=entry"/u);
+  const invalidScope = await (await f.app.request(`${origin}/subscribe?component=withdrawn-service`)).text();
+  assert.match(invalidScope, /The requested service cannot be followed/u);
+  assert.doesNotMatch(invalidScope, /withdrawn-service|name="keys" value="entry" checked/u);
   const emptySelection = await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin },
     body: new URLSearchParams({ email: 'Synthetic@Example.TEST', scope: 'selected', incidents: 'yes', lang: 'tr' }) });
   assert.equal(emptySelection.status, 422);
@@ -438,6 +473,7 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   const oldMail = mailFiles()[0]!;
   assert.equal((await submit()).status, 202);
   assert.equal((await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin: 'http://beta.localhost' }, body: form })).status, 403);
+  assert.equal((await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin: 'null' }, body: form })).status, 403);
   const messages = [oldMail, ...mailFiles()];
   assert.equal(messages.length, 2);
   assert.equal(messages[0]?.to, 'Synthetic@example.test');
@@ -486,7 +522,9 @@ test('maintenance time boundaries and immutable history remain visible without a
   f.editorial.submit({ session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 1,
     intent: 'maintenance-translation', body: { ...body, action: 'translate', sourceRevision: 1, lang: 'tr', text: 'Faturalandırma bakımı planlandı.' } });
   f.projector.publish(f.alpha);
-  assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Scheduled · Billing/u);
+  const scheduled = await (await f.app.request('http://alpha.localhost/')).text();
+  assert.match(scheduled, /<section aria-labelledby="maintenance">[\s\S]*?<h3>Billing<\/h3><span class="stage">Scheduled<\/span>/u);
+  assert.doesNotMatch(scheduled, /aria-labelledby="updates"/u);
   f.move(60_000);
   assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Maintenance in progress/u);
   f.maintenance.run(f.alpha.envId);

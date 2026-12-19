@@ -1,0 +1,29 @@
+# Status experience review
+
+This review covers the public status page, service detail, history, enrollment and the staff publishing workspace. The baseline is the local reference at `74494f9`. External pages were checked on 2026-12-19 for interaction patterns.
+
+| Reference | Observed pattern | Decision for StatusTide |
+| --- | --- | --- |
+| [Linear Status](https://linearstatus.com/) | A short page-level statement precedes individual regional services. | Give product identity, overall state and the publication time one visual anchor. Keep evidenced impact and unknown states distinct. |
+| [GitHub Status](https://www.githubstatus.com/) | Historical evidence and dated incident updates serve different questions. Missing data has its own description. | Keep observed service periods and editorial updates separately labeled. Show gaps and avoid uptime charts with ambiguous or insufficient coverage. |
+| [OpenAI Status](https://status.openai.com/) | Subscription is discoverable from the top. Component summaries and history are separate. Aggregate metrics carry an applicability note. | Give status, history and subscriptions predictable navigation. Keep public measurements within the existing approval and coverage limits. |
+| [Atlassian Statuspage](https://support.atlassian.com/statuspage/docs/read-the-statuspage-user-guide/) | Groups help visitors find components, planned work has a distinct presentation, and component subscriptions narrow what subscribers receive. | Surface affected services through the current measured states, separate maintenance from incidents and link from each eligible service to its scoped email form. |
+| [WCAG 2.2](https://www.w3.org/TR/WCAG22/) | Reflow, text equivalents for color, visible focus and minimum target size are testable criteria. | Use text with colored state markers, resilient grids, native controls and clear focus. Exercise narrow layouts and reduced motion without a browser script. |
+
+## Implementation plan
+
+1. Put the overall state, publication time, current incident and affected services before lower-priority detail. Keep a reachable independent bulletin on failures and across public views. Give measured, manually covered and unavailable evidence distinct labels.
+2. Make service details answer whether the service is affected, when it was observed and what each region saw. Keep history navigation and chosen time zone through translation. Link directly to the scoped subscription form and let people review the services and notification categories before submission.
+3. Apply a consistent visual system to forms, consent outcomes and the staff workspace. Separate publication, evidence and delivery tasks in the workspace without changing role or approval behavior.
+4. Exercise both languages, initial and stale reads, mixed impact, maintenance, empty history, scoped consent and wrong-host denial. Compare the actual browser at narrow and desktop widths. Measure the delivered HTML and check that no script or external asset is needed to read or use the page.
+
+The consumer remains on v1. These presentation changes read the existing scoped projection and consent rules. There is no storage migration, new producer revision or public numeric disclosure. The experience can be reversed by reverting the consumer templates, routes and stylesheet together. Live readability, human comprehension and assistive-technology trials remain governed by the [evidence matrix](../roadmap/verification.md).
+
+## What the local checks showed
+
+- Brave passed eight views at both 320 and 1280 CSS pixels. The checks covered accessible names, the focused main landmark after activating the skip link, and no horizontal overflow. The pages contained zero script elements. A Turkish subscription traveled from Family A to the email form and confirmation using keyboard activation and the local mail sink. The separate staff sign-in flow completed with synthetic MFA. Sampled text and background pairs measured between 6.49:1 and 7.75:1.
+- The first real browser submission returned a scope error despite passing mocked HTTP submissions. HTML form responses now send an origin-only referrer policy so browsers can supply a usable form `Origin` while omitting the path and query. Origin and CSRF checks stay in place. JSON and the independent bulletin keep `no-referrer`. [MDN Origin](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin) · [MDN Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy)
+- Loopback readback returned the mixed Relavium status, unmeasured LearnStack status, independent bulletin and v1 JSON. The populated Turkish home returned 19,016 bytes in one response, including the stylesheet. Offline gzip of that body produced 5,135 bytes. The local HTTP response was uncompressed. The v1 JSON body was 1,722 bytes.
+- The 101-test repository suite covered the underlying authority and measurement behavior. Presentation regressions exercised separate maintenance, region evidence on details, locale and time-zone persistence, invalid-zone recovery, scoped enrollment without broadening, closed-scope rejection, and returning from a staff preview without creating a revision.
+
+Run `npm run preview:ui` for the two independent local page hosts. Run `npm run check:ui` with `STATUSTIDE_BROWSER` pointing to a local Chromium-family executable. Set `STATUSTIDE_UI_SCREENSHOTS` to save the inspected browser views. This evidence covers one Chromium-family browser with synthetic users. Representative screen-reader, comprehension and production checks remain open.

@@ -8,7 +8,9 @@ export function configureHttp(app: Hono): void {
   app.use('*', async (c, next) => {
     await next();
     c.header('X-Content-Type-Options', 'nosniff');
-    c.header('Referrer-Policy', 'no-referrer');
+    const html = c.res.headers.get('Content-Type')?.startsWith('text/html');
+    // HTML forms need a real Origin on navigation POSTs. Omit paths and query proofs from referrers.
+    c.header('Referrer-Policy', html ? 'strict-origin' : 'no-referrer');
     c.header('X-Frame-Options', 'DENY');
     c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     if (!c.res.headers.get('Cache-Control')) c.header('Cache-Control', 'no-store');

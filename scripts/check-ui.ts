@@ -1,34 +1,118 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { createConfig } from '../src/config.ts';
-import { randomToken } from '../src/lib/crypto.ts';
+import { formatUtc, MINUTE_MS, parseUtc } from '../src/domain/time.ts';
+import { syntheticLearnStack } from '../src/integrations/learnstack.ts';
+import { syntheticRelavium } from '../src/integrations/relavium.ts';
+import { randomToken, totpCode } from '../src/lib/crypto.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
+import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
+import { addConsentRoutes } from '../src/web/consent.ts';
+import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
+import { createStaffApp } from '../src/web/staff.ts';
 
+const preview = process.argv.includes('--serve');
 const binary = process.env.STATUSTIDE_BROWSER;
-if (!binary) throw new Error('Set STATUSTIDE_BROWSER to a local Chromium-family binary.');
+if (!preview && !binary) throw new Error('Set STATUSTIDE_BROWSER to a local Chromium-family binary.');
 const dir = mkdtempSync(path.join(tmpdir(), 'statustide-ui-'));
-const cfg = createConfig({ dataDir: path.join(dir, 'data'), secret: randomToken() });
+process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+const snapshots = process.env.STATUSTIDE_UI_SCREENSHOTS;
+if (snapshots) mkdirSync(snapshots, { recursive: true });
+let handler: (request: Request) => Response | Promise<Response> = () => new Response(null, { status: 503 });
+const server = serve({ fetch: (request) => handler(request), hostname: '127.0.0.1', port: 0 });
+if (!server.listening) await new Promise<void>((resolve) => server.once('listening', resolve));
+const address = server.address();
+assert.ok(address && typeof address === 'object');
+const staffOrigin = `http://localhost:${address.port}`;
+let now = parseUtc('2026-12-19T14:07:00Z');
+const cfg = createConfig({ dataDir: path.join(dir, 'data'), port: address.port, staffOrigin, clock: () => now, secret: randomToken() });
 const runtime = createRuntime(cfg);
-const scope = runtime.registry.seedPage({
-  orgId: 'accessibility', productId: 'review', envId: 'review-ui', productName: 'Review',
-  environmentName: 'Synthetic UI', key: 'status', hostname: 'review.localhost',
-  fallbackUrl: 'http://review-bulletin.localhost/', titles: { en: 'Review status', tr: 'İnceleme durumu' },
-  items: [{ key: 'entry', labels: { en: 'Service entry', tr: 'Hizmet girişi' }, kind: 'measured' }],
-});
-runtime.projector.publish(scope);
+const relavium = syntheticRelavium(runtime.registry, runtime.intake, now + MINUTE_MS, address.port).scope;
+const learnstack = syntheticLearnStack(runtime.registry, runtime.intake, now + MINUTE_MS, address.port).scope;
+now += 3 * MINUTE_MS;
+const measuredAt = now - MINUTE_MS;
+const fixture = runtime.stores.environment(relavium.envId);
+for (const component of fixture.all<{ id: string; key: string }>("SELECT id,key FROM components WHERE kind='measured'")) {
+  const state = component.key === 'family-a' ? 'down' : 'operational';
+  fixture.run(`INSERT INTO component_display (component_id,state,last_at,inherited_failure,watermark,clean_streak,presentation_json)
+    VALUES (?,?,?,0,?,?,?)`, [component.id, state, measuredAt, measuredAt, state === 'down' ? 0 : 3,
+    component.key === 'gateway' ? JSON.stringify({ recoveryChecks: 0,
+      regions: { a: { state: 'operational', observedAt: measuredAt }, b: { state: 'operational', observedAt: measuredAt } } }) : null]);
+  fixture.run(`INSERT INTO minute_history (slot,component_id,edition,state,detail_json) VALUES (?,?,'revised',?,'{}')`,
+    [measuredAt, component.id, state]);
+}
+const [account, alternate] = await runtime.staff.bootstrap(relavium.orgId, [
+  { email: 'preview-owner@example.test', displayName: 'Preview owner' },
+  { email: 'preview-alternate@example.test', displayName: 'Preview alternate' },
+]);
+assert.ok(account && alternate);
+runtime.staff.insertGrant(account.id, 'communications_owner', relavium, 'local-seed', 'local-seed', 'bootstrap', now + 60 * MINUTE_MS);
+const challenge = await runtime.staff.beginLogin(account.email, account.password);
+const signer = runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, now));
+const base = { session: signer.session, envId: relavium.envId, pageId: relavium.pageId };
+const incident = { schema: '1.0', action: 'publish', stage: 'investigating', report: 'family-a-fixture', keys: ['family-a'],
+  lang: 'en', text: 'Synthetic scenario. Requests to Family A are failing. Family B and the gateway remain available.',
+  reason: 'confirmed-impact', notify: false, next: formatUtc(now + 20 * MINUTE_MS) };
+runtime.editorial.submit({ ...base, expected: 0, intent: 'preview-family-a', body: incident });
+runtime.editorial.submit({ ...base, expected: 1, intent: 'preview-family-a-tr', body: {
+  ...incident, action: 'translate', sourceRevision: 1, lang: 'tr',
+  text: 'Sentetik senaryo. A Ailesi istekleri başarısız oluyor. B Ailesi ve ağ geçidi çalışıyor.',
+} });
+const maintenance = { schema: '1.0', action: 'publish', stage: 'scheduled', report: 'image-maintenance-fixture', keys: ['image-jobs'],
+  lang: 'en', text: 'Synthetic scenario. Image jobs may take longer during this maintenance window.',
+  reason: 'maintenance', notify: false, next: null, begins: formatUtc(now + 90 * MINUTE_MS), ends: formatUtc(now + 120 * MINUTE_MS) };
+runtime.editorial.submit({ ...base, expected: 2, intent: 'preview-maintenance', body: maintenance });
+runtime.editorial.submit({ ...base, expected: 3, intent: 'preview-maintenance-tr', body: {
+  ...maintenance, action: 'translate', sourceRevision: 1, lang: 'tr', text: 'Sentetik senaryo. Bakım sırasında görsel işler daha uzun sürebilir.',
+} });
+runtime.projector.publish(relavium);
+runtime.projector.publish(learnstack);
 const app = createPublicApp(cfg, new PublishedBindings(cfg.publicBindingsDir, cfg.clock), runtime.consent);
-const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
+const staff = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator,
+  runtime.numeric, runtime.delivery, runtime.domains, runtime.archives, runtime.retirement);
+const intake = createIngestApp(cfg, runtime.intake);
+addConsentRoutes(intake, cfg, runtime.consent);
+const bulletin = new BulletinReader(path.join(cfg.bulletinDir, 'public'), cfg.clock);
+const statusOrigin = `http://relavium-review.localhost:${address.port}`;
+const classroomOrigin = `http://learnstack-review.localhost:${address.port}`;
+const workspace = `/staff/pages/${relavium.envId}/${relavium.pageId}`;
+const custodian = new BulletinPublisher(cfg.bulletinDir, cfg.clock);
+try {
+  for (const [key, main] of [['relavium', statusOrigin], ['learnstack', classroomOrigin]] as const) {
+    custodian.provision(`${key}-bulletin.localhost`, 'preview-publisher', `${key === 'relavium' ? 'Relavium' : 'LearnStack'} independent bulletin`, main);
+  }
+} finally { custodian.close(); }
+handler = (request) => {
+  const url = new URL(request.url);
+  if (url.origin === staffOrigin) return staff.fetch(request);
+  if (url.hostname === cfg.serviceHost) return intake.fetch(request);
+  const fallback = url.pathname === '/' ? bulletin.read(url.hostname) : undefined;
+  return fallback ?? app.fetch(request);
+};
+if (preview) {
+  process.stdout.write(`Synthetic snapshot preview: ${statusOrigin}/?lang=tr\nUnmeasured state: ${classroomOrigin}/?lang=tr\nStaff sign-in: ${staffOrigin}/staff/login\nSynthetic email inbox: ${cfg.mailDir}\n`);
+  process.once('SIGINT', closeFixture);
+  process.once('SIGTERM', closeFixture);
+  await new Promise<void>((resolve) => server.once('close', resolve));
+  process.exitCode = 0;
+}
+function closeFixture() {
+  server.close();
+  runtime.delivery.close();
+  runtime.stores.close();
+}
+if (preview) process.exit();
 const profile = path.join(dir, 'browser');
-const processHandle = spawn(binary, [
+const processHandle = spawn(binary!, [
   '--headless=new', '--no-first-run', '--disable-background-networking', '--disable-extensions', '--disable-sync',
-  '--disable-component-update', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE review.localhost',
+  '--disable-component-update', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE relavium-review.localhost, EXCLUDE learnstack-review.localhost, EXCLUDE status-service.localhost',
   '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: 'ignore' });
 let socket: WebSocket | undefined;
@@ -72,43 +156,113 @@ try {
     connected.send(JSON.stringify({ id, method, params }));
   });
   await call('Page.enable');
-  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: true });
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  for (const [route, lang, heading] of [
-    ['/?lang=en', 'en', 'Review status'], ['/history?lang=tr', 'tr', 'Geçmiş'],
-    ['/subscribe?lang=tr', 'tr', 'E-posta güncellemeleri'],
-  ] as const) {
-    await call('Page.navigate', { url: `http://review.localhost:${address.port}${route}` });
-    let state: { heading: string; lang: string; width: number; scroll: number } | undefined;
-    for (let attempt = 0; attempt < 30; attempt += 1) {
-      const { result } = await call<{ result: { value: typeof state } }>('Runtime.evaluate', {
-        expression: '({heading:document.querySelector("h1")?.textContent,lang:document.documentElement.lang,width:innerWidth,scroll:document.documentElement.scrollWidth})',
-        returnByValue: true,
-      });
-      if (result.value?.heading === heading) { state = result.value; break; }
+  await call('Network.enable');
+  await call('Network.setCookie', { name: 'statustide-local', value: signer.token, url: staffOrigin, httpOnly: true, sameSite: 'Strict' });
+  const views = [
+    { key: 'status-tr', url: `${statusOrigin}/?lang=tr`, heading: 'Relavium hizmet durumu', lang: 'tr', marker: 'Kısmi aksaklık' },
+    { key: 'status-en', url: `${statusOrigin}/?lang=en`, heading: 'Relavium service status', lang: 'en', marker: 'Partial disruption' },
+    { key: 'unknown', url: `${classroomOrigin}/?lang=tr`, heading: 'LearnStack hizmet durumu', lang: 'tr', marker: 'Güncel durum bilinmiyor' },
+    { key: 'service', url: `${statusOrigin}/components/gateway?lang=tr&zone=Europe%2FIstanbul`, heading: 'Yönetilen ağ geçidi hazırlığı', lang: 'tr', marker: 'Bu hizmeti takip et' },
+    { key: 'history', url: `${statusOrigin}/history?lang=tr`, heading: 'Geçmiş', lang: 'tr', marker: 'Olay ve bakım geçmişi' },
+    { key: 'subscribe', url: `${statusOrigin}/subscribe?lang=tr&component=family-a`, heading: 'E-posta güncellemeleri', lang: 'tr', marker: 'Sentetik e-posta adresi' },
+    { key: 'staff-login', url: `${staffOrigin}/staff/login`, heading: 'Staff sign-in', lang: 'en', marker: 'Continue to verification' },
+    { key: 'staff-workspace', url: `${staffOrigin}${workspace}`, heading: 'Relavium service status', lang: 'en', marker: 'Prepare an update' },
+  ];
+  for (const width of [320, 1280]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height: width === 320 ? 980 : 1060, deviceScaleFactor: 1, mobile: width === 320 });
+    for (const view of views) {
+      const navigation = await call<{ errorText?: string }>('Page.navigate', { url: view.url });
+      assert.equal(navigation.errorText, undefined, view.url);
+      let state: { heading: string; lang: string; width: number; scroll: number; scripts: number; selected: string[] } | undefined;
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const { result } = await call<{ result: { value: typeof state } }>('Runtime.evaluate', {
+          expression: '({heading:document.querySelector("h1")?.textContent,lang:document.documentElement.lang,width:innerWidth,scroll:document.documentElement.scrollWidth,scripts:document.scripts.length,selected:[...document.querySelectorAll("[name=keys]:checked")].map(input=>input.value)})',
+          returnByValue: true,
+        });
+        if (result.value?.heading === view.heading && result.value.lang === view.lang) { state = result.value; break; }
+        await wait(75);
+      }
+      assert.ok(state, view.url);
+      assert.equal(state.width, width, view.url);
+      assert.ok(state.scroll <= state.width, view.url);
+      assert.equal(state.scripts, 0, view.url);
+      const { nodes } = await call<{ nodes: { role?: { value?: string }; name?: { value?: string } }[] }>('Accessibility.getFullAXTree');
+      assert.ok(nodes.some((node) => node.role?.value === 'main'), view.url);
+      assert.ok(nodes.some((node) => node.role?.value === 'heading' && node.name?.value === view.heading), view.url);
+      assert.ok(nodes.some((node) => node.name?.value === view.marker), view.marker);
+      if (view.key === 'subscribe') assert.deepEqual(state.selected, ['family-a']);
+      if (snapshots) {
+        const { data } = await call<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(path.join(snapshots, `${view.key}-${width}.png`), Buffer.from(data, 'base64'));
+      }
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      const focus = await call<{ result: { value: string } }>('Runtime.evaluate',
+        { expression: 'document.activeElement?.getAttribute("href")', returnByValue: true });
+      assert.equal(focus.result.value, '#main', view.url);
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      const activated = await call<{ result: { value: string } }>('Runtime.evaluate',
+        { expression: 'document.activeElement?.id', returnByValue: true });
+      assert.equal(activated.result.value, 'main', view.url);
+      process.stdout.write(`${view.key}: ${width} CSS px, no horizontal overflow, usable keyboard skip link and accessible names.\n`);
+    }
+  }
+  const evaluate = async (expression: string) => (await call<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+  async function expectHeading(heading: string) {
+    for (let attempt = 0; attempt < 35; attempt += 1) {
+      if (await evaluate('document.querySelector("h1")?.textContent') === heading) return;
       await wait(75);
     }
-    assert.ok(state);
-    assert.equal(state.lang, lang);
-    assert.equal(state.width, 320);
-    assert.ok(state.scroll <= state.width);
-    const tree = await call<{ nodes: { role?: { value?: string }; name?: { value?: string } }[] }>('Accessibility.getFullAXTree');
-    assert.ok(tree.nodes.some((node) => node.role?.value === 'main'));
-    assert.ok(tree.nodes.some((node) => node.role?.value === 'heading' && node.name?.value === heading));
-    if (route.startsWith('/subscribe')) assert.ok(tree.nodes.some((node) => node.name?.value === 'Sentetik e-posta adresi'));
-    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    const focus = await call<{ result: { value: string } }>('Runtime.evaluate',
-      { expression: 'document.activeElement?.getAttribute("href")', returnByValue: true });
-    assert.equal(focus.result.value, '#main');
-    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
-    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    const activated = await call<{ result: { value: string } }>('Runtime.evaluate',
-      { expression: 'location.hash', returnByValue: true });
-    assert.equal(activated.result.value, '#main');
-    process.stdout.write(`${heading}: responsive at 320 CSS pixels, labeled main landmark, keyboard skip link activated.\n`);
+    const actual = await evaluate('document.querySelector("[role=alert], h1")?.textContent ?? document.body.textContent.slice(0,140)');
+    throw new Error(`Expected heading ${heading}. Observed ${String(actual)}`);
   }
+  async function keyStroke(key: string, code: string, windowsVirtualKeyCode: number, text?: string) {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, text });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+  }
+  await call('Page.navigate', { url: `${statusOrigin}/components/family-a?lang=tr` });
+  await expectHeading('A Ailesi');
+  await evaluate('document.querySelector("a.button[href*=\\"/subscribe\\"]").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectHeading('E-posta güncellemeleri');
+  assert.equal(await evaluate('document.querySelector("[name=keys]:checked")?.value'), 'family-a');
+  await evaluate('document.querySelector("#destination").focus()');
+  await call('Input.insertText', { text: 'ui-review@example.test' });
+  await evaluate('document.querySelector("[name=incidents]").focus()');
+  await keyStroke(' ', 'Space', 32, ' ');
+  assert.equal(await evaluate('document.querySelector("[name=incidents]").checked'), true, 'The update checkbox can be selected with the keyboard');
+  assert.equal(await evaluate('document.querySelector("main form").checkValidity()'), true, 'The local signup form is valid before submission');
+  await evaluate('document.querySelector("form button").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectHeading('Doğrulama bağlantısını kontrol edin');
+  const verificationFile = readdirSync(cfg.mailDir).find((name) => name.endsWith('.json'));
+  assert.ok(verificationFile);
+  const mail = JSON.parse(readFileSync(path.join(cfg.mailDir, verificationFile), 'utf8')) as { verificationUrl: string; to: string };
+  assert.equal(mail.to, 'ui-review@example.test');
+  assert.equal(new URL(mail.verificationUrl).hostname, cfg.serviceHost);
+  await call('Page.navigate', { url: mail.verificationUrl });
+  await expectHeading('E-posta güncellemelerini onayla');
+  assert.match(String(await evaluate('document.querySelector("main").innerText')), /A Ailesi/u);
+  assert.doesNotMatch(String(await evaluate('document.querySelector("main").innerText')), /B Ailesi/u);
+  await evaluate('document.querySelector("form button").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectHeading('Abonelik doğrulandı');
+  process.stdout.write('Service-specific signup and local verification completed using keyboard activation.\n');
+  await call('Network.deleteCookies', { name: 'statustide-local', url: staffOrigin });
+  await call('Page.navigate', { url: `${staffOrigin}/staff/login` });
+  await expectHeading('Staff sign-in');
+  await evaluate('document.querySelector("#email").focus()');
+  await call('Input.insertText', { text: alternate.email });
+  await evaluate('document.querySelector("#password").focus()');
+  await call('Input.insertText', { text: alternate.password });
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectHeading('Verify your sign-in');
+  await evaluate('document.querySelector("#code").focus()');
+  await call('Input.insertText', { text: totpCode(alternate.totpSecret, now) });
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectHeading('Status pages');
+  process.stdout.write('Independent staff sign-in completed with real form submissions and synthetic MFA.\n');
 } finally {
   socket?.close();
   if (processHandle.exitCode === null && processHandle.pid) {
@@ -119,7 +273,5 @@ try {
       processHandle.kill();
     });
   }
-  server.close();
-  runtime.stores.close();
-  rmSync(dir, { recursive: true, force: true });
+  closeFixture();
 }

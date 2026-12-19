@@ -1,48 +1,19 @@
 import type { RawState } from '../domain/m1/types.ts';
 import { EVIDENCE_TTL_MS } from '../domain/m1/expiry.ts';
-import { formatOffset, formatUtc, formatZonedDateTime, parseUtc, timeZoneOffsetMinutes } from '../domain/time.ts';
+import { DAY_MS, formatOffset, formatUtc, formatZonedDateTime, parseUtc, timeZoneOffsetMinutes } from '../domain/time.ts';
+import type { HistoryWindow } from '../services/history.ts';
 import type { ReadStatus } from '../services/snapshots.ts';
+import { STYLES } from './styles.ts';
 
 export function escapeHtml(value: string | number): string {
   const escaped: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   return String(value).replace(/[&<>"']/gu, (char) => escaped[char] ?? char);
 }
 
-const STYLES = `
-:root{color-scheme:light;--ink:#172938;--muted:#425b69;--line:#c8d6db;--surface:#fff;--wash:#f3f7f8;--primary:#15574c;--focus:#1d50bd}
-*,*::before,*::after{box-sizing:border-box}
-body{margin:0;background:var(--wash);color:var(--ink);font-family:system-ui,sans-serif;line-height:1.6}
-header,footer{background:var(--surface);border-block:1px solid var(--line)}
-.wrap{width:min(100% - 2rem, 58rem);margin-inline:auto}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;padding-block:.8rem}
-main{padding-block:2rem 3rem}
-h1,h2,h3{line-height:1.2;margin-block:0 .7em;overflow-wrap:anywhere}
-p{margin:.4em 0 1em;overflow-wrap:anywhere}
-h1{font-size:clamp(1.65rem,6vw,2.6rem);letter-spacing:-.025em}
-h2{font-size:1.22rem}h3{font-size:1.04rem}
-a{color:#174f81;text-underline-offset:.16em}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-.skip{position:absolute;left:1rem;top:-10rem;background:#fff;padding:.7rem;z-index:2}.skip:focus{top:1rem}
-.card,.summary{background:var(--surface);border:1px solid var(--line);border-radius:.8rem;padding:clamp(.9rem,3vw,1.5rem);margin-block:1rem}
-.summary{border-inline-start:.38rem solid #718592}
-.summary[data-state=operational]{border-inline-start-color:#218468}.summary[data-state=degraded]{border-inline-start-color:#aa5c19}.summary[data-state=down]{border-inline-start-color:#a23639}
-.status{font-weight:700}.status[data-state=operational]{color:#16634e}.status[data-state=degraded]{color:#87450d}.status[data-state=down]{color:#a22736}
-.rows{padding:0;list-style:none;margin:0}.rows li{padding:.9rem 0;border-top:1px solid var(--line)}
-.row{display:flex;justify-content:space-between;column-gap:1rem;flex-wrap:wrap}
-small,.muted{color:var(--muted)}time{white-space:normal}
-form{max-width:42rem}.field{margin-block:1rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem}
-label{display:block;font-weight:650}
-input:not([type=checkbox]),textarea,select{width:100%;min-height:2.75rem;border:1px solid #6d8590;border-radius:.35rem;background:#fff;color:inherit;padding:.55rem;font:inherit}
-textarea{resize:vertical;min-height:8rem}fieldset{border:1px solid var(--line);margin:1rem 0;border-radius:.4rem}
-button{border:1px solid var(--primary);border-radius:.4rem;padding:.55rem .9rem;background:var(--primary);color:white;font:inherit;font-weight:650;cursor:pointer}
-.inline{display:inline}.notice-copy{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:25rem){.row{display:block}main{padding-block:1.35rem 2rem}}
-`;
-
 export function documentHtml(input: { title: string; lang?: 'en' | 'tr'; header: string; main: string; footer?: string }): string {
   return `<!doctype html><html lang="${input.lang ?? 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(input.title)}</title><style>${STYLES}</style></head><body><a class="skip" href="#main">${input.lang === 'tr' ? 'Ana içeriğe geç' : 'Skip to main content'}</a>
-<header><div class="wrap bar">${input.header}</div></header><main class="wrap" id="main">${input.main}</main>
+<header><div class="wrap bar">${input.header}</div></header><main class="wrap" id="main" tabindex="-1">${input.main}</main>
 ${input.footer ? `<footer><div class="wrap bar">${input.footer}</div></footer>` : ''}</body></html>`;
 }
 
@@ -55,9 +26,18 @@ const COPY = {
     pending: 'Translation pending', inherited: 'Required service disruption', report: 'Reported impact',
     recovery: 'Recovery checks', region: 'Region', missing: 'Awaiting evidence', lowVolume: 'Insufficient traffic',
     history: 'History', subscribe: 'Email updates', zone: 'Time zone', apply: 'Apply', current: 'Current status',
+    navigation: 'Status navigation', navStatus: 'Status', navSubscribe: 'Subscribe', navFallback: 'Backup bulletin', evidence: 'Measurement details', measured: 'Service measurements', follow: 'Follow this service',
+    maintenance: 'Maintenance', affected: 'Affected services', other: 'Other services',
+    steady: 'Monitored services operational', disrupted: 'See affected services',
+    unavailable: 'All monitored services are currently unavailable.', waiting: 'No current readings are available yet.',
+    incomplete: 'Some services are missing current readings.', noPage: 'There are no entries for this page.',
+    methodTitle: 'How this page is measured', method: 'Reported states come from the latest available checks and service outcomes. Insufficient or expired evidence is shown as unknown. Some services are covered by manual updates.',
+    windows: 'Observed periods', scoped: 'Current service status', lastUpdate: 'Posted', sequence: 'History pages',
+    timelineEmpty: 'No published incidents or maintenance in this period.', zoneError: 'Choose a valid time zone. Times below are shown in UTC.',
+    recentDays: 'Last 14 days · UTC', daysInText: 'Read the daily statuses', noReading: 'No reading', partialDay: 'Partial evidence',
     noHistory: 'No observation history is available for this period.', corrected: 'Measurement corrected',
     gaps: 'Minutes unknown', availability: 'Observed availability', coverage: 'Measurement coverage', success: 'Request success',
-    timeline: 'Public timeline', newer: 'Newer entries', older: 'Older entries', correction: 'Correction of revision',
+    timeline: 'Incident and maintenance history', newer: 'Newer entries', older: 'Older entries', correction: 'Correction of revision',
     partialPeriod: 'Partial observation period', gap: 'Coverage incomplete', known: 'Known minutes', provisional: 'Provisional', superseded: 'Superseded by a correction',
   },
   tr: {
@@ -68,9 +48,18 @@ const COPY = {
     pending: 'Çeviri bekleniyor', inherited: 'Bağımlı hizmette kesinti', report: 'Bildirilen etki',
     recovery: 'Düzelme kontrolleri', region: 'Bölge', missing: 'Ölçüm bekleniyor', lowVolume: 'Yetersiz trafik',
     history: 'Geçmiş', subscribe: 'E-posta güncellemeleri', zone: 'Saat dilimi', apply: 'Uygula', current: 'Güncel durum',
+    navigation: 'Durum sayfası menüsü', navStatus: 'Durum', navSubscribe: 'Bildirim al', navFallback: 'Yedek', evidence: 'Ölçüm ayrıntıları', measured: 'Hizmet ölçümleri', follow: 'Bu hizmeti takip et',
+    maintenance: 'Bakım çalışmaları', affected: 'Etkilenen hizmetler', other: 'Diğer hizmetler',
+    steady: 'İzlenen hizmetler çalışıyor', disrupted: 'Etkilenen hizmetleri gör',
+    unavailable: 'İzlenen hizmetlerin tümü şu anda kullanılamıyor.', waiting: 'Henüz güncel ölçüm yok.',
+    incomplete: 'Bazı hizmetler için güncel ölçüm eksik.', noPage: 'Bu sayfada kayıt yok.',
+    methodTitle: 'Bu sayfa nasıl ölçüm yapıyor?', method: 'Durumlar son kontrollerden ve hizmet sonuçlarından hesaplanır. Ölçüm yetersizse veya güncelliğini yitirirse durum bilinmiyor olarak görünür. Bazı hizmetler yalnızca elle yayımlanan duyurularla izlenir.',
+    windows: 'Ölçülen dönemler', scoped: 'Hizmetin güncel durumu', lastUpdate: 'Yayın', sequence: 'Geçmiş sayfaları',
+    timelineEmpty: 'Bu dönemde yayımlanmış olay veya bakım kaydı yok.', zoneError: 'Geçerli bir saat dilimi seçin. Aşağıdaki saatler UTC olarak gösteriliyor.',
+    recentDays: 'Son 14 gün · UTC', daysInText: 'Günlük durumları metin olarak oku', noReading: 'Ölçüm yok', partialDay: 'Kısmi ölçüm',
     noHistory: 'Bu dönem için gözlem geçmişi yok.', corrected: 'Ölçüm düzeltildi',
     gaps: 'Ölçülemeyen dakika', availability: 'Gözlemlenen kullanılabilirlik', coverage: 'Ölçüm kapsamı', success: 'Başarılı istekler',
-    timeline: 'Kamusal zaman çizelgesi', newer: 'Daha yeni kayıtlar', older: 'Daha eski kayıtlar', correction: 'Düzeltilen sürüm',
+    timeline: 'Olay ve bakım geçmişi', newer: 'Daha yeni kayıtlar', older: 'Daha eski kayıtlar', correction: 'Düzeltilen sürüm',
     partialPeriod: 'Kısmi gözlem dönemi', gap: 'Ölçüm kapsamı eksik', known: 'Ölçülen dakika', provisional: 'Sonuçlar geçici', superseded: 'Düzeltmeyle değiştirildi',
   },
 } as const;
@@ -100,93 +89,214 @@ export function stageLabel(stage: string, locale: 'en' | 'tr'): string {
   return STAGE_LABELS[stage]?.[locale === 'en' ? 0 : 1] ?? stage;
 }
 
-export function publicHtml(read: ReadStatus, now: number, enrollment = false): string {
-  const { status, title, fallbackUrl, manualKeys, inheritedKeys } = read;
-  const lang = status.lang;
+type Locale = 'en' | 'tr';
+type PublicView = 'current' | 'history' | 'subscribe';
+
+function publicPath(path: string, lang: Locale, query?: Record<string, string>): string {
+  return escapeHtml(`${path}?${new URLSearchParams({ lang, ...query })}`);
+}
+
+export function publicHeader(lang: Locale, view: PublicView, input: {
+  enrollment: boolean; fallback?: string; path?: string; query?: Record<string, string>;
+}) {
   const copy = COPY[lang];
-  const states = STATES[lang];
-  function evidenceDetails(key: string) {
-    const detail = read.details.get(key);
-    if (!detail) return '';
-    return `${detail.recoveryChecks ? `<p><small>${copy.recovery} ${detail.recoveryChecks}/3</small></p>` : ''}
-      ${detail.lowVolume ? `<p><small>${copy.lowVolume}</small></p>` : ''}
-      ${detail.regions ? `<ul>${(['a', 'b'] as const).map((region) => {
-        const value = detail.regions![region];
-        const current = value.observedAt !== null && now < value.observedAt + EVIDENCE_TTL_MS && value.state !== 'missing';
-        return `<li><small>${copy.region} ${region.toUpperCase()} · ${current && value.state !== 'missing' ? states[value.state] : copy.missing}
-          ${value.observedAt === null ? '' : ` · ${timeTag(formatUtc(value.observedAt), lang)}`}</small></li>`;
-      }).join('')}</ul>` : ''}`;
-  }
-  const labels = new Map(status.components.map((component) => [component.key, component.label]));
-  const updates = status.notices.map((notice) => {
+  const links = [
+    ['current', '/', copy.navStatus],
+    ['history', '/history', copy.history],
+  ] as const;
+  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">${copy.publicStatus}</a>
+    <nav class="navlinks" aria-label="${copy.navigation}">
+      ${links.map(([key, path, label]) => `<a href="${publicPath(path, lang)}"${view === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
+      ${input.enrollment ? `<a href="${publicPath('/subscribe', lang)}" aria-label="${copy.navSubscribe} · ${copy.subscribe}"${view === 'subscribe' ? ' aria-current="page"' : ''}>${copy.navSubscribe}</a>` : ''}
+      ${input.fallback ? `<a href="${escapeHtml(input.fallback)}" aria-label="${copy.navFallback} · ${copy.fallback}" rel="alternate">${copy.navFallback}</a>` : ''}
+    </nav>
+    <nav class="locale" aria-label="${lang === 'tr' ? 'Sayfa dili' : 'Page language'}">
+      <a href="${publicPath(input.path ?? '/', 'en', input.query)}" lang="en" aria-label="EN · English"${lang === 'en' ? ' aria-current="page"' : ''}>EN</a>
+      <a href="${publicPath(input.path ?? '/', 'tr', input.query)}" lang="tr" aria-label="TR · Türkçe"${lang === 'tr' ? ' aria-current="page"' : ''}>TR</a>
+    </nav></div>`;
+}
+
+function statusLabel(state: RawState | 'manual', lang: Locale) {
+  return `<span class="status" data-state="${state}">${state === 'manual' ? COPY[lang].manual : STATES[lang][state]}</span>`;
+}
+
+function evidenceDetails(read: ReadStatus, key: string, now: number, zone = 'UTC') {
+  const detail = read.details.get(key);
+  if (!detail) return '';
+  const lang = read.status.lang;
+  const copy = COPY[lang];
+  const regions = detail.regions;
+  return `${detail.recoveryChecks ? `<p><small>${copy.recovery} ${detail.recoveryChecks}/3</small></p>` : ''}
+    ${detail.lowVolume ? `<p><small>${copy.lowVolume}</small></p>` : ''}
+    ${regions ? `<ul class="evidence-list">${(['a', 'b'] as const).map((region) => {
+      const value = regions[region];
+      const current = value.observedAt !== null && now < value.observedAt + EVIDENCE_TTL_MS && value.state !== 'missing';
+      return `<li><small>${copy.region} ${region.toUpperCase()} · ${current && value.state !== 'missing' ? STATES[lang][value.state] : copy.missing}
+        ${value.observedAt === null ? '' : ` · ${timeTag(formatUtc(value.observedAt), lang, zone)}`}</small></li>`;
+    }).join('')}</ul>` : ''}`.trim();
+}
+
+function serviceEvidence(read: ReadStatus, component: ReadStatus['status']['components'][number], zone = 'UTC') {
+  const lang = read.status.lang;
+  const copy = COPY[lang];
+  if (read.manualKeys.has(component.key)) return '';
+  return `${component.last ? `${copy.last} ${timeTag(component.last, lang, zone)}` : copy.noEvidence}
+    ${read.inheritedKeys.has(component.key) ? ` · ${copy.inherited}` : ''}`;
+}
+
+function noticesHtml(read: ReadStatus, now: number, componentKey?: string, zone = 'UTC'): { incidents: string; maintenance: string } {
+  const lang = read.status.lang;
+  const copy = COPY[lang];
+  const labels = new Map(read.status.components.map((component) => [component.key, component.label]));
+  const grouped = { incidents: '', maintenance: '' };
+  for (const notice of read.status.notices) {
+    if (componentKey && !notice.keys.includes(componentKey)) continue;
     const components = notice.keys.map((key) => labels.get(key) ?? key).join(', ');
-    const reported = notice.impact ? `<p>${copy.report}: ${states[notice.impact]}</p>` : '';
+    const scheduled = !!notice.begins && !!notice.ends;
+    const reported = notice.impact ? `<p>${copy.report} · ${STATES[lang][notice.impact]}</p>` : '';
     const next = notice.next
-      ? `<p>${parseUtc(notice.next) <= now ? copy.overdue : copy.next} ${timeTag(notice.next, lang)}</p>` : '';
-    const schedule = notice.begins && notice.ends ? `<p>${timeTag(notice.begins, lang)} – ${timeTag(notice.ends, lang)}</p>` : '';
-    return `<article class="card"><h3>${escapeHtml(stageLabel(notice.stage, lang))} · ${escapeHtml(components)}</h3>
-      <small>${timeTag(notice.published, lang)}</small>
+      ? `<p class="next-update">${parseUtc(notice.next) <= now ? copy.overdue : copy.next} · ${timeTag(notice.next, lang, zone)}</p>` : '';
+    const schedule = notice.begins && notice.ends ? `<p>${timeTag(notice.begins, lang, zone)} – ${timeTag(notice.ends, lang, zone)}</p>` : '';
+    grouped[scheduled ? 'maintenance' : 'incidents'] += `<article class="card notice${scheduled ? ' maintenance' : ''}">
+      <div class="row"><h3>${escapeHtml(components)}</h3><span class="stage">${escapeHtml(stageLabel(notice.stage, lang))}</span></div>
+      <small>${copy.lastUpdate} · ${timeTag(notice.published, lang, zone)}</small>
       ${notice.lang !== lang ? `<p class="muted">${copy.pending}</p>` : ''}
       <p class="notice-copy" lang="${notice.lang}">${escapeHtml(notice.text)}</p>${schedule}${reported}${next}</article>`;
-  }).join('');
-  const summary = status.state === 'degraded' ? copy.partial : status.state === 'down' ? copy.outage
-    : status.state === 'unknown' ? copy.aged : states.operational;
+  }
+  return grouped;
+}
+
+function noticeSection(heading: string, anchor: string, entries: string) {
+  return entries ? `<section aria-labelledby="${anchor}"><h2 id="${anchor}">${heading}</h2>${entries}</section>` : '';
+}
+
+function dailyHistory(windows: readonly HistoryWindow[], now: number, lang: Locale) {
+  const copy = COPY[lang];
+  const daily = new Map(windows.filter(({ period }) => period.length === 10).map((item) => [item.period, item]));
+  if (!daily.size) return '';
+  const utcDay = Math.floor(now / DAY_MS) * DAY_MS;
+  const dates = new Intl.DateTimeFormat(lang, { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  const days = Array.from({ length: 14 }, (_, index) => {
+    const timestamp = utcDay - (13 - index) * DAY_MS;
+    const sample = daily.get(formatUtc(timestamp).slice(0, 10));
+    const state = sample?.state ?? 'unknown';
+    const partial = sample?.partial || sample?.hasGaps;
+    const label = `${dates.format(timestamp)} · ${sample ? STATES[lang][state] : copy.noReading}${partial ? ` · ${copy.partialDay}` : ''}`;
+    return { sample, state, partial, label };
+  });
+  if (!days.some((day) => day.sample)) return '';
+  return `<section class="card" aria-labelledby="daily-history"><h2 id="daily-history">${copy.recentDays}</h2>
+    <div class="day-strip" aria-hidden="true">${days.map((day) => `<span data-state="${day.state}"${day.partial ? ' class="partial-day"' : ''} title="${escapeHtml(day.label)}"></span>`).join('')}</div>
+    <div class="actions day-legend">${(['operational', 'degraded', 'down', 'unknown'] as const).map((state) => statusLabel(state, lang)).join('')}
+      ${days.some((day) => day.partial) ? `<span class="partial-key">${copy.partialDay}</span>` : ''}</div>
+    <details><summary>${copy.daysInText}</summary><ul class="evidence-list">${days.map((day) => `<li>${escapeHtml(day.label)}</li>`).join('')}</ul></details></section>`;
+}
+
+export function publicHtml(read: ReadStatus, now: number, enrollment = false): string {
+  const { status, title, fallbackUrl, manualKeys } = read;
+  const lang = status.lang;
+  const copy = COPY[lang];
+  const notices = noticesHtml(read, now);
+  const headline = { operational: copy.steady, degraded: copy.partial, down: copy.outage, unknown: copy.aged }[status.state];
+  const unknownDescription = status.components.every((item) => item.last === null) ? copy.waiting
+    : status.stale ? copy.stale : copy.incomplete;
+  const context = { operational: '', degraded: `<p><a href="#affected-services">${copy.disrupted}</a></p>`,
+    down: `<p>${copy.unavailable}</p>`, unknown: `<p>${unknownDescription}</p>` }[status.state];
+  const affected = (component: typeof status.components[number]) => component.state === 'down' || component.state === 'degraded';
+  const affectedServices = status.components.filter(affected);
+  const unaffectedServices = status.components.filter((component) => !affected(component));
+  function serviceRows(components: typeof status.components) {
+    return `<ul class="rows service-list">${components.map((component) => {
+      const evidence = serviceEvidence(read, component);
+      const details = evidenceDetails(read, component.key, now);
+      return `<li><div class="row">
+        <a class="service-name" href="${publicPath(`/components/${encodeURIComponent(component.key)}`, lang)}">${escapeHtml(component.label)}</a>
+        ${statusLabel(manualKeys.has(component.key) ? 'manual' : component.state, lang)}</div>
+        ${evidence ? `<small>${evidence}</small>` : ''}
+        ${details ? `<details><summary>${copy.evidence}</summary>${details}</details>` : ''}</li>`;
+    }).join('')}</ul>`;
+  }
+  const statusContent = affectedServices.length
+    ? `<div${unaffectedServices.length ? ' class="service-groups"' : ''}>
+      <section class="card" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${serviceRows(affectedServices)}</section>
+      ${unaffectedServices.length ? `<section class="card" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}</div>`
+    : status.components.length ? `<div class="card">${serviceRows(status.components)}</div>` : `<p class="empty">${copy.waiting}</p>`;
   return documentHtml({
-    title, lang,
-    header: `<strong>${copy.publicStatus}</strong><nav aria-label="${lang === 'en' ? 'Language' : 'Dil'}">
-      <a href="/?lang=en" lang="en"${lang === 'en' ? ' aria-current="page"' : ''}>English</a>
-      <span aria-hidden="true"> · </span><a href="/?lang=tr" lang="tr"${lang === 'tr' ? ' aria-current="page"' : ''}>Türkçe</a></nav>`,
-    main: `<h1>${escapeHtml(title)}</h1>
-      ${updates ? `<section aria-labelledby="updates"><h2 id="updates">${copy.notices}</h2>${updates}</section>` : ''}
-      <section class="summary" data-state="${status.state}" aria-labelledby="summary"><h2 id="summary">${summary}</h2>
-      <p>${copy.fresh} ${timeTag(status.generated, lang)}</p>${status.stale ? `<p>${copy.stale}</p>` : ''}</section>
-      <section class="card" aria-labelledby="services"><h2 id="services">${copy.operations}</h2><ul class="rows">
-      ${status.components.map((component) => `<li><div class="row"><a href="/components/${encodeURIComponent(component.key)}?lang=${lang}">${escapeHtml(component.label)}</a>
-        <span class="status" data-state="${component.state}">${manualKeys.has(component.key) ? copy.manual : states[component.state]}</span></div>
-        ${manualKeys.has(component.key) ? '' : `<small>${component.last ? `${copy.last} ${timeTag(component.last, lang)}` : copy.noEvidence}
-          ${inheritedKeys.has(component.key) ? ` · ${copy.inherited}` : ''}</small>${evidenceDetails(component.key)}`}</li>`).join('')}
-      </ul></section>`,
-    footer: `<a href="/?lang=${lang}">${copy.refresh}</a><a href="/history?lang=${lang}">${copy.history}</a>
-      ${enrollment ? `<a href="/subscribe?lang=${lang}">${copy.subscribe}</a>` : ''}<a href="${escapeHtml(fallbackUrl)}">${copy.fallback}</a>`,
+    title, lang, header: publicHeader(lang, 'current', { enrollment, fallback: fallbackUrl }),
+    main: `<section class="hero" aria-labelledby="page-status">
+      <div><h1>${escapeHtml(title)}</h1><h2 id="page-status" class="status" data-state="${status.state}">${headline}</h2>${context}</div>
+      <dl class="hero-meta"><dt>${copy.fresh}</dt><dd>${timeTag(status.generated, lang)}</dd></dl></section>
+      ${status.stale && status.state !== 'unknown' ? `<p class="measurement-note">${copy.stale}</p>` : ''}
+      ${noticeSection(copy.notices, 'updates', notices.incidents)}
+      <section class="section-gap" aria-labelledby="services"><h2 id="services">${copy.operations}</h2>${statusContent}</section>
+      ${notices.maintenance ? `<div class="section-gap">${noticeSection(copy.maintenance, 'maintenance', notices.maintenance)}</div>` : ''}
+      <details class="measurement-note"><summary>${copy.methodTitle}</summary><p>${copy.method}</p></details>`,
+    footer: `<nav class="actions footer-links" aria-label="${copy.navigation}">
+      <a href="${publicPath('/', lang)}">${copy.refresh}</a>
+      <a href="${publicPath('/history', lang)}">${copy.history}</a>
+      ${enrollment ? `<a href="${publicPath('/subscribe', lang)}">${copy.subscribe}</a>` : ''}
+      <a href="${escapeHtml(fallbackUrl)}" rel="alternate">${copy.fallback}</a></nav>`,
   });
 }
 
-export function historyHtml(read: ReadStatus, zone: string, page: number, componentKey?: string): string {
+export function historyHtml(read: ReadStatus, input: { zone: string; page: number; now: number; componentKey?: string; enrollment: boolean; zoneError?: boolean }): string {
   const { status, history } = read;
+  const { zone, page, componentKey, enrollment, now } = input;
   const lang = status.lang;
   const copy = COPY[lang];
   const component = status.components.find((item) => item.key === componentKey);
   const title = component ? component.label : copy.history;
   const base = component ? `/components/${encodeURIComponent(component.key)}` : '/history';
-  const link = (value: number) => `${base}?lang=${lang}&amp;zone=${encodeURIComponent(zone)}&amp;page=${value}`;
+  const selected = { zone, page: String(page) };
   const windows = history.windows.filter((item) => !component || item.componentKey === component.key);
   const labels = new Map(status.components.map((item) => [item.key, item.label]));
   const updates = history.updates.filter((item) => !component || item.keys.includes(component.key));
   const perPage = 30;
   const offset = (page - 1) * perPage;
-  return documentHtml({ title, lang, header: `<a href="/?lang=${lang}"><strong>${escapeHtml(read.title)}</strong></a>`,
-    main: `<h1>${escapeHtml(title)}</h1>
-    ${component ? `<p>${read.manualKeys.has(component.key) ? copy.manual : `${STATES[lang][component.state]}
-      ${component.last ? ` · ${copy.last} ${timeTag(component.last, lang, zone)}` : ` · ${copy.noEvidence}`}`}</p>` : ''}
-    <form method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
-      <label for="zone">${copy.zone}</label><input id="zone" name="zone" value="${escapeHtml(zone)}" list="timezones" maxlength="64">
-      <datalist id="timezones"><option value="UTC"><option value="Europe/Istanbul"><option value="America/New_York"></datalist>
-      <p><button>${copy.apply}</button></p></form>
-    <section class="card"><h2>${copy.history}</h2>${windows.length === 0 ? `<p>${copy.noHistory}</p>` : `<ul class="rows">
-      ${windows.slice(offset, offset + perPage).map((item) => `<li><strong>${escapeHtml(item.period)} UTC · ${escapeHtml(labels.get(item.componentKey) ?? item.componentKey)}</strong>
-      <p>${STATES[lang][item.state]}${item.hasGaps ? ` · ${copy.gap}` : ''}${item.partial ? ` · ${copy.partialPeriod}` : ''}${item.provisional ? ` · ${copy.provisional}` : ''}${item.corrected ? ` · ${copy.corrected}` : ''}</p>
+  const visiblePeriods = windows.slice(offset, offset + perPage);
+  const visibleUpdates = updates.slice(offset, offset + perPage);
+  const details = component ? evidenceDetails(read, component.key, now, zone) : '';
+  const notices = component ? noticesHtml(read, now, component.key, zone) : undefined;
+  return documentHtml({ title, lang, header: publicHeader(lang, 'history', {
+    enrollment, fallback: read.fallbackUrl, path: base, query: selected,
+  }),
+  main: `<div class="page-heading"><h1>${escapeHtml(title)}</h1>${component ? `<p>${escapeHtml(read.title)}</p>` : ''}</div>
+    ${component ? `<section class="card" aria-labelledby="service-status"><div class="row"><h2 id="service-status">${copy.scoped}</h2>
+      ${statusLabel(read.manualKeys.has(component.key) ? 'manual' : component.state, lang)}</div>
+      <p class="muted">${serviceEvidence(read, component, zone)}</p>${details}
+      ${enrollment ? `<p><a class="button secondary" href="${publicPath('/subscribe', lang, { component: component.key })}">${copy.follow}</a></p>` : ''}</section>` : ''}
+    ${notices ? noticeSection(copy.notices, 'updates', notices.incidents) + noticeSection(copy.maintenance, 'maintenance', notices.maintenance) : ''}
+    ${component ? dailyHistory(windows, now, lang) : ''}
+    <div class="card"><div class="row"><nav class="actions" aria-label="${copy.history}">
+      <a href="#measurements">${copy.measured}</a><a href="#timeline">${copy.timeline}</a></nav></div>
+      <form class="filters" method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
+      ${input.zoneError ? `<p class="alert" id="zone-error" role="alert">${copy.zoneError}</p>` : ''}
+      <div class="field"><label for="zone">${copy.zone}</label><input id="zone" name="zone" value="${escapeHtml(zone)}" list="timezones" maxlength="64"${input.zoneError ? ' aria-invalid="true" aria-describedby="zone-error"' : ''}>
+      <datalist id="timezones"><option value="UTC"><option value="Europe/Istanbul"><option value="America/New_York"></datalist></div>
+      <button class="secondary">${copy.apply}</button></form></div>
+    <div class="split"><section id="timeline" class="card" aria-labelledby="timeline-title"><h2 id="timeline-title">${copy.timeline}</h2>
+      ${visibleUpdates.length ? `<ol class="rows timeline">${visibleUpdates.map((item) => `<li>
+      <h3>${escapeHtml(stageLabel(item.stage, lang))} · ${timeTag(item.published, lang, zone)}</h3>
+      <small>${escapeHtml(item.keys.map((key) => labels.get(key) ?? key).join(', '))}</small>
+      ${item.superseded ? `<p><strong>${copy.superseded}</strong></p>` : ''}
+      ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}
+      ${item.lang !== lang ? `<p class="muted">${copy.pending}</p>` : ''}<p class="notice-copy" lang="${item.lang}">${escapeHtml(item.text)}</p>
+      ${item.begins && item.ends ? `<p>${timeTag(item.begins, lang, zone)} – ${timeTag(item.ends, lang, zone)}</p>` : ''}</li>`).join('')}</ol>`
+      : `<p class="empty">${updates.length ? copy.noPage : copy.timelineEmpty}</p>`}</section>
+    <section id="measurements" class="card" aria-labelledby="measurements-title"><h2 id="measurements-title">${copy.windows}</h2>
+      ${visiblePeriods.length ? `<ul class="rows">${visiblePeriods.map((item) => `<li><div class="row">
+      <strong>${escapeHtml(item.period)} UTC${component ? '' : ` · ${escapeHtml(labels.get(item.componentKey) ?? item.componentKey)}`}</strong>
+      ${statusLabel(item.state, lang)}</div>
+      <small>${[item.hasGaps && copy.gap, item.partial && copy.partialPeriod, item.provisional && copy.provisional, item.corrected && copy.corrected].filter(Boolean).join(' · ')}</small>
       ${item.amendedAt ? `<p>${timeTag(item.amendedAt, lang, zone)}</p>` : ''}
       ${item.expected !== undefined ? `<p>${copy.known} ${item.expected - (item.unknown ?? 0)} / ${item.expected}</p>` : ''}
       ${item.availability ? `<p>${copy.availability} ${escapeHtml(item.availability)}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${escapeHtml(item.coverage)}</p>` : ''}
-      ${item.success ? `<p>${copy.success} ${escapeHtml(item.success)}</p>` : ''}</li>`).join('')}</ul>`}</section>
-    ${updates.length ? `<section class="card"><h2>${copy.timeline}</h2><ol class="rows">${updates.slice(offset, offset + perPage).map((item) => `<li>
-      <h3>${escapeHtml(stageLabel(item.stage, lang))} · ${timeTag(item.published, lang, zone)}</h3>
-      ${item.superseded ? `<p><strong>${copy.superseded}</strong></p>` : ''}
-      ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}
-      ${item.lang !== lang ? `<p>${copy.pending}</p>` : ''}<p class="notice-copy" lang="${item.lang}">${escapeHtml(item.text)}</p>
-      ${item.begins && item.ends ? `<p>${timeTag(item.begins, lang, zone)} – ${timeTag(item.ends, lang, zone)}</p>` : ''}</li>`).join('')}</ol></section>` : ''}
-    <nav>${page > 1 ? `<a href="${link(page - 1)}">${copy.newer}</a> ` : ''}
-    ${Math.max(windows.length, updates.length) > offset + perPage ? `<a href="${link(page + 1)}">${copy.older}</a>` : ''}</nav>`,
-    footer: `<a href="/?lang=${lang}">${copy.current}</a><a href="${escapeHtml(read.fallbackUrl)}">${copy.fallback}</a>`,
+      ${item.success ? `<p>${copy.success} ${escapeHtml(item.success)}</p>` : ''}</li>`).join('')}</ul>`
+      : `<p class="empty">${windows.length ? copy.noPage : copy.noHistory}</p>`}</section></div>
+    ${page > 1 || Math.max(windows.length, updates.length) > offset + perPage ? `<nav class="pager" aria-label="${copy.sequence}">
+      ${page > 1 ? `<a class="button secondary" href="${publicPath(base, lang, { zone, page: String(page - 1) })}">${copy.newer}</a>` : ''}
+      ${Math.max(windows.length, updates.length) > offset + perPage ? `<a class="button secondary" href="${publicPath(base, lang, { zone, page: String(page + 1) })}">${copy.older}</a>` : ''}</nav>` : ''}`,
+    footer: `<nav class="actions footer-links" aria-label="${copy.navigation}"><a href="${publicPath('/', lang)}">${copy.current}</a>
+      <a href="${escapeHtml(read.fallbackUrl)}" rel="alternate">${copy.fallback}</a></nav>`,
   });
 }
