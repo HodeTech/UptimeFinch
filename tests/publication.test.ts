@@ -355,12 +355,23 @@ test('regional failure projects once, and a late correction changes only revised
   assert.match(html, /Region A · Unavailable/u);
   assert.match(html, /Region B · Operational/u);
   assert.match(html, /Partial disruption/u);
+  assert.match(html, /<a class="service-history" href="\/components\/entry\?lang=en#daily-history">/u);
+  const bars = /<div class="day-strip" aria-hidden="true">([^\n]+)<\/div>/u.exec(html)?.[1];
+  assert.equal(bars?.match(/<span class=/gu)?.length, 90);
+  assert.ok(bars?.startsWith('<span class="no-data">'));
+  assert.ok(bars?.endsWith('<span class="impaired partial-day"></span>'));
+  assert.doesNotMatch(html, /href="\/components\/billing\?lang=en#daily-history"/u);
+  f.projector.publish(f.beta);
+  const empty = await (await f.app.request('http://beta.localhost/')).text();
+  assert.match(empty, /No daily measurement history yet/u);
+  assert.doesNotMatch(empty, /class="day-strip"/u);
   const detail = await f.app.request('http://alpha.localhost/components/entry?lang=tr&zone=Europe%2FIstanbul');
   const detailHtml = await detail.text();
   assert.equal(detail.status, 200);
   assert.match(detailHtml, /Bölge A · Kullanılamıyor/u);
   assert.match(detailHtml, /UTC\+03:00/u);
-  assert.match(detailHtml, /Son 14 gün · UTC/u);
+  assert.match(detailHtml, /Son 90 gün · UTC/u);
+  assert.match(detailHtml, /<time datetime="2026-11-30">[^<]+<\/time> ·\s*Ölçüm yok/u);
   assert.match(detailHtml, /href="\/subscribe\?lang=tr&amp;component=entry"/u);
   assert.match(detailHtml, /href="\/components\/entry\?lang=en&amp;zone=Europe%2FIstanbul&amp;page=1"/u);
   const invalidZone = await f.app.request('http://alpha.localhost/history?lang=tr&zone=Nowhere');
@@ -372,6 +383,10 @@ test('regional failure projects once, and a late correction changes only revised
   const states = f.db.all<{ edition: string; state: string }>('SELECT edition,state FROM minute_history WHERE slot = ? ORDER BY edition', [f.slot])
     .map(({ edition, state }) => [edition, state]);
   assert.deepEqual(states, [['observed', 'degraded'], ['revised', 'operational']]);
+  f.projector.publish(f.alpha);
+  const revised = await (await f.app.request('http://alpha.localhost/')).text();
+  assert.match(revised, /<span class="up partial-day"><\/span><\/div>/u);
+  assert.match(revised, /Partial disruption/u);
   assert.equal(f.evaluator.run(f.alpha.envId).finalized, 0);
   assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM staff_alerts WHERE kind = ?', ['opened'])!.n, 1);
 });
@@ -568,6 +583,14 @@ test('dual-controlled numeric approval is scoped to HTML and revocation immediat
   f.controls.approve(people.reviewer.session, request, revoke);
   f.numeric.apply(people.requester.session, f.alpha, request, off);
   assert.doesNotMatch(await (await f.app.request('http://alpha.localhost/history')).text(), /100\.000%/u);
+  const monthly = { approved: true, granularity: 'month', reason: 'Synthetic monthly approval' } as const;
+  const monthlyChange = f.numeric.change(f.alpha, monthly);
+  const monthlyApproval = f.controls.request(people.requester.session, monthlyChange);
+  f.controls.approve(people.reviewer.session, monthlyApproval, monthlyChange);
+  f.numeric.apply(people.requester.session, f.alpha, monthlyApproval, monthly);
+  f.projector.publish(f.alpha);
+  assert.doesNotMatch(await (await f.app.request('http://alpha.localhost/')).text(), /class="day-strip"|100\.000%/u);
+  assert.match(await (await f.app.request('http://alpha.localhost/history')).text(), /2026-12 UTC/u);
 });
 
 function subscriber(f: Fixture, email: string, keys: string[]) {

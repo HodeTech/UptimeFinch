@@ -34,7 +34,9 @@ const COPY = {
     methodTitle: 'How this page is measured', method: 'Reported states come from the latest available checks and service outcomes. Insufficient or expired evidence is shown as unknown. Some services are covered by manual updates.',
     windows: 'Observed periods', scoped: 'Current service status', lastUpdate: 'Posted', sequence: 'History pages',
     timelineEmpty: 'No published incidents or maintenance in this period.', zoneError: 'Choose a valid time zone. Times below are shown in UTC.',
-    recentDays: 'Last 14 days · UTC', daysInText: 'Read the daily statuses', noReading: 'No reading', partialDay: 'Partial evidence',
+    recentDays: 'Last 90 days · UTC', recentDaysNarrow: 'Last 30 days · UTC', today: 'Today',
+    dailyDetails: 'Daily history', daysInText: 'Read the daily statuses for all 90 days', noReading: 'Unknown or no reading',
+    missingDay: 'No reading', partialDay: 'Partial evidence', noDailyHistory: 'No daily measurement history yet.', historyKey: 'History colors',
     noHistory: 'No observation history is available for this period.', corrected: 'Measurement corrected',
     gaps: 'Minutes unknown', availability: 'Observed availability', coverage: 'Measurement coverage', success: 'Request success',
     timeline: 'Incident and maintenance history', newer: 'Newer entries', older: 'Older entries', correction: 'Correction of revision',
@@ -56,7 +58,9 @@ const COPY = {
     methodTitle: 'Bu sayfa nasıl ölçüm yapıyor?', method: 'Durumlar son kontrollerden ve hizmet sonuçlarından hesaplanır. Ölçüm yetersizse veya güncelliğini yitirirse durum bilinmiyor olarak görünür. Bazı hizmetler yalnızca elle yayımlanan duyurularla izlenir.',
     windows: 'Ölçülen dönemler', scoped: 'Hizmetin güncel durumu', lastUpdate: 'Yayın', sequence: 'Geçmiş sayfaları',
     timelineEmpty: 'Bu dönemde yayımlanmış olay veya bakım kaydı yok.', zoneError: 'Geçerli bir saat dilimi seçin. Aşağıdaki saatler UTC olarak gösteriliyor.',
-    recentDays: 'Son 14 gün · UTC', daysInText: 'Günlük durumları metin olarak oku', noReading: 'Ölçüm yok', partialDay: 'Kısmi ölçüm',
+    recentDays: 'Son 90 gün · UTC', recentDaysNarrow: 'Son 30 gün · UTC', today: 'Bugün',
+    dailyDetails: 'Günlük ölçüm geçmişi', daysInText: '90 günlük durumları metin olarak oku', noReading: 'Bilinmiyor veya ölçüm yok',
+    missingDay: 'Ölçüm yok', partialDay: 'Kısmi ölçüm', noDailyHistory: 'Henüz günlük ölçüm geçmişi yok.', historyKey: 'Şerit renkleri',
     noHistory: 'Bu dönem için gözlem geçmişi yok.', corrected: 'Ölçüm düzeltildi',
     gaps: 'Ölçülemeyen dakika', availability: 'Gözlemlenen kullanılabilirlik', coverage: 'Ölçüm kapsamı', success: 'Başarılı istekler',
     timeline: 'Olay ve bakım geçmişi', newer: 'Daha yeni kayıtlar', older: 'Daha eski kayıtlar', correction: 'Düzeltilen sürüm',
@@ -170,26 +174,66 @@ function noticeSection(heading: string, anchor: string, entries: string) {
   return entries ? `<section aria-labelledby="${anchor}"><h2 id="${anchor}">${heading}</h2>${entries}</section>` : '';
 }
 
-function dailyHistory(windows: readonly HistoryWindow[], now: number, lang: Locale) {
-  const copy = COPY[lang];
-  const daily = new Map(windows.filter(({ period }) => period.length === 10).map((item) => [item.period, item]));
-  if (!daily.size) return '';
+const HISTORY_DAYS = 90;
+
+function historyDays(now: number) {
   const utcDay = Math.floor(now / DAY_MS) * DAY_MS;
-  const dates = new Intl.DateTimeFormat(lang, { timeZone: 'UTC', month: 'short', day: 'numeric' });
-  const days = Array.from({ length: 14 }, (_, index) => {
-    const timestamp = utcDay - (13 - index) * DAY_MS;
-    const sample = daily.get(formatUtc(timestamp).slice(0, 10));
+  return Array.from({ length: HISTORY_DAYS }, (_, index) =>
+    formatUtc(utcDay - (HISTORY_DAYS - 1 - index) * DAY_MS).slice(0, 10));
+}
+
+function dailyByComponent(windows: readonly HistoryWindow[]) {
+  const byComponent = new Map<string, Map<string, HistoryWindow>>();
+  for (const window of windows) {
+    if (window.period.length !== 10) continue;
+    const daily = byComponent.get(window.componentKey) ?? new Map<string, HistoryWindow>();
+    daily.set(window.period, window);
+    byComponent.set(window.componentKey, daily);
+  }
+  return byComponent;
+}
+
+function rangeLabel(lang: Locale) {
+  const copy = COPY[lang];
+  return `<span class="history-wide">${copy.recentDays}</span><span class="history-narrow">${copy.recentDaysNarrow}</span>`;
+}
+
+function dailyBars(days: readonly string[], daily: ReadonlyMap<string, HistoryWindow>) {
+  const tone = { operational: 'up', degraded: 'impaired', down: 'outage', unknown: 'no-data' } as const;
+  return `<div class="day-strip" aria-hidden="true">${days.map((day) => {
+    const sample = daily.get(day);
     const state = sample?.state ?? 'unknown';
     const partial = sample?.partial || sample?.hasGaps;
-    const label = `${dates.format(timestamp)} · ${sample ? STATES[lang][state] : copy.noReading}${partial ? ` · ${copy.partialDay}` : ''}`;
-    return { sample, state, partial, label };
+    return `<span class="${tone[state]}${partial ? ' partial-day' : ''}"></span>`;
+  }).join('')}</div>`;
+}
+
+function historyLegend(lang: Locale, partial: boolean) {
+  const copy = COPY[lang];
+  return `<div class="actions day-legend">
+    ${(['operational', 'degraded', 'down'] as const).map((state) => statusLabel(state, lang)).join('')}
+    <span class="status" data-state="unknown">${copy.noReading}</span>
+    ${partial ? `<span class="partial-key">${copy.partialDay}</span>` : ''}</div>`;
+}
+
+function dailyHistory(key: string, windows: readonly HistoryWindow[], now: number, lang: Locale) {
+  const daily = dailyByComponent(windows).get(key);
+  if (!daily) return '';
+  const copy = COPY[lang];
+  const days = historyDays(now);
+  const dates = new Intl.DateTimeFormat(lang, { timeZone: 'UTC', dateStyle: 'medium' });
+  const partial = days.some((day) => {
+    const sample = daily.get(day);
+    return sample?.partial || sample?.hasGaps;
   });
-  if (!days.some((day) => day.sample)) return '';
-  return `<section class="card" aria-labelledby="daily-history"><h2 id="daily-history">${copy.recentDays}</h2>
-    <div class="day-strip" aria-hidden="true">${days.map((day) => `<span data-state="${day.state}"${day.partial ? ' class="partial-day"' : ''} title="${escapeHtml(day.label)}"></span>`).join('')}</div>
-    <div class="actions day-legend">${(['operational', 'degraded', 'down', 'unknown'] as const).map((state) => statusLabel(state, lang)).join('')}
-      ${days.some((day) => day.partial) ? `<span class="partial-key">${copy.partialDay}</span>` : ''}</div>
-    <details><summary>${copy.daysInText}</summary><ul class="evidence-list">${days.map((day) => `<li>${escapeHtml(day.label)}</li>`).join('')}</ul></details></section>`;
+  return `<section class="card" id="daily-history" aria-labelledby="daily-history-title"><h2 id="daily-history-title">${rangeLabel(lang)}</h2>
+    ${dailyBars(days, daily)}
+    ${historyLegend(lang, partial)}
+    <details><summary>${copy.daysInText}</summary><ul class="day-list">${[...days].reverse().map((day) => {
+      const sample = daily.get(day);
+      return `<li><time datetime="${day}">${dates.format(parseUtc(`${day}T00:00:00Z`))}</time> ·
+        ${sample ? STATES[lang][sample.state] : copy.missingDay}${sample?.partial || sample?.hasGaps ? ` · ${copy.partialDay}` : ''}</li>`;
+    }).join('')}</ul></details></section>`;
 }
 
 export function publicHtml(read: ReadStatus, now: number, enrollment = false): string {
@@ -203,23 +247,33 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
   const context = { operational: '', degraded: `<p><a href="#affected-services">${copy.disrupted}</a></p>`,
     down: `<p>${copy.unavailable}</p>`, unknown: `<p>${unknownDescription}</p>` }[status.state];
   const affected = (component: typeof status.components[number]) => component.state === 'down' || component.state === 'degraded';
+  const daily = dailyByComponent(read.history.windows.filter(({ componentKey }) => !manualKeys.has(componentKey)));
+  const days = daily.size ? historyDays(now) : [];
+  const partialHistory = read.history.windows.some(({ period, componentKey, partial, hasGaps }) =>
+    period.length === 10 && daily.has(componentKey) && (partial || hasGaps));
   const affectedServices = status.components.filter(affected);
   const unaffectedServices = status.components.filter((component) => !affected(component));
   function serviceRows(components: typeof status.components) {
     return `<ul class="rows service-list">${components.map((component) => {
       const evidence = serviceEvidence(read, component);
       const details = evidenceDetails(read, component.key, now);
+      const series = daily.get(component.key);
+      const componentPath = publicPath(`/components/${encodeURIComponent(component.key)}`, lang);
+      const recent = series ? `<a class="service-history" href="${componentPath}#daily-history">
+        ${dailyBars(days, series)}
+        <span class="history-caption">${rangeLabel(lang)}<span>${copy.today}</span></span>
+        <span class="visually-hidden">${copy.dailyDetails} · ${escapeHtml(component.label)}</span></a>` : '';
       return `<li><div class="row">
-        <a class="service-name" href="${publicPath(`/components/${encodeURIComponent(component.key)}`, lang)}">${escapeHtml(component.label)}</a>
+        <a class="service-name" href="${componentPath}">${escapeHtml(component.label)}</a>
         ${statusLabel(manualKeys.has(component.key) ? 'manual' : component.state, lang)}</div>
         ${evidence ? `<small>${evidence}</small>` : ''}
+        ${recent}
         ${details ? `<details><summary>${copy.evidence}</summary>${details}</details>` : ''}</li>`;
     }).join('')}</ul>`;
   }
   const statusContent = affectedServices.length
-    ? `<div${unaffectedServices.length ? ' class="service-groups"' : ''}>
-      <section class="card" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${serviceRows(affectedServices)}</section>
-      ${unaffectedServices.length ? `<section class="card" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}</div>`
+    ? `<section class="card" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${serviceRows(affectedServices)}</section>
+      ${unaffectedServices.length ? `<section class="card" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}`
     : status.components.length ? `<div class="card">${serviceRows(status.components)}</div>` : `<p class="empty">${copy.waiting}</p>`;
   return documentHtml({
     title, lang, header: publicHeader(lang, 'current', { enrollment, fallback: fallbackUrl }),
@@ -228,7 +282,10 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
       <dl class="hero-meta"><dt>${copy.fresh}</dt><dd>${timeTag(status.generated, lang)}</dd></dl></section>
       ${status.stale && status.state !== 'unknown' ? `<p class="measurement-note">${copy.stale}</p>` : ''}
       ${noticeSection(copy.notices, 'updates', notices.incidents)}
-      <section class="section-gap" aria-labelledby="services"><h2 id="services">${copy.operations}</h2>${statusContent}</section>
+      <section class="section-gap" aria-labelledby="services"><div class="row"><h2 id="services">${copy.operations}</h2>
+      ${daily.size ? `<details class="history-key"><summary>${copy.historyKey}</summary>${historyLegend(lang, partialHistory)}</details>` : ''}</div>
+      ${!read.history.windows.length && status.components.some(({ key }) => !manualKeys.has(key)) ? `<p class="empty">${copy.noDailyHistory}</p>` : ''}
+      ${statusContent}</section>
       ${notices.maintenance ? `<div class="section-gap">${noticeSection(copy.maintenance, 'maintenance', notices.maintenance)}</div>` : ''}
       <details class="measurement-note"><summary>${copy.methodTitle}</summary><p>${copy.method}</p></details>`,
     footer: `<nav class="actions footer-links" aria-label="${copy.navigation}">
@@ -266,7 +323,7 @@ export function historyHtml(read: ReadStatus, input: { zone: string; page: numbe
       <p class="muted">${serviceEvidence(read, component, zone)}</p>${details}
       ${enrollment ? `<p><a class="button secondary" href="${publicPath('/subscribe', lang, { component: component.key })}">${copy.follow}</a></p>` : ''}</section>` : ''}
     ${notices ? noticeSection(copy.notices, 'updates', notices.incidents) + noticeSection(copy.maintenance, 'maintenance', notices.maintenance) : ''}
-    ${component ? dailyHistory(windows, now, lang) : ''}
+    ${component && !read.manualKeys.has(component.key) ? dailyHistory(component.key, windows, now, lang) : ''}
     <div class="card"><div class="row"><nav class="actions" aria-label="${copy.history}">
       <a href="#measurements">${copy.measured}</a><a href="#timeline">${copy.timeline}</a></nav></div>
       <form class="filters" method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">

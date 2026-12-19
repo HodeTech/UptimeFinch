@@ -45,7 +45,9 @@ Resolved · View what happened
 Get updates · Change preferences
 ```
 
-Show newest update first, with chronological reading available. Each entry has absolute time, stage, affected actions, next update or closure, correction link and language. A recovery report states duration, user impact, what was restored, unresolved evidence and next preventive action. Do not prescribe a paid retry based on status. A maintenance card gives time range, anticipated effect, affected keys and changes. History has a text list alternative to colored day strips, with worst observed state, unknown minutes and incomplete first day. Never paint prelaunch days green.
+Show newest update first, with chronological reading available. Each entry has absolute time, stage, affected actions, next update or closure, correction link and language. A recovery report states duration, user impact, what was restored, unresolved evidence and next preventive action. Do not prescribe a paid retry based on status. A maintenance card gives time range, anticipated effect, affected keys and changes.
+
+On the status home, show the recent UTC history below each measured service with daily evidence. Use 90 days on wider screens and the latest 30 on narrow screens. Each bar shows the worst observed state in its day. Gray marks unknown or unmeasured days, and stripes mark partial evidence. The strip links to a text list of the full period. Monthly observations remain in history as monthly rows. Never paint prelaunch days green.
 
 Subscription form previews page, selected components, update types, language and expected email verification. A generic result protects address privacy. Provide accessible preference and unsubscribe links on every notice. If enrollment is unavailable keep reading available and show a retry-later explanation.
 

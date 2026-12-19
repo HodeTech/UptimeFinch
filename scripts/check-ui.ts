@@ -6,7 +6,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { createConfig } from '../src/config.ts';
-import { formatUtc, MINUTE_MS, parseUtc } from '../src/domain/time.ts';
+import { DAY_MS, formatUtc, MINUTE_MS, parseUtc } from '../src/domain/time.ts';
 import { syntheticLearnStack } from '../src/integrations/learnstack.ts';
 import { syntheticRelavium } from '../src/integrations/relavium.ts';
 import { randomToken, totpCode } from '../src/lib/crypto.ts';
@@ -31,12 +31,14 @@ if (!server.listening) await new Promise<void>((resolve) => server.once('listeni
 const address = server.address();
 assert.ok(address && typeof address === 'object');
 const staffOrigin = `http://localhost:${address.port}`;
-let now = parseUtc('2026-12-19T14:07:00Z');
+const previewAt = parseUtc('2026-12-19T14:10:00Z');
+let now = previewAt - 91 * DAY_MS;
 const cfg = createConfig({ dataDir: path.join(dir, 'data'), port: address.port, staffOrigin, clock: () => now, secret: randomToken() });
 const runtime = createRuntime(cfg);
 const relavium = syntheticRelavium(runtime.registry, runtime.intake, now + MINUTE_MS, address.port).scope;
+now = previewAt - 3 * MINUTE_MS;
 const learnstack = syntheticLearnStack(runtime.registry, runtime.intake, now + MINUTE_MS, address.port).scope;
-now += 3 * MINUTE_MS;
+now = previewAt;
 const measuredAt = now - MINUTE_MS;
 const fixture = runtime.stores.environment(relavium.envId);
 for (const component of fixture.all<{ id: string; key: string }>("SELECT id,key FROM components WHERE kind='measured'")) {
@@ -47,6 +49,15 @@ for (const component of fixture.all<{ id: string; key: string }>("SELECT id,key 
       regions: { a: { state: 'operational', observedAt: measuredAt }, b: { state: 'operational', observedAt: measuredAt } } }) : null]);
   fixture.run(`INSERT INTO minute_history (slot,component_id,edition,state,detail_json) VALUES (?,?,'revised',?,'{}')`,
     [measuredAt, component.id, state]);
+  // Seed only synthetic rollups, keeping a gap and a partially observed day in the preview.
+  for (let age = 1; age < 90; age += 1) {
+    if (age === 66 || age === 22) continue;
+    const down = component.key === 'family-a' && [76, 48, 17].includes(age) ? 18 : 0;
+    const degraded = component.key === 'family-a' && [62, 32, 9].includes(age) ? 36 : 0;
+    const unknown = age === 25 ? 480 : 0;
+    fixture.run(`INSERT INTO day_rollups (component_id,day,down,degraded,operational,unknown,corrected,attempts,completed)
+      VALUES (?,?,?,?,?,?,0,0,0)`, [component.id, formatUtc(now - age * DAY_MS).slice(0, 10), down, degraded, 1_440 - down - degraded - unknown, unknown]);
+  }
 }
 const [account, alternate] = await runtime.staff.bootstrap(relavium.orgId, [
   { email: 'preview-owner@example.test', displayName: 'Preview owner' },
@@ -191,6 +202,13 @@ try {
       assert.ok(nodes.some((node) => node.role?.value === 'heading' && node.name?.value === view.heading), view.url);
       assert.ok(nodes.some((node) => node.name?.value === view.marker), view.marker);
       if (view.key === 'subscribe') assert.deepEqual(state.selected, ['family-a']);
+      if (view.key === 'status-tr' || view.key === 'unknown') {
+        const { result } = await call<{ result: { value: number } }>('Runtime.evaluate', {
+          expression: 'Array.from(document.querySelectorAll(".service-history[href*=\'family-a\'] .day-strip > span")).filter(cell => getComputedStyle(cell).display !== "none").length',
+          returnByValue: true,
+        });
+        assert.equal(result.value, view.key === 'unknown' ? 0 : width === 320 ? 30 : 90, view.url);
+      }
       if (snapshots) {
         const { data } = await call<{ data: string }>('Page.captureScreenshot', { format: 'png' });
         writeFileSync(path.join(snapshots, `${view.key}-${width}.png`), Buffer.from(data, 'base64'));

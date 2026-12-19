@@ -27,3 +27,9 @@ The consumer remains on v1. These presentation changes read the existing scoped 
 - The 101-test repository suite covered the underlying authority and measurement behavior. Presentation regressions exercised separate maintenance, region evidence on details, locale and time-zone persistence, invalid-zone recovery, scoped enrollment without broadening, closed-scope rejection, and returning from a staff preview without creating a revision.
 
 Run `npm run preview:ui` for the two independent local page hosts. Run `npm run check:ui` with `STATUSTIDE_BROWSER` pointing to a local Chromium-family executable. Set `STATUSTIDE_UI_SCREENSHOTS` to save the inspected browser views. This evidence covers one Chromium-family browser with synthetic users. Representative screen-reader, comprehension and production checks remain open.
+
+## Home-page history · 2026-12-20
+
+Daily measurement strips now sit under the affected and other measured services on the overview. The full-width service cards show 90 UTC days on desktop and 30 on narrow screens. The same strip links to a text list of all 90 days. Missing days stay gray, partial days are striped and monthly history remains in the period list. The reader uses the existing visible daily windows without adding a metric or changing v1.
+
+Brave checked 90 visible cells at 1280 CSS pixels and 30 at 320 for the synthetic Family A scenario. LearnStack's unmeasured fixture showed no strip. Tests also compared late correction with the current state, rejected cross-product history, and checked that monthly approval does not generate daily bars. The populated fixture returned nine service strips and 43,852 bytes of uncompressed HTML. Offline gzip produced 5,954 bytes. The scoped v1 response was 1,722 bytes.
