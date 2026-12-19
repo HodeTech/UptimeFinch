@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isContractId, validateEditorialCommandV1, type ValidatedEditorialCommandV1 } from '../domain/contracts.ts';
-import { overrideExpiryAt } from '../domain/m1/expiry.ts';
+import { hasFreshRecovery, overrideExpiryAt } from '../domain/m1/expiry.ts';
 import { formatUtc, parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -122,12 +122,11 @@ export class Editorial {
 
   private checkRecoveryState(scope: PageScope, keys: string[], now: number): 'manual' | 'measurement' {
     const db = this.stores.environment(scope.envId);
-    const items = keys.map((key) => db.get<{ kind: string; state: string | null; clean_streak: number | null; watermark: number | null }>(`
-      SELECT c.kind,d.state,d.clean_streak,d.watermark FROM page_items p JOIN components c ON c.id = p.component_id
+    const items = keys.map((key) => db.get<{ kind: string; state: string | null; last_at: number | null; clean_streak: number | null; watermark: number | null }>(`
+      SELECT c.kind,d.state,d.last_at,d.clean_streak,d.watermark FROM page_items p JOIN components c ON c.id = p.component_id
       LEFT JOIN component_display d ON d.component_id = c.id WHERE p.env_id = ? AND p.page_id = ? AND p.public_key = ?
       AND p.active = 1 AND c.active = 1`, [scope.envId, scope.pageId, key]));
-    if (items.some((item) => !item || (item.kind === 'measured' &&
-        (item.state !== 'operational' || (item.clean_streak ?? 0) < 3 || item.watermark === null || now - item.watermark >= 240_000)))) {
+    if (items.some((item) => !item || (item.kind === 'measured' && !hasFreshRecovery(item, now)))) {
       throw new AppError(409, 'conflict', 'fresh qualifying recovery evidence required');
     }
     return items.every((item) => item?.kind === 'manual') ? 'manual' : 'measurement';

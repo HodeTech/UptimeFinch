@@ -11,8 +11,7 @@ export function createIngestApp(config: AppConfig, intake: Intake): Hono {
     const host = hostnameFromHostHeader(c.req.header('host') ?? new URL(c.req.url).host);
     if (host !== config.serviceHost) return c.notFound();
     const principal = await intake.authenticate(c.req.header('authorization'));
-    const body = await readJson(c, config.maxBodyBytes);
-    const receipt = intake.submit(principal, c.req.header('idempotency-key'), body, host);
+    const receipt = await intake.submit(principal, c.req.header('idempotency-key'), () => readJson(c, config.maxBodyBytes), host);
     return c.json(receipt, receipt.state === 'stored' ? 202 : 200);
   });
   return app;

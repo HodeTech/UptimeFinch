@@ -87,7 +87,7 @@ export type GraphNode =
   | {
       key: string;
       kind: 'measured';
-      source: { type: 'probe'; series: string } | { type: 'traffic'; series: string; region?: 'all' | Region };
+      source: { type: 'probe'; series: string } | { type: 'traffic'; series: string; region?: 'all' | Region } | { type: 'none' };
       registrationRevision?: string;
       dependsOn: readonly string[];
     }

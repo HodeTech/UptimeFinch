@@ -6,6 +6,17 @@ export const WATERMARK_TTL_MS = 240_000;
 export const READ_CACHE_MAX_SECONDS = 30;
 export const MAX_OVERRIDE_MINUTES = 60;
 
+export function hasFreshRecovery(sample: {
+  state: string | null;
+  last_at: number | null;
+  watermark: number | null;
+  clean_streak: number | null;
+}, now: number): boolean {
+  return sample.state === 'operational' && (sample.clean_streak ?? 0) >= 3 &&
+    sample.last_at !== null && sample.last_at <= now && now < sample.last_at + EVIDENCE_TTL_MS &&
+    sample.watermark !== null && sample.watermark <= now && now < sample.watermark + WATERMARK_TTL_MS;
+}
+
 export interface ExpiryEvidence {
   state: RawState;
   manual?: boolean;

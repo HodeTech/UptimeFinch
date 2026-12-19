@@ -390,3 +390,17 @@ test('evaluation failure leaves approved editorial projection available independ
   assert.match(html, /Billing updates are delayed/u);
   assert.ok(f.stores.registry.get('SELECT id FROM audit_events WHERE action = ?', ['evaluation.environment-failed']));
 });
+
+test('malformed authenticated intake consumes rolling quota without unbounded throttled audit', async (t) => {
+  const f = await observationFixture(t);
+  for (let index = 0; index < 63; index += 1) {
+    const response = await f.ingest.request(`http://${f.config.serviceHost}/v1/observations`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${f.west.token}`,
+        'idempotency-key': 'fixture-invalid' }, body: '{"schema":',
+    });
+    assert.equal(response.status, index < 60 ? 400 : 429);
+  }
+  assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM intake_attempts')!.n, 60);
+  assert.equal(f.stores.registry.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_events
+    WHERE action = 'intake.denied' AND json_extract(detail_json, '$.code') = 'throttled'`)!.n, 1);
+});

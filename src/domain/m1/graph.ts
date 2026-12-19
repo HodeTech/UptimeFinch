@@ -97,11 +97,11 @@ export function computeEffectiveRaw(
     if (!node) continue;
 
     let own: RawMinute;
-    if (node.kind === 'manual') {
+    if (node.kind === 'manual' || node.source.type === 'none') {
       own = {
         state: 'unknown',
         ownState: 'unknown',
-        manual: true,
+        manual: node.kind === 'manual',
         inherited: false,
         inheritedFailure: false,
         inheritedFrom: [],

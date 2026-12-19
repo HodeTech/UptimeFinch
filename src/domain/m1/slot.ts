@@ -165,7 +165,7 @@ export function selectSlotEvidence(
       }
       probeVotes[node.source.series] = existingVotes;
       probeEvents[node.source.series] = existingMeta;
-    } else {
+    } else if (node.source.type === 'traffic') {
       const region = node.source.region ?? 'all';
       const event = selectSlotEvent(events, {
         startAt: slotStart,
@@ -237,7 +237,7 @@ function computeConfigurationSignatures(
     if (!node) continue;
     const source = node.kind === 'manual' ? null : [
       node.source.type,
-      node.source.series,
+      node.source.type === 'none' ? null : node.source.series,
       node.source.type === 'traffic' ? node.source.region ?? 'all' : null,
       node.registrationRevision ?? null,
     ];

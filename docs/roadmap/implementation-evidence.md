@@ -21,3 +21,11 @@ Each entry states the repository revision, the exact command, the observed resul
 - `npm run seed` and a loopback HTTP smoke run served the scoped JSON artifact and staff sign-in page. A local headless browser confirmed the Turkish public page and staff sign-in had accessible main landmarks and headings with no horizontal overflow at 320 CSS pixels.
 - Review fixes separated public routing records from the private registry, gave all active aliases one snapshot pointer, isolated projection failures, preserved an in-progress recovery lock, and added a scoped custody reissue flow. Resolution rechecks current evidence. Material corrections require explicit notification approval.
 - Production issuer, custody, external host evidence, human assistive-technology and language trials, and public opening remain unverified.
+
+## Step 3 · Observation intake and internal rehearsal
+
+- Implementation `28cd1a5`, first-round fixes `ac60057`, followed by the second-round fix commit. Separate intake, persisted measurement and responder workflow reviewers checked raw and displayed states, atomicity and isolation.
+- `npm run check` passed with 80 tests at the first review baseline and 82 at the second. The suite and isolated archive checks covered signed intake, durable duplicate receipts, conflicts, expired and revoked workload grants, registration overlap, cutoff inclusion, observed/revised isolation, and editorial readback during evaluation failure.
+- `npm run rehearse:observe` returned degraded, degraded, unknown, degraded, degraded, operational from six slots. It returned one impact case, one missing-runner case and zero public notices. Both language views and regional evidence were exercised through synthetic HTML and JSON reads.
+- Second-round fixes bound dependency changes to future UTC slots, quarantined ambiguous legacy voting sets, checked actual evidence age for recovery, and capped pre-decoding request attempts and repeated throttling audit.
+- External runner location independence, actual network origin, real product observations, human duty coverage and production publication remain unverified. Raw evidence retention and archival are part of the continuity work.

@@ -535,4 +535,13 @@ ALTER TABLE cases ADD COLUMN transition_count INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX observation_receipts_selection ON observation_receipts(slot,series,region,revision DESC,received);
 `,
   },
+  {
+    version: 6,
+    name: 'minute_effective_dependency_graph',
+    sql: `
+CREATE TABLE dependency_revisions (effective_slot INTEGER PRIMARY KEY, edges_json TEXT NOT NULL);
+INSERT INTO dependency_revisions
+  SELECT -8640000000000000, json_group_array(json_object('componentId',component_id,'requiresId',requires_component_id)) FROM dependencies;
+`,
+  },
 ];

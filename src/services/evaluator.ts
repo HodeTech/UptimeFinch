@@ -4,14 +4,14 @@ import type { StoreManager } from '../db/stores.ts';
 import type { ValidatedObservationV1 } from '../domain/contracts.ts';
 import {
   advanceSlowAlert, evaluateObservedSlot, evaluateRevisedSlot, graphNodesAsInput, initialSlowAlertState,
-  observedCutoff, revisedCutoff, SLOT_CLOSE_DELAY_MS, validateGraph,
+  hasFreshRecovery, observedCutoff, revisedCutoff, SLOT_CLOSE_DELAY_MS, validateGraph,
   type ComponentRuntime, type ComponentSlotResult, type GraphNode, type RawMinute, type SlotEvent,
   type SlowAlertState,
 } from '../domain/m1/index.ts';
 import { MINUTE_MS, formatUtc, minuteStartOf } from '../domain/time.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
-import type { RegistrationRow } from './intake.ts';
+import type { DependencyEdge, RegistrationRow } from './intake.ts';
 import { pageFor, pageScope, requestProjection, type Scope } from './registry.ts';
 import type { StaffAccess, StaffSession } from './staff.ts';
 
@@ -68,27 +68,39 @@ function graphAt(db: Database, slot: number): GraphNode[] {
     ORDER BY r.component_id,r.region,r.id`, [slot, slot, formatUtc(slot)]);
   const manual = db.all<{ id: string }>("SELECT id FROM components WHERE kind = 'manual' AND active = 1");
   const sources = new Map<string, SeriesRow[]>();
+  const voters = new Map<string, Set<string>>();
   for (const row of rows) {
     const list = sources.get(row.component_id);
     if (list) list.push(row);
     else sources.set(row.component_id, [row]);
+    if (row.kind === 'probe') {
+      const members = voters.get(row.series) ?? new Set<string>();
+      members.add(JSON.stringify([row.component_id, row.target_revision]));
+      voters.set(row.series, members);
+    }
   }
-  const dependencies = db.all<{ component_id: string; requires_component_id: string }>(
-    'SELECT component_id,requires_component_id FROM dependencies ORDER BY component_id,requires_component_id');
+  const revision = db.get<{ edges_json: string }>(
+    'SELECT edges_json FROM dependency_revisions WHERE effective_slot <= ? ORDER BY effective_slot DESC LIMIT 1', [slot]);
+  const dependencies = JSON.parse(revision?.edges_json ?? '[]') as DependencyEdge[];
   const inputs = new Set([...sources.keys(), ...manual.map((item) => item.id)]);
   const edges = new Map<string, string[]>();
   for (const relationship of dependencies) {
-    if (!inputs.has(relationship.component_id)) continue;
-    const current = edges.get(relationship.component_id) ?? [];
-    current.push(relationship.requires_component_id);
-    edges.set(relationship.component_id, current);
-    inputs.add(relationship.requires_component_id);
+    if (!inputs.has(relationship.componentId)) continue;
+    const current = edges.get(relationship.componentId) ?? [];
+    current.push(relationship.requiresId);
+    edges.set(relationship.componentId, current);
+    inputs.add(relationship.requiresId);
   }
   const result: GraphNode[] = [...inputs].map((key) => {
     const series = sources.get(key);
     const first = series?.[0];
     const dependsOn = edges.get(key) ?? [];
-    if (!first) return { key, kind: 'manual', dependsOn };
+    if (!first && manual.some((item) => item.id === key)) return { key, kind: 'manual', dependsOn };
+    if (!first || (first.kind === 'probe' && voters.get(first.series)?.size !== 1) ||
+        series.some((row) => row.kind !== first.kind || row.series !== first.series || row.target_revision !== first.target_revision) ||
+        (first.kind === 'traffic' && series.length !== 1)) {
+      return { key, kind: 'measured', source: { type: 'none' }, dependsOn };
+    }
     const source = first.kind === 'probe' ? { type: 'probe' as const, series: first.series }
       : { type: 'traffic' as const, series: first.series, region: first.region };
     return { key, kind: 'measured', source, dependsOn,
@@ -270,9 +282,9 @@ export class Evaluator {
           throw new AppError(422, 'invalid', 'case checkpoint must be in the future');
         }
         if (next === 'closed') {
-          const display = db.get<{ clean_streak: number; watermark: number }>(
-            'SELECT clean_streak,watermark FROM component_display WHERE component_id = ?', [row.component_id]);
-          const recovered = display && display.clean_streak >= 3 && now - display.watermark < 240_000;
+          const display = db.get<{ state: string; last_at: number | null; clean_streak: number; watermark: number }>(
+            'SELECT state,last_at,clean_streak,watermark FROM component_display WHERE component_id = ?', [row.component_id]);
+          const recovered = display && hasFreshRecovery(display, now);
           if (!recovered && (!reference || !/^false-alert-[a-z0-9-]{1,40}$/u.test(reference))) {
             throw new AppError(409, 'conflict', 'record independent recovery or reviewed dismissal');
           }
