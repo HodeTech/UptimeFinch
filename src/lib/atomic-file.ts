@@ -24,4 +24,3 @@ export function atomicFile(destination: string, bytes: string): void {
     fs.rmSync(temporary, { force: true });
   }
 }
-
