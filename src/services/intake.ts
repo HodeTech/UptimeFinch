@@ -1,0 +1,243 @@
+import { randomUUID } from 'node:crypto';
+import { sign, verify } from 'hono/jwt';
+import type { Database } from '../db/database.ts';
+import type { StoreManager } from '../db/stores.ts';
+import { isContractId, validateObservationV1, type ValidatedObservationV1 } from '../domain/contracts.ts';
+import { DAY_MS, isMinuteAligned, minuteStartOf } from '../domain/time.ts';
+import { deriveKey, sha256Hex } from '../lib/crypto.ts';
+import { AppError } from '../lib/errors.ts';
+import type { AuditService } from './audit.ts';
+import { utcNow, type Scope } from './registry.ts';
+
+export const OBSERVATION_RETENTION_MS = 7 * DAY_MS;
+const INGEST_AUDIENCE = 'status-ingest';
+const INGEST_ISSUER = 'statustide-local';
+const MAX_TOKEN_SECONDS = 900;
+
+type ProducerKind = 'runner' | 'exporter' | 'aggregate';
+
+export interface Registration {
+  componentId: string;
+  series: string;
+  kind: 'probe' | 'traffic';
+  region: 'a' | 'b' | 'all';
+  producer: string;
+  map: string;
+  release: string;
+  targetRevision: string;
+  activeFrom: number;
+}
+
+export interface RegistrationRow {
+  id: string;
+  component_id: string;
+  series: string;
+  kind: 'probe' | 'traffic';
+  region: 'a' | 'b' | 'all';
+  producer: string;
+  map_key: string;
+  release_key: string;
+  target_revision: string;
+  from_slot: number;
+  to_slot: number | null;
+}
+
+interface Credential {
+  id: string;
+  env_id: string;
+  producer: string;
+  kind: ProducerKind;
+  series_allowlist_json: string;
+  origin: string | null;
+  generation: number;
+}
+
+interface TokenPrincipal {
+  id: string;
+  generation: number;
+  expires: number;
+}
+
+function checkedScope(stores: StoreManager, scope: Required<Pick<Scope, 'orgId' | 'productId' | 'envId'>>): void {
+  const environment = stores.getEnvironmentInfo(scope.envId);
+  if (!environment || environment.orgId !== scope.orgId || environment.productId !== scope.productId) {
+    throw new AppError(403, 'scope', 'environment mismatch');
+  }
+}
+
+export class Intake {
+  private readonly key: string;
+
+  constructor(private readonly stores: StoreManager, private readonly audit: AuditService) {
+    this.key = deriveKey(stores.config.secret, 'statustide/workload-signature').toString('base64url');
+  }
+
+  /** Trusted synthetic fixture/operator path. Transport callers have append-only credentials. */
+  register(scope: { orgId: string; productId: string; envId: string }, input: Registration): string {
+    checkedScope(this.stores, scope);
+    const { componentId, series, kind, region, producer, map, release, targetRevision, activeFrom } = input;
+    if (![componentId, series, producer, map, release, targetRevision].every(isContractId) ||
+        !isMinuteAligned(activeFrom) || !['a', 'b', 'all'].includes(region) || (kind === 'probe' && region === 'all')) {
+      throw new AppError(422, 'invalid', 'invalid registration');
+    }
+    const db = this.stores.environment(scope.envId);
+    return db.transaction(() => {
+      if (!db.get('SELECT id FROM components WHERE id = ? AND env_id = ? AND kind = ? AND active = 1',
+        [componentId, scope.envId, 'measured'])) throw new AppError(403, 'scope', 'component unavailable');
+      const previous = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE series = ? AND region = ?
+        ORDER BY from_slot DESC LIMIT 1`, [series, region]);
+      if (previous && (previous.from_slot >= activeFrom || previous.component_id !== componentId || previous.kind !== kind)) {
+        throw new AppError(409, 'conflict', 'registration already reserved');
+      }
+      const evaluated = db.get<{ last_slot: number }>('SELECT last_slot FROM evaluator_state WHERE id = 1');
+      if (evaluated && activeFrom <= evaluated.last_slot) throw new AppError(409, 'conflict', 'slot already finalized');
+      const individual = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE component_id = ?
+        AND from_slot <= ? AND (to_slot IS NULL OR to_slot > ?) AND (series <> ? OR kind <> ? OR (kind = 'traffic' AND region <> ?))`,
+      [componentId, activeFrom, activeFrom, series, kind, region]);
+      if (individual) throw new AppError(409, 'conflict', 'component already has a direct evidence source');
+      if (previous?.to_slot === null) db.run('UPDATE series_registrations SET to_slot = ? WHERE id = ?', [activeFrom, previous.id]);
+      const id = `series-${randomUUID()}`;
+      db.run(`INSERT INTO series_registrations (id,env_id,component_id,series,kind,region,producer,map_key,release_key,target_revision,from_slot)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [id, scope.envId, componentId, series, kind, region, producer, map, release, targetRevision, activeFrom]);
+      this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.register',
+        targetType: 'series', targetId: id, outcome: 'allowed' });
+      return id;
+    });
+  }
+
+  credential(scope: { orgId: string; productId: string; envId: string }, input: {
+    producer: string; kind: ProducerKind; series: readonly string[]; origin?: string;
+  }): string {
+    checkedScope(this.stores, scope);
+    const { producer, kind, series, origin } = input;
+    if (!isContractId(producer) || series.length === 0 || series.length > 100 || !series.every(isContractId) ||
+        new Set(series).size !== series.length) throw new AppError(422, 'invalid', 'invalid workload grant');
+    const db = this.stores.registry;
+    return db.transaction(() => {
+      const id = `workload-${randomUUID()}`;
+      const row = db.get<{ id: string }>(`INSERT INTO api_credentials (id,env_id,producer,kind,series_allowlist_json,origin,created_at)
+        VALUES (?,?,?,?,?,?,?) ON CONFLICT(env_id,producer) DO UPDATE SET kind=excluded.kind,
+        series_allowlist_json=excluded.series_allowlist_json, origin=excluded.origin, active=1, revoked_at=NULL, generation=generation+1
+        RETURNING id`, [id, scope.envId, producer, kind, JSON.stringify(series), origin ?? null, utcNow(this.stores.config.clock)]);
+      this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.credential',
+        targetType: 'credential', targetId: row!.id, outcome: 'allowed' }, 'registry');
+      return row!.id;
+    });
+  }
+
+  revoke(credentialId: string): void {
+    const db = this.stores.registry;
+    db.transaction(() => {
+      const row = db.get<{ env_id: string }>('SELECT env_id FROM api_credentials WHERE id = ?', [credentialId]);
+      if (!row) return;
+      db.run('UPDATE api_credentials SET active = 0, generation = generation + 1, revoked_at = ? WHERE id = ?',
+        [utcNow(this.stores.config.clock), credentialId]);
+      this.audit.record({ scope: { envId: row.env_id }, actor: { type: 'system', id: 'local-registration' },
+        action: 'intake.credential-revoked', targetType: 'credential', targetId: credentialId, outcome: 'allowed' }, 'registry');
+    });
+  }
+
+  async token(id: string, ttlSeconds = MAX_TOKEN_SECONDS): Promise<string> {
+    const credential = this.stores.registry.get<Credential>('SELECT * FROM api_credentials WHERE id = ? AND active = 1', [id]);
+    if (!credential || !Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > MAX_TOKEN_SECONDS) {
+      throw new AppError(403, 'scope', 'active bounded workload grant required');
+    }
+    const issued = Math.floor(this.stores.config.clock() / 1_000);
+    return sign({ sub: id, gen: credential.generation, iat: issued, exp: issued + ttlSeconds,
+      aud: INGEST_AUDIENCE, iss: INGEST_ISSUER }, this.key, 'HS256');
+  }
+
+  async authenticate(header: string | undefined): Promise<TokenPrincipal> {
+    const token = /^Bearer ([\w.-]{1,2048})$/iu.exec(header ?? '')?.[1];
+    if (!token) throw new AppError(401, 'auth', 'workload authentication required');
+    try {
+      const claims = await verify(token, this.key, { alg: 'HS256', iss: INGEST_ISSUER, aud: INGEST_AUDIENCE,
+        exp: false, iat: false, nbf: false, typ: 'JWT' });
+      const { exp, iat, gen, sub } = claims;
+      const now = Math.floor(this.stores.config.clock() / 1_000);
+      if (claims.iss !== INGEST_ISSUER || claims.aud !== INGEST_AUDIENCE || claims.nbf !== undefined ||
+          !isContractId(sub) || typeof exp !== 'number' || typeof iat !== 'number' || typeof gen !== 'number' ||
+          !Number.isSafeInteger(exp) || !Number.isSafeInteger(iat) || !Number.isSafeInteger(gen) || gen < 1 ||
+          iat > now || exp <= now || exp <= iat || exp - iat > MAX_TOKEN_SECONDS) throw new Error('invalid token claims');
+      return { id: sub, generation: gen, expires: exp * 1_000 };
+    } catch {
+      throw new AppError(401, 'auth', 'workload authentication failed');
+    }
+  }
+
+  submit(principal: TokenPrincipal, intent: string | undefined, raw: unknown, origin?: string): { id: string; state: 'stored' | 'duplicate' } {
+    let auditScope: Scope | undefined;
+    try {
+      return this.stores.registry.transaction(() => {
+        const now = this.stores.config.clock();
+        const credential = this.stores.registry.get<Credential>(
+          'SELECT * FROM api_credentials WHERE id = ? AND generation = ? AND active = 1', [principal.id, principal.generation]);
+        if (!credential || now >= principal.expires) throw new AppError(401, 'auth', 'workload grant unavailable');
+        const info = this.stores.getEnvironmentInfo(credential.env_id);
+        if (!info) throw new AppError(401, 'auth', 'workload scope unavailable');
+        auditScope = { orgId: info.orgId, productId: info.productId, envId: info.id };
+        const event = validateObservationV1(raw);
+        if (event.id !== intent || event.producer !== credential.producer ||
+            (credential.origin !== null && origin !== credential.origin) ||
+            (credential.kind === 'runner') !== (event.kind === 'probe') ||
+            !(JSON.parse(credential.series_allowlist_json) as string[]).includes(event.series)) {
+          throw new AppError(403, 'scope', 'observation outside workload grant');
+        }
+        const db = this.stores.environment(info.id);
+        return db.transaction(() => this.commit(db, credential, event, raw, now));
+      });
+    } catch (error) {
+      this.audit.record({ scope: auditScope ?? {}, actor: { type: 'workload', id: principal.id }, action: 'intake.denied',
+        targetType: 'observation', targetId: 'unresolved', outcome: 'denied',
+        detail: { code: error instanceof AppError ? error.code : 'invalid' } }, 'registry');
+      throw error;
+    }
+  }
+
+  private commit(db: Database, credential: Credential, event: ValidatedObservationV1, raw: unknown, now: number) {
+    for (const [period, max] of [[10_000, 60], [60_000, 120]] as const) {
+      const bucket = Math.floor(now / period);
+      const count = db.get<{ count: number }>(`INSERT INTO intake_limits VALUES (?,?,?,1)
+        ON CONFLICT (credential_id,period,bucket) DO UPDATE SET count=count+1 RETURNING count`, [credential.id, period, bucket]);
+      if ((count?.count ?? max + 1) > max) throw new AppError(429, 'throttled', 'workload rate exceeded', {
+        retryAfterSeconds: Math.max(1, Math.ceil(((bucket + 1) * period - now) / 1_000)),
+      });
+    }
+    const validatedJson = JSON.stringify(event);
+    const digest = sha256Hex(validatedJson);
+    const prior = db.get<{ digest: string; received: number }>('SELECT digest,received FROM observation_receipts WHERE producer = ? AND event_id = ?',
+      [event.producer, event.id]);
+    if (prior && now - prior.received <= OBSERVATION_RETENTION_MS) {
+      if (digest !== prior.digest) throw new AppError(409, 'conflict', 'event ID reused with different content');
+      return { id: event.id, state: 'duplicate' as const };
+    }
+    validateObservationV1(raw, { nowMs: now });
+    if (now - event.startAt > OBSERVATION_RETENTION_MS) throw new AppError(422, 'expired', 'observation is too old');
+    const registration = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE series = ? AND region = ?
+      AND from_slot <= ? AND (to_slot IS NULL OR to_slot > ?) ORDER BY from_slot DESC LIMIT 1`,
+    [event.series, event.region, event.startAt, event.startAt]);
+    if (!registration || event.kind !== registration.kind || event.producer !== registration.producer) {
+      throw new AppError(403, 'scope', 'series registration mismatch');
+    }
+    if (event.map !== registration.map_key || event.release !== registration.release_key) {
+      throw new AppError(422, 'map', 'mapping or release mismatch for slot');
+    }
+    if (db.get('SELECT 1 FROM observation_receipts WHERE series = ? AND region = ? AND slot = ? AND revision = ?',
+      [event.series, event.region, event.startAt, event.revision])) throw new AppError(409, 'conflict', 'slot revision already stored');
+    if (event.revision > 1) {
+      const previous = db.get<{ producer: string; event_id: string }>(`SELECT producer,event_id FROM observation_receipts
+        WHERE series = ? AND region = ? AND slot = ? AND revision = ?`,
+      [event.series, event.region, event.startAt, event.revision - 1]);
+      if (!previous || previous.event_id !== event.replaces || previous.producer !== event.producer) {
+        throw new AppError(409, 'predecessor', 'authorized predecessor must arrive first');
+      }
+    }
+    if (prior) db.run('DELETE FROM observation_receipts WHERE producer = ? AND event_id = ?', [event.producer, event.id]);
+    db.run('INSERT INTO observation_receipts VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [event.producer, event.id, event.series, event.region, event.startAt, event.revision, registration.id, now, digest, validatedJson]);
+    if (now <= event.startAt + DAY_MS) db.run('INSERT OR IGNORE INTO revised_dirty VALUES (?)', [event.startAt]);
+    db.run('DELETE FROM intake_limits WHERE (period = 10000 AND bucket < ?) OR (period = 60000 AND bucket < ?)',
+      [Math.floor(now / 10_000) - 1, minuteStartOf(now) / 60_000 - 1]);
+    return { id: event.id, state: 'stored' as const };
+  }
+}

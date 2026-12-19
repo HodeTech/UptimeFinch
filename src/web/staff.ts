@@ -9,6 +9,7 @@ import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import type { Editorial } from '../services/editorial.ts';
+import type { Evaluator } from '../services/evaluator.ts';
 import { covers, pageFor, pageScope, type PageRow } from '../services/registry.ts';
 import { ROLES, type StaffAccess, type StaffSession, type Role } from '../services/staff.ts';
 import { documentHtml, escapeHtml, stageLabel, timeTag } from './html.ts';
@@ -39,7 +40,7 @@ function version(value: string): number {
   return Number(match[1]);
 }
 
-export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls): Hono {
+export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator): Hono {
   const config = stores.config;
   const app = new Hono();
   const origin = new URL(config.staffOrigin);
@@ -333,6 +334,18 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="verify-report">Report key</label><input id="verify-report" name="report" required></div>
       <div class="field"><label for="verify-reference">Opaque evidence reference</label><input id="verify-reference" name="reference" required></div>
       <button>Record independent verification</button></form></section>` : '';
+    const cases = grants.some((grant) => grant.role === 'responder') ? db.all<{
+      id: string; symptom: string; state: string; label_en: string; latest_at: number;
+    }>(`SELECT k.id,k.symptom,k.state,p.label_en,k.latest_at FROM cases k JOIN page_items p ON p.component_id = k.component_id
+      WHERE p.page_id = ? AND p.env_id = ? AND p.active = 1 AND k.state <> 'closed'
+      ORDER BY k.latest_at DESC,k.id LIMIT 50`, [pageId, env]) : [];
+    const caseList = cases.length ? `<section class="card"><h2>Open cases</h2><ul class="rows">${cases.map((item) => `<li>
+      <strong>${escapeHtml(item.label_en)} · ${escapeHtml(item.symptom)}</strong>
+      <p>${escapeHtml(item.state)} · ${timeTag(formatUtc(Math.floor(item.latest_at / 1_000) * 1_000))}</p>
+      <form method="post" action="${workspace}/case">${hidden('csrf', session.csrf)}${hidden('case', item.id)}
+      <div class="field"><label for="${escapeHtml(item.id)}">Next case state</label><select id="${escapeHtml(item.id)}" name="state">
+      ${['acknowledged', 'mitigating', 'watching', 'closed'].map((state) => `<option value="${state}">${state}</option>`).join('')}
+      </select></div><button>Update case</button></form></li>`).join('')}</ul></section>` : '';
     const form = mayDraft ? `<section class="card"><h2>Prepare an update</h2><form method="post" action="${workspace}/preview">
       ${hidden('csrf', session.csrf)}${hidden('version', page.editorial_version)}
       <div class="grid"><div class="field"><label for="report">Report key</label><input id="report" name="report" pattern="[a-z][a-z0-9-]{0,63}" value="${value('report')}" required></div>
@@ -353,7 +366,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    return c.html(staffHtml(page.title_en, warning + summary + comparison + form + verification + records, session), conflict ? 412 : message ? 422 : 200);
+    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records, session), conflict ? 412 : message ? 422 : 200);
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
@@ -367,6 +380,20 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     editorial.verifyRecovery(session, target.scope, field(form, 'report'), field(form, 'reference'));
+    return c.redirect(`/staff/pages/${env}/${page}`, 303);
+  });
+
+  app.post('/staff/pages/:env/:page/case', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const target = scopeFor(session, env, page);
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    const state = field(form, 'state');
+    if (state !== 'acknowledged' && state !== 'mitigating' && state !== 'watching' && state !== 'closed') {
+      throw new AppError(422, 'invalid', 'choose a case state');
+    }
+    evaluator.transition(session, target.scope, field(form, 'case'), state);
     return c.redirect(`/staff/pages/${env}/${page}`, 303);
   });
 

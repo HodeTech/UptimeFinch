@@ -23,6 +23,13 @@ interface ItemRow {
   last_at: number | null;
   inherited_failure: number | null;
   inherited_at: number | null;
+  presentation_json: string | null;
+}
+
+export interface ComponentPresentation {
+  recoveryChecks: number;
+  regions?: Record<'a' | 'b', { state: 'operational' | 'down' | 'missing'; observedAt: number | null }>;
+  lowVolume?: boolean;
 }
 
 interface SnapshotItem {
@@ -33,6 +40,7 @@ interface SnapshotItem {
   inheritedFailure: boolean;
   inheritedEvidenceAt: number | null;
   manual: boolean;
+  presentation?: ComponentPresentation;
 }
 
 interface LocalizedSnapshot {
@@ -63,6 +71,7 @@ export interface ReadStatus {
   manualKeys: ReadonlySet<string>;
   inheritedKeys: ReadonlySet<string>;
   fallbackUrl: string;
+  details: ReadonlyMap<string, ComponentPresentation>;
 }
 
 function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number): ReadStatus {
@@ -74,6 +83,9 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   for (const item of scoped.items) {
     if (!item.inheritedFailure && item.evidenceAt !== null && item.inheritedEvidenceAt !== null &&
         item.inheritedEvidenceAt > item.evidenceAt) deadlines.push(item.evidenceAt + EVIDENCE_TTL_MS);
+    for (const region of Object.values(item.presentation?.regions ?? {})) {
+      if (region.observedAt !== null && region.state !== 'missing') deadlines.push(region.observedAt + EVIDENCE_TTL_MS);
+    }
   }
   const projection = evaluateSnapshot({
     generatedAt: snapshot.generatedAt, watermarkAt: snapshot.watermarkAt,
@@ -99,6 +111,10 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
     title: scoped.title, status, fallbackUrl: binding.fallbackUrl,
     manualKeys: new Set(freshItems.filter((item) => item.manual).map((item) => item.key)),
     inheritedKeys: new Set(freshItems.filter((item) => item.inheritedFailure && !item.expired).map((item) => item.key)),
+    details: new Map(freshItems.flatMap((item) => item.presentation && !projection.stale ? [[item.key, {
+      ...item.presentation,
+      recoveryChecks: item.expired ? 0 : item.presentation.recoveryChecks,
+    }]] : [])),
   };
 }
 
@@ -217,7 +233,7 @@ export class Projector {
         const revision = Math.max(current?.projection_revision ?? 0, this.files.currentRevision(first)) + 1;
         db.run('UPDATE pages SET projection_revision = ? WHERE id = ?', [revision, scope.pageId]);
         const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.label_en,p.label_tr,c.kind,
-          d.state,d.last_at,d.inherited_failure,d.inherited_at
+          d.state,d.last_at,d.inherited_failure,d.inherited_at,d.presentation_json
           FROM page_items p JOIN components c ON c.id = p.component_id AND c.env_id = p.env_id
           LEFT JOIN component_display d ON d.component_id = c.id
           WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1 ORDER BY p.sort_order, p.public_key`,
@@ -241,6 +257,7 @@ export class Projector {
             key: item.public_key, label: lang === 'en' ? item.label_en : item.label_tr, state: item.state ?? 'unknown',
             evidenceAt: item.last_at, inheritedEvidenceAt: item.inherited_at,
             inheritedFailure: item.inherited_failure === 1, manual: item.kind === 'manual',
+            presentation: item.presentation_json === null ? undefined : JSON.parse(item.presentation_json) as ComponentPresentation,
           })),
           notices: [...currentReports.values()].flatMap((canonical) => {
             const keys = (JSON.parse(canonical.keys_json) as string[]).filter((key) => visibleKeys.has(key));

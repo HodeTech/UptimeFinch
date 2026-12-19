@@ -1,5 +1,6 @@
 import type { RawState } from '../domain/m1/types.ts';
-import { formatZonedDateTime, parseUtc } from '../domain/time.ts';
+import { EVIDENCE_TTL_MS } from '../domain/m1/expiry.ts';
+import { formatUtc, formatZonedDateTime, parseUtc } from '../domain/time.ts';
 import type { ReadStatus } from '../services/snapshots.ts';
 
 export function escapeHtml(value: string | number): string {
@@ -52,6 +53,7 @@ const COPY = {
     manual: 'No automated coverage', noEvidence: 'Never observed', last: 'Last observed', notices: 'Current updates',
     next: 'Next update by', overdue: 'Update overdue', refresh: 'Refresh status', fallback: 'Independent bulletin',
     pending: 'Translation pending', inherited: 'Required service disruption', report: 'Reported impact',
+    recovery: 'Recovery checks', region: 'Region', missing: 'Awaiting evidence', lowVolume: 'Insufficient traffic',
   },
   tr: {
     publicStatus: 'Hizmet durumu', operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
@@ -59,6 +61,7 @@ const COPY = {
     manual: 'Otomatik izleme yok', noEvidence: 'Henüz ölçülmedi', last: 'Son ölçüm', notices: 'Güncel duyurular',
     next: 'Sonraki güncelleme', overdue: 'Güncelleme gecikti', refresh: 'Durumu yenile', fallback: 'Bağımsız durum duyurusu',
     pending: 'Çeviri bekleniyor', inherited: 'Bağımlı hizmette kesinti', report: 'Bildirilen etki',
+    recovery: 'Düzelme kontrolleri', region: 'Bölge', missing: 'Ölçüm bekleniyor', lowVolume: 'Yetersiz trafik',
   },
 } as const;
 
@@ -92,6 +95,18 @@ export function publicHtml(read: ReadStatus, now: number): string {
   const lang = status.lang;
   const copy = COPY[lang];
   const states = STATES[lang];
+  function evidenceDetails(key: string) {
+    const detail = read.details.get(key);
+    if (!detail) return '';
+    return `${detail.recoveryChecks ? `<p><small>${copy.recovery} ${detail.recoveryChecks}/3</small></p>` : ''}
+      ${detail.lowVolume ? `<p><small>${copy.lowVolume}</small></p>` : ''}
+      ${detail.regions ? `<ul>${(['a', 'b'] as const).map((region) => {
+        const value = detail.regions![region];
+        const current = value.observedAt !== null && now < value.observedAt + EVIDENCE_TTL_MS && value.state !== 'missing';
+        return `<li><small>${copy.region} ${region.toUpperCase()} · ${current && value.state !== 'missing' ? states[value.state] : copy.missing}
+          ${value.observedAt === null ? '' : ` · ${timeTag(formatUtc(value.observedAt), lang)}`}</small></li>`;
+      }).join('')}</ul>` : ''}`;
+  }
   const labels = new Map(status.components.map((component) => [component.key, component.label]));
   const updates = status.notices.map((notice) => {
     const components = notice.keys.map((key) => labels.get(key) ?? key).join(', ');
@@ -118,7 +133,7 @@ export function publicHtml(read: ReadStatus, now: number): string {
       ${status.components.map((component) => `<li><div class="row"><strong>${escapeHtml(component.label)}</strong>
         <span class="status" data-state="${component.state}">${manualKeys.has(component.key) ? copy.manual : states[component.state]}</span></div>
         ${manualKeys.has(component.key) ? '' : `<small>${component.last ? `${copy.last} ${timeTag(component.last, lang)}` : copy.noEvidence}
-          ${inheritedKeys.has(component.key) ? ` · ${copy.inherited}` : ''}</small>`}</li>`).join('')}
+          ${inheritedKeys.has(component.key) ? ` · ${copy.inherited}` : ''}</small>${evidenceDetails(component.key)}`}</li>`).join('')}
       </ul></section>`,
     footer: `<a href="/?lang=${lang}">${copy.refresh}</a><a href="${escapeHtml(fallbackUrl)}">${copy.fallback}</a>`,
   });

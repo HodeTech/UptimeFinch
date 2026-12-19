@@ -214,6 +214,11 @@ UPDATE sessions SET revoked_at = last_seen_at WHERE revoked_at IS NULL AND user_
 ) AND (requires_rotation = 0 OR custody_json IS NULL);
 `,
   },
+  {
+    version: 5,
+    name: 'workload_credential_generation',
+    sql: `ALTER TABLE api_credentials ADD COLUMN generation INTEGER NOT NULL DEFAULT 1;`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
@@ -423,6 +428,101 @@ CREATE TABLE recovery_verifications (
 );
 INSERT INTO projection_requests (id,env_id,page_id,reason,requested_at)
   SELECT 'migration-' || id,env_id,id,'snapshot-layout-upgrade',created_at FROM pages WHERE active = 1;
+`,
+  },
+  {
+    version: 4,
+    name: 'observation_receipts_and_m1_cursor',
+    sql: `
+CREATE TABLE series_registrations (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  component_id TEXT NOT NULL REFERENCES components(id),
+  series TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('probe', 'traffic')),
+  region TEXT NOT NULL CHECK (region IN ('a', 'b', 'all')),
+  producer TEXT NOT NULL,
+  map_key TEXT NOT NULL,
+  release_key TEXT NOT NULL,
+  target_revision TEXT NOT NULL,
+  from_slot INTEGER NOT NULL,
+  to_slot INTEGER,
+  UNIQUE (series, region, from_slot),
+  CHECK (to_slot IS NULL OR to_slot > from_slot)
+);
+CREATE INDEX series_registration_lookup ON series_registrations(series,region,from_slot DESC);
+CREATE INDEX series_registration_component ON series_registrations(component_id,from_slot);
+CREATE TABLE observation_receipts (
+  producer TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  series TEXT NOT NULL,
+  region TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  registration_id TEXT NOT NULL REFERENCES series_registrations(id),
+  received INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  validated_json TEXT NOT NULL,
+  PRIMARY KEY (producer, event_id),
+  UNIQUE (series, region, slot, revision)
+);
+CREATE INDEX observation_receipts_slot ON observation_receipts(slot, received);
+CREATE INDEX observation_receipts_retention ON observation_receipts(received);
+CREATE TABLE revised_dirty (slot INTEGER PRIMARY KEY);
+CREATE TABLE intake_limits (
+  credential_id TEXT NOT NULL,
+  period INTEGER NOT NULL,
+  bucket INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (credential_id,period,bucket)
+);
+CREATE TABLE evaluator_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  last_slot INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  runtime_json TEXT NOT NULL
+);
+CREATE TABLE evaluated_graphs (slot INTEGER PRIMARY KEY, graph_json TEXT NOT NULL);
+CREATE TABLE minute_history (
+  slot INTEGER NOT NULL,
+  component_id TEXT NOT NULL REFERENCES components(id),
+  edition TEXT NOT NULL CHECK (edition IN ('observed', 'revised')),
+  state TEXT NOT NULL,
+  detail_json TEXT NOT NULL,
+  edition_revision INTEGER NOT NULL DEFAULT 1,
+  amended_at INTEGER,
+  PRIMARY KEY (slot,component_id,edition)
+);
+CREATE INDEX minute_history_component ON minute_history(component_id,edition,slot);
+CREATE TABLE cases (
+  id TEXT PRIMARY KEY,
+  component_id TEXT NOT NULL REFERENCES components(id),
+  symptom TEXT NOT NULL CHECK (symptom IN ('impact','coverage','sparse','runner','lag','performance')),
+  state TEXT NOT NULL CHECK (state IN ('open','acknowledged','mitigating','watching','closed')),
+  generation INTEGER NOT NULL,
+  opened_at INTEGER NOT NULL,
+  latest_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  owner_id TEXT,
+  next_check INTEGER,
+  previous_case_id TEXT REFERENCES cases(id)
+);
+CREATE UNIQUE INDEX cases_active ON cases (component_id, symptom) WHERE state <> 'closed';
+CREATE INDEX cases_recent ON cases (component_id, symptom, closed_at DESC);
+CREATE TABLE case_evidence (
+  case_id TEXT NOT NULL REFERENCES cases(id),
+  slot INTEGER NOT NULL,
+  detail_json TEXT NOT NULL,
+  PRIMARY KEY (case_id,slot)
+);
+CREATE TABLE staff_alerts (
+  case_id TEXT NOT NULL REFERENCES cases(id),
+  generation INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (case_id,generation,kind)
+);
+ALTER TABLE component_display ADD COLUMN presentation_json TEXT;
 `,
   },
 ];

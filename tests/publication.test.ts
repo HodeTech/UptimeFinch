@@ -10,6 +10,7 @@ import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
+import { createIngestApp } from '../src/web/ingest.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 
 function fixture(t: TestContext) {
@@ -28,7 +29,7 @@ function fixture(t: TestContext) {
   }));
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
   const app = createPublicApp(config, bindings);
-  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator);
   t.after(() => {
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -264,4 +265,97 @@ test('one atomic page revision reaches both approved aliases and scopes the HTML
   f.bindings.withdraw('alpha.localhost');
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
   assert.equal((await f.app.request('http://alias.localhost/')).status, 200);
+});
+
+async function observationFixture(t: TestContext) {
+  const f = fixture(t);
+  const db = f.stores.environment(f.alpha.envId);
+  const componentId = db.get<{ id: string }>('SELECT id FROM components WHERE key = ?', ['entry'])!.id;
+  const slot = f.config.clock() + 60_000;
+  const registration = { componentId, series: 'entry', kind: 'probe' as const, map: 'map-one',
+    release: 'release-one', targetRevision: 'target-one', activeFrom: slot };
+  for (const [region, producer] of [['a', 'west'], ['b', 'east']] as const) {
+    f.intake.register(f.alpha, { ...registration, region, producer });
+  }
+  const identities = await Promise.all(['west', 'east'].map(async (producer) => {
+    const id = f.intake.credential(f.alpha, { producer, series: ['entry'], kind: 'runner', origin: f.config.serviceHost });
+    return { producer, id, token: await f.intake.token(id) };
+  }));
+  const ingest = createIngestApp(f.config, f.intake);
+  const [west, east] = identities;
+  assert.ok(west && east);
+  function probe(region: 'a' | 'b', result: string, overrides: Record<string, unknown> = {}) {
+    const producer = region === 'a' ? west!.producer : east!.producer;
+    return {
+      schema: '1.0', id: `${producer}-one`, producer, series: 'entry', map: 'map-one', release: 'release-one',
+      start: '2026-12-01T10:01:00Z', observed: '2026-12-01T10:01:04Z', revision: 1, kind: 'probe',
+      region, durationMs: 200, result, ...overrides,
+    };
+  }
+  function submit(identity: NonNullable<typeof west>, event: Record<string, unknown>) {
+    return ingest.request(`http://${f.config.serviceHost}/v1/observations`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${identity.token}`,
+        'idempotency-key': String(event.id) }, body: JSON.stringify(event),
+    });
+  }
+  return { ...f, db, ingest, slot, probe, submit, west, east };
+}
+
+test('ingestion commits a durable receipt and refuses conflicting or revoked replays', async (t) => {
+  const f = await observationFixture(t);
+  f.move(65_000);
+  const a = f.probe('a', 'pass');
+  const result = await f.submit(f.west, a);
+  assert.equal(result.status, 202);
+  assert.deepEqual(await result.json(), { id: 'west-one', state: 'stored' });
+  assert.equal((await f.submit(f.west, a)).status, 200);
+  assert.equal((await f.submit(f.west, { ...a, result: 'timeout' })).status, 409);
+  assert.equal((await f.submit(f.west, { ...a, id: 'different' })).status, 409);
+  assert.equal((await f.submit(f.east, { ...a, producer: 'east', id: 'wrong-region' })).status, 403);
+  assert.equal((await f.submit(f.east, f.probe('b', 'pass', { map: 'old-map' }))).status, 422);
+  assert.equal((await f.submit(f.east, f.probe('b', 'pass', { revision: 2, replaces: 'missing' }))).status, 409);
+  assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM observation_receipts')!.n, 1);
+  f.intake.revoke(f.west.id);
+  assert.equal((await f.submit(f.west, a)).status, 401);
+  f.move(15 * 60_000);
+  assert.equal((await f.submit(f.east, f.probe('b', 'pass'))).status, 401);
+});
+
+test('regional failure projects once, and a late correction changes only revised history', async (t) => {
+  const f = await observationFixture(t);
+  f.move(65_000);
+  assert.equal((await f.submit(f.west, f.probe('a', 'timeout'))).status, 202);
+  assert.equal((await f.submit(f.east, f.probe('b', 'pass'))).status, 202);
+  f.move(115_001);
+  assert.equal(f.evaluator.run(f.alpha.envId).finalized, 1);
+  f.projector.publish(f.alpha);
+  const reading = await f.app.request('http://alpha.localhost/');
+  const html = await reading.text();
+  assert.match(html, /Region A · Unavailable/u);
+  assert.match(html, /Region B · Operational/u);
+  assert.match(html, /Partial disruption/u);
+  assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cases WHERE symptom = ?', ['impact'])!.n, 1);
+  assert.equal((await f.submit(f.west, f.probe('a', 'pass', { id: 'west-two', revision: 2, replaces: 'west-one' }))).status, 202);
+  assert.equal(f.evaluator.run(f.alpha.envId).revised, 1);
+  const states = f.db.all<{ edition: string; state: string }>('SELECT edition,state FROM minute_history WHERE slot = ? ORDER BY edition', [f.slot])
+    .map(({ edition, state }) => [edition, state]);
+  assert.deepEqual(states, [['observed', 'degraded'], ['revised', 'operational']]);
+  assert.equal(f.evaluator.run(f.alpha.envId).finalized, 0);
+  assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM staff_alerts WHERE kind = ?', ['opened'])!.n, 1);
+});
+
+test('empty later slots break recovery and produce private coverage instead of public text', async (t) => {
+  const f = await observationFixture(t);
+  f.move(65_000);
+  assert.equal((await f.submit(f.west, f.probe('a', 'timeout'))).status, 202);
+  assert.equal((await f.submit(f.east, f.probe('b', 'timeout'))).status, 202);
+  f.move(235_001);
+  const result = f.evaluator.run(f.alpha.envId);
+  assert.equal(result.finalized, 3);
+  f.projector.publish(f.alpha);
+  const status = await (await f.app.request('http://alpha.localhost/v1/status')).json() as { state: string; notices: unknown[] };
+  assert.equal(status.state, 'unknown');
+  assert.deepEqual(status.notices, []);
+  const cases = f.db.all<{ symptom: string }>('SELECT symptom FROM cases ORDER BY symptom').map((item) => item.symptom);
+  assert.deepEqual(cases, ['coverage', 'impact', 'lag', 'runner']);
 });

@@ -2,6 +2,8 @@ import type { AppConfig } from './config.ts';
 import { StoreManager } from './db/stores.ts';
 import { AuditService } from './services/audit.ts';
 import { Controls } from './services/controls.ts';
+import { Evaluator } from './services/evaluator.ts';
+import { Intake } from './services/intake.ts';
 import { Editorial } from './services/editorial.ts';
 import { pageScope, Registry } from './services/registry.ts';
 import { Projector, SnapshotFiles } from './services/snapshots.ts';
@@ -14,6 +16,8 @@ export function createRuntime(config: AppConfig) {
   const controls = new Controls(stores, staff, audit);
   const registry = new Registry(stores, audit);
   const editorial = new Editorial(stores, staff, audit);
+  const intake = new Intake(stores, audit);
+  const evaluator = new Evaluator(stores, staff, audit);
   const snapshots = new SnapshotFiles(config.snapshotDir, config.clock);
   const projector = new Projector(stores, snapshots);
 
@@ -23,6 +27,7 @@ export function createRuntime(config: AppConfig) {
         const environment = stores.getEnvironmentInfo(envId);
         if (!environment) continue;
         const db = stores.environment(envId);
+        evaluator.run(envId);
         const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
           WHERE env_id = ? AND status = 'pending' GROUP BY page_id
           ORDER BY MAX(attempts), MIN(requested_at), page_id LIMIT 20`, [envId]);
@@ -41,5 +46,5 @@ export function createRuntime(config: AppConfig) {
     }
   }
 
-  return { stores, audit, staff, controls, registry, editorial, snapshots, projector, flushProjections };
+  return { stores, audit, staff, controls, registry, editorial, intake, evaluator, snapshots, projector, flushProjections };
 }
