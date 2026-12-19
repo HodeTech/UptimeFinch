@@ -11,7 +11,7 @@ import { readForm } from './http.ts';
 type Lang = 'en' | 'tr';
 const COPY = {
   en: {
-    subscribe: 'Email updates', email: 'Synthetic email address', explain: 'Receive verified updates about the services you choose.',
+    subscribe: 'Email updates', email: 'Synthetic email address',
     scope: 'Notification scope', all: 'Whole page', incidents: 'Incidents', maintenance: 'Maintenance',
     selected: 'Selected services',
     check: 'Check the synthetic address, service selection and update types, then try again.',
@@ -23,14 +23,15 @@ const COPY = {
     save: 'Save preferences', stop: 'Unsubscribe', withdraw: 'Email updates stopped',
     delete: 'Request deletion', deletion: 'Deletion request received',
     withdrawHelp: 'Confirm to stop future email updates for this subscription.',
-    verifyHelp: 'Your subscription starts when you confirm the link. You can unsubscribe from any notice.',
+    verifyHelp: 'Choose services and update types. Your subscription starts after you confirm the email link.',
+    unsubscribeHelp: 'You can unsubscribe from any notice.',
     addressHelp: 'Use a test address such as visitor@example.test.', types: 'Update types',
     audience: 'Services', more: 'Choose other services', statusPage: 'Status page', manageHelp: 'You can reduce the scope here. To follow more services or update types, verify a new request from the status page.',
     unavailableHelp: 'Open the most recent link you received or return to the status page to request a new verification link.',
     serviceUnavailable: 'The requested service cannot be followed. You can choose from the services available here.',
   },
   tr: {
-    subscribe: 'E-posta güncellemeleri', email: 'Sentetik e-posta adresi', explain: 'Seçtiğiniz hizmetlerle ilgili doğrulanmış güncellemeleri alın.',
+    subscribe: 'E-posta güncellemeleri', email: 'Sentetik e-posta adresi',
     scope: 'Bildirim kapsamı', all: 'Sayfanın tamamı', incidents: 'Olaylar', maintenance: 'Bakım',
     selected: 'Seçili hizmetler',
     check: 'Sentetik adresi, hizmet seçimini ve güncelleme türlerini kontrol edip tekrar deneyin.',
@@ -42,7 +43,8 @@ const COPY = {
     save: 'Tercihleri kaydet', stop: 'Abonelikten çık', withdraw: 'E-posta güncellemeleri durduruldu',
     delete: 'Silme talebi gönder', deletion: 'Silme talebi alındı',
     withdrawHelp: 'Bu aboneliğe ait yeni e-postaları durdurmak için onaylayın.',
-    verifyHelp: 'Aboneliğiniz bağlantıyı onayladığınızda başlar. Her bildirimden abonelikten çıkabilirsiniz.',
+    verifyHelp: 'Hizmetleri ve güncelleme türlerini seçin. Abonelik, e-posta bağlantısını onaylayınca başlar.',
+    unsubscribeHelp: 'Her bildirimden abonelikten çıkabilirsiniz.',
     addressHelp: 'Örneğin ziyaretci@example.test gibi bir deneme adresi kullanın.', types: 'Güncelleme türleri',
     audience: 'Hizmetler', more: 'Diğer hizmetleri seç', statusPage: 'Durum sayfası', manageHelp: 'Kapsamı burada daraltabilirsiniz. Daha fazla hizmet veya güncelleme türü için durum sayfasından yeni bir isteği doğrulayın.',
     unavailableHelp: 'Size ulaşan en yeni bağlantıyı açın veya durum sayfasından yeni bir doğrulama bağlantısı isteyin.',
@@ -112,12 +114,13 @@ export function subscriptionHtml(mark: string, lang: Lang, choices: { key: strin
   return documentHtml({ title: copy.subscribe, lang, header: publicHeader(lang, 'subscribe', {
     enrollment: true, fallback: input.fallback, path: '/subscribe', query: input.selected ? { component: input.selected } : undefined,
   }), main: `<div class="page-heading"><h1>${copy.subscribe}</h1><p>${escapeHtml(mark)}</p></div><section class="card form-card" aria-label="${copy.subscribe}">
-    <p>${copy.explain} ${copy.verifyHelp}</p>${correction ? `<p class="alert" id="enrollment-error" role="alert">${escapeHtml(correction.message)}</p>` : ''}
+    <p>${copy.verifyHelp}</p>${correction ? `<p class="alert" id="enrollment-error" role="alert">${escapeHtml(correction.message)}</p>` : ''}
     ${input.unavailableSelection ? `<p class="measurement-note" role="status">${copy.serviceUnavailable}</p>` : ''}
     <form method="post" action="/subscribe">
     <div class="field"><label for="destination">${copy.email}</label><input type="email" id="destination" name="email" maxlength="254" autocomplete="email"
       value="${escapeHtml(correction?.address ?? '')}" aria-describedby="address-help" required><small id="address-help">${copy.addressHelp}</small></div>
-    ${formFields(lang, choices, selected, correction?.specific)}<p><button>${copy.verify}</button></p></form></section>` });
+    ${formFields(lang, choices, selected, correction?.specific)}<p><button>${copy.verify}</button></p>
+    <p><small>${copy.unsubscribeHelp}</small></p></form></section>` });
 }
 
 export async function submitEnrollment(c: Context, binding: Binding, consent: Consent, view: (lang: Lang) => { title: string; choices: { key: string; label: string }[] } | undefined) {

@@ -13,8 +13,9 @@ import type { Delivery } from '../services/delivery.ts';
 import type { Domains } from '../services/domains.ts';
 import type { Retirement } from '../services/retirement.ts';
 import type { NumericApproval } from '../services/numeric.ts';
-import type { Editorial } from '../services/editorial.ts';
+import type { Editorial, EditorialReceipt } from '../services/editorial.ts';
 import { CASE_TRANSITIONS, type CaseState, type Evaluator } from '../services/evaluator.ts';
+import { syntheticAddress } from '../services/mail.ts';
 import { covers, pageFor, pageScope, type PageRow } from '../services/registry.ts';
 import { ROLES, type StaffAccess, type StaffSession, type Role } from '../services/staff.ts';
 import { documentHtml, escapeHtml, stageLabel, timeTag } from './html.ts';
@@ -76,22 +77,30 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     return { ...target, grant };
   }
 
-  app.get('/staff/login', (c) => c.html(staffHtml('Staff sign-in', `<form method="post" action="/staff/login">
-    <div class="field"><label for="email">Staff email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="160" required></div>
+  function signInHtml(email = '', error = '') {
+    return staffHtml('Staff sign-in', `<p>Sign in with your staff account, then verify with your authenticator.</p>
+    ${error ? `<p class="alert" role="alert">${escapeHtml(error)}</p>` : ''}
+    <form method="post" action="/staff/login">
+    <div class="field"><label for="email">Staff email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="160" value="${escapeHtml(email)}" required></div>
     <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required></div>
-    <button>Continue to verification</button></form><p><a href="/staff/recover">Recover a staff account</a></p>`)));
+    <button>Continue to verification</button></form><p><a href="/staff/recover">Recover a staff account</a></p>`);
+  }
+  app.get('/staff/login', (c) => c.html(signInHtml()));
   app.post('/staff/login', async (c) => {
     checkOrigin(c);
     const form = await readForm(c, 4096);
+    const email = field(form, 'email');
     try {
-      const challenge = await access.beginLogin(field(form, 'email'), field(form, 'password'));
+      const challenge = await access.beginLogin(email, field(form, 'password'));
       setCookie(c, challengeCookie, challenge.challenge, { ...cookieSettings, maxAge: 300 });
       return c.redirect('/staff/verify', 303);
     } catch (error) {
-      if (error instanceof AppError && error.status === 401) {
-        return c.html(staffHtml('Sign-in failed', '<p>Check your staff email and password.</p><a href="/staff/login">Try again</a>'), 401);
-      }
-      throw error;
+      if (!(error instanceof AppError) || (error.status !== 401 && error.status !== 429)) throw error;
+      let retainedEmail = '';
+      try { if (email.length <= 160) retainedEmail = syntheticAddress(email); } catch { /* Retain synthetic addresses only. */ }
+      if (error.retryAfterSeconds !== undefined) c.header('Retry-After', String(error.retryAfterSeconds));
+      return c.html(signInHtml(retainedEmail, error.status === 401
+        ? 'Check your staff email and password.' : 'Too many attempts. Wait a few minutes and try again.'), error.status);
     }
   });
   function verifyHtml(csrf: string, error = '') {
@@ -385,33 +394,44 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const pending = db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM projection_requests WHERE page_id = ? AND status = 'pending'`, [pageId]);
     const timeline = mayDraft ? db.all<{
       report: string; revision: number; action: string; stage: string; keys_json: string; text: string; lang: 'en' | 'tr';
-      reason: string; next_at: string | null; created_at: string; source_revision: number | null;
+      reason: string; next_at: string | null; created_at: string; source_revision: number | null; begins_at: string | null; ends_at: string | null;
     }>(`SELECT r.key AS report, u.* FROM updates u JOIN reports r ON u.report_id = r.id
       WHERE u.env_id = ? AND u.page_id = ? ORDER BY u.created_at DESC, u.rowid DESC LIMIT 50`, [env, pageId]) : [];
     const selected = timeline.find((entry) => entry.action === 'draft' && entry.report === c.req.query('report') &&
       String(entry.revision) === c.req.query('draft'));
     const draft = submitted ?? (selected ? {
       stage: selected.stage, report: selected.report, keys: JSON.parse(selected.keys_json) as string[], lang: selected.lang,
-      reason: selected.reason, text: selected.text, next: selected.next_at, sourceRevision: selected.source_revision,
+      reason: selected.reason, text: selected.text, next: selected.next_at,
+      sourceRevision: selected.source_revision, begins: selected.begins_at, ends: selected.ends_at,
     } : {});
+    const showExtras = draft.begins || draft.ends || draft.sourceRevision != null ||
+      draft.stage === 'scheduled' || draft.action === 'correct' || draft.action === 'translate';
     const value = (key: string) => escapeHtml(typeof draft[key] === 'string' || typeof draft[key] === 'number' ? String(draft[key]) : '');
     const pick = (key: string, match: string) => draft[key] === match ? ' selected' : '';
     const intent = c.req.query('intent');
-    const receipt = mayDraft && intent && /^[a-z][a-z0-9-]{0,63}$/u.test(intent)
+    const storedReceipt = mayDraft && intent && /^[a-z][a-z0-9-]{0,63}$/u.test(intent)
       ? db.get<{ response_json: string }>('SELECT response_json FROM editorial_commands WHERE env_id = ? AND page_id = ? AND command_id = ? AND actor_id = ?',
         [env, pageId, intent, session.userId]) : undefined;
+    const receipt = storedReceipt ? JSON.parse(storedReceipt.response_json) as EditorialReceipt : undefined;
     const workspace = `/staff/pages/${escapeHtml(env)}/${escapeHtml(pageId)}`;
     const sendState = db.get<{ enabled: number; hold_reason: string | null }>('SELECT enabled,hold_reason FROM send_authority WHERE id=1');
     const pendingMail = db.get<{ count: number }>("SELECT COUNT(*) AS count FROM delivery_intents WHERE page_id=? AND state='pending'", [pageId])?.count ?? 0;
-    const summary = `<p class="muted"><strong>Environment</strong> ${escapeHtml(info?.name ?? env)} · <strong>Page</strong> ${escapeHtml(page.key)}</p>
-      <section class="card" id="publication"><h2>Publication and delivery</h2><dl class="staff-status">
+    const context = `<nav class="workspace-context actions" aria-label="Page context"><a href="/staff">All status pages</a>
+      <small>${escapeHtml(info?.name ?? env)} · ${escapeHtml(page.key)}</small></nav>`;
+    const summary = `<section class="card" id="publication"><h2>Publication and delivery</h2><dl class="staff-status">
       <div><dt>Public page</dt><dd>${pending?.count ? 'Projection pending' : 'Projection current'}</dd><small>Published revision ${page.last_published_revision}</small></div>
       <div><dt>Editorial workspace</dt><dd>Version ${page.editorial_version}</dd></div>
       <div><dt>Email delivery</dt><dd>${sendState?.enabled ? 'Local mail sink enabled' : 'Mail delivery held'}</dd><small>${pendingMail} pending</small></div></dl></section>`;
+    const receiptMessage = receipt ? `<div class="card receipt" role="status">
+      <strong>${receipt.projection === 'private' ? 'Private draft saved' : 'Update approved for publication'}</strong>
+      <p>${escapeHtml(receipt.report)} · Revision ${receipt.revision} · Editorial version ${receipt.editorialVersion}</p>
+      </div>` : '';
     const records = mayDraft ? `<section class="card" id="editorial-timeline"><h2>Editorial timeline</h2>
-      <form method="get" action="${workspace}"><label for="intent">Your submission reference</label><input id="intent" name="intent" value="${escapeHtml(intent ?? '')}">
-      <button>Look up receipt</button></form>
-      ${intent ? `<p>${receipt ? escapeHtml(receipt.response_json) : 'No matching receipt for this page and staff account.'}</p>` : ''}
+      <details${intent && !receipt ? ' open' : ''}><summary>Look up a submission receipt</summary>
+      <form method="get" action="${workspace}"><div class="field"><label for="intent">Your submission reference</label>
+      <input id="intent" name="intent" value="${escapeHtml(intent ?? '')}"></div>
+      <button class="secondary">Look up receipt</button></form>
+      ${intent && !receipt ? '<p>No matching receipt for this page and staff account.</p>' : ''}</details>
       ${timeline.length ? `<ol class="rows">${timeline.map((entry) => `<li><strong>${escapeHtml(entry.report)} · Revision ${entry.revision}</strong>
       <p>${escapeHtml(stageLabel(entry.stage, 'en'))} · ${escapeHtml(entry.action)} · ${timeTag(entry.created_at)}
       ${entry.source_revision ? ` · source ${entry.source_revision}` : ''}</p><p class="notice-copy" lang="${entry.lang}">${escapeHtml(entry.text)}</p>
@@ -420,7 +440,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const isAdministrator = grants.some((grant) => grant.role === 'org_admin');
     const hostRows = isAdministrator ? stores.registry.all<{ id: string; hostname: string; state: string; generation: number }>(
       'SELECT id,hostname,state,generation FROM host_bindings WHERE env_id=? AND page_id=? ORDER BY hostname,generation DESC', [env, pageId]) : [];
-    const domainsPanel = isAdministrator ? `<section class="card"><h2>Domain bindings</h2>
+    const domainsPanel = isAdministrator ? `<details class="card operation-group"><summary>Domain bindings</summary>
       <ul class="rows">${hostRows.map((host) => `<li><strong>${escapeHtml(host.hostname)}</strong> · ${escapeHtml(host.state)} · Generation ${host.generation}
       <br><code>${escapeHtml(host.id)}</code></li>`).join('')}</ul>
       <form method="post" action="${workspace}/domain">${hidden('csrf', session.csrf)}
@@ -436,7 +456,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <p><button name="action" value="reserve">Reserve</button> <button name="action" value="renew">Renew challenge</button> <button name="action" value="prove">Verify proof</button>
       <button name="action" value="prepare">Prepare</button> <button name="action" value="suspend">Suspend</button></p>
       <p><button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
-      <button name="action" value="apply">Apply approved action</button></p></form></section>` : '';
+      <button name="action" value="apply">Apply approved action</button></p></form></details>` : '';
     const restorePanel = isAdministrator && db.get('SELECT 1 FROM restore_public_holds WHERE page_id=? AND reviewed_at IS NULL', [pageId])
       ? `<section class="card"><h2>Restored audience held</h2><p>Review these restored records against current disclosure and withdrawal evidence. Select only items and revisions approved for a new projection.</p>
       <form method="post" action="${workspace}/restore-review">${hidden('csrf', session.csrf)}
@@ -445,13 +465,13 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="restore-reference">Approval ID</label><input id="restore-reference" name="approval"></div>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
       <button name="action" value="apply">Release reviewed audience</button></form></section>` : '';
-    const deliveryPanel = isAdministrator ? `<section class="card"><h2>Local mail control</h2><form method="post" action="${workspace}/delivery">
+    const deliveryPanel = isAdministrator ? `<details class="card operation-group"><summary>Local mail control</summary><form method="post" action="${workspace}/delivery">
       ${hidden('csrf', session.csrf)}<div class="field"><label for="send-approval">Approval ID</label><input id="send-approval" name="approval"></div>
       <div class="field"><label for="reconcile-intent">Uncertain intent ID</label><input id="reconcile-intent" name="intent"></div>
       <p><button name="action" value="hold">Hold sends</button> <button name="action" value="reconcile">Check local receipt</button></p>
       <p><button name="action" value="request">Request send authority</button> <button name="action" value="approve">Second approval</button>
-      <button name="action" value="enable">Enable local sink</button></p></form></section>` : '';
-    const numericPanel = grants.some((grant) => grant.role === 'org_admin') ? `<section class="card"><h2>Public measurement approval</h2>
+      <button name="action" value="enable">Enable local sink</button></p></form></details>` : '';
+    const numericPanel = isAdministrator ? `<details class="card operation-group"><summary>Public measurement approval</summary>
       <p>${page.numeric_public_approved ? 'Approved' : 'Disabled'} · Version ${page.numeric_approval_version}</p>
       <form method="post" action="${workspace}/numeric">${hidden('csrf', session.csrf)}
       <div class="field"><label for="disclosure">Public disclosure</label><select id="disclosure" name="choice">
@@ -460,19 +480,19 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="numeric-id">Approval ID</label><input id="numeric-id" name="approval"></div>
       <p>Reverify your authenticator in <a href="/staff/authority">Staff authority</a> before requesting, reviewing or applying.</p>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
-      <button name="action" value="apply">Apply disclosure decision</button></form></section>` : '';
+      <button name="action" value="apply">Apply disclosure decision</button></form></details>` : '';
     const privacyQueue = grants.some((grant) => grant.role === 'privacy_reviewer') ? db.all<{ id: string; requested_at: number }>(
       'SELECT id,requested_at FROM privacy_requests WHERE page_id=? AND reviewed_at IS NULL ORDER BY requested_at LIMIT 30', [pageId]) : [];
-    const maskPanel = grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Mask sensitive public text</h2>
+    const maskPanel = grants.some((grant) => grant.role === 'privacy_reviewer') ? `<details class="card operation-group"><summary>Mask sensitive public text</summary>
       <form method="post" action="${workspace}/mask">${hidden('csrf', session.csrf)}
       <div class="field"><label for="mask-report">Report key</label><input id="mask-report" name="report" required></div>
       <div class="field"><label for="mask-revision">Revision</label><input type="number" min="1" id="mask-revision" name="revision" required></div>
       <div class="field"><label for="mask-reason">Opaque review reference</label><input id="mask-reason" name="reason" required></div>
-      <button>Mask public copy</button></form></section>` : '';
-    const privacyPanel = privacyQueue.length ? `<section class="card"><h2>Deletion requests</h2><ul class="rows">
+      <button>Mask public copy</button></form></details>` : '';
+    const privacyPanel = privacyQueue.length ? `<details class="card operation-group" open><summary>Deletion requests</summary><ul class="rows">
       ${privacyQueue.map((item) => `<li>${timeTag(formatUtc(Math.floor(item.requested_at / 1000) * 1000))}
       <form method="post" action="${workspace}/privacy">${hidden('csrf', session.csrf)}${hidden('request', item.id)}
-      <button>Record deletion review</button></form></li>`).join('')}</ul></section>` : '';
+      <button>Record deletion review</button></form></li>`).join('')}</ul></details>` : '';
     const verification = grants.some((grant) => grant.role === 'responder') ? `<section class="card" id="recovery-evidence"><h2>Record recovery evidence</h2>
       <form method="post" action="${workspace}/verify-recovery">${hidden('csrf', session.csrf)}
       <div class="field"><label for="verify-report">Report key</label><input id="verify-report" name="report" required></div>
@@ -499,34 +519,37 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="${escapeHtml(item.id)}-reference">Reviewed dismissal reference, if applicable</label>
       <input id="${escapeHtml(item.id)}-reference" name="reference" placeholder="false-alert-example"></div>
       <button>Update case</button></form></li>`).join('')}</ul></section>` : '';
-    const form = mayDraft ? `<section class="card" id="prepare-update"><h2>Prepare an update</h2><form method="post" action="${workspace}/preview">
+    const form = mayDraft ? `<section class="card" id="prepare-update"><h2>Prepare an update</h2><form class="workspace-form" method="post" action="${workspace}/preview">
       ${hidden('csrf', session.csrf)}${hidden('version', page.editorial_version)}
       <div class="grid"><div class="field"><label for="report">Report key</label><input id="report" name="report" pattern="[a-z][a-z0-9-]{0,63}" value="${value('report')}" required></div>
       <div class="field"><label for="action">Action</label><select name="action" id="action"><option value="draft"${pick('action', 'draft')}>Save private draft</option>
       ${mayPublish ? `<option value="publish"${pick('action', 'publish')}>Publish approved update</option><option value="correct"${pick('action', 'correct')}>Correct a revision</option><option value="translate"${pick('action', 'translate')}>Translate a revision</option>` : ''}</select></div></div>
-      <fieldset><legend>Affected components</legend>${items.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${Array.isArray(draft.keys) && draft.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</fieldset>
       <div class="grid"><div class="field"><label for="stage">Stage</label><select id="stage" name="stage">${EDITORIAL_STAGES.map((stage) => `<option value="${stage}"${pick('stage', stage)}>${escapeHtml(stageLabel(stage, 'en'))}</option>`).join('')}</select></div>
       <div class="field"><label for="lang">Language</label><select id="lang" name="lang"><option value="en"${pick('lang', 'en')}>English</option><option value="tr"${pick('lang', 'tr')}>Türkçe</option></select></div></div>
+      <fieldset><legend>Affected components</legend><div class="choice-grid">${items.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${Array.isArray(draft.keys) && draft.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</div></fieldset>
       <div class="field"><label for="text">Public wording</label><textarea id="text" name="text" maxlength="1000" required>${value('text')}</textarea></div>
       <div class="grid"><div class="field"><label for="reason">Reason</label><select id="reason" name="reason">${EDITORIAL_REASONS.map((reason) => `<option value="${reason}"${pick('reason', reason)}>${reason.replace(/-/gu, ' ')}</option>`).join('')}</select></div>
-      <div class="field"><label for="next">Next update in UTC</label><input id="next" name="next" value="${value('next')}" aria-describedby="utc-format" placeholder="2026-12-01T10:33:00Z"></div>
-      <div class="field"><label for="begins">Maintenance starts in UTC</label><input id="begins" name="begins" value="${value('begins')}" placeholder="YYYY-MM-DDTHH:MM:SSZ"></div>
-      <div class="field"><label for="ends">Maintenance ends in UTC</label><input id="ends" name="ends" value="${value('ends')}" placeholder="YYYY-MM-DDTHH:MM:SSZ"></div>
-      <div class="field"><label for="source">Source revision for a correction or translation</label><input id="source" name="source" type="number" min="1" value="${value('sourceRevision')}"></div></div>
-      <p id="utc-format" class="muted">Use YYYY-MM-DDTHH:MM:SSZ. Leave the next update empty for resolved and scheduled reports.</p>
+      <div class="field"><label for="next">Next update in UTC</label><input id="next" name="next" value="${value('next')}" aria-describedby="utc-format">
+      <small id="utc-format">YYYY-MM-DDTHH:MM:SSZ. Leave empty for resolved or scheduled reports.</small></div></div>
+      <details class="form-extras"${showExtras ? ' open' : ''}><summary>Maintenance times and source revision</summary>
+      <div class="grid"><div class="field"><label for="begins">Maintenance starts in UTC</label><input id="begins" name="begins" value="${value('begins')}" aria-describedby="maintenance-format"></div>
+      <div class="field"><label for="ends">Maintenance ends in UTC</label><input id="ends" name="ends" value="${value('ends')}" aria-describedby="maintenance-format"></div></div>
+      <small id="maintenance-format">YYYY-MM-DDTHH:MM:SSZ</small>
+      <div class="field"><label for="source">Source revision for a correction or translation</label><input id="source" name="source" type="number" min="1" value="${value('sourceRevision')}"></div>
+      </details>
       ${mayPublish ? `<label><input type="checkbox" name="notify" value="yes"${draft.notify === true ? ' checked' : ''}> Request a subscriber notice after publication</label>` : ''}
-      <button>Preview update</button></form></section>` : '<p>Your current grant allows page review.</p>';
+      <p><button>Preview update</button></p></form></section>` : '<p>Your current grant allows page review.</p>';
     const warning = message ? `<p class="alert" role="alert">${escapeHtml(message)}</p>` : '';
     const competing = conflict && timeline.find((entry) => entry.report === submitted?.report);
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    const operations = numericPanel + deliveryPanel + domainsPanel + privacyPanel + maskPanel + restorePanel;
+    const operations = privacyPanel + numericPanel + deliveryPanel + domainsPanel + maskPanel;
     const navigation = `<nav aria-label="Workspace sections" class="actions workspace-nav"><a href="#publication">Publication</a>
       ${mayDraft ? '<a href="#prepare-update">Prepare an update</a><a href="#editorial-timeline">Editorial timeline</a>' : ''}
       ${caseList ? '<a href="#open-cases">Open cases</a>' : ''}${verification ? '<a href="#recovery-evidence">Recovery evidence</a>' : ''}
       ${operations ? '<a href="#operations">Operations and privacy</a>' : ''}</nav>`;
-    return c.html(staffHtml(page.title_en, warning + navigation + summary + caseList + comparison + form + verification + records +
+    return c.html(staffHtml(page.title_en, context + warning + receiptMessage + navigation + summary + restorePanel + caseList + comparison + form + verification + records +
       (operations ? `<section class="section-gap" id="operations"><h2>Operations and privacy</h2>${operations}</section>` : ''), session), conflict ? 412 : message ? 422 : 200);
   }
 
@@ -725,15 +748,17 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       const label = labels.find((item) => item.public_key === key);
       return (command.lang === 'tr' ? label?.label_tr : label?.label_en) ?? key;
     });
+    const maintenance = command.beginsAt !== undefined && command.endsAt !== undefined;
     return staffHtml(title, `<p class="muted"><strong>Page</strong> ${escapeHtml(target.title_en)} · <strong>Environment</strong> ${escapeHtml(env)}</p>
-      <section class="card notice"><h2 lang="${command.lang}">${escapeHtml(stageLabel(command.stage, command.lang))}</h2>
+      <section class="card notice${maintenance ? ' maintenance' : ''}"><h2 lang="${command.lang}">${escapeHtml(stageLabel(command.stage, command.lang))}</h2>
       <p>${escapeHtml(affected.join(', '))}</p><p lang="${command.lang}" class="notice-copy">${escapeHtml(command.text)}</p>
       ${command.beginsAt !== undefined && command.endsAt !== undefined ? `<p>Maintenance ${timeTag(formatUtc(command.beginsAt))} – ${timeTag(formatUtc(command.endsAt))}</p>` : ''}
       ${command.nextAt !== null ? `<p>Next update ${timeTag(formatUtc(command.nextAt))}</p>` : ''}
       <p>${command.notify ? 'Subscriber notice requested' : 'Subscriber notice disabled'}</p>
-      <p>Editorial version ${escapeHtml(expected)} · Submission reference <code>${escapeHtml(intent)}</code></p></section>
+      <details><summary>Submission details</summary>
+      <p>Editorial version ${escapeHtml(expected)} · Submission reference <code>${escapeHtml(intent)}</code></p></details></section>
       <form method="post" action="${url}/submit">${hidden('csrf', session.csrf)}${hidden('version', expected)}
-      ${hidden('intent', intent)}${hidden('body', JSON.stringify(body))}<div class="actions"><button name="decision" value="commit">${command.action === 'draft' ? 'Save private draft' : 'Approve and publish'}</button>
+      ${hidden('intent', intent)}${hidden('body', JSON.stringify(body))}<div class="actions"><button name="decision" value="commit">${command.action === 'draft' ? 'Save private draft' : 'Approve for publication'}</button>
       <button class="secondary" name="decision" value="edit">Return to editor</button></div></form>`, session);
   }
 
@@ -754,7 +779,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const intent = field(form, 'intent');
     try {
       editorial.submit({ session, envId: env, pageId: page, expected: version(`"${expected}"`), intent, body });
-      return c.redirect(`/staff/pages/${env}/${page}`, 303);
+      return c.redirect(`/staff/pages/${env}/${page}?intent=${encodeURIComponent(intent)}`, 303);
     } catch (error) {
       if (error instanceof AppError && error.status === 412) {
         return workspace(c, session, env, page, body as Record<string, unknown>,

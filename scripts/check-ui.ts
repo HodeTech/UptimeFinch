@@ -227,18 +227,71 @@ try {
     }
   }
   const evaluate = async (expression: string) => (await call<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-  async function expectHeading(heading: string) {
+  async function expectBrowserState(expression: string, expected: unknown) {
     for (let attempt = 0; attempt < 35; attempt += 1) {
-      if (await evaluate('document.querySelector("h1")?.textContent') === heading) return;
+      if (await evaluate(expression) === expected) return;
       await wait(75);
     }
-    const actual = await evaluate('document.querySelector("[role=alert], h1")?.textContent ?? document.body.textContent.slice(0,140)');
-    throw new Error(`Expected heading ${heading}. Observed ${String(actual)}`);
+    assert.equal(await evaluate(expression), expected, expression);
+  }
+  async function expectHeading(heading: string) {
+    await expectBrowserState('document.querySelector("h1")?.textContent', heading);
   }
   async function keyStroke(key: string, code: string, windowsVirtualKeyCode: number, text?: string) {
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, text });
     await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
   }
+  await call('Page.navigate', { url: `${statusOrigin}/history?lang=tr` });
+  await expectHeading('Geçmiş');
+  await evaluate('document.querySelector(".segment a[href*=measurements]").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectBrowserState('document.querySelector(".segment [aria-current=page]")?.textContent', 'Ölçümler');
+  assert.equal(await evaluate('document.querySelector("#timeline") === null'), true);
+  const selectedService = 'family-a';
+  await evaluate(`document.querySelector("#history-service").value = ${JSON.stringify(selectedService)}`);
+  assert.equal(await evaluate('document.querySelector("#history-service").value'), selectedService);
+  await evaluate('document.querySelector(".filters button").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectBrowserState('new URLSearchParams(location.search).get("component")', selectedService);
+  assert.equal(await evaluate('document.querySelector(".segment [aria-current=page]")?.textContent'), 'Ölçümler');
+  assert.equal(await evaluate('document.querySelector("#history-service").value'), selectedService);
+  if (snapshots) {
+    const { data } = await call<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path.join(snapshots, 'history-filtered-1280.png'), Buffer.from(data, 'base64'));
+  }
+  process.stdout.write('History view navigation and service filter submission preserve scope through keyboard activation.\n');
+  await call('Page.navigate', { url: `${staffOrigin}${workspace}` });
+  await expectHeading('Relavium service status');
+  assert.equal(await evaluate('document.querySelector(".form-extras").open'), false);
+  await evaluate('document.querySelector(".form-extras summary").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  assert.equal(await evaluate('document.querySelector(".form-extras").open'), true);
+  assert.equal(await evaluate('document.querySelector("#begins").getClientRects().length > 0'), true);
+  await evaluate(`document.querySelector("#report").value = "local-preview-draft";
+    document.querySelector('[name="keys"][value="image-jobs"]').checked = true;
+    document.querySelector("#stage").value = "scheduled";
+    document.querySelector("#reason").value = "maintenance";
+    document.querySelector("#text").value = "Synthetic maintenance draft.";
+    document.querySelector("#begins").value = ${JSON.stringify(maintenance.begins)};
+    document.querySelector("#ends").value = ${JSON.stringify(maintenance.ends)};
+    document.querySelector(".workspace-form button").focus();`);
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectHeading('Review this update');
+  assert.match(String(await evaluate('document.querySelector(".notice").textContent')), /Synthetic maintenance draft/u);
+  if (snapshots) {
+    const { data } = await call<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path.join(snapshots, 'staff-preview-1280.png'), Buffer.from(data, 'base64'));
+  }
+  await evaluate('document.querySelector("[value=commit]").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectBrowserState('document.querySelector(".receipt strong")?.textContent', 'Private draft saved');
+  await evaluate('document.querySelector("a[href*=local-preview-draft]").focus()');
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectBrowserState('new URLSearchParams(location.search).get("draft")', '1');
+  assert.equal(await evaluate('document.querySelector(".form-extras").open'), true);
+  assert.equal(await evaluate('document.querySelector("#begins").value'), maintenance.begins);
+  assert.equal(await evaluate('document.querySelector("#ends").value'), maintenance.ends);
+  process.stdout.write('Staff maintenance fields, preview, save confirmation and draft reload worked through browser forms.\n');
   await call('Page.navigate', { url: `${statusOrigin}/components/family-a?lang=tr` });
   await expectHeading('A Ailesi');
   await evaluate('document.querySelector("a.button[href*=\\"/subscribe\\"]").focus()');
@@ -272,6 +325,12 @@ try {
   await expectHeading('Staff sign-in');
   await evaluate('document.querySelector("#email").focus()');
   await call('Input.insertText', { text: alternate.email });
+  await evaluate('document.querySelector("#password").focus()');
+  await call('Input.insertText', { text: 'incorrect-fixture-password' });
+  await keyStroke('Enter', 'Enter', 13, '\r');
+  await expectBrowserState('document.querySelector("[role=alert]")?.textContent', 'Check your staff email and password.');
+  assert.equal(await evaluate('document.querySelector("#email").value'), alternate.email);
+  assert.equal(await evaluate('document.querySelector("#password").value'), '');
   await evaluate('document.querySelector("#password").focus()');
   await call('Input.insertText', { text: alternate.password });
   await keyStroke('Enter', 'Enter', 13, '\r');

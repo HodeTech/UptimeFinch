@@ -188,6 +188,15 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
   const { publisher } = await authorizePublisher(f);
   const origin = f.config.staffOrigin;
   const headers = { origin, 'content-type': 'application/x-www-form-urlencoded' };
+  const failure = await f.staffApp.request(`${origin}/staff/login`, {
+    method: 'POST', headers, body: new URLSearchParams({ email: publisher.email, password: 'incorrect-fixture-password' }),
+  });
+  assert.equal(failure.status, 401);
+  assert.equal(failure.headers.has('set-cookie'), false);
+  const retry = await failure.text();
+  assert.match(retry, /role="alert">Check your staff email and password/u);
+  assert.match(retry, /name="email"[^>]+value="[^"]+@example\.test"/u);
+  assert.doesNotMatch(retry, /incorrect-fixture-password/u);
   const login = await f.staffApp.request(`${origin}/staff/login`, {
     method: 'POST', headers, body: new URLSearchParams({ email: publisher.email, password: publisher.password }),
   });
@@ -223,6 +232,18 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
   assert.equal(edited.status, 200);
   assert.match(await edited.text(), /textarea[^>]*>Copy retained after preview\./u);
   assert.equal(f.stores.environment(f.alpha.envId).get<{ n: number }>('SELECT COUNT(*) AS n FROM updates')?.n, 0);
+  const saved = await f.staffApp.request(`${workspace}/submit`, { method: 'POST', headers: { ...headers, cookie },
+    body: new URLSearchParams({ csrf: workspaceCsrf, decision: 'commit', version: '0', intent: 'draft-maintenance',
+      body: JSON.stringify({ ...command, action: 'draft', report: 'draft-maintenance', stage: 'scheduled', next: null,
+        reason: 'maintenance', begins: '2026-12-01T11:00:00Z', ends: '2026-12-01T12:00:00Z' }) }) });
+  assert.equal(saved.status, 303);
+  const confirmation = await f.staffApp.request(new URL(saved.headers.get('location')!, origin).toString(), { headers: { cookie } });
+  assert.match(await confirmation.text(), /role="status">\s*<strong>Private draft saved<\/strong>/u);
+  const loaded = await f.staffApp.request(`${workspace}?report=draft-maintenance&draft=1`, { headers: { cookie } });
+  const loadedHtml = await loaded.text();
+  assert.match(loadedHtml, /<details class="form-extras" open>/u);
+  assert.match(loadedHtml, /name="begins" value="2026-12-01T11:00:00Z"/u);
+  assert.match(loadedHtml, /name="ends" value="2026-12-01T12:00:00Z"/u);
   const refused = await f.staffApp.request(`${origin}/v1/pages/${f.alpha.pageId}/updates?env=${f.alpha.envId}`, {
     method: 'POST', headers: { ...headers, cookie, 'content-type': 'application/json' }, body: '{}',
   });
@@ -374,6 +395,21 @@ test('regional failure projects once, and a late correction changes only revised
   assert.match(detailHtml, /<time datetime="2026-11-30">[^<]+<\/time> ·\s*Ölçüm yok/u);
   assert.match(detailHtml, /href="\/subscribe\?lang=tr&amp;component=entry"/u);
   assert.match(detailHtml, /href="\/components\/entry\?lang=en&amp;zone=Europe%2FIstanbul&amp;page=1"/u);
+  const scoped = await f.app.request('http://alpha.localhost/history?lang=tr&zone=Europe%2FIstanbul&component=entry&view=measurements');
+  assert.equal(scoped.status, 200);
+  const scopedHtml = await scoped.text();
+  assert.match(scopedHtml, /<option value="entry" selected>/u);
+  assert.match(scopedHtml, /name="view" value="measurements"/u);
+  assert.match(scopedHtml, /href="\/history\?lang=en&amp;zone=Europe%2FIstanbul&amp;component=entry&amp;view=measurements&amp;page=1"/u);
+  assert.match(scopedHtml, /id="measurements"/u);
+  assert.doesNotMatch(scopedHtml, /id="timeline"/u);
+  const isolated = await f.app.request('http://beta.localhost/history?component=entry&view=measurements');
+  assert.equal(isolated.status, 200);
+  const isolatedHtml = await isolated.text();
+  assert.match(isolatedHtml, /No observation history/u);
+  assert.doesNotMatch(isolatedHtml, /alpha entry/u);
+  assert.equal((await f.app.request('http://beta.localhost/history?component=missing&view=measurements')).status, 404);
+  assert.equal((await f.app.request('http://alpha.localhost/history?view=unsupported')).status, 404);
   const invalidZone = await f.app.request('http://alpha.localhost/history?lang=tr&zone=Nowhere');
   assert.equal(invalidZone.status, 422);
   assert.match(await invalidZone.text(), /aria-invalid="true" aria-describedby="zone-error"/u);
@@ -538,7 +574,7 @@ test('maintenance time boundaries and immutable history remain visible without a
     intent: 'maintenance-translation', body: { ...body, action: 'translate', sourceRevision: 1, lang: 'tr', text: 'Faturalandırma bakımı planlandı.' } });
   f.projector.publish(f.alpha);
   const scheduled = await (await f.app.request('http://alpha.localhost/')).text();
-  assert.match(scheduled, /<section aria-labelledby="maintenance">[\s\S]*?<h3>Billing<\/h3><span class="stage">Scheduled<\/span>/u);
+  assert.match(scheduled, /aria-labelledby="maintenance"[^>]*>[\s\S]*?<h3>Billing<\/h3><span class="stage">Scheduled<\/span>/u);
   assert.doesNotMatch(scheduled, /aria-labelledby="updates"/u);
   f.move(60_000);
   assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Maintenance in progress/u);
@@ -552,6 +588,11 @@ test('maintenance time boundaries and immutable history remain visible without a
   assert.match(history, /Awaiting verification/u);
   assert.match(history, /UTC\+03:00/u);
   assert.match(history, /No observation history/u);
+  const billing = await (await f.app.request('http://alpha.localhost/history?component=billing&view=updates')).text();
+  const entry = await (await f.app.request('http://alpha.localhost/history?component=entry&view=updates')).text();
+  assert.match(billing, /Billing maintenance is scheduled/u);
+  assert.doesNotMatch(billing, /id="measurements"/u);
+  assert.doesNotMatch(entry, /Billing maintenance is scheduled/u);
   assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 6);
 });
 

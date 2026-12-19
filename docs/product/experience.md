@@ -49,6 +49,8 @@ Show newest update first, with chronological reading available. Each entry has a
 
 On the status home, show the recent UTC history below each measured service with daily evidence. Use 90 days on wider screens and the latest 30 on narrow screens. Each bar shows the worst observed state in its day. Gray marks unknown or unmeasured days, and stripes mark partial evidence. The strip links to a text list of the full period. Monthly observations remain in history as monthly rows. Never paint prelaunch days green.
 
+History offers separate views for incidents and maintenance, for measurements, and for both. Visitors can filter results by a service currently listed on the page. Preserve the applied service, view and time zone in the URL and through pagination and language changes. Start at the newest page when a filter changes.
+
 Subscription form previews page, selected components, update types, language and expected email verification. A generic result protects address privacy. Provide accessible preference and unsubscribe links on every notice. If enrollment is unavailable keep reading available and show a retry-later explanation.
 
 ## Staff flow
@@ -56,6 +58,8 @@ Subscription form previews page, selected components, update types, language and
 Independent sign-in → product and environment selector → overview of evidence age and active cases → signal details with raw counts and missing reasons → incident workspace → public preview by locale and channel → explicit approval. Display environment and page on every screen. Use separate navigation for monitors and mappings, maintenance, delivery exceptions, domains, membership and audit. Disabled actions explain missing grants without revealing private identifiers.
 
 A responder claims a case, compares regions and drafts scoped impact. The publisher previews affected keys, audience count, current expiry and language gaps. Confirm notification intent. A version conflict keeps the local draft visible, requires reload and comparison, and never auto-publishes. After commit show projection pending, published and mail status separately. Expose the emergency procedure offline.
+
+Group maintenance dates and source revisions in an expandable section. Open it when a loaded or corrected draft needs those fields. Use the submission receipt to distinguish a saved private draft from an update approved for the next publication.
 
 ## Interaction and localization
 

@@ -33,3 +33,20 @@ Run `npm run preview:ui` for the two independent local page hosts. Run `npm run 
 Daily measurement strips now sit under the affected and other measured services on the overview. The full-width service cards show 90 UTC days on desktop and 30 on narrow screens. The same strip links to a text list of all 90 days. Missing days stay gray, partial days are striped and monthly history remains in the period list. The reader uses the existing visible daily windows without adding a metric or changing v1.
 
 Brave checked 90 visible cells at 1280 CSS pixels and 30 at 320 for the synthetic Family A scenario. LearnStack's unmeasured fixture showed no strip. Tests also compared late correction with the current state, rejected cross-product history, and checked that monthly approval does not generate daily bars. The populated fixture returned nine service strips and 43,852 bytes of uncompressed HTML. Offline gzip produced 5,954 bytes. The scoped v1 response was 1,722 bytes.
+
+## Second interface review · 2026-12-20
+
+The comparison started at `b85fcfc` and covered layout, information priority, keyboard interaction, recovery from form errors, tenant scope and response size.
+
+| Journey | Issue observed | Change verified locally |
+| --- | --- | --- |
+| Read current status | The dark banner and repeated cards competed with incident text. | A compact health banner anchors the current state and publication time. A single service list groups affected and other services. Daily strips keep their plain-text equivalent. |
+| Investigate history | The overview columns left gaps under a short incident list. Finding maintenance or a single service required scanning both feeds. | Full-width history sections and links for all entries, incidents and maintenance, or measurements. The selected service and time zone travel through pagination and language switching. A service absent from the bound page is rejected. An invalid time zone keeps the form visible and displays times in UTC. |
+| Follow a service | Enrollment repeated the verification explanation above the controls. | A short introduction describes when enrollment starts. Service-specific choices and the unsubscribe explanation remain visible in the form. |
+| Sign in and prepare an update | Wrong credentials replaced the form. The service checklist and operational controls lengthened the workspace. Loading a saved maintenance draft lost its schedule. | Inline sign-in feedback, grouped workspace controls, an expandable maintenance and revision section, and a scoped save confirmation. Reloading a private draft restores both maintenance dates. |
+
+Brave passed the eight views at 320 and 1280 CSS pixels with no horizontal overflow, no scripts and a working keyboard skip link. Additional browser flows covered a scoped history filter, the staff maintenance preview and draft save with reload, a rejected sign-in followed by synthetic MFA, and a scoped email subscription through local verification. Sampled text contrasts ranged from 6.82:1 to 13.58:1. The focus outline against the page background measured 6.31:1.
+
+The loopback Turkish home for the nine-strip fixture delivered 46,169 bytes of HTML with inline styles. Offline gzip produced 6,321 bytes. The scoped v1 JSON readback was 1,742 bytes. The repository suite passed 101 tests and the education rehearsal passed four tests. All data were synthetic. Representative users, screen readers on other platforms and production traffic remain outside this pass.
+
+The changes are confined to the web presentation layer and its checks. Revert the web changes together to restore the previous experience. No data migration is needed.

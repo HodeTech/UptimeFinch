@@ -8,7 +8,7 @@ import { bindingIdentity } from '../services/bindings.ts';
 import type { Binding } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import { configureHttp } from './http.ts';
-import { documentHtml, escapeHtml, historyHtml, publicHeader, publicHtml } from './html.ts';
+import { documentHtml, escapeHtml, historyHtml, publicHeader, publicHtml, type HistoryView } from './html.ts';
 import { submitEnrollment, subscriptionHtml } from './consent.ts';
 
 export interface BindingLookup {
@@ -64,10 +64,15 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       const component = c.req.param('key');
       if (component && !read.status.components.some((item) => item.key === component)) return c.notFound();
       const historical = c.req.path === '/history' || component !== undefined;
+      const filter = c.req.path === '/history' ? c.req.query('component') || undefined : undefined;
+      if (filter && !read.status.components.some((item) => item.key === filter)) return c.notFound();
+      const requestedView = historical ? c.req.query('view') ?? 'all' : 'all';
+      if (requestedView !== 'all' && requestedView !== 'updates' && requestedView !== 'measurements') return c.notFound();
+      const view: HistoryView = requestedView;
       const zone = c.req.query('zone') ?? 'UTC';
       const page = Number(c.req.query('page') ?? 1);
       if (historical && (!Number.isInteger(page) || page < 1 || page > 300)) return c.notFound();
-      const historyInput = { zone, page, now, componentKey: component, enrollment: !!consent };
+      const historyInput = { zone, page, now, componentKey: component, filter, view, enrollment: !!consent };
       if (historical && !isValidTimeZone(zone)) {
         return c.html(historyHtml(read, { ...historyInput, zone: 'UTC', zoneError: true }), 422);
       }

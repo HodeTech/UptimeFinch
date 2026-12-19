@@ -19,14 +19,16 @@ ${input.footer ? `<footer><div class="wrap bar">${input.footer}</div></footer>` 
 
 const COPY = {
   en: {
-    publicStatus: 'Service status', operations: 'Monitored services', partial: 'Partial disruption', outage: 'Major outage',
+    operations: 'Monitored services', partial: 'Partial disruption', outage: 'Major outage',
     fresh: 'Last published', aged: 'Current status unknown', stale: 'Measurement data is delayed. Approved updates remain available below.',
     manual: 'No automated coverage', noEvidence: 'Never observed', last: 'Last observed', notices: 'Current updates',
     next: 'Next update by', overdue: 'Update overdue', refresh: 'Refresh status', fallback: 'Independent bulletin',
     pending: 'Translation pending', inherited: 'Required service disruption', report: 'Reported impact',
     recovery: 'Recovery checks', region: 'Region', missing: 'Awaiting evidence', lowVolume: 'Insufficient traffic',
     history: 'History', subscribe: 'Email updates', zone: 'Time zone', apply: 'Apply', current: 'Current status',
-    navigation: 'Status navigation', navStatus: 'Status', navSubscribe: 'Subscribe', navFallback: 'Backup bulletin', evidence: 'Measurement details', measured: 'Service measurements', follow: 'Follow this service',
+    historyFilter: 'History view', allEntries: 'All', updatesOnly: 'Incidents and maintenance', measurementsOnly: 'Measurements',
+    service: 'Service', allServices: 'All services',
+    navigation: 'Status navigation', navStatus: 'Status', navSubscribe: 'Subscribe', navFallback: 'Backup bulletin', evidence: 'Measurement details', follow: 'Follow this service',
     maintenance: 'Maintenance', affected: 'Affected services', other: 'Other services',
     steady: 'Monitored services operational', disrupted: 'See affected services',
     unavailable: 'All monitored services are currently unavailable.', waiting: 'No current readings are available yet.',
@@ -43,14 +45,16 @@ const COPY = {
     partialPeriod: 'Partial observation period', gap: 'Coverage incomplete', known: 'Known minutes', provisional: 'Provisional', superseded: 'Superseded by a correction',
   },
   tr: {
-    publicStatus: 'Hizmet durumu', operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
+    operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
     fresh: 'Son yayın', aged: 'Güncel durum bilinmiyor', stale: 'Ölçüm verisi gecikiyor. Onaylı güncellemeler aşağıda yer alıyor.',
     manual: 'Otomatik izleme yok', noEvidence: 'Henüz ölçülmedi', last: 'Son ölçüm', notices: 'Güncel duyurular',
     next: 'Sonraki güncelleme', overdue: 'Güncelleme gecikti', refresh: 'Durumu yenile', fallback: 'Bağımsız durum duyurusu',
     pending: 'Çeviri bekleniyor', inherited: 'Bağımlı hizmette kesinti', report: 'Bildirilen etki',
     recovery: 'Düzelme kontrolleri', region: 'Bölge', missing: 'Ölçüm bekleniyor', lowVolume: 'Yetersiz trafik',
     history: 'Geçmiş', subscribe: 'E-posta güncellemeleri', zone: 'Saat dilimi', apply: 'Uygula', current: 'Güncel durum',
-    navigation: 'Durum sayfası menüsü', navStatus: 'Durum', navSubscribe: 'Bildirim al', navFallback: 'Yedek', evidence: 'Ölçüm ayrıntıları', measured: 'Hizmet ölçümleri', follow: 'Bu hizmeti takip et',
+    historyFilter: 'Geçmiş görünümü', allEntries: 'Tümü', updatesOnly: 'Olay ve bakım', measurementsOnly: 'Ölçümler',
+    service: 'Hizmet', allServices: 'Tüm hizmetler',
+    navigation: 'Durum sayfası menüsü', navStatus: 'Durum', navSubscribe: 'Bildirim al', navFallback: 'Yedek', evidence: 'Ölçüm ayrıntıları', follow: 'Bu hizmeti takip et',
     maintenance: 'Bakım çalışmaları', affected: 'Etkilenen hizmetler', other: 'Diğer hizmetler',
     steady: 'İzlenen hizmetler çalışıyor', disrupted: 'Etkilenen hizmetleri gör',
     unavailable: 'İzlenen hizmetlerin tümü şu anda kullanılamıyor.', waiting: 'Henüz güncel ölçüm yok.',
@@ -95,6 +99,7 @@ export function stageLabel(stage: string, locale: 'en' | 'tr'): string {
 
 type Locale = 'en' | 'tr';
 type PublicView = 'current' | 'history' | 'subscribe';
+export type HistoryView = 'all' | 'updates' | 'measurements';
 
 function publicPath(path: string, lang: Locale, query?: Record<string, string>): string {
   return escapeHtml(`${path}?${new URLSearchParams({ lang, ...query })}`);
@@ -108,7 +113,7 @@ export function publicHeader(lang: Locale, view: PublicView, input: {
     ['current', '/', copy.navStatus],
     ['history', '/history', copy.history],
   ] as const;
-  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">${copy.publicStatus}</a>
+  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">StatusTide</a>
     <nav class="navlinks" aria-label="${copy.navigation}">
       ${links.map(([key, path, label]) => `<a href="${publicPath(path, lang)}"${view === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       ${input.enrollment ? `<a href="${publicPath('/subscribe', lang)}" aria-label="${copy.navSubscribe} · ${copy.subscribe}"${view === 'subscribe' ? ' aria-current="page"' : ''}>${copy.navSubscribe}</a>` : ''}
@@ -163,15 +168,15 @@ function noticesHtml(read: ReadStatus, now: number, componentKey?: string, zone 
     const schedule = notice.begins && notice.ends ? `<p>${timeTag(notice.begins, lang, zone)} – ${timeTag(notice.ends, lang, zone)}</p>` : '';
     grouped[scheduled ? 'maintenance' : 'incidents'] += `<article class="card notice${scheduled ? ' maintenance' : ''}">
       <div class="row"><h3>${escapeHtml(components)}</h3><span class="stage">${escapeHtml(stageLabel(notice.stage, lang))}</span></div>
-      <small>${copy.lastUpdate} · ${timeTag(notice.published, lang, zone)}</small>
       ${notice.lang !== lang ? `<p class="muted">${copy.pending}</p>` : ''}
-      <p class="notice-copy" lang="${notice.lang}">${escapeHtml(notice.text)}</p>${schedule}${reported}${next}</article>`;
+      <p class="notice-copy" lang="${notice.lang}">${escapeHtml(notice.text)}</p>${schedule}${reported}
+      <div class="row notice-meta"><small>${copy.lastUpdate} · ${timeTag(notice.published, lang, zone)}</small>${next}</div></article>`;
   }
   return grouped;
 }
 
 function noticeSection(heading: string, anchor: string, entries: string) {
-  return entries ? `<section aria-labelledby="${anchor}"><h2 id="${anchor}">${heading}</h2>${entries}</section>` : '';
+  return entries ? `<section aria-labelledby="${anchor}" class="section-gap"><h2 id="${anchor}">${heading}</h2>${entries}</section>` : '';
 }
 
 const HISTORY_DAYS = 90;
@@ -272,21 +277,22 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
     }).join('')}</ul>`;
   }
   const statusContent = affectedServices.length
-    ? `<section class="card" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${serviceRows(affectedServices)}</section>
-      ${unaffectedServices.length ? `<section class="card" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}`
-    : status.components.length ? `<div class="card">${serviceRows(status.components)}</div>` : `<p class="empty">${copy.waiting}</p>`;
+    ? `<div class="card services-card"><section class="service-group" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${serviceRows(affectedServices)}</section>
+      ${unaffectedServices.length ? `<section class="service-group" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}</div>`
+    : status.components.length ? `<div class="card services-card">${serviceRows(status.components)}</div>` : `<p class="empty">${copy.waiting}</p>`;
   return documentHtml({
     title, lang, header: publicHeader(lang, 'current', { enrollment, fallback: fallbackUrl }),
-    main: `<section class="hero" aria-labelledby="page-status">
-      <div><h1>${escapeHtml(title)}</h1><h2 id="page-status" class="status" data-state="${status.state}">${headline}</h2>${context}</div>
-      <dl class="hero-meta"><dt>${copy.fresh}</dt><dd>${timeTag(status.generated, lang)}</dd></dl></section>
+    main: `<div class="page-heading home-heading"><h1>${escapeHtml(title)}</h1></div>
+      <section class="health-banner" data-state="${status.state}" aria-labelledby="page-status">
+      <div><h2 id="page-status" class="status" data-state="${status.state}">${headline}</h2>${context}</div>
+      <dl class="health-meta"><dt>${copy.fresh}</dt><dd>${timeTag(status.generated, lang)}</dd></dl></section>
       ${status.stale && status.state !== 'unknown' ? `<p class="measurement-note">${copy.stale}</p>` : ''}
       ${noticeSection(copy.notices, 'updates', notices.incidents)}
       <section class="section-gap" aria-labelledby="services"><div class="row"><h2 id="services">${copy.operations}</h2>
       ${daily.size ? `<details class="history-key"><summary>${copy.historyKey}</summary>${historyLegend(lang, partialHistory)}</details>` : ''}</div>
       ${!read.history.windows.length && status.components.some(({ key }) => !manualKeys.has(key)) ? `<p class="empty">${copy.noDailyHistory}</p>` : ''}
       ${statusContent}</section>
-      ${notices.maintenance ? `<div class="section-gap">${noticeSection(copy.maintenance, 'maintenance', notices.maintenance)}</div>` : ''}
+      ${noticeSection(copy.maintenance, 'maintenance', notices.maintenance)}
       <details class="measurement-note"><summary>${copy.methodTitle}</summary><p>${copy.method}</p></details>`,
     footer: `<nav class="actions footer-links" aria-label="${copy.navigation}">
       <a href="${publicPath('/', lang)}">${copy.refresh}</a>
@@ -296,63 +302,84 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
   });
 }
 
-export function historyHtml(read: ReadStatus, input: { zone: string; page: number; now: number; componentKey?: string; enrollment: boolean; zoneError?: boolean }): string {
+export function historyHtml(read: ReadStatus, input: {
+  zone: string; page: number; now: number; componentKey?: string; filter?: string;
+  view: HistoryView; enrollment: boolean; zoneError?: boolean;
+}): string {
   const { status, history } = read;
-  const { zone, page, componentKey, enrollment, now } = input;
+  const { zone, page, componentKey, filter, view, enrollment, now } = input;
   const lang = status.lang;
   const copy = COPY[lang];
   const component = status.components.find((item) => item.key === componentKey);
+  const selected = status.components.find((item) => item.key === filter);
   const title = component ? component.label : copy.history;
   const base = component ? `/components/${encodeURIComponent(component.key)}` : '/history';
-  const selected = { zone, page: String(page) };
-  const windows = history.windows.filter((item) => !component || item.componentKey === component.key);
+  const scope = component?.key ?? filter;
+  const query = { zone, ...(filter ? { component: filter } : {}), ...(view === 'all' ? {} : { view }) };
+  const windows = view === 'updates' ? [] : history.windows.filter((item) => !scope || item.componentKey === scope);
   const labels = new Map(status.components.map((item) => [item.key, item.label]));
-  const updates = history.updates.filter((item) => !component || item.keys.includes(component.key));
+  const updates = view === 'measurements' ? [] : history.updates.filter((item) => !scope || item.keys.includes(scope));
   const perPage = 30;
   const offset = (page - 1) * perPage;
   const visiblePeriods = windows.slice(offset, offset + perPage);
   const visibleUpdates = updates.slice(offset, offset + perPage);
+  const hasOlder = Math.max(windows.length, updates.length) > offset + perPage;
   const details = component ? evidenceDetails(read, component.key, now, zone) : '';
   const notices = component ? noticesHtml(read, now, component.key, zone) : undefined;
-  return documentHtml({ title, lang, header: publicHeader(lang, 'history', {
-    enrollment, fallback: read.fallbackUrl, path: base, query: selected,
-  }),
-  main: `<div class="page-heading"><h1>${escapeHtml(title)}</h1>${component ? `<p>${escapeHtml(read.title)}</p>` : ''}</div>
-    ${component ? `<section class="card" aria-labelledby="service-status"><div class="row"><h2 id="service-status">${copy.scoped}</h2>
-      ${statusLabel(read.manualKeys.has(component.key) ? 'manual' : component.state, lang)}</div>
-      <p class="muted">${serviceEvidence(read, component, zone)}</p>${details}
-      ${enrollment ? `<p><a class="button secondary" href="${publicPath('/subscribe', lang, { component: component.key })}">${copy.follow}</a></p>` : ''}</section>` : ''}
-    ${notices ? noticeSection(copy.notices, 'updates', notices.incidents) + noticeSection(copy.maintenance, 'maintenance', notices.maintenance) : ''}
-    ${component && !read.manualKeys.has(component.key) ? dailyHistory(component.key, windows, now, lang) : ''}
-    <div class="card"><div class="row"><nav class="actions" aria-label="${copy.history}">
-      <a href="#measurements">${copy.measured}</a><a href="#timeline">${copy.timeline}</a></nav></div>
-      <form class="filters" method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
-      ${input.zoneError ? `<p class="alert" id="zone-error" role="alert">${copy.zoneError}</p>` : ''}
+  const views = [['all', copy.allEntries], ['updates', copy.updatesOnly], ['measurements', copy.measurementsOnly]] as const;
+  const tabs = views.map(([option, label]) => {
+    const selection = { zone, ...(filter ? { component: filter } : {}), ...(option === 'all' ? {} : { view: option }) };
+    return `<a href="${publicPath(base, lang, selection)}"${option === view ? ' aria-current="page"' : ''}>${label}</a>`;
+  }).join('');
+  const serviceField = component || !status.components.length ? '' : `<div class="field"><label for="history-service">${copy.service}</label>
+    <select name="component" id="history-service"><option value="">${copy.allServices}</option>
+    ${status.components.map((item) => `<option value="${escapeHtml(item.key)}"${item.key === filter ? ' selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select></div>`;
+  const filters = `<div class="card history-tools">
+    <nav class="segment" aria-label="${copy.historyFilter}">${tabs}</nav>
+    ${input.zoneError ? `<p class="alert" id="zone-error" role="alert">${copy.zoneError}</p>` : ''}
+    <form class="filters" method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
+      ${view === 'all' ? '' : `<input type="hidden" name="view" value="${view}">`}${serviceField}
       <div class="field"><label for="zone">${copy.zone}</label><input id="zone" name="zone" value="${escapeHtml(zone)}" list="timezones" maxlength="64"${input.zoneError ? ' aria-invalid="true" aria-describedby="zone-error"' : ''}>
       <datalist id="timezones"><option value="UTC"><option value="Europe/Istanbul"><option value="America/New_York"></datalist></div>
-      <button class="secondary">${copy.apply}</button></form></div>
-    <div class="split"><section id="timeline" class="card" aria-labelledby="timeline-title"><h2 id="timeline-title">${copy.timeline}</h2>
+      <button class="secondary">${copy.apply}</button></form></div>`;
+  const timeline = view === 'measurements' ? '' : `<section id="timeline" class="card" aria-labelledby="timeline-title"><h2 id="timeline-title">${copy.timeline}</h2>
       ${visibleUpdates.length ? `<ol class="rows timeline">${visibleUpdates.map((item) => `<li>
-      <h3>${escapeHtml(stageLabel(item.stage, lang))} · ${timeTag(item.published, lang, zone)}</h3>
+      <div class="row"><h3>${escapeHtml(stageLabel(item.stage, lang))}</h3><small>${timeTag(item.published, lang, zone)}</small></div>
       <small>${escapeHtml(item.keys.map((key) => labels.get(key) ?? key).join(', '))}</small>
       ${item.superseded ? `<p><strong>${copy.superseded}</strong></p>` : ''}
       ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}
       ${item.lang !== lang ? `<p class="muted">${copy.pending}</p>` : ''}<p class="notice-copy" lang="${item.lang}">${escapeHtml(item.text)}</p>
       ${item.begins && item.ends ? `<p>${timeTag(item.begins, lang, zone)} – ${timeTag(item.ends, lang, zone)}</p>` : ''}</li>`).join('')}</ol>`
-      : `<p class="empty">${updates.length ? copy.noPage : copy.timelineEmpty}</p>`}</section>
-    <section id="measurements" class="card" aria-labelledby="measurements-title"><h2 id="measurements-title">${copy.windows}</h2>
+      : `<p class="empty">${updates.length ? copy.noPage : copy.timelineEmpty}</p>`}</section>`;
+  const measurements = view === 'updates' ? '' : `<section id="measurements" class="card" aria-labelledby="measurements-title">
+      <h2 id="measurements-title">${copy.windows}${selected ? ` · ${escapeHtml(selected.label)}` : ''}</h2>
       ${visiblePeriods.length ? `<ul class="rows">${visiblePeriods.map((item) => `<li><div class="row">
-      <strong>${escapeHtml(item.period)} UTC${component ? '' : ` · ${escapeHtml(labels.get(item.componentKey) ?? item.componentKey)}`}</strong>
+      <strong>${escapeHtml(item.period)} UTC${scope ? '' : ` · ${escapeHtml(labels.get(item.componentKey) ?? item.componentKey)}`}</strong>
       ${statusLabel(item.state, lang)}</div>
       <small>${[item.hasGaps && copy.gap, item.partial && copy.partialPeriod, item.provisional && copy.provisional, item.corrected && copy.corrected].filter(Boolean).join(' · ')}</small>
       ${item.amendedAt ? `<p>${timeTag(item.amendedAt, lang, zone)}</p>` : ''}
       ${item.expected !== undefined ? `<p>${copy.known} ${item.expected - (item.unknown ?? 0)} / ${item.expected}</p>` : ''}
       ${item.availability ? `<p>${copy.availability} ${escapeHtml(item.availability)}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${escapeHtml(item.coverage)}</p>` : ''}
       ${item.success ? `<p>${copy.success} ${escapeHtml(item.success)}</p>` : ''}</li>`).join('')}</ul>`
-      : `<p class="empty">${windows.length ? copy.noPage : copy.noHistory}</p>`}</section></div>
-    ${page > 1 || Math.max(windows.length, updates.length) > offset + perPage ? `<nav class="pager" aria-label="${copy.sequence}">
-      ${page > 1 ? `<a class="button secondary" href="${publicPath(base, lang, { zone, page: String(page - 1) })}">${copy.newer}</a>` : ''}
-      ${Math.max(windows.length, updates.length) > offset + perPage ? `<a class="button secondary" href="${publicPath(base, lang, { zone, page: String(page + 1) })}">${copy.older}</a>` : ''}</nav>` : ''}`,
+      : `<p class="empty">${windows.length ? copy.noPage : copy.noHistory}</p>`}</section>`;
+  const pager = page > 1 || hasOlder ? `<nav class="pager" aria-label="${copy.sequence}">
+    ${page > 1 ? `<a class="button secondary" href="${publicPath(base, lang, { ...query, page: String(page - 1) })}">${copy.newer}</a>` : ''}
+    ${hasOlder ? `<a class="button secondary" href="${publicPath(base, lang, { ...query, page: String(page + 1) })}">${copy.older}</a>` : ''}</nav>` : '';
+  const evidence = component ? serviceEvidence(read, component, zone) : '';
+  return documentHtml({ title, lang, header: publicHeader(lang, 'history', {
+    enrollment, fallback: read.fallbackUrl, path: base, query: { ...query, page: String(page) },
+  }),
+  main: `<div class="page-heading"><a class="back-link" href="${publicPath('/', lang)}">${escapeHtml(read.title)}</a>
+    <h1>${escapeHtml(title)}</h1></div>
+    ${component ? `<section class="card" aria-labelledby="service-status"><div class="row"><h2 id="service-status">${copy.scoped}</h2>
+      ${statusLabel(read.manualKeys.has(component.key) ? 'manual' : component.state, lang)}</div>
+      ${evidence ? `<p class="muted">${evidence}</p>` : ''}${details}
+      ${enrollment ? `<p><a class="button secondary" href="${publicPath('/subscribe', lang, { component: component.key })}">${copy.follow}</a></p>` : ''}</section>` : ''}
+    ${notices ? noticeSection(copy.notices, 'updates', notices.incidents) + noticeSection(copy.maintenance, 'maintenance', notices.maintenance) : ''}
+    ${component && !read.manualKeys.has(component.key) ? dailyHistory(component.key, windows, now, lang) : ''}
+    ${filters}
+    ${timeline}${measurements}
+    ${pager}`,
     footer: `<nav class="actions footer-links" aria-label="${copy.navigation}"><a href="${publicPath('/', lang)}">${copy.current}</a>
       <a href="${escapeHtml(read.fallbackUrl)}" rel="alternate">${copy.fallback}</a></nav>`,
   });
