@@ -52,11 +52,14 @@ export class ExportBuffer {
     if (this.pending.size === this.capacity) {
       this.counters.dropped += 1;
       let oldest: Pending | undefined;
+      const protectedIds = new Set([...this.pending.values()].map((item) => item.event.replaces));
+      protectedIds.add(event.replaces);
       for (const item of this.pending.values()) {
+        if (protectedIds.has(item.event.id)) continue;
         if (!oldest || item.event.observedAt < oldest.event.observedAt) oldest = item;
       }
-      if (oldest && event.observedAt < oldest.event.observedAt) return false;
-      if (oldest) this.pending.delete(oldest.event.id);
+      if (!oldest || event.observedAt < oldest.event.observedAt) return false;
+      this.pending.delete(oldest.event.id);
     }
     this.pending.set(event.id, { event, body: structuredClone(body), queuedAt: now, nextAttemptAt: now, attempts: 0 });
     this.counters.accepted += 1;
@@ -109,7 +112,8 @@ export class ExportBuffer {
           const delay = DELAYS[Math.min(item.attempts, DELAYS.length - 1)]!;
           const jitter = Math.floor(delay * Math.max(0, Math.min(1, this.random())) * 0.2);
           item.attempts += 1;
-          item.nextAttemptAt = this.clock() + Math.max(received.retryAfterMs ?? 0, delay + jitter);
+          const retryAfter = Number.isFinite(received.retryAfterMs) ? received.retryAfterMs! : 0;
+          item.nextAttemptAt = this.clock() + Math.max(retryAfter, delay + jitter);
           this.counters.retries += 1;
         } else {
           this.pending.delete(item.event.id);

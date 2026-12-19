@@ -29,3 +29,10 @@ Each entry states the repository revision, the exact command, the observed resul
 - `npm run rehearse:observe` returned degraded, degraded, unknown, degraded, degraded, operational from six slots. It returned one impact case, one missing-runner case and zero public notices. Both language views and regional evidence were exercised through synthetic HTML and JSON reads.
 - Second-round fixes bound dependency changes to future UTC slots, quarantined ambiguous legacy voting sets, checked actual evidence age for recovery, and capped pre-decoding request attempts and repeated throttling audit.
 - External runner location independence, actual network origin, real product observations, human duty coverage and production publication remain unverified. Raw evidence retention and archival are part of the continuity work.
+
+## Step 4 · Relavium synthetic integration
+
+- Implementation `40cc3ef`, first-round fixes `6de10e3`, followed by the second-round fix commit. The two review rounds covered the staged producer, measurement interpretation, publication boundaries and bounded asynchronous export.
+- `npm run check` passed with 87 tests before the first review and 89 before the second. The local fixture produced a Family A-only failure followed by three clean minutes. Independent catalog reachability remained operational even when the gateway was deliberately marked unready. An old map was rejected, and the withdrawn label was absent across the effective minute even with projection paused.
+- The producer retained first terminal identity, separated incomplete collection from explicit zero and used the same receipt identity on retry. Synthetic buffer tests covered eviction, timeout, predecessor ordering and exact 15-minute expiry.
+- The [Portal handoff](../integrations/relavium.md#synthetic-reference-handoff--2026-12-19) records the planning source fingerprints. Actual Portal revisions, approved names and endpoints, client BYOK and settlement flows, and paired H2/H3 evidence remain unverified.

@@ -35,8 +35,9 @@ test('readiness returns small uncached JSON and stops passing when local admissi
 });
 
 test('a terminal interruption is counted once and zero and incomplete buckets remain distinct', async () => {
-  let now = START + 4_000;
+  let now = START;
   const exporter = new RelaviumExporter({ envId: 'fixture-review' }, () => now);
+  now += 4_000;
   const attempt = { attempt: 'stream-attempt', route: 'fixture-route-a', operation: 'stream', terminalAt: now,
     result: 'uncertain', firstMs: 700 } as const;
   assert.equal(exporter.observe(attempt), true);
@@ -46,7 +47,7 @@ test('a terminal interruption is counted once and zero and incomplete buckets re
     assert.equal(exporter.observe({ ...attempt, attempt: `healthy-${index}`, result: 'ok', finishMs: 1_500 }), true);
   }
   now = START + MINUTE_MS;
-  exporter.close(START);
+  exporter.close(START, true);
   const data: Record<string, unknown>[] = [];
   const receiver: ObservationReceiver = async ({ body, idempotencyKey }) => { data.push(body as Record<string, unknown>); return { status: 202, receipt: { id: idempotencyKey, state: 'stored' } }; };
   await exporter.buffer.drain(receiver);
@@ -113,6 +114,7 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
       return { status: response.status, receipt: await response.json() };
     };
     const monitors = setup.registrations.filter((registration) => registration.region !== 'all').map((registration) => ({
+      series: registration.series,
       runner: new LocalRunner({
         producer: registration.producer, region: registration.region as 'a' | 'b', series: registration.series,
         release: registration.release, map: registration.map,
@@ -123,13 +125,13 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
     const chart: string[] = [];
     const readiness = new GatewayReadiness(config.clock);
     const gateway = relaviumReadinessApp(readiness);
-    for (let offset = 0; offset < 7; offset += 1) {
+    for (let offset = 0; offset < 9; offset += 1) {
       const slot = START + offset * MINUTE_MS;
       now = slot + 6_000;
-      readiness.refresh(true);
+      readiness.refresh(offset < 5);
       for (const monitor of monitors) {
-        const probe = await gateway.request('/health/ready');
-        const event = monitor.runner.sample(slot, { result: probe.status === 200 ? 'pass' : 'response', observedAt: slot + 4_000, durationMs: 200, selfTest: true, clockOffsetMs: 0 });
+        const failedGateway = monitor.series === 'gateway-readiness' && (await gateway.request('/health/ready')).status !== 200;
+        const event = monitor.runner.sample(slot, { result: failedGateway ? 'response' : 'pass', observedAt: slot + 4_000, durationMs: 200, selfTest: true, clockOffsetMs: 0 });
         assert.ok(event);
         assert.equal((await monitor.receiver({ idempotencyKey: event.id, body: event, signal: new AbortController().signal })).status, 202);
       }
@@ -142,7 +144,7 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
         }
       }
       if (offset > 0) {
-        exporter.close(slot - MINUTE_MS);
+        exporter.close(slot - MINUTE_MS, true);
         await exporter.buffer.drain(receiver(exporterToken));
       }
       if (runtime.evaluator.run(setup.scope.envId).finalized === 0) continue;
@@ -151,9 +153,10 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
       assert.equal(response.status, 200);
       const data = await response.json() as { state: string; notices: unknown[]; components: { key: string; state: string }[] };
       const components = new Map(data.components.map((item) => [item.key, item.state]));
-      chart.push(components.get('family-a')!);
-      assert.equal(components.get('family-b'), 'operational');
-      assert.equal(components.get('gateway'), 'operational');
+      if (offset < 7) chart.push(components.get('family-a')!);
+      const gatewayState = offset < 7 ? 'operational' : offset === 7 ? 'degraded' : 'down';
+      assert.equal(components.get('family-b'), gatewayState);
+      assert.equal(components.get('gateway'), gatewayState);
       assert.equal(components.get('catalog'), 'operational');
       assert.equal(components.get('billing'), 'unknown');
       assert.equal(components.has('video'), false);
@@ -161,7 +164,8 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
     }
     assert.deepEqual(chart, ['degraded', 'down', 'degraded', 'degraded', 'operational']);
     const db = runtime.stores.environment(setup.scope.envId);
-    assert.equal(db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM cases WHERE symptom='impact'`)?.count, 1);
+    assert.equal(db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM cases k JOIN components c ON k.component_id = c.id
+      WHERE k.symptom='impact' AND c.key = 'family-a'`)?.count, 1);
   } finally {
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -178,8 +182,8 @@ test('approved map boundary withdraws labels and rejects a stale producer map', 
     assert.throws(() => syntheticRelavium(runtime.registry, runtime.intake, now), RangeError);
     const setup = syntheticRelavium(runtime.registry, runtime.intake, START);
     const cutover = START + MINUTE_MS;
-    withdrawRelaviumFamilyB(runtime.registry, runtime.intake, setup, cutover);
     runtime.projector.publish(setup.scope);
+    withdrawRelaviumFamilyB(runtime.registry, runtime.intake, setup, cutover);
     const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
     const before = await reader.request('http://relavium-review.localhost/');
     assert.match(await before.text(), /Family B/u);
@@ -205,13 +209,14 @@ test('approved map boundary withdraws labels and rejects a stale producer map', 
 });
 
 test('simultaneous valid completion wins and an expired batch item is never handed off', async () => {
-  let now = START + 4_000;
+  let now = START;
   const exporter = new RelaviumExporter({ envId: 'review' }, () => now);
+  now += 4_000;
   const attempt = { attempt: 'tie', route: 'fixture-route-a', operation: 'stream', terminalAt: now, result: 'uncertain' } as const;
   assert.ok(exporter.observe(attempt));
   assert.ok(exporter.observe({ ...attempt, result: 'ok' }));
   now = START + MINUTE_MS;
-  exporter.close(START);
+  exporter.close(START, true);
   now += EXPORT_LIFETIME_MS - 1;
   let handoffs = 0;
   await exporter.buffer.drain(async ({ body, idempotencyKey }) => {

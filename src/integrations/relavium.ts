@@ -5,6 +5,7 @@ import { formatUtc, isMinuteAligned, minuteStartOf, MINUTE_MS } from '../domain/
 import { sha256Hex } from '../lib/crypto.ts';
 import type { Intake, Registration } from '../services/intake.ts';
 import { requestProjection, type Registry, type PageScope } from '../services/registry.ts';
+import { SnapshotFiles } from '../services/snapshots.ts';
 import { ExportBuffer } from './export-buffer.ts';
 
 export const RELAVIUM_MAP = 'review-map-one';
@@ -85,6 +86,8 @@ export function withdrawRelaviumFamilyB(registry: Registry, intake: Intake, setu
     if (db.run('UPDATE page_items SET visible_until = ? WHERE env_id = ? AND page_id = ? AND public_key = ? AND visible_until IS NULL',
       [activeFrom, scope.envId, scope.pageId, 'family-b']).changes !== 1) throw new Error('withdrawal already scheduled');
     requestProjection(registry.stores, scope, 'map-withdrawal');
+    const { snapshotDir, clock } = registry.stores.config;
+    new SnapshotFiles(snapshotDir, clock).scheduleWithdrawal(scope, 'family-b', activeFrom);
   });
 }
 
@@ -128,6 +131,7 @@ export class RelaviumExporter {
   readonly buffer: ExportBuffer;
   private readonly buckets = new Map<number, Map<string, Outcome>>();
   private readonly seen = new Map<string, Outcome>();
+  private readonly collectorActiveFrom: number;
   private prunedThrough: number | undefined;
   readonly diagnostics = { acceptedTerminalAttempts: 0, incompleteSlots: 0, withheldAttempts: 0 };
   private latestClosed: number | null = null;
@@ -136,6 +140,8 @@ export class RelaviumExporter {
   constructor(private readonly scope: Pick<PageScope, 'envId'>, private readonly clock: () => number, capacity = 1_800,
     private readonly map: typeof RELAVIUM_MAP | typeof RELAVIUM_REVISED_MAP = RELAVIUM_MAP) {
     this.buffer = new ExportBuffer(clock, capacity, () => 0);
+    const started = clock();
+    this.collectorActiveFrom = isMinuteAligned(started) ? started : minuteStartOf(started) + MINUTE_MS;
   }
 
   observe(input: Outcome): boolean {
@@ -162,9 +168,12 @@ export class RelaviumExporter {
     }
     if (prior) this.buckets.get(minuteStartOf(prior.terminalAt))?.delete(input.attempt);
     else this.diagnostics.acceptedTerminalAttempts += 1;
+    const simultaneous = prior?.terminalAt === input.terminalAt ? prior : undefined;
+    const firstMs = input.firstMs ?? simultaneous?.firstMs;
     const outcome = {
       attempt: input.attempt, route: input.route, operation: input.operation, terminalAt: input.terminalAt,
-      result: input.result, queueMs: input.queueMs ?? prior?.queueMs, firstMs: input.firstMs ?? prior?.firstMs,
+      result: input.result, queueMs: input.queueMs ?? simultaneous?.queueMs,
+      firstMs: input.finishMs !== undefined && firstMs !== undefined && firstMs > input.finishMs ? undefined : firstMs,
       finishMs: input.finishMs, rate: input.rate,
     };
     this.seen.set(input.attempt, outcome);
@@ -182,13 +191,13 @@ export class RelaviumExporter {
     for (const [id, sample] of this.seen) if (sample.terminalAt < oldest) this.seen.delete(id);
   }
 
-  close(slot: number, complete = true): void {
+  close(slot: number, complete: boolean): void {
     if (!isMinuteAligned(slot) || this.clock() < slot + MINUTE_MS || (this.latestClosed !== null && slot <= this.latestClosed)) {
       throw new RangeError('export requires a closed UTC minute in order');
     }
     this.prune();
     this.latestClosed = slot;
-    const valid = complete && !this.incomplete.has(slot);
+    const valid = complete && slot >= this.collectorActiveFrom && !this.incomplete.has(slot);
     const logged = valid ? [...(this.buckets.get(slot)?.values() ?? [])] : [];
     for (const [key, route] of Object.entries(ACTIVE_ROUTES)) {
       if (this.map === RELAVIUM_REVISED_MAP && key === 'fixture-route-b') continue;

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { StoreManager } from '../db/stores.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
-import { validatePublicStatusV1, type PublicStatusNotice, type ValidatedPublicStatusV1 } from '../domain/contracts.ts';
+import { isContractId, validatePublicStatusV1, type PublicStatusNotice, type ValidatedPublicStatusV1 } from '../domain/contracts.ts';
 import { EVIDENCE_TTL_MS, evaluateSnapshot, rollupGroup, type RawState } from '../domain/m1/index.ts';
 import { formatUtc, parseUtc } from '../domain/time.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
@@ -76,16 +76,17 @@ export interface ReadStatus {
   details: ReadonlyMap<string, ComponentPresentation>;
 }
 
-function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number): ReadStatus {
+function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number, withdrawals: ReadonlyMap<string, number> = new Map()): ReadStatus {
   const scoped = snapshot.locales[locale];
-  const visible = scoped.items.filter((item) => item.visibleUntil === undefined || now < item.visibleUntil);
+  const items = scoped.items.map((item) => ({ ...item, visibleUntil: Math.min(item.visibleUntil ?? Infinity, withdrawals.get(item.key) ?? Infinity) }));
+  const visible = items.filter((item) => now < item.visibleUntil);
   const visibleKeys = new Set(visible.map((item) => item.key));
   const deadlines = scoped.notices.flatMap((notice) => [
     ...(notice.until === undefined ? [] : [parseUtc(notice.until)]),
     ...(notice.next === undefined ? [] : [parseUtc(notice.next)]),
   ]);
-  for (const item of scoped.items) {
-    if (item.visibleUntil !== undefined) deadlines.push(item.visibleUntil);
+  for (const item of items) {
+    if (Number.isFinite(item.visibleUntil)) deadlines.push(item.visibleUntil);
     if (!item.inheritedFailure && item.evidenceAt !== null && item.inheritedEvidenceAt !== null &&
         item.inheritedEvidenceAt > item.evidenceAt) deadlines.push(item.evidenceAt + EVIDENCE_TTL_MS);
     for (const region of Object.values(item.presentation?.regions ?? {})) {
@@ -202,7 +203,7 @@ export class SnapshotFiles {
     )) {
       throw new Error('snapshot binding mismatch');
     }
-    const output = viewOf(artifact, binding, locale, now);
+    const output = viewOf(artifact, binding, locale, now, this.withdrawals(directory));
     const deadline = Math.min(now + 30_000, parseUtc(output.status.expires));
     this.cache.delete(key);
     if (!output.status.stale && deadline > now) {
@@ -217,6 +218,30 @@ export class SnapshotFiles {
 
   currentRevision(binding: Binding): number {
     return this.pointer(this.directoryFor(binding))?.revision ?? 0;
+  }
+
+  /** Persist a public-only visibility deadline even when projection is delayed. */
+  scheduleWithdrawal(scope: Pick<PageScope, 'envId' | 'pageId'>, key: string, at: number): void {
+    if (!isContractId(key) || !Number.isSafeInteger(at) || at <= this.clock()) throw new RangeError('invalid public withdrawal');
+    const directory = safeDataPath(this.directory, scope.envId, scope.pageId);
+    ensureDirectory(directory);
+    const withdrawals = this.withdrawals(directory);
+    withdrawals.set(key, Math.min(at, withdrawals.get(key) ?? at));
+    atomicFile(path.join(directory, 'withdrawals.json'), JSON.stringify([...withdrawals.entries()]));
+  }
+
+  private withdrawals(directory: string): Map<string, number> {
+    const file = path.join(directory, 'withdrawals.json');
+    try {
+      if (fs.statSync(file).size > 64 * 1024) throw new Error('withdrawal record exceeds size limit');
+      const entries = JSON.parse(fs.readFileSync(file, 'utf8')) as [string, number][];
+      if (!Array.isArray(entries) || entries.some((entry) => !Array.isArray(entry) || entry.length !== 2 ||
+        !isContractId(entry[0]) || !Number.isSafeInteger(entry[1]))) throw new Error('invalid withdrawal record');
+      return new Map(entries);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+      throw error;
+    }
   }
 }
 
