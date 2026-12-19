@@ -359,3 +359,34 @@ test('empty later slots break recovery and produce private coverage instead of p
   const cases = f.db.all<{ symptom: string }>('SELECT symptom FROM cases ORDER BY symptom').map((item) => item.symptom);
   assert.deepEqual(cases, ['coverage', 'impact', 'lag', 'runner']);
 });
+
+test('registration preserves one target per voting set and rejects retroactive changes', async (t) => {
+  const f = await observationFixture(t);
+  const component = f.db.get<{ id: string }>('SELECT id FROM components WHERE key = ?', ['entry'])!.id;
+  f.db.run(`INSERT INTO components (id,env_id,key,name,kind,created_at)
+    VALUES ('component-secondary',?,'secondary','Secondary','measured','2026-12-01T10:00:00Z')`, [f.alpha.envId]);
+  const alternate = { componentId: component, series: 'entry', region: 'a' as const, kind: 'probe' as const,
+    map: 'map-two', release: 'release-two', producer: 'west', targetRevision: 'target-two', activeFrom: f.slot + 60_000 };
+  assert.throws(() => f.intake.register(f.alpha, { ...alternate, componentId: 'component-secondary' }), AppError);
+  assert.throws(() => f.intake.register(f.alpha, alternate), AppError);
+  f.intake.registerSet(f.alpha, [alternate, { ...alternate, region: 'b', producer: 'east' }]);
+  f.move(65_000);
+  assert.equal((await f.submit(f.west, f.probe('a', 'pass'))).status, 202);
+  assert.throws(() => f.intake.register(f.alpha, { ...alternate, activeFrom: f.slot }), AppError);
+});
+
+test('evaluation failure leaves approved editorial projection available independently', async (t) => {
+  const f = await observationFixture(t);
+  const staff = await authorizePublisher(f);
+  f.editorial.submit({
+    session: staff.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 0, intent: 'failure-editorial',
+    body: { schema: '1.0', action: 'publish', report: 'confirmed-case', stage: 'investigating', keys: ['billing'],
+      lang: 'en', text: 'Billing updates are delayed.', next: '2026-12-01T10:30:00Z', reason: 'uncertain-impact', notify: false },
+  });
+  f.db.exec("CREATE TRIGGER synthetic_history_failure BEFORE INSERT ON minute_history BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;");
+  f.move(180_001);
+  f.flushProjections();
+  const html = await (await f.app.request('http://alpha.localhost/')).text();
+  assert.match(html, /Billing updates are delayed/u);
+  assert.ok(f.stores.registry.get('SELECT id FROM audit_events WHERE action = ?', ['evaluation.environment-failed']));
+});

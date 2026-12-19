@@ -525,4 +525,14 @@ CREATE TABLE staff_alerts (
 ALTER TABLE component_display ADD COLUMN presentation_json TEXT;
 `,
   },
+  {
+    version: 5,
+    name: 'rolling_intake_and_case_transitions',
+    sql: `
+CREATE TABLE intake_attempts (credential_id TEXT NOT NULL, attempted_at INTEGER NOT NULL);
+CREATE INDEX intake_attempts_window ON intake_attempts(credential_id,attempted_at);
+ALTER TABLE cases ADD COLUMN transition_count INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX observation_receipts_selection ON observation_receipts(slot,series,region,revision DESC,received);
+`,
+  },
 ];

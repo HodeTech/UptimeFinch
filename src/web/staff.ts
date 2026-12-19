@@ -4,12 +4,12 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { EDITORIAL_STAGES, EDITORIAL_REASONS, ContractError, validateEditorialCommandV1 } from '../domain/contracts.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { generateTotpSecret } from '../lib/crypto.ts';
-import { formatUtc, parseUtc } from '../domain/time.ts';
+import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import type { Editorial } from '../services/editorial.ts';
-import type { Evaluator } from '../services/evaluator.ts';
+import { CASE_TRANSITIONS, type CaseState, type Evaluator } from '../services/evaluator.ts';
 import { covers, pageFor, pageScope, type PageRow } from '../services/registry.ts';
 import { ROLES, type StaffAccess, type StaffSession, type Role } from '../services/staff.ts';
 import { documentHtml, escapeHtml, stageLabel, timeTag } from './html.ts';
@@ -335,17 +335,26 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="verify-reference">Opaque evidence reference</label><input id="verify-reference" name="reference" required></div>
       <button>Record independent verification</button></form></section>` : '';
     const cases = grants.some((grant) => grant.role === 'responder') ? db.all<{
-      id: string; symptom: string; state: string; label_en: string; latest_at: number;
-    }>(`SELECT k.id,k.symptom,k.state,p.label_en,k.latest_at FROM cases k JOIN page_items p ON p.component_id = k.component_id
+      id: string; symptom: string; state: CaseState; label_en: string; latest_at: number; owner_id: string | null; next_check: number | null; detail_json: string | null;
+    }>(`SELECT k.id,k.symptom,k.state,p.label_en,k.latest_at,k.owner_id,k.next_check,
+      (SELECT detail_json FROM case_evidence WHERE case_id = k.id ORDER BY slot DESC LIMIT 1) AS detail_json
+      FROM cases k JOIN page_items p ON p.component_id = k.component_id
       WHERE p.page_id = ? AND p.env_id = ? AND p.active = 1 AND k.state <> 'closed'
       ORDER BY k.latest_at DESC,k.id LIMIT 50`, [pageId, env]) : [];
     const caseList = cases.length ? `<section class="card"><h2>Open cases</h2><ul class="rows">${cases.map((item) => `<li>
       <strong>${escapeHtml(item.label_en)} · ${escapeHtml(item.symptom)}</strong>
-      <p>${escapeHtml(item.state)} · ${timeTag(formatUtc(Math.floor(item.latest_at / 1_000) * 1_000))}</p>
+      <p>${escapeHtml(item.state)} · ${timeTag(formatUtc(Math.floor(item.latest_at / 1_000) * 1_000))}
+      · ${item.owner_id ? 'Assigned' : 'Unassigned'}</p>
+      ${item.next_check ? `<p>Next responder check ${timeTag(formatUtc(Math.floor(item.next_check / 1_000) * 1_000))}</p>` : ''}
+      ${item.detail_json ? `<details><summary>Latest evidence</summary><p class="notice-copy">${escapeHtml(item.detail_json)}</p></details>` : ''}
       <form method="post" action="${workspace}/case">${hidden('csrf', session.csrf)}${hidden('case', item.id)}
       <div class="field"><label for="${escapeHtml(item.id)}">Next case state</label><select id="${escapeHtml(item.id)}" name="state">
-      ${['acknowledged', 'mitigating', 'watching', 'closed'].map((state) => `<option value="${state}">${state}</option>`).join('')}
-      </select></div><button>Update case</button></form></li>`).join('')}</ul></section>` : '';
+      ${CASE_TRANSITIONS[item.state].map((state) => `<option value="${state}">${state}</option>`).join('')}
+      </select></div><div class="field"><label for="${escapeHtml(item.id)}-checkpoint">Next check in UTC</label>
+      <input id="${escapeHtml(item.id)}-checkpoint" name="checkpoint" placeholder="YYYY-MM-DDTHH:MM:SSZ"></div>
+      <div class="field"><label for="${escapeHtml(item.id)}-reference">Reviewed dismissal reference, if applicable</label>
+      <input id="${escapeHtml(item.id)}-reference" name="reference" placeholder="false-alert-example"></div>
+      <button>Update case</button></form></li>`).join('')}</ul></section>` : '';
     const form = mayDraft ? `<section class="card"><h2>Prepare an update</h2><form method="post" action="${workspace}/preview">
       ${hidden('csrf', session.csrf)}${hidden('version', page.editorial_version)}
       <div class="grid"><div class="field"><label for="report">Report key</label><input id="report" name="report" pattern="[a-z][a-z0-9-]{0,63}" value="${value('report')}" required></div>
@@ -393,7 +402,16 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     if (state !== 'acknowledged' && state !== 'mitigating' && state !== 'watching' && state !== 'closed') {
       throw new AppError(422, 'invalid', 'choose a case state');
     }
-    evaluator.transition(session, target.scope, field(form, 'case'), state);
+    const checkpoint = field(form, 'checkpoint');
+    const reference = field(form, 'reference');
+    try {
+      evaluator.transition(session, target.scope, field(form, 'case'), state, reference || undefined,
+        checkpoint ? parseUtc(checkpoint) : undefined);
+    } catch (error) {
+      if (error instanceof AppError && (error.status === 409 || error.status === 422)) return workspace(c, session, env, page, undefined, error.message);
+      if (error instanceof TimeFormatError) return workspace(c, session, env, page, undefined, 'Use a valid UTC checkpoint.');
+      throw error;
+    }
     return c.redirect(`/staff/pages/${env}/${page}`, 303);
   });
 

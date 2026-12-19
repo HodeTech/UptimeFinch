@@ -219,6 +219,7 @@ export interface ComponentSlotResult {
   latched: boolean;
   lastEvidenceAt: number | null;
   inheritedEvidenceAt: number | null;
+  configurationChanged: boolean;
 }
 
 export interface SlotResult {
@@ -336,6 +337,7 @@ export function advanceObservedSlot(
       latched: nextDisplay.latched,
       lastEvidenceAt,
       inheritedEvidenceAt: raw.inheritedEvidenceAt ?? null,
+      configurationChanged,
     });
   }
   return { slotStart, components };

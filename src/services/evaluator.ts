@@ -12,11 +12,16 @@ import { MINUTE_MS, formatUtc, minuteStartOf } from '../domain/time.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import type { RegistrationRow } from './intake.ts';
-import { pageScope, requestProjection, type Scope } from './registry.ts';
+import { pageFor, pageScope, requestProjection, type Scope } from './registry.ts';
 import type { StaffAccess, StaffSession } from './staff.ts';
 
 type Symptom = 'impact' | 'coverage' | 'sparse' | 'runner' | 'lag' | 'performance';
-type CaseState = 'open' | 'acknowledged' | 'mitigating' | 'watching' | 'closed';
+export type CaseState = 'open' | 'acknowledged' | 'mitigating' | 'watching' | 'closed';
+
+export const CASE_TRANSITIONS: Record<CaseState, readonly CaseState[]> = {
+  open: ['acknowledged', 'closed'], acknowledged: ['mitigating', 'watching', 'closed'],
+  mitigating: ['watching'], watching: ['mitigating', 'closed'], closed: [],
+};
 
 interface CaseRow {
   id: string;
@@ -27,6 +32,7 @@ interface CaseRow {
   latest_at: number;
   closed_at: number | null;
   next_check: number | null;
+  transition_count: number;
 }
 
 interface SeriesRow extends RegistrationRow {
@@ -91,10 +97,14 @@ function graphAt(db: Database, slot: number): GraphNode[] {
   return graphNodesAsInput(validateGraph(result));
 }
 
-function evidenceFor(db: Database, slot: number): SlotEvent[] {
+function evidenceFor(db: Database, slot: number, cutoff: number): SlotEvent[] {
   return db.all<{ validated_json: string; received: number }>(
-    'SELECT validated_json,received FROM observation_receipts WHERE slot = ? AND received <= ? ORDER BY received, event_id',
-    [slot, revisedCutoff(slot)],
+    `SELECT validated_json,received FROM (
+      SELECT o.validated_json,o.received,ROW_NUMBER() OVER (PARTITION BY o.series,o.region ORDER BY o.revision DESC,o.event_id) AS rank
+      FROM observation_receipts o JOIN series_registrations r ON r.id = o.registration_id
+      WHERE o.slot = ? AND o.received <= ? AND r.from_slot <= o.slot AND (r.to_slot IS NULL OR r.to_slot > o.slot)
+    ) WHERE rank = 1`,
+    [slot, cutoff],
   ).map((row) => ({ ...JSON.parse(row.validated_json) as ValidatedObservationV1, receivedAt: row.received }));
 }
 
@@ -121,16 +131,13 @@ function recordCase(db: Database, component: string, symptom: Symptom, slot: num
       const id = `case-${randomUUID()}`;
       db.run(`INSERT INTO cases (id,component_id,symptom,state,generation,opened_at,latest_at,next_check,previous_case_id)
         VALUES (?,?,?,'open',1,?,?,?,?)`, [id, component, symptom, now, slot, now + REOPEN_MS, previous?.id ?? null]);
-      row = { id, component_id: component, symptom, state: 'open', generation: 1, latest_at: slot, closed_at: null, next_check: now + REOPEN_MS };
+      row = { id, component_id: component, symptom, state: 'open', generation: 1, latest_at: slot, closed_at: null, next_check: now + REOPEN_MS, transition_count: 0 };
     }
     db.run('INSERT INTO staff_alerts VALUES (?,?,?,?)', [row.id, row.generation, 'opened', now]);
   }
   db.run('INSERT OR IGNORE INTO case_evidence VALUES (?,?,?)', [row.id, slot, details]);
   db.run('UPDATE cases SET latest_at = MAX(latest_at, ?) WHERE id = ?', [slot, row.id]);
-  if (row.next_check !== null && now >= row.next_check) {
-    db.run('INSERT OR IGNORE INTO staff_alerts VALUES (?,?,?,?)', [row.id, row.generation, `checkpoint-${row.next_check}`, now]);
-    db.run('UPDATE cases SET next_check = ? WHERE id = ?', [now + REOPEN_MS, row.id]);
-  }
+
 }
 
 function symptoms(result: ComponentSlotResult, counter: RuntimeCounters): Symptom[] {
@@ -165,7 +172,7 @@ export class Evaluator {
         if (slot == null || slot > closedSlot) return undefined;
         const graphNodes = graphAt(db, slot);
         const graph = validateGraph(graphNodes);
-        const events = evidenceFor(db, slot);
+        const events = evidenceFor(db, slot, observedCutoff(slot));
         const persisted = cursor ? JSON.parse(cursor.runtime_json) as PersistedRuntime : { counters: [], streaks: [] };
         const runtime = new Map(persisted.streaks);
         const prior = new Map(persisted.counters);
@@ -177,7 +184,7 @@ export class Evaluator {
           if (item.raw.manual) continue;
           const configuration = runtime.get(id)?.configurationSignature;
           const previous = prior.get(id);
-          const matched = previous?.configured === configuration ? previous : undefined;
+          const matched = !item.configurationChanged && previous?.configured === configuration ? previous : undefined;
           const performance = item.raw.traffic?.performance?.firstMs;
           const record = {
             configured: configuration,
@@ -188,6 +195,7 @@ export class Evaluator {
           };
           counters.set(id, record);
           writeHistory(db, slot, id, 'observed', item.raw, now);
+          writeHistory(db, slot, id, 'revised', item.raw, now);
           const presentation = JSON.stringify({
             recoveryChecks: item.recoveryChecks,
             regions: item.raw.regions && Object.fromEntries(Object.entries(item.raw.regions).map(([key, region]) =>
@@ -202,7 +210,16 @@ export class Evaluator {
           for (const symptom of findings) recordCase(db, id, symptom, slot, now, detail);
           if (now - observedCutoff(slot) > MINUTE_MS) recordCase(db, id, 'lag', slot, now, '{}');
         }
-        for (const [id, raw] of evaluateRevisedSlot(graph, events, slot)) writeHistory(db, slot, id, 'revised', raw, now);
+        for (const due of db.all<CaseRow>("SELECT * FROM cases WHERE state <> 'closed' AND next_check <= ?", [now])) {
+          db.run('INSERT OR IGNORE INTO staff_alerts VALUES (?,?,?,?)', [due.id, due.generation, `checkpoint-${due.next_check}`, now]);
+          db.run('UPDATE cases SET next_check = ? WHERE id = ?', [now + REOPEN_MS, due.id]);
+        }
+        if (db.get('SELECT 1 FROM observation_receipts WHERE slot = ? AND received > ? AND received <= ?',
+          [slot, observedCutoff(slot), revisedCutoff(slot)])) {
+          for (const [id, raw] of evaluateRevisedSlot(graph, evidenceFor(db, slot, revisedCutoff(slot)), slot)) {
+            writeHistory(db, slot, id, 'revised', raw, now);
+          }
+        }
         db.run('DELETE FROM revised_dirty WHERE slot = ?', [slot]);
         db.run(`INSERT INTO evaluator_state VALUES (1,?,?,?) ON CONFLICT (id) DO UPDATE SET
           last_slot=excluded.last_slot,generation=excluded.generation,runtime_json=excluded.runtime_json`,
@@ -225,7 +242,9 @@ export class Evaluator {
         const pin = db.get<{ graph_json: string }>('SELECT graph_json FROM evaluated_graphs WHERE slot = ?', [slot]);
         if (pin) {
           const graph = validateGraph(JSON.parse(pin.graph_json) as GraphNode[]);
-          for (const [id, raw] of evaluateRevisedSlot(graph, evidenceFor(db, slot), slot)) writeHistory(db, slot, id, 'revised', raw, now);
+          for (const [id, raw] of evaluateRevisedSlot(graph, evidenceFor(db, slot, revisedCutoff(slot)), slot)) {
+            writeHistory(db, slot, id, 'revised', raw, now);
+          }
           revised += 1;
         }
         db.run('DELETE FROM revised_dirty WHERE slot = ?', [slot]);
@@ -234,20 +253,22 @@ export class Evaluator {
     return { finalized, revised, watermark };
   }
 
-  transition(session: StaffSession, scope: Scope & { envId: string }, caseId: string, next: CaseState, reference?: string): void {
-    const transitions: Record<CaseState, readonly CaseState[]> = {
-      open: ['acknowledged', 'closed'], acknowledged: ['mitigating', 'watching', 'closed'],
-      mitigating: ['watching'], watching: ['mitigating', 'closed'], closed: [],
-    };
+  transition(session: StaffSession, scope: Scope & { envId: string }, caseId: string, next: CaseState, reference?: string, checkpoint?: number): void {
     this.stores.registry.transaction(() => {
+      const environment = this.stores.getEnvironmentInfo(scope.envId);
+      if (!environment || environment.orgId !== scope.orgId || environment.productId !== scope.productId ||
+          (scope.pageId && !pageFor(this.stores, scope.envId, scope.pageId))) throw new AppError(403, 'scope', 'case scope unavailable');
       this.staff.requireGrant(session, scope, ['responder']);
       const db = this.stores.environment(scope.envId);
       db.transaction(() => {
         const row = db.get<CaseRow>('SELECT * FROM cases WHERE id = ?', [caseId]);
         if (!row || (scope.pageId && !db.get(`SELECT id FROM page_items WHERE page_id = ? AND component_id = ? AND active = 1`,
           [scope.pageId, row?.component_id ?? '']))) throw new AppError(403, 'scope', 'case unavailable');
-        if (!transitions[row.state].includes(next)) throw new AppError(409, 'conflict', 'case cannot transition');
+        if (!CASE_TRANSITIONS[row.state].includes(next)) throw new AppError(409, 'conflict', 'case cannot transition');
         const now = this.stores.config.clock();
+        if (checkpoint !== undefined && (!Number.isSafeInteger(checkpoint) || checkpoint <= now)) {
+          throw new AppError(422, 'invalid', 'case checkpoint must be in the future');
+        }
         if (next === 'closed') {
           const display = db.get<{ clean_streak: number; watermark: number }>(
             'SELECT clean_streak,watermark FROM component_display WHERE component_id = ?', [row.component_id]);
@@ -256,9 +277,9 @@ export class Evaluator {
             throw new AppError(409, 'conflict', 'record independent recovery or reviewed dismissal');
           }
         }
-        db.run('UPDATE cases SET state = ?, owner_id = ?, closed_at = ?, next_check = ? WHERE id = ?',
-          [next, session.userId, next === 'closed' ? now : null, next === 'closed' ? null : now + REOPEN_MS, row.id]);
-        db.run('INSERT OR IGNORE INTO staff_alerts VALUES (?,?,?,?)', [row.id, row.generation, next, now]);
+        db.run('UPDATE cases SET state = ?, owner_id = ?, closed_at = ?, next_check = ?, transition_count = transition_count + 1 WHERE id = ?',
+          [next, session.userId, next === 'closed' ? now : null, next === 'closed' ? null : checkpoint ?? now + REOPEN_MS, row.id]);
+        db.run('INSERT OR IGNORE INTO staff_alerts VALUES (?,?,?,?)', [row.id, row.generation, `transition-${row.transition_count + 1}-${next}`, now]);
         this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'case.transition',
           targetType: 'case', targetId: caseId, outcome: 'allowed', detail: { state: next, reference } });
       });

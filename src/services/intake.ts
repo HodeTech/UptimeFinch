@@ -3,7 +3,7 @@ import { sign, verify } from 'hono/jwt';
 import type { Database } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { isContractId, validateObservationV1, type ValidatedObservationV1 } from '../domain/contracts.ts';
-import { DAY_MS, isMinuteAligned, minuteStartOf } from '../domain/time.ts';
+import { DAY_MS, MINUTE_MS, isMinuteAligned, minuteStartOf } from '../domain/time.ts';
 import { deriveKey, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
@@ -74,35 +74,61 @@ export class Intake {
 
   /** Trusted synthetic fixture/operator path. Transport callers have append-only credentials. */
   register(scope: { orgId: string; productId: string; envId: string }, input: Registration): string {
+    return this.registerSet(scope, [input])[0]!;
+  }
+
+  registerSet(scope: { orgId: string; productId: string; envId: string }, inputs: readonly Registration[]): string[] {
     checkedScope(this.stores, scope);
-    const { componentId, series, kind, region, producer, map, release, targetRevision, activeFrom } = input;
-    if (![componentId, series, producer, map, release, targetRevision].every(isContractId) ||
-        !isMinuteAligned(activeFrom) || !['a', 'b', 'all'].includes(region) || (kind === 'probe' && region === 'all')) {
-      throw new AppError(422, 'invalid', 'invalid registration');
+    if (inputs.length === 0 || inputs.length > 100 || new Set(inputs.map(({ series, region }) => `${series}:${region}`)).size !== inputs.length) {
+      throw new AppError(422, 'invalid', 'invalid registration set');
     }
     const db = this.stores.environment(scope.envId);
     return db.transaction(() => {
-      if (!db.get('SELECT id FROM components WHERE id = ? AND env_id = ? AND kind = ? AND active = 1',
-        [componentId, scope.envId, 'measured'])) throw new AppError(403, 'scope', 'component unavailable');
-      const previous = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE series = ? AND region = ?
-        ORDER BY from_slot DESC LIMIT 1`, [series, region]);
-      if (previous && (previous.from_slot >= activeFrom || previous.component_id !== componentId || previous.kind !== kind)) {
-        throw new AppError(409, 'conflict', 'registration already reserved');
-      }
-      const evaluated = db.get<{ last_slot: number }>('SELECT last_slot FROM evaluator_state WHERE id = 1');
-      if (evaluated && activeFrom <= evaluated.last_slot) throw new AppError(409, 'conflict', 'slot already finalized');
-      const individual = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE component_id = ?
-        AND from_slot <= ? AND (to_slot IS NULL OR to_slot > ?) AND (series <> ? OR kind <> ? OR (kind = 'traffic' AND region <> ?))`,
-      [componentId, activeFrom, activeFrom, series, kind, region]);
-      if (individual) throw new AppError(409, 'conflict', 'component already has a direct evidence source');
-      if (previous?.to_slot === null) db.run('UPDATE series_registrations SET to_slot = ? WHERE id = ?', [activeFrom, previous.id]);
-      const id = `series-${randomUUID()}`;
-      db.run(`INSERT INTO series_registrations (id,env_id,component_id,series,kind,region,producer,map_key,release_key,target_revision,from_slot)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [id, scope.envId, componentId, series, kind, region, producer, map, release, targetRevision, activeFrom]);
-      this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.register',
-        targetType: 'series', targetId: id, outcome: 'allowed' });
-      return id;
+      for (const input of inputs) this.closePriorRegistration(db, scope.envId, input);
+      return inputs.map((input) => {
+        const { componentId, series, kind, region, producer, map, release, targetRevision, activeFrom } = input;
+        if (kind === 'probe' && db.get(`SELECT 1 FROM series_registrations
+          WHERE series = ? AND (kind <> 'probe' OR component_id <> ?)`, [series, componentId])) {
+          throw new AppError(409, 'conflict', 'voting series already names a different component');
+        }
+        if (db.get(`SELECT id FROM series_registrations WHERE component_id = ? AND (to_slot IS NULL OR to_slot > ?)
+          AND (series <> ? OR kind <> ? OR target_revision <> ? OR region = ? OR kind = 'traffic')`,
+        [componentId, activeFrom, series, kind, targetRevision, region])) {
+          throw new AppError(409, 'conflict', 'component already has an overlapping evidence source');
+        }
+        const id = `series-${randomUUID()}`;
+        db.run(`INSERT INTO series_registrations (id,env_id,component_id,series,kind,region,producer,map_key,release_key,target_revision,from_slot)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [id, scope.envId, componentId, series, kind, region, producer, map, release, targetRevision, activeFrom]);
+        this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.register',
+          targetType: 'series', targetId: id, outcome: 'allowed' });
+        return id;
+      });
     });
+  }
+
+  private closePriorRegistration(db: Database, envId: string, input: Registration): void {
+    const { componentId, series, kind, region, producer, map, release, targetRevision, activeFrom } = input;
+    if (![componentId, series, producer, map, release, targetRevision].every(isContractId) ||
+        !isMinuteAligned(activeFrom) || activeFrom < minuteStartOf(this.stores.config.clock()) + MINUTE_MS ||
+        !['a', 'b', 'all'].includes(region) ||
+        !['probe', 'traffic'].includes(kind) || (kind === 'probe' && region === 'all')) {
+      throw new AppError(422, 'invalid', 'invalid registration');
+    }
+    if (!db.get('SELECT id FROM components WHERE id = ? AND env_id = ? AND kind = ? AND active = 1',
+      [componentId, envId, 'measured'])) throw new AppError(403, 'scope', 'component unavailable');
+    const previous = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE series = ? AND region = ?
+      ORDER BY from_slot DESC LIMIT 1`, [series, region]);
+    if (previous && (previous.from_slot >= activeFrom || previous.component_id !== componentId || previous.kind !== kind)) {
+      throw new AppError(409, 'conflict', 'registration already reserved');
+    }
+    const evaluated = db.get<{ last_slot: number }>('SELECT last_slot FROM evaluator_state WHERE id = 1');
+    if (evaluated && activeFrom <= evaluated.last_slot) throw new AppError(409, 'conflict', 'slot already finalized');
+    if (previous?.to_slot === null) {
+      if (db.get('SELECT 1 FROM observation_receipts WHERE registration_id = ? AND slot >= ? LIMIT 1', [previous.id, activeFrom])) {
+        throw new AppError(409, 'conflict', 'registration already admitted evidence for the requested window');
+      }
+      db.run('UPDATE series_registrations SET to_slot = ? WHERE id = ?', [activeFrom, previous.id]);
+    }
   }
 
   credential(scope: { orgId: string; productId: string; envId: string }, input: {
@@ -176,6 +202,8 @@ export class Intake {
         const info = this.stores.getEnvironmentInfo(credential.env_id);
         if (!info) throw new AppError(401, 'auth', 'workload scope unavailable');
         auditScope = { orgId: info.orgId, productId: info.productId, envId: info.id };
+        const db = this.stores.environment(info.id);
+        db.transaction(() => this.countAttempt(db, credential.id, this.stores.config.clock()));
         const event = validateObservationV1(raw);
         if (event.id !== intent || event.producer !== credential.producer ||
             (credential.origin !== null && origin !== credential.origin) ||
@@ -183,8 +211,11 @@ export class Intake {
             !(JSON.parse(credential.series_allowlist_json) as string[]).includes(event.series)) {
           throw new AppError(403, 'scope', 'observation outside workload grant');
         }
-        const db = this.stores.environment(info.id);
-        return db.transaction(() => this.commit(db, credential, event, raw, now));
+        return db.transaction(() => {
+          const received = this.stores.config.clock();
+          if (received >= principal.expires) throw new AppError(401, 'auth', 'workload grant expired');
+          return this.commit(db, event, raw, received);
+        });
       });
     } catch (error) {
       this.audit.record({ scope: auditScope ?? {}, actor: { type: 'workload', id: principal.id }, action: 'intake.denied',
@@ -194,15 +225,23 @@ export class Intake {
     }
   }
 
-  private commit(db: Database, credential: Credential, event: ValidatedObservationV1, raw: unknown, now: number) {
-    for (const [period, max] of [[10_000, 60], [60_000, 120]] as const) {
-      const bucket = Math.floor(now / period);
-      const count = db.get<{ count: number }>(`INSERT INTO intake_limits VALUES (?,?,?,1)
-        ON CONFLICT (credential_id,period,bucket) DO UPDATE SET count=count+1 RETURNING count`, [credential.id, period, bucket]);
-      if ((count?.count ?? max + 1) > max) throw new AppError(429, 'throttled', 'workload rate exceeded', {
-        retryAfterSeconds: Math.max(1, Math.ceil(((bucket + 1) * period - now) / 1_000)),
+  private countAttempt(db: Database, id: string, now: number): void {
+    db.run('DELETE FROM intake_attempts WHERE credential_id = ? AND attempted_at <= ?', [id, now - 60_000]);
+    const result = db.get<{ minute: number; burst: number; oldest: number | null; oldest_burst: number | null }>(`
+      SELECT COUNT(*) AS minute, SUM(CASE WHEN attempted_at > ? THEN 1 ELSE 0 END) AS burst, MIN(attempted_at) AS oldest,
+      MIN(CASE WHEN attempted_at > ? THEN attempted_at END) AS oldest_burst FROM intake_attempts WHERE credential_id = ?`,
+    [now - 10_000, now - 10_000, id]);
+    if (result && (result.minute >= 120 || result.burst >= 60)) {
+      const nextMinute = result.minute >= 120 ? (result.oldest ?? now) + 60_000 : now;
+      const nextBurst = result.burst >= 60 ? (result.oldest_burst ?? now) + 10_000 : now;
+      throw new AppError(429, 'throttled', 'workload rate exceeded', {
+        retryAfterSeconds: Math.max(1, Math.ceil((Math.max(nextMinute, nextBurst) - now) / 1_000)),
       });
     }
+    db.run('INSERT INTO intake_attempts VALUES (?,?)', [id, now]);
+  }
+
+  private commit(db: Database, event: ValidatedObservationV1, raw: unknown, now: number) {
     const validatedJson = JSON.stringify(event);
     const digest = sha256Hex(validatedJson);
     const prior = db.get<{ digest: string; received: number }>('SELECT digest,received FROM observation_receipts WHERE producer = ? AND event_id = ?',
@@ -236,8 +275,6 @@ export class Intake {
     db.run('INSERT INTO observation_receipts VALUES (?,?,?,?,?,?,?,?,?,?)',
       [event.producer, event.id, event.series, event.region, event.startAt, event.revision, registration.id, now, digest, validatedJson]);
     if (now <= event.startAt + DAY_MS) db.run('INSERT OR IGNORE INTO revised_dirty VALUES (?)', [event.startAt]);
-    db.run('DELETE FROM intake_limits WHERE (period = 10000 AND bucket < ?) OR (period = 60000 AND bucket < ?)',
-      [Math.floor(now / 10_000) - 1, minuteStartOf(now) / 60_000 - 1]);
     return { id: event.id, state: 'stored' as const };
   }
 }

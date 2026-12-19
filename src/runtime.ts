@@ -27,7 +27,11 @@ export function createRuntime(config: AppConfig) {
         const environment = stores.getEnvironmentInfo(envId);
         if (!environment) continue;
         const db = stores.environment(envId);
-        evaluator.run(envId);
+        try { evaluator.run(envId); }
+        catch {
+          audit.record({ scope: { envId }, actor: { type: 'system', id: 'evaluator' }, action: 'evaluation.environment-failed',
+            targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+        }
         const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
           WHERE env_id = ? AND status = 'pending' GROUP BY page_id
           ORDER BY MAX(attempts), MIN(requested_at), page_id LIMIT 20`, [envId]);
