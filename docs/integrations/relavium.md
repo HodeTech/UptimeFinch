@@ -71,3 +71,11 @@ If Portal goes dark, independent checks continue, silent series become unknown a
 1. Assign the above roles and two independent recovery custodians. Register the page, validated hosts, release map and public labels.
 2. Run the fixture against a local sink and an isolated consumer separately. Exchange revision and redacted counts, then test end to end. Keep the sink as the parallel fallback.
 3. Verify fallback discovery, opt-out, translation, loss and withdrawal drills. Obtain both owners' release records. Follow [shared onboarding](onboarding.md) for changes or retirement.
+
+## Synthetic reference handoff · 2026-12-19
+
+The local producer uses `review-map-one` and `review-portal-one`. It exposes fictional Family A and Family B labels, four qualified Managed aggregate series, and five simulated two-region readiness targets. Website and Billing remain manual. Unsupported media is excluded. The health adapter reads a precomputed admission snapshot and returns unready at fifteen seconds without refresh. The asynchronous buffer is independent of dispatch and retries with the same event identity.
+
+This review reread the uncommitted Portal planning files `docs/reference/statustide.md`, `docs/decisions/0006-statustide.md`, `docs/roadmap/handoffs.md` and `docs/roadmap/verification.md`. SHA-256 prefixes are `7954ae210e6d`, `41a99af5078b`, `e1411910c3ce` and `ace0ea898bef` respectively. The checkout supplied no committed candidate. Use the [local evidence register](../roadmap/implementation-evidence.md) for command results.
+
+At the paired review, confirm the actual approved offer map, readiness refresh ownership, withdrawn keys, safe media and the current API plus HTML history boundary. Compare the same isolated fixture, including interrupted output, against one pinned candidate per producer and consumer. Pause a mismatched exporter with no effects on product traffic, BYOK or settlement. The StatusTide simulator does not establish actual Portal behavior.
