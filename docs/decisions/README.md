@@ -1,6 +1,6 @@
 # Architecture decisions
 
-**For reviewers.** What needs acceptance? Every architecture record here is **Proposed** as of 2026-12-19. Product direction comes from the [owner register](../reviews/owner.md). Acceptance must name the decision owner, date and evidence.
+**For reviewers.** What needs acceptance? Every architecture record here is **Proposed** as of 2026-12-19 unless marked Accepted with a dated evidence link. Product direction comes from the [owner register](../reviews/owner.md). Acceptance must name the decision owner, date and evidence.
 
 | Record | Choice under review |
 | --- | --- |
@@ -8,5 +8,7 @@
 | [ADR-02](02-measurement.md) | External readiness and qualified outcome evidence |
 | [ADR-03](03-publication.md) | Separate evidence, editorial intent and delivery |
 | [ADR-04](04-product-boundaries.md) | Isolate product environments and page audiences |
+| [ADR-05](05-portable-reference-runtime.md) | Portable reference runtime and replaceable local adapters |
+| [ADR-06](06-independent-staff-identity.md) | Independent staff identity and workload grants |
 
-Use a successor for changed accepted decisions. Link validation outcomes in the [task register](../roadmap/tasks.md).
+Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md) and [task register](../roadmap/tasks.md).

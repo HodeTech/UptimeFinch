@@ -7,7 +7,8 @@
 - HodeTech builds and owns StatusTide for multiple products. Relavium first at `status.relavium.ai`, LearnStack as the second design case. Separate product audiences and branding. No external commercial approval.
 - Public reading, external observation and authorized communications must survive primary Relavium site or identity loss. No product runtime may depend on StatusTide.
 - The internal monthly gateway objective is 99.9%. Supplier-only failure affects its route. Gateway loss affects the gateway and dependent routes. Overlap counts once per route. No per-route target or contractual promise. Portal decisions 75–76 reserve separately quoted optional enterprise terms after validation.
-- $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown. Planning and review are the current scope.
+- $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown.
+- **Implementation delegation · 2026-12-19.** The owner delegated decision-making and implementation authority for all planned tasks ST-00-01 through ST-06-03 on the repository `development` branch. The delegation covers local source code, tests, synthetic fixtures, documentation and review evidence. External provisioning, paid services, live probes, real notices, real personal data, public deployment and opening still require separate authorization. See the [implementation plan](../roadmap/implementation-plan.md).
 
 ## Open questions and recommended defaults
 
@@ -26,4 +27,21 @@ Every recommendation below awaits disposition. [Architecture records](../decisio
 | D09 · Source reuse | Own core logic. Use external contracts and vetted libraries, no fork by default. | Gatus may reduce probe maintenance after qualification. Modified third-party software needs license and distribution review. | Before dependency selection or distribution |
 | D10 · Expansion | Prove a shared classroom cohort and retain school privacy. Keep external SaaS deferred. | Private institutional pages or paid organizations require audience, operational and commercial redesign. | Before ST-06-02 or any commercial commitment |
 
-**Next authorized engineering task would be ST-00-01** once the owner grants that scope. ST-00-02 can proceed alongside. No decision here executes a deployment or authorizes Portal work.
+## Implementation dispositions · 2026-12-19
+
+Under the delegation above, the recommended defaults are adopted for local implementation only. Production acceptance still requires the named owners and external evidence.
+
+| Decision | Disposition for this build | Evidence or remaining external gate |
+| --- | --- | --- |
+| D01 · Authority and staffing | A single implementation role executes ST-00-01 to ST-06-03; production duty coverage remains unassigned. | [Implementation plan](../roadmap/implementation-plan.md); real coverage still blocks opening. |
+| D02 · Hosting and spend | Follow the portable reference runtime in [ADR-05](../decisions/05-portable-reference-runtime.md). No cloud provisioning or spend. | Local tests only; provider pricing and quotas remain unverified. |
+| D03 · Identity and host | Use local independent staff issuer and synthetic DNS proofs in [ADR-06](../decisions/06-independent-staff-identity.md). | External issuer, zone control and provider bulletin remain blocked. |
+| D04 · Contract and visibility | Implement v1 fixtures and contract routes. Keep public numeric claims behind an explicit page approval flag, off by default. | Fixture tests in the reference suite; Portal paired approval remains external. |
+| D05 · Measurement | Implement M1 observed and revised editions, gaps, inherited failure and display recovery. | Deterministic vectors and drill evidence; operational method acceptance remains external. |
+| D06 · Inference | Keep paid checks off and absent from the reference service. | No paid provider calls or credentials. |
+| D07 · Privacy and retention | Use synthetic data only; implement minimised fields, retention jobs and removal evidence. | Specialist privacy review precedes real data. |
+| D08 · Notices and operations | Use a local mail sink and synthetic recipients; no real messages. | Provider approval, quotas and real escalation hours remain external. |
+| D09 · Source reuse | Own the core logic; use vetted runtime libraries without forks. | Dependency versions and licenses recorded in the implementation manifest. |
+| D10 · Expansion | Exercise LearnStack through a synthetic isolated environment and privacy-gated exporter. | Real classroom cohort and commercial terms remain deferred. |
+
+No decision here executes a deployment, live probe, message to a real person or Portal change.

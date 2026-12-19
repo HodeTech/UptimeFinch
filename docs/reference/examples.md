@@ -13,7 +13,7 @@ Take the full 30 UTC days of November 2026. Every minute has two passing probes 
 
 ## Slot fixtures
 
-Each case starts operational independently on Dec 1 UTC. Times name slot **starts**, finalization occurs two minutes later, and render here assumes an immediate projector. A/B votes start at +04 seconds with 200 ms duration except eight-second timeouts. Unspecified counters zero. All healthy companion series have 20 successes in each slot. Quoted copy is illustrative English for the indicated scope.
+Each case starts operational independently on Dec 1 UTC. Times name slot **starts**, finalization occurs two minutes later, and render here assumes an immediate projector. A/B votes start at +04 seconds with 200 ms duration except eight-second timeouts. Unspecified counters zero. All healthy companion series have 20 successes in each slot. Quoted copy is illustrative English for the indicated scope. Where a row cites a prior qualifying bucket ending at a stated time, seed that earlier bucket separately; the zero buckets in the row are not qualifying traffic.
 
 | Raw input | Derived evidence | Exact visible result |
 | --- | --- | --- |

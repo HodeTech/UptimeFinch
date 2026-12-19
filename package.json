@@ -1,0 +1,29 @@
+{
+  "name": "statustide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "StatusTide reference implementation: independent status measurement, publication and notifications",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src tests scripts",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test tests/*.test.ts",
+    "test:unit": "node --disable-warning=ExperimentalWarning --import tsx --test tests/*.test.ts",
+    "check": "npm run typecheck && npm run lint && npm test"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "hono": "5.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "oxlint": "1.98.0",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
+  }
+}
