@@ -27,6 +27,7 @@ if (ingestApp && runtime && writerConfig) {
 }
 const bulletin = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);
 const staffHost = writerConfig && new URL(writerConfig.staffOrigin).host;
+runtime?.retirement.finishPending();
 const jobs = runtime && setInterval(() => {
   try {
     runtime.flushProjections();

@@ -92,6 +92,7 @@ export class LearnStackExporter {
   private readonly admissions = new Map<string, JoinAdmission>();
   private readonly buckets = new Map<number, Map<string, Terminal>>();
   private readonly incomplete = new Set<number>();
+  private readonly joinCollectionGaps = new Set<string>();
   private readonly started: number;
   private closedThrough: number;
   private prunedThrough = -Infinity;
@@ -108,13 +109,13 @@ export class LearnStackExporter {
     this.prune(now);
     if (!this.validOperation(input) || !['a', 'b'].includes(input.region) || input.startedAt > now) return false;
     const slot = minuteStartOf(input.startedAt);
-    if (slot < this.started || slot <= this.closedThrough || this.admissions.has(input.operation) || this.seen.has(input.operation)) return false;
+    if (slot < this.started || slot < this.prunedThrough || slot <= this.closedThrough || this.admissions.has(input.operation) || this.seen.has(input.operation)) return false;
     if (this.admissions.size >= MAX_RETAINED_TERMINALS) {
       this.incomplete.add(slot);
       this.incomplete.add(minuteStartOf(input.startedAt + JOIN_DEADLINE_MS));
       return false;
     }
-    this.admissions.set(input.operation, { ...input });
+    this.admissions.set(input.operation, { operation: input.operation, contributor: input.contributor, startedAt: input.startedAt, region: input.region });
     return true;
   }
 
@@ -136,7 +137,9 @@ export class LearnStackExporter {
     const result: TrafficCounterKey = input.observedAt > deadline ? 'timeout' : input.result === 'confirmed' || input.result === 'completed' ? 'ok' : input.result;
     if (!OUTCOME_ORDER.includes(result)) return false;
     const slot = minuteStartOf(endedAt);
-    if (slot < this.started || slot <= this.closedThrough || slot < this.prunedThrough || input.startedAt < this.prunedThrough) return false;
+    if (slot < this.started || slot < this.prunedThrough || input.startedAt < this.prunedThrough) return false;
+    const lateForClosedSlot = slot <= this.closedThrough;
+    if (lateForClosedSlot && (!join || minuteStartOf(deadline) <= this.closedThrough)) return false;
     const prior = this.seen.get(input.operation);
     if (prior && (prior.series !== series || prior.contributor !== input.contributor || prior.startedAt !== input.startedAt ||
         minuteStartOf(prior.endedAt) <= this.closedThrough || prior.endedAt < endedAt ||
@@ -147,10 +150,11 @@ export class LearnStackExporter {
     }
     const terminal = { startedAt: input.startedAt, endedAt, series, result, contributor: input.contributor };
     if (prior) this.buckets.get(minuteStartOf(prior.endedAt))?.delete(input.operation);
+    this.seen.set(input.operation, terminal);
+    if (lateForClosedSlot) return true;
     const bucket = this.buckets.get(slot) ?? new Map<string, Terminal>();
     bucket.set(input.operation, terminal);
     this.buckets.set(slot, bucket);
-    this.seen.set(input.operation, terminal);
     return true;
   }
 
@@ -161,12 +165,18 @@ export class LearnStackExporter {
     }
     this.prune(now);
     const eligible = complete && slot >= this.prunedThrough && !this.incomplete.has(slot);
-    if (eligible) {
-      for (const admission of this.admissions.values()) {
-        const deadline = admission.startedAt + JOIN_DEADLINE_MS;
-        if (minuteStartOf(deadline) !== slot || this.seen.has(admission.operation)) continue;
-        this.observe({ ...admission, journey: 'join', result: 'timeout', observedAt: deadline });
+    const uncertainSeries = new Set<Series>();
+    for (const admission of this.admissions.values()) {
+      const deadline = admission.startedAt + JOIN_DEADLINE_MS;
+      const startSlot = minuteStartOf(admission.startedAt);
+      const deadlineSlot = minuteStartOf(deadline);
+      if (deadlineSlot > slot && startSlot <= slot && !eligible) this.joinCollectionGaps.add(admission.operation);
+      if (!eligible || deadlineSlot !== slot || this.seen.has(admission.operation)) continue;
+      if (this.joinCollectionGaps.has(admission.operation) || (startSlot < slot && startSlot > this.closedThrough)) {
+        uncertainSeries.add(`join-${admission.region}`);
+        continue;
       }
+      this.observe({ ...admission, journey: 'join', result: 'timeout', observedAt: deadline });
     }
     this.closedThrough = slot;
     const terminals = eligible && !this.incomplete.has(slot) ? [...(this.buckets.get(slot)?.values() ?? [])] : [];
@@ -189,7 +199,7 @@ export class LearnStackExporter {
         largest = Math.max(largest, contribution);
         attempts += 1;
       }
-      if (contributors.size < 5 || largest * 2 > attempts || largestOverall * 2 > attempts + counts.cancel) {
+      if (uncertainSeries.has(series) || contributors.size < 5 || largest * 2 > attempts || largestOverall * 2 > attempts + counts.cancel) {
         this.diagnostics.withheldBuckets += 1;
         continue;
       }
@@ -216,6 +226,10 @@ export class LearnStackExporter {
     for (const at of this.buckets.keys()) if (at < oldest) this.buckets.delete(at);
     for (const at of this.incomplete) if (at < oldest) this.incomplete.delete(at);
     for (const [operation, terminal] of this.seen) if (terminal.endedAt < oldest) this.seen.delete(operation);
-    for (const [operation, admission] of this.admissions) if (admission.startedAt + JOIN_DEADLINE_MS < oldest) this.admissions.delete(operation);
+    for (const [operation, admission] of this.admissions) {
+      if (admission.startedAt + JOIN_DEADLINE_MS >= oldest) continue;
+      this.admissions.delete(operation);
+      this.joinCollectionGaps.delete(operation);
+    }
   }
 }

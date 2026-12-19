@@ -60,9 +60,11 @@ export class Domains {
       this.staff.requireFresh(session);
       this.staff.requireGrant(session, scope, ['org_admin']);
       if (new URL(page.page.fallback_url).hostname === hostname) throw new AppError(409, 'conflict', 'bulletin host is reserved separately');
-      const previous = this.registry.get<{ state: string; generation: number; retired_at: string | null }>(
-        'SELECT state,generation,retired_at FROM host_bindings WHERE hostname=? ORDER BY generation DESC LIMIT 1', [hostname]);
-      if (previous && (previous.state !== 'retired' || !previous.retired_at || this.now < parseUtc(previous.retired_at) + DAY_MS)) {
+      const previous = this.registry.get<{ state: string; generation: number; retired_at: string | null; pending_withdrawal: number }>(
+        `SELECT h.state,h.generation,h.retired_at,(e.env_id IS NOT NULL AND e.fenced_at IS NULL) AS pending_withdrawal FROM host_bindings h
+         LEFT JOIN environment_retirements e ON e.env_id=h.env_id WHERE h.hostname=? ORDER BY h.generation DESC LIMIT 1`, [hostname]);
+      if (previous && (previous.state !== 'retired' || previous.pending_withdrawal || !previous.retired_at ||
+          this.now < parseUtc(previous.retired_at) + DAY_MS)) {
         throw new AppError(409, 'conflict', 'host unavailable or cooling down');
       }
       const id = `binding-${randomUUID()}`;

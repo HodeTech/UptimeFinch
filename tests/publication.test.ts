@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -712,6 +712,15 @@ test('local release requires version-pinned authority and restores the prior bin
 test('retirement withdraws a scoped audience while keeping independent opt-out and other products usable', async (t) => {
   const f = fixture(t);
   const people = await authorizePublisher(f);
+  const privacy = await f.staff.invite(people.requester.session, 'review', 'retired-privacy@example.test', 'Retired privacy reviewer');
+  const scope = { orgId: 'review', productId: 'alpha' };
+  const until = f.config.clock() + 15 * 60_000;
+  const review = f.controls.roleGrantChange(privacy.id, 'privacy_reviewer', scope, until);
+  const reviewed = f.controls.request(people.requester.session, review);
+  f.controls.approve(people.reviewer.session, reviewed, review);
+  f.controls.grant(people.requester.session, reviewed, privacy.id, 'privacy_reviewer', scope, until);
+  const privacyLogin = await people.login(privacy);
+  f.staff.reverify(privacyLogin.session, totpCode(privacy.totpSecret, f.config.clock()));
   const opted = subscriber(f, 'retiring@example.test', ['entry']);
   subscriber(f, 'retiring-second@example.test', ['entry']);
   const removal = f.consent.withdrawalProof(opted.management)!;
@@ -783,11 +792,26 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.throws(() => f.retirement.apply(people.requester.session, f.alpha.envId, approval), /synthetic registry outage/u);
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 200);
   f.stores.registry.exec('DROP TRIGGER synthetic_retirement_failure');
+  const archiveFence = f.archives.fenceRetirement.bind(f.archives);
+  f.archives.fenceRetirement = () => { throw new Error('synthetic archive fence interruption'); };
   const applied = await action(people.requester, 'apply', approval);
   assert.equal(applied.status, 200);
-  assert.match(await applied.text(), /Local cleanup complete/u);
-  assert.equal((await action(people.requester, 'apply', approval)).status, 200);
+  assert.match(await applied.text(), /Publication withdrawal is pending/u);
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
+  await assert.rejects(f.intake.token(workload), AppError);
+  assert.ok(f.stores.registry.get('SELECT env_id FROM environment_retirements WHERE env_id=? AND fenced_at IS NULL', [f.alpha.envId]));
+  f.archives.fenceRetirement = archiveFence;
+  const sinkPath = path.join(f.config.mailDir, `${handedOff}.json`);
+  const originalCopy = readFileSync(sinkPath);
+  writeFileSync(sinkPath, '{invalid-copy');
+  f.retirement.finishPending();
+  assert.ok(f.stores.registry.get('SELECT env_id FROM environment_retirements WHERE env_id=? AND cleaned_at IS NULL', [f.alpha.envId]));
+  assert.equal(readFileSync(sinkPath, 'utf8'), '{invalid-copy');
+  writeFileSync(sinkPath, originalCopy);
+  f.retirement.finishPending();
+  const complete = await action(people.requester, 'apply', approval);
+  assert.equal(complete.status, 200);
+  assert.match(await complete.text(), /Local cleanup complete/u);
   assert.equal((await f.app.request('http://alpha.localhost/subscribe')).status, 404);
   assert.equal((await f.app.request('http://beta.localhost/')).status, 200);
   assert.equal((await f.app.request('http://beta.localhost/subscribe')).status, 200);
@@ -823,6 +847,16 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.equal((await service.request(`${serviceOrigin}/consent/delete`, { method: 'POST', headers: { origin: serviceOrigin },
     body: new URLSearchParams({ proof: removal }) })).status, 200);
   assert.ok(f.stores.environment(f.alpha.envId).get('SELECT id FROM privacy_requests'));
+  const privacyUrl = `${origin}/staff/environments/${f.alpha.envId}/retired-privacy`;
+  assert.equal((await f.staffApp.request(privacyUrl, { headers: headers(people.publisherLogin) })).status, 403);
+  assert.equal((await f.staffApp.request(privacyUrl.replace(f.alpha.envId, f.beta.envId), { headers: headers(privacyLogin) })).status, 404);
+  const requests = await f.staffApp.request(privacyUrl, { headers: headers(privacyLogin) });
+  assert.equal(requests.status, 200);
+  const requestId = /name="request" value="([^"]+)"/u.exec(await requests.text())?.[1];
+  assert.ok(requestId);
+  assert.equal((await f.staffApp.request(privacyUrl, { method: 'POST', headers: headers(privacyLogin),
+    body: new URLSearchParams({ csrf: privacyLogin.session.csrf, request: requestId }) })).status, 303);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ reviewer_id: string }>('SELECT reviewer_id FROM privacy_requests')?.reviewer_id, privacy.id);
   assert.ok(f.archives.read(f.alpha.envId, archive.revision));
   cpSync(f.config.archiveDir, backup.config.archiveDir, { recursive: true });
   const retiredTarget = isolate('target-after-closure');

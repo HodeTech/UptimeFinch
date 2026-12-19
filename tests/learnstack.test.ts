@@ -72,6 +72,40 @@ test('education traffic keeps first valid terminal outcomes and suppresses small
   assert.equal(exporter.buffer.size, 0);
 });
 
+test('education traffic separates a late confirmation and prior collector loss from join timeouts across minutes', async () => {
+  for (const firstMinute of ['complete', 'incomplete', 'skipped'] as const) {
+    let sourceNow = START;
+    const source = new LearnStackExporter({ envId: 'learnstack-review' }, () => sourceNow);
+    sourceNow += 40_000;
+    const joining = { operation: 'cross-minute-join', contributor: 'fixture-school-0', startedAt: sourceNow, region: 'a' } as const;
+    assert.ok(source.admitJoin(joining));
+    sourceNow = START + MINUTE_MS;
+    if (firstMinute !== 'skipped') source.close(START, firstMinute === 'complete');
+    sourceNow += 10_000;
+    if (firstMinute === 'complete') assert.ok(source.observe({ ...joining, journey: 'join', result: 'confirmed', observedAt: START + 55_000 }));
+    for (const region of ['a', 'b'] as const) {
+      for (let index = 0; index < 20; index += 1) {
+        const sample = { operation: `join-${region}-${index}`, contributor: `fixture-school-${index % 5}`, region,
+          startedAt: START + MINUTE_MS, observedAt: sourceNow, journey: 'join', result: 'confirmed' } as const;
+        assert.ok(source.admitJoin(sample));
+        assert.ok(source.observe(sample));
+      }
+    }
+    sourceNow = START + 2 * MINUTE_MS;
+    source.close(START + MINUTE_MS, true);
+    const results: { series: string; counts: { ok: number; timeout: number } }[] = [];
+    await source.buffer.drain(async ({ body, idempotencyKey }) => {
+      results.push(body as (typeof results)[number]);
+      return { status: 202, receipt: { state: 'stored', id: idempotencyKey } };
+    });
+    assert.deepEqual(results.map(({ series }) => series), firstMinute === 'complete' ? ['join-a', 'join-b'] : ['join-b']);
+    assert.ok(results.every(({ counts }) => counts.ok === 20 && counts.timeout === 0));
+    sourceNow += 31 * MINUTE_MS;
+    assert.equal(source.admitJoin({ ...joining, operation: 'expired-admission', startedAt: START + 3 * MINUTE_MS }), false);
+    assert.ok(source.admitJoin({ ...joining, operation: 'fresh-admission', startedAt: sourceNow }));
+  }
+});
+
 test('LearnStack partial loss, private cohort gap and revoked exporter use unchanged M1 and tenant controls', async (t) => {
   let now = START - MINUTE_MS;
   const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-learnstack-'));

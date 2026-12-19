@@ -249,6 +249,12 @@ CREATE INDEX consent_submit_windows ON consent_submit_limits(network_digest,at);
     sql: `ALTER TABLE environment_retirements ADD COLUMN notice_cursor TEXT;
       ALTER TABLE environment_retirements ADD COLUMN cleanup_attempts INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    version: 9,
+    name: 'resumable_retirement_publication_fence',
+    sql: `ALTER TABLE environment_retirements ADD COLUMN fenced_at INTEGER;
+      UPDATE environment_retirements SET fenced_at=retired_at WHERE cleaned_at IS NOT NULL;`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

@@ -6,7 +6,7 @@ import type { StoreManager } from '../db/stores.ts';
 import { envDatabasePath } from '../config.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
 import { DAY_MS } from '../domain/time.ts';
-import { atomicFile, fsyncDirectory } from '../lib/atomic-file.ts';
+import { atomicFile } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { LocalMailSink } from './mail.ts';
@@ -88,12 +88,8 @@ export class Archives {
 
   fenceRetirement(envId: string): void {
     ensureDirectory(this.directory(envId));
-    atomicFile(this.retirementFile(envId), 'retired\n');
-  }
-
-  undoRetirementFence(envId: string): void {
-    fs.rmSync(this.retirementFile(envId), { force: true });
-    if (fs.existsSync(this.directory(envId))) fsyncDirectory(this.directory(envId));
+    const file = this.retirementFile(envId);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) atomicFile(file, 'retired\n');
   }
 
   capture(envId: string, forceCheckpoint = false): { revision: number; capturedAt: number; bytes: number; segment: boolean } {

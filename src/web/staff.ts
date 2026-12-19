@@ -296,13 +296,19 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
       return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retire">${escapeHtml(info.name)} · ${escapeHtml(envId)}</a></li>`];
     });
+    const retiredPrivacy = stores.registry.all<{ env_id: string }>('SELECT env_id FROM environment_retirements ORDER BY env_id').flatMap(({ env_id: envId }) => {
+      const info = stores.getEnvironmentInfo(envId);
+      if (!info || !grants.some((grant) => grant.role === 'privacy_reviewer' && covers(grant, { orgId: info.orgId, productId: info.productId, envId }))) return [];
+      return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retired-privacy">${escapeHtml(info.name)} · ${escapeHtml(envId)}</a></li>`];
+    });
     const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Fresh verification</h2>
       <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}${hidden('return', 'workspace')}
       <label for="fresh-code">Current authenticator code</label><input id="fresh-code" name="code" inputmode="numeric" required>
       <p><button>Verify for five minutes</button></p></form></section>` : '';
     return c.html(staffHtml('Status pages', settings + verify + (links.length ? `<ul class="rows">${links.join('')}</ul>`
       : '<p>No pages are available with your current access.</p>') + (retirementLinks.length
-      ? `<section class="card"><h2>Environment retirement</h2><ul>${retirementLinks.join('')}</ul></section>` : ''), session));
+      ? `<section class="card"><h2>Environment retirement</h2><ul>${retirementLinks.join('')}</ul></section>` : '') + (retiredPrivacy.length
+      ? `<section class="card"><h2>Deletion requests for retired environments</h2><ul>${retiredPrivacy.join('')}</ul></section>` : ''), session));
   });
 
   function retirementPage(c: Context, session: StaffSession, envId: string, message = '', approval = '', status: 200 | 409 | 412 = 200) {
@@ -315,7 +321,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <label for="approval">Approval reference</label><input id="approval" name="approval" value="${escapeHtml(approval)}">
       <p><button name="action" value="request">Request retirement</button> <button name="action" value="approve">Approve retirement</button>
       <button name="action" value="apply">Retire environment</button></p></form>`
-      : `<p>Retirement recorded at ${timeTag(formatUtc(target.retiredAt))}.</p>`;
+      : `<p>Retirement authorized at ${timeTag(formatUtc(target.retiredAt))}.</p><p>${target.cleanupComplete ? 'Local cleanup complete.' :
+        target.publicationWithdrawn ? 'Publication is withdrawn. Local cleanup is pending.' : 'Staff and producer access is disabled. Publication withdrawal is pending.'}</p>`;
     return c.html(staffHtml(`Retire ${name}`, `<p>Environment <code>${escapeHtml(envId)}</code></p>
       ${message ? `<p role="${status === 200 ? 'status' : 'alert'}">${escapeHtml(message)}</p>` : ''}${state}
       <p><a href="/staff">Back to status pages</a></p>`, session), status);
@@ -338,12 +345,31 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     }
     if (action !== 'apply') throw new AppError(422, 'invalid', 'retirement action unavailable');
     try {
-      const result = retirement.apply(session, envId, approvalId);
-      return retirementPage(c, session, envId, result.cleanupComplete ? 'Local cleanup complete.' : 'Publication is withdrawn. Local cleanup is pending.');
+      retirement.apply(session, envId, approvalId);
+      return retirementPage(c, session, envId);
     } catch (error) {
       if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 412)) throw error;
       return retirementPage(c, session, envId, error.message, approvalId, error.status);
     }
+  });
+
+  app.get('/staff/environments/:env/retired-privacy', (c) => {
+    const session = user(c);
+    const env = c.req.param('env');
+    const items = retirement.privacyRequests(session, env);
+    const rows = items.map((item) => `<li>${escapeHtml(item.title_en)} · ${timeTag(formatUtc(Math.floor(item.requested_at / 1_000) * 1_000))}
+      <form method="post">${hidden('csrf', session.csrf)}${hidden('request', item.id)}<button>Record deletion review</button></form></li>`);
+    return c.html(staffHtml('Deletion requests for a retired environment', `<p>${escapeHtml(env)}</p>
+      ${rows.length ? `<ul class="rows">${rows.join('')}</ul>` : '<p>No pending deletion requests.</p>'}
+      <p><a href="/staff">Back to status pages</a></p>`, session));
+  });
+  app.post('/staff/environments/:env/retired-privacy', async (c) => {
+    const session = user(c);
+    const form = await readForm(c, 4_096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    const env = c.req.param('env');
+    retirement.reviewDeletion(session, env, field(form, 'request'));
+    return c.redirect(`/staff/environments/${env}/retired-privacy`, 303);
   });
   function workspace(c: Context, session: StaffSession, env: string, pageId: string, submitted?: Record<string, unknown>, message?: string, conflict = false) {
     const { page, scope } = scopeFor(session, env, pageId);

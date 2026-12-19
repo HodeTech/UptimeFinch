@@ -55,6 +55,16 @@ export class LocalMailSink {
   }
 
   minimize(id: string): void {
-    if (this.receipt(id)) atomicFile(safeDataPath(this.directory, `${id}.json`), JSON.stringify({ id, kind: 'notice', minimized: true }));
+    const file = safeDataPath(this.directory, `${id}.json`);
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size > 16_384) throw new Error('notice copy is invalid');
+      const copy = JSON.parse(fs.readFileSync(file, 'utf8')) as { id?: string; kind?: string; minimized?: boolean };
+      if (copy.id !== id || copy.kind !== 'notice') throw new Error('notice copy identity changed');
+      if (copy.minimized === true && Object.keys(copy).length === 3) return;
+      atomicFile(file, JSON.stringify({ id, kind: 'notice', minimized: true }));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
   }
 }

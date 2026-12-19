@@ -55,7 +55,8 @@ export class PublishedBindings {
 
   owns(hostname: string, binding: { envId: string; id: string; generation: number }): boolean {
     const existing = this.read(hostname);
-    return !existing || (existing.envId === binding.envId && existing.id === binding.id && existing.generation === binding.generation);
+    return existing ? existing.envId === binding.envId && existing.id === binding.id && existing.generation === binding.generation
+      : !fs.statSync(this.file(hostname), { throwIfNoEntry: false });
   }
 
   private environmentFence(envId: string) {
@@ -64,12 +65,8 @@ export class PublishedBindings {
 
   closeEnvironment(envId: string): void {
     ensureDirectory(this.directory);
-    atomicFile(this.environmentFence(envId), 'retired\n');
-  }
-
-  undoEnvironmentClose(envId: string): void {
-    fs.rmSync(this.environmentFence(envId), { force: true });
-    if (fs.existsSync(this.directory)) fsyncDirectory(this.directory);
+    const file = this.environmentFence(envId);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) atomicFile(file, 'retired\n');
   }
 
   trialFor(hostname: string): string | undefined {
