@@ -199,6 +199,15 @@ test('dependencies propagate across multiple tiers and collect missing flags', (
   assert.deepEqual(states.get('runtime')?.missingRegions, ['a', 'b']);
   assert.equal(states.get('family')?.state, 'unknown');
   assert.deepEqual(states.get('family')?.missingRegions, ['a', 'b']);
+  const newerFailure = { ...failVote('a'), observedAt: 8_004 };
+  const olderFailure = { ...failVote('a'), observedAt: 1_004 };
+  const failures = computeEffectiveRaw(graph, {
+    probeVotes: {
+      g: { a: newerFailure, b: { ...newerFailure, region: 'b' } },
+      rt: { a: olderFailure, b: { ...olderFailure, region: 'b' } },
+    },
+  });
+  assert.equal(failures.get('family')?.inheritedEvidenceAt, newerFailure.observedAt);
 });
 
 test('manual components stay unknown even with measured dependencies', () => {

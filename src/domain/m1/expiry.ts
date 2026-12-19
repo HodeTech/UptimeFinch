@@ -15,10 +15,11 @@ export interface ExpiryEvidence {
 }
 
 export function freshnessEvidenceAt(evidence: ExpiryEvidence): number | null {
-  if (evidence.inheritedFailure && evidence.inheritedEvidenceAt != null) {
-    return evidence.inheritedEvidenceAt;
-  }
-  return evidence.evidenceAt;
+  const inheritedAt = evidence.inheritedEvidenceAt;
+  if (evidence.inheritedFailure) return inheritedAt ?? null;
+  if (inheritedAt == null) return evidence.evidenceAt;
+  if (evidence.evidenceAt === null) return inheritedAt;
+  return Math.max(inheritedAt, evidence.evidenceAt);
 }
 
 function pageExpiresAt(generatedAt: number, watermarkAt: number | null): number {
@@ -86,7 +87,9 @@ export function applyEvidenceExpiry<T extends ExpirableState>(
     const expired =
       evidenceAt === null || now >= evidenceAt + EVIDENCE_TTL_MS;
     if (!expired) {
-      return { ...item, expired: false, state: item.state };
+      const directExpired = item.evidenceAt === null || now >= item.evidenceAt + EVIDENCE_TTL_MS;
+      const inherited = directExpired && item.inheritedEvidenceAt != null;
+      return { ...item, inheritedFailure: item.inheritedFailure || inherited, expired: false, state: item.state };
     }
     return { ...item, expired: true, state: 'unknown' as RawState };
   });

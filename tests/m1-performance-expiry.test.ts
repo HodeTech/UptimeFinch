@@ -169,6 +169,13 @@ test('evidence expiry marks old leaves unknown at the exact boundary except fres
         inheritedFailure: true,
         inheritedEvidenceAt: now - EVIDENCE_TTL_MS,
       },
+      {
+        key: 'fresh-required-failure',
+        state: 'down' as const,
+        evidenceAt: now - EVIDENCE_TTL_MS,
+        inheritedFailure: false,
+        inheritedEvidenceAt: now - 100_000,
+      },
       { key: 'manual', state: 'unknown' as const, manual: true, evidenceAt: null },
     ],
     now,
@@ -182,6 +189,8 @@ test('evidence expiry marks old leaves unknown at the exact boundary except fres
   assert.equal(byKey.get('inherited')?.state, 'down');
   assert.equal(byKey.get('inherited')?.expired, false);
   assert.equal(byKey.get('inherited-old')?.state, 'unknown');
+  assert.equal(byKey.get('fresh-required-failure')?.state, 'down');
+  assert.equal(byKey.get('fresh-required-failure')?.inheritedFailure, true);
   assert.equal(byKey.get('manual')?.expired, false);
   assert.equal(byKey.get('manual')?.state, 'unknown');
   const manualDown = applyEvidenceExpiry(

@@ -61,7 +61,7 @@ Commit event, key digest and pending evaluation cursor together. Reply 202 `{"id
 
 ## Public read
 
-Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and freshness state. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Expired responses use no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
+Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and the effective representation after freshness checks. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Page-wide expiry uses no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
 
 ```json
 {

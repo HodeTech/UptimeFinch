@@ -203,6 +203,8 @@ test('public status validator enforces bounded arrays and required keys', () => 
   const [notice] = base.notices as Record<string, unknown>[];
   expectInvalid(() => validatePublicStatusV1({ ...base, notices: [{ ...notice, impact: 'down' }] }));
   expectInvalid(() => validatePublicStatusV1({ ...base, notices: [{ ...notice, keys: ['family-a', 'family-a'] }] }));
+  expectInvalid(() => validatePublicStatusV1({ ...base, notices: [{ ...notice, keys: ['private-key'] }] }));
+  expectInvalid(() => validatePublicStatusV1({ ...base, notices: [{ ...notice, text: '<b>status</b>' }] }));
 });
 
 test('strict JSON parser rejects duplicate keys and oversize bodies', () => {

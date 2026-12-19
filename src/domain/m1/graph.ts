@@ -218,12 +218,11 @@ export function computeEffectiveRaw(
       for (const region of dependencyState.failedRegions) failed.add(region);
       if (dependencyState.state === 'down') {
         inheritedFrom.push(dependency);
-        const candidate = dependencyState.inheritedFailure
-          ? (dependencyState.inheritedEvidenceAt ?? null)
-          : dependencyState.evidenceAt;
-        if (candidate !== null) {
-          inheritedEvidenceAt =
-            inheritedEvidenceAt === null ? candidate : Math.max(inheritedEvidenceAt, candidate);
+        const direct = dependencyState.ownState === 'down' ? dependencyState.evidenceAt : null;
+        for (const candidate of [direct, dependencyState.inheritedEvidenceAt]) {
+          if (candidate != null) {
+            inheritedEvidenceAt = inheritedEvidenceAt === null ? candidate : Math.max(inheritedEvidenceAt, candidate);
+          }
         }
       }
     }

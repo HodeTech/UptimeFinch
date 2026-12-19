@@ -8,7 +8,8 @@ Each entry states the repository revision, the exact command, the observed resul
 
 ## Step 1 · Foundation and M1
 
-- Revision: `9a28ea5` (implementation); review fixes recorded in the next commit.
-- Command: `npm run check` (`tsc --noEmit`, `oxlint src tests scripts`, Node test runner).
-- Observed result: type check, lint and 50 tests passed; deterministic M1 math covered month arithmetic, thresholds, union/overlap, gaps, delayed recovery, late corrections, performance percentiles, expiry and strict UTC handling.
-- External gates: all operational gates remain unverified; only local synthetic fixtures were exercised.
+- Implementation revisions `9a28ea5` and `9216bb2`, first-round fixes `2cab111`, followed by the second-round fix commit.
+- `npm run check` passed on clean archives with the pinned local dependency installation. The first-round baseline passed 68 tests and the second-round baseline passed 70. Both rounds used separate measurement and contract reviewers.
+- An independent 43,200-slot November replay returned the expected gateway and family downtime of 10/50/10 minutes for disjoint failures and 10/45/10 minutes for overlapping failures. The gap fixture had 43,150 known minutes and 99.884% coverage. All four tracked v1 JSON fixtures matched their canonical examples.
+- First-round fixes covered leaf and page expiry, replay and configuration streaks, closed traffic minutes, early-year time conversion, editorial deadlines and initial administrator quorum. Second-round fixes preserved current dependency failures after direct evidence expiry, retained staff request ratios for small complete populations and screened current public notice fields.
+- External evidence is unverified for the paired Portal fixture, second production runtime, real identity, infrastructure and hosting qualification.

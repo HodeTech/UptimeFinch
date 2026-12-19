@@ -66,6 +66,15 @@ function stringField(object: Record<string, unknown>, key: string, min: number, 
   return value;
 }
 
+function noticeText(object: Record<string, unknown>): string {
+  const value = stringField(object, 'text', 1, 1000);
+  if (/[<>]/u.test(value)) fail('text must be plain text without HTML', 'text');
+  if (/(?:https?|javascript|data):/iu.test(value)) fail('text must not contain arbitrary URLs', 'text');
+  // eslint-disable-next-line no-control-regex -- Reject control characters except whitespace used in prose.
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)) fail('text contains forbidden control characters', 'text');
+  return value;
+}
+
 function idField(object: Record<string, unknown>, key: string): string {
   const value = object[key];
   if (!isContractId(value)) fail(`${key} must be a lowercase opaque id`, key);
@@ -346,11 +355,7 @@ export function validateEditorialCommandV1(input: unknown): ValidatedEditorialCo
     keys.push(entry);
   }
   const lang = enumField(object, 'lang', ['en', 'tr'] as const);
-  const text = stringField(object, 'text', 1, 1000);
-  if (/[<>]/u.test(text)) fail('text must be plain text without HTML', 'text');
-  if (/(?:https?|javascript|data):/iu.test(text)) fail('text must not contain arbitrary URLs', 'text');
-  // eslint-disable-next-line no-control-regex -- Reject control characters except whitespace used in prose.
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) fail('text contains forbidden control characters', 'text');
+  const text = noticeText(object);
   const notify = booleanField(object, 'notify');
   const reason = enumField(object, 'reason', EDITORIAL_REASONS);
   let nextAt: number | null;
@@ -483,7 +488,8 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
     }
     return { key, label, state: itemState, last };
   });
-  if (new Set(components.map((component) => component.key)).size !== components.length) {
+  const publicKeys = new Set(components.map((component) => component.key));
+  if (publicKeys.size !== components.length) {
     fail('components must have distinct keys', 'components');
   }
   if (stale && (state !== 'unknown' || components.some((component) => component.state !== 'unknown'))) {
@@ -502,10 +508,10 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
       fail('notice keys must be a bounded distinct list', 'notices.keys');
     }
     const noticeKeys = keysRaw.map((value) => {
-      if (!isContractId(value)) fail('notice key must be an opaque id', 'notices.keys');
+      if (!isContractId(value) || !publicKeys.has(value)) fail('notice key must identify a visible component', 'notices.keys');
       return value;
     });
-    const text = stringField(item, 'text', 1, 1000);
+    const text = noticeText(item);
     utcField(item, 'published');
     const notice: PublicStatusNotice = {
       key,
@@ -516,6 +522,9 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
       published: item.published as string,
     };
     if ('next' in item) {
+      if (stage === 'scheduled' || stage === 'resolved' || stage === 'completed' || stage === 'cancelled') {
+        fail('notice stage has no next update deadline', 'notices.next');
+      }
       utcField(item, 'next');
       notice.next = item.next as string;
     }
@@ -531,6 +540,9 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
         (notice.begins !== undefined && notice.ends !== undefined &&
           (!isMinuteAligned(parseUtc(notice.begins)) || !isMinuteAligned(parseUtc(notice.ends)) || notice.ends <= notice.begins))) {
       fail('notice maintenance requires ordered minute bounds', 'notices.begins');
+    }
+    if (stage === 'scheduled' && notice.begins === undefined) {
+      fail('scheduled notice requires maintenance bounds', 'notices.begins');
     }
     if ('impact' in item) notice.impact = enumField(item, 'impact', RAW_STATES);
     if ('until' in item) {

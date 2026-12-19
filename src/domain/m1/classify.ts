@@ -109,6 +109,6 @@ export interface TrafficRequestSuccess {
 
 export function requestSuccess(totalOk: number, totalN: number): TrafficRequestSuccess {
   const sufficient = totalN >= 20;
-  const ratio = sufficient ? totalOk / totalN : null;
+  const ratio = totalN > 0 ? totalOk / totalN : null;
   return { ok: totalOk, N: totalN, ratio, sufficient };
 }
