@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createConfig } from '../src/config.ts';
+import { parseUtc } from '../src/domain/time.ts';
+import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
+import { AppError } from '../src/lib/errors.ts';
+import { createRuntime } from '../src/runtime.ts';
+import { roleGrantChange } from '../src/services/controls.ts';
+import { createPublicApp, ReadOnlyBindings } from '../src/web/public.ts';
+import { createStaffApp } from '../src/web/staff.ts';
+
+function fixture(t: TestContext) {
+  let now = parseUtc('2026-12-01T10:00:00Z');
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'status-tide-'));
+  const config = createConfig({ dataDir, clock: () => now, secret: 'synthetic-tests-B7vXF9wY87' });
+  const runtime = createRuntime(config);
+  const pages = ['alpha', 'beta'].map((productId) => runtime.registry.seedPage({
+    orgId: 'review', productId, envId: `${productId}-review`, productName: productId,
+    environmentName: 'Review environment', key: 'status', titles: { en: `${productId} status`, tr: `${productId} durumu` },
+    hostname: `${productId}.localhost`, fallbackUrl: `http://${productId}-bulletin.localhost:8787/`,
+    items: [
+      { key: 'entry', kind: 'measured', labels: { en: `${productId} entry`, tr: `${productId} giriş` } },
+      { key: 'billing', kind: 'manual', labels: { en: 'Billing', tr: 'Ödemeler' } },
+    ],
+  }));
+  const bindings = new ReadOnlyBindings(config.registryDbPath, config.clock);
+  const app = createPublicApp(config, bindings);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.projector);
+  t.after(() => {
+    bindings.close();
+    runtime.stores.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  return {
+    ...runtime, config, app, staffApp,
+    alpha: pages[0]!, beta: pages[1]!,
+    move: (ms: number) => { now += ms; },
+  };
+}
+
+type Fixture = ReturnType<typeof fixture>;
+
+async function users(f: Fixture) {
+  const accounts = await f.staff.bootstrap('review', [
+    { email: 'one@example.test', displayName: 'Local One' },
+    { email: 'two@example.test', displayName: 'Local Two' },
+  ]);
+  const [one, two] = accounts;
+  assert.ok(one && two);
+  const login = async (account: { email: string; password: string; totpSecret: string }) => {
+    const challenge = await f.staff.beginLogin(account.email, account.password);
+    return f.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, f.config.clock() - 30_000));
+  };
+  const [requester, reviewer] = await Promise.all([login(one), login(two)]);
+  f.staff.reverify(requester.session, totpCode(one.totpSecret, f.config.clock()));
+  f.staff.reverify(reviewer.session, totpCode(two.totpSecret, f.config.clock()));
+  const publisher = await f.staff.invite(requester.session, 'review', 'publisher@example.test', 'Local Publisher');
+  return { requester, reviewer, publisher, login, admins: [one, two] as const };
+}
+
+async function authorizePublisher(f: Fixture) {
+  const people = await users(f);
+  const ends = f.config.clock() + 60 * 60_000;
+  const change = roleGrantChange(people.publisher.id, 'communications_owner', f.alpha, ends);
+  const id = f.controls.request(people.requester.session, change);
+  f.controls.approve(people.reviewer.session, id, change);
+  const grant = f.controls.grant(people.requester.session, id, people.publisher.id, 'communications_owner', f.alpha, ends);
+  return { ...people, grant, publisherLogin: await people.login(people.publisher) };
+}
+
+test('independent cold reads bind duplicate aliases and stale no-script pages to the correct host', async (t) => {
+  const f = fixture(t);
+  for (const scope of [f.alpha, f.beta]) f.projector.publish(scope);
+  const alpha = await f.app.request('http://alpha.localhost/v1/status');
+  const beta = await f.app.request('http://beta.localhost/v1/status');
+  assert.equal(alpha.status, 200);
+  assert.equal(beta.status, 200);
+  assert.equal((await alpha.json() as { components: { label: string }[] }).components[0]?.label, 'alpha entry');
+  assert.equal((await beta.json() as { components: { label: string }[] }).components[0]?.label, 'beta entry');
+  const tag = alpha.headers.get('etag')!;
+  assert.equal((await f.app.request('http://alpha.localhost/v1/status', { headers: { 'if-none-match': tag } })).status, 304);
+  assert.equal((await f.app.request('http://beta.localhost/v1/status', { headers: { 'if-none-match': tag } })).status, 200);
+  assert.equal((await f.app.request('http://unknown.localhost/', { headers: { 'x-forwarded-host': 'alpha.localhost' } })).status, 404);
+  const en = await f.app.request('http://alpha.localhost/');
+  const tr = await f.app.request('http://alpha.localhost/?lang=tr');
+  assert.match(await en.text(), /No automated coverage/);
+  assert.match(await tr.text(), /<html lang="tr">/);
+  f.move(180_000);
+  const stale = await f.app.request('http://alpha.localhost/v1/status', { headers: { 'if-none-match': tag } });
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
+  assert.equal((await stale.json() as { stale: boolean }).stale, true);
+  f.stores.registry.run('UPDATE host_bindings SET generation = 2 WHERE hostname = ?', ['alpha.localhost']);
+  const missing = await f.app.request('http://alpha.localhost/');
+  assert.equal(missing.status, 503);
+  assert.match(await missing.text(), /alpha-bulletin\.localhost/);
+  assert.equal((await f.app.request('http://beta.localhost/')).status, 200);
+});
+
+test('staff sign-in requires second factor, approved origin and a live scope', async (t) => {
+  const f = fixture(t);
+  const p = await users(f);
+  assert.ok(p.requester.token);
+  assert.throws(() => f.staff.requireGrant(p.requester.session, f.alpha, ['communications_owner']), AppError);
+  const change = roleGrantChange(p.publisher.id, 'communications_owner', f.alpha, f.config.clock() + 3_600_000);
+  const id = f.controls.request(p.requester.session, change);
+  assert.throws(() => f.controls.approve(p.requester.session, id, change), AppError);
+  assert.throws(() => f.controls.approve(p.reviewer.session, id, { ...change, scope: f.beta }), AppError);
+  f.controls.approve(p.reviewer.session, id, change);
+  const grant = f.controls.grant(p.requester.session, id, p.publisher.id, 'communications_owner', f.alpha, Number(change.payload[1]));
+  assert.throws(() => f.controls.grant(p.requester.session, id, p.publisher.id, 'communications_owner', f.alpha, Number(change.payload[1])), AppError);
+  const login = await f.staff.beginLogin(p.publisher.email, p.publisher.password);
+  const code = totpCode(p.publisher.totpSecret, f.config.clock());
+  assert.throws(() => f.staff.finishLogin(login.challenge, 'unrelated', code), AppError);
+  const session = f.staff.finishLogin(login.challenge, login.csrf, code);
+  assert.throws(() => f.staff.finishLogin(login.challenge, login.csrf, code), AppError);
+  assert.throws(() => f.staff.checkMutation(session.session, 'http://other.localhost', session.session.csrf), AppError);
+  assert.throws(() => f.staff.requireGrant(session.session, f.beta, ['communications_owner']), AppError);
+  f.controls.revokeGrant(p.requester.session, grant, p.publisher.id);
+  assert.throws(() => f.staff.authenticate(session.token), AppError);
+});
+
+test('recovery consumes two independent factors and limits the session until all factors rotate', async (t) => {
+  const f = fixture(t);
+  const p = await authorizePublisher(f);
+  const [a, b] = p.admins;
+  const codes = f.stores.registry.transaction(() => f.staff.setRecoveryCodes(p.publisher.id, [a.id, b.id]));
+  assert.throws(() => f.staff.recover(p.publisher.email, [codes[0]!.code, codes[0]!.code]), AppError);
+  const recovery = f.staff.recover(p.publisher.email, [codes[0]!.code, codes[1]!.code]);
+  assert.throws(() => f.staff.recover(p.publisher.email, [codes[0]!.code, codes[1]!.code]), AppError);
+  assert.throws(() => f.staff.authenticate(p.publisherLogin.token), AppError);
+  assert.throws(() => f.staff.requireGrant(recovery.session, f.alpha, ['communications_owner']), AppError);
+  const secret = generateTotpSecret();
+  const password = 'synthetic-rotation-pw';
+  const replacements = await f.staff.rotateRecovery(recovery.session, password, secret, totpCode(secret, f.config.clock()));
+  assert.equal(replacements.length, 2);
+  assert.throws(() => f.staff.authenticate(recovery.token), AppError);
+  f.move(60_000);
+  const recovered = await p.login({ email: p.publisher.email, password, totpSecret: secret });
+  assert.equal(f.staff.requireGrant(recovered.session, f.alpha, ['communications_owner']).id, p.grant);
+});
+
+test('manual publication checks conflicts and keeps approved copy visible and private drafts out', async (t) => {
+  const f = fixture(t);
+  const p = await authorizePublisher(f);
+  const session = p.publisherLogin.session;
+  const body = {
+    schema: '1.0', action: 'publish', stage: 'investigating', report: 'notice-one',
+    keys: ['entry'], lang: 'en', text: 'Approved scope is under investigation.', notify: false,
+    reason: 'uncertain-impact', next: '2026-12-01T10:30:00Z',
+  };
+  const request = { session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 0, intent: 'intent-one', body };
+  const original = f.editorial.submit(request);
+  assert.deepEqual(f.editorial.submit(request), original);
+  assert.throws(() => f.editorial.submit({ ...request, intent: 'intent-stale' }), (e) => e instanceof AppError && e.status === 412);
+  assert.throws(() => f.editorial.submit({ ...request, pageId: f.beta.pageId }), (e) => e instanceof AppError && e.status === 403);
+  f.editorial.submit({ ...request, intent: 'intent-draft', expected: 1, body: { ...body, action: 'draft', text: 'Private draft.' } });
+  f.editorial.submit({ ...request, intent: 'intent-correction', expected: 2,
+    body: { ...body, action: 'correct', text: 'Corrected approved wording.', sourceRevision: 1, reason: 'correction' } });
+  f.projector.publish(f.alpha);
+  f.move(180_000);
+  const rendered = await f.app.request('http://alpha.localhost/?lang=tr');
+  const html = await rendered.text();
+  assert.match(html, /Corrected approved wording/);
+  assert.match(html, /Çeviri bekleniyor/);
+  assert.doesNotMatch(html, /Private draft|<script/u);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 3);
+  assert.ok(f.stores.registry.get('SELECT id FROM audit_events WHERE outcome = ?', ['denied']));
+  assert.equal(f.stores.environment(f.beta.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 0);
+});
+
+test('staff browser journey uses a host-only cookie and guarded update requests', async (t) => {
+  const f = fixture(t);
+  const { publisher } = await authorizePublisher(f);
+  const origin = f.config.staffOrigin;
+  const headers = { origin, 'content-type': 'application/x-www-form-urlencoded' };
+  const login = await f.staffApp.request(`${origin}/staff/login`, {
+    method: 'POST', headers, body: new URLSearchParams({ email: publisher.email, password: publisher.password }),
+  });
+  assert.equal(login.status, 303);
+  const challenge = login.headers.get('set-cookie')!.split(';')[0]!;
+  const verify = await f.staffApp.request(`${origin}/staff/verify`, { headers: { cookie: challenge } });
+  const csrf = /name="csrf" value="([^"]+)"/u.exec(await verify.text())?.[1];
+  assert.ok(csrf);
+  const finished = await f.staffApp.request(`${origin}/staff/verify`, {
+    method: 'POST', headers: { ...headers, cookie: challenge },
+    body: new URLSearchParams({ csrf, code: totpCode(publisher.totpSecret, f.config.clock()) }),
+  });
+  assert.equal(finished.status, 303);
+  const auth = finished.headers.getSetCookie().find((cookie) => cookie.startsWith('statustide-local='))!;
+  assert.match(auth, /HttpOnly/iu);
+  assert.match(auth, /SameSite=Strict/iu);
+  assert.doesNotMatch(auth, /Domain=/iu);
+  const cookie = auth.split(';')[0]!;
+  const dashboard = await f.staffApp.request(`${origin}/staff`, { headers: { cookie } });
+  const pages = await dashboard.text();
+  assert.match(pages, /alpha status/u);
+  assert.doesNotMatch(pages, /beta status/u);
+  const refused = await f.staffApp.request(`${origin}/v1/pages/${f.alpha.pageId}/updates?env=${f.alpha.envId}`, {
+    method: 'POST', headers: { ...headers, cookie, 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal(refused.status, 403);
+});

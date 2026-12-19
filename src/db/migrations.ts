@@ -1,0 +1,383 @@
+import type { Migration } from './database.ts';
+
+const AUDIT_TABLE = `
+CREATE TABLE audit_events (
+  id TEXT PRIMARY KEY,
+  org_id TEXT,
+  product_id TEXT,
+  env_id TEXT,
+  page_id TEXT,
+  actor_type TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'denied')),
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  at TEXT NOT NULL
+);
+CREATE INDEX audit_events_scope ON audit_events(env_id, at);
+CREATE INDEX audit_events_actor ON audit_events(actor_id, at);
+`;
+
+export const REGISTRY_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'registry_identity_and_registry',
+    sql: `
+CREATE TABLE organizations (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE products (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE environments (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  name TEXT NOT NULL,
+  is_production INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE staff_users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  totp_secret_encrypted TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'removed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE mfa_challenges (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES staff_users(id),
+  token_hash TEXT NOT NULL UNIQUE,
+  csrf_token TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES staff_users(id),
+  token_hash TEXT NOT NULL UNIQUE,
+  csrf_token TEXT NOT NULL,
+  mfa_verified INTEGER NOT NULL DEFAULT 1,
+  recovery_used INTEGER NOT NULL DEFAULT 0,
+  requires_rotation INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_verified_at TEXT NOT NULL,
+  idle_expires_at TEXT NOT NULL,
+  absolute_expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX sessions_user ON sessions(user_id, revoked_at);
+CREATE TABLE recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES staff_users(id),
+  custodian_user_id TEXT NOT NULL REFERENCES staff_users(id),
+  code_hash TEXT NOT NULL UNIQUE,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX recovery_codes_target ON recovery_codes(user_id, used_at);
+CREATE TABLE role_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES staff_users(id),
+  role TEXT NOT NULL CHECK (role IN ('org_admin', 'product_operator', 'responder', 'communications_owner', 'privacy_reviewer')),
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  product_id TEXT,
+  env_id TEXT,
+  page_id TEXT,
+  expires_at TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  granted_by TEXT NOT NULL,
+  approved_by TEXT NOT NULL,
+  approval_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX role_grants_user ON role_grants(user_id, active);
+CREATE TABLE control_approvals (
+  id TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  scope_json TEXT NOT NULL,
+  resource_version TEXT,
+  payload_digest TEXT NOT NULL,
+  requested_by TEXT NOT NULL,
+  approved_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  approved_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  status TEXT NOT NULL CHECK (status IN ('approved', 'used', 'revoked', 'expired'))
+);
+CREATE INDEX control_approvals_target ON control_approvals(action, target_type, target_id);
+CREATE TABLE api_credentials (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL REFERENCES environments(id),
+  producer TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('runner', 'exporter', 'aggregate')),
+  series_allowlist_json TEXT NOT NULL,
+  origin TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT,
+  UNIQUE (env_id, producer)
+);
+CREATE TABLE host_bindings (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL REFERENCES environments(id),
+  page_id TEXT NOT NULL,
+  hostname TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('reserved', 'proved', 'prepared', 'active', 'suspended', 'retired')),
+  proof_token_hash TEXT,
+  proof_expires_at TEXT,
+  proof_verified_at TEXT,
+  proof_resolvers_json TEXT,
+  zone_controlled INTEGER NOT NULL DEFAULT 0,
+  cert_expires_at TEXT,
+  activated_at TEXT,
+  retired_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX host_bindings_live_name ON host_bindings(hostname) WHERE state != 'retired';
+CREATE INDEX host_bindings_page ON host_bindings(env_id, page_id, generation);
+${AUDIT_TABLE}
+`,
+  },
+  {
+    version: 2,
+    name: 'local_authority_guards',
+    sql: `
+ALTER TABLE staff_users ADD COLUMN last_totp_step INTEGER;
+ALTER TABLE sessions ADD COLUMN fresh_until TEXT;
+ALTER TABLE control_approvals ADD COLUMN requester_grant_id TEXT;
+ALTER TABLE control_approvals ADD COLUMN reviewer_grant_id TEXT;
+ALTER TABLE host_bindings ADD COLUMN public_key TEXT;
+ALTER TABLE host_bindings ADD COLUMN fallback_url TEXT;
+CREATE TABLE control_requests (
+  id TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  scope_json TEXT NOT NULL,
+  resource_version TEXT,
+  payload_digest TEXT NOT NULL,
+  requested_by TEXT NOT NULL,
+  requester_grant_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE rate_windows (
+  scope TEXT NOT NULL,
+  bucket INTEGER NOT NULL,
+  attempts INTEGER NOT NULL,
+  PRIMARY KEY (scope, bucket)
+);
+CREATE INDEX rate_windows_expiry ON rate_windows(bucket);
+`,
+  },
+];
+
+export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'environment_pages_editorial',
+    sql: `
+CREATE TABLE pages (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  title_tr TEXT NOT NULL,
+  brand_name TEXT NOT NULL DEFAULT '',
+  fallback_url TEXT NOT NULL DEFAULT '',
+  numeric_public_approved INTEGER NOT NULL DEFAULT 0,
+  numeric_approval_version INTEGER NOT NULL DEFAULT 0,
+  numeric_approved_by TEXT,
+  numeric_approved_at TEXT,
+  numeric_approval_reason TEXT,
+  editorial_version INTEGER NOT NULL DEFAULT 0,
+  projection_revision INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  retired_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (env_id, key)
+);
+CREATE TABLE page_groups (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  key TEXT NOT NULL,
+  label_en TEXT NOT NULL,
+  label_tr TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (env_id, page_id, key)
+);
+CREATE TABLE components (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('measured', 'manual')),
+  monitor_type TEXT CHECK (monitor_type IN ('probe', 'traffic')),
+  probe_series TEXT,
+  traffic_series TEXT,
+  traffic_region TEXT CHECK (traffic_region IN ('all', 'a', 'b')),
+  operation TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  retired_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (env_id, key)
+);
+CREATE TABLE dependencies (
+  env_id TEXT NOT NULL,
+  component_id TEXT NOT NULL REFERENCES components(id),
+  requires_component_id TEXT NOT NULL REFERENCES components(id),
+  PRIMARY KEY (env_id, component_id, requires_component_id)
+);
+CREATE TABLE page_items (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  component_id TEXT NOT NULL REFERENCES components(id),
+  public_key TEXT NOT NULL,
+  group_key TEXT,
+  label_en TEXT NOT NULL,
+  label_tr TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (env_id, page_id, public_key)
+);
+CREATE TABLE monitors (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  component_id TEXT NOT NULL REFERENCES components(id),
+  series TEXT NOT NULL,
+  monitor_type TEXT NOT NULL CHECK (monitor_type IN ('probe', 'traffic')),
+  region_scope TEXT NOT NULL CHECK (region_scope IN ('a', 'b', 'all', 'a,b')),
+  operation TEXT NOT NULL DEFAULT 'entry',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  retired_at TEXT,
+  UNIQUE (env_id, series)
+);
+CREATE TABLE map_revisions (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  retired_at TEXT,
+  data_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  published_at TEXT NOT NULL,
+  UNIQUE (env_id, key, revision)
+);
+CREATE TABLE releases (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  retired_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (env_id, key)
+);
+CREATE TABLE reports (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('incident', 'maintenance')),
+  status TEXT NOT NULL DEFAULT 'open',
+  current_stage TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  closed_at TEXT,
+  UNIQUE (env_id, page_id, key)
+);
+CREATE TABLE updates (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  report_id TEXT NOT NULL REFERENCES reports(id),
+  revision INTEGER NOT NULL,
+  logical_event_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('draft', 'publish', 'correct', 'translate')),
+  stage TEXT NOT NULL,
+  keys_json TEXT NOT NULL,
+  lang TEXT NOT NULL CHECK (lang IN ('en', 'tr')),
+  text TEXT NOT NULL,
+  notify INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  next_at TEXT,
+  begins_at TEXT,
+  ends_at TEXT,
+  impact TEXT,
+  until_at TEXT,
+  source_revision INTEGER,
+  author_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  public_visible INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (env_id, report_id, revision)
+);
+CREATE INDEX updates_page_public ON updates(env_id, page_id, public_visible);
+CREATE INDEX updates_report ON updates(env_id, report_id, revision);
+CREATE TABLE editorial_commands (
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  payload_digest TEXT NOT NULL,
+  response_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (env_id, page_id, command_id)
+);
+CREATE TABLE projection_requests (
+  id TEXT PRIMARY KEY,
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'published', 'failed')),
+  published_revision INTEGER,
+  published_at TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT
+);
+CREATE INDEX projection_requests_pending ON projection_requests(env_id, status, requested_at);
+${AUDIT_TABLE}
+`,
+  },
+  {
+    version: 2,
+    name: 'checked_projection_and_editorial_order',
+    sql: `
+ALTER TABLE pages ADD COLUMN last_published_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN numeric_granularity TEXT CHECK (numeric_granularity IN ('day', 'month'));
+ALTER TABLE updates ADD COLUMN approved_scope_json TEXT;
+ALTER TABLE updates ADD COLUMN authoritative_grant_id TEXT;
+CREATE INDEX updates_latest ON updates(page_id, public_visible, report_id, revision DESC);
+CREATE TABLE component_display (
+  component_id TEXT PRIMARY KEY REFERENCES components(id),
+  state TEXT NOT NULL,
+  last_at INTEGER,
+  inherited_failure INTEGER NOT NULL,
+  inherited_at INTEGER,
+  watermark INTEGER NOT NULL
+);
+`,
+  },
+];

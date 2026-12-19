@@ -13,4 +13,18 @@ StatusTide is a shared service for checking product health and communicating inc
 
 HodeTech owns StatusTide. The recommended design keeps the page and publisher outside the product deployment. A failed status service cannot stop product traffic. Relavium's 99.9% monthly gateway objective is internal. No customer uptime promise or commercial launch is authorized.
 
+## Run the synthetic reference locally
+
+Use Node 22.13 or later in the Node 22 line. Start from an empty local data directory.
+
+```sh
+npm ci
+export STATUSTIDE_SECRET="$(openssl rand -base64 32)"
+export STATUSTIDE_DATA_DIR="$(mktemp -d)"
+npm run seed
+npm start
+```
+
+Open the addresses printed by the seed command. It creates two separate synthetic audiences with the same page alias and writes one-time enrollment material to a restricted file in the data directory. Use the synthetic publisher credentials and an authenticator to preview an update on the Alpha page. Run `npm start -- --reader` to serve existing snapshots with the staff application disabled. Retain the same local data directory and configuration for readback.
+
 [Documentation map and evidence legend](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Safe reporting](SECURITY.md) · [Agent guidance](AGENTS.md)

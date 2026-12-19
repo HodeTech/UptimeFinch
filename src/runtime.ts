@@ -1,0 +1,39 @@
+import type { AppConfig } from './config.ts';
+import { StoreManager } from './db/stores.ts';
+import { AuditService } from './services/audit.ts';
+import { Controls } from './services/controls.ts';
+import { Editorial } from './services/editorial.ts';
+import { pageScope, Registry } from './services/registry.ts';
+import { Projector, SnapshotFiles } from './services/snapshots.ts';
+import { StaffAccess } from './services/staff.ts';
+
+export function createRuntime(config: AppConfig) {
+  const stores = new StoreManager(config);
+  const audit = new AuditService(stores, config.clock);
+  const staff = new StaffAccess(stores, audit);
+  const controls = new Controls(stores, staff, audit);
+  const registry = new Registry(stores, audit);
+  const editorial = new Editorial(stores, staff, audit);
+  const snapshots = new SnapshotFiles(config.snapshotDir, config.clock);
+  const projector = new Projector(stores, snapshots);
+
+  function flushProjections(): void {
+    for (const envId of stores.listEnvironmentIds()) {
+      const environment = stores.getEnvironmentInfo(envId);
+      if (!environment) continue;
+      const db = stores.environment(envId);
+      const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
+        WHERE env_id = ? AND status = 'pending' GROUP BY page_id ORDER BY MIN(requested_at) LIMIT 20`, [envId]);
+      for (const item of pending) {
+        try {
+          projector.publish(pageScope(environment, item.page_id));
+        } catch {
+          db.run(`UPDATE projection_requests SET attempts = attempts + 1, last_error = 'unavailable'
+            WHERE env_id = ? AND page_id = ? AND status = 'pending'`, [envId, item.page_id]);
+        }
+      }
+    }
+  }
+
+  return { stores, audit, staff, controls, registry, editorial, snapshots, projector, flushProjections };
+}

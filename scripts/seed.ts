@@ -1,0 +1,55 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadConfigFromEnv } from '../src/config.ts';
+import { createRuntime } from '../src/runtime.ts';
+
+const config = loadConfigFromEnv();
+const runtime = createRuntime(config);
+const { stores, registry, staff, audit } = runtime;
+const fixtureFile = path.join(config.dataDir, 'local-staff-enrollment.json');
+if (stores.listEnvironmentIds().length > 0) {
+  stores.close();
+  throw new Error('seed requires a new synthetic data directory');
+}
+const descriptor = fs.openSync(fixtureFile, 'wx', 0o600);
+try {
+  const orgId = 'local-review';
+  const scopes = ['alpha', 'beta'].map((key) => registry.seedPage({
+    orgId, productId: key, envId: `${key}-review`, productName: key === 'alpha' ? 'Alpha' : 'Beta',
+    environmentName: 'Synthetic review', key: 'status',
+    titles: { en: `${key === 'alpha' ? 'Alpha' : 'Beta'} service status`, tr: `${key === 'alpha' ? 'Alpha' : 'Beta'} hizmet durumu` },
+    hostname: `${key}.localhost`, fallbackUrl: `http://${key}-bulletin.localhost:${config.port}/`,
+    items: [
+      { key: 'entry', labels: { en: 'Service entry', tr: 'Hizmet girişi' }, kind: 'measured' },
+      { key: 'support', labels: { en: 'Support', tr: 'Destek' }, kind: 'manual' },
+    ],
+  }));
+  const first = scopes[0]!;
+  const administrators = await staff.bootstrap(orgId, [
+    { email: 'review-admin-one@example.test', displayName: 'Review administrator one' },
+    { email: 'review-admin-two@example.test', displayName: 'Review administrator two' },
+  ]);
+  const firstAdmin = administrators[0]!;
+  const secondAdmin = administrators[1]!;
+  const challenge = await staff.beginLogin(firstAdmin.email, firstAdmin.password);
+  const { totpCode } = await import('../src/lib/crypto.ts');
+  const now = Math.floor(config.clock() / 1_000) * 1_000;
+  const login = staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(firstAdmin.totpSecret, now - 30_000));
+  staff.reverify(login.session, totpCode(firstAdmin.totpSecret, now));
+  const publisher = await staff.invite(login.session, orgId, 'review-publisher@example.test', 'Alpha communications owner');
+  stores.registry.transaction(() => {
+    const expires = Math.floor(config.clock() / 1_000) * 1_000 + 24 * 60 * 60_000;
+    const grantId = staff.insertGrant(publisher.id, 'communications_owner', first, 'local-seed', 'local-seed', 'bootstrap', expires);
+    audit.record({ scope: first, actor: { type: 'bootstrap', id: 'local-seed' }, action: 'staff.fixture-grant',
+      targetType: 'staff', targetId: publisher.id, outcome: 'allowed', detail: { grantId } }, 'registry');
+  });
+  const recovery = stores.registry.transaction(() => staff.setRecoveryCodes(publisher.id, [firstAdmin.id, secondAdmin.id]));
+  fs.writeFileSync(descriptor, JSON.stringify({ administrators, publisher, recovery }, null, 2));
+  fs.fsyncSync(descriptor);
+  for (const scope of scopes) runtime.projector.publish(scope);
+  process.stdout.write(`Synthetic enrollment file created at ${fixtureFile}.\n`);
+  process.stdout.write(`Reader http://alpha.localhost:${config.port}/\nStaff ${config.staffOrigin}/staff/login\n`);
+} finally {
+  fs.closeSync(descriptor);
+  stores.close();
+}

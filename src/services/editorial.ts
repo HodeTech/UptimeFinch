@@ -1,0 +1,210 @@
+import { randomUUID } from 'node:crypto';
+import { isContractId, validateEditorialCommandV1, type ValidatedEditorialCommandV1 } from '../domain/contracts.ts';
+import { overrideExpiryAt } from '../domain/m1/expiry.ts';
+import { formatUtc, parseUtc } from '../domain/time.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import { AppError } from '../lib/errors.ts';
+import type { StoreManager } from '../db/stores.ts';
+import type { AuditService } from './audit.ts';
+import { pageFor, requestProjection, type PageScope } from './registry.ts';
+import type { StaffAccess, StaffSession } from './staff.ts';
+
+export interface EditorialReceipt {
+  report: string;
+  revision: number;
+  editorialVersion: number;
+  projection: 'private' | 'pending';
+}
+
+export interface PublicUpdateRow {
+  report_key: string;
+  revision: number;
+  logical_event_id: string;
+  action: 'publish' | 'correct' | 'translate';
+  stage: string;
+  keys_json: string;
+  lang: 'en' | 'tr';
+  text: string;
+  created_at: string;
+  next_at: string | null;
+  begins_at: string | null;
+  ends_at: string | null;
+  impact: 'down' | 'degraded' | 'operational' | 'unknown' | null;
+  until_at: string | null;
+  source_revision: number | null;
+}
+
+interface ReportRow {
+  id: string;
+  kind: 'incident' | 'maintenance';
+  current_stage: string | null;
+  closed_at: string | null;
+}
+
+const TERMINAL = new Set(['resolved', 'completed', 'cancelled']);
+const MAINTENANCE = new Set(['scheduled', 'active', 'awaiting-verification', 'completed', 'cancelled']);
+const TRANSITIONS: Record<string, readonly string[]> = {
+  investigating: ['investigating', 'identified', 'monitoring'],
+  identified: ['identified', 'monitoring'],
+  monitoring: ['monitoring', 'resolved', 'investigating'],
+  resolved: ['investigating'],
+  scheduled: ['scheduled', 'active', 'cancelled'],
+  active: ['active', 'awaiting-verification'],
+  'awaiting-verification': ['awaiting-verification', 'completed'],
+};
+
+function timestamp(value: number | undefined | null): string | null {
+  return value == null ? null : formatUtc(value);
+}
+
+function validatePublication(command: ValidatedEditorialCommandV1, report: ReportRow | undefined, now: number) {
+  const stage = command.stage;
+  const stageBefore = report?.current_stage;
+  if (command.nextAt !== null && command.nextAt <= now) {
+    throw new AppError(422, 'invalid', 'next update must be in the future');
+  }
+  if (command.untilAt !== undefined) {
+    try {
+      overrideExpiryAt(now, command.untilAt);
+    } catch {
+      throw new AppError(422, 'invalid', 'reported impact expiry must be within one hour');
+    }
+    if (command.impact === 'operational' || (command.reason === 'uncertain-impact' && command.impact === 'down')) {
+      throw new AppError(422, 'invalid', 'reported impact must reflect verified disruption or uncertainty');
+    }
+  }
+  if (command.reason === 'uncertain-impact' && stage !== 'investigating') {
+    throw new AppError(422, 'invalid', 'uncertain impact must remain under investigation');
+  }
+  if (command.action !== 'publish') return;
+  if ((!stageBefore && stage !== 'investigating' && stage !== 'scheduled') ||
+      (stageBefore && !TRANSITIONS[stageBefore]?.includes(stage))) {
+    throw new AppError(409, 'conflict', 'editorial stage cannot follow the current stage');
+  }
+  if (stageBefore === 'resolved' && (report?.closed_at == null || now - parseUtc(report.closed_at) > 30 * 60_000)) {
+    throw new AppError(409, 'conflict', 'open a separate report for a new incident');
+  }
+  if (stage === 'scheduled' && command.beginsAt !== undefined && command.beginsAt <= now) {
+    throw new AppError(422, 'invalid', 'schedule maintenance before it begins');
+  }
+}
+
+export class Editorial {
+  constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService) {}
+
+  submit(input: { session: StaffSession; envId: string; pageId: string; expected: number; intent: string; body: unknown }): EditorialReceipt {
+    const { session, envId, pageId, expected, intent } = input;
+    const actor = { type: 'staff' as const, id: session.userId };
+    let authorizedScope: PageScope | undefined;
+    try {
+      if (!isContractId(intent) || !Number.isSafeInteger(expected) || expected < 0) {
+        throw new AppError(422, 'invalid', 'editorial intent and version required');
+      }
+      const command = validateEditorialCommandV1(input.body);
+      const digest = sha256Hex(JSON.stringify(command));
+      return this.stores.registry.transaction(() => {
+        const target = pageFor(this.stores, envId, pageId);
+        if (!target) throw new AppError(403, 'scope', 'access denied for this page');
+        const { scope } = target;
+        authorizedScope = scope;
+        const grant = this.staff.requireGrant(session, scope, command.action === 'draft'
+          ? ['responder', 'communications_owner'] : ['communications_owner']);
+        const db = this.stores.environment(envId);
+        return db.transaction(() => {
+          const prior = db.get<{ actor_id: string; payload_digest: string; response_json: string }>(
+            'SELECT actor_id, payload_digest, response_json FROM editorial_commands WHERE env_id = ? AND page_id = ? AND command_id = ?',
+            [envId, pageId, intent],
+          );
+          if (prior) {
+            if (prior.actor_id !== session.userId || prior.payload_digest !== digest) {
+              throw new AppError(409, 'conflict', 'editorial intent already used');
+            }
+            return JSON.parse(prior.response_json) as EditorialReceipt;
+          }
+          if (db.run('UPDATE pages SET editorial_version = editorial_version + 1 WHERE env_id = ? AND id = ? AND active = 1 AND editorial_version = ?',
+            [envId, pageId, expected]).changes !== 1) {
+            throw new AppError(412, 'version', 'page changed since preview');
+          }
+          const allowedKeys = new Set(db.all<{ public_key: string }>(`SELECT p.public_key FROM page_items p
+            JOIN components c ON p.component_id = c.id AND p.env_id = c.env_id
+            WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1`, [envId, pageId]).map((item) => item.public_key));
+          if (command.keys.some((key) => !allowedKeys.has(key))) {
+            throw new AppError(422, 'invalid', 'select active page components');
+          }
+          const now = Math.floor(this.stores.config.clock() / 1000) * 1000;
+          const at = formatUtc(now);
+          const report = db.get<ReportRow>('SELECT * FROM reports WHERE env_id = ? AND page_id = ? AND key = ?',
+            [envId, pageId, command.report]);
+          const kind = MAINTENANCE.has(command.stage) ? 'maintenance' : 'incident';
+          if (report && report.kind !== kind) throw new AppError(409, 'conflict', 'report has a different type');
+          if (kind === 'maintenance' && command.beginsAt === undefined) {
+            throw new AppError(422, 'invalid', 'maintenance requires a time range');
+          }
+          if (kind === 'incident' && command.beginsAt !== undefined) {
+            throw new AppError(422, 'invalid', 'incident cannot carry a maintenance interval');
+          }
+          let source: PublicUpdateRow | undefined;
+          if (command.sourceRevision !== undefined) {
+            source = db.get<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id = u.report_id
+              WHERE r.env_id = ? AND r.page_id = ? AND r.id = ? AND u.revision = ? AND u.public_visible = 1 AND u.action <> 'translate'`,
+            [envId, pageId, report?.id ?? '', command.sourceRevision]);
+            const newest = source && db.get<{ revision: number }>(`SELECT MAX(revision) AS revision FROM updates
+              WHERE report_id = ? AND logical_event_id = ? AND public_visible = 1 AND action <> 'translate'`,
+            [report?.id ?? '', source.logical_event_id]);
+            if (!source || source.stage !== command.stage || newest?.revision !== source.revision) {
+              throw new AppError(412, 'version', 'reload the source revision');
+            }
+            if (command.action === 'translate' && (source.lang === command.lang ||
+                source.keys_json !== JSON.stringify(command.keys) || source.next_at !== timestamp(command.nextAt) ||
+                source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
+                source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
+              throw new AppError(422, 'invalid', 'translation must preserve the approved audience and timing');
+            }
+          }
+          if (command.action === 'publish') validatePublication(command, report, now);
+          if (command.action === 'correct' && command.impact !== undefined && command.untilAt !== undefined &&
+              (source?.impact !== command.impact || source.until_at !== timestamp(command.untilAt))) {
+            validatePublication({ ...command, nextAt: null }, report, now);
+          }
+          const reportId = report?.id ?? `report-${randomUUID()}`;
+          if (!report) {
+            db.run('INSERT INTO reports (id, env_id, page_id, key, kind, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
+              [reportId, envId, pageId, command.report, kind, at, at]);
+          }
+          if (command.action === 'publish') {
+            const active = !TERMINAL.has(command.stage);
+            const count = db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM reports
+              WHERE env_id = ? AND page_id = ? AND id <> ? AND status = 'open' AND current_stage IS NOT NULL`,
+            [envId, pageId, reportId])?.count ?? 0;
+            if (active && count >= 20) throw new AppError(409, 'conflict', 'page already has 20 active reports');
+            db.run('UPDATE reports SET current_stage = ?, status = ?, updated_at = ?, closed_at = ? WHERE id = ?',
+              [command.stage, active ? 'open' : 'closed', at, active ? null : at, reportId]);
+          }
+          const revision = (db.get<{ revision: number }>('SELECT COALESCE(MAX(revision), 0) AS revision FROM updates WHERE report_id = ?', [reportId])?.revision ?? 0) + 1;
+          const visible = command.action !== 'draft';
+          db.run(`INSERT INTO updates (id,env_id,page_id,report_id,revision,logical_event_id,command_id,action,stage,
+            keys_json,lang,text,notify,reason,next_at,begins_at,ends_at,impact,until_at,source_revision,author_id,created_at,
+            public_visible,approved_scope_json,authoritative_grant_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+            `update-${randomUUID()}`, envId, pageId, reportId, revision, source?.logical_event_id ?? `public-${randomUUID()}`,
+            intent, command.action, command.stage, JSON.stringify(command.keys), command.lang, command.text, Number(command.notify),
+            command.reason, timestamp(command.nextAt), timestamp(command.beginsAt), timestamp(command.endsAt),
+            command.impact ?? null, timestamp(command.untilAt), command.sourceRevision ?? null, session.userId, at, Number(visible),
+            visible ? JSON.stringify(scope) : null, grant.id,
+          ]);
+          if (visible) requestProjection(this.stores, scope, 'editorial');
+          this.audit.record({ scope, actor, action: `editorial.${command.action}`, targetType: 'report', targetId: reportId,
+            outcome: 'allowed', detail: { revision, intent, notify: command.notify } });
+          const receipt = { report: command.report, revision, editorialVersion: expected + 1, projection: visible ? 'pending' : 'private' } as const;
+          db.run('INSERT INTO editorial_commands VALUES (?,?,?,?,?,?,?)',
+            [envId, pageId, intent, session.userId, digest, JSON.stringify(receipt), at]);
+          return receipt;
+        });
+      });
+    } catch (error) {
+      this.audit.record({ scope: authorizedScope ?? {}, actor, action: 'editorial.submit', targetType: 'page',
+        targetId: authorizedScope?.pageId ?? 'unresolved', outcome: 'denied', detail: { code: error instanceof AppError ? error.code : 'invalid' } },
+      'registry');
+      throw error;
+    }
+  }
+}

@@ -1,0 +1,277 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { StoreManager } from '../db/stores.ts';
+import { ensureDirectory, safeDataPath } from '../db/stores.ts';
+import { validatePublicStatusV1, type PublicStatusNotice, type ValidatedPublicStatusV1 } from '../domain/contracts.ts';
+import { evaluateSnapshot, rollupGroup, type RawState } from '../domain/m1/index.ts';
+import { formatUtc, parseUtc } from '../domain/time.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import { AppError } from '../lib/errors.ts';
+import type { PublicUpdateRow } from './editorial.ts';
+import { bindingFromRow, pageFor, utcNow, type Binding, type BindingRow, type PageScope } from './registry.ts';
+
+type Locale = 'en' | 'tr';
+
+interface ItemRow {
+  public_key: string;
+  label_en: string;
+  label_tr: string;
+  kind: 'measured' | 'manual';
+  state: RawState | null;
+  last_at: number | null;
+  inherited_failure: number | null;
+  inherited_at: number | null;
+}
+
+interface SnapshotItem {
+  key: string;
+  label: string;
+  state: RawState;
+  evidenceAt: number | null;
+  inheritedFailure: boolean;
+  inheritedEvidenceAt: number | null;
+  manual: boolean;
+}
+
+interface LocalizedSnapshot {
+  title: string;
+  items: SnapshotItem[];
+  notices: PublicStatusNotice[];
+}
+
+interface Snapshot {
+  bindingId: string;
+  generation: number;
+  pageKey: string;
+  revision: number;
+  generatedAt: number;
+  watermarkAt: number | null;
+  locales: Record<Locale, LocalizedSnapshot>;
+}
+
+interface Pointer {
+  revision: number;
+  digest: string;
+}
+
+const MAX_ARTIFACT_BYTES = 384 * 1024;
+
+function fsyncDirectory(directory: string) {
+  const descriptor = fs.openSync(directory, 'r');
+  try { fs.fsyncSync(descriptor); } finally { fs.closeSync(descriptor); }
+}
+
+function atomicFile(destination: string, bytes: string): void {
+  const directory = path.dirname(destination);
+  const temporary = path.join(directory, `.snapshot-${randomUUID()}`);
+  const descriptor = fs.openSync(temporary, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(descriptor, bytes, 'utf8');
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    fs.renameSync(temporary, destination);
+    fsyncDirectory(directory);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
+export interface ReadStatus {
+  title: string;
+  status: ValidatedPublicStatusV1;
+  manualKeys: ReadonlySet<string>;
+  inheritedKeys: ReadonlySet<string>;
+  fallbackUrl: string;
+}
+
+function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number): ReadStatus {
+  const scoped = snapshot.locales[locale];
+  const deadlines = scoped.notices.flatMap((notice) => [
+    ...(notice.until === undefined ? [] : [parseUtc(notice.until)]),
+    ...(notice.next === undefined ? [] : [parseUtc(notice.next)]),
+  ]);
+  const projection = evaluateSnapshot({
+    generatedAt: snapshot.generatedAt, watermarkAt: snapshot.watermarkAt,
+    evidence: scoped.items, overrideDeadlines: deadlines, now,
+  });
+  const notices = scoped.notices.map((notice) => {
+    if (notice.until === undefined || parseUtc(notice.until) > now) return notice;
+    const { until: _until, impact: _impact, ...rest } = notice;
+    return rest;
+  });
+  const freshItems = projection.items;
+  const status = validatePublicStatusV1({
+    schema: '1.0', page: snapshot.pageKey, revision: snapshot.revision, lang: locale,
+    generated: formatUtc(snapshot.generatedAt), expires: formatUtc(projection.expiresAt), stale: projection.stale,
+    state: rollupGroup(freshItems),
+    components: freshItems.map((item) => ({
+      key: item.key, label: item.label, state: item.state,
+      last: item.evidenceAt === null ? null : formatUtc(item.evidenceAt),
+    })),
+    notices,
+  });
+  return {
+    title: scoped.title, status, fallbackUrl: binding.fallbackUrl,
+    manualKeys: new Set(freshItems.filter((item) => item.manual).map((item) => item.key)),
+    inheritedKeys: new Set(freshItems.filter((item) => item.inheritedFailure && !item.expired).map((item) => item.key)),
+  };
+}
+
+export class SnapshotFiles {
+  private readonly cache = new Map<string, { artifact: Snapshot; deadline: number }>();
+
+  constructor(private readonly directory: string, private readonly clock: () => number) {}
+
+  private directoryFor(binding: Binding): string {
+    return safeDataPath(this.directory, binding.envId, binding.pageId, binding.id, String(binding.generation));
+  }
+
+  private pointer(directory: string): Pointer | undefined {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(path.join(directory, 'current.json'), 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+    if (raw.length > 256) throw new Error('snapshot pointer exceeds size limit');
+    const pointer = JSON.parse(raw) as Pointer;
+    if (!Number.isSafeInteger(pointer.revision) || pointer.revision < 1 || !/^[a-f0-9]{64}$/u.test(pointer.digest)) {
+      throw new Error('invalid snapshot pointer');
+    }
+    return pointer;
+  }
+
+  private artifact(directory: string, pointer: Pointer): Snapshot {
+    const file = path.join(directory, `revision-${pointer.revision}-${pointer.digest}.json`);
+    if (fs.statSync(file).size > MAX_ARTIFACT_BYTES) throw new Error('snapshot exceeds size limit');
+    const bytes = fs.readFileSync(file);
+    if (sha256Hex(bytes) !== pointer.digest) throw new Error('snapshot digest mismatch');
+    const artifact = JSON.parse(bytes.toString('utf8')) as Snapshot;
+    if (artifact.revision !== pointer.revision) throw new Error('snapshot revision mismatch');
+    return artifact;
+  }
+
+  /** Call while the environment writer lock is held. */
+  publish(binding: Binding, artifact: Snapshot): void {
+    const directory = this.directoryFor(binding);
+    ensureDirectory(directory);
+    if (artifact.revision <= (this.pointer(directory)?.revision ?? 0)) {
+      throw new AppError(409, 'conflict', 'snapshot superseded');
+    }
+    const bytes = JSON.stringify(artifact);
+    if (Buffer.byteLength(bytes) > MAX_ARTIFACT_BYTES) throw new Error('snapshot exceeds size limit');
+    const pointer = { revision: artifact.revision, digest: sha256Hex(bytes) };
+    atomicFile(path.join(directory, `revision-${pointer.revision}-${pointer.digest}.json`), bytes);
+    const stored = this.artifact(directory, pointer);
+    for (const locale of ['en', 'tr'] as const) viewOf(stored, binding, locale, this.clock());
+    atomicFile(path.join(directory, 'current.json'), JSON.stringify(pointer));
+  }
+
+  read(binding: Binding, locale: Locale): ReadStatus {
+    const now = this.clock();
+    const directory = this.directoryFor(binding);
+    const pointer = this.pointer(directory);
+    if (!pointer) throw new Error('no projection for host generation');
+    const key = JSON.stringify([binding.hostname, binding.id, binding.generation, locale, pointer.revision, pointer.digest]);
+    const hit = this.cache.get(key);
+    const artifact = hit && now < hit.deadline ? hit.artifact : this.artifact(directory, pointer);
+    if (artifact.bindingId !== binding.id || artifact.generation !== binding.generation || artifact.pageKey !== binding.publicKey) {
+      throw new Error('snapshot binding mismatch');
+    }
+    const output = viewOf(artifact, binding, locale, now);
+    const deadline = Math.min(now + 30_000, parseUtc(output.status.expires));
+    this.cache.delete(key);
+    if (!output.status.stale && deadline > now) {
+      this.cache.set(key, { artifact, deadline: hit && now < hit.deadline ? hit.deadline : deadline });
+      if (this.cache.size > 256) {
+        const oldest = this.cache.keys().next().value;
+        if (oldest) this.cache.delete(oldest);
+      }
+    }
+    return output;
+  }
+
+  currentRevision(binding: Binding): number {
+    return this.pointer(this.directoryFor(binding))?.revision ?? 0;
+  }
+}
+
+export class Projector {
+  constructor(private readonly stores: StoreManager, private readonly files: SnapshotFiles) {}
+
+  publish(scope: PageScope): number {
+    const db = this.stores.environment(scope.envId);
+    return this.stores.registry.transaction(() => {
+      const target = pageFor(this.stores, scope.envId, scope.pageId);
+      if (!target || target.scope.orgId !== scope.orgId || target.scope.productId !== scope.productId) {
+        throw new AppError(403, 'scope', 'projection scope mismatch');
+      }
+      const bindings = this.stores.registry.all<BindingRow>(`SELECT id, env_id, page_id, hostname, generation, public_key, fallback_url
+        FROM host_bindings WHERE env_id = ? AND page_id = ? AND state = 'active' AND public_key IS NOT NULL`,
+      [scope.envId, scope.pageId]).map(bindingFromRow);
+      if (bindings.length === 0) throw new AppError(409, 'conflict', 'no active binding');
+      return db.transaction(() => {
+        const current = db.get<{ projection_revision: number }>('SELECT projection_revision FROM pages WHERE id = ?', [scope.pageId]);
+        const revision = Math.max(current?.projection_revision ?? 0, ...bindings.map((binding) => this.files.currentRevision(binding))) + 1;
+        db.run('UPDATE pages SET projection_revision = ? WHERE id = ?', [revision, scope.pageId]);
+        const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.label_en,p.label_tr,c.kind,
+          d.state,d.last_at,d.inherited_failure,d.inherited_at
+          FROM page_items p JOIN components c ON c.id = p.component_id AND c.env_id = p.env_id
+          LEFT JOIN component_display d ON d.component_id = c.id
+          WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1 ORDER BY p.sort_order, p.public_key`,
+        [scope.envId, scope.pageId]);
+        const watermark = db.get<{ watermark: number | null }>('SELECT MAX(watermark) AS watermark FROM component_display');
+        const updates = db.all<PublicUpdateRow>(`SELECT u.*, r.key AS report_key
+          FROM reports r JOIN updates u ON u.report_id = r.id AND u.page_id = r.page_id AND u.env_id = r.env_id
+          WHERE r.env_id = ? AND r.page_id = ? AND r.status = 'open'
+          AND u.public_visible = 1 AND u.logical_event_id = (
+            SELECT v.logical_event_id FROM updates v WHERE v.report_id = r.id AND v.action = 'publish' ORDER BY v.revision DESC LIMIT 1
+          ) ORDER BY u.revision DESC`, [scope.envId, scope.pageId]);
+        const generatedAt = Math.floor(this.stores.config.clock() / 1_000) * 1_000;
+        const currentReports = new Map<string, PublicUpdateRow>();
+        for (const row of updates) {
+          if (row.action !== 'translate' && !currentReports.has(row.report_key)) currentReports.set(row.report_key, row);
+        }
+        const visibleKeys = new Set(activeItems.map((item) => item.public_key));
+        const localized = (lang: Locale): LocalizedSnapshot => ({
+          title: lang === 'en' ? target.page.title_en : target.page.title_tr,
+          items: activeItems.map((item) => ({
+            key: item.public_key, label: lang === 'en' ? item.label_en : item.label_tr, state: item.state ?? 'unknown',
+            evidenceAt: item.last_at, inheritedEvidenceAt: item.inherited_at,
+            inheritedFailure: item.inherited_failure === 1, manual: item.kind === 'manual',
+          })),
+          notices: [...currentReports.values()].flatMap((canonical) => {
+            const keys = (JSON.parse(canonical.keys_json) as string[]).filter((key) => visibleKeys.has(key));
+            if (keys.length === 0) return [];
+            const translation = updates.find((update) => update.report_key === canonical.report_key &&
+              update.action === 'translate' && update.lang === lang && update.source_revision === canonical.revision);
+            const copy = translation ?? canonical;
+            return [{
+              key: canonical.report_key, keys, stage: canonical.stage, lang: copy.lang, text: copy.text,
+              published: canonical.created_at, next: canonical.next_at ?? undefined,
+              begins: canonical.begins_at ?? undefined, ends: canonical.ends_at ?? undefined,
+              impact: canonical.impact ?? undefined, until: canonical.until_at ?? undefined,
+            } satisfies PublicStatusNotice];
+          }).sort((a, b) => b.published.localeCompare(a.published) || a.key.localeCompare(b.key)),
+        });
+        const locales = { en: localized('en'), tr: localized('tr') };
+        for (const binding of bindings) {
+          this.files.publish(binding, {
+            bindingId: binding.id, generation: binding.generation, pageKey: target.page.key,
+            revision, generatedAt, watermarkAt: watermark?.watermark ?? null, locales,
+          });
+        }
+        db.run('UPDATE pages SET last_published_revision = ? WHERE id = ?', [revision, scope.pageId]);
+        db.run(`UPDATE projection_requests SET status = 'published', published_at = ?, published_revision = ?
+          WHERE env_id = ? AND page_id = ? AND status = 'pending'`,
+        [utcNow(this.stores.config.clock), revision, scope.envId, scope.pageId]);
+        return revision;
+      });
+    });
+  }
+}
