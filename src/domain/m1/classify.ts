@@ -96,6 +96,7 @@ export function classifyTraffic(bucket: TrafficBucket): TrafficClassification {
     qualifying,
     lowVolumeFailure,
     evidenceAt: qualifying ? bucket.observedAt : null,
+    performance: bucket.performance,
   };
 }
 
@@ -108,6 +109,6 @@ export interface TrafficRequestSuccess {
 
 export function requestSuccess(totalOk: number, totalN: number): TrafficRequestSuccess {
   const sufficient = totalN >= 20;
-  const ratio = totalN === 0 ? null : totalOk / totalN;
+  const ratio = sufficient ? totalOk / totalN : null;
   return { ok: totalOk, N: totalN, ratio, sufficient };
 }

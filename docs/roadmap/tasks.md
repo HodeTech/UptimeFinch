@@ -1,6 +1,6 @@
 # Authoritative task register
 
-**For delivery leads.** What work can start together? Every engineering row is **Planned**. No execution or acceptance evidence exists. IDs are permanent. Dependencies below are finish-to-start. Parallel entries indicate compatible work when prerequisites and staffing permit. Days are person-days including ordinary tests, review and documentation. Responsible roles are proposed functions.
+**For delivery leads.** What work can start together? Every engineering row is **Planned** for production acceptance; local synthetic implementation evidence is tracked separately in the [evidence register](implementation-evidence.md) and does not establish operational acceptance. IDs are permanent. Dependencies below are finish-to-start. Parallel entries indicate compatible work when prerequisites and staffing permit. Days are person-days including ordinary tests, review and documentation. Responsible roles are proposed functions.
 
 All work requires appropriate owner authorization. External conditions in the [phase plans](README.md) still apply even where internal dependencies are empty. Each proof is expected evidence. On failure stop the affected path, retain the prior compatible release and record a new verdict. See [requirement coverage](verification.md).
 

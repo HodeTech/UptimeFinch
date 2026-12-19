@@ -231,3 +231,105 @@ test('traffic component exposes raw classification in slot result', () => {
   assert.equal(route.display, 'degraded');
   assert.equal(results[0]!.components.get('family-b')?.display, 'unknown');
 });
+
+test('probe admission rejects late starts and overlong durations and accepts inclusive boundaries', () => {
+  const graph = validateGraph([
+    { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'gateway-entry' }, dependsOn: [] },
+  ]);
+  const late = [
+    probeEvent({ id: 'late-a', series: 'gateway-entry', region: 'a', startAt: T, observedOffsetMs: 11_000, receivedAt: T + 120_000, result: 'pass' }),
+    probeEvent({ id: 'late-b', series: 'gateway-entry', region: 'b', startAt: T, observedOffsetMs: 4_000, receivedAt: T + 120_000, result: 'pass' }),
+  ];
+  assert.equal(simulateSlots(graph, late, T, 1)[0]!.components.get('gateway')?.display, 'unknown');
+  const lateBoth = [
+    probeEvent({ id: 'late-a', series: 'gateway-entry', region: 'a', startAt: T, observedOffsetMs: 11_000, receivedAt: T + 120_000, result: 'pass' }),
+    probeEvent({ id: 'late-b', series: 'gateway-entry', region: 'b', startAt: T, observedOffsetMs: 11_000, receivedAt: T + 120_000, result: 'pass' }),
+  ];
+  assert.equal(simulateSlots(graph, lateBoth, T, 1)[0]!.components.get('gateway')?.display, 'unknown');
+
+  const longDuration = [
+    probeEvent({ id: 'long-a', series: 'gateway-entry', region: 'a', startAt: T, durationMs: 8_001, receivedAt: T + 120_000, result: 'pass' }),
+    probeEvent({ id: 'long-b', series: 'gateway-entry', region: 'b', startAt: T, durationMs: 8_001, receivedAt: T + 120_000, result: 'pass' }),
+  ];
+  assert.equal(simulateSlots(graph, longDuration, T, 1)[0]!.components.get('gateway')?.display, 'unknown');
+
+  const atBoundary = [
+    probeEvent({ id: 'edge-a', series: 'gateway-entry', region: 'a', startAt: T, observedOffsetMs: 10_000, durationMs: 8_000, receivedAt: T + 120_000, result: 'pass' }),
+    probeEvent({ id: 'edge-b', series: 'gateway-entry', region: 'b', startAt: T, observedOffsetMs: 10_000, durationMs: 8_000, receivedAt: T + 120_000, result: 'pass' }),
+  ];
+  assert.equal(simulateSlots(graph, atBoundary, T, 1)[0]!.components.get('gateway')?.display, 'operational');
+});
+
+test('missing minute between failures resets down streak and does not confirm down', () => {
+  const graph = validateGraph([
+    { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'gateway-entry' }, dependsOn: [] },
+  ]);
+  const events = [
+    ...failPair('gateway-entry', T, '0900'),
+    ...failPair('gateway-entry', addMinutes(T, 2), '0902'),
+  ];
+  const results = simulateSlots(graph, events, T, 3);
+  assert.equal(stateAt(results[0]!, 'gateway'), 'degraded');
+  assert.equal(stateAt(results[1]!, 'gateway'), 'unknown');
+  assert.equal(stateAt(results[2]!, 'gateway'), 'degraded');
+  assert.equal(recoveryAt(results[2]!, 'gateway'), 0);
+});
+
+test('live streaks reset when rule version, target or voting set changes', () => {
+  const graph1 = validateGraph([
+    { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'gateway-entry' }, dependsOn: [] },
+  ]);
+  const graph2 = validateGraph([
+    { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'gateway-entry-v2' }, dependsOn: [] },
+  ]);
+  const runtime = createInitialRuntime(graph1);
+  const events = [
+    ...failPair('gateway-entry', T, '0900'),
+    ...failPair('gateway-entry', addMinutes(T, 1), '0901'),
+    ...passPair('gateway-entry-v2', addMinutes(T, 2), '0902'),
+  ];
+  evaluateObservedSlot(runtime, graph1, events, T);
+  evaluateObservedSlot(runtime, graph1, events, addMinutes(T, 1));
+  const afterChange = evaluateObservedSlot(runtime, graph2, events, addMinutes(T, 2));
+  assert.equal(afterChange.components.get('gateway')?.display, 'operational');
+  assert.equal(afterChange.components.get('gateway')?.latched, false);
+
+  const ruleReset = createInitialRuntime(graph1);
+  evaluateObservedSlot(ruleReset, graph1, events, T, { ruleVersion: 'M1' });
+  evaluateObservedSlot(ruleReset, graph1, events, addMinutes(T, 1), { ruleVersion: 'M1' });
+  const afterRule = evaluateObservedSlot(
+    ruleReset,
+    graph1,
+    [...passPair('gateway-entry', addMinutes(T, 2), '0902')],
+    addMinutes(T, 2),
+    { ruleVersion: 'M2' },
+  );
+  assert.equal(afterRule.components.get('gateway')?.display, 'operational');
+  assert.equal(afterRule.components.get('gateway')?.recoveryChecks, 0);
+  assert.equal(afterRule.components.get('gateway')?.latched, false);
+});
+
+test('revised selection carries event identity, revision and receipt metadata', () => {
+  const graph = validateGraph([
+    { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'gateway-entry' }, dependsOn: [] },
+  ]);
+  const original = failPair('gateway-entry', T, 'orig');
+  const revised = passPair('gateway-entry', T, 'rev2', addMinutes(T, 20)).map((event) => ({
+    ...event,
+    id: `${event.id}-revised`,
+    revision: 2,
+  }));
+  const all = [...original, ...revised];
+  const revisedMap = evaluateRevisedSlot(graph, all, T);
+  const sources = revisedMap.get('gateway')?.sources ?? [];
+  assert.equal(sources.length, 2);
+  for (const source of sources) {
+    assert.equal(source.revision, 2);
+    assert.equal(source.eventId.endsWith('-revised'), true);
+    assert.equal(source.receivedAt, T + 20 * 60_000);
+  }
+  const runtime = createInitialRuntime(graph);
+  const observed = evaluateObservedSlot(runtime, graph, all, T);
+  const observedSources = observed.components.get('gateway')?.raw.sources ?? [];
+  assert.equal(observedSources.every((source) => source.revision === 1), true);
+});

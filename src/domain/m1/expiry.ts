@@ -53,13 +53,32 @@ export interface ExpirableState {
   inheritedEvidenceAt?: number | null;
 }
 
+export interface SnapshotFreshnessContext {
+  now: number;
+  expiresAt?: number | null;
+  watermarkAt?: number | null;
+}
+
+/**
+ * Apply M1 display expiry. Manual-only components never manufacture an
+ * automated state. When the snapshot deadline is reached or no watermark
+ * exists, every non-manual observed state becomes unknown while notices are
+ * left untouched by the projection layer.
+ */
 export function applyEvidenceExpiry<T extends ExpirableState>(
   items: readonly T[],
   now: number,
+  context: { expiresAt?: number | null; watermarkAt?: number | null } = {},
 ): Array<T & { expired: boolean; state: RawState }> {
+  const snapshotExpired =
+    (context.expiresAt != null && now >= context.expiresAt) ||
+    context.watermarkAt === null;
   return items.map((item) => {
     if (item.manual === true) {
-      return { ...item, state: item.state, expired: false };
+      return { ...item, state: 'unknown' as RawState, expired: false };
+    }
+    if (snapshotExpired) {
+      return { ...item, expired: true, state: 'unknown' as RawState };
     }
     const evidenceAt = freshnessEvidenceAt(item);
     const expired =
@@ -69,6 +88,43 @@ export function applyEvidenceExpiry<T extends ExpirableState>(
     }
     return { ...item, expired: true, state: 'unknown' as RawState };
   });
+}
+
+export interface SnapshotEvaluationInput<T extends ExpirableState> {
+  generatedAt: number;
+  watermarkAt: number | null;
+  evidence: readonly T[];
+  overrideDeadlines?: readonly number[];
+  now: number;
+}
+
+export interface SnapshotEvaluation<T extends ExpirableState> {
+  expiresAt: number;
+  stale: boolean;
+  noWatermark: boolean;
+  items: Array<T & { expired: boolean; state: RawState }>;
+}
+
+/**
+ * Evaluate a stored snapshot against the current reader clock. Snapshot
+ * deadlines and missing watermarks force observed states to unknown; the caller
+ * must then recompute group and page roll-ups from the returned item states.
+ */
+export function evaluateSnapshot<T extends ExpirableState>(
+  input: SnapshotEvaluationInput<T>,
+): SnapshotEvaluation<T> {
+  const expiresAt = computeSnapshotExpiresAt({
+    generatedAt: input.generatedAt,
+    watermarkAt: input.watermarkAt,
+    evidence: input.evidence,
+    overrideDeadlines: input.overrideDeadlines,
+  });
+  const stale = input.now >= expiresAt;
+  const items = applyEvidenceExpiry(input.evidence, input.now, {
+    expiresAt,
+    watermarkAt: input.watermarkAt,
+  });
+  return { expiresAt, stale, noWatermark: input.watermarkAt === null, items };
 }
 
 export function overrideExpiryAt(approvedAt: number, until: number): number {

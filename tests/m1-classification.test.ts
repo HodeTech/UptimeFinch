@@ -117,8 +117,9 @@ test('incomplete traffic buckets are unknown even with counts', () => {
   assert.equal(result.evidenceAt, null);
 });
 
-test('request success never reports a number below 20 eligible outcomes', () => {
+test('request success exposes a ratio only at 20 or more eligible outcomes', () => {
   assert.deepEqual(requestSuccess(19, 20), { ok: 19, N: 20, ratio: 0.95, sufficient: true });
-  assert.deepEqual(requestSuccess(19, 19), { ok: 19, N: 19, ratio: 1, sufficient: false });
+  assert.deepEqual(requestSuccess(19, 19), { ok: 19, N: 19, ratio: null, sufficient: false });
   assert.deepEqual(requestSuccess(0, 0), { ok: 0, N: 0, ratio: null, sufficient: false });
+  assert.deepEqual(requestSuccess(20, 20), { ok: 20, N: 20, ratio: 1, sufficient: true });
 });

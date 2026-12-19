@@ -96,9 +96,16 @@ export type GraphNode =
       dependsOn: readonly string[];
     };
 
+export type TrafficRegion = 'all' | Region;
+
 export interface SlotInputs {
   probeVotes?: Readonly<Record<string, { a?: ProbeVote; b?: ProbeVote }>>;
-  traffic?: Readonly<Record<string, TrafficBucket | undefined>>;
+  traffic?: Readonly<Record<string, Partial<Record<TrafficRegion, TrafficBucket>>>>;
+}
+
+export interface SlotInputMetadata {
+  probeEvents?: Readonly<Record<string, { a?: { eventId: string; revision: number; receivedAt: number; observedAt: number }; b?: { eventId: string; revision: number; receivedAt: number; observedAt: number } }>>;
+  trafficEvents?: Readonly<Record<string, Partial<Record<TrafficRegion, { eventId: string; revision: number; receivedAt: number; observedAt: number }>>>>;
 }
 
 export interface RegionVoteDetail {
@@ -126,6 +133,17 @@ export interface TrafficClassification {
   qualifying: boolean;
   lowVolumeFailure: boolean;
   evidenceAt: number | null;
+  performance?: TrafficPerformance;
+}
+
+export interface SourceProvenance {
+  kind: 'probe' | 'traffic';
+  series: string;
+  region: 'all' | Region;
+  eventId: string;
+  revision: number;
+  receivedAt: number;
+  observedAt: number;
 }
 
 export interface RawMinute {
@@ -140,6 +158,7 @@ export interface RawMinute {
   validVotes: number;
   evidenceAt: number | null;
   inheritedEvidenceAt?: number | null;
+  sources?: SourceProvenance[];
   regions?: { a: RegionVoteDetail; b: RegionVoteDetail };
   traffic?: TrafficClassification;
 }

@@ -1,6 +1,8 @@
 # StatusTide interfaces · v1.0 draft
 
-**For producer, reader and editorial teams · Proposed 2026-12-19.** What crosses a boundary? Only a bounded observation enters evaluation. Only a screened projection leaves for the public. Edits use a separate permission and origin. These are illustrative logical HTTPS paths with no live service. Next [M1 semantics](measurement.md) and [fixtures](examples.md).
+**For producer, reader and editorial teams · Proposed 2026-12-19.** What crosses a boundary? Only a bounded observation enters evaluation. Only a screened projection leaves for the public. Edits use a separate permission and origin. These are logical HTTPS paths implemented locally by the [reference runtime](../decisions/05-portable-reference-runtime.md) with no live service. Next [M1 semantics](measurement.md) and [fixtures](examples.md).
+
+Public numeric percentages are HTML-only and require the versioned per-page approval and `N ≥ 20` rule in [ADR-07](../decisions/07-public-numeric-approval.md); this reader JSON stays number-free apart from revision and expiration fields.
 
 ## Common rules
 

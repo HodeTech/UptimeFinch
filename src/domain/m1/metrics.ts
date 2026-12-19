@@ -122,20 +122,29 @@ export function parsePercentFraction(value: string): Rational {
   return { numerator, denominator };
 }
 
-export type ObjectiveVerdict = 'pass' | 'miss' | 'indeterminate';
+export type ObjectiveVerdict = 'pass' | 'miss' | 'indeterminate' | 'provisional' | 'not-applicable';
+
+export interface ObjectiveCompareOptions {
+  fullMonthElapsed: boolean;
+  gatewayScope: boolean;
+  targetPercent?: string;
+}
 
 /**
- * Compare a fully elapsed gateway month to an internal target using conservative bounds.
- * Target is a percentage such as 99.9, converted to an exact fraction.
+ * Compare a fully elapsed gateway month to an internal target using conservative
+ * bounds. Partial periods stay provisional and non-gateway scopes never inherit
+ * the internal gateway objective.
  */
 export function compareObjectiveBounds(
   metrics: PeriodMetrics,
-  targetPercent = '99.9',
+  options: ObjectiveCompareOptions,
 ): ObjectiveVerdict {
+  if (!options.gatewayScope) return 'not-applicable';
+  if (!options.fullMonthElapsed) return 'provisional';
   if (!metrics.lowerBoundFraction || !metrics.upperBoundFraction) {
     return 'indeterminate';
   }
-  const target = parsePercentFraction(targetPercent);
+  const target = parsePercentFraction(options.targetPercent ?? '99.9');
   const lower = metrics.lowerBoundFraction;
   const upper = metrics.upperBoundFraction;
   const lowerPass = lower.numerator * target.denominator >= target.numerator * lower.denominator;
@@ -152,17 +161,46 @@ export interface DayAggregate {
   allGap: boolean;
 }
 
+export interface ExpectedMinuteRange {
+  startAt: number;
+  endAt: number;
+}
+
 export function aggregateMinutes(
   minutes: readonly { startAt: number; state: RawState }[],
+  expected?: ExpectedMinuteRange,
 ): DayAggregate {
+  const seen = new Map<number, RawState>();
+  for (const minute of minutes) {
+    if (!Number.isFinite(minute.startAt) || minute.startAt % 60_000 !== 0) {
+      throw new RangeError('minute start must be aligned to an epoch minute');
+    }
+    if (seen.has(minute.startAt)) {
+      throw new RangeError('duplicate UTC minute in aggregate');
+    }
+    seen.set(minute.startAt, minute.state);
+  }
+  if (expected) {
+    if (expected.startAt % 60_000 !== 0 || expected.endAt % 60_000 !== 0 || expected.endAt < expected.startAt) {
+      throw new RangeError('expected range must be aligned half-open minutes');
+    }
+    for (const startAt of seen.keys()) {
+      if (startAt < expected.startAt || startAt >= expected.endAt) {
+        throw new RangeError('minute lies outside the expected range');
+      }
+    }
+    for (let startAt = expected.startAt; startAt < expected.endAt; startAt += 60_000) {
+      if (!seen.has(startAt)) seen.set(startAt, 'unknown');
+    }
+  }
   let D = 0;
   let G = 0;
   let H = 0;
   let U = 0;
-  for (const minute of minutes) {
-    if (minute.state === 'down') D += 1;
-    else if (minute.state === 'degraded') G += 1;
-    else if (minute.state === 'operational') H += 1;
+  for (const state of seen.values()) {
+    if (state === 'down') D += 1;
+    else if (state === 'degraded') G += 1;
+    else if (state === 'operational') H += 1;
     else U += 1;
   }
   const counts = { D, G, H, U };
@@ -175,13 +213,65 @@ export function aggregateMinutes(
     metrics: computePeriodMetrics(counts),
     worstKnown,
     gapCount: U,
-    allGap: minutes.length > 0 && H + G + D === 0,
+    allGap: seen.size > 0 && H + G + D === 0,
   };
 }
 
+export interface Interval {
+  startAt: number;
+  endAt: number;
+}
+
+/** Merge overlapping or adjacent half-open UTC intervals. */
+export function unionIntervals(intervals: readonly Interval[]): Interval[] {
+  const sorted = intervals
+    .map((interval) => {
+      if (!Number.isFinite(interval.startAt) || !Number.isFinite(interval.endAt)) {
+        throw new RangeError('interval bounds must be finite');
+      }
+      if (interval.endAt < interval.startAt) throw new RangeError('interval end precedes start');
+      return { startAt: interval.startAt, endAt: interval.endAt };
+    })
+    .filter((interval) => interval.endAt > interval.startAt)
+    .sort((left, right) => left.startAt - right.startAt || left.endAt - right.endAt);
+  const merged: Interval[] = [];
+  for (const interval of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && interval.startAt <= last.endAt) {
+      last.endAt = Math.max(last.endAt, interval.endAt);
+    } else {
+      merged.push({ ...interval });
+    }
+  }
+  return merged;
+}
+
+export function intervalMinutes(intervals: readonly Interval[]): number {
+  return unionIntervals(intervals).reduce((sum, interval) => sum + (interval.endAt - interval.startAt) / 60_000, 0);
+}
+
+export function intervalOverlapMs(left: Interval, right: Interval): number {
+  return Math.max(0, Math.min(left.endAt, right.endAt) - Math.max(left.startAt, right.startAt));
+}
+
+/** Gap minutes inside a half-open range not covered by the union of intervals. */
+export function intervalGapMinutes(intervals: readonly Interval[], range: Interval): number {
+  if (range.endAt < range.startAt) throw new RangeError('range end precedes start');
+  const clipped = intervals
+    .map((interval) => ({
+      startAt: Math.max(interval.startAt, range.startAt),
+      endAt: Math.min(interval.endAt, range.endAt),
+    }))
+    .filter((interval) => interval.endAt > interval.startAt);
+  const covered = intervalMinutes(clipped);
+  return (range.endAt - range.startAt) / 60_000 - covered;
+}
+
 export function equivalentDowntimeDescription(minutes: number, millisecondsPerMinute: number): string {
-  const totalSeconds = minutes * (millisecondsPerMinute / 1000);
+  const totalSeconds = Math.round(minutes * (millisecondsPerMinute / 1000));
   const wholeMinutes = Math.floor(totalSeconds / 60);
-  const seconds = Math.round(totalSeconds - wholeMinutes * 60);
-  return `${wholeMinutes} minutes ${seconds} seconds`;
+  const seconds = totalSeconds % 60;
+  const minutesLabel = wholeMinutes === 1 ? 'minute' : 'minutes';
+  const secondsLabel = seconds === 1 ? 'second' : 'seconds';
+  return `${wholeMinutes} ${minutesLabel} ${seconds} ${secondsLabel}`;
 }

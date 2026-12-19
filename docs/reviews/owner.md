@@ -1,6 +1,6 @@
 # Owner decision brief
 
-**For the HodeTech owner · 2026-12-19.** What needs a ruling before work begins? Keep the independent shared product. Authorize a bounded design qualification first. Test the edge option against a portable alternative before procurement. See [cost](../research/cost.md), [effort](../roadmap/README.md) and [review](review.md).
+**For the HodeTech owner · 2026-12-19.** What needs a ruling before production work begins? Keep the independent shared product. Test the edge option against a portable alternative before procurement. The 2026-12-19 delegation below authorizes local reference implementation and synthetic review evidence only. See [cost](../research/cost.md), [effort](../roadmap/README.md), [implementation plan](../roadmap/implementation-plan.md) and [review](review.md).
 
 ## Owner decisions already in force
 
@@ -12,7 +12,7 @@
 
 ## Open questions and recommended defaults
 
-Every recommendation below awaits disposition. [Architecture records](../decisions/README.md) remain Proposed. The service owner should record acceptance, amendment or rejection with date and evidence.
+Production acceptance of every recommendation below still awaits disposition; the local build dispositions below adapt or defer them for synthetic implementation. [Architecture records](../decisions/README.md) remain Proposed unless marked Accepted with dated evidence. The service owner should record acceptance, amendment or rejection with date and evidence.
 
 | Decision | Recommended default | Alternative and impact | Latest decision point |
 | --- | --- | --- | --- |
@@ -29,19 +29,19 @@ Every recommendation below awaits disposition. [Architecture records](../decisio
 
 ## Implementation dispositions · 2026-12-19
 
-Under the delegation above, the recommended defaults are adopted for local implementation only. Production acceptance still requires the named owners and external evidence.
+Under the delegation above, these are local build dispositions that adapt or defer the recommended defaults for synthetic implementation only. Each row states its deviation; production acceptance still requires the named owners and external evidence.
 
 | Decision | Disposition for this build | Evidence or remaining external gate |
 | --- | --- | --- |
 | D01 · Authority and staffing | A single implementation role executes ST-00-01 to ST-06-03; production duty coverage remains unassigned. | [Implementation plan](../roadmap/implementation-plan.md); real coverage still blocks opening. |
 | D02 · Hosting and spend | Follow the portable reference runtime in [ADR-05](../decisions/05-portable-reference-runtime.md). No cloud provisioning or spend. | Local tests only; provider pricing and quotas remain unverified. |
-| D03 · Identity and host | Use local independent staff issuer and synthetic DNS proofs in [ADR-06](../decisions/06-independent-staff-identity.md). | External issuer, zone control and provider bulletin remain blocked. |
-| D04 · Contract and visibility | Implement v1 fixtures and contract routes. Keep public numeric claims behind an explicit page approval flag, off by default. | Fixture tests in the reference suite; Portal paired approval remains external. |
+| D03 · Identity and host | Use local independent staff issuer and recovery path from [ADR-06](../decisions/06-independent-staff-identity.md) and synthetic DNS proofs following [onboarding](../integrations/onboarding.md) and [ADR-05](../decisions/05-portable-reference-runtime.md). | External issuer, zone control and provider bulletin remain blocked. |
+| D04 · Contract and visibility | Implement v1 fixtures and contract routes. Keep public numeric claims behind the versioned, dual-controlled page approval in [ADR-07](../decisions/07-public-numeric-approval.md), off by default. | Fixture tests in the reference suite; Portal paired approval remains external. |
 | D05 · Measurement | Implement M1 observed and revised editions, gaps, inherited failure and display recovery. | Deterministic vectors and drill evidence; operational method acceptance remains external. |
 | D06 · Inference | Keep paid checks off and absent from the reference service. | No paid provider calls or credentials. |
 | D07 · Privacy and retention | Use synthetic data only; implement minimised fields, retention jobs and removal evidence. | Specialist privacy review precedes real data. |
 | D08 · Notices and operations | Use a local mail sink and synthetic recipients; no real messages. | Provider approval, quotas and real escalation hours remain external. |
-| D09 · Source reuse | Own the core logic; use vetted runtime libraries without forks. | Dependency versions and licenses recorded in the implementation manifest. |
+| D09 · Source reuse | Own the core logic; use vetted runtime libraries without forks. | Versions and licenses recorded in the [dependency manifest](../architecture/dependencies.md); local evidence in the [evidence register](../roadmap/implementation-evidence.md). |
 | D10 · Expansion | Exercise LearnStack through a synthetic isolated environment and privacy-gated exporter. | Real classroom cohort and commercial terms remain deferred. |
 
 No decision here executes a deployment, live probe, message to a real person or Portal change.

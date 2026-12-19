@@ -1,6 +1,6 @@
 # Delivery plan and effort
 
-**For the owner and incoming lead.** Where do we resume? Planning package written for review. No engineering has started. Recheck [owner decisions](../reviews/owner.md), then authorize ST-00-01 and the independent qualification work in ST-00-02. The [register](tasks.md) alone owns task state. Completed documentation and limitations are in [review](../reviews/review.md).
+**For the owner and incoming lead.** Where do we resume? The planning package is written for review, and the 2026-12-19 [owner delegation](../reviews/owner.md#implementation-dispositions--2026-12-19) authorizes local reference implementation for ST-00-01 through ST-06-03. Follow the [implementation plan](implementation-plan.md) and [evidence register](implementation-evidence.md); external production gates remain blocked. The [register](tasks.md) alone owns task state. Completed planning documentation and limitations are in [review](../reviews/review.md).
 
 ## Outcome sequence
 

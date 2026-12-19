@@ -7,6 +7,7 @@ import {
   computePeriodMetrics,
   emptyTrafficCounts,
   formatPercentOf,
+  publishablePerformance,
   rollupGroup,
   summarizeSamples,
   validateGraph,
@@ -85,7 +86,7 @@ test('example row 1: zero traffic leaves insufficient-traffic unknown with last 
   assert.equal(routeA.lastEvidenceAt, parseUtc('2026-12-01T09:00:00Z'));
 });
 
-test('example row 2: interrupted stream is one failure, 95% success, finish latency suppressed', () => {
+test('example row 2: uncertain stream is one failure, 95% success, finish latency suppressed', () => {
   const graph = standardGraph();
   const slot = parseUtc('2026-12-01T10:00:00Z');
   const events: SlotEvent[] = [
@@ -95,7 +96,11 @@ test('example row 2: interrupted stream is one failure, 95% success, finish late
       series: 'route-a-stream',
       startAt: slot,
       receivedAt: slot + 120_000,
-      counts: { ok: 19, interrupted: 1, limit: 2, balance: 1 },
+      counts: { ok: 19, uncertain: 1, limit: 2, balance: 1 },
+      performance: {
+        firstMs: { n: 20, p50: 700, p95: 1_200 },
+        finishMs: { n: 19, p50: 1_000, p95: 1_900 },
+      },
     }),
     ...healthyRouteEvents('route-b-stream', slot, '1000'),
   ];
@@ -103,10 +108,18 @@ test('example row 2: interrupted stream is one failure, 95% success, finish late
   const route = result.components.get('family-a')!;
   assert.equal(route.raw.traffic?.N, 20);
   assert.equal(route.raw.traffic?.F, 1);
+  assert.equal(route.raw.traffic?.counts.uncertain, 1);
+  assert.equal(route.raw.traffic?.counts.interrupted, 0);
   assert.equal(route.raw.traffic?.excluded, 3);
   assert.equal(route.raw.state, 'degraded');
   assert.equal(route.display, 'degraded');
   assert.equal(formatPercentOf(19, 20), '95.000%');
+  assert.equal(route.raw.traffic?.performance?.firstMs?.n, 20);
+  assert.equal(route.raw.traffic?.performance?.finishMs?.n, 19);
+  const publishable = publishablePerformance(route.raw.traffic?.performance);
+  assert.deepEqual(publishable, { firstMs: { n: 20, p50: 700, p95: 1_200 } });
+  assert.deepEqual(Object.keys(publishable ?? {}), ['firstMs']);
+  // A 19-sample finish population is below the 20-sample public threshold and is suppressed.
   assert.equal(summarizeSamples(Array.from({ length: 19 }, (_, i) => i)), null);
   assert.equal(
     summarizeSamples(Array.from({ length: 20 }, (_, i) => 500 + i * 20))?.n,
@@ -232,8 +245,10 @@ test('example row 6: late correction changes revised history only and keeps obse
 
 test('example row 7: late backfill updates revised history but not live unknown gap', () => {
   const graph = gatewayOnlyGraph();
+  const prior = parseUtc('2026-12-01T14:59:00Z');
   const start = parseUtc('2026-12-01T15:00:00Z');
   const events: SlotEvent[] = [
+    ...passPair('gateway-entry', prior, '1459'),
     probeEvent({
       id: 'a-1500',
       series: 'gateway-entry',
@@ -256,14 +271,16 @@ test('example row 7: late backfill updates revised history but not live unknown 
       }),
     );
   }
-  const results = simulateSlots(graph, events, start, 2);
-  assert.equal(stateAt(results[0]!, 'gateway'), 'unknown');
+  const results = simulateSlots(graph, events, prior, 3);
+  assert.equal(stateAt(results[0]!, 'gateway'), 'operational');
+  assert.equal(results[0]!.components.get('gateway')?.lastEvidenceAt, parseUtc('2026-12-01T14:59:04Z'));
   assert.equal(stateAt(results[1]!, 'gateway'), 'unknown');
-  assert.equal(results[1]!.components.get('gateway')?.lastEvidenceAt, parseUtc('2026-12-01T15:00:04Z'));
+  assert.equal(stateAt(results[2]!, 'gateway'), 'unknown');
+  assert.equal(results[2]!.components.get('gateway')?.lastEvidenceAt, parseUtc('2026-12-01T15:00:04Z'));
   assert.equal(revisedStateAt(graph, events, addMinutes(start, 1), 'gateway'), 'operational');
 
   const observed = aggregateMinutes(
-    results.map((result) => ({ startAt: result.slotStart, state: result.components.get('gateway')!.raw.state })),
+    results.slice(1).map((result) => ({ startAt: result.slotStart, state: result.components.get('gateway')!.raw.state })),
   );
   assert.deepEqual(observed.counts, { D: 0, G: 0, H: 0, U: 2 });
   const revised = aggregateMinutes([

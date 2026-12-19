@@ -30,8 +30,10 @@ export function parseUtc(value: string): number {
   if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) {
     throw new TimeFormatError('timestamp field out of range');
   }
-  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
-  const check = new Date(ms);
+  const check = new Date(0);
+  check.setUTCFullYear(year, month - 1, day);
+  check.setUTCHours(hour, minute, second, 0);
+  const ms = check.getTime();
   if (
     check.getUTCFullYear() !== year ||
     check.getUTCMonth() !== month - 1 ||
@@ -50,7 +52,14 @@ export function formatUtc(epochMs: number): string {
   if (!Number.isFinite(epochMs) || epochMs % SECOND_MS !== 0) {
     throw new TimeFormatError('UTC output requires whole seconds');
   }
-  return new Date(epochMs).toISOString().replace('.000Z', 'Z');
+  const check = new Date(epochMs);
+  const year = check.getUTCFullYear();
+  if (year < 0 || year > 9999) {
+    throw new TimeFormatError('UTC output requires a four-digit year');
+  }
+  const date = new Date(epochMs);
+  date.setUTCFullYear(year);
+  return date.toISOString().replace('.000Z', 'Z');
 }
 
 export function isWholeSecond(epochMs: number): boolean {
@@ -199,4 +208,42 @@ export function formatZonedDateTime(
 
 export function isoDateOf(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10);
+}
+
+/** UTC half-open bounds for a calendar month (monthIndex 0-11). */
+export function utcMonthBounds(year: number, monthIndex: number): { start: number; end: number } {
+  if (!Number.isInteger(year) || year < 0 || year > 9999 || !Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11) {
+    throw new TimeFormatError('invalid UTC month');
+  }
+  const start = new Date(0);
+  start.setUTCFullYear(year, monthIndex, 1);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(0);
+  end.setUTCFullYear(year, monthIndex + 1, 1);
+  end.setUTCHours(0, 0, 0, 0);
+  return { start: start.getTime(), end: end.getTime() };
+}
+
+/**
+ * A full-month objective requires the scope to be active from the month start
+ * and the UTC month to have elapsed.
+ */
+export function isFullMonthElapsed(input: { monthStart: number; scopeActiveFrom: number; now: number }): boolean {
+  if (!isMinuteAligned(input.monthStart)) return false;
+  const date = new Date(input.monthStart);
+  if (date.getUTCDate() !== 1 || date.getUTCHours() !== 0 || date.getUTCMinutes() !== 0 || date.getUTCSeconds() !== 0) {
+    return false;
+  }
+  const monthEndDate = new Date(0);
+  monthEndDate.setUTCFullYear(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  monthEndDate.setUTCHours(0, 0, 0, 0);
+  return input.scopeActiveFrom <= input.monthStart && input.now >= monthEndDate.getTime();
+}
+
+export function monthRevisionSealedAt(monthEnd: number): number {
+  return monthEnd + DAY_MS;
+}
+
+export function isMonthRevisionSealed(monthEnd: number, now: number): boolean {
+  return now >= monthRevisionSealedAt(monthEnd);
 }

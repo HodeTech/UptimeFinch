@@ -13,7 +13,7 @@ A blank capability is denied. Combine only by explicit membership. All productio
 | Product operator | Edit assigned monitor registrations, public labels and mappings subject to review, view safe aggregates | Grant staff access or send notices |
 | Responder | Read assigned private evidence, triage and draft | Publish or enumerate destination addresses |
 | Communications owner | Approve, publish, correct and resolve on assigned pages, preview recipient counts | Edit evidence, change billing or bypass suppression |
-| Organization administrator | Invite and revoke, reserve hosts, assign custodians, approve isolation changes | Implicit publish or unrestricted incident export |
+| Organization administrator | Invite and revoke, reserve hosts, assign custodians, approve isolation changes, request or second-review page numeric publication under [ADR-07](../decisions/07-public-numeric-approval.md) | Implicit publish or unrestricted incident export |
 | Privacy reviewer | Authorized scoped export, deletion and retention review with a recorded purpose | Browse unrelated audiences |
 | Runner or exporter | Append registered observations only | Choose tenant or submit public text |
 | Projector, sender, backup worker | Respectively write sanitized snapshots, claim approved deliveries, append encrypted archives | Interchange service grants or restore production |

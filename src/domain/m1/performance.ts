@@ -1,4 +1,4 @@
-import type { PerformanceStat } from './types.ts';
+import type { PerformanceStat, TrafficPerformance } from './types.ts';
 
 export function nearestRankPercentile(values: readonly number[], percentile: number): number {
   if (values.length === 0) throw new RangeError('percentile requires at least one value');
@@ -13,7 +13,9 @@ export function nearestRankPercentile(values: readonly number[], percentile: num
 
 export function roundHalfUp(value: number): number {
   if (!Number.isFinite(value)) throw new RangeError('value must be finite');
-  return Math.floor(value + 0.5 + Number.EPSILON * Math.max(1, Math.abs(value)));
+  if (value < 0) throw new RangeError('value must be nonnegative');
+  const whole = Math.floor(value);
+  return value - whole >= 0.5 ? whole + 1 : whole;
 }
 
 export function summarizeSamples(values: readonly number[]): PerformanceStat | null {
@@ -23,6 +25,20 @@ export function summarizeSamples(values: readonly number[]): PerformanceStat | n
     p50: roundHalfUp(nearestRankPercentile(values, 50)),
     p95: roundHalfUp(nearestRankPercentile(values, 95)),
   };
+}
+
+export function publishablePerformance(
+  performance: TrafficPerformance | undefined,
+): Partial<TrafficPerformance> | null {
+  if (!performance) return null;
+  const output: Partial<TrafficPerformance> = {};
+  for (const key of ['queueMs', 'firstMs', 'finishMs', 'rateTenths'] as const) {
+    const stat = performance[key];
+    if (stat && stat.n >= 20 && stat.p50 <= stat.p95) {
+      output[key] = stat;
+    }
+  }
+  return Object.keys(output).length > 0 ? output : null;
 }
 
 export interface SlowAlertState {

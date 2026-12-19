@@ -22,6 +22,7 @@ import {
   type SlotEvent,
   type SlotResult,
   type TrafficCounts,
+  type TrafficPerformance,
 } from '../../src/domain/m1/index.ts';
 import type { ProbeSlotEvent, TrafficSlotEvent } from '../../src/domain/m1/slot.ts';
 import { emptyTrafficCounts } from '../../src/domain/m1/types.ts';
@@ -62,6 +63,7 @@ export function trafficEvent(input: {
   revision?: number;
   complete?: boolean;
   counts?: Partial<TrafficCounts>;
+  performance?: TrafficPerformance;
   observedAt?: number;
   region?: 'all' | 'a' | 'b';
 }): TrafficSlotEvent {
@@ -78,6 +80,7 @@ export function trafficEvent(input: {
     revision: input.revision ?? 1,
     complete: input.complete ?? true,
     counts,
+    performance: input.performance,
   };
 }
 

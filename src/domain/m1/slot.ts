@@ -7,12 +7,14 @@ import type {
   RawMinute,
   RawState,
   Region,
+  SlotInputMetadata,
   SlotInputs,
   TrafficBucket,
   TrafficCounts,
   TrafficPerformance,
+  TrafficRegion,
 } from './types.ts';
-import { HOUR_MS, MINUTE_MS } from '../time.ts';
+import { HOUR_MS, MINUTE_MS, isMinuteAligned } from '../time.ts';
 
 export const SLOT_CLOSE_DELAY_MS = 2 * MINUTE_MS;
 export const REVISION_ADMISSION_MS = 24 * HOUR_MS;
@@ -51,6 +53,25 @@ export interface SlotSelectionQuery {
   series: string;
   region: 'all' | Region;
   cutoff: number;
+  kind?: 'probe' | 'traffic';
+}
+
+export const PROBE_START_WINDOW_MS = 10_000;
+export const PROBE_MAX_DURATION_MS = 8_000;
+
+/**
+ * Probe admission rules: aligned minute start, probe start in [t, t+10s]
+ * inclusive and duration in [0, 8000] ms. Invalid/late probes are rejected as
+ * invalid (no vote, staff gap) rather than counted for either region.
+ */
+export function isAdmissibleProbeEvent(event: SlotEvent | undefined): event is ProbeSlotEvent {
+  if (!event || event.kind !== 'probe') return false;
+  if (!isMinuteAligned(event.startAt)) return false;
+  const offset = event.observedAt - event.startAt;
+  if (offset < 0 || offset > PROBE_START_WINDOW_MS) return false;
+  const duration = event.durationMs ?? 0;
+  if (!Number.isInteger(duration) || duration < 0 || duration > PROBE_MAX_DURATION_MS) return false;
+  return true;
 }
 
 /** Highest revision admitted by cutoff, tie broken by ascending lexical event ID. */
@@ -63,7 +84,9 @@ export function selectSlotEvent(
       event.startAt === query.startAt &&
       event.series === query.series &&
       event.region === query.region &&
-      event.receivedAt <= query.cutoff,
+      event.receivedAt <= query.cutoff &&
+      (query.kind === undefined || event.kind === query.kind) &&
+      (event.kind !== 'probe' || isAdmissibleProbeEvent(event)),
   );
   if (candidates.length === 0) return undefined;
   candidates.sort((left, right) => {
@@ -97,37 +120,52 @@ function trafficBucketFromEvent(event: SlotEvent | undefined): TrafficBucket | u
   };
 }
 
+export interface SelectedSlotEvidence {
+  inputs: SlotInputs;
+  metadata: SlotInputMetadata;
+}
+
 /**
  * Select slot events for every registered series using the supplied cutoff.
- * Probe votes are looked up by region; traffic looks up its registered region.
+ * Traffic is keyed by (series, region) so global and constituent buckets never
+ * overwrite or pool each other. Selection metadata carries event revision and
+ * receipt time for revised-history labels.
  */
-export function buildSlotInputs(
+export function selectSlotEvidence(
   graph: ComponentGraph,
   events: readonly SlotEvent[],
   slotStart: number,
   cutoff: number,
-): SlotInputs {
+): SelectedSlotEvidence {
   const probeVotes: Record<string, { a?: ProbeVote; b?: ProbeVote }> = {};
-  const traffic: Record<string, TrafficBucket | undefined> = {};
+  const traffic: Record<string, Partial<Record<TrafficRegion, TrafficBucket>>> = {};
+  const probeEvents: Record<string, { a?: { eventId: string; revision: number; receivedAt: number; observedAt: number }; b?: { eventId: string; revision: number; receivedAt: number; observedAt: number } }> = {};
+  const trafficEvents: Record<string, Partial<Record<TrafficRegion, { eventId: string; revision: number; receivedAt: number; observedAt: number }>>> = {};
   for (const node of graph.nodes.values()) {
     if (node.kind !== 'measured') continue;
     if (node.source.type === 'probe') {
-      const existing = probeVotes[node.source.series] ?? {};
-      const aEvent = selectSlotEvent(events, {
-        startAt: slotStart,
-        series: node.source.series,
-        region: 'a',
-        cutoff,
-      });
-      const bEvent = selectSlotEvent(events, {
-        startAt: slotStart,
-        series: node.source.series,
-        region: 'b',
-        cutoff,
-      });
-      if (aEvent) existing.a = probeVoteFromEvent(aEvent);
-      if (bEvent) existing.b = probeVoteFromEvent(bEvent);
-      probeVotes[node.source.series] = existing;
+      const existingVotes = probeVotes[node.source.series] ?? {};
+      const existingMeta = probeEvents[node.source.series] ?? {};
+      for (const region of ['a', 'b'] as const) {
+        const event = selectSlotEvent(events, {
+          startAt: slotStart,
+          series: node.source.series,
+          region,
+          cutoff,
+          kind: 'probe',
+        });
+        if (event) {
+          existingVotes[region] = probeVoteFromEvent(event);
+          existingMeta[region] = {
+            eventId: event.id,
+            revision: event.revision,
+            receivedAt: event.receivedAt,
+            observedAt: event.observedAt,
+          };
+        }
+      }
+      probeVotes[node.source.series] = existingVotes;
+      probeEvents[node.source.series] = existingMeta;
     } else {
       const region = node.source.region ?? 'all';
       const event = selectSlotEvent(events, {
@@ -135,16 +173,43 @@ export function buildSlotInputs(
         series: node.source.series,
         region,
         cutoff,
+        kind: 'traffic',
       });
-      traffic[node.source.series] = trafficBucketFromEvent(event);
+      const existingBuckets = traffic[node.source.series] ?? {};
+      if (event) {
+        existingBuckets[region] = trafficBucketFromEvent(event);
+        trafficEvents[node.source.series] = {
+          ...trafficEvents[node.source.series],
+          [region]: {
+            eventId: event.id,
+            revision: event.revision,
+            receivedAt: event.receivedAt,
+            observedAt: event.observedAt,
+          },
+        };
+      }
+      traffic[node.source.series] = existingBuckets;
     }
   }
-  return { probeVotes, traffic };
+  return {
+    inputs: { probeVotes, traffic },
+    metadata: { probeEvents, trafficEvents },
+  };
+}
+
+export function buildSlotInputs(
+  graph: ComponentGraph,
+  events: readonly SlotEvent[],
+  slotStart: number,
+  cutoff: number,
+): SlotInputs {
+  return selectSlotEvidence(graph, events, slotStart, cutoff).inputs;
 }
 
 export interface ComponentRuntime {
   display: DisplayStreakState;
   lastEvidenceAt: number | null;
+  configurationSignature?: string;
 }
 
 export interface ComponentSlotResult {
@@ -161,35 +226,84 @@ export interface SlotResult {
   components: Map<string, ComponentSlotResult>;
 }
 
-export function createInitialRuntime(graph: ComponentGraph): Map<string, ComponentRuntime> {
-  const runtime = new Map<string, ComponentRuntime>();
+export function computeConfigurationSignatures(
+  graph: ComponentGraph,
+  ruleVersion = 'M1',
+): Map<string, string> {
+  const signatures = new Map<string, string>();
   for (const key of graph.order) {
-    runtime.set(key, { display: initialDisplayState(), lastEvidenceAt: null });
+    const node = graph.nodes.get(key);
+    if (!node) continue;
+    if (node.kind === 'manual') {
+      signatures.set(key, `${ruleVersion}|manual`);
+      continue;
+    }
+    const sourcePart =
+      node.source.type === 'probe'
+        ? `probe:${node.source.series}`
+        : `traffic:${node.source.series}:${node.source.region ?? 'all'}`;
+    const dependencyPart = node.dependsOn
+      .map((dependency) => `${dependency}=${signatures.get(dependency) ?? '?'}`)
+      .sort()
+      .join(';');
+    signatures.set(key, `${ruleVersion}|${sourcePart}|${dependencyPart}`);
+  }
+  return signatures;
+}
+
+export function createInitialRuntime(
+  graph: ComponentGraph,
+  ruleVersion = 'M1',
+): Map<string, ComponentRuntime> {
+  const runtime = new Map<string, ComponentRuntime>();
+  const signatures = computeConfigurationSignatures(graph, ruleVersion);
+  for (const key of graph.order) {
+    const node = graph.nodes.get(key);
+    const display =
+      node?.kind === 'manual'
+        ? { ...initialDisplayState(), display: 'unknown' as const }
+        : initialDisplayState();
+    runtime.set(key, {
+      display,
+      lastEvidenceAt: null,
+      configurationSignature: signatures.get(key),
+    });
   }
   return runtime;
 }
 
+export interface AdvanceObservedOptions {
+  ruleVersion?: string;
+  metadata?: SlotInputMetadata;
+}
+
 /**
  * Advance live display state by one finalized slot using as-observed inputs.
- * Mutates runtime entries for the supplied graph keys in place.
+ * Live streaks reset when the rule version, monitored target, voting set or
+ * dependency graph changes for a component.
  */
 export function advanceObservedSlot(
   runtime: Map<string, ComponentRuntime>,
   graph: ComponentGraph,
   inputs: SlotInputs,
   slotStart: number,
+  options: AdvanceObservedOptions = {},
 ): SlotResult {
-  const rawStates = computeEffectiveRaw(graph, inputs);
+  const rawStates = computeEffectiveRaw(graph, inputs, options.metadata);
+  const signatures = computeConfigurationSignatures(graph, options.ruleVersion ?? 'M1');
   const components = new Map<string, ComponentSlotResult>();
   for (const key of graph.order) {
     const node = graph.nodes.get(key);
     if (!node) continue;
     const raw = rawStates.get(key);
     if (!raw) continue;
-    const previous = runtime.get(key) ?? {
-      display: initialDisplayState(),
-      lastEvidenceAt: null,
-    };
+    const signature = signatures.get(key) ?? '';
+    const stored = runtime.get(key);
+    const configurationChanged =
+      stored?.configurationSignature !== undefined && stored.configurationSignature !== signature;
+    const previous = configurationChanged
+      ? { display: initialDisplayState(), lastEvidenceAt: null, configurationSignature: signature }
+      : (stored ?? { display: initialDisplayState(), lastEvidenceAt: null, configurationSignature: signature });
     let nextDisplay: DisplayStreakState;
     if (raw.manual) {
       nextDisplay = {
@@ -208,7 +322,7 @@ export function advanceObservedSlot(
           ? raw.evidenceAt
           : Math.max(previous.lastEvidenceAt, raw.evidenceAt)
         : previous.lastEvidenceAt;
-    runtime.set(key, { display: nextDisplay, lastEvidenceAt });
+    runtime.set(key, { display: nextDisplay, lastEvidenceAt, configurationSignature: signature });
     components.set(key, {
       raw,
       display: nextDisplay.display,
@@ -226,9 +340,13 @@ export function evaluateObservedSlot(
   graph: ComponentGraph,
   events: readonly SlotEvent[],
   slotStart: number,
+  options: { ruleVersion?: string } = {},
 ): SlotResult {
-  const inputs = buildSlotInputs(graph, events, slotStart, observedCutoff(slotStart));
-  return advanceObservedSlot(runtime, graph, inputs, slotStart);
+  const evidence = selectSlotEvidence(graph, events, slotStart, observedCutoff(slotStart));
+  return advanceObservedSlot(runtime, graph, evidence.inputs, slotStart, {
+    ruleVersion: options.ruleVersion,
+    metadata: evidence.metadata,
+  });
 }
 
 /** Compute raw (dependency-propagated) component states for the revised edition cut. */
@@ -237,8 +355,8 @@ export function evaluateRevisedSlot(
   events: readonly SlotEvent[],
   slotStart: number,
 ): Map<string, RawMinute> {
-  const inputs = buildSlotInputs(graph, events, slotStart, revisedCutoff(slotStart));
-  return computeEffectiveRaw(graph, inputs);
+  const evidence = selectSlotEvidence(graph, events, slotStart, revisedCutoff(slotStart));
+  return computeEffectiveRaw(graph, evidence.inputs, evidence.metadata);
 }
 
 export function graphNodesAsInput(graph: ComponentGraph): GraphNode[] {

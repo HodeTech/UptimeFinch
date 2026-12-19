@@ -141,7 +141,7 @@ test('dependency propagation is topological and preserves inheritance facts', ()
   ]);
   const gatewayDown: SlotInputs = {
     probeVotes: { g: { a: failVote('a'), b: failVote('b') } },
-    traffic: { r: traffic(20) },
+    traffic: { r: { all: traffic(20) } },
   };
   const down = computeEffectiveRaw(graph, gatewayDown);
   assert.equal(down.get('gateway')?.state, 'down');
@@ -154,13 +154,13 @@ test('dependency propagation is topological and preserves inheritance facts', ()
 
   const healthyGateway: SlotInputs = {
     probeVotes: { g: { a: passVote('a'), b: passVote('b') } },
-    traffic: { r: traffic(4, { throttle: 16 }) },
+    traffic: { r: { all: traffic(4, { throttle: 16 }) } },
   };
   const ownDown = computeEffectiveRaw(graph, healthyGateway);
   assert.equal(ownDown.get('route')?.state, 'down');
   assert.equal(ownDown.get('route')?.inheritedFailure, false);
 
-  const unknownGateway: SlotInputs = { probeVotes: {}, traffic: { r: traffic(20) } };
+  const unknownGateway: SlotInputs = { probeVotes: {}, traffic: { r: { all: traffic(20) } } };
   const unknown = computeEffectiveRaw(graph, unknownGateway);
   assert.equal(unknown.get('gateway')?.state, 'unknown');
   assert.equal(unknown.get('route')?.state, 'unknown');
@@ -170,7 +170,7 @@ test('dependency propagation is topological and preserves inheritance facts', ()
 
   const degradedGateway: SlotInputs = {
     probeVotes: { g: { a: failVote('a'), b: passVote('b') } },
-    traffic: { r: traffic(4, { throttle: 16 }) },
+    traffic: { r: { all: traffic(4, { throttle: 16 }) } },
   };
   const mixed = computeEffectiveRaw(graph, degradedGateway);
   assert.equal(mixed.get('gateway')?.state, 'degraded');
@@ -191,7 +191,7 @@ test('dependencies propagate across multiple tiers and collect missing flags', (
   ]);
   const inputs: SlotInputs = {
     probeVotes: { g: { a: passVote('a'), b: passVote('b') }, rt: {} },
-    traffic: { f: traffic(20) },
+    traffic: { f: { all: traffic(20) } },
   };
   const states = computeEffectiveRaw(graph, inputs);
   assert.equal(states.get('gateway')?.state, 'operational');
@@ -201,14 +201,46 @@ test('dependencies propagate across multiple tiers and collect missing flags', (
   assert.deepEqual(states.get('family')?.missingRegions, ['a', 'b']);
 });
 
-test('manual components stay unknown and are marked manual', () => {
+test('manual components stay unknown even with measured dependencies', () => {
   const graph = validateGraph([
-    { key: 'billing', kind: 'manual', dependsOn: [] },
+    { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'g' }, dependsOn: [] },
+    { key: 'billing', kind: 'manual', dependsOn: ['gateway'] },
     { key: 'website', kind: 'manual', dependsOn: [] },
   ]);
-  const states = computeEffectiveRaw(graph, {});
+  const states = computeEffectiveRaw(graph, {
+    probeVotes: { g: { a: failVote('a'), b: failVote('b') } },
+  });
+  assert.equal(states.get('gateway')?.state, 'down');
   for (const key of ['billing', 'website']) {
     assert.equal(states.get(key)?.state, 'unknown');
     assert.equal(states.get(key)?.manual, true);
+    assert.equal(states.get(key)?.inheritedFailure, false);
   }
+});
+
+test('traffic inputs keep global and constituent region buckets separate', () => {
+  const graph = validateGraph([
+    {
+      key: 'global-route',
+      kind: 'measured',
+      source: { type: 'traffic', series: 'shared', region: 'all' },
+      dependsOn: [],
+    },
+    {
+      key: 'region-a-route',
+      kind: 'measured',
+      source: { type: 'traffic', series: 'shared', region: 'a' },
+      dependsOn: [],
+    },
+  ]);
+  const states = computeEffectiveRaw(graph, {
+    traffic: {
+      shared: {
+        all: traffic(20),
+        a: traffic(4, { throttle: 16 }),
+      },
+    },
+  });
+  assert.equal(states.get('global-route')?.state, 'operational');
+  assert.equal(states.get('region-a-route')?.state, 'down');
 });

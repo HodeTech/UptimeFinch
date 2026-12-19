@@ -5,11 +5,9 @@
   "description": "StatusTide reference implementation: independent status measurement, publication and notifications",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.13.0 <23"
   },
   "scripts": {
-    "dev": "tsx src/server.ts",
-    "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src tests scripts",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test tests/*.test.ts",

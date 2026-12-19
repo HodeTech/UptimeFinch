@@ -13,9 +13,8 @@ npm install
 npm run typecheck
 npm run lint
 npm test
-npm run dev
 ```
 
-Local checks are **synthetic evidence** only. They do not authorize deployment, live probes, real notice delivery, paid inference or real personal data. Record observed results and skipped external gates separately; never present a local test as operational readiness.
+Local checks are **synthetic evidence** only. They do not authorize external provisioning, paid services, live probes, real notice delivery, paid inference, real personal data, public deployment or opening. Record observed results and skipped external gates separately; never present a local test as operational readiness.
 
 For review include scope, assumptions, evidence, unresolved decisions and relevant rollback in a [change record](docs/templates/change.md). Recheck local links, task dependencies, arithmetic, examples, privacy and tenant separation. Review from a newcomer's and a responder's perspective. Identify generated or inaccessible results honestly. External publication and live changes require their own authorization.

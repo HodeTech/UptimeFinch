@@ -1,10 +1,10 @@
 # Reference implementation plan
 
-**For the implementation and review agents · 2026-12-19.** How do the 25 planned rows become reviewable software without pretending external gates have passed? Build a portable reference service described in [ADR-05](../decisions/05-portable-reference-runtime.md) and [ADR-06](../decisions/06-independent-staff-identity.md), verify each acceptance scenario with deterministic and integration tests, and label every local result separately from live operational evidence. The [task register](tasks.md) remains the authoritative row list and [verification](verification.md) the release matrix.
+**For the implementation and review agents · 2026-12-19.** How do the 25 planned rows become reviewable software without pretending external gates have passed? Build a portable reference service described in [ADR-05](../decisions/05-portable-reference-runtime.md), [ADR-06](../decisions/06-independent-staff-identity.md) and [ADR-07](../decisions/07-public-numeric-approval.md), verify each locally implementable acceptance scenario with deterministic and integration tests, and label every local result separately from live operational evidence. The [task register](tasks.md) remains the authoritative row list and [verification](verification.md) the release matrix.
 
 ## Scope and authority
 
-- Row scope: ST-00-01 through ST-06-03, grouped into the eight delivery steps below. No row is dropped or silently deferred; any external-only evidence is named and kept blocked.
+- Row scope: ST-00-01 through ST-06-03, grouped into the eight delivery steps below. No row is dropped or silently deferred; local deliverables cover only the locally implementable acceptance scenarios, and external-only evidence is named and kept blocked.
 - Data scope: synthetic people, addresses, hosts, observations, incidents and classroom cohorts only. No real subscriber address, real probe, paid inference, live domain proof, production credential or external message.
 - Branch policy: all work stays on `development`. Review fixes and implementation commits are committed there; a pull request is opened for owner review at the end.
 - Review policy: each step has an implementation commit, an independent multi-lens review round, verified fixes, a second independent multi-lens review round and verified fixes before the next step. Findings without a reproducible impact are recorded as rejected rather than fixed speculatively.
@@ -13,19 +13,20 @@
 
 | Finding | Action |
 | --- | --- |
-| Repository authorization and `README` described a planning-only tree. | Recorded the owner delegation in [owner decisions](../reviews/owner.md), updated [agent guidance](../../AGENTS.md), and planned README status updates after implementation. |
-| D01–D10 recommended defaults had no disposition for a build. | Recorded implementation dispositions with external gates in [owner decisions](../reviews/owner.md#implementation-dispositions--2026-12-19). |
-| Edge hosting cannot be executed without provider accounts while M1 and contract rules still need proof. | Added [ADR-05](../decisions/05-portable-reference-runtime.md) for a portable reference runtime with replaceable adapters. |
-| Independent staff identity and workload credentials require concrete testable semantics. | Added [ADR-06](../decisions/06-independent-staff-identity.md) for the local issuer, MFA, sessions, grants, dual control and workload tokens. |
+| Repository authorization and `README` described a planning-only tree. | Recorded the owner delegation in [owner decisions](../reviews/owner.md), updated [agent guidance](../../AGENTS.md), [root overview](../../README.md) and [contributing](../../CONTRIBUTING.md), and added the plan to the [documentation map](../README.md). |
+| D01–D10 recommended defaults had no disposition for a build. | Recorded local build dispositions that adapt or defer each recommendation in [owner decisions](../reviews/owner.md#implementation-dispositions--2026-12-19). |
+| Edge hosting cannot be executed without provider accounts while M1 and contract rules still need proof. | Added [ADR-05](../decisions/05-portable-reference-runtime.md) for a local synthetic reference runtime with one store per environment and replaceable adapters, distinct from production hosting. |
+| Independent staff identity and workload credentials require concrete testable semantics. | Added [ADR-06](../decisions/06-independent-staff-identity.md) covering MFA, secure cookies, grants, fresh verification, one-time dual-control approvals, 2-of-2 recovery, bootstrap, workload tokens and the separate bulletin credential. |
 | The first M1 slot fixture cites a prior qualifying bucket that the row does not itself produce. | Clarified the [fixture preamble](../reference/examples.md) so implementations seed that earlier bucket explicitly. |
-| Public numeric claims needed a concrete gate aligned with D04/D05. | Page numeric approval is an explicit flag, off by default; staff views and measurement evidence still expose exact values. |
+| Public numeric claims needed a concrete gate aligned with D04/D05. | Added [ADR-07](../decisions/07-public-numeric-approval.md): versioned per-page approval, dual-controlled admin command, default off, HTML-only percentages at `N ≥ 20`, JSON unchanged. |
 | Delivery, privacy and release rules assume external provider behavior that is unavailable locally. | Define adapter contracts and local sinks; mark provider, identity, domain, privacy and opening gates unverified until external evidence exists. |
+| Evidence and dependency manifests had no named home. | Created the [implementation evidence register](implementation-evidence.md) and [dependency manifest](../architecture/dependencies.md). |
 
 ## Architecture summary
 
 - Pure domain layer: time and RFC 3339 arithmetic, M1 raw classification, dependency propagation, display streaks, group roll-up, history arithmetic, editorial lifecycle and permission checks. No clock, network or database types.
 - Application layer: scoped registry, grants and audit, ingestion, evaluation cursor and projection, editorial commands, subscriptions and consent, delivery ledger and suppression, alerts and cases, domain bindings, archive and restore, release evidence.
-- Infrastructure adapters: SQLite transactional store, atomic versioned file snapshot store, encrypted file archive, local mail sink and feedback signer, synthetic DNS resolvers, local independent staff identity, server-rendered HTML and Hono HTTP routes.
+- Infrastructure adapters: one SQLite transactional store per product environment plus a narrow restricted registry, atomic versioned file snapshot store, encrypted file archive, local mail sink and feedback signer, synthetic DNS resolvers, local independent staff identity, server-rendered HTML and Hono HTTP routes.
 - Public reader: sanitized projection only, host-bound cache keys, conditional ETag, expiry enforced on every read, no-script HTML and `/v1/status` JSON.
 - Staff surface: independent sign-in, environment/page banner, role-aware navigation, evidence and case views, draft preview by locale and channel, explicit publish approval, conflict reconciliation and separate projection/mail status.
 - Operations: seed and synthetic fixtures, LocalRunner and product exporter tools, drills for H1–H7 and combined loss, load and cost probes, release gate assembler, opening readback and rollback, archive verification.
@@ -45,4 +46,4 @@
 
 ## Evidence policy
 
-Local test output is recorded as **local synthetic evidence** with the command, revision and observed result. It satisfies implementation acceptance only. External conditions remain **blocked** or **unverified** in the [evidence matrix](verification.md) and any release record until an authorized operator produces them: live hosts, production identity, provider quotas, external probes, real privacy review, real notice delivery and public opening.
+Local test output is recorded as **local synthetic evidence** in the [evidence register](implementation-evidence.md) with the command, revision and observed result. It satisfies only locally implementable software acceptance. External conditions remain **blocked** or **unverified** in the [evidence matrix](verification.md) and any release record until an authorized operator produces them: live hosts, production identity, provider quotas, external probes, real privacy review, real notice delivery, human EN/TR comprehension and screen-reader/keyboard trials, paired Portal/consumer revisions for H1–H7, real classroom cohort and education-operator evidence, and public opening. Steps 7 and 8 produce local software and fixture evidence only; they cannot satisfy those rows' full external acceptance criteria.

@@ -4,7 +4,10 @@ import type {
   RawMinute,
   RawState,
   Region,
+  SlotInputMetadata,
   SlotInputs,
+  SourceProvenance,
+  TrafficRegion,
 } from './types.ts';
 
 export class GraphValidationError extends Error {
@@ -86,6 +89,7 @@ function uniqueRegions(values: Iterable<Region>): Region[] {
 export function computeEffectiveRaw(
   graph: ComponentGraph,
   inputs: SlotInputs,
+  metadata?: SlotInputMetadata,
 ): Map<string, RawMinute> {
   const result = new Map<string, RawMinute>();
   for (const key of graph.order) {
@@ -109,6 +113,30 @@ export function computeEffectiveRaw(
     } else if (node.source.type === 'probe') {
       const votes = inputs.probeVotes?.[node.source.series] ?? {};
       const classification = classifyExternalVotes(votes);
+      const sources: SourceProvenance[] = [];
+      const meta = metadata?.probeEvents?.[node.source.series];
+      if (meta?.a) {
+        sources.push({
+          kind: 'probe',
+          series: node.source.series,
+          region: 'a',
+          eventId: meta.a.eventId,
+          revision: meta.a.revision,
+          receivedAt: meta.a.receivedAt,
+          observedAt: meta.a.observedAt,
+        });
+      }
+      if (meta?.b) {
+        sources.push({
+          kind: 'probe',
+          series: node.source.series,
+          region: 'b',
+          eventId: meta.b.eventId,
+          revision: meta.b.revision,
+          receivedAt: meta.b.receivedAt,
+          observedAt: meta.b.observedAt,
+        });
+      }
       own = {
         state: classification.state,
         ownState: classification.state,
@@ -120,10 +148,12 @@ export function computeEffectiveRaw(
         failedRegions: classification.failedRegions,
         validVotes: classification.validVotes,
         evidenceAt: classification.evidenceAt,
+        sources,
         regions: classification.regions,
       };
     } else {
-      const bucket = inputs.traffic?.[node.source.series];
+      const region: TrafficRegion = node.source.region ?? 'all';
+      const bucket = inputs.traffic?.[node.source.series]?.[region];
       if (!bucket) {
         own = {
           state: 'unknown',
@@ -139,6 +169,20 @@ export function computeEffectiveRaw(
         };
       } else {
         const classification = classifyTraffic(bucket);
+        const meta = metadata?.trafficEvents?.[node.source.series]?.[region];
+        const sources: SourceProvenance[] = meta
+          ? [
+              {
+                kind: 'traffic',
+                series: node.source.series,
+                region,
+                eventId: meta.eventId,
+                revision: meta.revision,
+                receivedAt: meta.receivedAt,
+                observedAt: meta.observedAt,
+              },
+            ]
+          : [];
         own = {
           state: classification.state,
           ownState: classification.state,
@@ -150,9 +194,15 @@ export function computeEffectiveRaw(
           failedRegions: [],
           validVotes: 0,
           evidenceAt: classification.evidenceAt,
+          sources,
           traffic: classification,
         };
       }
+    }
+
+    if (node.kind === 'manual') {
+      result.set(key, own);
+      continue;
     }
 
     let state = own.state;
@@ -163,6 +213,7 @@ export function computeEffectiveRaw(
     for (const dependency of node.dependsOn) {
       const dependencyState = result.get(dependency);
       if (!dependencyState) continue;
+      if (dependencyState.manual) continue;
       state = worse(state, dependencyState.state);
       for (const region of dependencyState.missingRegions) missing.add(region);
       for (const region of dependencyState.failedRegions) failed.add(region);
