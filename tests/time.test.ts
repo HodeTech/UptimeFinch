@@ -58,6 +58,9 @@ test('minute arithmetic aligns to epoch minutes', () => {
 test('zoned display uses explicit offsets and crosses daylight transitions', () => {
   assert.equal(isValidTimeZone('Europe/Berlin'), true);
   assert.equal(isValidTimeZone('Not/AZone'), false);
+  assert.equal(isValidTimeZone('+01:00'), false);
+  assert.equal(timeZoneOffsetMinutes(parseUtc('0050-01-01T00:00:00Z'), 'UTC'), 0);
+  assert.equal(timeZoneOffsetMinutes(parseUtc('0000-01-01T00:00:00Z'), 'UTC'), 0);
   const winter = parseUtc('2026-03-29T00:30:00Z');
   const afterSpring = parseUtc('2026-03-29T01:30:00Z');
   assert.equal(timeZoneOffsetMinutes(winter, 'Europe/Berlin'), 60);
@@ -114,6 +117,12 @@ test('UTC month helpers gate full-month objectives and seal revisions 24 hours a
     false,
   );
   assert.equal(monthRevisionSealedAt(november.end), november.end + 86_400_000);
+  assert.equal(isFullMonthElapsed({
+    monthStart: november.start,
+    scopeActiveFrom: november.start,
+    scopeRetiredAt: november.end - 60_000,
+    now: november.end,
+  }), false);
   assert.equal(isMonthRevisionSealed(november.end, november.end + 86_399_999), false);
   assert.equal(isMonthRevisionSealed(november.end, november.end + 86_400_000), true);
   assert.throws(() => utcMonthBounds(2026, 12), TimeFormatError);

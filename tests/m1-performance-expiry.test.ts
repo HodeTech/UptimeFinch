@@ -191,6 +191,23 @@ test('evidence expiry marks old leaves unknown at the exact boundary except fres
   assert.equal(manualDown[0]?.state, 'unknown');
 });
 
+test('a fresh read after a leaf or override deadline preserves other fresh measured states', () => {
+  const generatedAt = 5_000_000;
+  const read = evaluateSnapshot({
+    generatedAt,
+    watermarkAt: generatedAt,
+    evidence: [
+      { state: 'down', evidenceAt: generatedAt - 210_000 },
+      { state: 'operational', evidenceAt: generatedAt },
+    ],
+    overrideDeadlines: [generatedAt + 20_000],
+    now: generatedAt + 30_000,
+  });
+  assert.equal(read.stale, false);
+  assert.deepEqual(read.items.map((item) => item.state), ['unknown', 'operational']);
+  assert.equal(read.expiresAt, generatedAt + SNAPSHOT_CREATION_TTL_MS);
+});
+
 test('override expiry must be after approval and at most 60 minutes', () => {
   assert.equal(overrideExpiryAt(0, 3_600_000), 3_600_000);
   assert.throws(() => overrideExpiryAt(0, 0), RangeError);

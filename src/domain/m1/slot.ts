@@ -12,7 +12,6 @@ import type {
   TrafficBucket,
   TrafficCounts,
   TrafficPerformance,
-  TrafficRegion,
 } from './types.ts';
 import { HOUR_MS, MINUTE_MS, isMinuteAligned } from '../time.ts';
 
@@ -137,10 +136,10 @@ export function selectSlotEvidence(
   slotStart: number,
   cutoff: number,
 ): SelectedSlotEvidence {
-  const probeVotes: Record<string, { a?: ProbeVote; b?: ProbeVote }> = {};
-  const traffic: Record<string, Partial<Record<TrafficRegion, TrafficBucket>>> = {};
-  const probeEvents: Record<string, { a?: { eventId: string; revision: number; receivedAt: number; observedAt: number }; b?: { eventId: string; revision: number; receivedAt: number; observedAt: number } }> = {};
-  const trafficEvents: Record<string, Partial<Record<TrafficRegion, { eventId: string; revision: number; receivedAt: number; observedAt: number }>>> = {};
+  const probeVotes: Record<string, NonNullable<SlotInputs['probeVotes']>[string]> = Object.create(null);
+  const traffic: Record<string, NonNullable<SlotInputs['traffic']>[string]> = Object.create(null);
+  const probeEvents: Record<string, NonNullable<SlotInputMetadata['probeEvents']>[string]> = Object.create(null);
+  const trafficEvents: Record<string, NonNullable<SlotInputMetadata['trafficEvents']>[string]> = Object.create(null);
   for (const node of graph.nodes.values()) {
     if (node.kind !== 'measured') continue;
     if (node.source.type === 'probe') {
@@ -210,6 +209,7 @@ export interface ComponentRuntime {
   display: DisplayStreakState;
   lastEvidenceAt: number | null;
   configurationSignature?: string;
+  lastSlotStart?: number;
 }
 
 export interface ComponentSlotResult {
@@ -226,7 +226,7 @@ export interface SlotResult {
   components: Map<string, ComponentSlotResult>;
 }
 
-export function computeConfigurationSignatures(
+function computeConfigurationSignatures(
   graph: ComponentGraph,
   ruleVersion = 'M1',
 ): Map<string, string> {
@@ -234,19 +234,13 @@ export function computeConfigurationSignatures(
   for (const key of graph.order) {
     const node = graph.nodes.get(key);
     if (!node) continue;
-    if (node.kind === 'manual') {
-      signatures.set(key, `${ruleVersion}|manual`);
-      continue;
-    }
-    const sourcePart =
-      node.source.type === 'probe'
-        ? `probe:${node.source.series}`
-        : `traffic:${node.source.series}:${node.source.region ?? 'all'}`;
-    const dependencyPart = node.dependsOn
-      .map((dependency) => `${dependency}=${signatures.get(dependency) ?? '?'}`)
-      .sort()
-      .join(';');
-    signatures.set(key, `${ruleVersion}|${sourcePart}|${dependencyPart}`);
+    const source = node.kind === 'manual' ? null : [
+      node.source.type,
+      node.source.series,
+      node.source.type === 'traffic' ? node.source.region ?? 'all' : null,
+      node.registrationRevision ?? null,
+    ];
+    signatures.set(key, JSON.stringify([ruleVersion, source, [...node.dependsOn].sort()]));
   }
   return signatures;
 }
@@ -289,9 +283,18 @@ export function advanceObservedSlot(
   slotStart: number,
   options: AdvanceObservedOptions = {},
 ): SlotResult {
+  if (!isMinuteAligned(slotStart) || [...runtime.values()].some(
+    (previous) => previous.lastSlotStart !== undefined && previous.lastSlotStart >= slotStart,
+  )) {
+    throw new RangeError('observed slots must advance in minute order');
+  }
   const rawStates = computeEffectiveRaw(graph, inputs, options.metadata);
   const signatures = computeConfigurationSignatures(graph, options.ruleVersion ?? 'M1');
   const components = new Map<string, ComponentSlotResult>();
+  const changed = new Set<string>();
+  for (const key of runtime.keys()) {
+    if (!graph.nodes.has(key)) runtime.delete(key);
+  }
   for (const key of graph.order) {
     const node = graph.nodes.get(key);
     if (!node) continue;
@@ -299,8 +302,9 @@ export function advanceObservedSlot(
     if (!raw) continue;
     const signature = signatures.get(key) ?? '';
     const stored = runtime.get(key);
-    const configurationChanged =
-      stored?.configurationSignature !== undefined && stored.configurationSignature !== signature;
+    const configurationChanged = stored?.configurationSignature !== signature ||
+      node.dependsOn.some((dependency) => changed.has(dependency));
+    if (configurationChanged) changed.add(key);
     const previous = configurationChanged
       ? { display: initialDisplayState(), lastEvidenceAt: null, configurationSignature: signature }
       : (stored ?? { display: initialDisplayState(), lastEvidenceAt: null, configurationSignature: signature });
@@ -314,7 +318,9 @@ export function advanceObservedSlot(
         recoveryChecks: 0,
       };
     } else {
-      nextDisplay = advanceDisplay(previous.display, raw.state);
+      const hasGap = previous.lastSlotStart !== undefined && previous.lastSlotStart + MINUTE_MS < slotStart;
+      const priorDisplay = hasGap ? advanceDisplay(previous.display, 'unknown') : previous.display;
+      nextDisplay = advanceDisplay(priorDisplay, raw.state);
     }
     const lastEvidenceAt =
       raw.evidenceAt !== null
@@ -322,7 +328,7 @@ export function advanceObservedSlot(
           ? raw.evidenceAt
           : Math.max(previous.lastEvidenceAt, raw.evidenceAt)
         : previous.lastEvidenceAt;
-    runtime.set(key, { display: nextDisplay, lastEvidenceAt, configurationSignature: signature });
+    runtime.set(key, { display: nextDisplay, lastEvidenceAt, configurationSignature: signature, lastSlotStart: slotStart });
     components.set(key, {
       raw,
       display: nextDisplay.display,

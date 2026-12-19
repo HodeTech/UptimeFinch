@@ -309,6 +309,19 @@ test('live streaks reset when rule version, target or voting set changes', () =>
   assert.equal(afterRule.components.get('gateway')?.latched, false);
 });
 
+test('a repeated or skipped slot never counts toward confirmation', () => {
+  const graph = standardGraph();
+  const runtime = createInitialRuntime(graph);
+  const events = [
+    ...failPair('gateway-entry', T, 'first'),
+    ...failPair('gateway-entry', addMinutes(T, 2), 'next'),
+  ];
+  evaluateObservedSlot(runtime, graph, events, T);
+  assert.throws(() => evaluateObservedSlot(runtime, graph, events, T), RangeError);
+  const afterGap = evaluateObservedSlot(runtime, graph, events, addMinutes(T, 2));
+  assert.equal(afterGap.components.get('gateway')?.display, 'degraded');
+});
+
 test('revised selection carries event identity, revision and receipt metadata', () => {
   const graph = validateGraph([
     { key: 'gateway', kind: 'measured', source: { type: 'probe', series: 'gateway-entry' }, dependsOn: [] },

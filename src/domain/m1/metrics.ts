@@ -180,6 +180,7 @@ export function aggregateMinutes(
     }
     seen.set(minute.startAt, minute.state);
   }
+  let omitted = 0;
   if (expected) {
     if (expected.startAt % 60_000 !== 0 || expected.endAt % 60_000 !== 0 || expected.endAt < expected.startAt) {
       throw new RangeError('expected range must be aligned half-open minutes');
@@ -189,14 +190,12 @@ export function aggregateMinutes(
         throw new RangeError('minute lies outside the expected range');
       }
     }
-    for (let startAt = expected.startAt; startAt < expected.endAt; startAt += 60_000) {
-      if (!seen.has(startAt)) seen.set(startAt, 'unknown');
-    }
+    omitted = (expected.endAt - expected.startAt) / 60_000 - seen.size;
   }
   let D = 0;
   let G = 0;
   let H = 0;
-  let U = 0;
+  let U = omitted;
   for (const state of seen.values()) {
     if (state === 'down') D += 1;
     else if (state === 'degraded') G += 1;
@@ -213,7 +212,7 @@ export function aggregateMinutes(
     metrics: computePeriodMetrics(counts),
     worstKnown,
     gapCount: U,
-    allGap: seen.size > 0 && H + G + D === 0,
+    allGap: U > 0 && H + G + D === 0,
   };
 }
 

@@ -21,28 +21,30 @@ export function freshnessEvidenceAt(evidence: ExpiryEvidence): number | null {
   return evidence.evidenceAt;
 }
 
+function pageExpiresAt(generatedAt: number, watermarkAt: number | null): number {
+  const creationDeadline = generatedAt + SNAPSHOT_CREATION_TTL_MS;
+  return watermarkAt === null ? creationDeadline : Math.min(creationDeadline, watermarkAt + WATERMARK_TTL_MS);
+}
+
 export function computeSnapshotExpiresAt(input: {
   generatedAt: number;
   watermarkAt: number | null;
   evidence: readonly ExpiryEvidence[];
   overrideDeadlines?: readonly number[];
 }): number {
-  const candidates: number[] = [input.generatedAt + SNAPSHOT_CREATION_TTL_MS];
-  if (input.watermarkAt !== null) {
-    candidates.push(input.watermarkAt + WATERMARK_TTL_MS);
-  }
+  let deadline = pageExpiresAt(input.generatedAt, input.watermarkAt);
   for (const item of input.evidence) {
     if (item.manual === true) continue;
     if (item.state === 'unknown') continue;
     const evidenceAt = freshnessEvidenceAt(item);
     if (evidenceAt !== null) {
-      candidates.push(evidenceAt + EVIDENCE_TTL_MS);
+      deadline = Math.min(deadline, evidenceAt + EVIDENCE_TTL_MS);
     }
   }
-  for (const deadline of input.overrideDeadlines ?? []) {
-    candidates.push(deadline);
+  for (const overrideDeadline of input.overrideDeadlines ?? []) {
+    deadline = Math.min(deadline, overrideDeadline);
   }
-  return Math.min(...candidates);
+  return deadline;
 }
 
 export interface ExpirableState {
@@ -113,16 +115,17 @@ export interface SnapshotEvaluation<T extends ExpirableState> {
 export function evaluateSnapshot<T extends ExpirableState>(
   input: SnapshotEvaluationInput<T>,
 ): SnapshotEvaluation<T> {
+  const pageDeadline = pageExpiresAt(input.generatedAt, input.watermarkAt);
+  const stale = input.now >= pageDeadline;
+  const items = applyEvidenceExpiry(input.evidence, input.now, {
+    expiresAt: pageDeadline,
+    watermarkAt: input.watermarkAt,
+  });
   const expiresAt = computeSnapshotExpiresAt({
     generatedAt: input.generatedAt,
     watermarkAt: input.watermarkAt,
-    evidence: input.evidence,
-    overrideDeadlines: input.overrideDeadlines,
-  });
-  const stale = input.now >= expiresAt;
-  const items = applyEvidenceExpiry(input.evidence, input.now, {
-    expiresAt,
-    watermarkAt: input.watermarkAt,
+    evidence: items,
+    overrideDeadlines: input.overrideDeadlines?.filter((deadline) => deadline > input.now),
   });
   return { expiresAt, stale, noWatermark: input.watermarkAt === null, items };
 }

@@ -213,7 +213,6 @@ export function computeEffectiveRaw(
     for (const dependency of node.dependsOn) {
       const dependencyState = result.get(dependency);
       if (!dependencyState) continue;
-      if (dependencyState.manual) continue;
       state = worse(state, dependencyState.state);
       for (const region of dependencyState.missingRegions) missing.add(region);
       for (const region of dependencyState.failedRegions) failed.add(region);

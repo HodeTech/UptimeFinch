@@ -90,7 +90,7 @@ export function addSeconds(epochMs: number, count: number): number {
 }
 
 export function isValidTimeZone(timeZone: string): boolean {
-  if (typeof timeZone !== 'string' || timeZone.length === 0 || timeZone.length > 64) {
+  if (typeof timeZone !== 'string' || timeZone.length === 0 || timeZone.length > 64 || /^[+-]/u.test(timeZone)) {
     return false;
   }
   try {
@@ -113,6 +113,7 @@ export interface ZonedParts {
 export function zonedParts(epochMs: number, timeZone: string): ZonedParts {
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
+    era: 'short',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -128,14 +129,14 @@ export function zonedParts(epochMs: number, timeZone: string): ZonedParts {
       values.set(part.type, Number(part.value));
     }
   }
-  const year = values.get('year');
+  const yearOfEra = values.get('year');
   const month = values.get('month');
   const day = values.get('day');
   const hour = values.get('hour');
   const minute = values.get('minute');
   const second = values.get('second');
   if (
-    year === undefined ||
+    yearOfEra === undefined ||
     month === undefined ||
     day === undefined ||
     hour === undefined ||
@@ -144,14 +145,17 @@ export function zonedParts(epochMs: number, timeZone: string): ZonedParts {
   ) {
     throw new TimeFormatError('unable to format zoned time');
   }
+  const year = parts.some((part) => part.type === 'era' && part.value === 'BC') ? 1 - yearOfEra : yearOfEra;
   return { year, month, day, hour, minute, second };
 }
 
 export function timeZoneOffsetMinutes(epochMs: number, timeZone: string): number {
   const parts = zonedParts(epochMs, timeZone);
-  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  const asUtc = new Date(0);
+  asUtc.setUTCFullYear(parts.year, parts.month - 1, parts.day);
+  asUtc.setUTCHours(parts.hour, parts.minute, parts.second, 0);
   const truncated = Math.floor(epochMs / SECOND_MS) * SECOND_MS;
-  return Math.round((asUtc - truncated) / MINUTE_MS);
+  return Math.round((asUtc.getTime() - truncated) / MINUTE_MS);
 }
 
 export function formatOffset(minutes: number): string {
@@ -228,7 +232,7 @@ export function utcMonthBounds(year: number, monthIndex: number): { start: numbe
  * A full-month objective requires the scope to be active from the month start
  * and the UTC month to have elapsed.
  */
-export function isFullMonthElapsed(input: { monthStart: number; scopeActiveFrom: number; now: number }): boolean {
+export function isFullMonthElapsed(input: { monthStart: number; scopeActiveFrom: number; scopeRetiredAt?: number; now: number }): boolean {
   if (!isMinuteAligned(input.monthStart)) return false;
   const date = new Date(input.monthStart);
   if (date.getUTCDate() !== 1 || date.getUTCHours() !== 0 || date.getUTCMinutes() !== 0 || date.getUTCSeconds() !== 0) {
@@ -237,7 +241,9 @@ export function isFullMonthElapsed(input: { monthStart: number; scopeActiveFrom:
   const monthEndDate = new Date(0);
   monthEndDate.setUTCFullYear(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
   monthEndDate.setUTCHours(0, 0, 0, 0);
-  return input.scopeActiveFrom <= input.monthStart && input.now >= monthEndDate.getTime();
+  const monthEnd = monthEndDate.getTime();
+  return input.scopeActiveFrom <= input.monthStart && input.now >= monthEnd &&
+    (input.scopeRetiredAt === undefined || input.scopeRetiredAt >= monthEnd);
 }
 
 export function monthRevisionSealedAt(monthEnd: number): number {

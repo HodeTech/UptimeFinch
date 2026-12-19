@@ -176,14 +176,14 @@ function validatePerformance(value: unknown, counts: TrafficCounts): TrafficPerf
   }
   if (Object.keys(object).length === 0) fail('performance must not be empty', 'performance');
   const total = TRAFFIC_COUNTER_KEYS.reduce((sum, key) => sum + counts[key], 0);
-  const failureCounts = counts.supplier + counts.service + counts.throttle + counts.timeout + counts.interrupted + counts.uncertain;
-  const N = counts.ok + failureCounts;
   const output: TrafficPerformance = {};
-  if (object.queueMs !== undefined) output.queueMs = validatePerformanceStat(object.queueMs, 'queueMs', N + counts.limit + counts.balance + counts.invalid + counts.cancel);
-  if (object.firstMs !== undefined) output.firstMs = validatePerformanceStat(object.firstMs, 'firstMs', counts.ok + counts.interrupted + counts.uncertain);
+  if (object.queueMs !== undefined) output.queueMs = validatePerformanceStat(object.queueMs, 'queueMs', total);
+  if (object.firstMs !== undefined) {
+    const dispatched = total - counts.limit - counts.balance - counts.invalid;
+    output.firstMs = validatePerformanceStat(object.firstMs, 'firstMs', dispatched);
+  }
   if (object.finishMs !== undefined) output.finishMs = validatePerformanceStat(object.finishMs, 'finishMs', counts.ok);
   if (object.rateTenths !== undefined) output.rateTenths = validatePerformanceStat(object.rateTenths, 'rateTenths', counts.ok);
-  void total;
   return output;
 }
 
@@ -249,7 +249,7 @@ export function validateObservationV1(input: unknown, options: { nowMs?: number 
   const region = enumField(object, 'region', ['all', 'a', 'b'] as const);
   const complete = booleanField(object, 'complete');
   const counts = validateCounts(object.counts);
-  if (observed !== start + 60_000) {
+  if (observed !== start + 60_000 || (options.nowMs !== undefined && observed > options.nowMs)) {
     fail('traffic observation must be exactly at the closed minute end', 'observed');
   }
   if (complete === false) {
@@ -359,6 +359,8 @@ export function validateEditorialCommandV1(input: unknown): ValidatedEditorialCo
   } else {
     nextAt = utcField(object, 'next').ms;
   }
+  const requiresNext = stage !== 'scheduled' && stage !== 'resolved' && stage !== 'completed' && stage !== 'cancelled';
+  if (requiresNext !== (nextAt !== null)) fail('next must match the update stage', 'next');
   const command: ValidatedEditorialCommandV1 = {
     schema: '1.0',
     action,
@@ -462,8 +464,8 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
   const lang = enumField(object, 'lang', ['en', 'tr'] as const);
   const generated = utcField(object, 'generated').ms;
   const expires = utcField(object, 'expires').ms;
-  if (expires < generated) fail('expires must not precede generated', 'expires');
   const stale = booleanField(object, 'stale');
+  if (!stale && expires <= generated) fail('fresh expiry must follow generation', 'expires');
   const state = enumField(object, 'state', RAW_STATES);
   const rawComponents = object.components;
   if (!Array.isArray(rawComponents) || rawComponents.length > 50) fail('components must be a bounded array', 'components');
@@ -481,6 +483,12 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
     }
     return { key, label, state: itemState, last };
   });
+  if (new Set(components.map((component) => component.key)).size !== components.length) {
+    fail('components must have distinct keys', 'components');
+  }
+  if (stale && (state !== 'unknown' || components.some((component) => component.state !== 'unknown'))) {
+    fail('stale status must be unknown', 'state');
+  }
   const rawNotices = object.notices;
   if (!Array.isArray(rawNotices) || rawNotices.length > 20) fail('notices must be a bounded array', 'notices');
   const notices: PublicStatusNotice[] = rawNotices.map((entry, index) => {
@@ -490,7 +498,9 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
     const stage = enumField(item, 'stage', EDITORIAL_STAGES);
     const noticeLang = enumField(item, 'lang', ['en', 'tr'] as const);
     const keysRaw = item.keys;
-    if (!Array.isArray(keysRaw) || keysRaw.length === 0) fail('notice keys must be non-empty', 'notices.keys');
+    if (!Array.isArray(keysRaw) || keysRaw.length === 0 || keysRaw.length > 50 || new Set(keysRaw).size !== keysRaw.length) {
+      fail('notice keys must be a bounded distinct list', 'notices.keys');
+    }
     const noticeKeys = keysRaw.map((value) => {
       if (!isContractId(value)) fail('notice key must be an opaque id', 'notices.keys');
       return value;
@@ -517,12 +527,23 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
       utcField(item, 'ends');
       notice.ends = item.ends as string;
     }
+    if ((notice.begins === undefined) !== (notice.ends === undefined) ||
+        (notice.begins !== undefined && notice.ends !== undefined &&
+          (!isMinuteAligned(parseUtc(notice.begins)) || !isMinuteAligned(parseUtc(notice.ends)) || notice.ends <= notice.begins))) {
+      fail('notice maintenance requires ordered minute bounds', 'notices.begins');
+    }
     if ('impact' in item) notice.impact = enumField(item, 'impact', RAW_STATES);
     if ('until' in item) {
       utcField(item, 'until');
       notice.until = item.until as string;
     }
+    if ((notice.impact === undefined) !== (notice.until === undefined)) {
+      fail('notice override requires impact and until', 'notices.impact');
+    }
     return notice;
   });
+  if (new Set(notices.map((notice) => notice.key)).size !== notices.length) {
+    fail('notices must have distinct keys', 'notices');
+  }
   return { schema: '1.0', page, revision, lang, generated: object.generated as string, expires: object.expires as string, stale, state, components, notices };
 }

@@ -74,6 +74,7 @@ test('traffic validation enforces closed buckets, all counters and performance p
   const counts = traffic.counts as Record<string, number>;
   expectInvalid(() => validateObservationV1({ ...traffic, observed: '2026-12-01T10:00:59Z' }));
   expectInvalid(() => validateObservationV1({ ...traffic, observed: '2026-12-01T10:01:01Z' }));
+  expectInvalid(() => validateObservationV1(traffic, { nowMs: Date.UTC(2026, 11, 1, 10, 0, 59) }));
   expectInvalid(() => validateObservationV1({ ...traffic, counts: { ...counts, ok: -1 } }));
   expectInvalid(() => validateObservationV1({ ...traffic, counts: { ...counts, ok: 1_000_001 } }));
   const missingCounter = { ...counts };
@@ -141,6 +142,8 @@ test('editorial command validation enforces v1 fields, plain text, keys and acti
   expectInvalid(() => validateEditorialCommandV1({ ...base, notify: 'yes' }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, action: 'draft', notify: true }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, stage: 'scheduled' }));
+  expectInvalid(() => validateEditorialCommandV1({ ...base, next: null }));
+  expectInvalid(() => validateEditorialCommandV1({ ...base, stage: 'resolved' }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, action: 'correct' }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, action: 'translate', notify: true }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, impact: 'down' }));
@@ -187,6 +190,19 @@ test('public status validator enforces bounded arrays and required keys', () => 
   expectInvalid(() => validatePublicStatusV1({ ...base, components: Array.from({ length: 51 }, () => ({ key: 'x', label: 'X', state: 'operational', last: null })) }));
   expectInvalid(() => validatePublicStatusV1({ ...base, notices: Array.from({ length: 21 }, () => (base.notices as unknown[])[0]) }));
   expectInvalid(() => validatePublicStatusV1({ ...base, expires: '2026-12-01T10:02:00Z' }));
+  expectInvalid(() => validatePublicStatusV1({ ...base, stale: true }));
+  const components = base.components as Record<string, unknown>[];
+  assert.equal(validatePublicStatusV1({
+    ...base,
+    expires: '2026-12-01T10:02:00Z',
+    stale: true,
+    state: 'unknown',
+    components: components.map((component) => ({ ...component, state: 'unknown' })),
+  }).stale, true);
+  expectInvalid(() => validatePublicStatusV1({ ...base, components: [components[0], components[0]] }));
+  const [notice] = base.notices as Record<string, unknown>[];
+  expectInvalid(() => validatePublicStatusV1({ ...base, notices: [{ ...notice, impact: 'down' }] }));
+  expectInvalid(() => validatePublicStatusV1({ ...base, notices: [{ ...notice, keys: ['family-a', 'family-a'] }] }));
 });
 
 test('strict JSON parser rejects duplicate keys and oversize bodies', () => {
