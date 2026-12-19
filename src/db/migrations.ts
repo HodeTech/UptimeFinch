@@ -235,6 +235,14 @@ CREATE TABLE consent_submit_limits (network_digest TEXT NOT NULL, at INTEGER NOT
 CREATE INDEX consent_submit_windows ON consent_submit_limits(network_digest,at);
 `,
   },
+  {
+    version: 7,
+    name: 'retired_environment_fence',
+    sql: `CREATE TABLE environment_retirements (
+      env_id TEXT PRIMARY KEY REFERENCES environments(id), approval_id TEXT NOT NULL REFERENCES control_approvals(id),
+      retired_at INTEGER NOT NULL, cleaned_at INTEGER
+    );`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

@@ -24,3 +24,13 @@ For reassignment stop new sends and redirects, withdraw the old route, purge by 
 ## Retire
 
 Freeze new enrollments, notify existing subscribers of closure only under an approved matching notice, cancel pending work and revoke producers and staff. Remove monitors before domain release. Keep a safe withdrawal page while control is valid. Preserve unsubscribe and deletion access independently of the retired hostname. Remove aliases and fallback mappings, retire sender authority, export only authorized scoped records and purge on the [retention schedule](../architecture/data.md). Verify no job, cache, restored record or retired key can republish. Record residual legal holds, storage cleanup and final external read.
+
+## Local retirement rehearsal
+
+Use a disposable data directory with `npm run seed -- education`. Sign in with the separately issued synthetic staff accounts. On **Status pages**, select the environment under **Environment retirement**. One organization administrator requests retirement, a second administrator approves the same page and host inventory with fresh factors, and the requester applies the approval. Resolve any ambiguous delivery handoff first.
+
+For each published page, the independent custodian uses `npm run publish:bulletin -- CUSTODY.json COPY.json` with reviewed withdrawal wording, `lang`, a valid `nextCheck` and `"withdraw": true`. Verify the bulletin on its own address before applying retirement. Closure copy leaves the bulletin readable without a link to the withdrawn reader and disables further publication through that custody. Staff authority does not write the bulletin.
+
+Check that the former host denies reads and enrollment, existing links still accept withdrawal and deletion on the separate service host, and another product remains readable. The registry retains the retired generation and independent consent removal evidence. Cleanup cancels the old queue and removes live contact material while retaining restricted records under the retention policy. A cleanup interruption keeps the writer and reader fenced while the local scheduler retries. A retired main hostname needs a fresh proof and generation after at least 24 hours, plus any longer externally observed cache lifetime. An older snapshot or archive cannot reopen the retired environment through its original authority.
+
+Keep the withdrawal bulletin available under separate custody. Real DNS, monitors, erasure, retention and final off-host reads require the responsible owners.

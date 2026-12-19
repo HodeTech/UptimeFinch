@@ -81,7 +81,7 @@ export function covers(grant: Scope, target: Scope): boolean {
 }
 
 export function pageFor(stores: StoreManager, envId: string, pageId: string): { scope: PageScope; page: PageRow } | undefined {
-  const environment = stores.getEnvironmentInfo(envId);
+  const environment = stores.getActiveEnvironmentInfo(envId);
   if (!environment) return undefined;
   const page = stores.environment(envId).get<PageRow>(
     'SELECT * FROM pages WHERE env_id = ? AND id = ? AND active = 1', [envId, pageId],
@@ -153,7 +153,7 @@ export class Registry {
       db.run('INSERT OR IGNORE INTO organizations VALUES (?, ?, ?)', [orgId, orgId, at]);
       db.run('INSERT OR IGNORE INTO products VALUES (?, ?, ?, ?)', [productId, orgId, input.productName, at]);
       db.run('INSERT OR IGNORE INTO environments VALUES (?, ?, ?, 0, ?)', [envId, productId, input.environmentName, at]);
-      const environment = this.stores.getEnvironmentInfo(envId);
+      const environment = this.stores.getActiveEnvironmentInfo(envId);
       if (environment?.productId !== productId || environment.orgId !== orgId) {
         throw new AppError(409, 'conflict', 'scope identifiers already registered');
       }

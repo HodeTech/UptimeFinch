@@ -7,3 +7,16 @@ At first operating review compare actual coverage, false alarms, cost, opt-out t
 Exit after an education operator independently configures a page, exercises one-cohort impact and retires a host using the [shared guide](../integrations/onboarding.md). Verify zero cross-product reads, writes and messages, no new core product branch and a measured onboarding effort. Disable the new environment if it affects existing products.
 
 Consider R14 feeds only after a confirmed polling use case and revision contract. Revisit R15 commercial features and R16 performance displays under the [decision brief](../reviews/owner.md). No delivery estimate or approval for those options.
+
+## First-period comparison · local rehearsal
+
+Use the signed-off pilot period and matched revisions before considering expansion. A local replay of seven eligible Join A minutes covered six, with one unknown from privacy withholding. The fixture sent zero notices. It supplies no observations of provider error rate, false-alarm rate, opt-out latency or recipient frequency. The pilot planning figures remain $13.23/month for edge and $26.23/month for the portable design. They are estimates under the published assumptions.
+
+| Input to expansion decision | Evidence still required |
+| --- | --- |
+| Coverage and false alarms | Relavium and StatusTide compare the same periods and mappings. Account for missing slots, confirmed customer impact and responder review of false alarms. |
+| Cost and delivery | Operations reconcile actual invoices, opt-out delay, provider failures and notices per recipient before setting expanded quotas. |
+| Incident quality | Release and privacy owners review real published wording, revisions, fallback discovery and disclosure. |
+| Education readiness | LearnStack confirms live classroom and playback capabilities, coarse cohort consent, approved scope, operator access and an independent withdrawal exercise. |
+
+The comparison records expansion as held pending those inputs. Reviewers can reproduce its local evidence with `npm run rehearse:education`. The local retirement path adds a shared registry fence, authority revocation, bulletin closure and resumable cleanup. It leaves M1 and both v1 wire contracts unchanged.

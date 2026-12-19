@@ -11,6 +11,7 @@ import { parseStrictJson } from '../lib/strict-json.ts';
 import type { Archives } from '../services/archive.ts';
 import type { Delivery } from '../services/delivery.ts';
 import type { Domains } from '../services/domains.ts';
+import type { Retirement } from '../services/retirement.ts';
 import type { NumericApproval } from '../services/numeric.ts';
 import type { Editorial } from '../services/editorial.ts';
 import { CASE_TRANSITIONS, type CaseState, type Evaluator } from '../services/evaluator.ts';
@@ -44,7 +45,8 @@ function version(value: string): number {
   return Number(match[1]);
 }
 
-export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator, numeric: NumericApproval, delivery: Delivery, domains: Domains, archives: Archives): Hono {
+export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator,
+  numeric: NumericApproval, delivery: Delivery, domains: Domains, archives: Archives, retirement: Retirement): Hono {
   const config = stores.config;
   const app = new Hono();
   const origin = new URL(config.staffOrigin);
@@ -278,7 +280,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     }
     if (session.recoveryRequired) return c.redirect('/staff/rotate', 303);
     const grants = session.recoveryRequired ? [] : access.grants(session.userId);
-    const links = stores.listEnvironmentIds().flatMap((id) => {
+    const links = stores.listActiveEnvironmentIds().flatMap((id) => {
       const info = stores.getEnvironmentInfo(id);
       if (!info || !grants.some((grant) => grant.orgId === info.orgId &&
           (!grant.productId || grant.productId === info.productId) && (!grant.envId || grant.envId === id))) return [];
@@ -289,12 +291,53 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
       ? '<p><a href="/staff/authority">Staff authority</a></p>' : '';
+    const retirementLinks = stores.listActiveEnvironmentIds().flatMap((envId) => {
+      const info = stores.getActiveEnvironmentInfo(envId);
+      if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
+      return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retire">${escapeHtml(info.name)}</a></li>`];
+    });
     const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Fresh verification</h2>
       <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}${hidden('return', 'workspace')}
       <label for="fresh-code">Current authenticator code</label><input id="fresh-code" name="code" inputmode="numeric" required>
       <p><button>Verify for five minutes</button></p></form></section>` : '';
     return c.html(staffHtml('Status pages', settings + verify + (links.length ? `<ul class="rows">${links.join('')}</ul>`
-      : '<p>No pages are available with your current access.</p>'), session));
+      : '<p>No pages are available with your current access.</p>') + (retirementLinks.length
+      ? `<section class="card"><h2>Environment retirement</h2><ul>${retirementLinks.join('')}</ul></section>` : ''), session));
+  });
+
+  function retirementPage(c: Context, session: StaffSession, envId: string, message = '', approval = '') {
+    const target = retirement.inspect(session, envId);
+    const name = stores.getEnvironmentInfo(envId)!.name;
+    const state = target.retiredAt === null ? `<p>Retirement withdraws all pages in this environment, revokes its writers and stops new mail.
+      Prepare the independent withdrawal bulletin before applying the approved change.</p>
+      <h2>Addresses in this environment</h2>${target.hosts.length ? `<ul>${target.hosts.map((host) => `<li>${escapeHtml(host.hostname)}</li>`).join('')}</ul>` : '<p>No active addresses.</p>'}
+      <form method="post">${hidden('csrf', session.csrf)}
+      <label for="approval">Approval reference</label><input id="approval" name="approval" value="${escapeHtml(approval)}">
+      <p><button name="action" value="request">Request retirement</button> <button name="action" value="approve">Approve retirement</button>
+      <button name="action" value="apply">Retire environment</button></p></form>`
+      : `<p>Retirement recorded at ${timeTag(formatUtc(target.retiredAt))}.</p>`;
+    return c.html(staffHtml(`Retire ${name}`, `<p>Environment <code>${escapeHtml(envId)}</code></p>${message ? `<p role="status">${escapeHtml(message)}</p>` : ''}${state}
+      <p><a href="/staff">Back to status pages</a></p>`, session));
+  }
+  app.get('/staff/environments/:env/retire', (c) => retirementPage(c, user(c), c.req.param('env')));
+  app.post('/staff/environments/:env/retire', async (c) => {
+    const session = user(c);
+    const form = await readForm(c, 4_096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    const envId = c.req.param('env');
+    const action = field(form, 'action');
+    const approvalId = field(form, 'approval');
+    if (action === 'request') {
+      const approval = controls.request(session, retirement.change(session, envId));
+      return retirementPage(c, session, envId, 'Give the reference to the second administrator for fresh approval.', approval);
+    }
+    if (action === 'approve') {
+      controls.approve(session, approvalId, retirement.change(session, envId));
+      return retirementPage(c, session, envId, 'Retirement approved. The requester can apply it.', approvalId);
+    }
+    if (action !== 'apply') throw new AppError(422, 'invalid', 'retirement action unavailable');
+    const result = retirement.apply(session, envId, approvalId);
+    return retirementPage(c, session, envId, result.cleanupComplete ? 'Local cleanup complete.' : 'Publication is withdrawn. Local cleanup is pending.');
   });
   function workspace(c: Context, session: StaffSession, env: string, pageId: string, submitted?: Record<string, unknown>, message?: string, conflict = false) {
     const { page, scope } = scopeFor(session, env, pageId);

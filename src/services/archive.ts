@@ -162,6 +162,9 @@ export class Archives {
   restore(envId: string, target: StoreManager, expectedThrough: number, selectedRevision?: number): {
     revision: number; checkpointGapMs: number; contactsHeld: number; restoredWatermark: number | null;
   } {
+    if (!this.source.getActiveEnvironmentInfo(envId) || !target.getActiveEnvironmentInfo(envId)) {
+      throw new AppError(403, 'scope', 'active source and isolated target are required');
+    }
     const src = envDatabasePath(this.source.config, envId);
     const dest = envDatabasePath(target.config, envId);
     const sourceFile = fs.statSync(src, { throwIfNoEntry: false });

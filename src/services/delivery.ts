@@ -125,7 +125,7 @@ export class Delivery {
   close() { this.suppression.close(); }
 
   authorityChange(scope: EnvironmentScope): Change {
-    const info = this.stores.getEnvironmentInfo(scope.envId);
+    const info = this.stores.getActiveEnvironmentInfo(scope.envId);
     if (!info || info.orgId !== scope.orgId || info.productId !== scope.productId) throw new AppError(403, 'scope', 'environment unavailable');
     const row = this.stores.environment(scope.envId).get<{ version: number }>('SELECT version FROM send_authority WHERE id=1');
     return { action: 'delivery.restore', targetType: 'environment', targetId: scope.envId, scope, version: String(row?.version ?? 0), payload: ['local-sink'] };
@@ -166,7 +166,7 @@ export class Delivery {
   }
 
   plan(envId: string): number {
-    const info = this.stores.getEnvironmentInfo(envId);
+    const info = this.stores.getActiveEnvironmentInfo(envId);
     if (!info) return 0;
     const db = this.stores.environment(envId);
     const now = this.stores.config.clock();
@@ -221,6 +221,7 @@ export class Delivery {
     state: 'submitted', receipt: this.sink.put(message),
   }), limit = 20): number {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('invalid dispatch batch');
+    if (!this.stores.getActiveEnvironmentInfo(envId)) return 0;
     const db = this.stores.environment(envId);
     const now = this.stores.config.clock();
     db.transaction(() => {
@@ -232,7 +233,7 @@ export class Delivery {
     for (let index = 0; index < limit; index += 1) {
       let claimed: { row: LedgerRow; message: SinkMessage } | 'skipped' | undefined;
       try {
-        claimed = this.stores.registry.transaction(() => db.transaction(() => this.claim(db, envId)));
+        claimed = this.stores.registry.transaction(() => this.stores.getActiveEnvironmentInfo(envId) && db.transaction(() => this.claim(db, envId)));
       } catch {
         this.hold(envId, 'suppression-unavailable');
         break;

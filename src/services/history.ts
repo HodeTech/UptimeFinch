@@ -118,7 +118,7 @@ export class MaintenanceClock {
   constructor(private readonly stores: StoreManager, private readonly audit: AuditService) {}
 
   run(envId: string): void {
-    const environment = this.stores.getEnvironmentInfo(envId);
+    const environment = this.stores.getActiveEnvironmentInfo(envId);
     if (!environment) return;
     const db = this.stores.environment(envId);
     const now = Math.floor(this.stores.config.clock() / 1000) * 1000;

@@ -293,7 +293,7 @@ export class Consent {
 
   status(input: string) {
     const found = this.manageProof(input);
-    if (!found || found.row.active !== 1) return undefined;
+    if (!found || found.row.active !== 1 || !this.stores.getActiveEnvironmentInfo(found.proof.envId)) return undefined;
     const consent = this.stores.environment(found.proof.envId).get<{
       page_wide: number; keys_json: string; incidents: number; maintenance: number; lang: 'en' | 'tr';
     }>('SELECT * FROM consent_generations WHERE subscription_id = ? AND generation = ?',

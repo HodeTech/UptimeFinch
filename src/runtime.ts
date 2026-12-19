@@ -14,6 +14,7 @@ import { Intake } from './services/intake.ts';
 import { Editorial } from './services/editorial.ts';
 import { pageScope, Registry } from './services/registry.ts';
 import { Projector, SnapshotFiles } from './services/snapshots.ts';
+import { Retirement } from './services/retirement.ts';
 import { StaffAccess } from './services/staff.ts';
 
 export function createRuntime(config: AppConfig) {
@@ -34,9 +35,11 @@ export function createRuntime(config: AppConfig) {
   const delivery = new Delivery(stores, consent, controls, audit, mail);
   const domains = new Domains(stores, staff, controls, audit, projector);
   const archives = new Archives(stores);
+  const retirement = new Retirement(stores, staff, controls, audit, consent, delivery);
 
   function flushProjections(): void {
-    for (const envId of stores.listEnvironmentIds()) {
+    retirement.finishPending();
+    for (const envId of stores.listActiveEnvironmentIds()) {
       try {
         const environment = stores.getEnvironmentInfo(envId);
         if (!environment) continue;
@@ -78,5 +81,5 @@ export function createRuntime(config: AppConfig) {
   }
 
   return { stores, audit, staff, controls, registry, editorial, intake, evaluator, snapshots, projector, maintenance, mail, consent, numeric,
-    delivery, domains, archives, flushProjections };
+    delivery, domains, archives, retirement, flushProjections };
 }

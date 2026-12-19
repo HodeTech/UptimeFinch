@@ -34,7 +34,8 @@ function fixture(t: TestContext) {
   }));
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
   const app = createPublicApp(config, bindings, runtime.consent);
-  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains, runtime.archives);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator,
+    runtime.numeric, runtime.delivery, runtime.domains, runtime.archives, runtime.retirement);
   t.after(() => {
     runtime.delivery.close();
     runtime.stores.close();
@@ -705,4 +706,92 @@ test('local release requires version-pinned authority and restores the prior bin
   assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
   assert.equal(passed.publicOpening, 'held');
   assert.ok(passed.externalGates.length > 0);
+});
+
+test('retirement withdraws a scoped audience while keeping independent opt-out and other products usable', async (t) => {
+  const f = fixture(t);
+  const people = await authorizePublisher(f);
+  const opted = subscriber(f, 'retiring@example.test', ['entry']);
+  const removal = f.consent.withdrawalProof(opted.management)!;
+  f.projector.publish(f.beta);
+  f.editorial.submit({ session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId,
+    expected: 0, intent: 'before-retirement', body: { schema: '1.0', action: 'publish', report: 'known-impact', keys: ['entry'],
+      stage: 'investigating', lang: 'en', text: 'An entry issue is being reviewed.', notify: true,
+      reason: 'confirmed-impact', next: '2026-12-01T10:30:00Z' } });
+  f.projector.publish(f.alpha);
+  assert.equal(f.delivery.plan(f.alpha.envId), 1);
+  await sendAuthority(f, people);
+  const workload = f.intake.credential(f.alpha, { producer: 'alpha-export', kind: 'exporter', series: ['entry'] });
+  const betaWorkload = f.intake.credential(f.beta, { producer: 'beta-export', kind: 'exporter', series: ['entry'] });
+  const token = await f.intake.token(workload);
+  const archive = f.archives.capture(f.alpha.envId);
+  const bulletin = new BulletinPublisher(f.config.bulletinDir, f.config.clock);
+  t.after(() => bulletin.close());
+  const custodian = 'independent-custodian';
+  const hostname = 'alpha-bulletin.localhost';
+  const capability = bulletin.provision(hostname, custodian, 'Alpha bulletin', 'http://alpha.localhost/');
+  const origin = f.config.staffOrigin;
+  const url = `${origin}/staff/environments/${f.alpha.envId}/retire`;
+  const headers = (credential: { token: string }) => ({ origin, cookie: `statustide-local=${credential.token}` });
+  const action = (credential: typeof people.requester, kind: string, approval = '') => f.staffApp.request(url, {
+    method: 'POST', headers: headers(credential),
+    body: new URLSearchParams({ csrf: credential.session.csrf, action: kind, approval }),
+  });
+  assert.equal((await f.staffApp.request(url, { headers: headers(people.publisherLogin) })).status, 403);
+  const request = await action(people.requester, 'request');
+  assert.equal(request.status, 200);
+  const approval = /id="approval" name="approval" value="([^"]+)"/u.exec(await request.text())?.[1];
+  assert.ok(approval);
+  assert.equal((await action(people.requester, 'approve', approval)).status, 403);
+  assert.equal((await action(people.reviewer, 'approve', approval)).status, 200);
+  assert.equal((await action(people.requester, 'apply', approval)).status, 409);
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 200);
+  const closed = bulletin.publish({ hostname, publisher: custodian, token: capability, expected: 1,
+    text: 'This synthetic status page has been withdrawn.', lang: 'en', nextCheck: f.config.clock() + 60_000, withdraw: true });
+  const applied = await action(people.requester, 'apply', approval);
+  assert.equal(applied.status, 200);
+  assert.match(await applied.text(), /Local cleanup complete/u);
+  assert.equal((await action(people.requester, 'apply', approval)).status, 200);
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
+  assert.equal((await f.app.request('http://alpha.localhost/subscribe')).status, 404);
+  assert.equal((await f.app.request('http://beta.localhost/')).status, 200);
+  assert.equal((await f.app.request('http://beta.localhost/subscribe')).status, 200);
+  const independent = new BulletinReader(path.join(f.config.bulletinDir, 'public'), f.config.clock);
+  const notice = independent.read(hostname)!;
+  assert.equal(notice.headers.get('x-statustide-withdrawn'), 'true');
+  const html = await notice.text();
+  assert.match(html, /status page has been withdrawn/u);
+  assert.doesNotMatch(html, /href="http:\/\/alpha.localhost\//u);
+  assert.throws(() => bulletin.publish({ hostname, publisher: custodian, token: closed.token, expected: 2,
+    text: 'Reopened fixture.', lang: 'en', nextCheck: f.config.clock() + 60_000 }), AppError);
+  assert.throws(() => f.projector.publish(f.alpha), AppError);
+  await assert.rejects(f.intake.authenticate(`Bearer ${token}`).then((principal) =>
+    f.intake.submit(principal, 'retired-fixture', async () => assert.fail('revoked workload read the body'))), AppError);
+  await assert.rejects(f.intake.token(workload), AppError);
+  assert.ok(await f.intake.token(betaWorkload));
+  assert.throws(() => f.delivery.authorityChange(f.alpha), AppError);
+  assert.equal(f.delivery.dispatch(f.alpha.envId, () => assert.fail('retired delivery handed off')), 0);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ state: string }>('SELECT state FROM delivery_intents')?.state, 'cancelled');
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ contact_cipher: null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);
+  assert.equal(f.consent.status(opted.management), undefined);
+  const service = createIngestApp(f.config, f.intake);
+  addConsentRoutes(service, f.config, f.consent);
+  const serviceOrigin = `http://${f.config.serviceHost}:8787`;
+  const unsubscribe = await service.request(`${serviceOrigin}/consent/unsubscribe?proof=${encodeURIComponent(removal)}`, {
+    method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
+  });
+  assert.equal(unsubscribe.status, 204);
+  assert.equal((await service.request(`${serviceOrigin}/consent/delete`, { method: 'POST', headers: { origin: serviceOrigin },
+    body: new URLSearchParams({ proof: removal }) })).status, 200);
+  assert.ok(f.stores.environment(f.alpha.envId).get('SELECT id FROM privacy_requests'));
+  assert.ok(f.archives.read(f.alpha.envId, archive.revision));
+  assert.throws(() => f.domains.reserve(people.requester.session, f.beta, 'alpha.localhost'), /cooling down/u);
+  f.flushProjections();
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
+  f.move(86_400_000);
+  const challenge = await people.login(people.admins[0]);
+  f.staff.reverify(challenge.session, totpCode(people.admins[0].totpSecret, f.config.clock()));
+  const rebound = f.domains.reserve(challenge.session, f.beta, 'alpha.localhost');
+  assert.equal(rebound.generation, 2);
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
 });

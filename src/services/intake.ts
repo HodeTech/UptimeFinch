@@ -62,7 +62,7 @@ interface TokenPrincipal {
 }
 
 function checkedScope(stores: StoreManager, scope: Required<Pick<Scope, 'orgId' | 'productId' | 'envId'>>): void {
-  const environment = stores.getEnvironmentInfo(scope.envId);
+  const environment = stores.getActiveEnvironmentInfo(scope.envId);
   if (!environment || environment.orgId !== scope.orgId || environment.productId !== scope.productId) {
     throw new AppError(403, 'scope', 'environment mismatch');
   }
@@ -184,6 +184,7 @@ export class Intake {
         new Set(series).size !== series.length) throw new AppError(422, 'invalid', 'invalid workload grant');
     const db = this.stores.registry;
     return db.transaction(() => {
+      checkedScope(this.stores, scope);
       const id = `workload-${randomUUID()}`;
       const row = db.get<{ id: string }>(`INSERT INTO api_credentials (id,env_id,producer,kind,series_allowlist_json,origin,created_at)
         VALUES (?,?,?,?,?,?,?) ON CONFLICT(env_id,producer) DO UPDATE SET kind=excluded.kind,

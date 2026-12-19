@@ -183,7 +183,7 @@ export class Controls {
     if (scope.productId === undefined) return scope.envId === undefined && scope.pageId === undefined;
     if (!isContractId(scope.productId) || !this.db.get('SELECT id FROM products WHERE id = ? AND org_id = ?', [scope.productId, scope.orgId])) return false;
     if (scope.envId === undefined) return scope.pageId === undefined;
-    const environment = this.stores.getEnvironmentInfo(scope.envId);
+    const environment = this.stores.getActiveEnvironmentInfo(scope.envId);
     if (environment?.orgId !== scope.orgId || environment.productId !== scope.productId) return false;
     return scope.pageId === undefined || (isContractId(scope.pageId) && pageFor(this.stores, scope.envId, scope.pageId) !== undefined);
   }

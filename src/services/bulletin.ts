@@ -19,6 +19,7 @@ interface BulletinCopy {
   text: string;
   main: string;
   lang: 'en' | 'tr';
+  withdrawn?: true;
 }
 
 function safeHost(name: string) {
@@ -43,7 +44,8 @@ export class BulletinReader {
       if (fs.statSync(file).size > 8_192) return undefined;
       const copy = JSON.parse(fs.readFileSync(file, 'utf8')) as BulletinCopy;
       if (!Number.isSafeInteger(copy.version) || copy.version < 1 || typeof copy.title !== 'string' ||
-          typeof copy.text !== 'string' || !['en','tr'].includes(copy.lang) || parseUtc(copy.nextCheck) <= parseUtc(copy.updated)) return undefined;
+          typeof copy.text !== 'string' || !['en','tr'].includes(copy.lang) || parseUtc(copy.nextCheck) <= parseUtc(copy.updated) ||
+          (copy.withdrawn !== undefined && copy.withdrawn !== true)) return undefined;
       safeMain(copy.main, hostname);
       return copy;
     } catch { return undefined; }
@@ -58,12 +60,12 @@ export class BulletinReader {
     const main = safeMain(copy.main, hostname);
     return new Response(documentHtml({ title: copy.title, lang: copy.lang, header: `<strong>${title}</strong>`,
       main: `<h1>${escapeHtml(copy.title)}</h1><p>${tr ? 'Son güncelleme' : 'Last update'} ${timeTag(copy.updated, copy.lang)}</p>
-      <p class="notice-copy">${escapeHtml(copy.text)}</p>
-      <p>${passed ? (tr ? 'Yeni doğrulama bekleniyor' : 'Updated verification pending') : (tr ? 'Sonraki kontrol' : 'Next check')} ${timeTag(copy.nextCheck, copy.lang)}</p>`,
-      footer: `<a href="${escapeHtml(main)}">${tr ? 'Ana durum sayfası' : 'Main status page'}</a>`,
+      <p class="notice-copy">${escapeHtml(copy.text)}</p>${copy.withdrawn ? '' :
+        `<p>${passed ? (tr ? 'Yeni doğrulama bekleniyor' : 'Updated verification pending') : (tr ? 'Sonraki kontrol' : 'Next check')} ${timeTag(copy.nextCheck, copy.lang)}</p>`}`,
+      footer: copy.withdrawn ? undefined : `<a href="${escapeHtml(main)}">${tr ? 'Ana durum sayfası' : 'Main status page'}</a>`,
     }), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'X-StatusTide-Bulletin': hostname,
-      'X-StatusTide-Main': new URL(main).hostname,
+      ...(copy.withdrawn ? { 'X-StatusTide-Withdrawn': 'true' } : { 'X-StatusTide-Main': new URL(main).hostname }),
       'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
   }
 }
@@ -100,7 +102,7 @@ export class BulletinPublisher {
     });
   }
 
-  publish(input: { hostname: string; publisher: string; token: string; expected: number; text: string; lang: 'en' | 'tr'; nextCheck: number },
+  publish(input: { hostname: string; publisher: string; token: string; expected: number; text: string; lang: 'en' | 'tr'; nextCheck: number; withdraw?: true },
     stageReplacement?: (replacement: { token: string; version: number }) => void) {
     const host = safeHost(input.hostname);
     if (!input.text.trim() || input.text.length > 1_000 || /[<>]|(?:https?|javascript|data):/iu.test(input.text) ||
@@ -113,6 +115,7 @@ export class BulletinPublisher {
       if (!credential || !old || credential.publisher !== input.publisher || !safeEqualText(credential.digest, sha256Hex(input.token))) {
         throw new AppError(403, 'auth', 'independent bulletin authorization required');
       }
+      if (old.withdrawn) throw new AppError(409, 'conflict', 'withdrawn bulletin is read-only');
       if (input.expected !== credential.version || input.expected !== old.version) throw new AppError(412, 'version', 'bulletin requires readback reconciliation');
       if (input.nextCheck <= now || input.nextCheck > now + DAY_MS) throw new AppError(422, 'invalid', 'invalid next verification time');
       const version = old.version + 1;
@@ -124,7 +127,7 @@ export class BulletinPublisher {
         [`bulletin-${randomUUID()}`, host, input.publisher, 'independent-local', updated, old.version, version]);
       ensureDirectory(path.join(this.directory, 'previous'));
       atomicFile(safeDataPath(this.directory, 'previous', `${host}-${old.version}.json`), JSON.stringify(old));
-      this.write(host, { ...old, text: input.text, lang: input.lang, version, updated, nextCheck: formatUtc(input.nextCheck) });
+      this.write(host, { ...old, text: input.text, lang: input.lang, version, updated, nextCheck: formatUtc(input.nextCheck), withdrawn: input.withdraw });
       return { token, version };
     });
   }

@@ -312,7 +312,7 @@ export class StaffAccess {
   }
 
   insertGrant(userId: string, role: Role, scope: Scope, by: string, reviewer: string, approvalId: string, expiresAt: number) {
-    const env = scope.envId && this.stores.getEnvironmentInfo(scope.envId);
+    const env = scope.envId && this.stores.getActiveEnvironmentInfo(scope.envId);
     if (!ROLES.includes(role) || !Number.isSafeInteger(expiresAt) || expiresAt <= this.now ||
         !this.db.get('SELECT id FROM staff_users WHERE id = ? AND status = ?', [userId, 'active']) ||
         (scope.productId !== undefined && !this.db.get('SELECT id FROM products WHERE id = ? AND org_id = ?', [scope.productId, scope.orgId])) ||

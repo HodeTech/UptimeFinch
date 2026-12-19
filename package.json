@@ -19,7 +19,8 @@
     "publish:bulletin": "node --disable-warning=ExperimentalWarning --import tsx scripts/publish-bulletin.ts",
     "archive": "node --disable-warning=ExperimentalWarning --import tsx scripts/archive.ts",
     "qualify:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/qualify-local.ts",
-    "check:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts"
+    "check:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts",
+    "rehearse:education": "node --disable-warning=ExperimentalWarning --import tsx --test --test-name-pattern='education traffic|LearnStack partial loss|retirement withdraws' tests/learnstack.test.ts tests/publication.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",

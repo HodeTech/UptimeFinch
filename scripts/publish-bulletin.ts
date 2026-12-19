@@ -8,7 +8,8 @@ const [custodyFile, copyFile] = process.argv.slice(2);
 if (!custodyFile || !copyFile) throw new Error('usage: npm run publish:bulletin -- CUSTODY.json COPY.json');
 if (fs.statSync(custodyFile).mode & 0o077) throw new Error('restrict the custody file to its owner');
 const custody = JSON.parse(fs.readFileSync(custodyFile, 'utf8')) as { host: string; publisher: string; token: string; revision: number };
-const copy = JSON.parse(fs.readFileSync(copyFile, 'utf8')) as { text: string; lang: 'en' | 'tr'; nextCheck: string };
+const copy = JSON.parse(fs.readFileSync(copyFile, 'utf8')) as { text: string; lang: 'en' | 'tr'; nextCheck: string; withdraw?: true };
+if (copy.withdraw !== undefined && copy.withdraw !== true) throw new Error('withdraw must be true when present');
 const capability = new BulletinPublisher(process.env.STATUSTIDE_BULLETIN_DIR ??
   path.join(path.resolve(process.env.STATUSTIDE_DATA_DIR ?? './data'), 'bulletin'), Date.now);
 try {
@@ -28,7 +29,7 @@ try {
   }
   if (!recovered) {
     const published = capability.publish({ hostname: custody.host, publisher: custody.publisher, token: custody.token,
-    expected: custody.revision, text: copy.text, lang: copy.lang, nextCheck: parseUtc(copy.nextCheck) },
+    expected: custody.revision, text: copy.text, lang: copy.lang, nextCheck: parseUtc(copy.nextCheck), withdraw: copy.withdraw },
     (replacement) => atomicFile(pending, JSON.stringify({ ...custody, token: replacement.token, revision: replacement.version })));
     atomicFile(custodyFile, fs.readFileSync(pending, 'utf8'));
     fs.rmSync(pending);

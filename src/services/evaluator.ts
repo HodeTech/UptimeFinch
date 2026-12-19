@@ -167,7 +167,7 @@ export class Evaluator {
 
   run(envId: string, limit = MAX_COMMITTED_SLOTS): { finalized: number; revised: number; watermark: number | null } {
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_COMMITTED_SLOTS) throw new RangeError('invalid evaluation batch');
-    const info = this.stores.getEnvironmentInfo(envId);
+    const info = this.stores.getActiveEnvironmentInfo(envId);
     if (!info) throw new AppError(404, 'missing', 'environment unavailable');
     const db = this.stores.environment(envId);
     const now = this.stores.config.clock();
