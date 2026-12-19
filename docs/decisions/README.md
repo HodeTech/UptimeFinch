@@ -11,5 +11,6 @@
 | [ADR-05](05-portable-reference-runtime.md) | Portable reference runtime and replaceable local adapters |
 | [ADR-06](06-independent-staff-identity.md) | Independent staff identity and workload grants |
 | [ADR-07](07-public-numeric-approval.md) | Gate public numeric claims by page approval |
+| [ADR-08](08-integration-manifest.md) | Product integration manifest and separate qualification |
 
 Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md), [implementation evidence](../roadmap/implementation-evidence.md) and [task register](../roadmap/tasks.md).

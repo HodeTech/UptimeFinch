@@ -24,4 +24,4 @@
 | Messaging owner | [Enrollment and delivery](reference/delivery.md) → [delayed notifications](runbooks/delivery.md) → [incident record](templates/incident.md) |
 | Delivery lead | [Phases and effort](roadmap/README.md) → [implementation plan](roadmap/implementation-plan.md) → [tasks](roadmap/tasks.md) → [risk register](roadmap/risks.md) → [evidence matrix](roadmap/verification.md) → [release](runbooks/release.md) |
 | Contributor | [Standards](standards/README.md) → [workflows](../AGENTS.md) → [implementation plan](roadmap/implementation-plan.md) → [local evidence](roadmap/implementation-evidence.md) → [change record](templates/change.md) → [review findings](reviews/review.md) |
-| New product | [Shared guide](integrations/onboarding.md) → [onboarding record](templates/onboarding.md) → [release record](templates/release.md) |
+| New product | [Shared guide](integrations/onboarding.md) → [integration manifest](reference/onboarding-manifest.md) → [onboarding record](templates/onboarding.md) → [release record](templates/release.md) |

@@ -2,59 +2,27 @@ import { isContractId } from '../domain/contracts.ts';
 import { emptyTrafficCounts, type TrafficCounterKey } from '../domain/m1/index.ts';
 import { formatUtc, isMinuteAligned, minuteStartOf, MINUTE_MS } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
-import type { Intake, Registration } from '../services/intake.ts';
+import type { Intake } from '../services/intake.ts';
 import type { PageScope, Registry } from '../services/registry.ts';
 import { ExportBuffer, EXPORT_LIFETIME_MS } from './export-buffer.ts';
+import { loadOnboardingManifest, seedOnboardingFixture } from './onboarding.ts';
 
-export const LEARNSTACK_MAP = 'classroom-fixture-one';
-const RELEASE = 'learnstack-fixture-one';
+const MANIFEST = loadOnboardingManifest(new URL('../../fixtures/onboarding/learnstack.json', import.meta.url));
+export const LEARNSTACK_MAP = MANIFEST.map;
+const RELEASE = MANIFEST.release;
 const PRODUCER = 'classroom-fixture-export';
-const TRAFFIC = {
-  'join-a': ['Joining live lessons · Region A', 'Canlı derse katılım · A Bölgesi'],
-  'join-b': ['Joining live lessons · Region B', 'Canlı derse katılım · B Bölgesi'],
-  enrollment: ['Enrollment access', 'Derse kayıt bilgilerine erişim'],
-  'lesson-content': ['Lesson content', 'Ders içeriği'],
-  playback: ['Media playback', 'Medya oynatma'],
-  'live-media': ['Live audio and video', 'Canlı ses ve görüntü'],
-} as const;
-type Series = keyof typeof TRAFFIC;
-const SERIES = Object.keys(TRAFFIC) as Series[];
+const SERIES = ['join-a', 'join-b', 'enrollment', 'lesson-content', 'playback', 'live-media'] as const;
+type Series = typeof SERIES[number];
 const JOIN_DEADLINE_MS = 30_000;
 const MAX_RETAINED_TERMINALS = 30_000;
 
 export function syntheticLearnStack(registry: Registry, intake: Intake, activeFrom: number, port = 8787) {
-  if (!isMinuteAligned(activeFrom) || activeFrom <= minuteStartOf(registry.stores.config.clock())) {
-    throw new RangeError('LearnStack fixture requires a future UTC activation minute');
-  }
-  const scope = registry.seedPage({
-    orgId: 'review', productId: 'learnstack', envId: 'learnstack-review', productName: 'LearnStack',
-    environmentName: 'Synthetic LearnStack', key: 'status', hostname: 'learnstack-review.localhost',
-    titles: { en: 'LearnStack service status', tr: 'LearnStack hizmet durumu' },
-    fallbackUrl: `http://learnstack-bulletin.localhost:${port}/`,
-    items: [
-      ...SERIES.map((key) => ({ key, kind: 'measured' as const, labels: { en: TRAFFIC[key][0], tr: TRAFFIC[key][1] } })),
-      { key: 'sign-in', kind: 'measured', labels: { en: 'Sign-in entry', tr: 'Oturum açma girişi' } },
-      { key: 'recording', kind: 'manual', labels: { en: 'Recording processing', tr: 'Ders videosu kayıtlarını işleme' } },
-    ],
-  });
-  const components = new Map(registry.stores.environment(scope.envId)
-    .all<{ id: string; key: string }>('SELECT id,key FROM components').map(({ id, key }) => [key, id]));
-  const context = { map: LEARNSTACK_MAP, release: RELEASE, targetRevision: 'learnstack-fixture-targets', activeFrom };
-  const probes = (['a', 'b'] as const).map((region) => ({
-    ...context, componentId: components.get('sign-in')!, series: 'learnstack-sign-in', kind: 'probe' as const, region,
-    producer: `learnstack-entry-${region}`,
-  }));
-  const registrations: Registration[] = [
-    ...SERIES.map((series) => ({ ...context, componentId: components.get(series)!, series, kind: 'traffic' as const,
-      region: 'all' as const, producer: PRODUCER })),
-    ...probes,
-  ];
-  intake.registerSet(scope, registrations);
-  const exporter = intake.credential(scope, { producer: PRODUCER, kind: 'exporter', series: SERIES });
-  const runners = probes.map((probe) => ({
-    registration: probe, credential: intake.credential(scope, { producer: probe.producer, kind: 'runner', series: [probe.series] }),
-  }));
-  return { scope, exporter, runners };
+  const { scope, registrations, credentials } = seedOnboardingFixture(registry, intake, MANIFEST, activeFrom, port);
+  const runners = registrations.flatMap((registration) =>
+    registration.kind === 'probe' && registration.region !== 'all'
+      ? [{ registration: { ...registration, region: registration.region }, credential: credentials.get(registration.producer)! }]
+      : []);
+  return { scope, exporter: credentials.get(PRODUCER)!, runners };
 }
 
 type Failure = 'cancel' | 'service' | 'throttle' | 'timeout';
@@ -129,7 +97,7 @@ export class LearnStackExporter {
       : admission !== undefined || !['enrollment', 'lesson-content', 'playback', 'live-media'].includes(input.journey)) return false;
     const series = join ? `join-${input.region}` as const : input.journey;
     const source: string = input.result;
-    if (!Object.hasOwn(TRAFFIC, series) ||
+    if (!SERIES.includes(series) ||
         (source !== (join ? 'confirmed' : 'completed') && !['cancel', 'service', 'throttle', 'timeout'].includes(source))) return false;
     const deadline = join ? input.startedAt + JOIN_DEADLINE_MS : Infinity;
     const endedAt = Math.min(deadline, input.observedAt);

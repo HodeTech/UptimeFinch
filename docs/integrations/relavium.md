@@ -68,7 +68,7 @@ If Portal goes dark, independent checks continue, silent series become unknown a
 
 ## Onboard after authorization
 
-1. Assign the above roles and two independent recovery custodians. Register the page, validated hosts, release map and public labels.
+1. Assign the above roles and two independent recovery custodians. Submit a separate [manifest](../reference/onboarding-manifest.md) for each intended environment. Start from the [local example](../../fixtures/onboarding/relavium.json) and obtain approval for the actual hosts, release map and public labels.
 2. Run the fixture against a local sink and an isolated consumer separately. Exchange revision and redacted counts, then test end to end. Keep the sink as the parallel fallback.
 3. Verify fallback discovery, opt-out, translation, loss and withdrawal drills. Obtain both owners' release records. Follow [shared onboarding](onboarding.md) for changes or retirement.
 

@@ -46,7 +46,7 @@ All times UTC. Start healthy. Both cohorts meet the privacy gate. Each minute ha
 
 ## What changes for product two
 
-1. An education operator registers another environment, theme, bilingual keys, page, component filters and approved hosts via [onboarding](onboarding.md). Assign separate classroom responder and education publisher grants. No institution role maps automatically.
+1. An education operator submits an [onboarding manifest](../reference/onboarding-manifest.md) for the environment, bilingual keys, page and approved hosts. The [local example](../../fixtures/onboarding/learnstack.json) registers these settings for rehearsal. Assign separate classroom responder and education publisher grants through [onboarding](onboarding.md).
 2. The LearnStack team owns the **new** internal join outcome and privacy suppression agreement, optional safe fixture endpoints and exporter. No Hub contract, shared evaluator branch or new v1 field is required. M1 already accepts per-series outcomes and missing buckets.
 3. Replay both cohorts, a small cohort, simultaneous identical aliases in another product, a revoked exporter and disconnected deployment. Verify zero cross-product notices. Rehearse retirement. Hold external publication until classroom capability, owner approval and evidence exist.
 4. A future private school page would require authenticated audiences, contractual ownership and a new privacy design. Treat it as new product scope. Do not add an institution identifier to v1.

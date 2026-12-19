@@ -2,6 +2,18 @@
 
 **For product operators and the domain custodian.** How can a new product launch without code in the evaluator? Register scoped data, qualify its evidence and rehearse withdrawal first. Use the [onboarding record](../templates/onboarding.md).
 
+## Integration procedure
+
+| Stage | Responsible party | Evidence to record before advancing |
+| --- | --- | --- |
+| Submit | Product owner and platform operator | Pin one [onboarding manifest](../reference/onboarding-manifest.md) per initial page and environment. Map public service keys to manual coverage, a two-region probe or a traffic exporter. Review bilingual labels, data exclusions, the fallback and named duty coverage. |
+| Validate and rehearse | StatusTide operator | Run the manifest check on the proposed set including related environments. Prove the local route through the registry and evidence intake. Retain the file revision, commands and result. |
+| Qualify staging | Producer, domain custodian, publisher and privacy reviewer | Pair actual revisions. Validate approved monitor targets, zero traffic, missing evidence, duplicates, late corrections and wrong-environment denial. Demonstrate separate hosts and publishing, complete EN/TR journeys, scoped test delivery, opt-out and restoration. Attach the [evidence matrix](../roadmap/verification.md). |
+| Activate | Release owner with product and StatusTide approval | Approve the scope, staffing, cost, retention, fallback and rollback. Qualify reader and routing before enabling writers. Enable delivery only after provider and consent acceptance. Inspect main and fallback independently after activation. [Release procedure](../runbooks/release.md) |
+| Change or retire | Product operator and accountable approvers | Review a successor manifest and preserve the previous revision. Compare affected keys, audiences, writer grants and hosts. Treat withdrawal as an explicit lifecycle action. Confirm retained opt-outs and absence of stale access. |
+
+The submitted manifest describes intended configuration. Grant issuance, DNS and certificate proof, billing, notice delivery and public activation use their existing channels. Keep the [v1 evidence schema](../reference/contracts.md), credentials and private case data separate from page setup.
+
 ## Prepare a product
 
 1. Establish accountable product owner, environment, independent publisher and alternate, responder, privacy reviewer and domain custodian. Allocate opaque scope and membership. Check whether a new audience needs another page with its own public labels, subscriptions and host. Never copy credentials or subscriber lists.

@@ -73,3 +73,12 @@ Each entry states the repository revision, the exact command, the observed resul
 ## Final local verification
 
 On `ef5b350`, the release rehearsal ran all 101 repository tests, the six-slot observation replay and the candidate opening and rollback while external opening remained held. The education command passed four scenarios. Loopback HTTP served LearnStack in Turkish, Relavium in English, staff sign-in and the separate bulletin. Brave passed the three 320 CSS-pixel views, accessibility landmarks and keyboard skip-link activation. The documentation check verified 254 local paths and anchors across 26 changed Markdown files.
+
+## Integration manifest · 2026-12-20
+
+The follow-up from `c900e9b` added local reproducible onboarding for ST-03-01 and ST-06-03. Review the [decision](../decisions/08-integration-manifest.md), [file reference](../reference/onboarding-manifest.md) and [onboarding procedure](../integrations/onboarding.md).
+
+- `npm run onboarding:check -- --rehearse fixtures/onboarding/relavium.json fixtures/onboarding/learnstack.json` registered two pages with the same alias in separate environments, projected the expected measured and manual states, read each independent local bulletin and denied an unknown host. The intake stored 22 synthetic events and recognized all 22 identical retries. There were zero delivery intents.
+- A disposable third manifest declared one probe and one manual service. The same command onboarded all three pages, stored 24 events and recognized all 24 retries with zero delivery intents. The trial added no product-specific runtime code.
+- `npm run check` passed 103 tests, including malformed manifests, conflicting hosts and scopes, wrong producer roles, dependency cycles and the existing map withdrawal case. `npm run rehearse:education` passed four tests. Brave passed the eight views at 320 and 1280 CSS pixels and the staff and subscriber browser journeys after the fixture change.
+- Target DNS, live probes, staged access grants, production sending, paired external results and real activation remain unverified. The check validates declared configuration. The rehearsal provides synthetic observations in disposable stores.

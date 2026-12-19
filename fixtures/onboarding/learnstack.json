@@ -1,0 +1,151 @@
+{
+  "version": "1.0",
+  "scope": {
+    "orgId": "review",
+    "productId": "learnstack",
+    "envId": "learnstack-review",
+    "stage": "local"
+  },
+  "page": {
+    "key": "status",
+    "productName": "LearnStack",
+    "environmentName": "Synthetic LearnStack",
+    "titles": {
+      "en": "LearnStack service status",
+      "tr": "LearnStack hizmet durumu"
+    },
+    "hostname": "learnstack-review.localhost",
+    "fallbackUrl": "http://learnstack-bulletin.localhost:8787/"
+  },
+  "owners": {
+    "product": "learnstack-owner",
+    "responder": "learnstack-duty",
+    "publisher": "learnstack-publisher",
+    "backupPublisher": "learnstack-backup",
+    "domain": "review-domain",
+    "privacy": "review-privacy"
+  },
+  "map": "classroom-fixture-one",
+  "release": "learnstack-fixture-one",
+  "components": [
+    {
+      "key": "join-a",
+      "labels": {
+        "en": "Joining live lessons · Region A",
+        "tr": "Canlı derse katılım · A Bölgesi"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "join-a",
+        "targetRevision": "learnstack-fixture-targets",
+        "producer": "classroom-fixture-export",
+        "region": "all"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "join-b",
+      "labels": {
+        "en": "Joining live lessons · Region B",
+        "tr": "Canlı derse katılım · B Bölgesi"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "join-b",
+        "targetRevision": "learnstack-fixture-targets",
+        "producer": "classroom-fixture-export",
+        "region": "all"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "enrollment",
+      "labels": {
+        "en": "Enrollment access",
+        "tr": "Derse kayıt bilgilerine erişim"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "enrollment",
+        "targetRevision": "learnstack-fixture-targets",
+        "producer": "classroom-fixture-export",
+        "region": "all"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "lesson-content",
+      "labels": {
+        "en": "Lesson content",
+        "tr": "Ders içeriği"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "lesson-content",
+        "targetRevision": "learnstack-fixture-targets",
+        "producer": "classroom-fixture-export",
+        "region": "all"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "playback",
+      "labels": {
+        "en": "Media playback",
+        "tr": "Medya oynatma"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "playback",
+        "targetRevision": "learnstack-fixture-targets",
+        "producer": "classroom-fixture-export",
+        "region": "all"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "live-media",
+      "labels": {
+        "en": "Live audio and video",
+        "tr": "Canlı ses ve görüntü"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "live-media",
+        "targetRevision": "learnstack-fixture-targets",
+        "producer": "classroom-fixture-export",
+        "region": "all"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "sign-in",
+      "labels": {
+        "en": "Sign-in entry",
+        "tr": "Oturum açma girişi"
+      },
+      "source": {
+        "kind": "probe",
+        "series": "learnstack-sign-in",
+        "targetRevision": "learnstack-fixture-targets",
+        "url": "http://classroom-fixture.localhost/sign-in",
+        "producers": {
+          "a": "learnstack-entry-a",
+          "b": "learnstack-entry-b"
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "recording",
+      "labels": {
+        "en": "Recording processing",
+        "tr": "Ders videosu kayıtlarını işleme"
+      },
+      "source": {
+        "kind": "manual"
+      },
+      "dependsOn": []
+    }
+  ]
+}

@@ -3,72 +3,29 @@ import { isContractId } from '../domain/contracts.ts';
 import { emptyTrafficCounts, summarizeSamples, type TrafficCounterKey, type TrafficPerformance } from '../domain/m1/index.ts';
 import { formatUtc, isMinuteAligned, minuteStartOf, MINUTE_MS } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
-import type { Intake, Registration } from '../services/intake.ts';
+import type { Intake } from '../services/intake.ts';
 import { requestProjection, type Registry, type PageScope } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import { ExportBuffer } from './export-buffer.ts';
+import { loadOnboardingManifest, seedOnboardingFixture } from './onboarding.ts';
 
-export const RELAVIUM_MAP = 'review-map-one';
-export const RELAVIUM_RELEASE = 'review-portal-one';
+const MANIFEST = loadOnboardingManifest(new URL('../../fixtures/onboarding/relavium.json', import.meta.url));
+export const RELAVIUM_MAP = MANIFEST.map;
+export const RELAVIUM_RELEASE = MANIFEST.release;
+const EXPORTER = 'portal-review-export';
 const ACTIVE_ROUTES = {
-  'fixture-route-a': { series: 'family-a-stream', key: 'family-a', operation: 'stream' },
-  'fixture-route-b': { series: 'family-b-stream', key: 'family-b', operation: 'stream' },
-  'fixture-stream': { series: 'streaming', key: 'streaming', operation: 'stream' },
-  'fixture-images': { series: 'image-jobs', key: 'image-jobs', operation: 'image' },
+  'fixture-route-a': { series: 'family-a-stream', operation: 'stream' },
+  'fixture-route-b': { series: 'family-b-stream', operation: 'stream' },
+  'fixture-stream': { series: 'streaming', operation: 'stream' },
+  'fixture-images': { series: 'image-jobs', operation: 'image' },
 } as const;
-const PROBES = [
-  ['portal', 'portal-marker'],
-  ['sign-in', 'sign-in-marker'],
-  ['account-api', 'account-readiness'],
-  ['catalog', 'catalog-marker'],
-  ['gateway', 'gateway-readiness'],
-] as const;
-const COPY = {
-  website: ['Website', 'Web sitesi'],
-  portal: ['Portal entry', 'Portal girişi'],
-  'sign-in': ['Sign-in entry', 'Oturum açma girişi'],
-  'account-api': ['Account API reachability', 'Hesap API erişimi'],
-  catalog: ['Catalog reachability', 'Katalog erişimi'],
-  billing: ['Billing', 'Faturalandırma'],
-  gateway: ['Managed gateway readiness', 'Yönetilen ağ geçidi hazırlığı'],
-  streaming: ['Reference stream journey', 'Referans akış işlemi'],
-  'image-jobs': ['Image jobs', 'Görsel işleri'],
-  'family-a': ['Family A', 'A Ailesi'],
-  'family-b': ['Family B', 'B Ailesi'],
-} as const;
-
 export function syntheticRelavium(registry: Registry, intake: Intake, activeFrom: number, port = 8787) {
-  if (!isMinuteAligned(activeFrom) || activeFrom <= minuteStartOf(registry.stores.config.clock())) {
-    throw new RangeError('Relavium fixture requires a future UTC activation minute');
-  }
-  const scope = registry.seedPage({
-    orgId: 'review', productId: 'relavium', envId: 'relavium-review', productName: 'Relavium',
-    environmentName: 'Synthetic Relavium', key: 'status', hostname: 'relavium-review.localhost',
-    titles: { en: 'Relavium service status', tr: 'Relavium hizmet durumu' },
-    fallbackUrl: `http://relavium-bulletin.localhost:${port}/`,
-    items: Object.entries(COPY).map(([key, [en, tr]]) => ({
-      key, labels: { en, tr }, kind: key === 'website' || key === 'billing' ? 'manual' : 'measured',
-    })),
-  });
-  const lookup = new Map(registry.stores.environment(scope.envId).all<{ id: string; key: string }>('SELECT id,key FROM components')
-    .map(({ key, id }) => [key, id]));
-  const registrations: Registration[] = PROBES.flatMap(([key, series]) => (['a', 'b'] as const).map((region) => ({
-    componentId: lookup.get(key)!, series, kind: 'probe', region, producer: `outside-${region}`,
-    map: RELAVIUM_MAP, release: RELAVIUM_RELEASE, targetRevision: 'review-targets-one', activeFrom,
-  })));
-  for (const route of Object.values(ACTIVE_ROUTES)) registrations.push({
-    componentId: lookup.get(route.key)!, series: route.series, kind: 'traffic', region: 'all', producer: 'portal-review-export',
-    map: RELAVIUM_MAP, release: RELAVIUM_RELEASE, targetRevision: 'review-routes-one', activeFrom,
-  });
-  intake.registerSet(scope, registrations);
-  intake.setDependencies(scope, activeFrom,
-    Object.values(ACTIVE_ROUTES).map((route) => ({ componentId: lookup.get(route.key)!, requiresId: lookup.get('gateway')! })));
-  const credentials = {
-    a: intake.credential(scope, { producer: 'outside-a', kind: 'runner', series: PROBES.map(([, series]) => series) }),
-    b: intake.credential(scope, { producer: 'outside-b', kind: 'runner', series: PROBES.map(([, series]) => series) }),
-    exporter: intake.credential(scope, { producer: 'portal-review-export', kind: 'exporter', series: Object.values(ACTIVE_ROUTES).map((route) => route.series) }),
+  const { scope, registrations, credentials } = seedOnboardingFixture(registry, intake, MANIFEST, activeFrom, port);
+  return {
+    scope, registrations, credentials: {
+      a: credentials.get('outside-a')!, b: credentials.get('outside-b')!, exporter: credentials.get(EXPORTER)!,
+    },
   };
-  return { scope, registrations, credentials };
 }
 
 export const RELAVIUM_REVISED_MAP = 'review-map-two';
@@ -138,7 +95,7 @@ export class RelaviumExporter {
   private readonly incomplete = new Set<number>();
 
   constructor(private readonly scope: Pick<PageScope, 'envId'>, private readonly clock: () => number, capacity = 1_800,
-    private readonly map: typeof RELAVIUM_MAP | typeof RELAVIUM_REVISED_MAP = RELAVIUM_MAP) {
+    private readonly map = RELAVIUM_MAP) {
     this.buffer = new ExportBuffer(clock, capacity, () => 0);
     const started = clock();
     this.collectorActiveFrom = isMinuteAligned(started) ? started : minuteStartOf(started) + MINUTE_MS;
@@ -223,7 +180,7 @@ export class RelaviumExporter {
       }
       this.buffer.offer({
         schema: '1.0', id: `bucket-${sha256Hex(JSON.stringify([this.scope.envId, route.series, slot])).slice(0, 40)}`,
-        producer: 'portal-review-export', series: route.series, map: this.map, release: RELAVIUM_RELEASE,
+        producer: EXPORTER, series: route.series, map: this.map, release: RELAVIUM_RELEASE,
         start: formatUtc(slot), observed: formatUtc(slot + MINUTE_MS), revision: 1, kind: 'traffic', region: 'all',
         complete: valid, counts, ...(Object.keys(performance).length ? { performance } : {}),
       });

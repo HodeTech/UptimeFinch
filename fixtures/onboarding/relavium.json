@@ -1,0 +1,212 @@
+{
+  "version": "1.0",
+  "scope": {
+    "orgId": "review",
+    "productId": "relavium",
+    "envId": "relavium-review",
+    "stage": "local"
+  },
+  "page": {
+    "key": "status",
+    "productName": "Relavium",
+    "environmentName": "Synthetic Relavium",
+    "titles": {
+      "en": "Relavium service status",
+      "tr": "Relavium hizmet durumu"
+    },
+    "hostname": "relavium-review.localhost",
+    "fallbackUrl": "http://relavium-bulletin.localhost:8787/"
+  },
+  "owners": {
+    "product": "relavium-owner",
+    "responder": "relavium-duty",
+    "publisher": "relavium-publisher",
+    "backupPublisher": "relavium-backup",
+    "domain": "review-domain",
+    "privacy": "review-privacy"
+  },
+  "map": "review-map-one",
+  "release": "review-portal-one",
+  "components": [
+    {
+      "key": "website",
+      "labels": {
+        "en": "Website",
+        "tr": "Web sitesi"
+      },
+      "source": {
+        "kind": "manual"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "portal",
+      "labels": {
+        "en": "Portal entry",
+        "tr": "Portal girişi"
+      },
+      "source": {
+        "kind": "probe",
+        "series": "portal-marker",
+        "targetRevision": "review-targets-one",
+        "url": "http://portal-fixture.localhost/",
+        "producers": {
+          "a": "outside-a",
+          "b": "outside-b"
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "sign-in",
+      "labels": {
+        "en": "Sign-in entry",
+        "tr": "Oturum açma girişi"
+      },
+      "source": {
+        "kind": "probe",
+        "series": "sign-in-marker",
+        "targetRevision": "review-targets-one",
+        "url": "http://portal-fixture.localhost/sign-in",
+        "producers": {
+          "a": "outside-a",
+          "b": "outside-b"
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "account-api",
+      "labels": {
+        "en": "Account API reachability",
+        "tr": "Hesap API erişimi"
+      },
+      "source": {
+        "kind": "probe",
+        "series": "account-readiness",
+        "targetRevision": "review-targets-one",
+        "url": "http://portal-api-fixture.localhost/health/ready",
+        "producers": {
+          "a": "outside-a",
+          "b": "outside-b"
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "catalog",
+      "labels": {
+        "en": "Catalog reachability",
+        "tr": "Katalog erişimi"
+      },
+      "source": {
+        "kind": "probe",
+        "series": "catalog-marker",
+        "targetRevision": "review-targets-one",
+        "url": "http://portal-fixture.localhost/catalog",
+        "producers": {
+          "a": "outside-a",
+          "b": "outside-b"
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "billing",
+      "labels": {
+        "en": "Billing",
+        "tr": "Faturalandırma"
+      },
+      "source": {
+        "kind": "manual"
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "gateway",
+      "labels": {
+        "en": "Managed gateway readiness",
+        "tr": "Yönetilen ağ geçidi hazırlığı"
+      },
+      "source": {
+        "kind": "probe",
+        "series": "gateway-readiness",
+        "targetRevision": "review-targets-one",
+        "url": "http://gateway-fixture.localhost/health/ready",
+        "producers": {
+          "a": "outside-a",
+          "b": "outside-b"
+        }
+      },
+      "dependsOn": []
+    },
+    {
+      "key": "streaming",
+      "labels": {
+        "en": "Reference stream journey",
+        "tr": "Referans akış işlemi"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "streaming",
+        "targetRevision": "review-routes-one",
+        "producer": "portal-review-export",
+        "region": "all"
+      },
+      "dependsOn": [
+        "gateway"
+      ]
+    },
+    {
+      "key": "image-jobs",
+      "labels": {
+        "en": "Image jobs",
+        "tr": "Görsel işleri"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "image-jobs",
+        "targetRevision": "review-routes-one",
+        "producer": "portal-review-export",
+        "region": "all"
+      },
+      "dependsOn": [
+        "gateway"
+      ]
+    },
+    {
+      "key": "family-a",
+      "labels": {
+        "en": "Family A",
+        "tr": "A Ailesi"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "family-a-stream",
+        "targetRevision": "review-routes-one",
+        "producer": "portal-review-export",
+        "region": "all"
+      },
+      "dependsOn": [
+        "gateway"
+      ]
+    },
+    {
+      "key": "family-b",
+      "labels": {
+        "en": "Family B",
+        "tr": "B Ailesi"
+      },
+      "source": {
+        "kind": "traffic",
+        "series": "family-b-stream",
+        "targetRevision": "review-routes-one",
+        "producer": "portal-review-export",
+        "region": "all"
+      },
+      "dependsOn": [
+        "gateway"
+      ]
+    }
+  ]
+}
