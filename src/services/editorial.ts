@@ -57,6 +57,10 @@ function timestamp(value: number | undefined | null): string | null {
   return value == null ? null : formatUtc(value);
 }
 
+function stableKeys(keys: readonly string[]): string {
+  return JSON.stringify([...keys].sort());
+}
+
 function validatePublication(command: ValidatedEditorialCommandV1, report: ReportRow | undefined, now: number) {
   const stage = command.stage;
   const stageBefore = report?.current_stage;
@@ -91,6 +95,37 @@ function validatePublication(command: ValidatedEditorialCommandV1, report: Repor
 
 export class Editorial {
   constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService) {}
+
+  verifyRecovery(session: StaffSession, scope: PageScope, reportKey: string, reference: string): void {
+    if (!isContractId(reference) || !isContractId(reportKey)) throw new AppError(422, 'invalid', 'provide an opaque verification reference');
+    const db = this.stores.environment(scope.envId);
+    this.stores.registry.transaction(() => {
+      this.staff.requireGrant(session, scope, ['responder']);
+      db.transaction(() => {
+        const previous = db.get<{ id: string; revision: number; keys_json: string; stage: string }>(`SELECT r.id,u.revision,u.keys_json,u.stage
+          FROM reports r JOIN updates u ON u.report_id = r.id WHERE r.env_id = ? AND r.page_id = ? AND r.key = ?
+          AND u.logical_event_id = (SELECT logical_event_id FROM updates WHERE report_id = r.id AND action = 'publish' ORDER BY revision DESC LIMIT 1)
+          AND u.public_visible = 1 AND u.action <> 'translate' ORDER BY u.revision DESC LIMIT 1`, [scope.envId, scope.pageId, reportKey]);
+        if (!previous || !['monitoring', 'awaiting-verification'].includes(previous.stage)) {
+          throw new AppError(409, 'conflict', 'the active report is not ready for recovery verification');
+        }
+        const now = Math.floor(this.stores.config.clock() / 1_000) * 1_000;
+        const keys = JSON.parse(previous.keys_json) as string[];
+        const items = keys.map((key) => db.get<{ kind: string; state: string | null; clean_streak: number | null; watermark: number | null }>(`
+          SELECT c.kind,d.state,d.clean_streak,d.watermark FROM page_items p JOIN components c ON c.id = p.component_id
+          LEFT JOIN component_display d ON d.component_id = c.id WHERE p.env_id = ? AND p.page_id = ? AND p.public_key = ?
+          AND p.active = 1 AND c.active = 1`, [scope.envId, scope.pageId, key]));
+        if (items.some((item) => !item || (item.kind === 'measured' &&
+            (item.state !== 'operational' || (item.clean_streak ?? 0) < 3 || item.watermark === null || now - item.watermark >= 240_000)))) {
+          throw new AppError(409, 'conflict', 'fresh qualifying recovery evidence required');
+        }
+        db.run(`INSERT OR REPLACE INTO recovery_verifications VALUES (?,?,?,?,?,?,?)`, [previous.id, previous.revision,
+          stableKeys(keys), session.userId, formatUtc(now), items.every((item) => item?.kind === 'manual') ? 'manual' : 'measurement', reference]);
+        this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'report.recovery-verified',
+          targetType: 'report', targetId: previous.id, outcome: 'allowed', detail: { revision: previous.revision, reference } });
+      });
+    });
+  }
 
   submit(input: { session: StaffSession; envId: string; pageId: string; expected: number; intent: string; body: unknown }): EditorialReceipt {
     const { session, envId, pageId, expected, intent } = input;
@@ -161,7 +196,25 @@ export class Editorial {
               throw new AppError(422, 'invalid', 'translation must preserve the approved audience and timing');
             }
           }
-          if (command.action === 'publish') validatePublication(command, report, now);
+          if (command.action === 'publish') {
+            validatePublication(command, report, now);
+            if (report && (command.stage === 'resolved' || command.stage === 'completed' || report.current_stage === 'resolved')) {
+              const previous = db.get<{ revision: number; keys_json: string }>(`SELECT revision,keys_json FROM updates
+                WHERE report_id = ? AND public_visible = 1 AND action <> 'translate' AND logical_event_id = (
+                  SELECT logical_event_id FROM updates WHERE report_id = ? AND action = 'publish' ORDER BY revision DESC LIMIT 1
+                ) ORDER BY revision DESC LIMIT 1`, [report.id, report.id]);
+              if (!previous || stableKeys(JSON.parse(previous.keys_json) as string[]) !== stableKeys(command.keys)) {
+                throw new AppError(409, 'conflict', 'verify or reopen the same affected scope');
+              }
+              if (report.current_stage !== 'resolved') {
+                const evidence = db.get<{ responder_id: string; verified_at: string }>(`SELECT responder_id, verified_at FROM recovery_verifications
+                  WHERE report_id = ? AND source_revision = ? AND keys_json = ?`, [report.id, previous.revision, stableKeys(command.keys)]);
+                if (!evidence || evidence.responder_id === session.userId || now - parseUtc(evidence.verified_at) >= 30 * 60_000) {
+                  throw new AppError(409, 'conflict', 'current independent responder verification required');
+                }
+              }
+            }
+          }
           if (command.action === 'correct' && command.impact !== undefined && command.untilAt !== undefined &&
               (source?.impact !== command.impact || source.until_at !== timestamp(command.untilAt))) {
             validatePublication({ ...command, nextAt: null }, report, now);

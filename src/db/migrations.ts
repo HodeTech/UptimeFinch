@@ -187,6 +187,15 @@ CREATE TABLE rate_windows (
 CREATE INDEX rate_windows_expiry ON rate_windows(bucket);
 `,
   },
+  {
+    version: 3,
+    name: 'recovery_and_authority_versions',
+    sql: `
+ALTER TABLE staff_users ADD COLUMN recovery_pending INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE staff_users ADD COLUMN authority_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN custody_json TEXT;
+`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
@@ -378,6 +387,24 @@ CREATE TABLE component_display (
   inherited_at INTEGER,
   watermark INTEGER NOT NULL
 );
+`,
+  },
+  {
+    version: 3,
+    name: 'verification_streaks',
+    sql: `
+ALTER TABLE component_display ADD COLUMN clean_streak INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE recovery_verifications (
+  report_id TEXT PRIMARY KEY REFERENCES reports(id),
+  source_revision INTEGER NOT NULL,
+  keys_json TEXT NOT NULL,
+  responder_id TEXT NOT NULL,
+  verified_at TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('manual', 'measurement')),
+  reference TEXT NOT NULL
+);
+INSERT INTO projection_requests (id,env_id,page_id,reason,requested_at)
+  SELECT 'migration-' || id,env_id,id,'snapshot-layout-upgrade',created_at FROM pages WHERE active = 1;
 `,
   },
 ];

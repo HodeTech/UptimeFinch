@@ -39,15 +39,18 @@ function scopeJson(scope: Scope): string {
   return JSON.stringify({ orgId: scope.orgId, productId: scope.productId, envId: scope.envId, pageId: scope.pageId });
 }
 
-export function roleGrantChange(userId: string, role: Role, scope: Scope, expiresAt: number): Change {
-  return { action: 'staff.grant', targetType: 'staff', targetId: userId, scope, version: null, payload: [role, expiresAt] };
-}
-
 export class Controls {
   constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService) {}
 
   private get db() { return this.stores.registry; }
   private get now() { return Math.floor(this.stores.config.clock() / 1000) * 1000; }
+
+  roleGrantChange(userId: string, role: Role, scope: Scope, expiresAt: number): Change {
+    const target = this.db.get<{ authority_version: number }>('SELECT authority_version FROM staff_users WHERE id = ?', [userId]);
+    if (!target) throw new AppError(404, 'missing', 'grant target unavailable');
+    return { action: 'staff.grant', targetType: 'staff', targetId: userId, scope,
+      version: String(target.authority_version), payload: [role, expiresAt] };
+  }
 
   request(actor: StaffSession, change: Change): string {
     return this.checked(actor, change, () => {
@@ -106,7 +109,7 @@ export class Controls {
   }
 
   grant(actor: StaffSession, id: string, userId: string, role: Role, scope: Scope, expiresAt: number): string {
-    return this.execute(actor, id, roleGrantChange(userId, role, scope, expiresAt), (reviewer) =>
+    return this.execute(actor, id, this.roleGrantChange(userId, role, scope, expiresAt), (reviewer) =>
       this.staff.insertGrant(userId, role, scope, actor.userId, reviewer, id, expiresAt));
   }
 
@@ -119,6 +122,7 @@ export class Controls {
       this.staff.requireGrant(actor, target, ['org_admin']);
       this.db.run('UPDATE role_grants SET active = 0, revoked_at = ? WHERE id = ? AND user_id = ?',
         [formatUtc(this.now), grantId, userId]);
+      this.db.run('UPDATE staff_users SET authority_version = authority_version + 1 WHERE id = ?', [userId]);
       this.staff.revokeSessions(userId);
       this.audit.record({ scope: target, actor: { type: 'staff', id: actor.userId }, action: change.action,
         targetType: 'staff', targetId: userId, outcome: 'allowed', detail: { grantId } }, 'registry');

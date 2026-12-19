@@ -8,8 +8,8 @@ import { parseUtc } from '../src/domain/time.ts';
 import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
 import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
-import { roleGrantChange } from '../src/services/controls.ts';
-import { createPublicApp, ReadOnlyBindings } from '../src/web/public.ts';
+import { createPublicApp } from '../src/web/public.ts';
+import { PublishedBindings } from '../src/services/bindings.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 
 function fixture(t: TestContext) {
@@ -26,16 +26,15 @@ function fixture(t: TestContext) {
       { key: 'billing', kind: 'manual', labels: { en: 'Billing', tr: 'Ödemeler' } },
     ],
   }));
-  const bindings = new ReadOnlyBindings(config.registryDbPath, config.clock);
+  const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
   const app = createPublicApp(config, bindings);
-  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.projector);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls);
   t.after(() => {
-    bindings.close();
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
   });
   return {
-    ...runtime, config, app, staffApp,
+    ...runtime, config, app, staffApp, bindings,
     alpha: pages[0]!, beta: pages[1]!,
     move: (ms: number) => { now += ms; },
   };
@@ -64,7 +63,7 @@ async function users(f: Fixture) {
 async function authorizePublisher(f: Fixture) {
   const people = await users(f);
   const ends = f.config.clock() + 60 * 60_000;
-  const change = roleGrantChange(people.publisher.id, 'communications_owner', f.alpha, ends);
+  const change = f.controls.roleGrantChange(people.publisher.id, 'communications_owner', f.alpha, ends);
   const id = f.controls.request(people.requester.session, change);
   f.controls.approve(people.reviewer.session, id, change);
   const grant = f.controls.grant(people.requester.session, id, people.publisher.id, 'communications_owner', f.alpha, ends);
@@ -93,7 +92,9 @@ test('independent cold reads bind duplicate aliases and stale no-script pages to
   assert.equal(stale.status, 200);
   assert.equal(stale.headers.get('cache-control'), 'no-store');
   assert.equal((await stale.json() as { stale: boolean }).stale, true);
-  f.stores.registry.run('UPDATE host_bindings SET generation = 2 WHERE hostname = ?', ['alpha.localhost']);
+  const binding = f.bindings.find('alpha.localhost');
+  assert.ok(binding);
+  f.bindings.publish({ ...binding, generation: 2 });
   const missing = await f.app.request('http://alpha.localhost/');
   assert.equal(missing.status, 503);
   assert.match(await missing.text(), /alpha-bulletin\.localhost/);
@@ -105,7 +106,7 @@ test('staff sign-in requires second factor, approved origin and a live scope', a
   const p = await users(f);
   assert.ok(p.requester.token);
   assert.throws(() => f.staff.requireGrant(p.requester.session, f.alpha, ['communications_owner']), AppError);
-  const change = roleGrantChange(p.publisher.id, 'communications_owner', f.alpha, f.config.clock() + 3_600_000);
+  const change = f.controls.roleGrantChange(p.publisher.id, 'communications_owner', f.alpha, f.config.clock() + 3_600_000);
   const id = f.controls.request(p.requester.session, change);
   assert.throws(() => f.controls.approve(p.requester.session, id, change), AppError);
   assert.throws(() => f.controls.approve(p.reviewer.session, id, { ...change, scope: f.beta }), AppError);
@@ -132,6 +133,7 @@ test('recovery consumes two independent factors and limits the session until all
   const recovery = f.staff.recover(p.publisher.email, [codes[0]!.code, codes[1]!.code]);
   assert.throws(() => f.staff.recover(p.publisher.email, [codes[0]!.code, codes[1]!.code]), AppError);
   assert.throws(() => f.staff.authenticate(p.publisherLogin.token), AppError);
+  await assert.rejects(f.staff.beginLogin(p.publisher.email, p.publisher.password), AppError);
   assert.throws(() => f.staff.requireGrant(recovery.session, f.alpha, ['communications_owner']), AppError);
   const secret = generateTotpSecret();
   const password = 'synthetic-rotation-pw';
@@ -203,4 +205,52 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
     method: 'POST', headers: { ...headers, cookie, 'content-type': 'application/json' }, body: '{}',
   });
   assert.equal(refused.status, 403);
+});
+
+test('manual-only report resolves after scoped independent verification', async (t) => {
+  const f = fixture(t);
+  const people = await authorizePublisher(f);
+  const responder = await f.staff.invite(people.requester.session, 'review', 'responder@example.test', 'Local Responder');
+  const ends = f.config.clock() + 3_600_000;
+  const change = f.controls.roleGrantChange(responder.id, 'responder', f.alpha, ends);
+  const id = f.controls.request(people.requester.session, change);
+  f.controls.approve(people.reviewer.session, id, change);
+  f.controls.grant(people.requester.session, id, responder.id, 'responder', f.alpha, ends);
+  const duty = await people.login(responder);
+  const next = '2026-12-01T10:30:00Z';
+  const body = {
+    schema: '1.0', action: 'publish', report: 'manual-report', lang: 'en', text: 'Billing access is affected.',
+    stage: 'investigating', keys: ['billing'], reason: 'confirmed-impact', notify: false, next,
+  };
+  const base = { session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId };
+  f.editorial.submit({ ...base, body, expected: 0, intent: 'manual-open' });
+  f.editorial.submit({ ...base, body: { ...body, stage: 'monitoring', reason: 'progress' }, expected: 1, intent: 'manual-monitor' });
+  const resolution = { ...base, body: { ...body, stage: 'resolved', reason: 'recovery', next: null }, expected: 2, intent: 'manual-resolve' };
+  assert.throws(() => f.editorial.submit(resolution), (error) => error instanceof AppError && error.status === 409);
+  f.editorial.verifyRecovery(duty.session, f.alpha, body.report, 'check-billing-entry');
+  assert.equal(f.editorial.submit(resolution).editorialVersion, 3);
+  assert.throws(() => f.editorial.submit({
+    ...base, body: { ...body, keys: ['entry'] }, expected: 3, intent: 'manual-reopen-other',
+  }), (error) => error instanceof AppError && error.status === 409);
+});
+
+test('one atomic page revision reaches both approved aliases and scopes the HTML validator', async (t) => {
+  const f = fixture(t);
+  f.stores.registry.run(`INSERT INTO host_bindings (id,env_id,page_id,hostname,generation,state,public_key,fallback_url,created_at)
+    VALUES ('binding-alpha-alias', ?, ?, 'alias.localhost', 1, 'active', 'status', 'http://alpha-bulletin.localhost:8787/', '2026-12-01T10:00:00Z')`,
+  [f.alpha.envId, f.alpha.pageId]);
+  f.projector.publish(f.alpha);
+  const previous = await f.app.request('http://alpha.localhost/');
+  const tag = previous.headers.get('etag')!;
+  const revision = f.projector.publish(f.alpha);
+  const updated = await f.app.request('http://alpha.localhost/', { headers: { 'if-none-match': tag } });
+  assert.equal(updated.status, 200);
+  assert.notEqual(updated.headers.get('etag'), tag);
+  for (const hostname of ['alpha.localhost', 'alias.localhost']) {
+    const response = await f.app.request(`http://${hostname}/v1/status`);
+    assert.equal((await response.json() as { revision: number }).revision, revision);
+  }
+  f.bindings.withdraw('alpha.localhost');
+  assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
+  assert.equal((await f.app.request('http://alias.localhost/')).status, 200);
 });

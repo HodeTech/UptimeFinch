@@ -43,6 +43,7 @@ export interface Binding {
   generation: number;
   publicKey: string;
   fallbackUrl: string;
+  expiresAt?: string | null;
 }
 
 export interface BindingRow {
@@ -53,12 +54,13 @@ export interface BindingRow {
   generation: number;
   public_key: string;
   fallback_url: string;
+  cert_expires_at?: string | null;
 }
 
 export function bindingFromRow(row: BindingRow): Binding {
   return {
     id: row.id, envId: row.env_id, pageId: row.page_id, hostname: row.hostname,
-    generation: row.generation, publicKey: row.public_key, fallbackUrl: row.fallback_url,
+    generation: row.generation, publicKey: row.public_key, fallbackUrl: row.fallback_url, expiresAt: row.cert_expires_at,
   };
 }
 

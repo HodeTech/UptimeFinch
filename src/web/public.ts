@@ -1,33 +1,15 @@
-import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import type { AppConfig } from '../config.ts';
 import { hostnameFromHostHeader } from '../domain/domains.ts';
 import { parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
-import { bindingFromRow, type Binding, type BindingRow } from '../services/registry.ts';
+import type { Binding } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import { configureHttp } from './http.ts';
 import { documentHtml, escapeHtml, publicHtml } from './html.ts';
 
 export interface BindingLookup {
   find(hostname: string): Binding | undefined;
-}
-
-export class ReadOnlyBindings implements BindingLookup {
-  private readonly database: DatabaseSync;
-
-  constructor(registryPath: string, private readonly clock: () => number) {
-    this.database = new DatabaseSync(registryPath, { readOnly: true });
-  }
-
-  find(hostname: string): Binding | undefined {
-    const row = this.database.prepare(`SELECT id,env_id,page_id,hostname,generation,public_key,fallback_url
-      FROM host_bindings WHERE hostname = ? AND state = 'active' AND public_key IS NOT NULL AND fallback_url IS NOT NULL
-      AND (cert_expires_at IS NULL OR cert_expires_at > ?)`).get(hostname, new Date(this.clock()).toISOString().replace(/\.\d{3}Z$/u, 'Z'));
-    return row ? bindingFromRow(row as unknown as BindingRow) : undefined;
-  }
-
-  close(): void { this.database.close(); }
 }
 
 export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>, bindings: BindingLookup): Hono {
@@ -51,7 +33,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     try {
       const read = files.read(binding, lang);
       const body = json ? JSON.stringify(read.status) : publicHtml(read, now);
-      const etag = `"${sha256Hex(JSON.stringify([binding.hostname, binding.generation, c.req.path, body]))}"`;
+      const etag = `"${sha256Hex(JSON.stringify([binding.id, binding.hostname, binding.generation, read.status.revision, lang, c.req.path, body]))}"`;
       c.header('ETag', etag);
       c.header('Content-Language', lang);
       if (!json) c.header('Vary', 'Accept-Language');

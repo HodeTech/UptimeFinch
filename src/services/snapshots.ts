@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import type { StoreManager } from '../db/stores.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
 import { validatePublicStatusV1, type PublicStatusNotice, type ValidatedPublicStatusV1 } from '../domain/contracts.ts';
-import { evaluateSnapshot, rollupGroup, type RawState } from '../domain/m1/index.ts';
+import { EVIDENCE_TTL_MS, evaluateSnapshot, rollupGroup, type RawState } from '../domain/m1/index.ts';
 import { formatUtc, parseUtc } from '../domain/time.ts';
+import { atomicFile } from '../lib/atomic-file.ts';
+import { PublishedBindings } from './bindings.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { PublicUpdateRow } from './editorial.ts';
@@ -41,8 +42,7 @@ interface LocalizedSnapshot {
 }
 
 interface Snapshot {
-  bindingId: string;
-  generation: number;
+  bindings: { id: string; generation: number }[];
   pageKey: string;
   revision: number;
   generatedAt: number;
@@ -56,29 +56,6 @@ interface Pointer {
 }
 
 const MAX_ARTIFACT_BYTES = 384 * 1024;
-
-function fsyncDirectory(directory: string) {
-  const descriptor = fs.openSync(directory, 'r');
-  try { fs.fsyncSync(descriptor); } finally { fs.closeSync(descriptor); }
-}
-
-function atomicFile(destination: string, bytes: string): void {
-  const directory = path.dirname(destination);
-  const temporary = path.join(directory, `.snapshot-${randomUUID()}`);
-  const descriptor = fs.openSync(temporary, 'wx', 0o600);
-  try {
-    try {
-      fs.writeFileSync(descriptor, bytes, 'utf8');
-      fs.fsyncSync(descriptor);
-    } finally {
-      fs.closeSync(descriptor);
-    }
-    fs.renameSync(temporary, destination);
-    fsyncDirectory(directory);
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
-}
 
 export interface ReadStatus {
   title: string;
@@ -94,6 +71,10 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
     ...(notice.until === undefined ? [] : [parseUtc(notice.until)]),
     ...(notice.next === undefined ? [] : [parseUtc(notice.next)]),
   ]);
+  for (const item of scoped.items) {
+    if (!item.inheritedFailure && item.evidenceAt !== null && item.inheritedEvidenceAt !== null &&
+        item.inheritedEvidenceAt > item.evidenceAt) deadlines.push(item.evidenceAt + EVIDENCE_TTL_MS);
+  }
   const projection = evaluateSnapshot({
     generatedAt: snapshot.generatedAt, watermarkAt: snapshot.watermarkAt,
     evidence: scoped.items, overrideDeadlines: deadlines, now,
@@ -127,7 +108,7 @@ export class SnapshotFiles {
   constructor(private readonly directory: string, private readonly clock: () => number) {}
 
   private directoryFor(binding: Binding): string {
-    return safeDataPath(this.directory, binding.envId, binding.pageId, binding.id, String(binding.generation));
+    return safeDataPath(this.directory, binding.envId, binding.pageId);
   }
 
   private pointer(directory: string): Pointer | undefined {
@@ -157,8 +138,8 @@ export class SnapshotFiles {
   }
 
   /** Call while the environment writer lock is held. */
-  publish(binding: Binding, artifact: Snapshot): void {
-    const directory = this.directoryFor(binding);
+  publish(bindings: readonly [Binding, ...Binding[]], artifact: Snapshot): void {
+    const directory = this.directoryFor(bindings[0]);
     ensureDirectory(directory);
     if (artifact.revision <= (this.pointer(directory)?.revision ?? 0)) {
       throw new AppError(409, 'conflict', 'snapshot superseded');
@@ -168,7 +149,9 @@ export class SnapshotFiles {
     const pointer = { revision: artifact.revision, digest: sha256Hex(bytes) };
     atomicFile(path.join(directory, `revision-${pointer.revision}-${pointer.digest}.json`), bytes);
     const stored = this.artifact(directory, pointer);
-    for (const locale of ['en', 'tr'] as const) viewOf(stored, binding, locale, this.clock());
+    for (const binding of bindings) {
+      for (const locale of ['en', 'tr'] as const) viewOf(stored, binding, locale, this.clock());
+    }
     atomicFile(path.join(directory, 'current.json'), JSON.stringify(pointer));
   }
 
@@ -180,7 +163,9 @@ export class SnapshotFiles {
     const key = JSON.stringify([binding.hostname, binding.id, binding.generation, locale, pointer.revision, pointer.digest]);
     const hit = this.cache.get(key);
     const artifact = hit && now < hit.deadline ? hit.artifact : this.artifact(directory, pointer);
-    if (artifact.bindingId !== binding.id || artifact.generation !== binding.generation || artifact.pageKey !== binding.publicKey) {
+    if (artifact.pageKey !== binding.publicKey || !artifact.bindings.some(
+      (entry) => entry.id === binding.id && entry.generation === binding.generation,
+    )) {
       throw new Error('snapshot binding mismatch');
     }
     const output = viewOf(artifact, binding, locale, now);
@@ -202,7 +187,7 @@ export class SnapshotFiles {
 }
 
 export class Projector {
-  constructor(private readonly stores: StoreManager, private readonly files: SnapshotFiles) {}
+  constructor(private readonly stores: StoreManager, private readonly files: SnapshotFiles, private readonly directory = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock)) {}
 
   publish(scope: PageScope): number {
     const db = this.stores.environment(scope.envId);
@@ -211,13 +196,14 @@ export class Projector {
       if (!target || target.scope.orgId !== scope.orgId || target.scope.productId !== scope.productId) {
         throw new AppError(403, 'scope', 'projection scope mismatch');
       }
-      const bindings = this.stores.registry.all<BindingRow>(`SELECT id, env_id, page_id, hostname, generation, public_key, fallback_url
+      const bindings = this.stores.registry.all<BindingRow>(`SELECT id, env_id, page_id, hostname, generation, public_key, fallback_url, cert_expires_at
         FROM host_bindings WHERE env_id = ? AND page_id = ? AND state = 'active' AND public_key IS NOT NULL`,
       [scope.envId, scope.pageId]).map(bindingFromRow);
-      if (bindings.length === 0) throw new AppError(409, 'conflict', 'no active binding');
+      const [first, ...aliases] = bindings;
+      if (!first) throw new AppError(409, 'conflict', 'no active binding');
       return db.transaction(() => {
         const current = db.get<{ projection_revision: number }>('SELECT projection_revision FROM pages WHERE id = ?', [scope.pageId]);
-        const revision = Math.max(current?.projection_revision ?? 0, ...bindings.map((binding) => this.files.currentRevision(binding))) + 1;
+        const revision = Math.max(current?.projection_revision ?? 0, this.files.currentRevision(first)) + 1;
         db.run('UPDATE pages SET projection_revision = ? WHERE id = ?', [revision, scope.pageId]);
         const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.label_en,p.label_tr,c.kind,
           d.state,d.last_at,d.inherited_failure,d.inherited_at
@@ -260,12 +246,11 @@ export class Projector {
           }).sort((a, b) => b.published.localeCompare(a.published) || a.key.localeCompare(b.key)),
         });
         const locales = { en: localized('en'), tr: localized('tr') };
-        for (const binding of bindings) {
-          this.files.publish(binding, {
-            bindingId: binding.id, generation: binding.generation, pageKey: target.page.key,
-            revision, generatedAt, watermarkAt: watermark?.watermark ?? null, locales,
-          });
-        }
+        this.files.publish([first, ...aliases], {
+          bindings: bindings.map(({ id, generation }) => ({ id, generation })),
+          pageKey: target.page.key, revision, generatedAt, watermarkAt: watermark?.watermark ?? null, locales,
+        });
+        for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
         db.run('UPDATE pages SET last_published_revision = ? WHERE id = ?', [revision, scope.pageId]);
         db.run(`UPDATE projection_requests SET status = 'published', published_at = ?, published_revision = ?
           WHERE env_id = ? AND page_id = ? AND status = 'pending'`,

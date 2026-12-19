@@ -19,18 +19,23 @@ export function createRuntime(config: AppConfig) {
 
   function flushProjections(): void {
     for (const envId of stores.listEnvironmentIds()) {
-      const environment = stores.getEnvironmentInfo(envId);
-      if (!environment) continue;
-      const db = stores.environment(envId);
-      const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
-        WHERE env_id = ? AND status = 'pending' GROUP BY page_id ORDER BY MIN(requested_at) LIMIT 20`, [envId]);
-      for (const item of pending) {
-        try {
-          projector.publish(pageScope(environment, item.page_id));
-        } catch {
-          db.run(`UPDATE projection_requests SET attempts = attempts + 1, last_error = 'unavailable'
-            WHERE env_id = ? AND page_id = ? AND status = 'pending'`, [envId, item.page_id]);
+      try {
+        const environment = stores.getEnvironmentInfo(envId);
+        if (!environment) continue;
+        const db = stores.environment(envId);
+        const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
+          WHERE env_id = ? AND status = 'pending' GROUP BY page_id ORDER BY MIN(requested_at) LIMIT 20`, [envId]);
+        for (const item of pending) {
+          try {
+            projector.publish(pageScope(environment, item.page_id));
+          } catch {
+            db.run(`UPDATE projection_requests SET attempts = attempts + 1, last_error = 'unavailable'
+              WHERE env_id = ? AND page_id = ? AND status = 'pending'`, [envId, item.page_id]);
+          }
         }
+      } catch {
+        audit.record({ scope: { envId }, actor: { type: 'system', id: 'projector' }, action: 'projection.environment-failed',
+          targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
       }
     }
   }

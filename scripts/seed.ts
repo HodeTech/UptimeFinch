@@ -6,12 +6,15 @@ import { createRuntime } from '../src/runtime.ts';
 const config = loadConfigFromEnv();
 const runtime = createRuntime(config);
 const { stores, registry, staff, audit } = runtime;
-const fixtureFile = path.join(config.dataDir, 'local-staff-enrollment.json');
+const fixtureFile = path.join(config.dataDir, 'enrollment');
 if (stores.listEnvironmentIds().length > 0) {
   stores.close();
   throw new Error('seed requires a new synthetic data directory');
 }
-const descriptor = fs.openSync(fixtureFile, 'wx', 0o600);
+fs.mkdirSync(fixtureFile, { mode: 0o700 });
+function enrollmentFile(name: string, contents: unknown) {
+  fs.writeFileSync(path.join(fixtureFile, name), JSON.stringify(contents, null, 2), { mode: 0o600, flag: 'wx' });
+}
 try {
   const orgId = 'local-review';
   const scopes = ['alpha', 'beta'].map((key) => registry.seedPage({
@@ -43,13 +46,17 @@ try {
     audit.record({ scope: first, actor: { type: 'bootstrap', id: 'local-seed' }, action: 'staff.fixture-grant',
       targetType: 'staff', targetId: publisher.id, outcome: 'allowed', detail: { grantId } }, 'registry');
   });
-  const recovery = stores.registry.transaction(() => staff.setRecoveryCodes(publisher.id, [firstAdmin.id, secondAdmin.id]));
-  fs.writeFileSync(descriptor, JSON.stringify({ administrators, publisher, recovery }, null, 2));
-  fs.fsyncSync(descriptor);
+  const accounts = [firstAdmin, secondAdmin, publisher];
+  for (const [index, account] of accounts.entries()) {
+    const [first, second] = accounts.filter((person) => person.id !== account.id);
+    if (!first || !second) throw new Error('missing synthetic custodians');
+    enrollmentFile(`account-${index + 1}.json`, account);
+    const recovery = stores.registry.transaction(() => staff.setRecoveryCodes(account.id, [first.id, second.id]));
+    for (const item of recovery) enrollmentFile(`custody-${account.id}-${item.custodianId}.json`, item);
+  }
   for (const scope of scopes) runtime.projector.publish(scope);
-  process.stdout.write(`Synthetic enrollment file created at ${fixtureFile}.\n`);
+  process.stdout.write(`Synthetic enrollment and separate custody files created at ${fixtureFile}.\n`);
   process.stdout.write(`Reader http://alpha.localhost:${config.port}/\nStaff ${config.staffOrigin}/staff/login\n`);
 } finally {
-  fs.closeSync(descriptor);
   stores.close();
 }

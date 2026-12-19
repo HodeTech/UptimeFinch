@@ -25,6 +25,6 @@ npm run seed
 npm start
 ```
 
-Open the addresses printed by the seed command. It creates two separate synthetic audiences with the same page alias and writes one-time enrollment material to a restricted file in the data directory. Use the synthetic publisher credentials and an authenticator to preview an update on the Alpha page. Run `npm start -- --reader` to serve existing snapshots with the staff application disabled. Retain the same local data directory and configuration for readback.
+Open the addresses printed by the seed command. It creates two separate synthetic audiences with the same page alias and writes restricted enrollment and individual custody files under the data directory. Use the synthetic publisher credentials and an authenticator to preview an update on the Alpha page. Run `npm start -- --reader` to serve existing snapshots with the staff application disabled. The reader needs the public snapshot and host-binding directories. Use a separate copy containing those directories for a policy review of independent readback. The local seed puts all synthetic custody packs on one workstation. Real custodians require their own trusted storage.
 
 [Documentation map and evidence legend](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Safe reporting](SECURITY.md) · [Agent guidance](AGENTS.md)

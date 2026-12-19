@@ -1,0 +1,47 @@
+import fs from 'node:fs';
+import { safeDataPath, ensureDirectory } from '../db/stores.ts';
+import { isContractId } from '../domain/contracts.ts';
+import { canonicalizeHostname } from '../domain/domains.ts';
+import { parseUtc } from '../domain/time.ts';
+import { atomicFile, fsyncDirectory } from '../lib/atomic-file.ts';
+import { localFallback, type Binding } from './registry.ts';
+
+/** The reader's only routing data. Each record contains public identifiers and fallback information. */
+export class PublishedBindings {
+  constructor(private readonly directory: string, private readonly clock: () => number) {}
+
+  private file(hostname: string) {
+    return safeDataPath(this.directory, `${canonicalizeHostname(hostname)}.json`);
+  }
+
+  publish(binding: Binding, expires?: string): void {
+    if (!isContractId(binding.envId) || !isContractId(binding.pageId) || !isContractId(binding.id) ||
+        !isContractId(binding.publicKey) || !Number.isSafeInteger(binding.generation) || binding.generation < 1) {
+      throw new Error('invalid public binding');
+    }
+    ensureDirectory(this.directory);
+    atomicFile(this.file(binding.hostname), JSON.stringify({
+      id: binding.id, envId: binding.envId, pageId: binding.pageId, hostname: binding.hostname,
+      generation: binding.generation, publicKey: binding.publicKey, fallbackUrl: localFallback(binding.fallbackUrl), expires,
+    }));
+  }
+
+  withdraw(hostname: string): void {
+    fs.rmSync(this.file(hostname), { force: true });
+    if (fs.existsSync(this.directory)) fsyncDirectory(this.directory);
+  }
+
+  find(hostname: string): Binding | undefined {
+    try {
+      const file = this.file(hostname);
+      if (fs.statSync(file).size > 2_048) return undefined;
+      const record = JSON.parse(fs.readFileSync(file, 'utf8')) as Binding & { expires?: string };
+      if (record.hostname !== hostname || !isContractId(record.envId) || !isContractId(record.pageId) ||
+          !isContractId(record.id) || !isContractId(record.publicKey) || !Number.isSafeInteger(record.generation) ||
+          record.generation < 1 || (record.expires && parseUtc(record.expires) <= this.clock())) return undefined;
+      return { ...record, fallbackUrl: localFallback(record.fallbackUrl) };
+    } catch {
+      return undefined;
+    }
+  }
+}

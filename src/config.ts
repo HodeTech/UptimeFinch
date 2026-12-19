@@ -8,6 +8,7 @@ export interface AppConfig {
   dataDir: string;
   registryDbPath: string;
   snapshotDir: string;
+  publicBindingsDir: string;
   archiveDir: string;
   mailDir: string;
   suppressionDbPath: string;
@@ -78,6 +79,7 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
     dataDir,
     registryDbPath: path.join(dataDir, 'registry.sqlite'),
     snapshotDir: path.join(dataDir, 'snapshots'),
+    publicBindingsDir: path.join(dataDir, 'public-bindings'),
     archiveDir: path.join(dataDir, 'archive'),
     mailDir: path.join(dataDir, 'mail'),
     suppressionDbPath: path.join(dataDir, 'suppression.sqlite'),
@@ -114,4 +116,14 @@ export function envDatabasePath(config: AppConfig, envId: string): string {
     throw new Error('invalid environment identifier for storage path');
   }
   return path.join(config.dataDir, 'environments', `${envId}.sqlite`);
+}
+
+export function loadReaderConfig(env: NodeJS.ProcessEnv = process.env) {
+  const dataDir = path.resolve(env.STATUSTIDE_DATA_DIR ?? './data');
+  const bindHost = env.STATUSTIDE_BIND_HOST ?? '127.0.0.1';
+  const port = env.STATUSTIDE_PORT ? Number(env.STATUSTIDE_PORT) : 8787;
+  if (bindHost !== '127.0.0.1' && bindHost !== '::1') throw new Error('reference runtime binds only to loopback');
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('invalid listen port');
+  return { bindHost, port, snapshotDir: path.join(dataDir, 'snapshots'),
+    publicBindingsDir: path.join(dataDir, 'public-bindings'), clock: Date.now };
 }
