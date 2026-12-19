@@ -24,6 +24,7 @@ interface ItemRow {
   inherited_failure: number | null;
   inherited_at: number | null;
   presentation_json: string | null;
+  visible_until: number | null;
 }
 
 export interface ComponentPresentation {
@@ -41,6 +42,7 @@ interface SnapshotItem {
   inheritedEvidenceAt: number | null;
   manual: boolean;
   presentation?: ComponentPresentation;
+  visibleUntil?: number;
 }
 
 interface LocalizedSnapshot {
@@ -76,11 +78,14 @@ export interface ReadStatus {
 
 function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number): ReadStatus {
   const scoped = snapshot.locales[locale];
+  const visible = scoped.items.filter((item) => item.visibleUntil === undefined || now < item.visibleUntil);
+  const visibleKeys = new Set(visible.map((item) => item.key));
   const deadlines = scoped.notices.flatMap((notice) => [
     ...(notice.until === undefined ? [] : [parseUtc(notice.until)]),
     ...(notice.next === undefined ? [] : [parseUtc(notice.next)]),
   ]);
   for (const item of scoped.items) {
+    if (item.visibleUntil !== undefined) deadlines.push(item.visibleUntil);
     if (!item.inheritedFailure && item.evidenceAt !== null && item.inheritedEvidenceAt !== null &&
         item.inheritedEvidenceAt > item.evidenceAt) deadlines.push(item.evidenceAt + EVIDENCE_TTL_MS);
     for (const region of Object.values(item.presentation?.regions ?? {})) {
@@ -89,12 +94,14 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   }
   const projection = evaluateSnapshot({
     generatedAt: snapshot.generatedAt, watermarkAt: snapshot.watermarkAt,
-    evidence: scoped.items, overrideDeadlines: deadlines, now,
+    evidence: visible, overrideDeadlines: deadlines, now,
   });
-  const notices = scoped.notices.map((notice) => {
-    if (notice.until === undefined || parseUtc(notice.until) > now) return notice;
+  const notices = scoped.notices.flatMap((notice) => {
+    const keys = notice.keys.filter((key) => visibleKeys.has(key));
+    if (keys.length !== notice.keys.length || keys.length === 0) return [];
+    if (notice.until === undefined || parseUtc(notice.until) > now) return [{ ...notice, keys }];
     const { until: _until, impact: _impact, ...rest } = notice;
-    return rest;
+    return [{ ...rest, keys }];
   });
   const freshItems = projection.items;
   const status = validatePublicStatusV1({
@@ -232,7 +239,7 @@ export class Projector {
         const current = db.get<{ projection_revision: number }>('SELECT projection_revision FROM pages WHERE id = ?', [scope.pageId]);
         const revision = Math.max(current?.projection_revision ?? 0, this.files.currentRevision(first)) + 1;
         db.run('UPDATE pages SET projection_revision = ? WHERE id = ?', [revision, scope.pageId]);
-        const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.label_en,p.label_tr,c.kind,
+        const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.label_en,p.label_tr,p.visible_until,c.kind,
           d.state,d.last_at,d.inherited_failure,d.inherited_at,d.presentation_json
           FROM page_items p JOIN components c ON c.id = p.component_id AND c.env_id = p.env_id
           LEFT JOIN component_display d ON d.component_id = c.id
@@ -258,10 +265,11 @@ export class Projector {
             evidenceAt: item.last_at, inheritedEvidenceAt: item.inherited_at,
             inheritedFailure: item.inherited_failure === 1, manual: item.kind === 'manual',
             presentation: item.presentation_json === null ? undefined : JSON.parse(item.presentation_json) as ComponentPresentation,
+            visibleUntil: item.visible_until ?? undefined,
           })),
           notices: [...currentReports.values()].flatMap((canonical) => {
-            const keys = (JSON.parse(canonical.keys_json) as string[]).filter((key) => visibleKeys.has(key));
-            if (keys.length === 0) return [];
+            const keys = JSON.parse(canonical.keys_json) as string[];
+            if (keys.length === 0 || keys.some((key) => !visibleKeys.has(key))) return [];
             const translation = updates.find((update) => update.report_key === canonical.report_key &&
               update.action === 'translate' && update.lang === lang && update.source_revision === canonical.revision);
             const copy = translation ?? canonical;

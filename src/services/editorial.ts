@@ -167,7 +167,8 @@ export class Editorial {
           }
           const allowedKeys = new Set(db.all<{ public_key: string }>(`SELECT p.public_key FROM page_items p
             JOIN components c ON p.component_id = c.id AND p.env_id = c.env_id
-            WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1`, [envId, pageId]).map((item) => item.public_key));
+            WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1 AND (p.visible_until IS NULL OR p.visible_until > ?)`,
+          [envId, pageId, this.stores.config.clock()]).map((item) => item.public_key));
           if (command.keys.some((key) => !allowedKeys.has(key))) {
             throw new AppError(422, 'invalid', 'select active page components');
           }

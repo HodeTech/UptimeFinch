@@ -7,7 +7,7 @@ import { createConfig } from '../src/config.ts';
 import { MINUTE_MS, formatUtc, parseUtc } from '../src/domain/time.ts';
 import { requestSuccess } from '../src/domain/m1/classify.ts';
 import { ExportBuffer, EXPORT_LIFETIME_MS, type ObservationReceiver } from '../src/integrations/export-buffer.ts';
-import { GatewayReadiness, relaviumReadinessApp, RelaviumExporter, syntheticRelavium } from '../src/integrations/relavium.ts';
+import { GatewayReadiness, relaviumReadinessApp, RelaviumExporter, syntheticRelavium, withdrawRelaviumFamilyB } from '../src/integrations/relavium.ts';
 import { randomToken } from '../src/lib/crypto.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
@@ -40,7 +40,7 @@ test('a terminal interruption is counted once and zero and incomplete buckets re
   const attempt = { attempt: 'stream-attempt', route: 'fixture-route-a', operation: 'stream', terminalAt: now,
     result: 'uncertain', firstMs: 700 } as const;
   assert.equal(exporter.observe(attempt), true);
-  assert.equal(exporter.observe({ ...attempt, result: 'ok' }), false);
+  assert.equal(exporter.observe({ ...attempt, terminalAt: now + 1, result: 'ok' }), false);
   assert.equal(exporter.observe({ ...attempt, attempt: 'unapproved-video', operation: 'video', route: 'private-video' }), false);
   for (let index = 0; index < 19; index += 1) {
     assert.equal(exporter.observe({ ...attempt, attempt: `healthy-${index}`, result: 'ok', finishMs: 1_500 }), true);
@@ -48,7 +48,7 @@ test('a terminal interruption is counted once and zero and incomplete buckets re
   now = START + MINUTE_MS;
   exporter.close(START);
   const data: Record<string, unknown>[] = [];
-  const receiver: ObservationReceiver = async ({ body }) => { data.push(body as Record<string, unknown>); return { status: 202 }; };
+  const receiver: ObservationReceiver = async ({ body, idempotencyKey }) => { data.push(body as Record<string, unknown>); return { status: 202, receipt: { id: idempotencyKey, state: 'stored' } }; };
   await exporter.buffer.drain(receiver);
   const mixed = data.find((event) => event.series === 'family-a-stream')!;
   const zero = data.find((event) => event.series === 'family-b-stream')!;
@@ -83,7 +83,7 @@ test('asynchronous export keeps retry identity, bounded buffering and expiry sep
   assert.deepEqual(tried, ['probe-two', 'probe-three']);
   assert.equal(await buffer.drain(async () => ({ status: 202 })), 0);
   now += 2_000;
-  await buffer.drain(async (request) => { tried.push(request.idempotencyKey); return { status: 200 }; }, 1);
+  await buffer.drain(async (request) => { tried.push(request.idempotencyKey); return { status: 200, receipt: { id: request.idempotencyKey, state: 'duplicate' } }; }, 1);
   assert.equal(tried.at(-1), 'probe-two');
   buffer.pause();
   assert.equal(buffer.offer(event('ignored')), false);
@@ -110,7 +110,7 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
         method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
         body: JSON.stringify(body),
       });
-      return { status: response.status };
+      return { status: response.status, receipt: await response.json() };
     };
     const monitors = setup.registrations.filter((registration) => registration.region !== 'all').map((registration) => ({
       runner: new LocalRunner({
@@ -121,11 +121,15 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
     }));
     const exporter = new RelaviumExporter(setup.scope, config.clock);
     const chart: string[] = [];
+    const readiness = new GatewayReadiness(config.clock);
+    const gateway = relaviumReadinessApp(readiness);
     for (let offset = 0; offset < 7; offset += 1) {
       const slot = START + offset * MINUTE_MS;
       now = slot + 6_000;
+      readiness.refresh(true);
       for (const monitor of monitors) {
-        const event = monitor.runner.sample(slot, { result: 'pass', observedAt: slot + 4_000, durationMs: 200, selfTest: true, clockOffsetMs: 0 });
+        const probe = await gateway.request('/health/ready');
+        const event = monitor.runner.sample(slot, { result: probe.status === 200 ? 'pass' : 'response', observedAt: slot + 4_000, durationMs: 200, selfTest: true, clockOffsetMs: 0 });
         assert.ok(event);
         assert.equal((await monitor.receiver({ idempotencyKey: event.id, body: event, signal: new AbortController().signal })).status, 202);
       }
@@ -162,4 +166,63 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+
+test('approved map boundary withdraws labels and rejects a stale producer map', async () => {
+  let now = START - MINUTE_MS;
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-relavium-cutover-'));
+  const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
+  const runtime = createRuntime(config);
+  try {
+    assert.throws(() => syntheticRelavium(runtime.registry, runtime.intake, now), RangeError);
+    const setup = syntheticRelavium(runtime.registry, runtime.intake, START);
+    const cutover = START + MINUTE_MS;
+    withdrawRelaviumFamilyB(runtime.registry, runtime.intake, setup, cutover);
+    runtime.projector.publish(setup.scope);
+    const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
+    const before = await reader.request('http://relavium-review.localhost/');
+    assert.match(await before.text(), /Family B/u);
+    now = cutover;
+    const after = await reader.request('http://relavium-review.localhost/');
+    assert.doesNotMatch(await after.text(), /Family B/u);
+    const ingest = createIngestApp(config, runtime.intake);
+    const token = await runtime.intake.token(setup.credentials.a);
+    const original = setup.registrations.find((row) => row.kind === 'probe' && row.region === 'a')!;
+    const runner = new LocalRunner({ ...original, region: 'a' });
+    now += 5_000;
+    const event = runner.sample(cutover, { result: 'pass', observedAt: cutover + 4_000, durationMs: 200, selfTest: true, clockOffsetMs: 0 })!;
+    const receipt = await ingest.request(`http://${config.serviceHost}/v1/observations`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'idempotency-key': event.id },
+      body: JSON.stringify(event),
+    });
+    assert.equal(receipt.status, 422);
+    assert.match(await receipt.text(), /"map"/u);
+  } finally {
+    runtime.stores.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('simultaneous valid completion wins and an expired batch item is never handed off', async () => {
+  let now = START + 4_000;
+  const exporter = new RelaviumExporter({ envId: 'review' }, () => now);
+  const attempt = { attempt: 'tie', route: 'fixture-route-a', operation: 'stream', terminalAt: now, result: 'uncertain' } as const;
+  assert.ok(exporter.observe(attempt));
+  assert.ok(exporter.observe({ ...attempt, result: 'ok' }));
+  now = START + MINUTE_MS;
+  exporter.close(START);
+  now += EXPORT_LIFETIME_MS - 1;
+  let handoffs = 0;
+  await exporter.buffer.drain(async ({ body, idempotencyKey }) => {
+    handoffs += 1;
+    const event = body as { series: string; counts: { ok: number; uncertain: number } };
+    assert.equal(event.series, 'family-a-stream');
+    assert.equal(event.counts.ok, 1);
+    assert.equal(event.counts.uncertain, 0);
+    now += 1;
+    return { status: 202, receipt: { id: idempotencyKey, state: 'stored' } };
+  });
+  assert.equal(handoffs, 1);
+  assert.equal(exporter.buffer.counters.expired, 3);
 });

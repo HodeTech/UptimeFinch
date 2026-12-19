@@ -37,8 +37,10 @@ export class LocalRunner {
     const healthy = sample.selfTest && Number.isFinite(sample.clockOffsetMs) && Math.abs(sample.clockOffsetMs) <= 5_000;
     if (healthy && (!Number.isSafeInteger(sample.durationMs) || sample.durationMs < 0 || sample.durationMs > PROBE_MAX_DURATION_MS)) return null;
     const observed = Math.floor(sample.observedAt / 1_000) * 1_000;
+    const { producer, series, region, map, release } = this.registration;
     return {
-      ...this.registration, schema: '1.0', id: `probe-${sha256Hex(JSON.stringify([this.registration, slot])).slice(0, 32)}`,
+      producer, series, region, map, release,
+      schema: '1.0', id: `probe-${sha256Hex(JSON.stringify([producer, series, region, map, release, slot])).slice(0, 32)}`,
       kind: 'probe', start: formatUtc(slot), observed: formatUtc(observed), revision: 1,
       result: healthy ? sample.result : 'runner', durationMs: healthy ? sample.durationMs : 0,
     } as const;

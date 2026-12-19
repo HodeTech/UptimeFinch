@@ -102,6 +102,25 @@ export class Intake {
     });
   }
 
+  retireSeries(scope: { orgId: string; productId: string; envId: string }, series: string, at: number): void {
+    checkedScope(this.stores, scope);
+    if (!isContractId(series) || !isMinuteAligned(at) || at <= minuteStartOf(this.stores.config.clock())) {
+      throw new AppError(422, 'invalid', 'retirement requires a future minute boundary');
+    }
+    const db = this.stores.environment(scope.envId);
+    db.transaction(() => {
+      if (db.get(`SELECT id FROM series_registrations WHERE series = ? AND from_slot >= ?`, [series, at]) ||
+          db.get(`SELECT event_id FROM observation_receipts WHERE series = ? AND slot >= ?`, [series, at])) {
+        throw new AppError(409, 'conflict', 'planned registration or admitted observations overlap retirement');
+      }
+      if (db.run(`UPDATE series_registrations SET to_slot = ? WHERE env_id = ? AND series = ? AND to_slot IS NULL`, [at, scope.envId, series]).changes === 0) {
+        throw new AppError(404, 'missing', 'active series unavailable');
+      }
+      this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.retire-series',
+        targetType: 'series', targetId: series, outcome: 'allowed', detail: { activeUntil: at } });
+    });
+  }
+
   registerSet(scope: { orgId: string; productId: string; envId: string }, inputs: readonly Registration[]): string[] {
     checkedScope(this.stores, scope);
     if (inputs.length === 0 || inputs.length > 100 || new Set(inputs.map(({ series, region }) => `${series}:${region}`)).size !== inputs.length) {

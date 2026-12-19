@@ -544,4 +544,9 @@ INSERT INTO dependency_revisions
   SELECT -8640000000000000, json_group_array(json_object('componentId',component_id,'requiresId',requires_component_id)) FROM dependencies;
 `,
   },
+  {
+    version: 7,
+    name: 'scheduled_public_key_withdrawal',
+    sql: `ALTER TABLE page_items ADD COLUMN visible_until INTEGER;`,
+  },
 ];
