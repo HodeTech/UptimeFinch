@@ -423,6 +423,12 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
     method: 'POST', headers: { origin }, body: form,
   });
   assert.match(await (await f.app.request(`${origin}/subscribe?lang=tr`)).text(), /Sentetik e-posta adresi/u);
+  const emptySelection = await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin },
+    body: new URLSearchParams({ email: 'Synthetic@Example.TEST', scope: 'selected', incidents: 'yes', lang: 'tr' }) });
+  assert.equal(emptySelection.status, 422);
+  const correction = await emptySelection.text();
+  assert.match(correction, /en az bir hizmet seçin/u);
+  assert.match(correction, /value="selected"[^>]* checked/u);
   assert.equal((await submit()).status, 202);
   const mailFiles = () => readdirSync(f.config.mailDir).map((name) => JSON.parse(readFileSync(path.join(f.config.mailDir, name), 'utf8')) as {
     to: string; verificationUrl: string;
@@ -449,6 +455,12 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   assert.match(accepted, /Abonelik doğrulandı/u);
   assert.equal(f.consent.status(management)?.lang, 'tr');
   assert.equal(f.consent.status(management.replace(f.alpha.pageId, f.beta.pageId)), undefined);
+  const serviceOrigin = `http://${f.config.serviceHost}:8787`;
+  const expansion = await service.request(`${serviceOrigin}/consent/preferences`, { method: 'POST', headers: { origin: serviceOrigin },
+    body: new URLSearchParams({ proof: management, scope: 'whole', incidents: 'yes', lang: 'tr' }) });
+  assert.equal(expansion.status, 422);
+  assert.match(await expansion.text(), /href="http:\/\/alpha\.localhost:8787\/subscribe\?lang=tr"/u);
+  assert.equal(f.consent.status(management)?.pageWide, false);
   const oldWithdrawal = f.consent.withdrawalProof(management)!;
   const updated = f.consent.narrow(management, { pageWide: false, keys: ['entry'], incidents: true, maintenance: false, lang: 'en' })!;
   assert.equal(f.consent.status(updated)?.lang, 'en');
@@ -676,6 +688,19 @@ test('local release requires version-pinned authority and restores the prior bin
   };
   await assert.rejects(rehearseOpening({ ...input, candidate: passed, readback: { a: supersede, b: unavailable } }), AppError);
   assert.equal(f.bindings.find(next.hostname)?.generation, 3);
+  f.bindings.publish(previous);
+  let releaseRead: () => void = () => {};
+  const readGate = new Promise<void>((resolve) => { releaseRead = resolve; });
+  const deferred = async () => { await readGate; return unavailable(); };
+  const first = rehearseOpening({ ...input, candidate: passed, readback: { a: deferred, b: deferred } });
+  await assert.rejects(rehearseOpening({ ...input, candidate: passed }), /already owns/u);
+  releaseRead();
+  await assert.rejects(first, AppError);
+  assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
+  const expire = async () => { f.move(2_000); return unavailable(); };
+  await assert.rejects(rehearseOpening({ ...input, candidate: passed, next: { ...next, expiresAt: '2026-12-01T10:00:01Z' },
+    readback: { a: expire, b: unavailable } }), AppError);
+  assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
   assert.equal(passed.publicOpening, 'held');
   assert.ok(passed.externalGates.length > 0);
 });

@@ -28,8 +28,10 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     app.post('/subscribe', (c) => {
       const binding = bind(c);
       return binding ? submitEnrollment(c, binding, consent, (lang) => {
-        const view = files.read(binding, lang);
-        return { title: view.title, choices: view.status.components };
+        try {
+          const view = files.read(binding, lang);
+          return { title: view.title, choices: view.status.components };
+        } catch { return undefined; }
       }) : c.notFound();
     });
   }

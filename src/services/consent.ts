@@ -254,11 +254,11 @@ export class Consent {
       .map((item) => ({ key: item.key, label: lang === 'tr' ? item.label_tr : item.label_en }));
   }
 
-  managementChoices(input: string) {
+  managementChoices(input: string, lang?: 'en' | 'tr') {
     const proof = this.decode(input);
     const status = this.status(input);
     if (!proof || !status) return [];
-    const choices = this.componentChoices(proof.envId, proof.pageId, status.lang);
+    const choices = this.componentChoices(proof.envId, proof.pageId, lang ?? status.lang);
     return status.pageWide ? choices : choices.filter((item) => status.keys.includes(item.key));
   }
 
@@ -303,6 +303,19 @@ export class Consent {
       pageWide: consent.page_wide === 1, keys: JSON.parse(consent.keys_json) as string[],
       incidents: consent.incidents === 1, maintenance: consent.maintenance === 1, lang: consent.lang,
     };
+  }
+
+  managementPageUrl(input: string, lang: 'en' | 'tr'): string | undefined {
+    const found = this.manageProof(input);
+    if (!found || found.row.active !== 1) return undefined;
+    const { proof, row } = found;
+    const generation = this.stores.environment(proof.envId).get<{ binding_id: string }>(
+      'SELECT binding_id FROM consent_generations WHERE subscription_id=? AND generation=?', [row.id, row.generation]);
+    const host = generation && this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
+      WHERE id=? AND env_id=? AND page_id=? AND generation=? AND state='active'`, [generation.binding_id, proof.envId, proof.pageId, proof.generation]);
+    const binding = host && this.bindings.find(host.hostname);
+    if (!binding || binding.id !== generation?.binding_id || binding.generation !== proof.generation) return undefined;
+    return `http://${binding.hostname}:${this.stores.config.port}/subscribe?lang=${lang}`;
   }
 
   narrow(input: string, requested: Preferences): string | undefined {

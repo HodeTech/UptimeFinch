@@ -44,6 +44,16 @@ export class PublishedBindings {
   }
 
   find(hostname: string): Binding | undefined {
+    const record = this.read(hostname);
+    if (record?.expiresAt && parseUtc(record.expiresAt) <= this.clock()) return undefined;
+    return record;
+  }
+
+  trialFor(hostname: string): string | undefined {
+    return this.read(hostname)?.trial;
+  }
+
+  private read(hostname: string): Binding | undefined {
     try {
       const file = this.file(hostname);
       if (fs.statSync(file).size > 2_048) return undefined;
@@ -51,7 +61,7 @@ export class PublishedBindings {
       if (record.hostname !== hostname || !isContractId(record.envId) || !isContractId(record.pageId) ||
           !isContractId(record.id) || !isContractId(record.publicKey) || !Number.isSafeInteger(record.generation) ||
           record.generation < 1 || (record.trial !== undefined && !isContractId(record.trial)) ||
-          (record.expires && parseUtc(record.expires) <= this.clock())) return undefined;
+          (record.expires && !Number.isFinite(parseUtc(record.expires)))) return undefined;
       return { ...record, fallbackUrl: localFallback(record.fallbackUrl), expiresAt: record.expires };
     } catch {
       return undefined;

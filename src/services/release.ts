@@ -60,24 +60,25 @@ export async function rehearseOpening(input: {
   sendsHeld: () => boolean;
 }) {
   const { candidate, authority, next, bindings } = input;
-  const fallbackHost = new URL(next.fallbackUrl).hostname;
+  const fallback = new URL(next.fallbackUrl);
   if (authority.mode !== 'local-synthetic' || authority.candidateId !== candidate.id || authority.expectedHost !== next.hostname ||
       !isContractId(authority.authorizedBy) || !candidate.localReady || !next.hostname.endsWith('.localhost') ||
       canonicalizeHostname(next.hostname) !== next.hostname || next.hostname.endsWith('-bulletin.localhost') ||
-      !fallbackHost.endsWith('-bulletin.localhost') || !input.sendsHeld()) {
+      !fallback.hostname.endsWith('-bulletin.localhost') || fallback.pathname !== '/' || !input.sendsHeld()) {
     throw new AppError(403, 'scope', 'local opening authorization and a complete synthetic candidate are required');
   }
+  if (bindings.trialFor(next.hostname)) throw new AppError(409, 'conflict', 'a rehearsal already owns this host');
   const previous = bindings.find(next.hostname);
   if (previous && (previous.envId !== next.envId || previous.pageId !== next.pageId)) {
     throw new AppError(409, 'conflict', 'another audience owns this host');
   }
   const trial = { ...next, trial: `opening-${randomUUID()}` };
-  const ownsTrial = () => bindings.find(next.hostname)?.trial === trial.trial;
+  const ownsTrial = () => bindings.trialFor(next.hostname) === trial.trial;
   bindings.publish(trial, trial.expiresAt ?? undefined);
   try {
-    const reads = await outsideReadback({ mainHost: trial.hostname, fallbackHost, page: trial.publicKey,
+    const reads = await outsideReadback({ mainHost: trial.hostname, fallbackHost: fallback.hostname, page: trial.publicKey,
       clock: input.clock, binding: bindingIdentity(trial), ...input.readback });
-    if (!ownsTrial() || reads.some((row) => row.main !== 'fresh' || row.fallback !== 'readable') || !input.sendsHeld()) {
+    if (!ownsTrial() || !bindings.find(next.hostname) || reads.some((row) => row.main !== 'fresh' || row.fallback !== 'readable') || !input.sendsHeld()) {
       throw new AppError(409, 'conflict', 'opening readback or held send state failed');
     }
     bindings.publish({ ...trial, trial: undefined }, trial.expiresAt ?? undefined);

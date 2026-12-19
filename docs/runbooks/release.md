@@ -1,6 +1,6 @@
 # Draft · qualify, release and reverse
 
-**For release owners.** Is a candidate safe to expose? Require the [matrix](../roadmap/verification.md) for the intended release. This guide grants no rollout authority. Tooling, approvals, hosts and deployment artifacts are absent.
+**For release owners.** Is a candidate safe to expose? Require the [matrix](../roadmap/verification.md) for the intended release. This guide grants no rollout authority. Production tooling, approvals, hosts and deployment artifacts are still pending.
 
 - **Prepare.** Name decision makers, scope, candidate versions, policy and mapping. Confirm previous compatible readers, backup, emergency publisher, outside monitors, mail quota, duty handover and staged test sink. Record gates in the [release record](../templates/release.md).
 - **Rehearse.** Introduce additive storage changes first. Read old and new fixtures, shadow evaluation without sending, then test a small scoped projection. Compare public revisions and expiry from both regions. Test denied roles, deletion after restore, language, interruption, primary loss and rollback.

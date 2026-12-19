@@ -14,6 +14,7 @@ const COPY = {
     scope: 'Choose the whole page or individual services', all: 'Whole page', incidents: 'Incidents', maintenance: 'Maintenance',
     selected: 'Selected services', scopeHelp: 'Service selections apply when you choose Selected services.',
     check: 'Check the synthetic address, service selection and update types, then try again.',
+    chooseService: 'Choose at least one service for Selected services.', retry: 'The subscription form is temporarily unavailable. Return to the status page and try again.',
     narrow: 'Choose available services and update types within your verified preferences. To add coverage, verify a new request on the status page.',
     verify: 'Send verification link', submitted: 'Check for a verification link', received: 'If this address is eligible, the local mail sink will receive a verification link.',
     confirm: 'Confirm email updates', confirmHelp: 'Confirm to activate the preferences requested for this page.',
@@ -27,6 +28,7 @@ const COPY = {
     scope: 'Sayfanın tamamını veya ayrı hizmetleri seçin', all: 'Sayfanın tamamı', incidents: 'Olaylar', maintenance: 'Bakım',
     selected: 'Seçili hizmetler', scopeHelp: 'Hizmet seçimleri, Seçili hizmetler seçeneğini işaretlediğinizde uygulanır.',
     check: 'Sentetik adresi, hizmet seçimini ve güncelleme türlerini kontrol edip tekrar deneyin.',
+    chooseService: 'Seçili hizmetler kapsamında en az bir hizmet seçin.', retry: 'Abonelik formu şu anda kullanılamıyor. Durum sayfasına dönüp tekrar deneyin.',
     narrow: 'Doğrulanmış tercihlerinizdeki hizmetleri ve güncelleme türlerini seçin. Kapsamı genişletmek için durum sayfasından yeni bir isteği doğrulayın.',
     verify: 'Doğrulama bağlantısı gönder', submitted: 'Doğrulama bağlantısını kontrol edin', received: 'Adres uygunsa doğrulama bağlantısı yerel posta kutusuna ulaşır.',
     confirm: 'E-posta güncellemelerini onayla', confirmHelp: 'Bu sayfa için seçtiğiniz tercihleri etkinleştirmek için onaylayın.',
@@ -64,12 +66,12 @@ function sameOrigin(c: Context) {
   if (c.req.header('origin') !== addressOrigin(c)) throw new AppError(403, 'scope', 'same-origin submission required');
 }
 
-function formFields(lang: Lang, choices: { key: string; label: string }[], selected?: Preferences) {
+function formFields(lang: Lang, choices: { key: string; label: string }[], selected?: Preferences, specific = !!selected?.keys.length) {
   const copy = COPY[lang];
   return `<fieldset><legend>${copy.scope}</legend>
     <p id="coverage-help">${copy.scopeHelp}</p>
     <label><input type="radio" name="scope" value="whole" aria-describedby="coverage-help" required${selected?.pageWide ? ' checked' : ''}> ${copy.all}</label>
-    <label><input type="radio" name="scope" value="selected" aria-describedby="coverage-help"${!selected?.pageWide && selected?.keys.length ? ' checked' : ''}> ${copy.selected}</label>
+    <label><input type="radio" name="scope" value="selected" aria-describedby="coverage-help"${!selected?.pageWide && specific ? ' checked' : ''}> ${copy.selected}</label>
     ${choices.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${selected?.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</fieldset>
     <fieldset><legend>${copy.subscribe}</legend>
     <label><input type="checkbox" name="incidents" value="yes"${selected?.incidents ? ' checked' : ''}> ${copy.incidents}</label>
@@ -78,19 +80,22 @@ function formFields(lang: Lang, choices: { key: string; label: string }[], selec
     <option value="en"${lang === 'en' ? ' selected' : ''}>English</option><option value="tr"${lang === 'tr' ? ' selected' : ''}>Türkçe</option></select>`;
 }
 
-export function subscriptionHtml(mark: string, lang: Lang, choices: { key: string; label: string }[], selected?: Preferences, error?: string) {
+export function subscriptionHtml(mark: string, lang: Lang, choices: { key: string; label: string }[], correction?: {
+  selected: Preferences; message: string; specific: boolean;
+}) {
   const copy = COPY[lang];
-  return page(copy.subscribe, mark, lang, `<p>${copy.explain}</p>${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="/subscribe">
+  return page(copy.subscribe, mark, lang, `<p>${copy.explain}</p>${correction ? `<p role="alert">${escapeHtml(correction.message)}</p>` : ''}<form method="post" action="/subscribe">
     <div class="field"><label for="destination">${copy.email}</label><input type="email" id="destination" name="email" maxlength="254" autocomplete="email" required></div>
-    ${formFields(lang, choices, selected)}<p><button>${copy.verify}</button></p></form><p><a href="/?lang=${lang}">${escapeHtml(mark)}</a></p>`);
+    ${formFields(lang, choices, correction?.selected, correction?.specific)}<p><button>${copy.verify}</button></p></form><p><a href="/?lang=${lang}">${escapeHtml(mark)}</a></p>`);
 }
 
-export async function submitEnrollment(c: Context, binding: Binding, consent: Consent, view: (lang: Lang) => { title: string; choices: { key: string; label: string }[] }) {
+export async function submitEnrollment(c: Context, binding: Binding, consent: Consent, view: (lang: Lang) => { title: string; choices: { key: string; label: string }[] } | undefined) {
   sameOrigin(c);
   const form = await readForm(c, 8192);
   const lang = locale(form.get('lang'));
   const copy = COPY[lang];
   const selected = readOptions(form);
+  const specific = form.getAll('scope').length === 1 && form.get('scope') === 'selected' || selected.keys.length > 0;
   const endpoint = c.env?.incoming?.socket?.remoteAddress as string | undefined;
   try {
     consent.enroll(binding, form.get('email') ?? '', selected, endpoint ?? 'synthetic-loopback');
@@ -99,10 +104,14 @@ export async function submitEnrollment(c: Context, binding: Binding, consent: Co
     if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 429)) throw error;
     const message = error.status === 429
       ? (lang === 'tr' ? 'Daha sonra tekrar deneyin.' : 'Try again later.')
-      : copy.check;
+      : specific && selected.keys.length === 0 ? copy.chooseService : copy.check;
     if (error.retryAfterSeconds !== undefined) c.header('Retry-After', String(error.retryAfterSeconds));
     const current = view(lang);
-    return c.html(subscriptionHtml(current.title, lang, current.choices, selected, message), error.status);
+    if (!current) {
+      return c.html(page(copy.subscribe, copy.subscribe, lang, `<p role="alert">${copy.retry}</p><p><a href="/?lang=${lang}">${lang === 'tr' ? 'Durum sayfası' : 'Status page'}</a></p>`),
+        error.status === 429 ? 429 : 503);
+    }
+    return c.html(subscriptionHtml(current.title, lang, current.choices, { selected, message, specific }), error.status);
   }
 }
 
@@ -138,8 +147,10 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     lang = error ? lang : status?.lang ?? lang;
     const copy = COPY[lang];
     if (!status) return c.html(page(copy.unavailable, 'StatusTide', lang, ''), 404);
-    return c.html(page(copy.preferences, 'StatusTide', lang, `${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}<form method="post">
-      ${hidden('proof', proof)}${formFields(lang, consent.managementChoices(proof), status)}
+    const statusPage = error ? consent.managementPageUrl(proof, lang) : undefined;
+    const statusLink = statusPage ? `<p><a href="${escapeHtml(statusPage)}">${lang === 'tr' ? 'Durum sayfası' : 'Status page'}</a></p>` : '';
+    return c.html(page(copy.preferences, 'StatusTide', lang, `${error ? `<p role="alert">${escapeHtml(error)}</p>${statusLink}` : ''}<form method="post">
+      ${hidden('proof', proof)}${formFields(lang, consent.managementChoices(proof, lang), status)}
       <p><button>${copy.save}</button></p></form><p><a href="/consent/unsubscribe?proof=${encodeURIComponent(consent.withdrawalProof(proof) ?? '')}&amp;lang=${lang}">${copy.stop}</a></p>
       <form method="post" action="/consent/delete">${hidden('proof', consent.withdrawalProof(proof) ?? '')}${hidden('lang', lang)}<button>${copy.delete}</button></form>`), error ? 422 : 200);
   }
