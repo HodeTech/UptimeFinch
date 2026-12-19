@@ -19,6 +19,7 @@
 | Portal lead | [Handoff](integrations/relavium.md) → [v1](reference/contracts.md) → [M1](reference/measurement.md) → [examples](reference/examples.md) → [joint gates](roadmap/verification.md#portal-supplement-h) |
 | Product and design | [Brief](product/brief.md) → [PRD](product/requirements.md) → [page and editor](product/experience.md) → [status experience review](reviews/status-experience.md) → [classroom](integrations/learnstack.md) |
 | Owner and buyer | [Market](research/market.md) → [source audit](research/source.md) → [selection](research/selection.md) → [prices](research/cost.md) → [decisions](reviews/owner.md) |
+| Commercial product lead | [Commercial product proposal](product/commercialization.md) → [competitor evidence](research/commercial-market.md) → [customer and administration standard](product/commercial-operations.md) → [commercial readiness roadmap](roadmap/commercial-readiness.md) |
 | Platform and privacy | [Boundaries](architecture/overview.md) → [vendor constraints](architecture/technology.md) → [records](architecture/data.md) → [permissions](reference/access.md) → [ADR index](decisions/README.md) |
 | Responder | [Incident](runbooks/incident.md) → [state transitions](reference/states.md) → [coverage and recovery](runbooks/continuity.md) → [objectives](architecture/operations.md) |
 | Messaging owner | [Enrollment and delivery](reference/delivery.md) → [delayed notifications](runbooks/delivery.md) → [incident record](templates/incident.md) |

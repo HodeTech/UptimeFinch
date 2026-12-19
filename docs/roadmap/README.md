@@ -2,6 +2,8 @@
 
 **For the owner and incoming lead.** Where do we resume? The planning package is written for review, and the 2026-12-19 [owner delegation](../reviews/owner.md#implementation-dispositions--2026-12-19) authorizes local reference implementation for ST-00-01 through ST-06-03. Follow the [implementation plan](implementation-plan.md) and [evidence register](implementation-evidence.md); external production gates remain blocked. The [register](tasks.md) alone owns task state. Completed planning documentation and limitations are in [review](../reviews/review.md).
 
+The [commercial readiness roadmap](commercial-readiness.md) proposes the work from the current reference to a paid release. It tracks separate commercial gates and leaves pilot task state in the existing register.
+
 ## Outcome sequence
 
 | Phase plan | What becomes demonstrable | Person-days |

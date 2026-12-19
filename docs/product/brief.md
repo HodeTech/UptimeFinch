@@ -1,6 +1,6 @@
 # StatusTide product brief
 
-**For HodeTech leads.** What should a small team own? One independent service that helps people understand disruptions, decide whether to wait and follow recovery for the parts they use. Launch with Relavium. Prove reuse on a classroom journey before considering commercial service. Next [requirements](requirements.md).
+**For HodeTech leads.** What should a small team own? One independent service that helps people understand disruptions, decide whether to wait and follow recovery for the parts they use. Qualify Relavium first and prove reuse with LearnStack. Prepare for commercial operation in parallel. Next [pilot requirements](requirements.md) and [commercial proposal](commercialization.md).
 
 ## The problem
 
@@ -16,4 +16,4 @@ HodeTech has chosen to own the product. An independent domain binding for Relavi
 
 ## Commercial boundary
 
-Run a shared HodeTech deployment first. Defer hosted external organizations, billing, commercial support, customer-managed probes, enterprise identity and service agreements. Revisit only after two isolated onboardings, measured unit costs over an operating period, independent restore evidence, identified demand and a staffed support proposal. Evaluate organization-level isolation, abuse cost, processor obligations, export/erasure, data placement and whether a separate deployment per customer is safer. No price, domain acquisition or launch approval follows.
+Relavium and LearnStack are the first HodeTech customers under the [commercial direction](../reviews/owner.md#commercial-product-direction--2026-12-20). Each receives the highest package under a HodeTech sponsorship. Qualify two isolated onboardings, measured costs, independent restore, staffed support and external demand before opening to paid customers. Commercial organizations, isolation, billing, support and enterprise identity follow the [commercial operations standard](commercial-operations.md) and [separate release gates](../roadmap/commercial-readiness.md).
