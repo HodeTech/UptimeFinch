@@ -1,0 +1,27 @@
+# Documentation map
+
+**For everyone joining StatusTide.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
+
+## Evidence legend
+
+| Label | How to read it |
+| --- | --- |
+| **Owner decision** | Explicit direction recorded in the [decision register](reviews/owner.md). A change needs owner disposition. |
+| **Verified source fact** | Dated observation of a named public or local reference. This describes the source, not operational validation. |
+| **Recommendation** | Proposed behavior or design. Unless otherwise marked, requirements, rules, procedures, tasks and ADRs are recommendations. |
+| **Planning assumption** | An illustrative workload, fixture, threshold, estimate, staffing model or unconfirmed service access. Test before reliance. |
+| **Open question** | An unresolved choice or missing evidence, with a decision point in the register or [review](reviews/review.md). |
+
+## Reading paths
+
+| Reader | Start and continue |
+| --- | --- |
+| Portal lead | [Handoff](integrations/relavium.md) → [v1](reference/contracts.md) → [M1](reference/measurement.md) → [examples](reference/examples.md) → [joint gates](roadmap/verification.md#portal-supplement-h) |
+| Product and design | [Brief](product/brief.md) → [PRD](product/requirements.md) → [page and editor](product/experience.md) → [classroom](integrations/learnstack.md) |
+| Owner and buyer | [Market](research/market.md) → [source audit](research/source.md) → [selection](research/selection.md) → [prices](research/cost.md) → [decisions](reviews/owner.md) |
+| Platform and privacy | [Boundaries](architecture/overview.md) → [vendor constraints](architecture/technology.md) → [records](architecture/data.md) → [permissions](reference/access.md) → [ADR index](decisions/README.md) |
+| Responder | [Incident](runbooks/incident.md) → [state transitions](reference/states.md) → [coverage and recovery](runbooks/continuity.md) → [objectives](architecture/operations.md) |
+| Messaging owner | [Enrollment and delivery](reference/delivery.md) → [delayed notifications](runbooks/delivery.md) → [incident record](templates/incident.md) |
+| Delivery lead | [Phases and effort](roadmap/README.md) → [tasks](roadmap/tasks.md) → [risk register](roadmap/risks.md) → [evidence matrix](roadmap/verification.md) → [release](runbooks/release.md) |
+| Contributor | [Standards](standards/README.md) → [workflows](../AGENTS.md) → [change record](templates/change.md) → [review findings](reviews/review.md) |
+| New product | [Shared guide](integrations/onboarding.md) → [onboarding record](templates/onboarding.md) → [release record](templates/release.md) |

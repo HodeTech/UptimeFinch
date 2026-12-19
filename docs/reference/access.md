@@ -1,0 +1,37 @@
+# Access and privacy boundaries
+
+**For administrators and reviewers.** Who can act during an outage? Bind every action to an active scoped grant. A product login never confers status authority. See [domain lifecycle](../integrations/onboarding.md) and [operating controls](../architecture/operations.md).
+
+## Permission matrix
+
+A blank capability is denied. Combine only by explicit membership. All production actions leave scoped audit evidence.
+
+| Principal | Allowed | Denied example |
+| --- | --- | --- |
+| Visitor | Read active public page and sanitized history | Enumerate subscribers or draft reports |
+| Verified subscriber | Manage own consent through a scoped challenge | Transfer consent across pages |
+| Product operator | Edit assigned monitor registrations, public labels and mappings subject to review, view safe aggregates | Grant staff access or send notices |
+| Responder | Read assigned private evidence, triage and draft | Publish or enumerate destination addresses |
+| Communications owner | Approve, publish, correct and resolve on assigned pages, preview recipient counts | Edit evidence, change billing or bypass suppression |
+| Organization administrator | Invite and revoke, reserve hosts, assign custodians, approve isolation changes | Implicit publish or unrestricted incident export |
+| Privacy reviewer | Authorized scoped export, deletion and retention review with a recorded purpose | Browse unrelated audiences |
+| Runner or exporter | Append registered observations only | Choose tenant or submit public text |
+| Projector, sender, backup worker | Respectively write sanitized snapshots, claim approved deliveries, append encrypted archives | Interchange service grants or restore production |
+
+## Staff and service trust
+
+Follow [authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [identity evidence](../architecture/technology.md). Independently enrolled staff use multifactor authentication, audience-specific sessions, secure host-only cookies and anti-forgery controls. Recheck membership and page binding on every command and queued privileged action. Proposed session idle limit 15 minutes, eight-hour absolute maximum and fresh verification for access, host and recovery changes. Revoke sessions on removal. Two custodians independently hold sealed recovery factors. Require a second reviewer for role elevation, host transfer and restoration of send authority. Never share a staff account.
+
+Bind recovery publishing separately to one product bulletin, with its own strong factors and audit. Preauthorize a named backup publisher to publish urgently without waiting for Portal or the normal issuer. Record use, rotate after emergency and reconcile with main history. Combined responder and publisher duties require a separate retrospective review. Organization administration alone cannot self-grant production publishing.
+
+Scope each secret by purpose, product and environment. Store in managed secret custody, separate signing and data-encryption keys, rotate with a bounded dual-read interval and immediately revoke suspected compromise. Use maintained libraries and provider verification. Restrict backup decryption to restoration custodians. No reusable credentials in URLs, logs, examples or agent prompts.
+
+## Prevent cross-product disclosure
+
+1. Bind a request via approved hostname or active staff membership. Resolve public host from trusted routing metadata. Reject arbitrary forwarded hosts. Verify every related identifier against the bound scope. Never default to a first tenant. Test with identical page aliases in two products.
+2. Queue opaque IDs with scoped worker credentials. Rehydrate from the assigned store, reject mismatched generation or expired authority and audit the denial. Use product-specific destination verification, templates, per-page lookup keys and export encryption. Expire authorized exports after 24 hours. A staff export requires reauthentication, named purpose and a second review.
+3. Key caches by canonical host, binding generation, locale, path and public version. Do not cache private, subscriber or tokenized responses. A report can only target page items in that environment. A shared supplier failure enters each approved mapping independently. No global incident fan-out.
+4. Approve only fixed HTTPS targets with documented control and expected response limits. Restrict ports, schemes and paths, prohibit arbitrary redirects and credentials, verify public address eligibility on every resolution and connection, and deny private, local, metadata and reserved networks at egress. Limit size, time and concurrency. Disable ad hoc URLs from subscribers and staff text. Verify callbacks and sender domains separately.
+5. Intake uses allowlisted counters. Exclude prompts, responses, files, tools, credentials, raw errors, personal identifiers, account balances, payment data, school names, room references and private deployment labels from telemetry. Suppress granular public metrics that could identify a group. Restrict staff IDs and contact data to audit and delivery stores. Strip request bodies and secret-bearing paths from logs, archives of diagnostics and third-party alerts. Test rejected payloads too.
+
+Before collecting contacts or releasing cross-border data, obtain responsible privacy and legal review for controller roles, notices, basis and proof, processors and transfer terms, minors, retention, erasure, complaint handling and incident escalation. These are planning defaults, not a legal determination.

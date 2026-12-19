@@ -1,0 +1,12 @@
+# Draft · investigate and communicate
+
+**For the duty responder and communications owner.** How do we help affected users without overclaiming? Verify scope, communicate confirmed actions and give a next update. No tools, staff or response hours are provisioned. Requires an approved roster, isolated rehearsal space and independent publication grant.
+
+1. Record UTC time, scope, product, map, freshness, known unaffected actions and an opaque case ID. Check for an existing [case](../reference/states.md). Page the assigned human by the approved independent route. If unavailable invoke the designated alternate. Record unstaffed time.
+2. Compare regions, current readiness and qualified outcomes. If data is missing use [coverage response](continuity.md). A supplier notice alone stays private. Never ask for a prompt, personal record, payment or a repeat billable call. Escalate potential disclosure privately and suspend unsafe projections.
+3. Set urgency. A broad access loss or exposure calls for immediate lead escalation. A scoped impairment goes to its product operator. A coverage gap goes to platform response. The product owner controls service mitigation. Responders can draft and link evidence. Avoid naming a cause until verified.
+4. Publisher verifies the page, scope, safe action, English and Turkish previews and subscriber set. Example “Some responses stop before completion. Check the existing request before trying again. Next update by 10:30 UTC.” Confirm one publication and inspect an independent read. On failure use the [bulletin](continuity.md). Record any missed checkpoint and issue a new one.
+5. Reassess at the promised time or earlier on change. Approve corrections with reasons. Use [delivery procedure](delivery.md) for failed notices. The timeline remains available regardless of inbox delivery.
+6. On containment wait for qualifying recovery evidence, validate the affected action and unaffected control with product staff, then publish resolution independently. If symptoms recur follow reopening rules. Document duration, coverage, uncertainty and follow-up in the [incident record](../templates/incident.md). Keep private evidence separate from public review.
+
+For maintenance publish scope and time in advance, verify start and any delay, isolate unexpected impact as an incident and confirm completion after checks. Do not suppress unplanned harm or modify the denominator.

@@ -1,0 +1,108 @@
+# StatusTide interfaces · v1.0 draft
+
+**For producer, reader and editorial teams · Proposed 2026-12-19.** What crosses a boundary? Only a bounded observation enters evaluation. Only a screened projection leaves for the public. Edits use a separate permission and origin. These are illustrative logical HTTPS paths with no live service. Next [M1 semantics](measurement.md) and [fixtures](examples.md).
+
+## Common rules
+
+UTF-8 JSON. All times use RFC 3339 UTC with `Z` and whole seconds. Durations in payloads are integer ms. IDs are case-sensitive, opaque, 1–64 lowercase ASCII letters, digits or hyphens starting with a letter. Integers are nonnegative and at most 2,147,483,647. Reject duplicate keys, unknown private fields, nulls except where specified, oversized or free-form labels and nonfinite numbers. Examples are synthetic.
+
+Each private writer authenticates over TLS with its own rotatable bounded bearer credential, stored outside applications and logs. Resolve organization, product, environment, producer, allowed series, origin and limits from the server-side grant. Never accept a product selector as authority. Validate issuer, audience, lifetime and revocation using established libraries for issued tokens. Replace static bootstrap secrets with short-lived workload grants where supported. Use the Authorization bearer header with a distinct audience for ingestion and a maximum issued lifetime of 15 minutes. Reauthenticate after revocation, never put identity material inside events. Browser sessions cannot submit observations. No subscriber address enters the observation or editorial interfaces.
+
+## Readiness target
+
+Proposed product-owned `GET /health/ready` on the approved public service host. External runner expects 200, JSON `{"ready":true}` under 1 KiB with no redirects, cookies, caching or authentication. Return 503 and false for locally unready. No versions, dependency names, diagnostics or transactions. Limit by approved monitor identities or network origins plus abuse controls. Portal owns predicate freshness per M1. Page and catalog markers use versioned, separately approved public paths instead. A monitor change requires owner proof, a new mapping and isolated validation.
+
+## Private observation submission
+
+Producers are regional runners or a product exporter. Consumer is the environment-specific ingest service. `POST /v1/observations` accepts **one** event up to 8 KiB, with `Idempotency-Key` equal to `id`. Batch transport would require negotiation. Client clock and series registrations must satisfy M1.
+
+```json
+{
+  "schema": "1.0", "id": "evt-a-1000", "producer": "west",
+  "series": "gateway-entry", "map": "map-seven", "release": "build-nine",
+  "start": "2026-12-01T10:00:00Z", "revision": 1, "kind": "probe",
+  "region": "a", "observed": "2026-12-01T10:00:04Z",
+  "durationMs": 212, "result": "pass"
+}
+```
+
+```json
+{
+  "schema": "1.0", "id": "evt-b-1000", "producer": "aggregate",
+  "series": "route-a-stream", "map": "map-seven", "release": "build-nine",
+  "start": "2026-12-01T10:00:00Z", "revision": 1, "kind": "traffic",
+  "region": "all", "observed": "2026-12-01T10:01:00Z",
+  "complete": true,
+  "counts": {
+    "ok": 19, "supplier": 0, "service": 0, "throttle": 0,
+    "timeout": 0, "interrupted": 0, "uncertain": 1,
+    "limit": 2, "balance": 1, "invalid": 0, "cancel": 0
+  },
+  "performance": {
+    "firstMs": {"n": 20, "p50": 700, "p95": 1200}
+  }
+}
+```
+
+| Required keys | Meaning and validation |
+| --- | --- |
+| schema, id, producer, series, map, release | Literal version string, event ID, bound writer, registered series, active mapping revision and product or monitor release ID. Each series binds one owner, primary writer per region, target class and operation. No unregistered model labels. |
+| start, observed, revision | Minute start, probe start or exact traffic bucket end, and integer revision starting at 1. Server adds receipt time. Reject observations over five seconds in the future. Never accept open traffic minutes. |
+| kind, region | `probe` requires `a` or `b`. `traffic` requires registered `all`, `a` or `b`. Never pool global and constituent series. |
+| probe only · durationMs, result | 0–8,000. One of `pass`, `dns`, `tls`, `connect`, `timeout`, `response`, `runner`. Runner indicates missing vote. Late starts are rejected as invalid, generating a staff gap. This event also serves as the runner heartbeat for the slot. A failed self-test or uncertain clock must send `runner` where possible, never a target failure. |
+| traffic only · complete, counts | Boolean and all eleven counters shown, each ≤ 1,000,000. Zero traffic requires complete true and zero counts. Incomplete data requires false, zero counts and no performance. |
+| optional traffic · performance | Keys `queueMs`, `firstMs`, `finishMs`, `rateTenths`. Each has n, p50 and p95, with 20 ≤ n ≤ eligible source population, p50 ≤ p95. Queue population includes refusals, finish and rate only completions. Omit inapplicable keys. |
+
+One writer per registered series/region. Semantic key = scope, series, region, start and revision. Map and release are checked against historical registration, never part of a second vote. Retired keys cannot re-enter the live projection through a historical correction. One registered writer aggregates the whole partition upstream. A rollout spanning versions uses an approved composite release key, never separate per-instance buckets. For an updated bucket send a new event ID, next integer revision and required `replaces` pointing at the previous event. Only the same authorized series owner can correct. If a predecessor is missing return 409 `predecessor`, retry that predecessor first. Revisions are full replacements. A revised fact cannot erase raw evidence.
+
+Commit event, key digest and pending evaluation cursor together. Reply 202 `{"id":"evt-a-1000","state":"stored"}` after durable write, without promising publication. A retry with the same ID and equivalent validated fields returns 200 `duplicate`. Changed content or a second ID for an occupied slot revision returns 409 `conflict`. Enforce across concurrent calls. Validate current grant first, then exact replay, then mapping and time for a new event. A revoked grant can never retrieve a prior receipt. Keep deduplication for seven days, beyond the M1 24-hour admission horizon. Older unseen events get 422 `expired`. Late eligible records can update history only.
+
+## Public read
+
+Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and freshness state. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Expired responses use no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
+
+```json
+{
+  "schema": "1.0", "page": "sample", "revision": 81, "lang": "en",
+  "generated": "2026-12-01T10:03:00Z", "expires": "2026-12-01T10:05:04Z",
+  "stale": false, "state": "degraded",
+  "components": [
+    {"key":"entry","label":"Gateway","state":"operational","last":"2026-12-01T10:01:04Z"},
+    {"key":"family-a","label":"Family A","state":"down","last":"2026-12-01T10:02:00Z"}
+  ],
+  "notices": [{"key":"notice-one","stage":"investigating","lang":"en",
+    "keys":["family-a"],"text":"Family A requests are failing.",
+    "published":"2026-12-01T10:03:00Z","next":"2026-12-01T10:33:00Z"}]
+}
+```
+
+The example illustrates a two-failure scenario distinct from the private traffic example. All shown top-level keys required. Components contain stable public key, translated label, displayed M1 state and last qualified evidence time (nullable). Page state summarizes measured children. Allowed states are `operational`, `degraded`, `down` and `unknown`. Derive `expires` as the earliest pending M1 expiry across page, displayed fresh evidence and active override deadlines. Here the gateway's 10:01:04 observation expires first. At or after that boundary a reader must refresh or treat the entire cached result as uncertain. On a fresh read reevaluate expired leaves and roll up again, even if no writer ran. A fresh editorial revision cannot reset the evidence clock. Notices contain only approved current text, actual language, public keys, stage and publication time. Stages follow [lifecycle](states.md), encoded as `investigating`, `identified`, `monitoring`, `resolved`, `scheduled`, `active`, `awaiting-verification`, `completed` or `cancelled`. Where applicable include `next` for an update deadline, `begins` and `ends` for work and `impact` and `until` for the current reported override. These fields never replace observed state. Arrays may be empty. Pilot cap 50 components, 20 active notices, 240 characters per label and 1,000 per notice. Hold a configuration or publication exceeding limits and escalate, never truncate active impact. Full history stays in HTML. Clients distrust an expired response even if stale is false. Do not use status to choose paid routes.
+
+## Editorial command
+
+Staff-only `POST /v1/pages/{page}/updates` with independent authenticated session, origin and anti-forgery checks, `If-Match` for the **editorial** version and a unique idempotency key per intent. A background observation cannot change the editorial version. Require a scoped publisher for public transitions. Responders may draft privately. Example after preview approval:
+
+```json
+{
+  "schema":"1.0", "action":"publish", "report":"notice-one",
+  "stage":"investigating", "keys":["family-a"], "lang":"en",
+  "text":"Family A requests are failing.", "notify":true,
+  "reason":"confirmed-impact", "next":"2026-12-01T10:33:00Z"
+}
+```
+
+All fields required. Action is `draft`, `publish`, `correct` or `translate`. One page-scoped report or maintenance ID, stage per lifecycle, distinct active keys, plain text, locale, explicit notify boolean, reason from `confirmed-impact`, `uncertain-impact`, `progress`, `recovery`, `correction` or `maintenance` and next UTC update (null for terminal or scheduled states). Corrections and translations require `sourceRevision`. Scheduling requires `begins` and `ends`. Optional override adds `impact` (M1 state) and `until` per lifecycle. Server sets author, time, revision and audience evidence. No HTML or arbitrary URLs. Reject drafts or translation-only commands requesting delivery.
+
+Return 201 with report, immutable revision and `pending` projection state. Repeat identical intent returns original result before version comparison after reauthorization. A saved draft returns 201 with `private` state and never requests projection. Stale editor gets 412, reload and explicitly reconcile. Private command receipts retained 90 days, never replay an older command automatically. Delivery waits for publication confirmation. Subscription and unsubscribe forms use separate [consent rules](delivery.md), with no public list endpoint.
+
+## Failure and evolution
+
+| Surface | Proposed limits per rolling 60 seconds | Handling |
+| --- | --- | --- |
+| Ingest | 120 per producer per scope, burst 60 in ten seconds | Reserve live slots over backfill. For transport failure, 429 or 5xx retry identical event after 2, 5, 15, 30 then 60 seconds with up to 20% jitter, respect later Retry-After. Stop at 15 minutes or 1,800 buffered events, evict oldest and alarm. |
+| Read | 120 per client network address per host, burst 30 in ten seconds | Retry after indicated interval, show dated local copy as stale. Review shared network effects. |
+| Editorial | 30 per actor per page, 8 KiB | On ambiguous receipt look up by original key in the private audit view before retrying. Recheck current grant. |
+
+Errors use `{"error":"scope","reference":"ref-one"}` without payload reflection. 400 syntax, 401 authentication, 403 scope, 404 missing, 409 conflict/predecessor, 412 version, 413 size, 422 invalid/expired/map, 429 throttled with Retry-After seconds, 503 unavailable. Unsupported schema returns 422 `version`. Do not blindly retry permanent failures. Alert on repeated denials without recording credentials.
+
+StatusTide maintains this contract with product producer review. Freeze example fixtures per revision. Accept explicit supported versions only. Add optional fields through a negotiated minor version with readers first. Public readers ignore new optional fields and treat unknown state as unknown. Changed units, meaning, required fields or identity require parallel major paths. Run paired compatibility fixtures and compare shadow results without effects. Proposed retirement after 90 days' notice and verified consumer migration, extend on unresolved consumers. Revert writers first while old readers remain valid. Emergency revocation requires incident authority and a gap notice.
