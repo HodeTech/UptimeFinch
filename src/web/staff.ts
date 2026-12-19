@@ -8,6 +8,7 @@ import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
+import type { Archives } from '../services/archive.ts';
 import type { Delivery } from '../services/delivery.ts';
 import type { Domains } from '../services/domains.ts';
 import type { NumericApproval } from '../services/numeric.ts';
@@ -43,7 +44,7 @@ function version(value: string): number {
   return Number(match[1]);
 }
 
-export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator, numeric: NumericApproval, delivery: Delivery, domains: Domains): Hono {
+export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator, numeric: NumericApproval, delivery: Delivery, domains: Domains, archives: Archives): Hono {
   const config = stores.config;
   const app = new Hono();
   const origin = new URL(config.staffOrigin);
@@ -358,6 +359,14 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <button name="action" value="prepare">Prepare</button> <button name="action" value="suspend">Suspend</button></p>
       <p><button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
       <button name="action" value="apply">Apply approved action</button></p></form></section>` : '';
+    const restorePanel = isAdministrator && db.get('SELECT 1 FROM restore_public_holds WHERE page_id=? AND reviewed_at IS NULL', [pageId])
+      ? `<section class="card"><h2>Restored audience held</h2><p>Review these restored records against current disclosure and withdrawal evidence. Select only items and revisions approved for a new projection.</p>
+      <form method="post" action="${workspace}/restore-review">${hidden('csrf', session.csrf)}
+      <fieldset><legend>Approved component keys</legend>${items.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"> ${escapeHtml(item.label)}</label>`).join('')}</fieldset>
+      <div class="field"><label for="approved-revisions">Reviewed report revisions, one report-key:revision per line</label><textarea id="approved-revisions" name="revisions"></textarea></div>
+      <div class="field"><label for="restore-reference">Approval ID</label><input id="restore-reference" name="approval"></div>
+      <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
+      <button name="action" value="apply">Release reviewed audience</button></form></section>` : '';
     const deliveryPanel = isAdministrator ? `<section class="card"><h2>Local mail control</h2><form method="post" action="${workspace}/delivery">
       ${hidden('csrf', session.csrf)}<div class="field"><label for="send-approval">Approval ID</label><input id="send-approval" name="approval"></div>
       <div class="field"><label for="reconcile-intent">Uncertain intent ID</label><input id="reconcile-intent" name="intent"></div>
@@ -434,7 +443,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + deliveryPanel + domainsPanel + privacyPanel + maskPanel, session), conflict ? 412 : message ? 422 : 200);
+    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel + deliveryPanel + domainsPanel + privacyPanel + maskPanel + restorePanel, session), conflict ? 412 : message ? 422 : 200);
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
@@ -517,6 +526,27 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     else if (action === 'apply') numeric.apply(session, target.scope, approval, choice);
     else throw new AppError(422, 'invalid', 'choose an approval action');
     return c.html(staffHtml('Public measurement decision', `<p>Approval reference <code>${escapeHtml(approval)}</code></p>
+      <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
+  });
+
+  app.post('/staff/pages/:env/:page/restore-review', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const target = scopeFor(session, env, page);
+    const form = await readForm(c, MAX_FORM);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    access.requireFresh(session);
+    access.requireGrant(session, target.scope, ['org_admin']);
+    const keys = form.getAll('keys');
+    const revisions = field(form, 'revisions').split(/\r?\n/u).map((entry) => entry.trim()).filter(Boolean);
+    const change = archives.audienceChange(target.scope, keys, revisions);
+    let approval = field(form, 'approval');
+    const action = field(form, 'action');
+    if (action === 'request') approval = controls.request(session, change);
+    else if (action === 'approve') controls.approve(session, approval, change);
+    else if (action === 'apply') archives.reviewAudience(controls, session, target.scope, approval, keys, revisions);
+    else throw new AppError(422, 'invalid', 'choose an audience review action');
+    return c.html(staffHtml('Restored audience review', `<p>Approval reference <code>${escapeHtml(approval)}</code></p>
       <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
   });
 

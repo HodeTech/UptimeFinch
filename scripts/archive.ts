@@ -4,11 +4,13 @@ import path from 'node:path';
 import { createConfig, loadConfigFromEnv } from '../src/config.ts';
 import { StoreManager } from '../src/db/stores.ts';
 import { isContractId } from '../src/domain/contracts.ts';
+import { StaffAccess } from '../src/services/staff.ts';
+import { AuditService } from '../src/services/audit.ts';
 import { Archives } from '../src/services/archive.ts';
 
-const [action, env] = process.argv.slice(2);
+const [action, env, revision] = process.argv.slice(2);
 if (!isContractId(env) || !['capture','checkpoint','restore','retain'].includes(action ?? '')) {
-  throw new Error('usage: npm run archive -- capture|checkpoint|restore|retain ENVIRONMENT_ID');
+  throw new Error('usage: npm run archive -- capture|checkpoint|restore|retain ENVIRONMENT_ID [RESTORE_REVISION]');
 }
 const config = loadConfigFromEnv();
 const stores = new StoreManager(config);
@@ -19,7 +21,8 @@ try {
   } else if (action === 'retain') {
     console.log(JSON.stringify(archives.retain(env)));
   } else {
-    const archived = archives.read(env);
+    const selectedRevision = revision === undefined ? undefined : Number(revision);
+    const archived = archives.read(env, selectedRevision);
     if (!archived) throw new Error('no verified archive');
     const isolation = fs.mkdtempSync(path.join(os.tmpdir(), 'statustide-isolated-restore-'));
     const target = new StoreManager(createConfig({ dataDir: isolation, secret: config.secret }));
@@ -30,7 +33,16 @@ try {
       target.registry.run('INSERT INTO organizations VALUES (?,?,?)', [organization,'Isolated archive',at]);
       target.registry.run('INSERT INTO products VALUES (?,?,?,?)', [product,organization,'Isolated archive',at]);
       target.registry.run('INSERT INTO environments VALUES (?,?,?,0,?)', [env,product,'Isolated archive',at]);
-      console.log(JSON.stringify({ directory: isolation, ...archives.restore(env, target, config.clock()) }));
+      const restored = archives.restore(env, target, config.clock(), selectedRevision);
+      const issuer = new StaffAccess(target, new AuditService(target, target.config.clock));
+      const admins = await issuer.bootstrap(organization, [
+        { email: 'restore-reviewer-one@example.test', displayName: 'Restore reviewer one' },
+        { email: 'restore-reviewer-two@example.test', displayName: 'Restore reviewer two' },
+      ]);
+      for (const [index, admin] of admins.entries()) {
+        fs.writeFileSync(path.join(isolation, `reviewer-${index+1}.json`), JSON.stringify(admin), { mode: 0o600, flag: 'wx' });
+      }
+      console.log(JSON.stringify({ directory: isolation, ...restored }));
     } finally { target.close(); }
   }
 } finally { stores.close(); }

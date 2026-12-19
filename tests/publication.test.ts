@@ -33,7 +33,7 @@ function fixture(t: TestContext) {
   }));
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
   const app = createPublicApp(config, bindings, runtime.consent);
-  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains, runtime.archives);
   t.after(() => {
     runtime.delivery.close();
     runtime.stores.close();
@@ -640,7 +640,7 @@ test('encrypted ordered archive restore preserves history and holds restored con
   target.registry.run('INSERT INTO products VALUES (?,?,?,?)', ['alpha','review','Alpha fixture',at]);
   target.registry.run('INSERT INTO environments VALUES (?,?,?,0,?)', [f.alpha.envId,'alpha','Isolated restore',at]);
   const restored = f.archives.restore(f.alpha.envId, target, f.config.clock() + 60_000);
-  assert.deepEqual(restored, { revision: 2, contactsHeld: 1, missingMs: 60_000 });
+  assert.deepEqual(restored, { revision: 2, contactsHeld: 1, checkpointGapMs: 60_000, restoredWatermark: null });
   const isolated = target.environment(f.alpha.envId);
   assert.equal(isolated.get<{ unknown: number }>('SELECT unknown FROM day_rollups')?.unknown, 1);
   assert.equal(isolated.get<{ contact_cipher: string | null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);

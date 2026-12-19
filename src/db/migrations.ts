@@ -752,4 +752,14 @@ CREATE TABLE delivery_feedback (
     name: 'bounded_delivery_checkpoint',
     sql: `ALTER TABLE updates ADD COLUMN delivery_cursor TEXT;`,
   },
+  {
+    version: 16,
+    name: 'reviewable_restore_audience_hold',
+    sql: `CREATE TABLE restore_public_holds (page_id TEXT PRIMARY KEY REFERENCES pages(id), archive_revision INTEGER NOT NULL, reviewed_at INTEGER);`,
+  },
+  {
+    version: 17,
+    name: 'delivery_enrollment_epoch',
+    sql: `ALTER TABLE delivery_intents ADD COLUMN enrollment_epoch INTEGER NOT NULL DEFAULT 1;`,
+  },
 ];

@@ -18,7 +18,7 @@ const config = writerConfig ?? loadReaderConfig();
 const runtime = writerConfig && createRuntime(writerConfig);
 const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
 const publicApp = createPublicApp(config, bindings, runtime?.consent);
-const staffApp = runtime && createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains);
+const staffApp = runtime && createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric, runtime.delivery, runtime.domains, runtime.archives);
 const ingestApp = runtime && writerConfig && createIngestApp(writerConfig, runtime.intake);
 if (ingestApp && runtime && writerConfig) {
   addConsentRoutes(ingestApp, writerConfig, runtime.consent);

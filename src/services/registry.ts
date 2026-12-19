@@ -133,7 +133,8 @@ export class Registry {
     }
     const hostname = canonicalizeHostname(input.hostname);
     const fallback = localFallback(input.fallbackUrl);
-    if (!hostname.endsWith('.localhost') || hostname === new URL(fallback).hostname) {
+    const fallbackHost = new URL(fallback).hostname;
+    if (!hostname.endsWith('.localhost') || hostname.endsWith('-bulletin.localhost') || !fallbackHost.endsWith('-bulletin.localhost')) {
       throw new AppError(422, 'invalid', 'local page requires distinct synthetic hosts');
     }
     const db = this.stores.registry;
@@ -143,6 +144,10 @@ export class Registry {
     db.transaction(() => {
       if (db.get('SELECT id FROM host_bindings WHERE hostname = ?', [hostname])) {
         throw new AppError(409, 'conflict', 'host already reserved');
+      }
+      if (db.all<{ fallback_url: string }>('SELECT DISTINCT fallback_url FROM host_bindings WHERE fallback_url IS NOT NULL')
+        .some((entry) => new URL(entry.fallback_url).hostname === fallbackHost)) {
+        throw new AppError(409, 'conflict', 'independent bulletin already reserved');
       }
       db.run('INSERT OR IGNORE INTO organizations VALUES (?, ?, ?)', [orgId, orgId, at]);
       db.run('INSERT OR IGNORE INTO products VALUES (?, ?, ?, ?)', [productId, orgId, input.productName, at]);

@@ -3,12 +3,17 @@ import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import type { Database, SqlValue } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
+import { envDatabasePath } from '../config.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
 import { DAY_MS } from '../domain/time.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { LocalMailSink } from './mail.ts';
+import { isContractId } from '../domain/contracts.ts';
+import type { Change, Controls } from './controls.ts';
+import { pageFor, requestProjection, type PageScope } from './registry.ts';
+import type { StaffSession } from './staff.ts';
 
 type Data = Record<string, SqlValue>;
 type Tables = Record<string, string>;
@@ -122,9 +127,14 @@ export class Archives {
     return { entry, digest: sha256Hex(json) };
   }
 
-  read(envId: string): Materialized | undefined {
+  read(envId: string, selectedRevision?: number): Materialized | undefined {
     let pointer: { revision: number; digest: string };
-    try { pointer = JSON.parse(fs.readFileSync(path.join(this.directory(envId), 'latest.json'), 'utf8')) as typeof pointer; }
+    try {
+      if (selectedRevision !== undefined) {
+        if (!Number.isSafeInteger(selectedRevision) || selectedRevision < 1) throw new RangeError('invalid archive revision');
+        pointer = { revision: selectedRevision, digest: this.decode(envId, selectedRevision).digest };
+      } else pointer = JSON.parse(fs.readFileSync(path.join(this.directory(envId), 'latest.json'), 'utf8')) as typeof pointer;
+    }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw error;
@@ -149,9 +159,18 @@ export class Archives {
       digest: latest.digest, entry: latest.entry, tables, depth };
   }
 
-  restore(envId: string, target: StoreManager, expectedThrough: number): { revision: number; missingMs: number; contactsHeld: number } {
-    if (this.source.config.dataDir === target.config.dataDir) throw new AppError(403, 'scope', 'restoration requires an isolated data directory');
-    const archive = this.read(envId);
+  restore(envId: string, target: StoreManager, expectedThrough: number, selectedRevision?: number): {
+    revision: number; checkpointGapMs: number; contactsHeld: number; restoredWatermark: number | null;
+  } {
+    const src = envDatabasePath(this.source.config, envId);
+    const dest = envDatabasePath(target.config, envId);
+    const sourceFile = fs.statSync(src, { throwIfNoEntry: false });
+    const targetFile = fs.statSync(dest, { throwIfNoEntry: false });
+    if (fs.realpathSync(this.source.config.dataDir) === fs.realpathSync(target.config.dataDir) ||
+        (sourceFile && targetFile && sourceFile.dev === targetFile.dev && sourceFile.ino === targetFile.ino)) {
+      throw new AppError(403, 'scope', 'restoration requires an isolated data directory');
+    }
+    const archive = this.read(envId, selectedRevision);
     const targetScope = target.getEnvironmentInfo(envId);
     if (!archive || !targetScope || targetScope.isProduction ||
         archive.entry.organization !== targetScope.orgId || archive.entry.product !== targetScope.productId) {
@@ -187,11 +206,49 @@ export class Archives {
       db.run("UPDATE send_authority SET enabled=0,version=version+1,hold_reason='restore',updated_at=? WHERE id=1", [now]);
       db.run("UPDATE delivery_intents SET state='uncertain',reason='restored-handoff' WHERE state='dispatching'");
       db.run("UPDATE delivery_intents SET state='cancelled',reason='reverify-consent' WHERE state='pending'");
-      db.run("UPDATE updates SET masked_at=COALESCE(masked_at,created_at) WHERE public_visible=1");
-      db.run('UPDATE page_items SET active=0');
-      db.run('UPDATE pages SET numeric_public_approved=0,numeric_granularity=NULL,numeric_approval_version=numeric_approval_version+1');
+      db.run(`INSERT INTO restore_public_holds SELECT id,?,NULL FROM pages WHERE active=1
+        ON CONFLICT(page_id) DO UPDATE SET archive_revision=excluded.archive_revision,reviewed_at=NULL`, [archive.revision]);
       if (db.get('PRAGMA foreign_key_check')) throw new Error('restored environment relations did not verify');
-      return { revision: archive.revision, missingMs: expectedThrough - archive.capturedAt, contactsHeld };
+      const cursor = db.get<{ last_slot: number }>('SELECT last_slot FROM evaluator_state WHERE id=1');
+      return { revision: archive.revision, checkpointGapMs: expectedThrough - archive.capturedAt, contactsHeld,
+        restoredWatermark: cursor ? cursor.last_slot + 60_000 : null };
+    });
+  }
+
+  audienceChange(scope: PageScope, visibleKeys: readonly string[], revisions: readonly string[]): Change {
+    const page = pageFor(this.source, scope.envId, scope.pageId);
+    if (!page || page.scope.orgId !== scope.orgId || page.scope.productId !== scope.productId ||
+        visibleKeys.length > 50 || !visibleKeys.every(isContractId) || revisions.length > 300 ||
+        !revisions.every((entry) => /^[a-z][a-z0-9-]{0,63}:[1-9]\d{0,9}$/u.test(entry))) {
+      throw new AppError(422, 'invalid', 'valid restored scope and reviewed disclosure list required');
+    }
+    const hold = this.source.environment(scope.envId).get<{ archive_revision: number }>(
+      'SELECT archive_revision FROM restore_public_holds WHERE page_id=? AND reviewed_at IS NULL', [scope.pageId]);
+    if (!hold) throw new AppError(409, 'conflict', 'page has no pending restored audience');
+    return { action: 'restore.audience', targetType: 'page', targetId: scope.pageId, scope, version: String(hold.archive_revision),
+      payload: [JSON.stringify([...new Set(visibleKeys)].sort()), JSON.stringify([...new Set(revisions)].sort())] };
+  }
+
+  reviewAudience(controls: Controls, actor: StaffSession, scope: PageScope, approval: string, keys: readonly string[], revisions: readonly string[]): void {
+    const change = this.audienceChange(scope, keys, revisions);
+    controls.execute(actor, approval, change, () => {
+      const db = this.source.environment(scope.envId);
+      db.transaction(() => {
+        const approvedKeys = new Set(keys);
+        const approvedRevisions = new Set(revisions);
+        const now = this.source.config.clock();
+        if (db.run(`UPDATE restore_public_holds SET reviewed_at=? WHERE page_id=? AND archive_revision=? AND reviewed_at IS NULL`,
+          [now, scope.pageId, Number(change.version)]).changes !== 1) throw new AppError(412, 'version', 'archive review changed');
+        for (const item of db.all<{ id: string; public_key: string }>('SELECT id,public_key FROM page_items WHERE page_id=? AND active=1', [scope.pageId])) {
+          if (!approvedKeys.has(item.public_key)) db.run('UPDATE page_items SET active=0 WHERE id=?', [item.id]);
+        }
+        for (const entry of db.all<{ id: string; label: string }>(`SELECT u.id, r.key || ':' || (CASE WHEN u.action='translate' THEN u.source_revision ELSE u.revision END) AS label
+          FROM updates u JOIN reports r ON r.id=u.report_id WHERE u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL`, [scope.pageId])) {
+          if (!approvedRevisions.has(entry.label)) db.run('UPDATE updates SET masked_at=created_at WHERE id=?', [entry.id]);
+        }
+        db.run('UPDATE pages SET numeric_public_approved=0,numeric_granularity=NULL,numeric_approval_version=numeric_approval_version+1 WHERE id=?', [scope.pageId]);
+        requestProjection(this.source, scope, 'restored-audience-reviewed');
+      });
     });
   }
 
@@ -208,6 +265,9 @@ export class Archives {
       db.run('DELETE FROM revised_dirty WHERE slot<?', [rawCutoff]);
       db.run('DELETE FROM delivery_feedback WHERE received_at<?', [now - 30 * DAY_MS]);
       const mail = new LocalMailSink(this.source.config.mailDir);
+      for (const row of db.all<{ id: string }>("SELECT id FROM delivery_intents WHERE updated_at<? AND state IN ('dispatching','uncertain')", [now - 30 * DAY_MS])) {
+        mail.minimize(row.id);
+      }
       for (const row of db.all<{ id: string }>("SELECT id FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS])) {
         mail.remove(row.id);
       }
@@ -226,11 +286,14 @@ export class Archives {
       const parts = /^archive-(\d+)\.enc$/u.exec(name);
       return parts ? [{ name, revision: Number(parts[1]) }] : [];
     }).filter((entry) => entry.revision <= head).sort((a, b) => b.revision - a.revision);
-    let checkpoints = 0;
+    const days = new Set<number>();
     let cutoff = 0;
     for (const file of files) {
-      if (this.decode(envId, file.revision).entry.parent === null) checkpoints += 1;
-      if (checkpoints === 7) { cutoff = file.revision; break; }
+      const entry = this.decode(envId, file.revision).entry;
+      if (entry.parent !== null) continue;
+      days.add(Math.floor(entry.capturedAt / DAY_MS));
+      if (days.size > 7) break;
+      if (days.size === 7) cutoff = file.revision;
     }
     if (cutoff) for (const file of files) {
       if (file.revision < cutoff) fs.rmSync(path.join(directory, file.name));

@@ -53,4 +53,8 @@ export class LocalMailSink {
       return copy.id === id && copy.kind === 'notice' ? `local-${id}` : undefined;
     } catch { return undefined; }
   }
+
+  minimize(id: string): void {
+    if (this.receipt(id)) atomicFile(safeDataPath(this.directory, `${id}.json`), JSON.stringify({ id, kind: 'notice', minimized: true }));
+  }
 }

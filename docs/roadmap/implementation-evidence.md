@@ -44,3 +44,11 @@ Each entry states the repository revision, the exact command, the observed resul
 - A clean archive of `650b6e3` published a bilingual snapshot for 50 components × 90 daily rollup rows in 82.4 ms in one local run. This replaces repeated minute-range aggregation. The earlier reviewed implementation scanned 1,425,600 synthetic minute rows and took 6.5–11.7 seconds for the tested publications. Timing is local fixture evidence.
 - Follow-up fixes keep subscription removal inside the shared authorization fence, check host scope before sending queued verification, maintain a rolling read-time history limit and show provisional/corrected periods. A scoped privacy reviewer can mask public text while the restricted original remains available for review.
 - Provider delivery, real contact processing, live retention commitments and representative human accessibility and localization trials remain unverified.
+
+## Step 6 · Local delivery, domain and continuity
+
+- Implementation `c960282`, first-round fixes `d047fd4`, followed by the second-round fix commit. Both rounds covered delivery, host and bulletin authority, and isolated restoration independently.
+- `npm run check` passed with 96 repository tests. Review reproductions covered early bounce feedback, a stalled maintenance schedule, duplicate planning, expiry during retry, changed consent, stale host proof, mismatched fallback links, archive chain length and restored disclosures.
+- The local archive v2 sizing fixture captured 181,440 synthetic receipt rows in 1,553 ms into a 5,062,443-byte encrypted checkpoint. The trial covered the receipt table only. Restore keeps original disclosure metadata under a separate audience hold, requires an approved reconciliation, clears archive contact authority and holds sending.
+- Synthetic restoration reported checkpoint age and recovered watermark separately. The bulletin used separate local custody, rejected a staff session credential, rotated the publisher token and remained readable when the main host was withdrawn. Outside-read validation used bounded synthetic observers.
+- Actual provider acceptance, DNS/certificate ownership, independent hosting, real custody, external alert routing, notice delivery and restoration under production workload remain unverified.

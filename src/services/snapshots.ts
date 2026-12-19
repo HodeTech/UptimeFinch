@@ -346,7 +346,9 @@ export class Projector {
           d.state,d.last_at,d.inherited_failure,d.inherited_at,d.presentation_json
           FROM page_items p JOIN components c ON c.id = p.component_id AND c.env_id = p.env_id
           LEFT JOIN component_display d ON d.component_id = c.id
-          WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1 ORDER BY p.sort_order, p.public_key`,
+          WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1
+          AND NOT EXISTS(SELECT 1 FROM restore_public_holds h WHERE h.page_id=p.page_id AND h.reviewed_at IS NULL)
+          ORDER BY p.sort_order, p.public_key`,
         [scope.envId, scope.pageId]);
         const watermark = db.get<{ watermark: number | null }>('SELECT MAX(watermark) AS watermark FROM component_display');
         const updates = db.all<PublicUpdateRow>(`SELECT u.*, r.key AS report_key
@@ -397,7 +399,7 @@ export class Projector {
         for (const published of locales.en.history?.updates ?? []) {
           db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1
             AND masked_at IS NULL AND report_id=(SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?)`,
-          [generatedAt, scope.pageId, published.revision, scope.envId, scope.pageId, published.key]);
+          [this.stores.config.clock(), scope.pageId, published.revision, scope.envId, scope.pageId, published.key]);
         }
         db.run('UPDATE pages SET last_published_revision = ? WHERE id = ?', [revision, scope.pageId]);
         db.run(`UPDATE projection_requests SET status = 'published', published_at = ?, published_revision = ?

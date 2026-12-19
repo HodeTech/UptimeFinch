@@ -184,30 +184,57 @@ export async function outsideReadback(input: {
   mainHost: string; fallbackHost: string; page: string;
   binding: string;
   clock: () => number;
-  a: (host: string, path: string) => Promise<Response>;
-  b: (host: string, path: string) => Promise<Response>;
+  a: (host: string, path: string, signal: AbortSignal) => Promise<Response>;
+  b: (host: string, path: string, signal: AbortSignal) => Promise<Response>;
 }): Promise<WatchdogResult[]> {
-  async function bounded<T>(receive: () => Promise<T>): Promise<T> {
+  async function bounded<T>(receive: (signal: AbortSignal) => Promise<T>): Promise<T> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
     try {
-      return await Promise.race([receive(), new Promise<never>((_done, reject) => {
-        timeout = setTimeout(() => reject(new Error('outside read deadline')), 2_000);
+      return await Promise.race([receive(controller.signal), new Promise<never>((_done, reject) => {
+        timeout = setTimeout(() => { controller.abort(); reject(new Error('outside read deadline')); }, 2_000);
       })]);
     } finally { if (timeout) clearTimeout(timeout); }
+  }
+  async function statusBody(response: Response, signal: AbortSignal): Promise<unknown> {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('outside read has no JSON body');
+    const bytes = Buffer.alloc(64 * 1024);
+    let size = 0;
+    const cancel = () => { void reader.cancel().catch(() => undefined); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      while (!signal.aborted) {
+        const result = await reader.read();
+        if (result.done) return JSON.parse(bytes.subarray(0, size).toString('utf8')) as unknown;
+        if (size + result.value.length > bytes.length) throw new Error('outside read body exceeds limit');
+        bytes.set(result.value, size);
+        size += result.value.length;
+      }
+      throw new Error('outside read aborted');
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      cancel();
+      reader.releaseLock();
+    }
   }
   return Promise.all((['a','b'] as const).map(async (vantage) => {
     const read = input[vantage];
     const [main, fallback] = await Promise.allSettled([
-      bounded(() => read(input.mainHost, '/v1/status').then(async (response) => {
-        if (!response.ok || response.headers.get('x-statustide-binding') !== input.binding) return 'unavailable' as const;
-        const json = await response.text();
-        if (Buffer.byteLength(json) > 64 * 1024) return 'unavailable' as const;
-        const body = validatePublicStatusV1(JSON.parse(json));
+      bounded((signal) => read(input.mainHost, '/v1/status', signal).then(async (response) => {
+        if (!response.ok || response.headers.get('x-statustide-binding') !== input.binding) {
+          void response.body?.cancel().catch(() => undefined);
+          return 'unavailable' as const;
+        }
+        const body = validatePublicStatusV1(await statusBody(response, signal));
         if (body.page !== input.page) return 'unavailable' as const;
         return body.stale || body.state === 'unknown' || !body.expires || parseUtc(body.expires) <= input.clock() ? 'uncertain' as const : 'fresh' as const;
       })),
-      bounded(() => read(input.fallbackHost, '/').then((response) => response.ok && response.headers.get('x-statustide-bulletin') === input.fallbackHost
-        ? 'readable' as const : 'unavailable' as const)),
+      bounded((signal) => read(input.fallbackHost, '/', signal).then((response) => {
+        void response.body?.cancel().catch(() => undefined);
+        return response.ok && response.headers.get('x-statustide-bulletin') === input.fallbackHost &&
+          response.headers.get('x-statustide-main') === input.mainHost ? 'readable' as const : 'unavailable' as const;
+      })),
     ]);
     return { vantage, main: main.status === 'fulfilled' ? main.value : 'unavailable',
       fallback: fallback.status === 'fulfilled' ? fallback.value : 'unavailable' };

@@ -59,6 +59,7 @@ interface WindowRow {
 }
 
 export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', now: number): PageHistory {
+  if (db.get('SELECT 1 FROM restore_public_holds WHERE page_id=? AND reviewed_at IS NULL', [page.id])) return { windows: [], updates: [] };
   const start = Math.floor(now / DAY_MS) * DAY_MS - 89 * DAY_MS;
   const granularity = page.numeric_granularity ?? 'day';
   const rows = db.all<WindowRow>(`SELECT p.public_key AS componentKey,p.label_en,p.label_tr,

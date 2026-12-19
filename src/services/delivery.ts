@@ -135,6 +135,9 @@ export class Delivery {
     const intent = this.authorityChange(scope);
     this.controls.execute(session, approval, intent, () => {
       const db = this.stores.environment(scope.envId);
+      if (db.get('SELECT page_id FROM restore_public_holds WHERE reviewed_at IS NULL LIMIT 1')) {
+        throw new AppError(409, 'conflict', 'review restored audiences before enabling delivery');
+      }
       if (db.get("SELECT id FROM delivery_intents WHERE state IN ('uncertain','dispatching') LIMIT 1")) {
         throw new AppError(409, 'conflict', 'reconcile uncertain handoffs before enabling delivery');
       }
@@ -175,8 +178,8 @@ export class Delivery {
       for (const update of updates) {
         const isMaintenance = update.begins_at !== null;
         const keys = JSON.parse(update.keys_json) as string[];
-        const publishedAt = Math.min(update.released_at, parseUtc(update.created_at));
-        const deadline = Math.min(publishedAt + EXPIRY,
+        const publishedAt = update.released_at;
+        const deadline = Math.min(parseUtc(update.created_at) + EXPIRY,
           update.stage === 'scheduled' && update.begins_at ? parseUtc(update.begins_at) : Infinity,
           update.stage === 'active' && update.ends_at ? parseUtc(update.ends_at) : Infinity);
         if (deadline <= now || this.supersededProgress(db, update)) {
@@ -196,15 +199,15 @@ export class Delivery {
             const intersects = recipient.page_wide === 1 || keys.some((key) => consentKeys.includes(key));
             const previousScope = !intersects && ['resolved', 'completed', 'cancelled', 'correct'].some((stage) =>
               stage === update.stage || stage === update.action) && db.all<{ keys_json: string }>(`SELECT u.keys_json FROM delivery_intents i
-                JOIN updates u ON u.id=i.update_id WHERE i.report_id=? AND i.subscription_id=? AND i.generation=?
-                AND i.state IN ('submitted','delivered')`, [update.report_id, recipient.id, recipient.generation])
+                JOIN updates u ON u.id=i.update_id WHERE i.report_id=? AND i.subscription_id=? AND i.enrollment_epoch=?
+                AND i.state IN ('submitted','delivered')`, [update.report_id, recipient.id, recipient.enrollment_epoch])
               .some((row) => (JSON.parse(row.keys_json) as string[]).some((key) => consentKeys.includes(key)));
             if (!intersects && !previousScope) continue;
             created += db.run(`INSERT OR IGNORE INTO delivery_intents (
-              id,page_id,update_id,report_id,subscription_id,generation,binding_id,binding_generation,state,due_at,expires_at,created_at,updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?)`, [
+              id,page_id,update_id,report_id,subscription_id,generation,binding_id,binding_generation,state,due_at,expires_at,created_at,updated_at,enrollment_epoch
+            ) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)`, [
               `notice-${randomUUID()}`, update.page_id, update.id, update.report_id, recipient.id,
-              recipient.generation, recipient.binding_id, recipient.binding_generation, now, deadline, now, now,
+              recipient.generation, recipient.binding_id, recipient.binding_generation, now, deadline, now, now, recipient.enrollment_epoch,
             ]).changes;
           }
           if (batch.length === 100) db.run('UPDATE updates SET delivery_cursor=? WHERE id=?', [batch.at(-1)!.id, update.id]);
@@ -286,9 +289,10 @@ export class Delivery {
       db.run("UPDATE delivery_intents SET state='cancelled',reason='consent-or-binding-changed',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
-    if (!this.snapshots.read(binding, subscriber.lang).history.updates.some(
-      (item) => item.key === next.report_key && item.revision === next.revision,
-    )) {
+    const published = this.snapshots.read(binding, subscriber.lang).history.updates.find(
+      (item) => item.key === next.report_key && item.revision === next.revision && !item.superseded,
+    );
+    if (!published) {
       db.run("UPDATE delivery_intents SET state='cancelled',reason='copy-withdrawn',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
@@ -297,23 +301,20 @@ export class Delivery {
       db.run("UPDATE delivery_intents SET state='suppressed',reason='suppression',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
-    const translation = db.get<{ text: string }>(`SELECT text FROM updates WHERE report_id=? AND logical_event_id=? AND action='translate'
-      AND lang=? AND source_revision=? AND public_visible=1 AND masked_at IS NULL ORDER BY revision DESC LIMIT 1`,
-    [row.report_id, next.logical_event_id, subscriber.lang, next.revision]);
     const title = subscriber.lang === 'tr' ? page.page.title_tr : page.page.title_en;
     const pageUrl = `http://${binding.hostname}:${this.stores.config.port}/?lang=${subscriber.lang}`;
     db.run(`UPDATE delivery_intents SET state='dispatching',attempts=attempts+1,lease_until=?,suppression_digest=?,updated_at=?
       WHERE id=? AND state='pending'`, [now + LEASE, digest, now, row.id]);
     return { row: { ...row, attempts: row.attempts + 1 }, message: {
       id: row.id, kind: 'notice', to: address, subject: `${title} · ${next.report_key}`,
-      text: `${next.created_at}\n${translation?.text ?? next.text}\n${pageUrl}`, pageUrl,
+      text: `${next.created_at}\n${published.text}\n${pageUrl}`, pageUrl,
       preferencesUrl: this.consent.managementUrl('/consent/preferences', envId, row.page_id, row.subscription_id, row.generation, row.binding_generation),
       unsubscribeUrl: this.consent.managementUrl('/consent/unsubscribe', envId, row.page_id, row.subscription_id, row.generation, row.binding_generation),
     } };
   }
 
   private supersededProgress(db: Database, update: ApprovedUpdate): boolean {
-    return ['identified','monitoring','active'].includes(update.stage) && Boolean(db.get(
+    return ['identified','monitoring','scheduled','active'].includes(update.stage) && Boolean(db.get(
       `SELECT id FROM updates WHERE report_id=? AND revision>? AND action='publish'
        AND public_visible=1 AND masked_at IS NULL AND released_at IS NOT NULL LIMIT 1`, [update.report_id, update.revision],
     ));

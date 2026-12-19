@@ -41,7 +41,11 @@ export class BulletinReader {
     try {
       const file = safeDataPath(this.publicDir, `${safeHost(hostname)}.json`);
       if (fs.statSync(file).size > 8_192) return undefined;
-      return JSON.parse(fs.readFileSync(file, 'utf8')) as BulletinCopy;
+      const copy = JSON.parse(fs.readFileSync(file, 'utf8')) as BulletinCopy;
+      if (!Number.isSafeInteger(copy.version) || copy.version < 1 || typeof copy.title !== 'string' ||
+          typeof copy.text !== 'string' || !['en','tr'].includes(copy.lang) || parseUtc(copy.nextCheck) <= parseUtc(copy.updated)) return undefined;
+      safeMain(copy.main, hostname);
+      return copy;
     } catch { return undefined; }
   }
 
@@ -59,6 +63,7 @@ export class BulletinReader {
       footer: `<a href="${escapeHtml(main)}">${tr ? 'Ana durum sayfası' : 'Main status page'}</a>`,
     }), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'X-StatusTide-Bulletin': hostname,
+      'X-StatusTide-Main': new URL(main).hostname,
       'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
   }
 }
