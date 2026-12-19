@@ -1,0 +1,47 @@
+# Customer request to live operation
+
+**Proposed · 2026-12-20 · Sales, customer onboarding and platform operators.** Use one tracked onboarding record for paid and sponsored workspaces. For the technical controls see [product onboarding](../integrations/onboarding.md), [commercial operations](../product/commercial-operations.md) and [deployment](../architecture/commercial-deployment.md). The current manifest command exercises synthetic environments. Real domain, sender and activation operations require the documented authority.
+
+## Intake and qualification
+
+Capture the request in the approved business intake system under the applicable data policy. Ask for:
+
+- Intended product, organization, admin and DNS contact, operating region and languages, expected launch window, and the current status page vendor if migrating.
+- Number of pages, named operators, checkpoints and regional needs, approximate verified audience and notification volume. Identify services that can be described manually, services with approved HTTP targets and any aggregate event adapter needed.
+- Public or restricted audience, whether any history or subscriber migrations are requested, custom hostname needs and ownership, support expectations and who can publish during a product identity outage.
+
+Provide a restricted follow-up channel for details and authorized secret transfer. At intake keep credentials, real subscriber lists, raw observability data and school or account identifiers out of tickets and manifests. Ask the owner, engineering and privacy reviewers about nonstandard targets, residency, subscriber migration, private pages and contractual service levels. Refer unsupported cases for a dated decision with a clear owner. Show scope and approximate price before signing a pilot agreement.
+
+## Workflow and completion criteria
+
+Proposed internal targets are one business day to acknowledge and route a qualified request and around 15 minutes of active operator setup for a basic staged page. Measure DNS, certificate, integration review and customer waiting separately. Use staffed windows for cutover. These are planning targets and need actual trials before making a service promise.
+
+| Stage shown to the customer | Customer action | StatusTide action and exit record |
+| --- | --- | --- |
+| **Received** | Submit the initial scope and name an accountable owner. | Create one request reference, deduplicate the organization, assign an onboarding lead and confirm the next action. No production workspace or sender is active in this state. |
+| **Qualified and offered** | Confirm the audiences, service list, staffing, expected usage and offer. Select a staged trial, paid order or internal sponsorship route. | Map the request to Launch, Team, Scale or a reviewed quote. Document included caps, migration effort, coverage, planned effective date and open dependencies. Show separate trial and production states. |
+| **Workspace created** | Verify the organization and accept an invitation with MFA. Assign product, publisher, alternate, responder and billing or privacy contacts as needed. | Open the scoped workspace and test environment. Apply the candidate plan, staging capacity and sender hold. Give HodeTech anchors their independently metered Scale sponsorships with zero recurring charge. |
+| **Configuration drafted** | Start from manual components, an approved monitor or an aggregate exporter. Import or write the product manifest, review mapped labels and preview the page. | Run static validation and an isolated rehearsal. Display changes, resources, quota and stalled checks. If migrating, preview inventory and historical mapping before creating revisioned records. |
+| **Proof and authorized staging** | Configure the displayed DNS proof, supply approved targets and use the staged exporter credential when active. Test normal, degraded and missing observations and rehearse publication in both languages. | Verify registration, region diversity, binding generation, certificate, recovery publisher and safe outside reads. Use a test sender or approved test recipients. Verify intended audience, withdrawal and old binding denial. Record expected and observed results and assign an owner for each open item. |
+| **Ready for cutover** | Confirm the public URL, fallback, runbook, planned date and approved commercial start. Keep the previous provider active during the overlap. | Require the hosting and tenant release records, active plan terms or sponsor evidence, proof, first readback plan, rollback contacts and a separate authorized sender release. For a paid workspace reconcile the accepted order, billing eligibility and effective date. |
+| **Live** | Point the agreed subdomain at StatusTide in the approved change window. Open the page from the customer network and update approved product links once verified. | Activate the scoped binding, verify main and fallback from independent locations, check correct labels and dated evidence, then admit approved production emitters. Enable real sends only after provider and audience acceptance. Record versions and give the customer the signed-off runbook and support path. |
+| **Operating and reviewing** | Publish incidents, review delivery and capacity, rotate grants and report issues. Approve any new service or domain change. | Offer first-day readback and a first-period review of methods, cost, usage, support and delivery. Track capacity and changes in the workspace. Renew or amend the plan after reconciling the approved terms. |
+| **Closing and retired** | Choose cancellation effective date or request withdrawal. Confirm requested export and retention instructions. Update links and DNS in the agreed order. | Reconcile final billing independently. Stage export, retire scoped writers and delivery, remove unsafe bindings and keep authorized withdrawal and deletion paths. Audit cleanup and ensure a restore or late billing event cannot revive the retired host. |
+
+Make blocking reasons visible in the workspace with an owner, next action, last observed time and safe diagnostic reference. Show paused, pending approval and failed verification using plain text. A published page, an approved billing relationship and active notification authority are separately observable facts. A customer can have a staged working page before paying, and a completed checkout can still await technical activation.
+
+## Migration and handoff
+
+For migrations from another status vendor, define which public components, incidents, maintenance, dates and subscriptions the customer is authorized to move. Use a revisioned import preview. Map stable IDs and record gaps in history. Make a retry idempotent through the original source ID and scoped import record. Enforce capacity before applying the import. Keep the origin operating and hold the new sender during cutover. Process subscriber proof separately from incident history. A list or CSV alone does not prove active consent. Preserve component, language, removal and suppression facts, and ask for a fresh verification when the evidence is insufficient. See [delivery rules](../reference/delivery.md).
+
+Customer handoff includes the live and fallback URLs, support and duty contact, who can publish, test of the emergency procedure, expected first review date, scope and plan limits, approved migration outcomes and a redacted activation reference. Train at least a responder and the authorized publisher or alternate. Give operators direct links to evidence gaps, incidents, sender queue and plan usage. Close the handoff when the customer can reproduce their first incident update or the agreed rehearsal. Record any unverified outcomes explicitly.
+
+**Example · normal Team intake.** A three-service SaaS team needs a subdomain, one monitor and one aggregate Web API. It supplies a manifest, completes staging, adds the DNS proof and chooses Team. The exact plan, candidate and cutover are reviewed. The public page and independent bulletin are read back. The responder rehearses a partial incident and the publisher approves the correct localized update. Satisfy verified consent before opening mail.
+
+**Example · cutover blocked.** The new certificate is still pending and the former vendor supplied a list without service-specific consent provenance. Keep the former verified page and sender active as agreed. Withhold the proposed binding and imported audience. Report separately who must finish DNS and which recipients need re-verification. Recheck both before a later change window.
+
+**Example · sponsored HodeTech workspace.** Relavium and LearnStack each follow the same evidence and approval path. The active plan and quotas match Scale. Finance records sponsorship and actual usage. Operations verifies that neither workspace shares the other's roles, contacts, integration identity, binding or emergency publication scope.
+
+## Close the request
+
+Record the owner, environment, trial and approved plan, candidate revision, onboarding duration versus waiting, impact of any limits, DNS/TLS results, successful independent reads, mail acceptance state and final support handoff in the [onboarding record](../templates/onboarding.md). Retain the related [release record](../templates/release.md). Collect activation, setup effort, retained usage and first review outcomes for the [pricing experiment](../product/commercialization.md#unit-economics-and-pricing-tests).

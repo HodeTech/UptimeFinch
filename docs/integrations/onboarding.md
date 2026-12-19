@@ -2,6 +2,8 @@
 
 **For product operators and the domain custodian.** How can a new product launch without code in the evaluator? Register scoped data, qualify its evidence and rehearse withdrawal first. Use the [onboarding record](../templates/onboarding.md).
 
+For a hosted customer's request, use the [commercial onboarding runbook](../runbooks/commercial-onboarding.md). It carries these technical controls through qualification, billing or sponsorship, activation and support handoff.
+
 ## Integration procedure
 
 | Stage | Responsible party | Evidence to record before advancing |

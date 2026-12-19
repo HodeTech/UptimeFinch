@@ -51,3 +51,5 @@ No decision here executes a deployment, live probe, message to a real person or 
 HodeTech requested preparation of StatusTide for sale as a commercial product. Relavium and LearnStack are the first HodeTech customers, each with the highest package at no charge under an internal campaign. Apply a consistent integration, activation and administration standard to sponsored and paid customers.
 
 This direction authorizes product research and a commercial proposal. The price points, plan limits, commercial workspace design, budget and delivery sequencing remain proposals for review. Procurement, payment collection, production processing and opening retain separate owner approvals. The earlier pilot dispositions still describe their original scope. Follow the [commercial proposal](../product/commercialization.md) and [readiness roadmap](../roadmap/commercial-readiness.md).
+
+The [commercial cost review](../research/commercial-costs.md) estimates a broader hosted footprint above the pilot allowance in D02. Review a separately approved commercial budget and a qualified deployment before buying resources.

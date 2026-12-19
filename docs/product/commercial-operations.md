@@ -1,6 +1,6 @@
 # Commercial customer and administration standard
 
-**Proposed · 2026-12-20 · Product, platform and operations.** Apply one onboarding and administration workflow to sponsored and paid organizations. Use the existing [manifest format](../reference/onboarding-manifest.md), [measurement policy](../reference/measurement.md) and [access boundaries](../reference/access.md) as the starting interfaces. Scope and plan recommendations are in the [commercial proposal](commercialization.md). Capabilities described here beyond the local reference are planned.
+**Proposed · 2026-12-20 · Product, platform and operations.** Apply one onboarding and administration workflow to sponsored and paid organizations. Use the existing [manifest format](../reference/onboarding-manifest.md), [measurement policy](../reference/measurement.md) and [access boundaries](../reference/access.md) as the starting interfaces. Scope and plan recommendations are in the [commercial proposal](commercialization.md). Follow the [customer request runbook](../runbooks/commercial-onboarding.md) for concrete operating steps. Capabilities described here beyond the local reference are planned.
 
 ## Organization, audience and authority
 

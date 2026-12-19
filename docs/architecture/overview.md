@@ -2,6 +2,8 @@
 
 **For engineers and incident leads.** What must survive a product outage? Run status outside the primary product site. Serve a bounded public projection separately from mutation and keep a second publication path. [Selection](../research/selection.md) compares alternatives. [Continuity](../runbooks/continuity.md) explains failure response.
 
+For the hosted commercial candidate, use the [deployment and hosting plan](commercial-deployment.md) and [commercial cost review](../research/commercial-costs.md).
+
 ## Context
 
 ```mermaid
