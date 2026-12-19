@@ -14,6 +14,8 @@ The portable calculation replaces $10 of production and staging Worker minimums 
 
 Qualify the edge candidate first. Benchmark the portable alternative against the same replay, cutover, loss and retention cases. PostgreSQL becomes attractive if measured write amplification and per-store contention make the edge candidate expensive or unsafe. Size and price a real portable cluster at the relevant workload before treating it as a savings. The deployment decisions and protection boundaries are in [commercial deployment](../architecture/commercial-deployment.md).
 
+For the two sponsored workspaces, sharing an already funded test VM and using one small self-managed production writer is a separate qualification scenario. The [CX23/CX33 capacity review](../reviews/hetzner-capacity.md#comparable-budget-and-evidence) estimates $63.69 to $67.89 per month before reserve with an off-host reader and recovery path. The production writer remains a single point of failure in that scenario.
+
 ## Public tariffs and model allowances
 
 | Cost driver | Input used |
