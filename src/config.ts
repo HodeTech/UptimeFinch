@@ -84,7 +84,7 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
     mailDir: path.join(dataDir, 'mail'),
     suppressionDbPath: path.join(dataDir, 'suppression.sqlite'),
     bulletinDir: path.join(dataDir, 'bulletin'),
-    serviceHost: overrides.serviceHost ?? 'status-service.test',
+    serviceHost: overrides.serviceHost ?? 'status-service.localhost',
     staffOrigin,
     secret,
     clock: overrides.clock ?? Date.now,

@@ -1,27 +1,42 @@
 import { Hono } from 'hono';
 import type { AppConfig } from '../config.ts';
 import { hostnameFromHostHeader } from '../domain/domains.ts';
-import { parseUtc } from '../domain/time.ts';
+import { isValidTimeZone, parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
+import type { Consent } from '../services/consent.ts';
 import type { Binding } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import { configureHttp } from './http.ts';
-import { documentHtml, escapeHtml, publicHtml } from './html.ts';
+import { documentHtml, escapeHtml, historyHtml, publicHtml } from './html.ts';
+import { submitEnrollment, subscriptionHtml } from './consent.ts';
 
 export interface BindingLookup {
   find(hostname: string): Binding | undefined;
 }
 
-export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>, bindings: BindingLookup): Hono {
+export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>, bindings: BindingLookup, consent?: Consent): Hono {
   const app = new Hono();
   const files = new SnapshotFiles(config.snapshotDir, config.clock);
   configureHttp(app);
   app.get('/', (c) => respond(c, false));
   app.get('/v1/status', (c) => respond(c, true));
+  app.get('/history', (c) => respond(c, false));
+  app.get('/components/:key', (c) => respond(c, false));
+  if (consent) {
+    app.get('/subscribe', (c) => respond(c, false));
+    app.post('/subscribe', (c) => {
+      const binding = bind(c);
+      return binding ? submitEnrollment(c, binding, consent) : c.notFound();
+    });
+  }
+
+  function bind(c: import('hono').Context) {
+    const hostname = hostnameFromHostHeader(c.req.header('host') ?? new URL(c.req.url).host);
+    return hostname ? bindings.find(hostname) : undefined;
+  }
 
   function respond(c: import('hono').Context, json: boolean) {
-    const hostname = hostnameFromHostHeader(c.req.header('host') ?? new URL(c.req.url).host);
-    const binding = hostname ? bindings.find(hostname) : undefined;
+    const binding = bind(c);
     if (!binding) return c.notFound();
     const requested = c.req.query('lang');
     const accepted = c.req.header('accept-language')?.split(',').map((value) => {
@@ -32,13 +47,21 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     const now = config.clock();
     try {
       const read = files.read(binding, lang);
-      const body = json ? JSON.stringify(read.status) : publicHtml(read, now);
+      if (c.req.path === '/subscribe') return c.html(subscriptionHtml(read.title, lang, read.status.components));
+      const component = c.req.param('key');
+      if (component && !read.status.components.some((item) => item.key === component)) return c.notFound();
+      const historical = c.req.path === '/history' || component !== undefined;
+      const zone = c.req.query('zone') ?? 'UTC';
+      const page = Number(c.req.query('page') ?? 1);
+      if (historical && (!isValidTimeZone(zone) || !Number.isInteger(page) || page < 1 || page > 300)) return c.notFound();
+      const body = json ? JSON.stringify(read.status) : historical ? historyHtml(read, zone, page, component) : publicHtml(read, now, !!consent);
       const etag = `"${sha256Hex(JSON.stringify([binding.id, binding.hostname, binding.generation, read.status.revision, lang, c.req.path, body]))}"`;
       c.header('ETag', etag);
       c.header('Content-Language', lang);
       if (!json) c.header('Vary', 'Accept-Language');
       const deadline = Math.min(parseUtc(read.status.expires), binding.expiresAt ? parseUtc(binding.expiresAt) : Infinity);
-      if (read.status.stale || now >= deadline) {
+      const numeric = historical && read.history.windows.some((item) => item.availability || item.coverage || item.success);
+      if (read.status.stale || now >= deadline || numeric) {
         c.header('Cache-Control', 'no-store');
       } else {
         const ttl = Math.min(30, Math.floor((deadline - now) / 1000));

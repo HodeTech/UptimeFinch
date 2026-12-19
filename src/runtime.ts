@@ -2,6 +2,10 @@ import type { AppConfig } from './config.ts';
 import { StoreManager } from './db/stores.ts';
 import { AuditService } from './services/audit.ts';
 import { Controls } from './services/controls.ts';
+import { Consent } from './services/consent.ts';
+import { MaintenanceClock } from './services/history.ts';
+import { LocalMailSink } from './services/mail.ts';
+import { NumericApproval } from './services/numeric.ts';
 import { Evaluator } from './services/evaluator.ts';
 import { Intake } from './services/intake.ts';
 import { Editorial } from './services/editorial.ts';
@@ -20,6 +24,10 @@ export function createRuntime(config: AppConfig) {
   const evaluator = new Evaluator(stores, staff, audit);
   const snapshots = new SnapshotFiles(config.snapshotDir, config.clock);
   const projector = new Projector(stores, snapshots);
+  const maintenance = new MaintenanceClock(stores, audit);
+  const mail = new LocalMailSink(config.mailDir);
+  const consent = new Consent(stores, audit, mail);
+  const numeric = new NumericApproval(stores, controls, snapshots, audit);
 
   function flushProjections(): void {
     for (const envId of stores.listEnvironmentIds()) {
@@ -27,6 +35,11 @@ export function createRuntime(config: AppConfig) {
         const environment = stores.getEnvironmentInfo(envId);
         if (!environment) continue;
         const db = stores.environment(envId);
+        try { maintenance.run(envId); }
+        catch {
+          audit.record({ scope: { envId }, actor: { type: 'system', id: 'maintenance' }, action: 'maintenance.environment-failed',
+            targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+        }
         try { evaluator.run(envId); }
         catch {
           audit.record({ scope: { envId }, actor: { type: 'system', id: 'evaluator' }, action: 'evaluation.environment-failed',
@@ -50,5 +63,5 @@ export function createRuntime(config: AppConfig) {
     }
   }
 
-  return { stores, audit, staff, controls, registry, editorial, intake, evaluator, snapshots, projector, flushProjections };
+  return { stores, audit, staff, controls, registry, editorial, intake, evaluator, snapshots, projector, maintenance, mail, consent, numeric, flushProjections };
 }

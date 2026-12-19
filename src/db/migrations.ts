@@ -219,6 +219,22 @@ UPDATE sessions SET revoked_at = last_seen_at WHERE revoked_at IS NULL AND user_
     name: 'workload_credential_generation',
     sql: `ALTER TABLE api_credentials ADD COLUMN generation INTEGER NOT NULL DEFAULT 1;`,
   },
+  {
+    version: 6,
+    name: 'consent_removal_evidence',
+    sql: `
+CREATE TABLE consent_removals (
+  env_id TEXT NOT NULL,
+  page_id TEXT NOT NULL,
+  subscription_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  removed_at INTEGER NOT NULL,
+  PRIMARY KEY(env_id,page_id,subscription_id,generation)
+);
+CREATE TABLE consent_submit_limits (network_digest TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX consent_submit_windows ON consent_submit_limits(network_digest,at);
+`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
@@ -548,5 +564,56 @@ INSERT INTO dependency_revisions
     version: 7,
     name: 'scheduled_public_key_withdrawal',
     sql: `ALTER TABLE page_items ADD COLUMN visible_until INTEGER;`,
+  },
+  {
+    version: 8,
+    name: 'verified_page_consent',
+    sql: `
+CREATE TABLE subscriptions (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  address_digest TEXT NOT NULL,
+  contact_cipher TEXT,
+  generation INTEGER NOT NULL DEFAULT 0,
+  management_digest TEXT,
+  active INTEGER NOT NULL DEFAULT 0,
+  revoked_at INTEGER,
+  purge_at INTEGER,
+  UNIQUE (page_id,address_digest),
+  UNIQUE (page_id,management_digest)
+);
+CREATE TABLE consent_generations (
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id),
+  generation INTEGER NOT NULL,
+  page_wide INTEGER NOT NULL,
+  keys_json TEXT NOT NULL,
+  incidents INTEGER NOT NULL,
+  maintenance INTEGER NOT NULL,
+  lang TEXT NOT NULL,
+  policy TEXT NOT NULL,
+  binding_id TEXT NOT NULL,
+  binding_generation INTEGER NOT NULL,
+  submitted_at INTEGER NOT NULL,
+  verified_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  PRIMARY KEY (subscription_id,generation)
+);
+CREATE TABLE verification_challenges (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  address_digest TEXT NOT NULL,
+  contact_cipher TEXT NOT NULL,
+  verification_digest TEXT NOT NULL UNIQUE,
+  management_digest TEXT NOT NULL,
+  binding_id TEXT NOT NULL,
+  binding_generation INTEGER NOT NULL,
+  options_json TEXT NOT NULL,
+  submitted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  UNIQUE(page_id,address_digest)
+);
+CREATE TABLE challenge_attempts (page_id TEXT NOT NULL, address_digest TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX challenge_attempts_lookup ON challenge_attempts(page_id,address_digest,at);
+`,
   },
 ];

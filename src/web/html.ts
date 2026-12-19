@@ -1,6 +1,6 @@
 import type { RawState } from '../domain/m1/types.ts';
 import { EVIDENCE_TTL_MS } from '../domain/m1/expiry.ts';
-import { formatUtc, formatZonedDateTime, parseUtc } from '../domain/time.ts';
+import { formatOffset, formatUtc, formatZonedDateTime, parseUtc, timeZoneOffsetMinutes } from '../domain/time.ts';
 import type { ReadStatus } from '../services/snapshots.ts';
 
 export function escapeHtml(value: string | number): string {
@@ -54,6 +54,10 @@ const COPY = {
     next: 'Next update by', overdue: 'Update overdue', refresh: 'Refresh status', fallback: 'Independent bulletin',
     pending: 'Translation pending', inherited: 'Required service disruption', report: 'Reported impact',
     recovery: 'Recovery checks', region: 'Region', missing: 'Awaiting evidence', lowVolume: 'Insufficient traffic',
+    history: 'History', subscribe: 'Email updates', zone: 'Time zone', apply: 'Apply', current: 'Current status',
+    noHistory: 'No observation history is available for this period.', corrected: 'Measurement corrected',
+    gaps: 'Minutes unknown', availability: 'Observed availability', coverage: 'Measurement coverage', success: 'Request success',
+    timeline: 'Public timeline', newer: 'Newer entries', older: 'Older entries', correction: 'Correction of revision',
   },
   tr: {
     publicStatus: 'Hizmet durumu', operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
@@ -62,6 +66,10 @@ const COPY = {
     next: 'Sonraki güncelleme', overdue: 'Güncelleme gecikti', refresh: 'Durumu yenile', fallback: 'Bağımsız durum duyurusu',
     pending: 'Çeviri bekleniyor', inherited: 'Bağımlı hizmette kesinti', report: 'Bildirilen etki',
     recovery: 'Düzelme kontrolleri', region: 'Bölge', missing: 'Ölçüm bekleniyor', lowVolume: 'Yetersiz trafik',
+    history: 'Geçmiş', subscribe: 'E-posta güncellemeleri', zone: 'Saat dilimi', apply: 'Uygula', current: 'Güncel durum',
+    noHistory: 'Bu dönem için gözlem geçmişi yok.', corrected: 'Ölçüm düzeltildi',
+    gaps: 'Ölçülemeyen dakika', availability: 'Gözlemlenen kullanılabilirlik', coverage: 'Ölçüm kapsamı', success: 'Başarılı istekler',
+    timeline: 'Kamusal zaman çizelgesi', newer: 'Daha yeni kayıtlar', older: 'Daha eski kayıtlar', correction: 'Düzeltilen sürüm',
   },
 } as const;
 
@@ -82,7 +90,7 @@ export function timeTag(value: string, lang: 'en' | 'tr' = 'en', zone = 'UTC'): 
   const ms = parseUtc(value);
   const display = lang === 'en'
     ? formatZonedDateTime(ms, zone)
-    : new Intl.DateTimeFormat('tr-TR', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(ms) + (zone === 'UTC' ? ' UTC' : '');
+    : `${new Intl.DateTimeFormat('tr-TR', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(ms)} ${formatOffset(timeZoneOffsetMinutes(ms, zone))}`;
   return `<time datetime="${escapeHtml(value)}">${escapeHtml(display)}</time>`;
 }
 
@@ -90,7 +98,7 @@ export function stageLabel(stage: string, locale: 'en' | 'tr'): string {
   return STAGE_LABELS[stage]?.[locale === 'en' ? 0 : 1] ?? stage;
 }
 
-export function publicHtml(read: ReadStatus, now: number): string {
+export function publicHtml(read: ReadStatus, now: number, enrollment = false): string {
   const { status, title, fallbackUrl, manualKeys, inheritedKeys } = read;
   const lang = status.lang;
   const copy = COPY[lang];
@@ -113,10 +121,11 @@ export function publicHtml(read: ReadStatus, now: number): string {
     const reported = notice.impact ? `<p>${copy.report}: ${states[notice.impact]}</p>` : '';
     const next = notice.next
       ? `<p>${parseUtc(notice.next) <= now ? copy.overdue : copy.next} ${timeTag(notice.next, lang)}</p>` : '';
+    const schedule = notice.begins && notice.ends ? `<p>${timeTag(notice.begins, lang)} – ${timeTag(notice.ends, lang)}</p>` : '';
     return `<article class="card"><h3>${escapeHtml(stageLabel(notice.stage, lang))} · ${escapeHtml(components)}</h3>
       <small>${timeTag(notice.published, lang)}</small>
       ${notice.lang !== lang ? `<p class="muted">${copy.pending}</p>` : ''}
-      <p class="notice-copy" lang="${notice.lang}">${escapeHtml(notice.text)}</p>${reported}${next}</article>`;
+      <p class="notice-copy" lang="${notice.lang}">${escapeHtml(notice.text)}</p>${schedule}${reported}${next}</article>`;
   }).join('');
   const summary = status.state === 'degraded' ? copy.partial : status.state === 'down' ? copy.outage
     : status.state === 'unknown' ? copy.aged : states.operational;
@@ -130,11 +139,48 @@ export function publicHtml(read: ReadStatus, now: number): string {
       <section class="summary" data-state="${status.state}" aria-labelledby="summary"><h2 id="summary">${summary}</h2>
       <p>${copy.fresh} ${timeTag(status.generated, lang)}</p>${status.stale ? `<p>${copy.stale}</p>` : ''}</section>
       <section class="card" aria-labelledby="services"><h2 id="services">${copy.operations}</h2><ul class="rows">
-      ${status.components.map((component) => `<li><div class="row"><strong>${escapeHtml(component.label)}</strong>
+      ${status.components.map((component) => `<li><div class="row"><a href="/components/${encodeURIComponent(component.key)}?lang=${lang}">${escapeHtml(component.label)}</a>
         <span class="status" data-state="${component.state}">${manualKeys.has(component.key) ? copy.manual : states[component.state]}</span></div>
         ${manualKeys.has(component.key) ? '' : `<small>${component.last ? `${copy.last} ${timeTag(component.last, lang)}` : copy.noEvidence}
           ${inheritedKeys.has(component.key) ? ` · ${copy.inherited}` : ''}</small>${evidenceDetails(component.key)}`}</li>`).join('')}
       </ul></section>`,
-    footer: `<a href="/?lang=${lang}">${copy.refresh}</a><a href="${escapeHtml(fallbackUrl)}">${copy.fallback}</a>`,
+    footer: `<a href="/?lang=${lang}">${copy.refresh}</a><a href="/history?lang=${lang}">${copy.history}</a>
+      ${enrollment ? `<a href="/subscribe?lang=${lang}">${copy.subscribe}</a>` : ''}<a href="${escapeHtml(fallbackUrl)}">${copy.fallback}</a>`,
+  });
+}
+
+export function historyHtml(read: ReadStatus, zone: string, page: number, componentKey?: string): string {
+  const { status, history } = read;
+  const lang = status.lang;
+  const copy = COPY[lang];
+  const component = status.components.find((item) => item.key === componentKey);
+  const title = component ? component.label : copy.history;
+  const base = component ? `/components/${encodeURIComponent(component.key)}` : '/history';
+  const link = (value: number) => `${base}?lang=${lang}&amp;zone=${encodeURIComponent(zone)}&amp;page=${value}`;
+  const windows = history.windows.filter((item) => !component || item.componentKey === component.key);
+  const updates = history.updates.filter((item) => !component || item.keys.includes(component.key));
+  const perPage = 30;
+  const offset = (page - 1) * perPage;
+  return documentHtml({ title, lang, header: `<a href="/?lang=${lang}"><strong>${escapeHtml(read.title)}</strong></a>`,
+    main: `<h1>${escapeHtml(title)}</h1>
+    ${component ? `<p>${STATES[lang][component.state]}
+      ${component.last ? ` · ${copy.last} ${timeTag(component.last, lang, zone)}` : ` · ${copy.noEvidence}`}</p>` : ''}
+    <form method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
+      <label for="zone">${copy.zone}</label><input id="zone" name="zone" value="${escapeHtml(zone)}" list="timezones" maxlength="64">
+      <datalist id="timezones"><option value="UTC"><option value="Europe/Istanbul"><option value="America/New_York"></datalist>
+      <p><button>${copy.apply}</button></p></form>
+    <section class="card"><h2>${copy.history}</h2>${windows.length === 0 ? `<p>${copy.noHistory}</p>` : `<ul class="rows">
+      ${windows.slice(offset, offset + perPage).map((item) => `<li><strong>${escapeHtml(item.period)} UTC · ${escapeHtml(item.label)}</strong>
+      <p>${STATES[lang][item.state]}${item.unknown > 0 ? ` · ${copy.gaps} ${item.unknown}` : ''}${item.corrected ? ` · ${copy.corrected}` : ''}</p>
+      ${item.availability ? `<p>${copy.availability} ${item.availability}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${item.coverage}</p>` : ''}
+      ${item.success ? `<p>${copy.success} ${item.success}</p>` : ''}</li>`).join('')}</ul>`}</section>
+    ${updates.length ? `<section class="card"><h2>${copy.timeline}</h2><ol class="rows">${updates.slice(offset, offset + perPage).map((item) => `<li>
+      <h3>${escapeHtml(stageLabel(item.stage, lang))} · ${timeTag(item.published, lang, zone)}</h3>
+      ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}
+      ${item.lang !== lang ? `<p>${copy.pending}</p>` : ''}<p class="notice-copy" lang="${item.lang}">${escapeHtml(item.text)}</p>
+      ${item.begins && item.ends ? `<p>${timeTag(item.begins, lang, zone)} – ${timeTag(item.ends, lang, zone)}</p>` : ''}</li>`).join('')}</ol></section>` : ''}
+    <nav>${page > 1 ? `<a href="${link(page - 1)}">${copy.newer}</a> ` : ''}
+    ${Math.max(windows.length, updates.length) > offset + perPage ? `<a href="${link(page + 1)}">${copy.older}</a>` : ''}</nav>`,
+    footer: `<a href="/?lang=${lang}">${copy.current}</a><a href="${escapeHtml(read.fallbackUrl)}">${copy.fallback}</a>`,
   });
 }

@@ -1,0 +1,154 @@
+import type { Context, Hono } from 'hono';
+import type { AppConfig } from '../config.ts';
+import { hostnameFromHostHeader } from '../domain/domains.ts';
+import { AppError } from '../lib/errors.ts';
+import type { Consent, Preferences } from '../services/consent.ts';
+import type { Binding } from '../services/registry.ts';
+import { documentHtml, escapeHtml } from './html.ts';
+import { readForm } from './http.ts';
+
+type Lang = 'en' | 'tr';
+const COPY = {
+  en: {
+    subscribe: 'Email updates', email: 'Synthetic email address', explain: 'Receive verified updates about the services you choose.',
+    scope: 'Choose the whole page or individual services', all: 'Whole page', incidents: 'Incidents', maintenance: 'Maintenance',
+    verify: 'Send verification link', submitted: 'Check for a verification link', received: 'If this address is eligible, the local mail sink will receive a verification link.',
+    confirm: 'Confirm email updates', confirmHelp: 'Confirm to activate the preferences requested for this page.',
+    activated: 'Subscription verified', unavailable: 'Link unavailable', preferences: 'Email preferences',
+    save: 'Save preferences', stop: 'Unsubscribe', withdraw: 'Email updates stopped',
+    withdrawHelp: 'Confirm to stop future email updates for this subscription.',
+  },
+  tr: {
+    subscribe: 'E-posta güncellemeleri', email: 'Sentetik e-posta adresi', explain: 'Seçtiğiniz hizmetlerle ilgili doğrulanmış güncellemeleri alın.',
+    scope: 'Sayfanın tamamını veya ayrı hizmetleri seçin', all: 'Sayfanın tamamı', incidents: 'Olaylar', maintenance: 'Bakım',
+    verify: 'Doğrulama bağlantısı gönder', submitted: 'Doğrulama bağlantısını kontrol edin', received: 'Adres uygunsa doğrulama bağlantısı yerel posta kutusuna ulaşır.',
+    confirm: 'E-posta güncellemelerini onayla', confirmHelp: 'Bu sayfa için seçtiğiniz tercihleri etkinleştirmek için onaylayın.',
+    activated: 'Abonelik doğrulandı', unavailable: 'Bağlantı kullanılamıyor', preferences: 'E-posta tercihleri',
+    save: 'Tercihleri kaydet', stop: 'Abonelikten çık', withdraw: 'E-posta güncellemeleri durduruldu',
+    withdrawHelp: 'Bu aboneliğe ait yeni e-postaları durdurmak için onaylayın.',
+  },
+} as const;
+
+function locale(value?: string | null): Lang { return value === 'tr' ? 'tr' : 'en'; }
+function hidden(name: string, value: string) { return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`; }
+
+function page(title: string, mark: string, lang: Lang, content: string) {
+  return documentHtml({ title, lang, header: `<strong>${escapeHtml(mark)}</strong>`, main: `<h1>${escapeHtml(title)}</h1>${content}` });
+}
+
+function readOptions(form: URLSearchParams): Preferences {
+  const pageWide = form.get('whole') === 'yes';
+  if (pageWide && form.getAll('keys').length) throw new AppError(422, 'invalid', 'choose either whole page or components');
+  return { pageWide, keys: form.getAll('keys'), incidents: form.get('incidents') === 'yes',
+    maintenance: form.get('maintenance') === 'yes', lang: locale(form.get('lang')) };
+}
+
+function addressOrigin(c: Context): string {
+  const url = new URL(c.req.url);
+  const actualHost = c.req.header('host') ?? url.host;
+  return `${url.protocol}//${actualHost}`;
+}
+
+function sameOrigin(c: Context) {
+  if (c.req.header('origin') !== addressOrigin(c)) throw new AppError(403, 'scope', 'same-origin submission required');
+}
+
+function formFields(lang: Lang, choices: { key: string; label: string }[], selected?: Preferences) {
+  const copy = COPY[lang];
+  return `<fieldset><legend>${copy.scope}</legend>
+    <label><input type="checkbox" name="whole" value="yes"${selected?.pageWide ? ' checked' : ''}> ${copy.all}</label>
+    ${choices.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${selected?.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</fieldset>
+    <fieldset><legend>${copy.subscribe}</legend>
+    <label><input type="checkbox" name="incidents" value="yes"${selected?.incidents ? ' checked' : ''}> ${copy.incidents}</label>
+    <label><input type="checkbox" name="maintenance" value="yes"${selected?.maintenance ? ' checked' : ''}> ${copy.maintenance}</label></fieldset>
+    <label for="language">${lang === 'tr' ? 'Dil' : 'Language'}</label><select name="lang" id="language">
+    <option value="en"${lang === 'en' ? ' selected' : ''}>English</option><option value="tr"${lang === 'tr' ? ' selected' : ''}>Türkçe</option></select>`;
+}
+
+export function subscriptionHtml(mark: string, lang: Lang, choices: { key: string; label: string }[]) {
+  const copy = COPY[lang];
+  return page(copy.subscribe, mark, lang, `<p>${copy.explain}</p><form method="post" action="/subscribe">
+    <div class="field"><label for="destination">${copy.email}</label><input type="email" id="destination" name="email" maxlength="254" autocomplete="email" required></div>
+    ${formFields(lang, choices)}<p><button>${copy.verify}</button></p></form><p><a href="/?lang=${lang}">${escapeHtml(mark)}</a></p>`);
+}
+
+export async function submitEnrollment(c: Context, binding: Binding, consent: Consent) {
+  sameOrigin(c);
+  const form = await readForm(c, 8192);
+  const lang = locale(form.get('lang'));
+  const copy = COPY[lang];
+  const endpoint = c.env?.incoming?.socket?.remoteAddress as string | undefined;
+  try {
+    consent.enroll(binding, form.get('email') ?? '', readOptions(form), endpoint ?? 'synthetic-loopback');
+    return c.html(page(copy.submitted, copy.subscribe, lang, `<p>${copy.received}</p>`), 202);
+  } catch (error) {
+    if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 429)) throw error;
+    const message = error.status === 429
+      ? (lang === 'tr' ? 'Daha sonra tekrar deneyin.' : 'Try again later.')
+      : (lang === 'tr' ? 'Sentetik bir adres ve geçerli hizmet tercihleri girin.' : 'Enter a synthetic address and select valid preferences.');
+    if (error.retryAfterSeconds !== undefined) c.header('Retry-After', String(error.retryAfterSeconds));
+    return c.html(page(copy.subscribe, copy.subscribe, lang, `<p role="alert">${message}</p><p><a href="/subscribe?lang=${lang}">${copy.subscribe}</a></p>`),
+      error.status === 429 ? 429 : 422);
+  }
+}
+
+export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent): void {
+  function hosted(c: Context) {
+    return hostnameFromHostHeader(c.req.header('host') ?? new URL(c.req.url).host) === config.serviceHost;
+  }
+  app.get('/consent/confirm', (c) => {
+    if (!hosted(c)) return c.notFound();
+    const lang = locale(c.req.query('lang'));
+    return c.html(page(COPY[lang].confirm, 'StatusTide', lang, `<p>${COPY[lang].confirmHelp}</p><form method="post">
+      ${hidden('proof', c.req.query('proof') ?? '')}${hidden('lang', lang)}<button>${COPY[lang].confirm}</button></form>`));
+  });
+  app.post('/consent/confirm', async (c) => {
+    if (!hosted(c)) return c.notFound();
+    sameOrigin(c);
+    const form = await readForm(c, 4096);
+    const verified = consent.confirm(form.get('proof') ?? '');
+    const lang = verified?.lang ?? locale(form.get('lang'));
+    if (!verified) return c.html(page(COPY[lang].unavailable, 'StatusTide', lang, ''), 404);
+    const url = `/consent/preferences?proof=${encodeURIComponent(verified.management)}`;
+    return c.html(page(COPY[lang].activated, 'StatusTide', lang, `<p><a href="${url}">${COPY[lang].preferences}</a></p>`));
+  });
+  app.get('/consent/preferences', (c) => {
+    if (!hosted(c)) return c.notFound();
+    const proof = c.req.query('proof') ?? '';
+    const status = consent.status(proof);
+    const lang = status?.lang ?? locale(c.req.query('lang'));
+    const copy = COPY[lang];
+    if (!status) return c.html(page(copy.unavailable, 'StatusTide', lang, ''), 404);
+    return c.html(page(copy.preferences, 'StatusTide', lang, `<form method="post">
+      ${hidden('proof', proof)}${formFields(lang, status.keys.map((key) => ({ key, label: key })), status)}
+      <p><button>${copy.save}</button></p></form><p><a href="/consent/unsubscribe?proof=${encodeURIComponent(proof)}&amp;lang=${lang}">${copy.stop}</a></p>`));
+  });
+  app.post('/consent/preferences', async (c) => {
+    if (!hosted(c)) return c.notFound();
+    sameOrigin(c);
+    const form = await readForm(c, 4096);
+    const lang = locale(form.get('lang'));
+    const next = consent.narrow(form.get('proof') ?? '', readOptions(form));
+    if (!next) return c.html(page(COPY[lang].unavailable, 'StatusTide', lang, ''), 404);
+    return c.redirect(`/consent/preferences?proof=${encodeURIComponent(next)}&lang=${lang}`, 303);
+  });
+  app.get('/consent/unsubscribe', (c) => {
+    if (!hosted(c)) return c.notFound();
+    const lang = locale(c.req.query('lang'));
+    const copy = COPY[lang];
+    return c.html(page(copy.stop, 'StatusTide', lang, `<p>${copy.withdrawHelp}</p><form method="post">
+      ${hidden('proof', c.req.query('proof') ?? '')}${hidden('lang', lang)}<button>${copy.stop}</button></form>`));
+  });
+  app.post('/consent/unsubscribe', async (c) => {
+    if (!hosted(c)) return c.notFound();
+    const form = await readForm(c, 4096);
+    if (form.get('List-Unsubscribe') === 'One-Click') {
+      consent.withdraw(c.req.query('proof') ?? '');
+      return c.body(null, 204);
+    }
+    sameOrigin(c);
+    const lang = locale(form.get('lang'));
+    consent.withdraw(form.get('proof') ?? '');
+    return c.html(page(COPY[lang].withdraw, 'StatusTide', lang, ''));
+  });
+}

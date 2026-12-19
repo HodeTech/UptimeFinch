@@ -8,6 +8,7 @@ import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
+import type { NumericApproval } from '../services/numeric.ts';
 import type { Editorial } from '../services/editorial.ts';
 import { CASE_TRANSITIONS, type CaseState, type Evaluator } from '../services/evaluator.ts';
 import { covers, pageFor, pageScope, type PageRow } from '../services/registry.ts';
@@ -40,7 +41,7 @@ function version(value: string): number {
   return Number(match[1]);
 }
 
-export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator): Hono {
+export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator, numeric: NumericApproval): Hono {
   const config = stores.config;
   const app = new Hono();
   const origin = new URL(config.staffOrigin);
@@ -329,6 +330,16 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ${entry.source_revision ? ` · source ${entry.source_revision}` : ''}</p><p class="notice-copy" lang="${entry.lang}">${escapeHtml(entry.text)}</p>
       ${entry.action === 'draft' ? `<a href="${workspace}?report=${encodeURIComponent(entry.report)}&amp;draft=${entry.revision}">Load this draft</a>` : ''}</li>`).join('')}</ol>`
       : '<p>No editorial revisions yet.</p>'}</section>` : '';
+    const numericPanel = grants.some((grant) => grant.role === 'org_admin') ? `<section class="card"><h2>Public measurement approval</h2>
+      <p>${page.numeric_public_approved ? 'Approved' : 'Disabled'} · Version ${page.numeric_approval_version}</p>
+      <form method="post" action="${workspace}/numeric">${hidden('csrf', session.csrf)}
+      <div class="field"><label for="disclosure">Public disclosure</label><select id="disclosure" name="choice">
+      <option value="off">Disable percentages</option><option value="day">Daily component measures</option><option value="month">Monthly component measures</option></select></div>
+      <div class="field"><label for="approval-reason">Approval reason</label><input id="approval-reason" name="reason" maxlength="240" required></div>
+      <div class="field"><label for="numeric-id">Approval ID</label><input id="numeric-id" name="approval"></div>
+      <p>Reverify your authenticator in <a href="/staff/authority">Staff authority</a> before requesting, reviewing or applying.</p>
+      <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
+      <button name="action" value="apply">Apply disclosure decision</button></form></section>` : '';
     const verification = grants.some((grant) => grant.role === 'responder') ? `<section class="card"><h2>Record recovery evidence</h2>
       <form method="post" action="${workspace}/verify-recovery">${hidden('csrf', session.csrf)}
       <div class="field"><label for="verify-report">Report key</label><input id="verify-report" name="report" required></div>
@@ -361,11 +372,13 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="action">Action</label><select name="action" id="action"><option value="draft"${pick('action', 'draft')}>Save private draft</option>
       ${mayPublish ? `<option value="publish"${pick('action', 'publish')}>Publish approved update</option><option value="correct"${pick('action', 'correct')}>Correct a revision</option><option value="translate"${pick('action', 'translate')}>Translate a revision</option>` : ''}</select></div></div>
       <fieldset><legend>Affected components</legend>${items.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${Array.isArray(draft.keys) && draft.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</fieldset>
-      <div class="grid"><div class="field"><label for="stage">Stage</label><select id="stage" name="stage">${EDITORIAL_STAGES.filter((stage) => ['investigating', 'identified', 'monitoring', 'resolved'].includes(stage)).map((stage) => `<option value="${stage}"${pick('stage', stage)}>${escapeHtml(stageLabel(stage, 'en'))}</option>`).join('')}</select></div>
+      <div class="grid"><div class="field"><label for="stage">Stage</label><select id="stage" name="stage">${EDITORIAL_STAGES.filter((stage) => stage !== 'active' && stage !== 'awaiting-verification').map((stage) => `<option value="${stage}"${pick('stage', stage)}>${escapeHtml(stageLabel(stage, 'en'))}</option>`).join('')}</select></div>
       <div class="field"><label for="lang">Language</label><select id="lang" name="lang"><option value="en"${pick('lang', 'en')}>English</option><option value="tr"${pick('lang', 'tr')}>Türkçe</option></select></div></div>
       <div class="field"><label for="text">Public wording</label><textarea id="text" name="text" maxlength="1000" required>${value('text')}</textarea></div>
       <div class="grid"><div class="field"><label for="reason">Reason</label><select id="reason" name="reason">${EDITORIAL_REASONS.map((reason) => `<option value="${reason}"${pick('reason', reason)}>${reason.replace(/-/gu, ' ')}</option>`).join('')}</select></div>
       <div class="field"><label for="next">Next update in UTC</label><input id="next" name="next" value="${value('next')}" aria-describedby="utc-format" placeholder="2026-12-01T10:33:00Z"></div>
+      <div class="field"><label for="begins">Maintenance starts in UTC</label><input id="begins" name="begins" value="${value('begins')}" placeholder="YYYY-MM-DDTHH:MM:SSZ"></div>
+      <div class="field"><label for="ends">Maintenance ends in UTC</label><input id="ends" name="ends" value="${value('ends')}" placeholder="YYYY-MM-DDTHH:MM:SSZ"></div>
       <div class="field"><label for="source">Source revision for a correction or translation</label><input id="source" name="source" type="number" min="1" value="${value('sourceRevision')}"></div></div>
       <p id="utc-format" class="muted">Use YYYY-MM-DDTHH:MM:SSZ. Leave the next update empty for resolved and scheduled reports.</p>
       ${mayPublish ? `<label><input type="checkbox" name="notify" value="yes"${draft.notify === true ? ' checked' : ''}> Request a subscriber notice after publication</label>` : ''}
@@ -375,7 +388,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
       <p class="notice-copy" lang="${competing.lang}">${escapeHtml(competing.text)}</p></section>` : '';
-    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records, session), conflict ? 412 : message ? 422 : 200);
+    return c.html(staffHtml(page.title_en, warning + summary + caseList + comparison + form + verification + records + numericPanel, session), conflict ? 412 : message ? 422 : 200);
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
@@ -415,6 +428,27 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     return c.redirect(`/staff/pages/${env}/${page}`, 303);
   });
 
+  app.post('/staff/pages/:env/:page/numeric', async (c) => {
+    const session = user(c);
+    const { env, page } = c.req.param();
+    const target = scopeFor(session, env, page);
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    access.requireGrant(session, target.scope, ['org_admin']);
+    const option = field(form, 'choice');
+    const granularity: 'day' | 'month' | null = option === 'day' || option === 'month' ? option : null;
+    const choice = { approved: granularity !== null, granularity, reason: field(form, 'reason') };
+    const change = numeric.change(target.scope, choice);
+    const action = field(form, 'action');
+    let approval = field(form, 'approval');
+    if (action === 'request') approval = controls.request(session, change);
+    else if (action === 'approve') controls.approve(session, approval, change);
+    else if (action === 'apply') numeric.apply(session, target.scope, approval, choice);
+    else throw new AppError(422, 'invalid', 'choose an approval action');
+    return c.html(staffHtml('Public measurement decision', `<p>Approval reference <code>${escapeHtml(approval)}</code></p>
+      <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
+  });
+
   app.post('/staff/pages/:env/:page/preview', async (c) => {
     const session = user(c);
     const { env, page } = c.req.param();
@@ -422,10 +456,12 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const form = await readForm(c, MAX_FORM);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     const source = field(form, 'source');
+    const begins = field(form, 'begins');
+    const ends = field(form, 'ends');
     const command = {
       schema: '1.0', action: field(form, 'action'), report: field(form, 'report'), stage: field(form, 'stage'),
       keys: form.getAll('keys'), lang: field(form, 'lang'), text: field(form, 'text'), notify: field(form, 'notify') === 'yes',
-      reason: field(form, 'reason'), next: field(form, 'next') || null, ...(source ? { sourceRevision: Number(source) } : {}),
+      reason: field(form, 'reason'), next: field(form, 'next') || null, ...(source ? { sourceRevision: Number(source) } : {}), ...(begins || ends ? { begins, ends } : {}),
     };
     try { validateEditorialCommandV1(command); }
     catch (error) {
@@ -449,6 +485,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     return staffHtml(title, `<p><strong>Page</strong> ${escapeHtml(target.title_en)} · <strong>Environment</strong> ${escapeHtml(env)}</p>
       <section class="card"><h2>${escapeHtml(stageLabel(command.stage, command.lang))}</h2>
       <p>${escapeHtml(affected.join(', '))}</p><p lang="${command.lang}" class="notice-copy">${escapeHtml(command.text)}</p>
+      ${command.beginsAt !== undefined && command.endsAt !== undefined ? `<p>Maintenance ${timeTag(formatUtc(command.beginsAt))} – ${timeTag(formatUtc(command.endsAt))}</p>` : ''}
       ${command.nextAt !== null ? `<p>Next update ${timeTag(formatUtc(command.nextAt))}</p>` : ''}
       <p>${command.notify ? 'Subscriber notice requested' : 'Subscriber notice disabled'}</p>
       <p>Editorial version ${escapeHtml(expected)} · Submission reference <code>${escapeHtml(intent)}</code></p></section>

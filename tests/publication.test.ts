@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,6 +10,7 @@ import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
+import { addConsentRoutes } from '../src/web/consent.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 
@@ -28,8 +29,8 @@ function fixture(t: TestContext) {
     ],
   }));
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
-  const app = createPublicApp(config, bindings);
-  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator);
+  const app = createPublicApp(config, bindings, runtime.consent);
+  const staffApp = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator, runtime.numeric);
   t.after(() => {
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -403,4 +404,102 @@ test('malformed authenticated intake consumes rolling quota without unbounded th
   assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM intake_attempts')!.n, 60);
   assert.equal(f.stores.registry.get<{ n: number }>(`SELECT COUNT(*) AS n FROM audit_events
     WHERE action = 'intake.denied' AND json_extract(detail_json, '$.code') = 'throttled'`)!.n, 1);
+});
+
+test('synthetic consent rotates confirmation, isolates page proof and honors intentional withdrawal', async (t) => {
+  const f = fixture(t);
+  f.projector.publish(f.alpha);
+  f.projector.publish(f.beta);
+  const service = createIngestApp(f.config, f.intake);
+  addConsentRoutes(service, f.config, f.consent);
+  const origin = 'http://alpha.localhost';
+  const form = new URLSearchParams({ email: 'Synthetic@Example.TEST', keys: 'entry', incidents: 'yes', lang: 'tr' });
+  const submit = () => f.app.request(`${origin}/subscribe`, {
+    method: 'POST', headers: { origin }, body: form,
+  });
+  assert.match(await (await f.app.request(`${origin}/subscribe?lang=tr`)).text(), /Sentetik e-posta adresi/u);
+  assert.equal((await submit()).status, 202);
+  assert.equal((await submit()).status, 202);
+  assert.equal((await f.app.request(`${origin}/subscribe`, { method: 'POST', headers: { origin: 'http://beta.localhost' }, body: form })).status, 403);
+  const messages = readdirSync(f.config.mailDir).map((name) => JSON.parse(readFileSync(path.join(f.config.mailDir, name), 'utf8')) as {
+    to: string; verificationUrl: string;
+  });
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0]?.to, 'Synthetic@example.test');
+  const pending = f.stores.environment(f.alpha.envId).get<{ verification_digest: string }>(
+    'SELECT verification_digest FROM verification_challenges')!;
+  const proofs = messages.map((mail) => new URL(mail.verificationUrl).searchParams.get('proof')!);
+  const [first, second] = proofs;
+  assert.ok(first && second);
+  const confirm = (proof: string) => service.request(`http://${f.config.serviceHost}:8787/consent/confirm`, {
+    method: 'POST', headers: { origin: `http://${f.config.serviceHost}:8787` }, body: new URLSearchParams({ proof, lang: 'tr' }),
+  });
+  assert.doesNotMatch(pending.verification_digest, new RegExp(first.split('.').at(-1)!));
+  const responses = [await confirm(first), await confirm(second)];
+  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 404]);
+  const accepted = (await responses.find((response) => response.status === 200)?.text())!;
+  const management = decodeURIComponent(/preferences\?proof=([^"]+)/u.exec(accepted)?.[1] ?? '');
+  assert.match(accepted, /Abonelik doğrulandı/u);
+  assert.equal(f.consent.status(management)?.lang, 'tr');
+  assert.equal(f.consent.status(management.replace(f.alpha.pageId, f.beta.pageId)), undefined);
+  const unsubscribeUrl = `http://${f.config.serviceHost}:8787/consent/unsubscribe?proof=${encodeURIComponent(management)}`;
+  assert.equal((await service.request(unsubscribeUrl)).status, 200);
+  assert.equal(f.consent.status(management)?.incidents, true);
+  assert.equal((await service.request(unsubscribeUrl, { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) })).status, 204);
+  assert.equal(f.consent.status(management), undefined);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ contact_cipher: string | null }>('SELECT contact_cipher FROM subscriptions')?.contact_cipher, null);
+});
+
+test('maintenance time boundaries and immutable history remain visible without a scheduler or script', async (t) => {
+  const f = fixture(t);
+  const people = await authorizePublisher(f);
+  const body = {
+    schema: '1.0', action: 'publish', report: 'planned-work', stage: 'scheduled', keys: ['billing'],
+    lang: 'en', text: 'Billing maintenance is scheduled.', reason: 'maintenance', notify: false, next: null,
+    begins: '2026-12-01T10:01:00Z', ends: '2026-12-01T10:02:00Z',
+  };
+  f.editorial.submit({ session: people.publisherLogin.session, envId: f.alpha.envId, pageId: f.alpha.pageId, expected: 0, intent: 'maintenance-one', body });
+  f.projector.publish(f.alpha);
+  assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Scheduled · Billing/u);
+  f.move(60_000);
+  assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Maintenance in progress/u);
+  f.maintenance.run(f.alpha.envId);
+  f.move(60_000);
+  f.maintenance.run(f.alpha.envId);
+  f.projector.publish(f.alpha);
+  const history = await (await f.app.request('http://alpha.localhost/history?zone=Europe%2FIstanbul')).text();
+  assert.match(history, /Awaiting verification/u);
+  assert.match(history, /UTC\+03:00/u);
+  assert.match(history, /No observation history/u);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 3);
+});
+
+test('dual-controlled numeric approval is scoped to HTML and revocation immediately gates a learned snapshot', async (t) => {
+  const f = fixture(t);
+  f.move(21 * 60_000);
+  const people = await users(f);
+  const database = f.stores.environment(f.alpha.envId);
+  const id = database.get<{ id: string }>('SELECT id FROM components WHERE key = ?', ['entry'])!.id;
+  for (let i = 1; i <= 20; i += 1) {
+    database.run('INSERT INTO minute_history (slot,component_id,edition,state,detail_json) VALUES (?,?,?,?,?)',
+      [f.config.clock() - i * 60_000, id, 'revised', 'operational', '{}']);
+  }
+  f.projector.publish(f.alpha);
+  assert.doesNotMatch(await (await f.app.request('http://alpha.localhost/history')).text(), /100\.000%/u);
+  const choice = { approved: true, granularity: 'day', reason: 'Synthetic measurement approval' } as const;
+  const change = f.numeric.change(f.alpha, choice);
+  const approval = f.controls.request(people.requester.session, change);
+  f.controls.approve(people.reviewer.session, approval, change);
+  f.numeric.apply(people.requester.session, f.alpha, approval, choice);
+  f.projector.publish(f.alpha);
+  const numeric = await f.app.request('http://alpha.localhost/history');
+  assert.equal(numeric.headers.get('cache-control'), 'no-store');
+  assert.match(await numeric.text(), /100\.000%/u);
+  assert.doesNotMatch(await (await f.app.request('http://alpha.localhost/v1/status')).text(), /100\.000%/u);
+  const off = { approved: false, granularity: null, reason: 'Synthetic revocation' } as const;
+  const revoke = f.numeric.change(f.alpha, off);
+  const request = f.controls.request(people.requester.session, revoke);
+  f.controls.approve(people.reviewer.session, request, revoke);
+  f.numeric.apply(people.requester.session, f.alpha, request, off);
+  assert.doesNotMatch(await (await f.app.request('http://alpha.localhost/history')).text(), /100\.000%/u);
 });
