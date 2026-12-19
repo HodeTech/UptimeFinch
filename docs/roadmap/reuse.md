@@ -10,7 +10,7 @@ Consider R14 feeds only after a confirmed polling use case and revision contract
 
 ## First-period comparison · local rehearsal
 
-Use the signed-off pilot period and matched revisions before considering expansion. A local replay of seven eligible Join A minutes covered six, with one unknown from privacy withholding. The fixture sent zero notices. It supplies no observations of provider error rate, false-alarm rate, opt-out latency or recipient frequency. The pilot planning figures remain $13.23/month for edge and $26.23/month for the portable design. They are estimates under the published assumptions.
+Use the signed-off pilot period and matched revisions before considering expansion. A local replay of seven eligible Join A minutes covered six, with one unknown from privacy withholding. The observation replay sent zero notices. A separate approved local notice reached the single matching Join A subscriber. The pilot planning figures remain $13.23/month for edge and $26.23/month for the portable design. Provider error rate, false alarms, opt-out delay and recipient frequency still need pilot observations.
 
 | Input to expansion decision | Evidence still required |
 | --- | --- |

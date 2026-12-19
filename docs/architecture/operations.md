@@ -16,7 +16,7 @@ Use UTC clocks. For percentiles apply M1 nearest rank. At small counts show indi
 
 ## Capacity and alarms
 
-Plan to the [cost workloads](../research/cost.md). Qualify a 10× normal intake burst for five minutes, complete reordering of a closed slot, 20 concurrent probe starts per runner and at least 120 public requests/s sustained during a simulated wave with short 1,200/s bursts. These are trial loads. No measurements yet. Capture tail latency, queue depths, database busy time, memory, location misses and cost deltas. Include cold caches.
+Plan to the [cost workloads](../research/cost.md). Qualify a 10× normal intake burst for five minutes, complete reordering of a closed slot, 20 concurrent probe starts per runner and at least 120 public requests/s sustained during a simulated wave with short 1,200/s bursts. These are external trial loads. The local reference measured paced and queued in-process reads, durable intake receipts and modeled costs. See [local evidence](../roadmap/implementation-evidence.md#step-7--qualification-accessibility-and-opening). Capture tail latency, queue depths, database busy time, memory, location misses and cost deltas. Include cold caches.
 
 - Duty responder watches outside failures, probe skew and missing slots. Trigger on a single missed runner or a stale page. Verify using a second vantage. Clear on three fresh cycles. A missing watchdog heartbeat goes to an independent staff route.
 - Platform operator watches oldest unprocessed cursor, failed projection and recovery checkpoint age. At a minute of cursor lag or checkpoint older than an hour, isolate the failed job, protect live evidence and defer noncritical history. Retry bounded batches by fence. A stale snapshot takes precedence over a green dashboard.

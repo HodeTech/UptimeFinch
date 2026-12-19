@@ -4,6 +4,8 @@
 
 All work requires appropriate owner authorization. External conditions in the [phase plans](README.md) still apply even where internal dependencies are empty. Each proof is expected evidence. On failure stop the affected path, retain the prior compatible release and record a new verdict. See [requirement coverage](verification.md).
 
+The local work authorized for ST-00-01 through ST-06-03 is complete. The [eight implementation steps](implementation-plan.md#delivery-steps) map these IDs to code, reviewed fixes and command results in the [evidence register](implementation-evidence.md). Hosted pilot gates, opening and real education adoption remain Planned.
+
 ## Validate
 
 | Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |

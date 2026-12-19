@@ -2,7 +2,7 @@
 
 StatusTide is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
-**Local reference implementation · 2026-12-19.** The deterministic M1 engine and v1 fixtures are available for synthetic qualification. Follow the [implementation plan](docs/roadmap/implementation-plan.md), [task register](docs/roadmap/tasks.md) and [local evidence register](docs/roadmap/implementation-evidence.md) for the current scope and operational gates.
+**Local reference implementation · 2026-12-19.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) tracks production acceptance separately.
 
 ## Start here
 
@@ -34,3 +34,5 @@ Open the addresses printed by the seed command. It creates two separate syntheti
 The staff workspace includes synthetic domain proof and local mail controls. Local send authority starts held. The publisher can review the current snapshot before independently authorized delivery. The seed also creates separate bulletin custody files. Run `npm start -- --bulletin` with `STATUSTIDE_BULLETIN_DIR` to serve only those public bulletin files. The bulletin publisher uses `npm run publish:bulletin -- CUSTODY.json COPY.json`, with reviewed `text`, `lang` and UTC `nextCheck` in the copy file. Publication rotates the custody token in the protected file.
 
 For a synthetic continuity rehearsal, run `npm run archive -- capture alpha-review` and `npm run archive -- restore alpha-review`. Restore creates a fresh temporary environment and reports checkpoint age and the restored measurement watermark. Archived contacts require re-verification, copied public material remains held for disclosure review and send authority starts disabled. Use `npm run archive -- retain alpha-review` to apply the synthetic retention window after verifying a recent encrypted archive.
+
+Run `npm run qualify:local` from a clean committed revision to assemble the local candidate and reproduce opening and rollback with sends held. Run `npm run rehearse:education` for cohort suppression, scoped local delivery and retirement. To inspect both products manually, use `npm run seed -- education` in a fresh data directory. The [onboarding guide](docs/integrations/onboarding.md#local-retirement-rehearsal) documents separate bulletin custody and retirement review.
