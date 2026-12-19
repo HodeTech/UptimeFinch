@@ -1,9 +1,11 @@
 import { isContractId } from '../domain/contracts.ts';
+import { canonicalizeHostname } from '../domain/domains.ts';
+import { randomUUID } from 'node:crypto';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Binding } from './registry.ts';
-import { PublishedBindings } from './bindings.ts';
-import type { WatchdogResult } from './domains.ts';
+import { bindingIdentity, PublishedBindings } from './bindings.ts';
+import { outsideReadback } from './domains.ts';
 
 export const JOINT_CASES = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7'] as const;
 export type JointCase = typeof JOINT_CASES[number];
@@ -53,31 +55,38 @@ export async function rehearseOpening(input: {
   authority: { mode: 'local-synthetic'; candidateId: string; expectedHost: string; authorizedBy: string };
   bindings: PublishedBindings;
   next: Binding;
-  readback: () => Promise<readonly WatchdogResult[]>;
+  clock: () => number;
+  readback: Pick<Parameters<typeof outsideReadback>[0], 'a' | 'b'>;
   sendsHeld: () => boolean;
 }) {
   const { candidate, authority, next, bindings } = input;
+  const fallbackHost = new URL(next.fallbackUrl).hostname;
   if (authority.mode !== 'local-synthetic' || authority.candidateId !== candidate.id || authority.expectedHost !== next.hostname ||
       !isContractId(authority.authorizedBy) || !candidate.localReady || !next.hostname.endsWith('.localhost') ||
-      next.hostname.endsWith('-bulletin.localhost') || !input.sendsHeld()) {
+      canonicalizeHostname(next.hostname) !== next.hostname || next.hostname.endsWith('-bulletin.localhost') ||
+      !fallbackHost.endsWith('-bulletin.localhost') || !input.sendsHeld()) {
     throw new AppError(403, 'scope', 'local opening authorization and a complete synthetic candidate are required');
   }
   const previous = bindings.find(next.hostname);
   if (previous && (previous.envId !== next.envId || previous.pageId !== next.pageId)) {
     throw new AppError(409, 'conflict', 'another audience owns this host');
   }
+  const trial = { ...next, trial: `opening-${randomUUID()}` };
+  const ownsTrial = () => bindings.find(next.hostname)?.trial === trial.trial;
+  bindings.publish(trial, trial.expiresAt ?? undefined);
   try {
-    bindings.publish(next, next.expiresAt ?? undefined);
-    const reads = await input.readback();
-    const distinct = new Set(reads.map((row) => row.vantage));
-    if (reads.length !== 2 || distinct.size !== 2 || !distinct.has('a') || !distinct.has('b') ||
-        reads.some((row) => row.main !== 'fresh' || row.fallback !== 'readable') || !input.sendsHeld()) {
+    const reads = await outsideReadback({ mainHost: trial.hostname, fallbackHost, page: trial.publicKey,
+      clock: input.clock, binding: bindingIdentity(trial), ...input.readback });
+    if (!ownsTrial() || reads.some((row) => row.main !== 'fresh' || row.fallback !== 'readable') || !input.sendsHeld()) {
       throw new AppError(409, 'conflict', 'opening readback or held send state failed');
     }
+    bindings.publish({ ...trial, trial: undefined }, trial.expiresAt ?? undefined);
     return { opened: true as const, reads, sendsHeld: true, externalOpening: 'held' as const };
   } catch (error) {
-    if (previous) bindings.publish(previous, previous.expiresAt ?? undefined);
-    else bindings.withdraw(next.hostname);
+    if (ownsTrial()) {
+      if (previous) bindings.publish(previous, previous.expiresAt ?? undefined);
+      else bindings.withdraw(next.hostname);
+    }
     throw error;
   }
 }
@@ -88,11 +97,16 @@ export function monthlyPlanningCost(input: {
   const events = 43_200 * (2 * input.probeTargets + input.trafficSeries);
   const invocations = events + input.pageViews + 43_200 * input.pages + 3 * input.deliveryIntents + 100_000 * input.pages;
   const databaseWrites = 8 * events + 12 * input.deliveryIntents + 200_000 * input.pages;
+  const databaseReads = 50 * events + 20 * input.deliveryIntents + 1_000_000 * input.pages;
+  const databaseGb = events * 7 / 30 * 0.000001 + 0.5 * input.pages;
+  const databaseExcess = 0.001 * Math.max(databaseReads / 1e6 - 25_000, 0) +
+    Math.max(databaseWrites / 1e6 - 50, 0) + 0.75 * Math.max(databaseGb - 5, 0);
   const compute = 0.30 * Math.max(invocations / 1e6 - 10, 0) + 0.02 * Math.max(5 * invocations / 1e6 - 30, 0);
   const notices = 0.00016 * input.deliveryIntents + 0.0000006 * Math.max(input.deliveryIntents - 100_000, 0);
   const archive = 0.023 * input.archiveGb + 0.009 * input.pages;
   return {
-    model: 'roadmap planning inputs', events, invocations, databaseWrites,
-    monthlyUsd: Math.round((13 + compute + notices + archive) * 100) / 100,
+    model: 'roadmap planning inputs', events, invocations, databaseWrites, databaseReads, databaseGb, databaseExcess,
+    edgeMonthlyUsd: Math.round((13 + compute + databaseExcess + notices + archive) * 100) / 100,
+    portableMonthlyUsd: Math.round((26 + notices + archive) * 100) / 100,
   };
 }

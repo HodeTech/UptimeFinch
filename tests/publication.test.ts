@@ -657,11 +657,25 @@ test('local release requires version-pinned authority and restores the prior bin
   const passed = localCandidate({ ...options, evidence: JOINT_CASES.map((caseId) => ({ case: caseId, passed: true, source: 'Qualified local fixture' })) });
   const next = { ...previous, generation: previous.generation + 1 };
   const authority = { mode: 'local-synthetic' as const, candidateId: passed.id, expectedHost: next.hostname, authorizedBy: 'review-owner' };
-  const input = { bindings: f.bindings, next, authority, sendsHeld: () => true,
-    readback: async () => [{ vantage: 'a' as const, main: 'unavailable' as const, fallback: 'readable' as const }] };
+  const unavailable = async () => new Response(null, { status: 503 });
+  const input = { bindings: f.bindings, next, authority, sendsHeld: () => true, clock: f.config.clock,
+    readback: { a: unavailable, b: unavailable } };
   await assert.rejects(rehearseOpening({ ...input, candidate: incomplete }), AppError);
   await assert.rejects(rehearseOpening({ ...input, candidate: passed }), AppError);
   assert.equal(f.bindings.find(next.hostname)?.generation, previous.generation);
+  const withdraw = async () => {
+    f.bindings.withdraw(next.hostname);
+    return unavailable();
+  };
+  await assert.rejects(rehearseOpening({ ...input, candidate: passed, readback: { a: withdraw, b: unavailable } }), AppError);
+  assert.equal(f.bindings.find(next.hostname), undefined);
+  f.bindings.publish(previous);
+  const supersede = async () => {
+    f.bindings.publish({ ...next, generation: 3 });
+    return unavailable();
+  };
+  await assert.rejects(rehearseOpening({ ...input, candidate: passed, readback: { a: supersede, b: unavailable } }), AppError);
+  assert.equal(f.bindings.find(next.hostname)?.generation, 3);
   assert.equal(passed.publicOpening, 'held');
   assert.ok(passed.externalGates.length > 0);
 });

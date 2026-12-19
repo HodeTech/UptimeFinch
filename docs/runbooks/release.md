@@ -10,6 +10,6 @@
 
 ## Local qualification and opening rehearsal
 
-Run `npm run qualify:local` from the candidate revision. The command checks the repository, replays observation loss, measures 50, 150 and 300 synthetic terminal outcomes, reads the scoped page under a burst, verifies independent bulletin readback and exercises rollback. Its report records a local result per H case alongside the unverified joint gate. The cost row uses the repository planning model.
+Run `npm run qualify:local` on a clean committed candidate. The command checks the repository, replays observation loss and measures 50, 150 and 300 synthetic terminal outcomes. It records paced and queued in-process reads, first-reader timing with the operating system cache uncontrolled, a combined-loss timeline, reverse exporter loss, separate bulletin readback and rollback. Its report records a local result per H case alongside the unverified joint gate. The cost row uses the edge and portable planning models under their sizing assumptions. External traffic, representative readers and production contention require separate evidence.
 
 Run `STATUSTIDE_BROWSER=/path/to/chromium npm run check:ui` for the local 320 CSS-pixel, keyboard skip link and accessibility-tree smoke checks. A local opening requires an explicit candidate-bound synthetic authorization and successful readback. Public opening remains held until accountable owners attach external evidence and independent approval.

@@ -4,11 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { setTimeout as wait } from 'node:timers/promises';
 import { createConfig } from '../src/config.ts';
 import { nearestRankPercentile } from '../src/domain/m1/index.ts';
-import { MINUTE_MS, parseUtc } from '../src/domain/time.ts';
-import { RelaviumExporter, syntheticRelavium } from '../src/integrations/relavium.ts';
-import { randomToken } from '../src/lib/crypto.ts';
+import { formatUtc, MINUTE_MS, parseUtc } from '../src/domain/time.ts';
+import { GatewayReadiness, relaviumReadinessApp, RelaviumExporter, syntheticRelavium } from '../src/integrations/relavium.ts';
+import { randomToken, totpCode } from '../src/lib/crypto.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { bindingIdentity, PublishedBindings } from '../src/services/bindings.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
@@ -27,6 +28,7 @@ function run(args: string[]) {
 }
 
 const revision = run(['git','rev-parse','HEAD']).trim();
+assert.equal(run(['git','status','--porcelain']), '', 'Qualify a clean, committed candidate.');
 const suite = run(['npm','run','check']);
 const rehearsalText = run(['npm','run','rehearse:observe']);
 const rehearsal = JSON.parse(rehearsalText.slice(rehearsalText.indexOf('{'))) as { rows: { state: string; publicNotices: number }[] };
@@ -39,7 +41,8 @@ try {
   const first = now + MINUTE_MS;
   const setup = syntheticRelavium(runtime.registry, runtime.intake, first);
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
-  const reader = createPublicApp(config, bindings, runtime.consent);
+  const reader = createPublicApp(config, bindings);
+  const secondReader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
   const ingest = createIngestApp(config, runtime.intake);
   const token = await runtime.intake.token(setup.credentials.exporter);
   const exporter = new RelaviumExporter(setup.scope, config.clock);
@@ -82,59 +85,147 @@ try {
   const bulletinToken = bulletin.provision(fallback, publisher, 'Local independent bulletin', `http://${mainHost}:${config.port}/`);
   const independent = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);
   const expected = bindings.find(mainHost)!;
-  const localRead = async (host: string, route: string) => independent.read(host) ?? reader.request(`http://${host}${route}`);
+  const clients = {
+    a: async (host: string, route: string) => independent.read(host) ?? reader.request(`http://${host}${route}`),
+    b: async (host: string, route: string) => new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock).read(host)
+      ?? secondReader.request(`http://${host}${route}`),
+  };
   const probe = () => outsideReadback({ mainHost, fallbackHost: fallback, page: 'status', clock: config.clock,
-    binding: bindingIdentity(expected), a: localRead, b: localRead });
-
-  function record(test: string) { return suite.includes(`# Subtest: ${test}`); }
-  const scenarios = [
-    { case: 'H1', passed: record('November gateway month arithmetic matches the worked examples'), source: 'M1 month, overlap and gap vectors' },
-    { case: 'H2', passed: record('Relavium staged map shows family-only failure while gateway and catalog remain available'), source: 'Relavium terminal and family fixture' },
-    { case: 'H3', passed: record('ingestion commits a durable receipt and refuses conflicting or revoked replays'), source: 'Workload contract, scope and revisions' },
-    { case: 'H4', passed: samples.length === 3, source: '50, 150 and 300 synthetic terminal outcomes per bucket' },
-    { case: 'H5', passed: record('synthetic domain proof, independent bulletin and two outside reads survive withdrawal'), source: 'Separate local custody and loss rehearsal' },
-    { case: 'H6', passed: record('asynchronous export keeps retry identity, bounded buffering and expiry separate from product work'), source: 'Exporter interruption and bounded local buffer' },
-    { case: 'H7', passed: record('synthetic consent rotates confirmation, isolates page proof and honors intentional withdrawal') &&
-        record('maintenance time boundaries and immutable history remain visible without a scheduler or script'), source: 'EN/TR reader, consent, projection and lifecycle fixtures' },
-  ] as const;
-  const candidate = localCandidate({ revision, fixture: 'local-qualification-one', map: 'review-map-one', method: 'M1', evidence: scenarios });
+    binding: bindingIdentity(expected), ...clients });
   const sendsHeld = () => db.get<{ enabled: number }>('SELECT enabled FROM send_authority WHERE id=1')?.enabled === 0;
+
+  const [owner, reviewer] = await runtime.staff.bootstrap(setup.scope.orgId, [
+    { email: 'qualification-owner@example.test', displayName: 'Qualification owner' },
+    { email: 'qualification-reviewer@example.test', displayName: 'Qualification reviewer' },
+  ]);
+  assert.ok(owner && reviewer);
+  async function staffLogin(account: typeof owner) {
+    assert.ok(account);
+    const challenge = await runtime.staff.beginLogin(account.email, account.password);
+    return runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, config.clock() - 30_000));
+  }
+  const request = await staffLogin(owner);
+  const review = await staffLogin(reviewer);
+  runtime.staff.reverify(request.session, totpCode(owner.totpSecret, config.clock()));
+  runtime.staff.reverify(review.session, totpCode(reviewer.totpSecret, config.clock()));
+  const comms = await runtime.staff.invite(request.session, setup.scope.orgId, 'qualification-publisher@example.test', 'Qualification publisher');
+  const until = now + 60 * MINUTE_MS;
+  const grant = runtime.controls.roleGrantChange(comms.id, 'communications_owner', setup.scope, until);
+  const approval = runtime.controls.request(request.session, grant);
+  runtime.controls.approve(review.session, approval, grant);
+  runtime.controls.grant(request.session, approval, comms.id, 'communications_owner', setup.scope, until);
+  const loss = [{ at: formatUtc(now), event: 'Synthetic product reader and identity unavailable' }];
+  const unavailableProduct = { read: () => new Response(null, { status: 503 }), authenticate: () => new Response(null, { status: 503 }) };
+  assert.equal(unavailableProduct.read().status, 503);
+  assert.equal(unavailableProduct.authenticate().status, 503);
+  const publisherSession = await staffLogin(comms);
+  runtime.editorial.submit({ session: publisherSession.session, envId: setup.scope.envId, pageId: setup.scope.pageId,
+    expected: 0, intent: 'combined-loss-intent', body: { schema: '1.0', action: 'publish', stage: 'investigating',
+      report: 'combined-loss', keys: ['sign-in'], lang: 'en', text: 'Review of the synthetic sign-in path is in progress.',
+      reason: 'uncertain-impact', notify: false, next: formatUtc(now + 15 * MINUTE_MS) } });
+  runtime.projector.publish(setup.scope);
+  assert.match(await (await reader.request(`http://${mainHost}/`)).text(), /synthetic sign-in path/u);
+  loss.push({ at: formatUtc(now), event: 'Separate local staff sign-in and scoped publication succeeded' });
   bindings.withdraw(mainHost);
   const failed = await probe();
   assert.ok(failed.every((item) => item.main === 'unavailable' && item.fallback === 'readable'));
   bulletin.publish({ hostname: fallback, publisher, token: bulletinToken, expected: 1,
     text: 'The primary synthetic status reader is unavailable. The next check is scheduled.', lang: 'en', nextCheck: now + MINUTE_MS });
-  const opening = await rehearseOpening({ candidate, authority: { mode: 'local-synthetic', candidateId: candidate.id,
-    expectedHost: mainHost, authorizedBy: 'qualification-publisher' }, bindings, next: expected, readback: probe, sendsHeld });
-  const coldStart = performance.now();
-  const cold = await reader.request(`http://${mainHost}/v1/status`);
-  const coldMs = performance.now() - coldStart;
-  const responseBytes = Buffer.byteLength(await cold.text());
+  assert.match(await (await clients.b(fallback, '/')).text(), /primary synthetic status reader is unavailable/u);
+  loss.push({ at: formatUtc(now), event: 'Withdrawn main reader, separately authenticated bulletin readable' });
+
+  const readiness = new GatewayReadiness(config.clock);
+  const productReader = relaviumReadinessApp(readiness);
+  readiness.refresh(true);
+  const productDuringLoss = await productReader.request('/health/ready');
+  assert.equal(productDuringLoss.status, 200);
+  assert.deepEqual(await productDuringLoss.json(), { ready: true });
+  assert.equal(exporter.buffer.size, 0);
+  const reverse = new RelaviumExporter(setup.scope, config.clock);
+  const reverseSlot = first + 4 * MINUTE_MS;
+  now = reverseSlot + 5_000;
+  assert.ok(reverse.observe({ attempt: 'reverse-product-transaction', route: 'fixture-route-a', operation: 'stream',
+    terminalAt: now, result: 'ok', firstMs: 300, finishMs: 900 }));
+  now = reverseSlot + MINUTE_MS;
+  reverse.close(reverseSlot, true);
+  await reverse.buffer.drain(async () => ({ status: 503 }));
+  assert.equal(reverse.buffer.size, 4);
+  assert.equal(reverse.buffer.counters.retries, 4);
+  readiness.refresh(true);
+  assert.equal((await productReader.request('/health/ready')).status, 200);
+  now += 15 * MINUTE_MS;
+  assert.equal(await reverse.buffer.drain(async () => assert.fail('expired work must not be sent')), 0);
+  assert.equal(reverse.buffer.counters.expired, 4);
+  const reverseLoss = { modeledProductReadinessHttp: 200, locallyCollectedTransactions: 1, retryQueued: 4, expiredWithoutSend: 4 };
+  for (const component of new Set(setup.registrations.map((item) => item.componentId))) {
+    db.run('UPDATE component_display SET last_at=?,watermark=? WHERE component_id=?', [now, now, component]);
+  }
+  runtime.projector.publish(setup.scope);
+  bindings.withdraw(mainHost);
+
+  function record(test: string) {
+    return suite.split('\n').some((line) => /^ok \d+ - /u.test(line) && line.replace(/^ok \d+ - /u, '') === test);
+  }
+  const scenarios = [
+    { case: 'H1', passed: record('November gateway month arithmetic matches the worked examples'), source: 'M1 month, overlap and gap vectors' },
+    { case: 'H2', passed: record('Relavium staged map shows family-only failure while gateway and catalog remain available'), source: 'Relavium terminal and family fixture' },
+    { case: 'H3', passed: record('ingestion commits a durable receipt and refuses conflicting or revoked replays'), source: 'Workload contract, scope and revisions' },
+    { case: 'H4', passed: samples.length === 3, source: '50, 150 and 300 synthetic terminal outcomes per bucket with durable intake receipts' },
+    { case: 'H5', passed: loss.length === 3 && sendsHeld(), source: 'Modeled product and identity loss, independent staff publication, main withdrawal and separate bulletin' },
+    { case: 'H6', passed: reverseLoss.expiredWithoutSend === 4, source: 'Fixture readiness and terminal collection during receiver loss, bounded retries and expiry' },
+    { case: 'H7', passed: record('synthetic consent rotates confirmation, isolates page proof and honors intentional withdrawal') &&
+        record('maintenance time boundaries and immutable history remain visible without a scheduler or script') &&
+        record('independent cold reads bind duplicate aliases and stale no-script pages to the correct host'),
+      source: 'EN/TR reader, consent, two-product isolation, projection and lifecycle fixtures' },
+  ] as const;
+  const candidate = localCandidate({ revision, fixture: 'local-qualification-one', map: 'review-map-one', method: 'M1', evidence: scenarios });
+  const authority = { mode: 'local-synthetic' as const, candidateId: candidate.id, expectedHost: mainHost, authorizedBy: comms.id };
+  const coldReader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
+  const opening = await rehearseOpening({ candidate, authority, bindings, next: expected, clock: config.clock, readback: {
+    a: clients.a,
+    b: async (host, route) => {
+      if (host !== mainHost) return clients.b(host, route);
+      return secondReader.request(`http://${host}${route}`);
+    },
+  }, sendsHeld });
+  const read = async (app = reader) => {
+    const start = performance.now();
+    const response = await app.request(`http://${mainHost}/v1/status`);
+    assert.equal(response.status, 200);
+    const bytes = (await response.arrayBuffer()).byteLength;
+    assert.ok(bytes > 0);
+    return { ms: performance.now() - start, bytes };
+  };
+  const cold = await read(coldReader);
   const measured: number[] = [];
   const sustainedStart = performance.now();
-  for (let second = 0; second < 3; second += 1) {
-    const start = performance.now();
-    for (let request = 0; request < 120; request += 1) {
-      const ts = performance.now();
-      assert.equal((await reader.request(`http://${mainHost}/v1/status`)).status, 200);
-      measured.push(performance.now() - ts);
-    }
-    if (second < 2) await new Promise((resolve) => setTimeout(resolve, Math.max(0, 1000 - (performance.now() - start))));
+  const interval = 1_000 / 120;
+  let largestStartDelayMs = 0;
+  for (let index = 0; index < 360; index += 1) {
+    const scheduled = sustainedStart + index * interval;
+    const delay = scheduled - performance.now();
+    if (delay > 0) await wait(delay);
+    largestStartDelayMs = Math.max(largestStartDelayMs, performance.now() - scheduled);
+    measured.push((await read()).ms);
   }
+  await wait(Math.max(0, sustainedStart + 3_000 - performance.now()));
+  const measuredWindowMs = performance.now() - sustainedStart;
   const burstStart = performance.now();
-  const burst = await Promise.all(Array.from({ length: 1200 }, () => reader.request(`http://${mainHost}/v1/status`)));
-  assert.ok(burst.every((result) => result.status === 200));
+  const burst = await Promise.all(Array.from({ length: 1_200 }, () => read()));
   const burstMs = performance.now() - burstStart;
-  const timing = { coldMs, responseBytes, sustainedRequests: measured.length, measuredWindowMs: burstStart - sustainedStart,
+  const timing = { surface: 'in-process reader, OS cache uncontrolled', firstReaderMs: cold.ms, responseBytes: cold.bytes,
+    pacedRequests: measured.length, targetRequestsPerSecond: 120, measuredWindowMs, largestStartDelayMs,
     steadyP95Ms: nearestRankPercentile(measured, 95), burstRequests: burst.length, burstMs, rssBytes: process.memoryUsage().rss };
   bindings.withdraw(mainHost);
-  await assert.rejects(rehearseOpening({ candidate, authority: { mode: 'local-synthetic', candidateId: candidate.id,
-    expectedHost: mainHost, authorizedBy: 'qualification-publisher' }, bindings, next: expected,
-    readback: async () => [{ vantage: 'a', main: 'unavailable', fallback: 'readable' }], sendsHeld }));
+  const unavailable = async () => new Response(null, { status: 503 });
+  await assert.rejects(rehearseOpening({ candidate, authority, bindings, next: expected, clock: config.clock,
+    readback: { a: unavailable, b: clients.b }, sendsHeld }));
   assert.equal(bindings.find(mainHost), undefined);
   console.log(JSON.stringify({
     candidate, commands: ['npm run check', 'npm run rehearse:observe'], passedTests: Number(/^# pass (\d+)$/mu.exec(suite)?.[1]),
-    observation: rehearsal.rows, syntheticWorkloads: samples, timing, opening, rollbackVerified: true,
+    observation: rehearsal.rows, syntheticWorkloads: samples, timing, loss, reverseLoss, opening, rollbackVerified: true,
+    unverifiedCapacity: ['distributed five-minute 10× intake saturation and database contention', '20 concurrent regional starts',
+      'matched Portal with gateway loss under load', 'externally observed cold-cache and burst behavior'],
     pilotCostModel: monthlyPlanningCost({ pages: 1, probeTargets: 5, trafficSeries: 8, pageViews: 100_000, deliveryIntents: 1_100, archiveGb: 2 }),
   }, null, 2));
 } finally {

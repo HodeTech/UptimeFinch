@@ -8,7 +8,9 @@ import { sha256Hex } from '../lib/crypto.ts';
 import { localFallback, type Binding } from './registry.ts';
 
 export function bindingIdentity(binding: Binding): string {
-  return sha256Hex(JSON.stringify([binding.hostname, binding.envId, binding.pageId, binding.id, binding.generation]));
+  const identity = [binding.hostname, binding.envId, binding.pageId, binding.id, binding.generation];
+  if (binding.trial) identity.push(binding.trial);
+  return sha256Hex(JSON.stringify(identity));
 }
 
 /** The reader's only routing data. Each record contains public identifiers and fallback information. */
@@ -21,14 +23,15 @@ export class PublishedBindings {
 
   publish(binding: Binding, expires?: string): void {
     if (!isContractId(binding.envId) || !isContractId(binding.pageId) || !isContractId(binding.id) ||
-        !isContractId(binding.publicKey) || !Number.isSafeInteger(binding.generation) || binding.generation < 1) {
+        !isContractId(binding.publicKey) || !Number.isSafeInteger(binding.generation) || binding.generation < 1 ||
+        (binding.trial !== undefined && !isContractId(binding.trial))) {
       throw new Error('invalid public binding');
     }
     ensureDirectory(this.directory);
     const file = this.file(binding.hostname);
     const bytes = JSON.stringify({
       id: binding.id, envId: binding.envId, pageId: binding.pageId, hostname: binding.hostname,
-      generation: binding.generation, publicKey: binding.publicKey, fallbackUrl: localFallback(binding.fallbackUrl), expires,
+      generation: binding.generation, publicKey: binding.publicKey, fallbackUrl: localFallback(binding.fallbackUrl), expires, trial: binding.trial,
     });
     if (fs.existsSync(file) && fs.statSync(file).isFile() && fs.statSync(file).size === Buffer.byteLength(bytes) &&
         fs.readFileSync(file, 'utf8') === bytes) return;
@@ -47,7 +50,8 @@ export class PublishedBindings {
       const record = JSON.parse(fs.readFileSync(file, 'utf8')) as Binding & { expires?: string };
       if (record.hostname !== hostname || !isContractId(record.envId) || !isContractId(record.pageId) ||
           !isContractId(record.id) || !isContractId(record.publicKey) || !Number.isSafeInteger(record.generation) ||
-          record.generation < 1 || (record.expires && parseUtc(record.expires) <= this.clock())) return undefined;
+          record.generation < 1 || (record.trial !== undefined && !isContractId(record.trial)) ||
+          (record.expires && parseUtc(record.expires) <= this.clock())) return undefined;
       return { ...record, fallbackUrl: localFallback(record.fallbackUrl), expiresAt: record.expires };
     } catch {
       return undefined;

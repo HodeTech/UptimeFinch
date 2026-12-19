@@ -43,14 +43,15 @@ try {
     if (port) break;
   }
   assert.match(port ?? '', /^\d+$/u);
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl: string }[];
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5_000) })).json() as { type: string; webSocketDebuggerUrl: string }[];
   const target = targets.find((entry) => entry.type === 'page');
   assert.ok(target);
   socket = new WebSocket(target.webSocketDebuggerUrl);
   const connected = socket;
   await new Promise<void>((resolve, reject) => {
-    connected.addEventListener('open', () => resolve(), { once: true });
-    connected.addEventListener('error', () => reject(new Error('local browser session failed')), { once: true });
+    const deadline = setTimeout(() => reject(new Error('local browser connection deadline')), 5_000);
+    connected.addEventListener('open', () => { clearTimeout(deadline); resolve(); }, { once: true });
+    connected.addEventListener('error', () => { clearTimeout(deadline); reject(new Error('local browser session failed')); }, { once: true });
   });
   let sequence = 0;
   const responses = new Map<number, (result: unknown, error?: unknown) => void>();
@@ -101,13 +102,20 @@ try {
     const focus = await call<{ result: { value: string } }>('Runtime.evaluate',
       { expression: 'document.activeElement?.getAttribute("href")', returnByValue: true });
     assert.equal(focus.result.value, '#main');
-    process.stdout.write(`${heading}: responsive at 320 CSS pixels, labeled main landmark, keyboard skip link.\n`);
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    const activated = await call<{ result: { value: string } }>('Runtime.evaluate',
+      { expression: 'location.hash', returnByValue: true });
+    assert.equal(activated.result.value, '#main');
+    process.stdout.write(`${heading}: responsive at 320 CSS pixels, labeled main landmark, keyboard skip link activated.\n`);
   }
 } finally {
   socket?.close();
   if (processHandle.exitCode === null && processHandle.pid) {
     await new Promise<void>((resolve) => {
-      processHandle.once('close', () => resolve());
+      const force = setTimeout(() => processHandle.kill('SIGKILL'), 2_000);
+      const deadline = setTimeout(resolve, 4_000);
+      processHandle.once('close', () => { clearTimeout(force); clearTimeout(deadline); resolve(); });
       processHandle.kill();
     });
   }

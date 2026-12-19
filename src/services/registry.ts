@@ -36,6 +36,7 @@ export interface PageRow {
 }
 
 export interface Binding {
+  trial?: string;
   id: string;
   envId: string;
   pageId: string;

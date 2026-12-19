@@ -27,7 +27,10 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     app.get('/subscribe', (c) => respond(c, false));
     app.post('/subscribe', (c) => {
       const binding = bind(c);
-      return binding ? submitEnrollment(c, binding, consent) : c.notFound();
+      return binding ? submitEnrollment(c, binding, consent, (lang) => {
+        const view = files.read(binding, lang);
+        return { title: view.title, choices: view.status.components };
+      }) : c.notFound();
     });
   }
 
