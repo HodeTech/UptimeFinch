@@ -75,7 +75,7 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
       <h2>Export visible content</h2><p>Download the current public component labels and up to 100 retained public updates in the chosen language.</p>
       <p><a class="button secondary" href="${origin}/transfer/export?lang=en">Export English JSON</a>
       <a class="button secondary" href="${origin}/transfer/export?lang=tr">Export Turkish JSON</a></p></section>
-      <section class="card"><h2>Preview an import</h2><p>Paste a StatusTide public transfer file to compare it with this workspace.</p>
+      <section class="card"><h2>Preview an import</h2><p>Paste a UptimeFinch public transfer file to compare it with this workspace.</p>
       <form method="post">${hidden('csrf', session.csrf)}<div class="field"><label for="transfer-json">Public transfer JSON</label>
       <textarea id="transfer-json" name="transfer" rows="8" spellcheck="false" required></textarea></div><button>Preview public content</button></form></section>`, session));
   });
@@ -89,7 +89,7 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
     if (!binding) throw new AppError(409, 'conflict', 'publish an approved snapshot before exporting');
     const lang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
     const body = encodePublicTransfer(binding.hostname, snapshots.read(binding, lang));
-    c.header('Content-Disposition', `attachment; filename="statustide-public-${lang}.json"`);
+    c.header('Content-Disposition', `attachment; filename="uptimefinch-public-${lang}.json"`);
     return c.body(body, 200, { 'Content-Type': 'application/json; charset=UTF-8' });
   });
 

@@ -1,6 +1,6 @@
 # Commercial market and competitor evidence
 
-**Research snapshot · 2026-12-20 · Europe/Istanbul.** Scope covers hosted status pages, monitoring suites, incident suites and selected self-hosted alternatives. Public pricing and official documentation were reviewed. No plans were purchased, accounts created, delivery tested, or private product screens inspected. Use the earlier [inference and pilot research](market.md) for examples of communicating model and regional impact. Use the [commercial proposal](../product/commercialization.md) for StatusTide decisions.
+**Research snapshot · 2026-12-20 · Europe/Istanbul.** Scope covers hosted status pages, monitoring suites, incident suites and selected self-hosted alternatives. Public pricing and official documentation were reviewed. No plans were purchased, accounts created, delivery tested, or private product screens inspected. Use the earlier [inference and pilot research](market.md) for examples of communicating model and regional impact. Use the [commercial proposal](../product/commercialization.md) for UptimeFinch decisions.
 
 ## Hosted products
 
@@ -47,7 +47,7 @@ Use the vendor-hosted preview as a setup pattern, the monitor-to-page connection
 
 ## Build, buy and positioning
 
-| Customer need | Expected baseline | Decision for StatusTide |
+| Customer need | Expected baseline | Decision for UptimeFinch |
 | --- | --- | --- |
 | Public communication | Custom domain, incident timeline, planned maintenance, component groups, history, email and HTTPS. | Put these in Launch with tested EN/TR content, accessible text and explicit unknown coverage. Keep approval and public readback independent. |
 | Reproducible integration | API, prebuilt monitor connector or declarative configuration. | Turn the existing manifest into a reviewed dashboard and CLI workflow with credential issue, drift, staged promotion and withdrawal. Keep the same model for internal and external customers. |

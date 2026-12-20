@@ -10,9 +10,9 @@ export const PLATFORM_SCOPE = { orgId: 'platform-operations' };
 
 /** Local workstation adapter with different identity storage and credentials from the customer portal. */
 export function createPlatformRuntime(customerConfig: AppConfig, env: NodeJS.ProcessEnv = process.env) {
-  const staffOrigin = env.STATUSTIDE_PLATFORM_ORIGIN ?? 'http://admin.statustide.localhost:8788';
+  const staffOrigin = env.UPTIMEFINCH_PLATFORM_ORIGIN ?? 'http://admin.uptimefinch.localhost:8788';
   const origin = new URL(staffOrigin);
-  const proxyPort = env.STATUSTIDE_PLATFORM_PROXY_PORT;
+  const proxyPort = env.UPTIMEFINCH_PLATFORM_PROXY_PORT;
   const localOrigin = origin.hostname.endsWith('.localhost') && !!origin.port;
   const proxiedOrigin = origin.protocol === 'https:' && !origin.port && proxyPort !== undefined && /^\d+$/u.test(proxyPort);
   if (!(proxyPort === undefined ? localOrigin : proxiedOrigin) || origin.hostname.endsWith('-bulletin.localhost') ||
@@ -20,9 +20,9 @@ export function createPlatformRuntime(customerConfig: AppConfig, env: NodeJS.Pro
     throw new Error('platform requires a distinct loopback origin or an HTTPS origin with an explicit loopback proxy port');
   }
   if (origin.hostname !== customerConfig.platformHostname) throw new Error('the customer runtime must reserve the back-office hostname');
-  const secret = env.STATUSTIDE_PLATFORM_SECRET;
+  const secret = env.UPTIMEFINCH_PLATFORM_SECRET;
   if (secret === customerConfig.secret) throw new Error('platform and customer credentials must be distinct');
-  const dataDir = path.resolve(env.STATUSTIDE_PLATFORM_DATA_DIR ?? path.join(customerConfig.dataDir, 'platform-private'));
+  const dataDir = path.resolve(env.UPTIMEFINCH_PLATFORM_DATA_DIR ?? path.join(customerConfig.dataDir, 'platform-private'));
   if (dataDir === customerConfig.dataDir) throw new Error('workforce and customer identity stores must be distinct');
   const config = createConfig({ staffOrigin, port: Number(proxyPort ?? origin.port), secret, clock: customerConfig.clock, dataDir });
   const customerStores = new StoreManager(customerConfig);

@@ -61,7 +61,7 @@ function page(title: string, mark: string, lang: Lang, content: string) {
 }
 
 function unavailablePage(lang: Lang) {
-  return page(COPY[lang].unavailable, 'StatusTide', lang, `<p>${COPY[lang].unavailableHelp}</p>`);
+  return page(COPY[lang].unavailable, 'UptimeFinch', lang, `<p>${COPY[lang].unavailableHelp}</p>`);
 }
 
 function readOptions(form: URLSearchParams): Preferences {
@@ -191,12 +191,12 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
       if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 503)) throw error;
       const lang = locale(form.get('lang'));
       const message = lang === 'tr' ? 'Yeni abonelikler geçici olarak durduruldu.' : 'New subscriptions are temporarily on hold.';
-      return c.html(page(COPY[lang].confirm, 'StatusTide', lang, `<p role="status">${message}</p>`), 503);
+      return c.html(page(COPY[lang].confirm, 'UptimeFinch', lang, `<p role="status">${message}</p>`), 503);
     }
     const lang = verified?.lang ?? locale(form.get('lang'));
     if (!verified) return c.html(unavailablePage(lang), 404);
     const url = `/consent/preferences?proof=${encodeURIComponent(verified.management)}`;
-    return c.html(page(COPY[lang].activated, 'StatusTide', lang, `<p><a href="${url}">${COPY[lang].preferences}</a></p>`));
+    return c.html(page(COPY[lang].activated, 'UptimeFinch', lang, `<p><a href="${url}">${COPY[lang].preferences}</a></p>`));
   });
   function preferences(c: Context, proof: string, lang: Lang, error?: string) {
     const status = consent.status(proof);
@@ -206,7 +206,7 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     const statusPage = consent.managementPageUrl(proof, lang);
     const statusLink = statusPage ? `<p><a href="${escapeHtml(statusPage)}">${copy.statusPage}</a></p>` : '';
     const withdrawal = consent.withdrawalProof(proof) ?? '';
-    return c.html(page(copy.preferences, 'StatusTide', lang, `${error ? `<p class="alert" role="alert">${escapeHtml(error)}</p>` : `<p>${copy.manageHelp}</p>`}${statusLink}<form method="post">
+    return c.html(page(copy.preferences, 'UptimeFinch', lang, `${error ? `<p class="alert" role="alert">${escapeHtml(error)}</p>` : `<p>${copy.manageHelp}</p>`}${statusLink}<form method="post">
       ${hidden('proof', proof)}${formFields(lang, consent.managementChoices(proof, lang), status, undefined, true)}
       <p><button>${copy.save}</button></p></form><hr><div class="actions"><a href="/consent/unsubscribe?proof=${encodeURIComponent(withdrawal)}&amp;lang=${lang}">${copy.stop}</a>
       <form method="post" action="/consent/delete">${hidden('proof', withdrawal)}${hidden('lang', lang)}<button class="secondary">${copy.delete}</button></form></div>`), error ? 422 : 200);
@@ -234,7 +234,7 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     if (!hosted(c)) return c.notFound();
     const lang = locale(c.req.query('lang'));
     const copy = COPY[lang];
-    return c.html(page(copy.stop, 'StatusTide', lang, `<p>${copy.withdrawHelp}</p><form method="post">
+    return c.html(page(copy.stop, 'UptimeFinch', lang, `<p>${copy.withdrawHelp}</p><form method="post">
       ${hidden('proof', c.req.query('proof') ?? '')}${hidden('lang', lang)}<button>${copy.stop}</button></form>`));
   });
   app.post('/consent/unsubscribe', async (c) => {
@@ -247,7 +247,7 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     sameOrigin(c);
     const lang = locale(form.get('lang'));
     consent.withdraw(form.get('proof') ?? '');
-    return c.html(page(COPY[lang].withdraw, 'StatusTide', lang, ''));
+    return c.html(page(COPY[lang].withdraw, 'UptimeFinch', lang, ''));
   });
   app.post('/consent/delete', async (c) => {
     if (!hosted(c)) return c.notFound();
@@ -255,6 +255,6 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     const form = await readForm(c, 4096);
     const lang = locale(form.get('lang'));
     consent.requestDeletion(form.get('proof') ?? '');
-    return c.html(page(COPY[lang].deletion, 'StatusTide', lang, ''));
+    return c.html(page(COPY[lang].deletion, 'UptimeFinch', lang, ''));
   });
 }

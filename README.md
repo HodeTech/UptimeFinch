@@ -1,6 +1,6 @@
-# StatusTide by HodeTech
+# UptimeFinch by HodeTech
 
-StatusTide is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
+UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
 **Local reference implementation · 2026-12-19.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) tracks production acceptance separately.
 
@@ -8,11 +8,11 @@ StatusTide is a shared service for checking product health and communicating inc
 
 - Working on Relavium? Read the [Portal handoff v0.2](docs/integrations/relavium.md) and [interface draft](docs/reference/contracts.md). Both teams can use fixtures independently.
 - Making the decision? Read the [owner brief](docs/reviews/owner.md), [comparisons](docs/research/selection.md) and [monthly arithmetic](docs/research/cost.md).
-- Testing on Helsinki CX33? Open the [protected reader](https://test-status.statustide.relavium.ai/?lang=tr) and see the [test addresses, management availability and update guide](docs/runbooks/helsinki-preview.md). The data is synthetic.
+- Testing on Helsinki CX33? See the [test addresses, availability and cutover guide](docs/runbooks/helsinki-preview.md). The data is synthetic.
 - Preparing to build? Follow the [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md), [implementation plan](docs/roadmap/implementation-plan.md) and run `npm run check` after `npm install`.
 - Reviewing failure response? Start with [continuity](docs/runbooks/continuity.md) and [paper walkthroughs](docs/reviews/review.md).
 
-HodeTech owns StatusTide. The recommended design keeps the page and publisher outside the product deployment. A failed status service cannot stop product traffic. Relavium's 99.9% monthly gateway objective is internal. No customer uptime promise or commercial launch is authorized.
+HodeTech owns UptimeFinch. The recommended design keeps the page and publisher outside the product deployment. A failed status service cannot stop product traffic. Relavium's 99.9% monthly gateway objective is internal. No customer uptime promise or commercial launch is authorized.
 
 ## Run the synthetic reference locally
 
@@ -20,8 +20,8 @@ Use Node 22.13 or later in the Node 22 line. Start from an empty local data dire
 
 ```sh
 npm ci
-export STATUSTIDE_SECRET="$(openssl rand -base64 32)"
-export STATUSTIDE_DATA_DIR="$(mktemp -d)"
+export UPTIMEFINCH_SECRET="$(openssl rand -base64 32)"
+export UPTIMEFINCH_DATA_DIR="$(mktemp -d)"
 npm run seed
 npm start
 ```
@@ -32,7 +32,7 @@ Open the addresses printed by the seed command. It creates two separate syntheti
 
 [Documentation map and evidence legend](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Safe reporting](SECURITY.md) · [Agent guidance](AGENTS.md)
 
-The staff workspace includes synthetic domain proof and local mail controls. Local send authority starts held. The publisher can review the current snapshot before independently authorized delivery. The seed also creates separate bulletin custody files. Run `npm start -- --bulletin` with `STATUSTIDE_BULLETIN_DIR` to serve only those public bulletin files. The bulletin publisher uses `npm run publish:bulletin -- CUSTODY.json COPY.json`, with reviewed `text`, `lang` and UTC `nextCheck` in the copy file. Publication rotates the custody token in the protected file.
+The staff workspace includes synthetic domain proof and local mail controls. Local send authority starts held. The publisher can review the current snapshot before independently authorized delivery. The seed also creates separate bulletin custody files. Run `npm start -- --bulletin` with `UPTIMEFINCH_BULLETIN_DIR` to serve only those public bulletin files. The bulletin publisher uses `npm run publish:bulletin -- CUSTODY.json COPY.json`, with reviewed `text`, `lang` and UTC `nextCheck` in the copy file. Publication rotates the custody token in the protected file.
 
 For a synthetic continuity rehearsal, run `npm run archive -- capture alpha-review` and `npm run archive -- restore alpha-review`. Restore creates a fresh temporary environment and reports checkpoint age and the restored measurement watermark. Archived contacts require re-verification, copied public material remains held for disclosure review and send authority starts disabled. Use `npm run archive -- retain alpha-review` to apply the synthetic retention window after verifying a recent encrypted archive.
 

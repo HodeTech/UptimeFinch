@@ -1,6 +1,6 @@
 # Documentation map
 
-**For everyone joining StatusTide.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
+**For everyone joining UptimeFinch.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
 
 ## Evidence legend
 

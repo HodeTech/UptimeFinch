@@ -55,7 +55,7 @@ export class Consent {
   private readonly bindings: PublishedBindings;
 
   constructor(readonly stores: StoreManager, private readonly audit: AuditService, private readonly sink: LocalMailSink) {
-    this.key = deriveKey(stores.config.secret, 'statustide/consent-proof');
+    this.key = deriveKey(stores.config.secret, 'uptimefinch/consent-proof');
     this.bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
   }
 
@@ -64,7 +64,7 @@ export class Consent {
   }
 
   private contactLabel(envId: string, pageId: string, digest: string) {
-    return `statustide/contact/${envId}/${pageId}/${digest}`;
+    return `uptimefinch/contact/${envId}/${pageId}/${digest}`;
   }
 
   private encode(binding: Pick<Binding, 'envId' | 'pageId' | 'generation'>, token: string): string {
@@ -153,7 +153,7 @@ export class Consent {
         binding_generation=excluded.binding_generation, options_json=excluded.options_json, submitted_at=excluded.submitted_at, expires_at=excluded.expires_at, outbox_cipher=excluded.outbox_cipher`,
       [id, pageId, addressDigest, encryptText(this.stores.config.secret, this.contactLabel(envId, pageId, addressDigest), email),
         this.digest('verify', envId, pageId, token), this.digest('challenge', envId, pageId, token), binding.id, binding.generation,
-        JSON.stringify(options), now, now + DAY_MS, encryptText(this.stores.config.secret, `statustide/verify-mail/${id}`, JSON.stringify(message))]);
+        JSON.stringify(options), now, now + DAY_MS, encryptText(this.stores.config.secret, `uptimefinch/verify-mail/${id}`, JSON.stringify(message))]);
       if (prior) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [prior.id]);
       return true;
     });
@@ -179,7 +179,7 @@ export class Consent {
         'SELECT * FROM verification_challenges WHERE expires_at>? AND outbox_cipher IS NOT NULL LIMIT 20', [now])) {
         try {
           if (!this.publishedFor(envId, row)) continue;
-          const message = JSON.parse(decryptText(this.stores.config.secret, `statustide/verify-mail/${row.id}`, row.outbox_cipher)) as SinkMessage;
+          const message = JSON.parse(decryptText(this.stores.config.secret, `uptimefinch/verify-mail/${row.id}`, row.outbox_cipher)) as SinkMessage;
           this.sink.put(message);
           db.run('UPDATE verification_challenges SET outbox_cipher=NULL WHERE id=?', [row.id]);
         } catch {

@@ -79,9 +79,9 @@ export class StaffAccess {
 
   constructor(readonly stores: StoreManager, private readonly audit: AuditService) {
     this.secret = stores.config.secret;
-    this.tokenKey = deriveKey(this.secret, 'statustide/session-token');
-    this.recoveryKey = deriveKey(this.secret, 'statustide/recovery-code');
-    this.csrfKey = deriveKey(this.secret, 'statustide/browser-csrf');
+    this.tokenKey = deriveKey(this.secret, 'uptimefinch/session-token');
+    this.recoveryKey = deriveKey(this.secret, 'uptimefinch/recovery-code');
+    this.csrfKey = deriveKey(this.secret, 'uptimefinch/browser-csrf');
   }
 
   private get db() { return this.stores.registry; }
@@ -108,7 +108,7 @@ export class StaffAccess {
       (id, email, display_name, password_hash, totp_secret_encrypted, created_at, updated_at, home_org_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
       input.id, input.email, input.displayName, input.passwordHash,
-      encryptText(this.secret, `statustide/totp/${input.id}`, input.secret), at, at, orgId,
+      encryptText(this.secret, `uptimefinch/totp/${input.id}`, input.secret), at, at, orgId,
     ]);
   }
 
@@ -242,7 +242,7 @@ export class StaffAccess {
   }
 
   private acceptTotp(row: UserRow, code: string) {
-    const secret = decryptText(this.secret, `statustide/totp/${row.id}`, row.totp_secret_encrypted);
+    const secret = decryptText(this.secret, `uptimefinch/totp/${row.id}`, row.totp_secret_encrypted);
     const step = totpStep(secret, code, this.now);
     if (step === null || (row.last_totp_step !== null && row.last_totp_step >= step)) return false;
     return this.db.run('UPDATE staff_users SET last_totp_step = ? WHERE id = ? AND (last_totp_step IS NULL OR last_totp_step < ?)',
@@ -422,7 +422,7 @@ export class StaffAccess {
     const current = this.assertActiveSession(session);
     if (!current.requires_rotation || !current.custody_json) throw new AppError(403, 'scope', 'recovery session required');
     const row = this.db.get<UserRow>('SELECT * FROM staff_users WHERE id = ?', [session.userId]);
-    if (!row || secret === decryptText(this.secret, `statustide/totp/${row.id}`, row.totp_secret_encrypted) ||
+    if (!row || secret === decryptText(this.secret, `uptimefinch/totp/${row.id}`, row.totp_secret_encrypted) ||
         await verifyPassword(password, row.password_hash)) {
       throw new AppError(422, 'invalid', 'choose new password and authenticator factors');
     }
@@ -435,7 +435,7 @@ export class StaffAccess {
       const nextCodes = this.setRecoveryCodes(session.userId, custodians);
       this.db.run(`UPDATE staff_users SET password_hash = ?, totp_secret_encrypted = ?, last_totp_step = ?,
         recovery_pending = 0, updated_at = ? WHERE id = ?`,
-        [passwordHash, encryptText(this.secret, `statustide/totp/${session.userId}`, secret), step, formatUtc(this.now), session.userId]);
+        [passwordHash, encryptText(this.secret, `uptimefinch/totp/${session.userId}`, secret), step, formatUtc(this.now), session.userId]);
       this.revokeSessions(session.userId);
       this.audit.record({ scope: {}, actor: { type: 'staff', id: session.userId }, action: 'staff.recovery-rotated',
         targetType: 'staff', targetId: session.userId, outcome: 'allowed' }, 'registry');

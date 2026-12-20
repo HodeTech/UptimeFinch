@@ -1,6 +1,6 @@
 # ADR-09 · Shared runtimes and scoped tenant provisioning
 
-**Proposed · 2026-12-20 · Platform owner.** Use shared StatusTide deployments with independently addressable customer environments, private stores and public pages. The normal onboarding operation assigns operating capacity and publishes a verified hostname binding. The public reader and customer applications continue running on the current release. [Portal responsibilities](../architecture/commercial-portals.md) · [Provisioning design](../architecture/tenant-provisioning.md)
+**Proposed · 2026-12-20 · Platform owner.** Use shared UptimeFinch deployments with independently addressable customer environments, private stores and public pages. The normal onboarding operation assigns operating capacity and publishes a verified hostname binding. The public reader and customer applications continue running on the current release. [Portal responsibilities](../architecture/commercial-portals.md) · [Provisioning design](../architecture/tenant-provisioning.md)
 
 ## Decision
 

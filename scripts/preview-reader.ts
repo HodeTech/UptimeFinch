@@ -28,10 +28,10 @@ const server = serve({
     if (!response) return new Response(null, { status: 404 });
     const headers = new Headers(response.headers);
     headers.set('Cache-Control', 'private, no-store');
-    headers.set('X-StatusTide-Preview', 'synthetic');
+    headers.set('X-UptimeFinch-Preview', 'synthetic');
     headers.delete('ETag');
     headers.delete('Link');
-    headers.delete('X-StatusTide-Main');
+    headers.delete('X-UptimeFinch-Main');
     headers.delete('Content-Length');
     const html = headers.get('Content-Type')?.startsWith('text/html');
     let body = await response.text();

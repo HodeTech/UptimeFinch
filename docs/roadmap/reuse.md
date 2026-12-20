@@ -16,7 +16,7 @@ Use the signed-off pilot period and matched revisions before considering expansi
 
 | Input to expansion decision | Evidence still required |
 | --- | --- |
-| Coverage and false alarms | Relavium and StatusTide compare the same periods and mappings. Account for missing slots, confirmed customer impact and responder review of false alarms. |
+| Coverage and false alarms | Relavium and UptimeFinch compare the same periods and mappings. Account for missing slots, confirmed customer impact and responder review of false alarms. |
 | Cost and delivery | Operations reconcile actual invoices, opt-out delay, provider failures and notices per recipient before setting expanded quotas. |
 | Incident quality | Release and privacy owners review real published wording, revisions, fallback discovery and disclosure. |
 | Education readiness | LearnStack confirms live classroom and playback capabilities, coarse cohort consent, approved scope, operator access and an independent withdrawal exercise. |

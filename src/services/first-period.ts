@@ -33,7 +33,7 @@ export function compareSyntheticFirstPeriod(sample: FirstPeriodSample) {
         (longest, value) => longest === null ? value : Math.max(longest, value), null) },
     incidentReview: sample.incidentReview,
     expansion: 'held' as const,
-    evidenceRequired: ['paired first-period Portal and StatusTide observations and actual cost',
+    evidenceRequired: ['paired first-period Portal and UptimeFinch observations and actual cost',
       'reviewed false alarms, opt-outs, delivery frequency and incident quality',
       'verified LearnStack classroom capability, cohort approval and accountable owners'],
   };

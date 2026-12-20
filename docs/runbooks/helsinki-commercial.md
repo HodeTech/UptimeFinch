@@ -1,15 +1,15 @@
 # Operate the Helsinki commercial test portals
 
-Run the management and HodeTech back-office interfaces on the existing Helsinki test server. Use synthetic organizations, actors, addresses and observations. The [status reader](helsinki-preview.md) has a separate release and its own service. This runbook covers the protected portal installation and the test-domain cutover.
+The commercial test portals await activation on the Helsinki test server. Use synthetic organizations, actors, addresses and observations. Complete the [reader and hostname cutover](helsinki-preview.md#prepare-the-brand-cutover) first and verify the two authenticated reservations. The reader has its own release and service.
 
 ## Entry points and checks
 
 | Portal | HTTPS address | Runtime |
 | --- | --- | --- |
-| Customer management | `https://test-management.statustide.relavium.ai/staff/login` | `statustide-test-management.service` on loopback port 18790 |
-| HodeTech back office | `https://test-admin.statustide.relavium.ai/staff/login` | `statustide-test-workforce.service` on loopback port 18791 |
+| Customer management | `https://test-management.uptimefinch.relavium.ai/staff/login` | `uptimefinch-test-management.service` on loopback port 18790 |
+| HodeTech back office | `https://test-admin.uptimefinch.relavium.ai/staff/login` | `uptimefinch-test-workforce.service` on loopback port 18791 |
 
-The existing Basic Auth password is host-specific and opens the application sign-in page. Staff sign-in then requires the portal's synthetic account, password and authenticator. The application cookie is secure and host-only. Caddy removes proxy authorization before forwarding and preserves application cookies. The writer, workforce state and existing reader use separate datastores or release roots. The test writer and workforce share the approved placement registry and private environment directories. The workforce identity registry is private to its own Unix account. [Portal boundaries](../architecture/commercial-portals.md)
+Each host requires its own Basic Auth password before showing the application sign-in page. Staff sign-in then requires the portal's synthetic account, password and authenticator. The application cookie is secure and host-only. Caddy removes proxy authorization before forwarding and preserves application cookies. The writer, workforce state and reader use separate datastores or release roots. The test writer and workforce share the approved placement registry and private environment directories. The workforce identity registry is private to its own Unix account. [Portal boundaries](../architecture/commercial-portals.md)
 
 ## Package and install
 
@@ -36,4 +36,4 @@ The test endpoints exercise private customer placement. Verified customer custom
 
 ## Reverse an activation
 
-Use the preserved `/etc/statustide-helsinki/caddy-reader-only.caddy` copy to restore the test-host responses. Validate the complete Caddy configuration and reload it. Stop the two synthetic portal units if their loopback routes should be withdrawn. Keep the separate reader running. Preserve the fixture state and credentials for recovery. For a different build, review the private registry and schema compatibility before changing the release pointer.
+Use the preserved `/etc/uptimefinch-helsinki/caddy-reader-only.caddy` copy to restore the test-host responses. Validate the complete Caddy configuration and reload it. Stop the two synthetic portal units if their loopback routes should be withdrawn. Keep the separate reader running. Preserve the fixture state and credentials for recovery. For a different build, review the private registry and schema compatibility before changing the release pointer.

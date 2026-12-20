@@ -29,7 +29,7 @@ interface SetupRequest {
 export function createPlatformApp({ access, audit, registry }: ReturnType<typeof createPlatformRuntime>): Hono {
   const db = access.stores.registry;
   const app = new Hono();
-  const { user, staffHtml } = mountStaffSession(app, access, 'StatusTide back office', 'statustide-platform');
+  const { user, staffHtml } = mountStaffSession(app, access, 'UptimeFinch back office', 'uptimefinch-platform');
 
   function operator(c: Context): StaffSession {
     const session = user(c);

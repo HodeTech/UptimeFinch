@@ -4,7 +4,7 @@
 
 ## Comparable designs
 
-All three target the same two-region evidence, traffic rules, two languages, independent login and fallback, public page, component email and review trail. HodeTech owns StatusTide in all cases. A plan without raw time and scope evidence cannot replace M1.
+All three target the same two-region evidence, traffic rules, two languages, independent login and fallback, public page, component email and review trail. HodeTech owns UptimeFinch in all cases. A plan without raw time and scope evidence cannot replace M1.
 
 | Design | Useful practice | Limitation and reversal test |
 | --- | --- | --- |

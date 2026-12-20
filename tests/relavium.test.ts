@@ -96,7 +96,7 @@ test('asynchronous export keeps retry identity, bounded buffering and expiry sep
 
 test('Relavium staged map shows family-only failure while gateway and catalog remain available', async () => {
   let now = START - MINUTE_MS;
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-relavium-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-relavium-'));
   const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
   const runtime = createRuntime(config);
   try {
@@ -175,7 +175,7 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
 
 test('approved map boundary withdraws labels and rejects a stale producer map', async () => {
   let now = START - MINUTE_MS;
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-relavium-cutover-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-relavium-cutover-'));
   const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
   const runtime = createRuntime(config);
   try {

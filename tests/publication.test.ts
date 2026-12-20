@@ -22,7 +22,7 @@ import { createStaffApp } from '../src/web/staff.ts';
 
 function fixture(t: TestContext) {
   let now = parseUtc('2026-12-01T10:00:00Z');
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'status-tide-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-'));
   const config = createConfig({ dataDir, clock: () => now, secret: 'synthetic-tests-B7vXF9wY87' });
   const runtime = createRuntime(config);
   const pages = ['alpha', 'beta'].map((productId) => runtime.registry.seedPage({
@@ -234,7 +234,7 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
     body: new URLSearchParams({ csrf, code: totpCode(publisher.totpSecret, f.config.clock()) }),
   });
   assert.equal(finished.status, 303);
-  const auth = finished.headers.getSetCookie().find((cookie) => cookie.startsWith('statustide-local='))!;
+  const auth = finished.headers.getSetCookie().find((cookie) => cookie.startsWith('uptimefinch-local='))!;
   assert.match(auth, /HttpOnly/iu);
   assert.match(auth, /SameSite=Strict/iu);
   assert.doesNotMatch(auth, /Domain=/iu);
@@ -777,7 +777,7 @@ test('encrypted ordered archive restore preserves history and holds restored con
   db.run("INSERT INTO minute_history (slot,component_id,edition,state,detail_json) VALUES (?,?,'revised','unknown','{}')",
     [f.config.clock() - 60_000, component]);
   assert.equal(f.archives.capture(f.alpha.envId).segment, true);
-  const dir = mkdtempSync(path.join(tmpdir(), 'status-tide-restore-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-restore-'));
   const target = new StoreManager(createConfig({ dataDir: dir, secret: f.config.secret, clock: f.config.clock }));
   t.after(() => { target.close(); rmSync(dir, { recursive: true, force: true }); });
   const at = '2026-12-01T10:00:00Z';
@@ -897,7 +897,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   const capability = bulletin.provision(hostname, custodian, 'Alpha bulletin', 'http://alpha.localhost/');
   const origin = f.config.staffOrigin;
   const url = `${origin}/staff/environments/${f.alpha.envId}/retire`;
-  const headers = (credential: { token: string }) => ({ origin, cookie: `statustide-local=${credential.token}` });
+  const headers = (credential: { token: string }) => ({ origin, cookie: `uptimefinch-local=${credential.token}` });
   const action = (credential: typeof people.requester, kind: string, approval = '') => f.staffApp.request(url, {
     method: 'POST', headers: headers(credential),
     body: new URLSearchParams({ csrf: credential.session.csrf, action: kind, approval }),
@@ -947,7 +947,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.equal((await f.app.request('http://beta.localhost/subscribe')).status, 200);
   const independent = new BulletinReader(path.join(f.config.bulletinDir, 'public'), f.config.clock);
   const notice = independent.read(hostname)!;
-  assert.equal(notice.headers.get('x-statustide-withdrawn'), 'true');
+  assert.equal(notice.headers.get('x-uptimefinch-withdrawn'), 'true');
   const html = await notice.text();
   assert.match(html, /status page has been withdrawn/u);
   assert.doesNotMatch(html, /href="http:\/\/alpha.localhost\//u);

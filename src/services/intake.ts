@@ -13,7 +13,7 @@ import { unpublishedFixturePage, utcNow, type Scope } from './registry.ts';
 
 export const OBSERVATION_RETENTION_MS = 7 * DAY_MS;
 const INGEST_AUDIENCE = 'status-ingest';
-const INGEST_ISSUER = 'statustide-local';
+const INGEST_ISSUER = 'uptimefinch-local';
 const MAX_TOKEN_SECONDS = 900;
 
 type ProducerKind = 'runner' | 'exporter' | 'aggregate';
@@ -74,7 +74,7 @@ export class Intake {
   private readonly key: string;
 
   constructor(private readonly stores: StoreManager, private readonly audit: AuditService) {
-    this.key = deriveKey(stores.config.secret, 'statustide/workload-signature').toString('base64url');
+    this.key = deriveKey(stores.config.secret, 'uptimefinch/workload-signature').toString('base64url');
   }
 
   /** Trusted synthetic fixture/operator path. Transport callers have append-only credentials. */

@@ -20,7 +20,7 @@ function fields(value: unknown, keys: readonly string[]): Record<string, unknown
 export function encodePublicTransfer(hostname: string, view: ReadStatus): string {
   const updates = view.history.updates.slice(0, MAX_HISTORY).map(({ key, revision, keys, lang, published, text, stage, superseded, correctionOf, begins, ends }) =>
     ({ key, revision, keys, lang, published, text, stage, superseded, correctionOf, begins: begins ?? null, ends: ends ?? null }));
-  const result = { format: 'statustide-public-v1', hostname, page: view.status.page, language: view.status.lang,
+  const result = { format: 'uptimefinch-public-v1', hostname, page: view.status.page, language: view.status.lang,
     components: view.status.components.map(({ key, label }) => ({ key, label })),
     availableRevisions: view.history.updates.length, updates: [] as typeof updates };
   let remaining = MAX_PUBLIC_TRANSFER_BYTES - Buffer.byteLength(JSON.stringify(result));
@@ -35,7 +35,7 @@ export function encodePublicTransfer(hostname: string, view: ReadStatus): string
 
 export function parsePublicTransfer(raw: string) {
   const value = fields(parseStrictJson(raw, MAX_PUBLIC_TRANSFER_BYTES), ['format', 'hostname', 'page', 'language', 'components', 'availableRevisions', 'updates']);
-  if (value.format !== 'statustide-public-v1' || typeof value.hostname !== 'string' || !isContractId(value.page) ||
+  if (value.format !== 'uptimefinch-public-v1' || typeof value.hostname !== 'string' || !isContractId(value.page) ||
       (value.language !== 'en' && value.language !== 'tr') || !Array.isArray(value.components) || value.components.length > 50 ||
       !Array.isArray(value.updates) || value.updates.length > MAX_HISTORY || typeof value.availableRevisions !== 'number' ||
       !Number.isSafeInteger(value.availableRevisions) || value.availableRevisions < value.updates.length || value.availableRevisions > 300) invalid();

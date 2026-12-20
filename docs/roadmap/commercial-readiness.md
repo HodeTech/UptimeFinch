@@ -1,4 +1,4 @@
-# Roadmap to a commercial StatusTide release
+# Roadmap to a commercial UptimeFinch release
 
 **Status snapshot · 2026-12-20 · Local candidate `d659a81`.** Start at the [roadmap overview](README.md). This file owns the release checklist. The [commercial evidence record](commercial-implementation.md#local-review-evidence) tracks five reviewed local deliveries. Hosted and paid acceptance remain open. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
 

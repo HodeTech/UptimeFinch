@@ -16,7 +16,7 @@
 | Queue | Publish via direct projection. Keep outbox and independent staff channel. | Restore using ledger, not wholesale replay. |
 | One runner or both | Display [M1 missing-vote behavior](../reference/measurement.md), lead with confirmed impact if known and inspect the remaining path. | Two regions on one vendor share network, billing and account risk. |
 | Mail or feedback | Page and history stay usable. Hold unresolved work and announce delays on the page. | AWS disruption can remove mail and fallback together. Normal edge publication is a separate channel. |
-| StatusTide unavailable to product | Product retains local signals and discards expired exports. No interaction retries or request rerouting. | Verify sign-in, inference, settlement, checkout and classroom activity independently. |
+| UptimeFinch unavailable to product | Product retains local signals and discards expired exports. No interaction retries or request rerouting. | Verify sign-in, inference, settlement, checkout and classroom activity independently. |
 
 ## Emergency bulletin
 

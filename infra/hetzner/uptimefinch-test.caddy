@@ -1,12 +1,12 @@
-test-status.statustide.relavium.ai {
+test-status.uptimefinch.relavium.ai {
 	header {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 	}
-	basic_auth bcrypt "StatusTide Test" {
-		import /etc/caddy/private/statustide-test.users
+	basic_auth bcrypt "UptimeFinch Test" {
+		import /etc/caddy/private/uptimefinch-test.users
 	}
 	reverse_proxy 127.0.0.1:18787 {
 		header_up Host relavium-review.localhost
@@ -40,15 +40,15 @@ test-status.relavium.ai {
 	}
 }
 
-test-management.statustide.relavium.ai {
+test-management.uptimefinch.relavium.ai {
 	header {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
-		X-StatusTide-Preview "synthetic"
+		X-UptimeFinch-Preview "synthetic"
 	}
-	basic_auth bcrypt "StatusTide Management Test" {
-		import /etc/caddy/private/statustide-management-test.users
+	basic_auth bcrypt "UptimeFinch Management Test" {
+		import /etc/caddy/private/uptimefinch-management-test.users
 	}
 	reverse_proxy 127.0.0.1:18790 {
 		header_up -Authorization
@@ -56,25 +56,18 @@ test-management.statustide.relavium.ai {
 	}
 }
 
-test-admin.statustide.relavium.ai {
+test-admin.uptimefinch.relavium.ai {
 	header {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
-		X-StatusTide-Preview "synthetic"
+		X-UptimeFinch-Preview "synthetic"
 	}
-	basic_auth bcrypt "StatusTide Admin Test" {
-		import /etc/caddy/private/statustide-admin-test.users
+	basic_auth bcrypt "UptimeFinch Admin Test" {
+		import /etc/caddy/private/uptimefinch-admin-test.users
 	}
 	reverse_proxy 127.0.0.1:18791 {
 		header_up -Authorization
 		header_down -Cache-Control
 	}
-}
-
-statustide.relavium.ai {
-	header Cache-Control "no-store"
-	header X-Robots-Tag "noindex, nofollow, noarchive"
-	header Referrer-Policy "no-referrer"
-	redir https://test-status.statustide.relavium.ai{uri} 302
 }

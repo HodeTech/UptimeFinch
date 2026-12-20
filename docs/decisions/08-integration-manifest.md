@@ -8,7 +8,7 @@ The observation contract defines what producers submit after registration. The o
 
 Commercial and open source references checked on 2026-12-20:
 
-| Reference | Configuration workflow | Implication for StatusTide |
+| Reference | Configuration workflow | Implication for UptimeFinch |
 | --- | --- | --- |
 | Atlassian Statuspage | Create the page and components, link an automation or call the component API, and manage incidents, maintenance and subscriptions at the page. [User guide](https://support.atlassian.com/statuspage/docs/read-the-statuspage-user-guide/) · [API](https://developer.statuspage.io/) | Give each service a stable identity and keep publication separate from signal intake. |
 | Better Stack | Configure monitors, attach resources to the page, and use the API or Terraform to manage provider resources. The provider is authenticated separately. [Monitoring guide](https://betterstack.com/docs/uptime/monitoring-start/) · [Terraform provider](https://betterstack.com/docs/terraform/) | A reviewed configuration can be repeatable. Credentials and activation belong to the operator environment. |

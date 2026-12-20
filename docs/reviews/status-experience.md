@@ -2,7 +2,7 @@
 
 This review covers the public status page, service detail, history, enrollment and the staff publishing workspace. The baseline is the local reference at `74494f9`. External pages were checked on 2026-12-19 for interaction patterns.
 
-| Reference | Observed pattern | Decision for StatusTide |
+| Reference | Observed pattern | Decision for UptimeFinch |
 | --- | --- | --- |
 | [Linear Status](https://linearstatus.com/) | A short page-level statement precedes individual regional services. | Give product identity, overall state and the publication time one visual anchor. Keep evidenced impact and unknown states distinct. |
 | [GitHub Status](https://www.githubstatus.com/) | Historical evidence and dated incident updates serve different questions. Missing data has its own description. | Keep observed service periods and editorial updates separately labeled. Show gaps and avoid uptime charts with ambiguous or insufficient coverage. |
@@ -26,7 +26,7 @@ The consumer remains on v1. These presentation changes read the existing scoped 
 - Loopback readback returned the mixed Relavium status, unmeasured LearnStack status, independent bulletin and v1 JSON. The populated Turkish home returned 19,016 bytes in one response, including the stylesheet. Offline gzip of that body produced 5,135 bytes. The local HTTP response was uncompressed. The v1 JSON body was 1,722 bytes.
 - The 101-test repository suite covered the underlying authority and measurement behavior. Presentation regressions exercised separate maintenance, region evidence on details, locale and time-zone persistence, invalid-zone recovery, scoped enrollment without broadening, closed-scope rejection, and returning from a staff preview without creating a revision.
 
-Run `npm run preview:ui` for the two independent local page hosts. Run `npm run check:ui` with `STATUSTIDE_BROWSER` pointing to a local Chromium-family executable. Set `STATUSTIDE_UI_SCREENSHOTS` to save the inspected browser views. This evidence covers one Chromium-family browser with synthetic users. Representative screen-reader, comprehension and production checks remain open.
+Run `npm run preview:ui` for the two independent local page hosts. Run `npm run check:ui` with `UPTIMEFINCH_BROWSER` pointing to a local Chromium-family executable. Set `UPTIMEFINCH_UI_SCREENSHOTS` to save the inspected browser views. This evidence covers one Chromium-family browser with synthetic users. Representative screen-reader, comprehension and production checks remain open.
 
 ## Home-page history · 2026-12-20
 

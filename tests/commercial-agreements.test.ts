@@ -11,7 +11,7 @@ import { CommercialAccounts, parseLocalBillingEvent, type LocalBillingEvent } fr
 import { createPublicApp } from '../src/web/public.ts';
 
 test('sponsor and billing fixtures preserve isolated entitlements, consent and public reads', async (t) => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-commercial-agreement-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-commercial-agreement-'));
   let now = Date.UTC(2026, 11, 6);
   const config = createConfig({ dataDir, secret: randomToken(), clock: () => now });
   const runtime = createRuntime(config);

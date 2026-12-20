@@ -26,7 +26,7 @@ test('onboarding accepts scoped product manifests without reserving global page 
 });
 
 test('onboarding rejects ambiguous input, unsafe endpoints and inconsistent evidence before registration', (t) => {
-  const sandbox = mkdtempSync(path.join(tmpdir(), 'statustide-manifest-test-'));
+  const sandbox = mkdtempSync(path.join(tmpdir(), 'uptimefinch-manifest-test-'));
   t.after(() => rmSync(sandbox, { recursive: true, force: true }));
   const input = path.join(sandbox, 'product.json');
   const relavium = loadOnboardingManifest(relaviumFile);

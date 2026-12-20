@@ -45,7 +45,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
   function respond(c: import('hono').Context, json: boolean) {
     const binding = bind(c);
     if (!binding) return c.notFound();
-    c.header('X-StatusTide-Binding', bindingIdentity(binding));
+    c.header('X-UptimeFinch-Binding', bindingIdentity(binding));
     const requested = c.req.query('lang');
     const accepted = c.req.header('accept-language')?.split(',').map((value) => {
       const [language, quality] = value.trim().toLowerCase().split(';');

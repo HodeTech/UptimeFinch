@@ -14,7 +14,7 @@ const relavium = new URL('../fixtures/onboarding/relavium.json', import.meta.url
 const learnstack = new URL('../fixtures/onboarding/learnstack.json', import.meta.url);
 
 test('placement resumes after a private commit, preserves neighbor reads and rejects changed scope', async (t) => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-placement-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-placement-'));
   const config = createConfig({ dataDir, secret: randomToken(), clock: () => Date.UTC(2026, 11, 1) });
   const first = loadOnboardingManifest(relavium);
   const second = loadOnboardingManifest(learnstack);

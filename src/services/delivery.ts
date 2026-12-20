@@ -78,7 +78,7 @@ class Suppression {
   private readonly key: Buffer;
 
   constructor(private readonly stores: StoreManager) {
-    this.key = deriveKey(stores.config.secret, 'statustide/delivery-suppression');
+    this.key = deriveKey(stores.config.secret, 'uptimefinch/delivery-suppression');
   }
 
   get db() {
@@ -118,7 +118,7 @@ export class Delivery {
     private readonly audit: AuditService, private readonly sink: LocalMailSink) {
     this.suppression = new Suppression(stores);
     this.bindingFiles = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
-    this.feedbackKey = deriveKey(stores.config.secret, 'statustide/local-mail-feedback');
+    this.feedbackKey = deriveKey(stores.config.secret, 'uptimefinch/local-mail-feedback');
     this.snapshots = new SnapshotFiles(stores.config.snapshotDir, stores.config.clock);
   }
 

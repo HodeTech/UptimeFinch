@@ -108,7 +108,7 @@ test('education traffic separates a late confirmation and prior collector loss f
 
 test('LearnStack partial loss, private cohort gap and revoked exporter use unchanged M1 and tenant controls', async (t) => {
   let now = START - MINUTE_MS;
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-learnstack-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-learnstack-'));
   const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
   const runtime = createRuntime(config);
   t.after(() => { runtime.delivery.close(); runtime.stores.close(); rmSync(dataDir, { recursive: true, force: true }); });

@@ -14,7 +14,7 @@ flowchart LR
     B[Runner B] -->|Bounded check| P
     A --> I
     B --> I
-    I --> E[StatusTide evaluator]
+    I --> E[UptimeFinch evaluator]
     O[Authorized staff] --> W[Editorial control]
     W --> S[Publication]
     E --> S
@@ -26,7 +26,7 @@ flowchart LR
     V --> F
 ```
 
-Product clients have no call to StatusTide in their service path. Runners check only registered destinations. Staff own narrative and notice timing. A lost exporter reduces evidence. It never blocks users.
+Product clients have no call to UptimeFinch in their service path. Runners check only registered destinations. Staff own narrative and notice timing. A lost exporter reduces evidence. It never blocks users.
 
 ## Proposed deployment
 

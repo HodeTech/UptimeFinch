@@ -16,7 +16,7 @@ import { createPublicApp } from '../src/web/public.ts';
 
 async function rehearse(manifests: readonly OnboardingManifest[]) {
   if (manifests.some(({ scope }) => scope.stage !== 'local')) throw new Error('Rehearsal requires local manifests');
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-onboarding-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-onboarding-'));
   try {
     const start = parseUtc('2026-12-01T10:01:00Z');
     let now = start - MINUTE_MS;

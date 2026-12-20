@@ -1,4 +1,4 @@
-# Provision a customer on the shared StatusTide platform
+# Provision a customer on the shared UptimeFinch platform
 
 **Proposed · 2026-12-20.** The standard customer receives a configured workspace and a branded public page on the shared platform. Adding `status.relavium.ai` will allocate data and hostname records. The existing public reader will serve Relavium's own published status by that hostname without a separate reader process, application release, container or VM. [ADR-09](../decisions/09-shared-tenant-provisioning.md) · [Commercial portal boundaries](commercial-portals.md)
 

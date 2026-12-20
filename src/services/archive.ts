@@ -19,7 +19,7 @@ type Data = Record<string, SqlValue>;
 type Tables = Record<string, string>;
 
 interface ArchiveEntry {
-  format: 'statustide-env-1' | 'statustide-env-2';
+  format: 'uptimefinch-env-1' | 'uptimefinch-env-2';
   environment: string;
   organization: string;
   product: string;
@@ -82,7 +82,7 @@ export class Archives {
   constructor(private readonly source: StoreManager) {}
 
   private directory(envId: string) { return safeDataPath(this.source.config.archiveDir, envId); }
-  private label(envId: string) { return `statustide/archive/${envId}`; }
+  private label(envId: string) { return `uptimefinch/archive/${envId}`; }
 
   private retirementFile(envId: string) { return path.join(this.directory(envId), 'retired'); }
 
@@ -108,7 +108,7 @@ export class Archives {
         Math.floor(previous.capturedAt / DAY_MS) === Math.floor(now / DAY_MS);
       const revision = (previous?.revision ?? 0) + 1;
       const entry: ArchiveEntry = {
-        format: 'statustide-env-2', environment: envId, organization: environment.orgId, product: environment.productId,
+        format: 'uptimefinch-env-2', environment: envId, organization: environment.orgId, product: environment.productId,
         schema, revision, capturedAt: now, parent: segment ? previous.digest : null,
         tables: segment ? changes(tables, previous.tables) : tables,
       };
@@ -130,7 +130,7 @@ export class Archives {
     const payload = decryptText(this.source.config.secret, this.label(envId), fs.readFileSync(file, 'utf8'));
     const json = gunzipSync(Buffer.from(payload, 'base64'), { maxOutputLength: ARCHIVE_LIMIT }).toString('utf8');
     const entry = JSON.parse(json) as ArchiveEntry;
-    if ((entry.format !== 'statustide-env-1' && entry.format !== 'statustide-env-2') || entry.environment !== envId || entry.revision !== revision ||
+    if ((entry.format !== 'uptimefinch-env-1' && entry.format !== 'uptimefinch-env-2') || entry.environment !== envId || entry.revision !== revision ||
         !Number.isSafeInteger(entry.capturedAt) || !Number.isSafeInteger(entry.schema)) throw new Error('archive identity mismatch');
     return { entry, digest: sha256Hex(json) };
   }

@@ -1,4 +1,4 @@
-# StatusTide roadmap
+# UptimeFinch roadmap
 
 **Start here · 2026-12-20.** The local reference implementation is complete for all 25 original pilot tasks. Five commercial implementation steps have added local placement, separate portals, scoped setup, plan controls and public presentation. The next hosted milestone is [Commercial Phase 1 qualification](commercial-readiness.md#phase-1--shared-platform-foundation). [Commercial implementation and evidence](commercial-implementation.md)
 
@@ -12,7 +12,7 @@
 | Customer portal, HodeTech back office and public appearance | **Implemented and tested locally.** Separate MFA sessions, independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
 | Sponsorship, capacity and paid lifecycle | **Implemented as a local fixture.** Zero-charge Scale agreements, quota checks, Team billing reconciliation, public export and import preview. | [Commercial test evidence](commercial-implementation.md#local-review-evidence) · [Rehearsal guide](../runbooks/local-commercial.md#rehearse-sponsorship-and-billing-state) |
 
-The operator's 2026-12-20 Helsinki installation record reports a password-protected synthetic reader at `statustide.relavium.ai`. Its workspace record is `docs/runbooks/helsinki-preview.md`. The [production status release](verification.md) awaits its own evidence.
+The Helsinki server has a password-protected synthetic reader from the earlier release. The UptimeFinch test hosts and commercial portals still need [activation and verification](../runbooks/helsinki-preview.md). The [production status release](verification.md) awaits its own evidence.
 
 ## What still needs production evidence
 

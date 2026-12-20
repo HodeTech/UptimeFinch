@@ -1,11 +1,11 @@
 [Unit]
-Description=StatusTide read-only synthetic preview
+Description=UptimeFinch read-only synthetic preview
 After=network.target
 
 [Service]
 Slice=previews.slice
 DynamicUser=yes
-WorkingDirectory=/opt/relavium-previews/statustide/current
+WorkingDirectory=/opt/relavium-previews/uptimefinch/current
 ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=256 reader.mjs
 Restart=on-failure
 RestartSec=5

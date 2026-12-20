@@ -1,4 +1,4 @@
-name: Helsinki test · StatusTide reader
+name: Helsinki test · UptimeFinch reader
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
       - name: Require an authorized development dispatch
         if: >-
           github.event_name == 'workflow_dispatch' &&
-          (github.repository != 'HodeTech/StatusTide' ||
+          (github.repository != 'HodeTech/UptimeFinch' ||
            github.ref != 'refs/heads/development' ||
            github.actor != 'cemililik' ||
            github.triggering_actor != 'cemililik')
@@ -60,7 +60,7 @@ jobs:
     needs: build
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.repository == 'HodeTech/StatusTide' &&
+      github.repository == 'HodeTech/UptimeFinch' &&
       github.ref == 'refs/heads/development' &&
       github.actor == 'cemililik' &&
       github.triggering_actor == 'cemililik'
@@ -68,7 +68,7 @@ jobs:
     timeout-minutes: 8
     environment:
       name: helsinki-test
-      url: https://test-status.statustide.relavium.ai/
+      url: https://test-status.uptimefinch.relavium.ai/
     concurrency:
       group: helsinki-test
       cancel-in-progress: false
@@ -89,6 +89,13 @@ jobs:
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
           cd "$RUNNER_TEMP/release"
           printf '%s  test.tar\n' "$EXPECTED" | sha256sum --check -
+      - name: Confirm the renamed test hosts are protected
+        run: |
+          set -euo pipefail
+          for host in test-status.uptimefinch.relavium.ai test-status.relavium.ai test-management.uptimefinch.relavium.ai test-admin.uptimefinch.relavium.ai; do
+            status=$(curl -q -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' "https://$host/")
+            test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
+          done
       - name: Publish using the dedicated test identity
         env:
           DEPLOY_HOST: ${{ vars.TEST_DEPLOY_HOST }}
@@ -107,11 +114,11 @@ jobs:
           ssh -F /dev/null -T -p 2224 -i "$dir/key" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
-            -- "test-statustide@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/test.tar"
+            -- "test-uptimefinch@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/test.tar"
       - name: Check the public HTTPS challenges without credentials
         run: |
           set -euo pipefail
-          for host in test-status.statustide.relavium.ai test-status.relavium.ai test-management.statustide.relavium.ai test-admin.statustide.relavium.ai; do
+          for host in test-status.uptimefinch.relavium.ai test-status.relavium.ai test-management.uptimefinch.relavium.ai test-admin.uptimefinch.relavium.ai; do
             status=$(curl -q -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' "https://$host/")
             test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
           done

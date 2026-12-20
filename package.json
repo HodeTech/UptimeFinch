@@ -1,8 +1,8 @@
 {
-  "name": "statustide",
+  "name": "uptimefinch",
   "version": "1.0.0",
   "private": true,
-  "description": "StatusTide reference implementation: independent status measurement, publication and notifications",
+  "description": "UptimeFinch reference implementation: independent status measurement, publication and notifications",
   "type": "module",
   "engines": {
     "node": ">=22.13.0 <23"

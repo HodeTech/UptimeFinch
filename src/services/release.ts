@@ -11,7 +11,7 @@ export const JOINT_CASES = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7'] as const;
 export type JointCase = typeof JOINT_CASES[number];
 
 export const EXTERNAL_OPENING_GATES = [
-  'matched Portal and StatusTide candidate revisions with all required H evidence',
+  'matched Portal and UptimeFinch candidate revisions with all required H evidence',
   'approved controlled hosts, independent public reads and fallback publication',
   'separately administered staff identity, recovery custody and staffed coverage',
   'approved processors, contact retention and suppression reconciliation',

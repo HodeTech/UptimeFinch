@@ -254,7 +254,7 @@ export async function outsideReadback(input: {
     const read = input[vantage];
     const [main, fallback] = await Promise.allSettled([
       bounded((signal) => read(input.mainHost, '/v1/status', signal).then(async (response) => {
-        if (!response.ok || response.headers.get('x-statustide-binding') !== input.binding) {
+        if (!response.ok || response.headers.get('x-uptimefinch-binding') !== input.binding) {
           void response.body?.cancel().catch(() => undefined);
           return 'unavailable' as const;
         }
@@ -264,8 +264,8 @@ export async function outsideReadback(input: {
       })),
       bounded((signal) => read(input.fallbackHost, '/', signal).then((response) => {
         void response.body?.cancel().catch(() => undefined);
-        return response.ok && response.headers.get('x-statustide-bulletin') === input.fallbackHost &&
-          response.headers.get('x-statustide-main') === input.mainHost ? 'readable' as const : 'unavailable' as const;
+        return response.ok && response.headers.get('x-uptimefinch-bulletin') === input.fallbackHost &&
+          response.headers.get('x-uptimefinch-main') === input.mainHost ? 'readable' as const : 'unavailable' as const;
       })),
     ]);
     return { vantage, main: main.status === 'fulfilled' ? main.value : 'unavailable',

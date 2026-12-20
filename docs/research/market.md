@@ -2,7 +2,7 @@
 
 **For product and procurement · Checked 2026-12-19.** Can a hosted page explain a partial failure? OpenCode comes closest to the inference experience. Buy observation or communication capacity selectively. Keep the product-specific interpretation and approval record. [Compare source projects](source.md) and [read the selection](selection.md).
 
-The [commercial market review](commercial-market.md) tracks current package benchmarks and pricing for the sale of StatusTide. This page retains the inference and initial pilot comparison.
+The [commercial market review](commercial-market.md) tracks current package benchmarks and pricing for the sale of UptimeFinch. This page retains the inference and initial pilot comparison.
 
 ## Public experiences
 

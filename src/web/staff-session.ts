@@ -26,7 +26,7 @@ function renderStaffPage(label: string, title: string, content: string, session?
   });
 }
 
-export function mountStaffSession(app: Hono, access: StaffAccess, label = 'StatusTide staff', cookieName = 'statustide') {
+export function mountStaffSession(app: Hono, access: StaffAccess, label = 'UptimeFinch staff', cookieName = 'uptimefinch') {
   const config = access.stores.config;
   const staffHtml = (title: string, content: string, session?: StaffSession, lang?: 'en' | 'tr') => renderStaffPage(label, title, content, session, lang);
   const origin = new URL(config.staffOrigin);
@@ -48,7 +48,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Statu
   }
 
   function signInHtml(email = '', error = '') {
-    return staffHtml(cookieName === 'statustide' ? 'Staff sign-in' : 'Workforce sign-in', `<p>Sign in with your assigned account, then verify with your authenticator.</p>
+    return staffHtml(cookieName === 'uptimefinch' ? 'Staff sign-in' : 'Workforce sign-in', `<p>Sign in with your assigned account, then verify with your authenticator.</p>
     ${error ? `<p class="alert" role="alert">${escapeHtml(error)}</p>` : ''}
     <form method="post" action="/staff/login">
     <div class="field"><label for="email">Staff email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="160" value="${escapeHtml(email)}" required></div>

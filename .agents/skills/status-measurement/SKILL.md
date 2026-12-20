@@ -1,6 +1,6 @@
 ---
 name: status-measurement
-description: Evaluate changes to StatusTide health calculations, attribution or evidence thresholds.
+description: Evaluate changes to UptimeFinch health calculations, attribution or evidence thresholds.
 ---
 
 Read [M1](../../../docs/reference/measurement.md) and its [cases](../../../docs/reference/examples.md). Confirm [repository scope](../../../AGENTS.md) and whether this is a rehearsal.

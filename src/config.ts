@@ -52,22 +52,22 @@ export interface ConfigOverrides {
 export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
   const dataDir = path.resolve(overrides.dataDir ?? './data');
   const staffOrigin = overrides.staffOrigin ?? 'http://localhost:8787';
-  const platformHostname = overrides.platformHostname ?? 'admin.statustide.localhost';
+  const platformHostname = overrides.platformHostname ?? 'admin.uptimefinch.localhost';
   const secret = overrides.secret;
   if (!secret || secret.length < 16) {
-    throw new Error('STATUSTIDE_SECRET must be at least 16 characters');
+    throw new Error('UPTIMEFINCH_SECRET must be at least 16 characters');
   }
   if (/change-me|replace-me|example-secret|local-synthetic-secret/iu.test(secret)) {
-    throw new Error('STATUSTIDE_SECRET must not use a documented example value');
+    throw new Error('UPTIMEFINCH_SECRET must not use a documented example value');
   }
   let parsedOrigin: URL;
   try {
     parsedOrigin = new URL(staffOrigin);
   } catch {
-    throw new Error('STATUSTIDE_STAFF_ORIGIN must be an absolute URL');
+    throw new Error('UPTIMEFINCH_STAFF_ORIGIN must be an absolute URL');
   }
   if (parsedOrigin.origin !== staffOrigin || !['http:', 'https:'].includes(parsedOrigin.protocol)) {
-    throw new Error('STATUSTIDE_STAFF_ORIGIN must be an HTTP origin');
+    throw new Error('UPTIMEFINCH_STAFF_ORIGIN must be an HTTP origin');
   }
   const loopbackHttp = parsedOrigin.protocol === 'http:' && (parsedOrigin.hostname === 'localhost' ||
     parsedOrigin.hostname === '127.0.0.1' || parsedOrigin.hostname.endsWith('.localhost'));
@@ -108,14 +108,14 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
 
 export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return createConfig({
-    bindHost: env.STATUSTIDE_BIND_HOST,
-    port: env.STATUSTIDE_PORT ? Number(env.STATUSTIDE_PORT) : undefined,
-    dataDir: env.STATUSTIDE_DATA_DIR,
-    bulletinDir: env.STATUSTIDE_BULLETIN_DIR,
-    serviceHost: env.STATUSTIDE_SERVICE_HOST,
-    staffOrigin: env.STATUSTIDE_STAFF_ORIGIN,
-    platformHostname: env.STATUSTIDE_PLATFORM_ORIGIN ? new URL(env.STATUSTIDE_PLATFORM_ORIGIN).hostname : undefined,
-    secret: env.STATUSTIDE_SECRET,
+    bindHost: env.UPTIMEFINCH_BIND_HOST,
+    port: env.UPTIMEFINCH_PORT ? Number(env.UPTIMEFINCH_PORT) : undefined,
+    dataDir: env.UPTIMEFINCH_DATA_DIR,
+    bulletinDir: env.UPTIMEFINCH_BULLETIN_DIR,
+    serviceHost: env.UPTIMEFINCH_SERVICE_HOST,
+    staffOrigin: env.UPTIMEFINCH_STAFF_ORIGIN,
+    platformHostname: env.UPTIMEFINCH_PLATFORM_ORIGIN ? new URL(env.UPTIMEFINCH_PLATFORM_ORIGIN).hostname : undefined,
+    secret: env.UPTIMEFINCH_SECRET,
   });
 }
 
@@ -127,12 +127,12 @@ export function envDatabasePath(config: AppConfig, envId: string): string {
 }
 
 export function loadReaderConfig(env: NodeJS.ProcessEnv = process.env) {
-  const dataDir = path.resolve(env.STATUSTIDE_DATA_DIR ?? './data');
-  const bindHost = env.STATUSTIDE_BIND_HOST ?? '127.0.0.1';
-  const port = env.STATUSTIDE_PORT ? Number(env.STATUSTIDE_PORT) : 8787;
+  const dataDir = path.resolve(env.UPTIMEFINCH_DATA_DIR ?? './data');
+  const bindHost = env.UPTIMEFINCH_BIND_HOST ?? '127.0.0.1';
+  const port = env.UPTIMEFINCH_PORT ? Number(env.UPTIMEFINCH_PORT) : 8787;
   if (bindHost !== '127.0.0.1' && bindHost !== '::1') throw new Error('reference runtime binds only to loopback');
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('invalid listen port');
   return { bindHost, port, snapshotDir: path.join(dataDir, 'snapshots'),
     publicBindingsDir: path.join(dataDir, 'public-bindings'),
-    bulletinDir: path.resolve(env.STATUSTIDE_BULLETIN_DIR ?? path.join(dataDir, 'bulletin')), clock: Date.now };
+    bulletinDir: path.resolve(env.UPTIMEFINCH_BULLETIN_DIR ?? path.join(dataDir, 'bulletin')), clock: Date.now };
 }

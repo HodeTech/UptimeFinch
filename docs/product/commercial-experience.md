@@ -1,6 +1,6 @@
 # Commercial experience standard
 
-**Proposed · 2026-12-20.** StatusTide should make the affected service, the latest verified information and the next action clear to visitors and operators. Use the existing [reading and publishing design](experience.md), [portal boundaries](../architecture/commercial-portals.md) and [commercial operating workflow](commercial-operations.md). The [quality review](../reviews/commercial-quality.md) records the current baseline and the observed gaps.
+**Proposed · 2026-12-20.** UptimeFinch should make the affected service, the latest verified information and the next action clear to visitors and operators. Use the existing [reading and publishing design](experience.md), [portal boundaries](../architecture/commercial-portals.md) and [commercial operating workflow](commercial-operations.md). The [quality review](../reviews/commercial-quality.md) records the current baseline and the observed gaps.
 
 ## Journeys to design and test
 
@@ -15,7 +15,7 @@
 
 ## Visual and interaction system
 
-- Use a shared set of typography, spacing, form, feedback and state components. Keep public pages visually calm with a concise headline, clear state labels and the existing compact measurement strips. Expose logo and approved palette controls with contrast validation and a preview using the same revision. Qualify light and dark themes with the status color and contrast rules before exposing both choices. Keep branding within supported fields and validated assets. Retain StatusTide control of HTML, CSS and script behavior.
+- Use a shared set of typography, spacing, form, feedback and state components. Keep public pages visually calm with a concise headline, clear state labels and the existing compact measurement strips. Expose logo and approved palette controls with contrast validation and a preview using the same revision. Qualify light and dark themes with the status color and contrast rules before exposing both choices. Keep branding within supported fields and validated assets. Retain UptimeFinch control of HTML, CSS and script behavior.
 - Give each portal consistent navigation and put the active organization, environment and page where changes occur. Organize customer navigation around setup, integrations, pages, incidents, subscribers, team and billing. Show destinations according to membership. Group back-office work by operational task. Use progressive disclosure for private diagnostics and secondary controls. Screens show failed, pending, held and retryable states with an actionable next step.
 - Use absolute times with explicit zones in history, maintenance, publication and receipts. Distinguish one missing translation from a healthy state. Keep the status, source time, link target and intended notification audience legible at 320 CSS pixels, at zoom and without color alone. Support password managers, paste and an accessible MFA path. [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 

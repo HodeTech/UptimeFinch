@@ -1,4 +1,4 @@
-# Contributing to StatusTide
+# Contributing to UptimeFinch
 
 Start with the [reading paths](docs/README.md), [standards](docs/standards/README.md) and [implementation plan](docs/roadmap/implementation-plan.md). Work within the requested scope. Preserve unrelated edits, including untracked files.
 

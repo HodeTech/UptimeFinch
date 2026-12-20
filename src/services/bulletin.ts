@@ -64,8 +64,8 @@ export class BulletinReader {
         `<p>${passed ? (tr ? 'Yeni doğrulama bekleniyor' : 'Updated verification pending') : (tr ? 'Sonraki kontrol' : 'Next check')} ${timeTag(copy.nextCheck, copy.lang)}</p>`}`,
       footer: copy.withdrawn ? undefined : `<a href="${escapeHtml(main)}">${tr ? 'Ana durum sayfası' : 'Main status page'}</a>`,
     }), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-      'X-StatusTide-Bulletin': hostname,
-      ...(copy.withdrawn ? { 'X-StatusTide-Withdrawn': 'true' } : { 'X-StatusTide-Main': new URL(main).hostname }),
+      'X-UptimeFinch-Bulletin': hostname,
+      ...(copy.withdrawn ? { 'X-UptimeFinch-Withdrawn': 'true' } : { 'X-UptimeFinch-Main': new URL(main).hostname }),
       'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
   }
 }

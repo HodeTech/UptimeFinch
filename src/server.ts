@@ -49,7 +49,7 @@ const server = serve({
     return fallback ?? publicApp.fetch(request, environment);
   },
 }, (address) => {
-  process.stdout.write(`StatusTide local ${publicOnly ? 'reader' : 'reference'} listening on ${address.address}:${address.port}.\n`);
+  process.stdout.write(`UptimeFinch local ${publicOnly ? 'reader' : 'reference'} listening on ${address.address}:${address.port}.\n`);
 });
 function shutdown() {
   if (jobs) clearInterval(jobs);

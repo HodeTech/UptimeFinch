@@ -20,11 +20,11 @@ import { createStaffApp } from '../src/web/staff.ts';
 
 const preview = process.argv.includes('--serve');
 const exportReader = process.argv[2] === '--export-reader' && process.argv[3];
-const binary = process.env.STATUSTIDE_BROWSER;
-if (!preview && !exportReader && !binary) throw new Error('Set STATUSTIDE_BROWSER to a local Chromium-family binary.');
-const dir = mkdtempSync(path.join(tmpdir(), 'statustide-ui-'));
+const binary = process.env.UPTIMEFINCH_BROWSER;
+if (!preview && !exportReader && !binary) throw new Error('Set UPTIMEFINCH_BROWSER to a local Chromium-family binary.');
+const dir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-ui-'));
 process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-const snapshots = process.env.STATUSTIDE_UI_SCREENSHOTS;
+const snapshots = process.env.UPTIMEFINCH_UI_SCREENSHOTS;
 if (snapshots) mkdirSync(snapshots, { recursive: true });
 let handler: (request: Request) => Response | Promise<Response> = () => new Response(null, { status: 503 });
 const server = serve({ fetch: (request) => handler(request), hostname: '127.0.0.1', port: 0 });
@@ -179,7 +179,7 @@ try {
   });
   await call('Page.enable');
   await call('Network.enable');
-  await call('Network.setCookie', { name: 'statustide-local', value: signer.token, url: staffOrigin, httpOnly: true, sameSite: 'Strict' });
+  await call('Network.setCookie', { name: 'uptimefinch-local', value: signer.token, url: staffOrigin, httpOnly: true, sameSite: 'Strict' });
   const views = [
     { key: 'status-tr', url: `${statusOrigin}/?lang=tr`, heading: 'Relavium hizmet durumu', lang: 'tr', marker: 'Kısmi aksaklık' },
     { key: 'status-en', url: `${statusOrigin}/?lang=en`, heading: 'Relavium service status', lang: 'en', marker: 'Partial disruption' },
@@ -331,7 +331,7 @@ try {
   await keyStroke('Enter', 'Enter', 13, '\r');
   await expectHeading('Abonelik doğrulandı');
   process.stdout.write('Service-specific signup and local verification completed using keyboard activation.\n');
-  await call('Network.deleteCookies', { name: 'statustide-local', url: staffOrigin });
+  await call('Network.deleteCookies', { name: 'uptimefinch-local', url: staffOrigin });
   await call('Page.navigate', { url: `${staffOrigin}/staff/login` });
   await expectHeading('Staff sign-in');
   await evaluate('document.querySelector("#email").focus()');

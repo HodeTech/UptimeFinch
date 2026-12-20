@@ -4,8 +4,8 @@
 
 ## Owner decisions already in force
 
-- HodeTech builds and owns StatusTide for multiple products. Relavium first at `status.relavium.ai`, LearnStack as the second design case. Separate product audiences and branding. No external commercial approval.
-- Public reading, external observation and authorized communications must survive primary Relavium site or identity loss. No product runtime may depend on StatusTide.
+- HodeTech builds and owns UptimeFinch for multiple products. Relavium first at `status.relavium.ai`, LearnStack as the second design case. Separate product audiences and branding. No external commercial approval.
+- Public reading, external observation and authorized communications must survive primary Relavium site or identity loss. No product runtime may depend on UptimeFinch.
 - The internal monthly gateway objective is 99.9%. Supplier-only failure affects its route. Gateway loss affects the gateway and dependent routes. Overlap counts once per route. No per-route target or contractual promise. Portal decisions 75–76 reserve separately quoted optional enterprise terms after validation.
 - $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown.
 - **Implementation delegation · 2026-12-19.** The owner delegated decision-making and implementation authority for all planned tasks ST-00-01 through ST-06-03 on the repository `development` branch. The delegation covers local source code, tests, synthetic fixtures, documentation and review evidence. External provisioning, paid services, live probes, real notices, real personal data, public deployment and opening still require separate authorization. See the [implementation plan](../roadmap/implementation-plan.md).
@@ -52,7 +52,7 @@ The owner directed implementation on `development` with local fixture evidence a
 
 ## Commercial product direction · 2026-12-20
 
-HodeTech requested preparation of StatusTide for sale as a commercial product. Relavium and LearnStack are the first HodeTech customers, each with the highest package at no charge under an internal campaign. Apply a consistent integration, activation and administration standard to sponsored and paid customers.
+HodeTech requested preparation of UptimeFinch for sale as a commercial product. Relavium and LearnStack are the first HodeTech customers, each with the highest package at no charge under an internal campaign. Apply a consistent integration, activation and administration standard to sponsored and paid customers.
 
 This direction authorizes product research and a commercial proposal. The price points, plan limits, commercial workspace design, budget and delivery sequencing remain proposals for review. Procurement, payment collection, production processing and opening retain separate owner approvals. The earlier pilot dispositions still describe their original scope. Follow the [commercial proposal](../product/commercialization.md) and [readiness roadmap](../roadmap/commercial-readiness.md).
 
@@ -60,6 +60,10 @@ The [commercial cost review](../research/commercial-costs.md) estimates a broade
 
 ## Private test environment · 2026-12-20
 
-The owner authorized installing the [Helsinki test reader](../runbooks/helsinki-preview.md) and the temporary `statustide.relavium.ai` A record with password-protected HTTPS. The intended brand domain is `statustide.com`. The production status decision and independent service requirements remain in force. This authorization covers synthetic preview use only.
+The owner authorized installing the Helsinki reader and temporary DNS with password-protected HTTPS. The production status decision and independent service requirements remain in force. This authorization covers synthetic preview use only.
 
-The follow-up instruction covers the [named test hosts](../runbooks/helsinki-preview.md#test-addresses) with separate passwords. The original address now redirects to `test-status.statustide.relavium.ai`. Customer management and platform administration remain unavailable behind their own 503 responses. Domain registration and production activation remain separate.
+The follow-up covered separate test hostnames and passwords. The independent reader was reachable and customer management and workforce administration were reserved behind authenticated 503 responses. The [Helsinki runbook](../runbooks/helsinki-preview.md) records the prior configuration and pending cutover.
+
+## Product name · 2026-12-20
+
+The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. Test DNS and infrastructure require [hosted activation and readback](../runbooks/helsinki-preview.md). Control of the proposed production domain `uptimefinch.com` has yet to be verified.

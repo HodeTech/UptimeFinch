@@ -1,6 +1,6 @@
-# StatusTide commercial product proposal
+# UptimeFinch commercial product proposal
 
-**For HodeTech · 2026-12-20.** Prepare StatusTide as a hosted commercial product. Relavium and LearnStack are the first internal customers. Each receives the highest package at no charge under the HodeTech campaign. This direction is recorded in the [owner register](../reviews/owner.md#commercial-product-direction--2026-12-20). Packages, prices, limits and commercial launch criteria below are proposals. See the [competitive evidence](../research/commercial-market.md), [hosting and cost model](../research/commercial-costs.md), [customer and operator standard](commercial-operations.md) and [delivery plan](../roadmap/commercial-readiness.md).
+**For HodeTech · 2026-12-20.** Prepare UptimeFinch as a hosted commercial product. Relavium and LearnStack are the first internal customers. Each receives the highest package at no charge under the HodeTech campaign. This direction is recorded in the [owner register](../reviews/owner.md#commercial-product-direction--2026-12-20). Packages, prices, limits and commercial launch criteria below are proposals. See the [competitive evidence](../research/commercial-market.md), [hosting and cost model](../research/commercial-costs.md), [customer and operator standard](commercial-operations.md) and [delivery plan](../roadmap/commercial-readiness.md).
 
 ## Who would buy it
 
@@ -22,7 +22,7 @@ Charge monthly per customer organization for included operating capacity. A prod
 | External HTTP targets · registered aggregate series | 3 · 5 | 8 · 15 | 25 · 40 |
 | Verified subscriptions across pages · accepted emails per month | 250 · 1,500 | 2,000 · 10,000 | 10,000 · 60,000 |
 | Public daily measurements · editorial archive | 90 days · 90 days | 90 days · up to 365 days | 90 days · up to 365 days, with qualified export |
-| Branding | Own domain, logo and reviewed palette | Remove StatusTide badge, shared organization theme | Managed brand variants across approved pages |
+| Branding | Own domain, logo and reviewed palette | Remove UptimeFinch badge, shared organization theme | Managed brand variants across approved pages |
 | Routine operations | Bilingual page, component groups, scheduled maintenance, incident and correction timeline, scoped verified email, current-state JSON, staff MFA, audience-safe audit and fallback | Launch plus saved incident templates, approval queues, usage and delivery reports, public feed and staged scoped chat/webhook adapters after qualification | Team plus audit and evidence export, SAML staff sign-in and separately authorized private pages after their own acceptance |
 | Support | Business-hours support, published coverage | Prioritized business-hours support and guided onboarding | Quoted support scope, migration assistance and invoicing. Contractual SLA only after validation and approval. |
 

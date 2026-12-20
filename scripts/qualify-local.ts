@@ -32,7 +32,7 @@ assert.equal(run(['git','status','--porcelain']), '', 'Qualify a clean, committe
 const suite = run(['npm','run','check']);
 const rehearsalText = run(['npm','run','rehearse:observe']);
 const rehearsal = JSON.parse(rehearsalText.slice(rehearsalText.indexOf('{'))) as { rows: { state: string; publicNotices: number }[] };
-const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-local-qualification-'));
+const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-local-qualification-'));
 let now = parseUtc('2026-12-01T09:59:00Z');
 const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
 const runtime = createRuntime(config);

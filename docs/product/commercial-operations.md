@@ -27,7 +27,7 @@ flowchart LR
     G[Paid plan or internal sponsorship] --> B
 ```
 
-| When | Customer workflow | StatusTide control and evidence |
+| When | Customer workflow | UptimeFinch control and evidence |
 | --- | --- | --- |
 | Evaluate | Open a read-only demonstration or request a staged Workspace. Choose target scenario, expected operators and the candidate package. | Show environment and fixture markers. Bind the organization to a verified accountable owner before staging real targets or accepting personal data. Stage unknown hosts privately and route staged messages to the approved sink. |
 | Configure | Create a product and environment. Choose manual coverage, monitored endpoint or aggregate exporter for each component. Use the same setup in the dashboard and CLI. Import or download the versioned JSON manifest. | Use [onboarding validation](../integrations/onboarding.md#integration-procedure). A dry run shows normalized scope, revision, affected components, policy limits and checks still needed. Distinguish a desired change from the active configuration. Pin the review artifact and redact credentials. |

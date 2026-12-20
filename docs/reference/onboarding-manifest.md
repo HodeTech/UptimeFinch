@@ -1,6 +1,6 @@
 # Integration manifest · v1.0
 
-**For product teams and StatusTide operators.** Submit a versioned JSON document for the initial page in each isolated environment. Start from the working [Relavium](../../fixtures/onboarding/relavium.json) or [LearnStack](../../fixtures/onboarding/learnstack.json) example. Use a restricted repository when the desired inventory contains private target names. Store credentials, raw telemetry and real subscriber records in their authorized systems.
+**For product teams and UptimeFinch operators.** Submit a versioned JSON document for the initial page in each isolated environment. Start from the working [Relavium](../../fixtures/onboarding/relavium.json) or [LearnStack](../../fixtures/onboarding/learnstack.json) example. Use a restricted repository when the desired inventory contains private target names. Store credentials, raw telemetry and real subscriber records in their authorized systems.
 
 ## Fields
 

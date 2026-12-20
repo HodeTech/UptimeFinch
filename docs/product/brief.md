@@ -1,4 +1,4 @@
-# StatusTide product brief
+# UptimeFinch product brief
 
 **For HodeTech leads.** What should a small team own? One independent service that helps people understand disruptions, decide whether to wait and follow recovery for the parts they use. Qualify Relavium first and prove reuse with LearnStack. Prepare for commercial operation in parallel. Next [pilot requirements](requirements.md) and [commercial proposal](commercialization.md).
 

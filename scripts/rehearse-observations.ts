@@ -12,7 +12,7 @@ import { LocalRunner } from '../src/services/local-runner.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 
-const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-rehearsal-'));
+const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-rehearsal-'));
 let now = parseUtc('2026-12-01T09:59:00Z');
 const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
 const runtime = createRuntime(config);

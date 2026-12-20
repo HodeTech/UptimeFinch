@@ -19,12 +19,12 @@ import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 
 test('workforce and customer portals rehearse private setup through separate sessions and review', async (t) => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-commercial-portal-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-commercial-portal-'));
   let now = Date.UTC(2026, 11, 1, 10);
   const clock = () => now;
-  const config = createConfig({ dataDir, clock, secret: randomToken(), staffOrigin: 'http://management.statustide.localhost:8787' });
+  const config = createConfig({ dataDir, clock, secret: randomToken(), staffOrigin: 'http://management.uptimefinch.localhost:8787' });
   const runtime = createRuntime(config);
-  const platform = createPlatformRuntime(config, { STATUSTIDE_PLATFORM_SECRET: randomToken() });
+  const platform = createPlatformRuntime(config, { UPTIMEFINCH_PLATFORM_SECRET: randomToken() });
   t.after(() => {
     platform.close();
     runtime.delivery.close();
@@ -56,8 +56,8 @@ test('workforce and customer portals rehearse private setup through separate ses
   const manifest = parseOnboardingManifest(file);
   const digest = sha256Hex(JSON.stringify(manifest));
   const auth = (origin: string, name: string, token: string) => ({ origin, cookie: `${name}=${token}` });
-  const actor = auth(adminOrigin, 'statustide-platform-local', author.token);
-  const verifier = auth(adminOrigin, 'statustide-platform-local', approver.token);
+  const actor = auth(adminOrigin, 'uptimefinch-platform-local', author.token);
+  const verifier = auth(adminOrigin, 'uptimefinch-platform-local', approver.token);
   const url = `${adminOrigin}/staff/setup/review-case`;
   runtime.registry.addPlacementSlot('fixture-capacity');
   const saved = await backOffice.request(`${adminOrigin}/staff/setup`, { method: 'POST', headers: actor, body: new URLSearchParams({
@@ -97,13 +97,13 @@ test('workforce and customer portals rehearse private setup through separate ses
   const [account, other] = await runtime.staff.bootstrapOrganization(manifest.scope.orgId, accounts('customer'));
   assert.ok(account && other);
   const owner = await login(runtime.staff, account);
-  const ownerHeaders = auth(customerOrigin, 'statustide-local', owner.token);
+  const ownerHeaders = auth(customerOrigin, 'uptimefinch-local', owner.token);
   const pageId = runtime.stores.environment(manifest.scope.envId).get<{ id: string }>('SELECT id FROM pages')?.id;
   assert.ok(pageId);
   assert.throws(() => runtime.domains.reserve(owner.session, { ...manifest.scope, pageId }, new URL(adminOrigin).hostname), /reserved synthetic hostname/u);
   const setup = `${customerOrigin}/staff/pages/${manifest.scope.envId}/${pageId}/setup?lang=tr`;
-  assert.equal((await customer.request(setup, { headers: auth(customerOrigin, 'statustide-local', approver.token) })).status, 401);
-  assert.equal((await backOffice.request(url, { headers: auth(adminOrigin, 'statustide-platform-local', owner.token) })).status, 401);
+  assert.equal((await customer.request(setup, { headers: auth(customerOrigin, 'uptimefinch-local', approver.token) })).status, 401);
+  assert.equal((await backOffice.request(url, { headers: auth(adminOrigin, 'uptimefinch-platform-local', owner.token) })).status, 401);
   const initial = await customer.request(setup, { headers: ownerHeaders });
   assert.match(await initial.text(), /Entegrasyon kurulumu[\s\S]*Son sentetik kayıt/u);
   const save = (data: string, revision: string) => customer.request(setup, { method: 'POST', headers: ownerHeaders,
@@ -193,7 +193,7 @@ test('workforce and customer portals rehearse private setup through separate ses
 });
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {
-  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-enrollment-'));
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-enrollment-'));
   const runtime = createRuntime(createConfig({ dataDir, secret: randomToken() }));
   t.after(() => { runtime.delivery.close(); runtime.stores.close(); rmSync(dataDir, { recursive: true, force: true }); });
   const db = runtime.stores.registry;

@@ -113,7 +113,7 @@ export function publicHeader(lang: Locale, view: PublicView, input: {
     ['current', '/', copy.navStatus],
     ['history', '/history', copy.history],
   ] as const;
-  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">${escapeHtml(input.brand ?? 'StatusTide')}</a>
+  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">${escapeHtml(input.brand ?? 'UptimeFinch')}</a>
     <nav class="navlinks" aria-label="${copy.navigation}">
       ${links.map(([key, path, label]) => `<a href="${publicPath(path, lang)}"${view === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       ${input.enrollment ? `<a href="${publicPath('/subscribe', lang)}" aria-label="${copy.navSubscribe} · ${copy.subscribe}"${view === 'subscribe' ? ' aria-current="page"' : ''}>${copy.navSubscribe}</a>` : ''}

@@ -1,13 +1,13 @@
 [Unit]
-Description=StatusTide synthetic HodeTech back office
+Description=UptimeFinch synthetic HodeTech back office
 After=network.target
 
 [Service]
 Slice=previews.slice
-User=statustide-test-workforce
-Group=statustide-test
-WorkingDirectory=/opt/relavium-previews/statustide-commercial/current
-EnvironmentFile=/etc/statustide-helsinki/workforce.env
+User=uptimefinch-test-workforce
+Group=uptimefinch-test
+WorkingDirectory=/opt/relavium-previews/uptimefinch-commercial/current
+EnvironmentFile=/etc/uptimefinch-helsinki/workforce.env
 ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=192 workforce.mjs
 Restart=on-failure
 RestartSec=5
@@ -28,7 +28,7 @@ IPAddressDeny=any
 IPAddressAllow=127.0.0.1/32
 SocketBindDeny=any
 SocketBindAllow=ipv4:tcp:18791
-ReadWritePaths=/var/lib/statustide-helsinki /var/lib/statustide-helsinki-workforce
+ReadWritePaths=/var/lib/uptimefinch-helsinki /var/lib/uptimefinch-helsinki-workforce
 InaccessiblePaths=-/srv -/etc/caddy -/etc/ssh -/var/lib/caddy -/opt/relavium-previews/portal
 CapabilityBoundingSet=
 UMask=0007

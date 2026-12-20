@@ -13,7 +13,7 @@ build src/platform-server.ts workforce
 build scripts/commercial-enrollment.ts enrollment
 build scripts/commercial-billing.ts billing
 build scripts/commercial-signals.ts signals
-install -m 0600 infra/hetzner/statustide-test-{management,workforce}.service infra/hetzner/statustide-test.caddy "$stage/"
+install -m 0600 infra/hetzner/uptimefinch-test-{management,workforce}.service infra/hetzner/uptimefinch-test.caddy "$stage/"
 install -m 0700 infra/hetzner/install-commercial-test.sh "$stage/"
 install -m 0600 fixtures/onboarding/{relavium,learnstack}.json "$stage/"
 git rev-parse HEAD > "$stage/revision"

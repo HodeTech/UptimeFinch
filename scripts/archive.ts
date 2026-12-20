@@ -24,7 +24,7 @@ try {
     const selectedRevision = revision === undefined ? undefined : Number(revision);
     const archived = archives.read(env, selectedRevision);
     if (!archived) throw new Error('no verified archive');
-    const isolation = fs.mkdtempSync(path.join(os.tmpdir(), 'statustide-isolated-restore-'));
+    const isolation = fs.mkdtempSync(path.join(os.tmpdir(), 'uptimefinch-isolated-restore-'));
     const target = new StoreManager(createConfig({ dataDir: isolation, secret: config.secret }));
     try {
       const { organization, product } = archived.entry;
