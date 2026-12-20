@@ -182,6 +182,10 @@ export class Controls {
   disable(actor: StaffSession, approval: string, orgId: string, userId: string, state: 'suspended' | 'removed') {
     this.execute(actor, approval, this.statusChange(orgId, userId, state), () => {
       const at = formatUtc(this.now);
+      if (this.db.get(`SELECT 1 FROM custody_handoffs WHERE custodian_user_id=?
+        UNION ALL SELECT 1 FROM recovery_codes WHERE custodian_user_id=? AND used_at IS NULL LIMIT 1`, [userId, userId])) {
+        throw new AppError(409, 'conflict', 'reassign recovery duties before disabling a custodian');
+      }
       if (this.db.run(`UPDATE staff_users SET status=?, authority_version=authority_version+1, custody_version=custody_version+1,
         updated_at=? WHERE id=? AND status<>? AND status<>'removed'`, [state, at, userId, state]).changes !== 1) {
         throw new AppError(409, 'conflict', 'account status already changed');

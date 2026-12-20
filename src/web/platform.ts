@@ -144,7 +144,7 @@ export function createPlatformApp({ access, audit, placement }: ReturnType<typeo
   async function review(c: Context, session: StaffSession, row: ReturnType<typeof request>, issue = '', status: 200 | 403 | 409 | 422 | 503 = 200) {
     const { copy, suffix, page } = language(c);
     const manifest = parseOnboardingManifest(row.manifest_json);
-    const canReview = !row.completed_at && session.userId !== row.requested_by;
+    const canReview = !row.completed_at && session.userId !== row.requested_by && (!row.reviewed_by || row.reviewed_by === session.userId);
     const state = row.completed_at ? (await placement('state', row.id, row.manifest_json)).state : 'pending';
     const available = state === 'ready';
     const retired = row.completed_at && state === 'retired';
@@ -190,6 +190,8 @@ export function createPlatformApp({ access, audit, placement }: ReturnType<typeo
         access.requireFresh(session);
         access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
         requireCurrentRequester();
+        const previous = request(row.id).reviewed_by;
+        if (previous && previous !== session.userId) throw new AppError(409, 'conflict', 'Ask the original reviewer to resume this request.');
         if (db.run('UPDATE platform_setup_requests SET reviewed_by=?,reviewed_at=? WHERE id=? AND reviewed_at IS NULL',
           [session.userId, utcNow(access.stores.config.clock), row.id]).changes) record(row, session, 'setup.approve');
       });

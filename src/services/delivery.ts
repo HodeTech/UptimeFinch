@@ -295,9 +295,11 @@ export class Delivery {
       db.run("UPDATE delivery_intents SET state='cancelled',reason='consent-or-binding-changed',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
-    const published = this.snapshots.read(binding, subscriber.lang).history.updates.find(
+    const view = this.snapshots.read(binding, subscriber.lang);
+    const published = view.history.updates.find(
       (item) => item.key === next.report_key && item.revision === next.revision && !item.superseded,
-    );
+    ) ?? view.status.notices.find(item => item.key === next.report_key && item.stage === next.stage &&
+      view.currentNoticeRevisions?.[item.key] === next.revision);
     if (!published) {
       db.run("UPDATE delivery_intents SET state='cancelled',reason='copy-withdrawn',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';

@@ -456,6 +456,12 @@ export class StaffAccess {
           WHERE c.id = ? AND c.status = 'active' AND c.recovery_pending=0 AND u.id = ? AND u.status='active'`, [id, userId]))) {
       throw new AppError(422, 'invalid', 'recovery requires two distinct active custodians');
     }
+    this.renewCustody(userId, custodians);
+  }
+
+  // Keep existing custodians while either account is replacing factors. A pending
+  // custodian cannot claim a code until they complete their own ordinary login.
+  private renewCustody(userId: string, custodians: readonly [string, string]) {
     this.db.run('DELETE FROM recovery_codes WHERE user_id = ? AND used_at IS NULL', [userId]);
     this.db.run('DELETE FROM custody_handoffs WHERE user_id=?', [userId]);
     this.db.run('UPDATE staff_users SET custody_version = custody_version + 1 WHERE id = ?', [userId]);
@@ -503,6 +509,7 @@ export class StaffAccess {
       const [first, second] = rows;
       if (!first || !second || first.custodian_user_id === second.custodian_user_id) return null;
       this.db.run('UPDATE recovery_codes SET used_at = ? WHERE id IN (?, ?)', [formatUtc(this.now), first.id, second.id]);
+      this.renewCustody(user.id, [first.custodian_user_id, second.custodian_user_id]);
       this.db.run('UPDATE staff_users SET recovery_pending = 1 WHERE id = ?', [user.id]);
       this.revokeSessions(user.id);
       this.audit.record({ scope: {}, actor: { type: 'staff', id: user.id }, action: 'staff.recovery',
@@ -540,7 +547,7 @@ export class StaffAccess {
     return this.db.transaction(() => {
       if (!this.assertActiveSession(session).requires_rotation) throw new AppError(403, 'scope', 'recovery session required');
       const custodians = JSON.parse(current.custody_json!) as [string, string];
-      this.assignRecovery(session.userId, custodians);
+      this.renewCustody(session.userId, custodians);
       this.db.run(`UPDATE staff_users SET password_hash = ?, totp_secret_encrypted = ?, last_totp_step = ?,
         recovery_pending = 0, updated_at = ? WHERE id = ?`,
         [passwordHash, encryptText(this.secret, `uptimefinch/totp/${session.userId}`, secret), step, formatUtc(this.now), session.userId]);

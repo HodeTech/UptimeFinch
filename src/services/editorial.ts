@@ -88,6 +88,9 @@ function validatePublication(command: ValidatedEditorialCommandV1, report: Repor
       (stageBefore && !TRANSITIONS[stageBefore]?.includes(stage))) {
     throw new AppError(409, 'conflict', 'editorial stage cannot follow the current stage');
   }
+  if (report?.kind === 'maintenance' && report.closed_at !== null) {
+    throw new AppError(409, 'conflict', 'use a new report for a separate maintenance window');
+  }
   if (stageBefore === 'resolved' && (report?.closed_at == null || now - parseUtc(report.closed_at) > 30 * 60_000)) {
     throw new AppError(409, 'conflict', 'open a separate report for a new incident');
   }
@@ -137,6 +140,13 @@ export class Editorial {
           WHERE u.report_id=? AND u.public_visible=1
         ) UPDATE updates SET masked_at=COALESCE(masked_at,?) WHERE report_id=? AND revision IN descendants RETURNING revision`,
         [root, row.report_id, at, row.report_id]);
+        db.run(`UPDATE reports SET status='closed',closed_at=?,updated_at=?
+          WHERE id=? AND kind='maintenance' AND status='open' AND (
+            SELECT masked_at FROM updates WHERE report_id=reports.id AND public_visible=1 AND action<>'translate'
+            AND logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=reports.id AND action='publish' ORDER BY revision DESC LIMIT 1)
+            ORDER BY revision DESC LIMIT 1
+          ) IS NOT NULL`, [at, at, row.report_id]);
+        db.run('UPDATE pages SET editorial_version=editorial_version+1 WHERE id=?', [scope.pageId]);
         requestProjection(this.stores, scope, 'privacy-mask');
         this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'editorial.mask', targetType: 'update',
           targetId: row.id, outcome: 'allowed', detail: { revision, reason } });

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { servePlacement } from './services/placement.ts';
 import path from 'node:path';
 import { serve } from '@hono/node-server';
@@ -18,6 +19,8 @@ const writerConfig = publicOnly ? undefined : loadConfigFromEnv();
 const config = writerConfig ?? loadReaderConfig();
 const runtime = writerConfig && createRuntime(writerConfig);
 const socket = process.env.UPTIMEFINCH_PLACEMENT_SOCKET;
+const maintenance = process.env.UPTIMEFINCH_MAINTENANCE_FILE;
+const installing = () => !!maintenance && existsSync(maintenance);
 const placement = runtime && socket ? servePlacement(socket, runtime.registry) : undefined;
 const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
 const publicApp = createPublicApp(config, bindings, runtime?.consent);
@@ -30,10 +33,10 @@ if (ingestApp && runtime && writerConfig) {
 }
 const bulletin = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);
 const staffHost = writerConfig && new URL(writerConfig.staffOrigin).host;
-runtime?.retirement.finishPending();
+if (!installing()) runtime?.retirement.finishPending();
 const jobs = runtime && setInterval(() => {
   try {
-    runtime.flushProjections();
+    if (!installing()) runtime.flushProjections();
   } catch {
     process.stderr.write('Projection scheduler unavailable.\n');
   }
@@ -43,6 +46,9 @@ jobs?.unref();
 const server = serve({
   port: config.port, hostname: config.bindHost,
   fetch: (request, environment) => {
+    if (installing() && !(request.method === 'GET' && new URL(request.url).pathname === '/staff/login')) {
+      return new Response(null, { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
+    }
     const host = (request.headers.get('host') ?? new URL(request.url).host).toLowerCase();
     if (staffApp && host === staffHost) return staffApp.fetch(request, environment);
     if (ingestApp && hostnameFromHostHeader(host) === writerConfig?.serviceHost) return ingestApp.fetch(request, environment);

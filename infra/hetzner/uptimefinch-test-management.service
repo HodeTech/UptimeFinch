@@ -9,6 +9,7 @@ Group=uptimefinch-test-management
 SupplementaryGroups=uptimefinch-placement
 WorkingDirectory=/opt/relavium-previews/uptimefinch-commercial/current
 EnvironmentFile=/etc/uptimefinch-helsinki/management.env
+ExecStartPre=/usr/bin/rm -f /run/uptimefinch-placement/place.sock
 ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=256 management.mjs
 Restart=on-failure
 RestartSec=5

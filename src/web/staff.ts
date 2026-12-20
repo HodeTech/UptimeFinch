@@ -432,17 +432,22 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <button>Record independent verification</button></form></section>` : '';
     const cases = grants.some((grant) => grant.role === 'responder') ? db.all<{
       id: string; symptom: string; state: CaseState; label_en: string; latest_at: number; owner_id: string | null; next_check: number | null; detail_json: string | null;
-    }>(`SELECT k.id,k.symptom,k.state,p.label_en,k.latest_at,k.owner_id,k.next_check,
+      reference: string | null; expires_at: number | null;
+    }>(`SELECT k.id,k.symptom,k.state,p.label_en,k.latest_at,k.owner_id,k.next_check,d.reference,d.expires_at,
       (SELECT detail_json FROM case_evidence WHERE case_id = k.id ORDER BY slot DESC LIMIT 1) AS detail_json
       FROM cases k JOIN page_items p ON p.component_id = k.component_id
+      LEFT JOIN dismissal_requests d ON d.case_id=k.id AND d.generation=k.generation AND d.latest_at=k.latest_at
+        AND d.transition_count=k.transition_count AND d.expires_at>?
       WHERE p.page_id = ? AND p.env_id = ? AND p.active = 1 AND k.state <> 'closed'
-      ORDER BY k.latest_at DESC,k.id LIMIT 50`, [pageId, env]) : [];
+        AND (p.visible_until IS NULL OR p.visible_until>?)
+      ORDER BY k.latest_at DESC,k.id LIMIT 50`, [config.clock(), pageId, env, config.clock()]) : [];
     const caseList = cases.length ? `<section class="card" id="open-cases"><h2>Open cases</h2><ul class="rows">${cases.map((item) => `<li>
       <strong>${escapeHtml(item.label_en)} · ${escapeHtml(item.symptom)}</strong>
       <p>${escapeHtml(item.state)} · ${timeTag(formatUtc(Math.floor(item.latest_at / 1_000) * 1_000))}
       · ${item.owner_id ? 'Assigned' : 'Unassigned'}</p>
       ${item.next_check ? `<p>Next responder check ${timeTag(formatUtc(Math.floor(item.next_check / 1_000) * 1_000))}</p>` : ''}
       ${item.detail_json ? `<details><summary>Latest evidence</summary><p class="notice-copy">${escapeHtml(item.detail_json)}</p></details>` : ''}
+      ${item.reference && item.expires_at ? `<p>Dismissal pending a second responder. Review <strong>${escapeHtml(item.reference)}</strong> before ${timeTag(formatUtc(Math.floor(item.expires_at / 1000) * 1000))}.</p>` : ''}
       <form method="post" action="${workspace}/case">${hidden('csrf', session.csrf)}${hidden('case', item.id)}
       <div class="field"><label for="${escapeHtml(item.id)}">Next case state</label><select id="${escapeHtml(item.id)}" name="state">
       ${CASE_TRANSITIONS[item.state].map((state) => `<option value="${state}">${state}</option>`).join('')}

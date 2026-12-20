@@ -61,6 +61,7 @@ interface WindowRow {
   completed: number;
   votes: number;
   probes: number;
+  traffic: number;
   amended: number | null;
 }
 
@@ -70,16 +71,25 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
   const granularity = page.numeric_granularity ?? 'day';
   const rows = db.all<WindowRow>(`SELECT p.public_key AS componentKey,p.label_en,p.label_tr,
     substr(m.day,1,?) AS period,SUM(m.down) AS down,SUM(m.degraded) AS degraded,SUM(m.operational) AS operational,
-    SUM(m.valid_votes) AS votes,SUM(m.probe_minutes) AS probes,SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed,MAX(m.amended_at) AS amended
+    SUM(m.valid_votes) AS votes,SUM(m.probe_minutes) AS probes,MAX(EXISTS(
+      SELECT 1 FROM series_registrations s WHERE s.component_id=m.component_id AND s.kind='traffic'
+      AND s.from_slot<(unixepoch(m.day)+86400)*1000 AND (s.to_slot IS NULL OR s.to_slot>unixepoch(m.day)*1000)
+    )) AS traffic,SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed,MAX(m.amended_at) AS amended
     FROM page_items p JOIN day_rollups m ON m.component_id=p.component_id
     WHERE p.env_id=? AND p.page_id=? AND p.active=1 AND (p.visible_until IS NULL OR p.visible_until>?) AND m.day>=?
     GROUP BY p.id,period ORDER BY period DESC,p.sort_order,p.public_key`,
   [granularity === 'month' ? 7 : 10, page.env_id, page.id, now, formatUtc(start).slice(0, 10)]);
   const visible = new Set(db.all<{ public_key: string }>(`SELECT public_key FROM page_items WHERE env_id=? AND page_id=? AND active=1
     AND (visible_until IS NULL OR visible_until>?)`, [page.env_id, page.id, now]).map(({ public_key }) => public_key));
-  const published = db.all<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id=u.report_id
-    WHERE u.env_id=? AND u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL AND u.created_at>=? ORDER BY u.created_at DESC,u.rowid DESC LIMIT 300`,
-  [page.env_id, page.id, formatUtc(start)]);
+  const published = db.all<PublicUpdateRow>(`WITH recent AS (
+    SELECT rowid AS rid,report_id,revision FROM updates WHERE env_id=? AND page_id=? AND public_visible=1
+    AND masked_at IS NULL AND created_at>=? AND action<>'translate' ORDER BY created_at DESC,rowid DESC LIMIT 300
+  ) SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id=u.report_id
+    WHERE u.rowid IN (SELECT rid FROM recent UNION ALL SELECT (
+      SELECT t.rowid FROM updates t WHERE t.report_id=c.report_id AND t.source_revision=c.revision AND t.action='translate'
+      AND t.lang=? AND t.masked_at IS NULL AND t.public_visible=1 ORDER BY t.revision DESC LIMIT 1
+    ) FROM recent c) ORDER BY u.created_at DESC,u.rowid DESC`,
+  [page.env_id, page.id, formatUtc(start), lang]);
   const translated = new Map<string, PublicUpdateRow>();
   const superseded = new Set(published.filter((item) => item.action === 'correct').map((item) => `${item.report_key}:${item.source_revision}`));
   for (const item of published) {
@@ -102,7 +112,7 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
         amendedAt: row.amended === null ? undefined : formatUtc(Math.floor(row.amended / 1_000) * 1_000),
         degraded: allowed && metrics.E >= 20 ? metrics.G : undefined,
         validVotes: allowed && row.probes >= 20 ? formatPercentOf(row.votes, 2 * row.probes) : undefined,
-        insufficientTraffic: allowed && row.probes < metrics.E && row.attempts < 20 ? true : undefined,
+        insufficientTraffic: allowed && row.traffic > 0 && row.attempts < 20 ? true : undefined,
         availability: allowed && metrics.K >= 20 ? metrics.observedAvailabilityDisplay : undefined,
         coverage: allowed && metrics.E >= 20 ? metrics.coverageDisplay ?? undefined : undefined,
         success: allowed && row.attempts >= 20 ? formatPercentOf(row.completed, row.attempts) : undefined,
@@ -136,7 +146,7 @@ export class MaintenanceClock {
     db.transaction(() => {
       const schedules = db.all<PublicUpdateRow & { report_id: string; page_id: string; author_id: string; notify: number }>(
         `SELECT u.*,r.key AS report_key FROM reports r JOIN updates u ON r.id=u.report_id
-        WHERE r.env_id=? AND r.kind='maintenance' AND r.current_stage IN ('scheduled','active')
+        WHERE r.env_id=? AND r.kind='maintenance' AND r.status='open' AND r.current_stage IN ('scheduled','active')
         AND u.public_visible=1 AND u.masked_at IS NULL AND u.action<>'translate' AND u.logical_event_id=(
           SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1
         ) AND u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id AND v.logical_event_id=u.logical_event_id AND v.action<>'translate')

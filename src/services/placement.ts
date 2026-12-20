@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { isAbsolute } from 'node:path';
 import { isContractId } from '../domain/contracts.ts';
@@ -39,8 +39,7 @@ export function placementService(registry: Registry): Placement {
 export function servePlacement(socketPath: string, registry: Registry) {
   if (!isAbsolute(socketPath)) throw new Error('absolute placement socket path required');
   const old = lstatSync(socketPath, { throwIfNoEntry: false });
-  if (old && !old.isSocket()) throw new Error('invalid placement socket');
-  if (old) unlinkSync(socketPath);
+  if (old) throw new Error('placement socket already exists');
   const execute = placementService(registry);
   const server = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, async (req, res) => {
     try {

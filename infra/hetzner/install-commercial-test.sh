@@ -35,6 +35,13 @@ units=("$manager.service" "$workforce.service")
 paths=("$env_root" "$data_dir" "$workforce_dir" "$caddy_file" "$tmpfile" "$app_root/current"
        "/etc/systemd/system/$manager.service" "/etc/systemd/system/$workforce.service")
 if [[ -L "$app_root/current" ]]; then
+  for directory in "$data_dir" "$workforce_dir"; do
+    registry=$directory/registry.sqlite
+    [[ -d "$directory" && ! -L "$directory" && -f "$registry" && ! -L "$registry" && -s "$registry" ]] || {
+      echo 'Missing private registry. Restore the existing test installation before upgrading.' >&2
+      exit 1
+    }
+  done
   previous=$(readlink -f "$app_root/current")
   [[ "$previous" == "$app_root"/releases/* && -d "$previous" && -s "$env_root/management.env" && -s "$env_root/workforce.env" ]]
 else
@@ -68,13 +75,24 @@ for unit in "${units[@]}"; do
 done
 printf '%s\n' "${active[@]}" > "$backup/active"
 printf '%s\n' "${enabled[@]}" > "$backup/enabled"
+check_service() {
+  local port=$1 host=$2 marker=$3 response
+  for _ in {1..15}; do
+    if response=$(curl -qsSf --max-time 3 -H "Host: $host" "http://127.0.0.1:$port/staff/login"); then
+      if [[ "$response" == *"$marker"* ]]; then return; fi
+    fi
+    sleep 1
+  done
+  printf 'Portal check failed for %s\n' "$host" >&2
+  return 1
+}
 saved=0
 rollback() {
   local status=$? file
   trap - EXIT
   set +e
   if (( saved )); then
-    systemctl stop "${units[@]}"
+    systemctl stop "${units[@]}" || { echo "Rollback paused. Stop writers before restoring $backup." >&2; exit 1; }
     systemctl disable "${units[@]}"
     for file in "${paths[@]}"; do
       if [[ -e "$file" || -L "$file" ]]; then
@@ -86,15 +104,27 @@ rollback() {
     systemctl daemon-reload
     if (( ${#enabled[@]} )); then systemctl enable "${enabled[@]}"; fi
   fi
-  if (( ${#active[@]} )); then systemctl start "${active[@]}"; fi
+  if (( ${#active[@]} )); then
+    systemctl start "${active[@]}" || exit 1
+    for unit in "${active[@]}"; do
+      if [[ "$unit" == "$manager.service" ]]; then check_service 18790 "$management_host" 'Staff sign-in' || exit 1
+      else check_service 18791 "$workforce_host" 'Workforce sign-in' || exit 1; fi
+    done
+  fi
+  rm -f "$maintenance"
   if (( saved )); then caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy; fi
   printf 'Activation failed. Check services and recovery point %s\n' "$backup" >&2
   exit "$status"
 }
+maintenance=/run/uptimefinch-commercial-maintenance
+touch "$maintenance"
 trap rollback EXIT
 if (( ${#active[@]} )); then systemctl stop "${active[@]}"; fi
 for file in "${paths[@]}"; do
-  if [[ -e "$file" || -L "$file" ]]; then cp -a --parents "$file" "$backup"; fi
+  if [[ -e "$file" || -L "$file" ]]; then
+    mkdir -p "$backup$(dirname "$file")"
+    cp -aT "$file" "$backup$file"
+  fi
 done
 saved=1
 install -d -m 0700 "$env_root"
@@ -133,7 +163,7 @@ write_environment() {
   shift
   temp=$(mktemp "$env_root/env-XXXXXXXX")
   printf '%s\n' "UPTIMEFINCH_PLATFORM_ORIGIN=https://$workforce_host" \
-    "UPTIMEFINCH_PLACEMENT_SOCKET=$socket_dir/place.sock" "$@" > "$temp"
+    "UPTIMEFINCH_PLACEMENT_SOCKET=$socket_dir/place.sock" "UPTIMEFINCH_MAINTENANCE_FILE=$maintenance" "$@" > "$temp"
   mv -T "$temp" "$file"
 }
 write_environment "$env_root/management.env" "UPTIMEFINCH_DATA_DIR=$data_dir" 'UPTIMEFINCH_PORT=18790' \
@@ -160,17 +190,6 @@ ln -s "$release" "$app_root/.next-$$"
 mv -Tf "$app_root/.next-$$" "$app_root/current"
 systemctl daemon-reload
 systemctl start "${units[@]}"
-check_service() {
-  local port=$1 host=$2 marker=$3 response
-  for _ in {1..15}; do
-    if response=$(curl -qsSf --max-time 3 -H "Host: $host" "http://127.0.0.1:$port/staff/login"); then
-      if [[ "$response" == *"$marker"* ]]; then return; fi
-    fi
-    sleep 1
-  done
-  printf 'Portal check failed for %s\n' "$host" >&2
-  return 1
-}
 check_service 18790 "$management_host" 'Staff sign-in'
 check_service 18791 "$workforce_host" 'Workforce sign-in'
 runuser -u "$workforce" -g "$workforce" -G uptimefinch-placement -- test -w "$socket_dir/place.sock"
@@ -187,4 +206,5 @@ for host in "$reader_host" "$management_host" "$workforce_host"; do
 done
 systemctl enable "${units[@]}"
 trap - EXIT
+rm -f "$maintenance"
 printf 'Activated private commercial test revision %s. Recovery point %s\n' "$revision" "$backup"

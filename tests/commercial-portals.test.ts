@@ -9,7 +9,7 @@ import { createConfig } from '../src/config.ts';
 import { MINUTE_MS } from '../src/domain/time.ts';
 import { parseOnboardingManifest, preparePrivateEvidence } from '../src/integrations/onboarding.ts';
 import { submitPrivateEvidence } from '../src/integrations/private-evidence.ts';
-import { randomToken, sha256Hex, totpCode } from '../src/lib/crypto.ts';
+import { generateTotpSecret, randomToken, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { createPlatformRuntime, PLATFORM_SCOPE } from '../src/platform-runtime.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
@@ -30,6 +30,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   const listener = servePlacement(socket, runtime.registry);
   t.after(() => listener.close());
   await once(listener, 'listening');
+  assert.throws(() => servePlacement(socket, runtime.registry), /already exists/u);
   const platform = createPlatformRuntime({ UPTIMEFINCH_PLATFORM_SECRET: randomToken(),
     UPTIMEFINCH_PLATFORM_DATA_DIR: path.join(dataDir, 'private'), UPTIMEFINCH_PLACEMENT_SOCKET: socket }, clock);
   t.after(() => {
@@ -257,7 +258,8 @@ test('workforce and customer portals rehearse private setup through separate ses
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-enrollment-'));
-  const runtime = createRuntime(createConfig({ dataDir, secret: randomToken() }));
+  let now = Date.UTC(2026, 11, 1, 10);
+  const runtime = createRuntime(createConfig({ dataDir, secret: randomToken(), clock: () => now }));
   t.after(() => { runtime.delivery.close(); runtime.stores.close(); rmSync(dataDir, { recursive: true, force: true }); });
   const db = runtime.stores.registry;
   db.run('INSERT INTO organizations VALUES (?,?,?)', ['fixture-org', 'Fixture', utcNow(runtime.stores.config.clock)]);
@@ -266,12 +268,36 @@ test('initial customer custody rolls back failed file staging and supports two i
   await assert.rejects(runtime.staff.bootstrapLocalCustody('fixture-org', folks, false, () => { throw new Error('fixture write interruption'); }),
     /fixture write interruption/u);
   assert.equal(db.get('SELECT id FROM staff_users'), undefined);
+  const codesByUser = new Map<string, [string, string]>();
   const accounts = await runtime.staff.bootstrapLocalCustody('fixture-org', folks, false, (people, custody) => {
     assert.equal(custody.length, 6);
+    for (const person of people) {
+      const pair = custody.filter(entry => entry.accountId === person.id);
+      codesByUser.set(person.id, [pair[0]!.code, pair[1]!.code]);
+    }
     const codes = custody.filter((entry) => entry.accountId === people[0]?.id);
     assert.equal(codes.length, 2);
     assert.notEqual(codes[0]?.custodianId, codes[1]?.custodianId);
   });
   assert.equal(accounts.length, 3);
   assert.equal(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM recovery_codes')?.n, 6);
+  const first = accounts[0]!;
+  const second = { ...accounts[1]!, password: randomToken(), totpSecret: generateTotpSecret() };
+  const { staff } = runtime;
+  const interrupted = staff.recover(first.email, codesByUser.get(first.id)!);
+  const other = staff.recover(second.email, codesByUser.get(second.id)!);
+  await staff.rotateRecovery(other.session, second.password, second.totpSecret, totpCode(second.totpSecret, now));
+  now += runtime.stores.config.sessionIdleMs + MINUTE_MS;
+  assert.throws(() => staff.authenticate(interrupted.token), { status: 401 });
+  assert.throws(() => staff.recover(first.email, codesByUser.get(first.id)!), { status: 401 });
+  async function claim(person: typeof first) {
+    const login = await staff.beginLogin(person.email, person.password);
+    const { session } = staff.finishLogin(login.challenge, login.csrf, totpCode(person.totpSecret, now - 30_000));
+    staff.reverify(session, totpCode(person.totpSecret, now));
+    return staff.claimCustody(session, first.id);
+  }
+  const retry = staff.recover(first.email, [await claim(second), await claim(accounts[2]!)]);
+  const secret = generateTotpSecret();
+  await staff.rotateRecovery(retry.session, randomToken(), secret, totpCode(secret, now));
+  assert.equal(db.get<{ recovery_pending: number }>('SELECT recovery_pending FROM staff_users WHERE id=?', [first.id])?.recovery_pending, 0);
 });

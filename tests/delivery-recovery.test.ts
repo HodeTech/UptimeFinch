@@ -461,3 +461,24 @@ test('verification backlog yields to later requests and sink failures leave retr
   f.consent.flushVerification(envId);
   assert.equal(f.copies().length, 21);
 });
+
+test('an active notice remains eligible after 300 newer historical updates', async (t) => {
+  const f = fixture(t);
+  f.verify();
+  await notice(f);
+  f.db.exec(`UPDATE updates SET released_at=NULL;
+    INSERT INTO reports (id,env_id,page_id,key,kind,status,created_at,updated_at)
+      SELECT 'old',env_id,page_id,'old','incident','closed',created_at,updated_at FROM reports;
+    WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<300)
+    INSERT INTO updates (id,env_id,page_id,report_id,revision,logical_event_id,command_id,action,stage,keys_json,lang,text,notify,reason,author_id,created_at)
+      SELECT 'old-'||n,env_id,page_id,'old',n,'old-'||n,'old-'||n,'publish','resolved','["entry"]','en','Resolved.',0,'resolved','test',created_at
+      FROM reports JOIN seq WHERE id='old'`);
+  f.projector.publish(f.scope);
+  const view = f.snapshots.read(f.binding, 'en');
+  assert.equal(view.history.updates.length, 300);
+  assert.equal(view.history.updates.some(item => item.key === 'entry-case'), false);
+  assert.equal(view.status.notices[0]?.key, 'entry-case');
+  assert.equal(f.delivery.plan(envId), 1);
+  assert.equal(f.delivery.dispatch(envId), 1);
+  assert.match(f.copies().find(m => m.kind === 'notice')!.text, /Entry is delayed/u);
+});

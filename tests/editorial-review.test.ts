@@ -83,6 +83,11 @@ test('maintenance preserves override and approved start, drops stale translation
   f.projector.publish(f.scope);
   assert.equal(f.view('tr').status.notices[0]?.lang, 'tr');
   f.setMinute(0);
+  const delayed = f.view('tr').status.notices[0]!;
+  assert.equal(delayed.stage, 'active');
+  assert.equal(delayed.lang, 'en');
+  assert.equal(delayed.text, schedule.text);
+  assert.equal(delayed.next, at(5));
   f.maintenance.run(f.envId);
   f.projector.publish(f.scope);
   const active = f.view('tr').status.notices[0]!;
@@ -104,6 +109,8 @@ test('maintenance preserves override and approved start, drops stale translation
   assert.equal(view.status.components.find((c) => c.key === 'gateway')?.state, 'degraded');
   assert.equal(view.history.windows.find((w) => w.componentKey === 'gateway')?.state, 'down');
   f.setMinute(6);
+  assert.equal(f.view().status.notices[0]?.stage, 'awaiting-verification');
+  assert.equal(f.view().status.notices[0]?.next, undefined);
   f.maintenance.run(f.envId);
   f.projector.publish(f.scope);
   assert.equal(f.view().status.notices[0]?.stage, 'awaiting-verification');
@@ -191,6 +198,12 @@ test('case workflow requires a distinct active responder for dismissal and recor
   }
   assert.equal((await action(f.publisher, 'closed', 'false-alert-study')).status, 303);
   assert.equal(state(), 'watching');
+  const workspace = async () => (await f.staffApp.request(`${f.config.staffOrigin}/staff/pages/${f.envId}/${f.pageId}`,
+    { headers: { cookie: `uptimefinch-local=${f.reviewer.token}` } })).text();
+  assert.match(await workspace(), /Dismissal pending a second responder.*false-alert-study/u);
+  f.db.run("UPDATE page_items SET visible_until=? WHERE public_key='gateway'", [f.config.clock()]);
+  assert.doesNotMatch(await workspace(), /false-alert-study/u);
+  f.db.run("UPDATE page_items SET visible_until=NULL WHERE public_key='gateway'");
   assert.equal((await action(f.publisher, 'closed', 'false-alert-study')).status, 403);
   assert.equal(state(), 'watching');
   assert.equal((await action(f.reviewer, 'closed', 'false-alert-study')).status, 303);
@@ -230,6 +243,9 @@ test('history computes revised probe vote coverage and protects the monthly wind
   assert.equal(gateway().degraded, 1);
   assert.equal(gateway().validVotes, '5.000%');
   assert.equal(gateway().insufficientTraffic, undefined);
+  f.db.run("UPDATE day_rollups SET probe_minutes=0 WHERE component_id=(SELECT id FROM components WHERE key='gateway')");
+  f.projector.publish(f.scope);
+  assert.equal(gateway().insufficientTraffic, undefined);
   assert.equal(f.view().history.windows.find((w) => w.componentKey === 'family-a')?.insufficientTraffic, true);
   gate(false);
   assert.equal(gateway().validVotes, undefined);
@@ -263,4 +279,17 @@ test('M1 example row 5 includes all ten maintenance minutes and records the unex
     FROM day_rollups WHERE component_id=(SELECT id FROM components WHERE key='gateway')`)!;
   assert.deepEqual({ ...totals }, { down: 3, operational: 7, unknown: 0, degraded: 0 });
   assert.ok(f.db.get("SELECT 1 FROM cases WHERE component_id=(SELECT id FROM components WHERE key='gateway') AND symptom='impact'"));
+});
+
+test('masking the current maintenance closes the schedule and prevents a future automatic publication', async (t) => {
+  const f = await fixture(t);
+  f.submit(0, schedule);
+  f.projector.publish(f.scope);
+  f.editorial.mask(f.reviewer.session, f.scope, 'work', 1, 'private');
+  assert.equal(f.view().status.notices.length, 0);
+  assert.equal(f.db.get<{ status: string }>("SELECT status FROM reports WHERE key='work'")?.status, 'closed');
+  assert.throws(() => f.submit(2, schedule), { status: 409 });
+  f.setMinute(1);
+  f.maintenance.run(f.envId);
+  assert.equal(f.db.get("SELECT 1 FROM updates WHERE stage='active'"), undefined);
 });

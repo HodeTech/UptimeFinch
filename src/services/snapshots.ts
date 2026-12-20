@@ -55,6 +55,7 @@ interface LocalizedSnapshot {
   history?: PageHistory;
   noticeRevisions?: Record<string, number>;
   translationRevisions?: Record<string, number>;
+  maintenanceCopy?: Record<string, Pick<PublicStatusNotice, 'lang' | 'text'>>;
 }
 
 interface Snapshot {
@@ -85,6 +86,7 @@ export interface ReadStatus {
   fallbackUrl: string;
   details: ReadonlyMap<string, ComponentPresentation>;
   history: PageHistory;
+  currentNoticeRevisions?: Record<string, number>;
 }
 
 function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: number, withdrawals: ReadonlyMap<string, number> = new Map(), numericVersion?: number, masks: readonly [string, number][] = []): ReadStatus {
@@ -103,10 +105,18 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
       delete item.impact;
     }
     if (item.begins && item.ends && (item.stage === 'scheduled' || item.stage === 'active')) {
-      if (now >= parseUtc(item.ends)) item.stage = 'awaiting-verification';
-      else if (item.stage === 'scheduled' && now >= parseUtc(item.begins)) {
+      if (now >= parseUtc(item.ends)) {
+        item.stage = 'awaiting-verification';
+        delete item.next;
+      } else if (item.stage === 'scheduled' && now >= parseUtc(item.begins)) {
         item.stage = 'active';
         item.next = item.ends;
+      }
+      if (item.stage !== notice.stage && scoped.translationRevisions?.[item.key] !== undefined) {
+        const original = scoped.maintenanceCopy?.[item.key];
+        if (!original) return [];
+        item.lang = original.lang;
+        item.text = original.text;
       }
     }
     return [item];
@@ -145,6 +155,7 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   const historyCutoff = Math.floor(now / DAY_MS) * DAY_MS - 89 * DAY_MS;
   const oldestDay = formatUtc(historyCutoff).slice(0, 10);
   return {
+    currentNoticeRevisions: scoped.noticeRevisions,
     title: scoped.title, brand: snapshot.brand, status, fallbackUrl: binding.fallbackUrl,
     groups: scoped.groups?.flatMap((group) => {
       const keys = group.keys.filter((key) => visibleKeys.has(key));
@@ -216,7 +227,8 @@ export class SnapshotFiles {
   publish(bindings: readonly [Binding, ...Binding[]], artifact: Snapshot): void {
     const directory = this.directoryFor(bindings[0]);
     ensureDirectory(directory);
-    if (artifact.revision <= (this.pointer(directory)?.revision ?? 0)) {
+    const previous = this.pointer(directory);
+    if (artifact.revision <= (previous?.revision ?? 0)) {
       throw new AppError(409, 'conflict', 'snapshot superseded');
     }
     const bytes = JSON.stringify(artifact);
@@ -227,12 +239,13 @@ export class SnapshotFiles {
     for (const binding of bindings) {
       for (const locale of ['en', 'tr'] as const) viewOf(stored, binding, locale, this.clock());
     }
-    atomicFile(path.join(directory, 'current.json'), JSON.stringify(pointer));
-    // One previous version remains for readers that just acquired the old pointer.
+    // Pruning must never fail after exposing the new pointer. Revisions may have gaps.
+    const keep = new Set([this.artifactPath(directory, pointer), previous && this.artifactPath(directory, previous)]);
     for (const name of fs.readdirSync(directory)) {
-      const match = /^revision-(\d+)-[a-f0-9]{64}\.json$/u.exec(name);
-      if (match && Number(match[1]) < pointer.revision - 1) fs.rmSync(path.join(directory, name), { force: true });
+      const file = path.join(directory, name);
+      if (/^revision-\d+-[a-f0-9]{64}\.json$/u.test(name) && !keep.has(file)) fs.rmSync(file);
     }
+    atomicFile(path.join(directory, 'current.json'), JSON.stringify(pointer));
   }
 
   clearRestoreFence(binding: Binding) {
@@ -401,6 +414,8 @@ export class Projector {
             return keys.length ? [{ label: lang === 'en' ? group.label_en : group.label_tr, keys }] : [];
           }),
           history: publicHistory(db, target.page, lang, generatedAt),
+          maintenanceCopy: Object.fromEntries([...currentReports.values()].filter(item => !item.masked_at &&
+            item.begins_at && item.lang !== lang).map(item => [item.report_key, { lang: item.lang, text: item.text }])),
           translationRevisions: Object.fromEntries([...currentReports.values()].flatMap((item) => {
             const translation = updates.find(u => u.report_key === item.report_key && !u.masked_at && u.action === 'translate' &&
               u.lang === lang && u.source_revision === item.revision);
@@ -437,8 +452,10 @@ export class Projector {
         });
         for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
         if (restore) this.files.clearRestoreFence(first);
-        for (const published of locales.en.history?.updates ?? []) {
-          db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1
+        const released = [...(locales.en.history?.updates ?? [])];
+        const currentNotices = locales.en.notices.map(({ key }) => ({ key, revision: locales.en.noticeRevisions![key]! }));
+        for (const published of [...released, ...currentNotices]) {
+          db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1 AND released_at IS NULL
             AND masked_at IS NULL AND report_id=(SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?)`,
           [this.stores.config.clock(), scope.pageId, published.revision, scope.envId, scope.pageId, published.key]);
         }

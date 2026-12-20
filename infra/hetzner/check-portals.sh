@@ -16,7 +16,7 @@ export PATH=/mock:$PATH
 for tool in ss systemd-analyze; do ln -s /bin/true "/mock/$tool"; done
 cat > /mock/caddy <<'MOCK'
 #!/bin/bash
-[[ ! -f /reject ]]
+if [[ -f /reject ]]; then unlink /reject; exit 1; fi
 MOCK
 cat > /mock/systemd-tmpfiles <<'MOCK'
 #!/bin/bash
@@ -38,6 +38,7 @@ case "$op" in
     for unit in "$@"; do
       name=${unit%.service}
       role=${name##*-}
+      if [[ "$role" == management ]]; then rm -f /run/uptimefinch-placement/place.sock; fi
       (
         set -a
         source "/etc/uptimefinch-helsinki/$role.env"
@@ -87,6 +88,10 @@ next_candidate() {
 before=$(sha256sum "$root"/*.env)
 sed -i 's/test-management.uptimefinch.com/test-management.uptimefinch.relavium.ai/' "$root/management.env"
 next_candidate 1
+mv "$workforce/registry.sqlite" /missing-registry
+if bash install-commercial-test.sh; then exit 1; fi
+[[ ! -e "$workforce/registry.sqlite" ]]
+mv /missing-registry "$workforce/registry.sqlite"
 bash install-commercial-test.sh
 [[ $(sha256sum "$root"/*.env) == "$before" ]]
 check_placement
