@@ -41,7 +41,7 @@ export function view(c: Context, csrf = '', staff = false) {
     `<a href="${esc(url(path))}" class="${primary ? 'button' : ''}">${esc(title)}</a>`;
   const form = (path: string, body: string, file = false) =>
     `<form method="post" action="${esc(url(path))}" ${file ? 'enctype="multipart/form-data"' : ''}>${hidden('csrf', csrf)}${body}</form>`;
-  const page = (title: string, content: string, narrow = false) => {
+  const page = (title: string, content: string, narrow = false, switchLanguage = true) => {
     const alternate = new URLSearchParams({ lang: t('tr', 'en') });
     for (const k of ['plan', 'id', 'step', 'tab', 'page']) {
       const v = c.req.query(k);
@@ -50,7 +50,7 @@ export function view(c: Context, csrf = '', staff = false) {
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>${esc(title)} · UptimeFinch</title><style>${styles}</style></head><body>
       <a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a><header><b>UptimeFinch ${staff ? t('· Administration', '· Yönetim ekibi') : ''}</b>
-      <div class="row"><small>${t('Private test', 'Özel test')}</small><a lang="${t('tr', 'en')}" href="${c.req.method === 'POST' ? (staff ? '/staff' : '/resume') : ''}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>
+      <div class="row"><small>${t('Private test', 'Özel test')}</small>${switchLanguage ? `<a lang="${t('tr', 'en')}" href="${c.req.method === 'POST' ? (staff ? '/staff' : '/resume') : ''}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>` : ''}
       ${csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : ''}</div></header>
       <main id="main" class="${narrow ? 'narrow' : ''}"><h1>${esc(title)}</h1>${content}<footer>${t('Use test data only. No real messages or charges.', 'Yalnızca test verisi kullanın. Gerçek gönderim veya tahsilat yapılmaz.')}</footer></main></body></html>`;
   };
@@ -60,7 +60,14 @@ export type View = ReturnType<typeof view>;
 export function failure(error: Error, c: Context, staff = false) {
   const { page, t, link } = view(c, '', staff);
   const status = error instanceof AppError ? error.status : error instanceof RangeError ? 422 : 503;
-  const retry = staff ? '/staff' : '/resume';
+  const data =
+    error instanceof AppError &&
+    error.detail &&
+    typeof error.detail.id === 'string' &&
+    /^f-[a-f0-9]{32}$/u.test(error.detail.id)
+      ? error.detail
+      : null;
+  const retry = staff ? '/staff' : data ? '/apply?id=' + data.id : '/resume';
   const detail =
     status === 429
       ? t('Please wait before trying again.', 'Tekrar denemeden önce bekleyin.')
@@ -83,7 +90,7 @@ export function failure(error: Error, c: Context, staff = false) {
   return c.html(
     page(
       t('Action needs attention', 'İşlem tamamlanamadı'),
-      `<p role="alert">${detail}</p>${link(retry, t('Resume', 'Devam et'))} · ${link(staff ? '/staff/login' : '/signin', t('Sign in', 'Giriş yap'))}`,
+      `<p role="alert">${detail} ${data ? esc(String(data.field)) + ' · ' + t('Services / probes / series', 'Hizmet / kontrol / seri') + ' · ' + Number(data.components) + ' / ' + Number(data.checks) + ' / ' + Number(data.series) : ''}</p>${link(retry, t('Resume', 'Devam et'))} · ${link(staff ? '/staff/login' : '/signin', t('Sign in', 'Giriş yap'))}`,
       true
     ),
     status as ContentfulStatusCode

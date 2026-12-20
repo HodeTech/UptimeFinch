@@ -18,7 +18,11 @@ import { syntheticAddress } from '../services/mail.ts';
 
 export const minute = 60_000;
 export const ref = () => 'f-' + randomUUID().replaceAll('-', '');
-export const address = (value: string) => syntheticAddress(value).toLowerCase();
+export function address(value: string) {
+  const result = syntheticAddress(value).toLowerCase();
+  ensure(!result.endsWith('@finch.test'));
+  return result;
+}
 export function ensure(value: unknown, status = 422): asserts value {
   if (!value)
     throw new AppError(status, status === 403 ? 'scope' : status === 409 ? 'conflict' : 'invalid', 'Check this step.');

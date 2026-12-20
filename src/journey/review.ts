@@ -12,6 +12,17 @@ import { comparison, preview } from './wizard.ts';
 
 export function reviewChannel(apps: Applications) {
   return {
+    active: (after: string) =>
+      apps.db.all<{ id: string; version: number; digest: string; at: number }>(
+        `SELECT id,version,digest,submitted at FROM applications
+        WHERE state IN ('placing','submitted') AND id>? ORDER BY id LIMIT 25`,
+        [after]
+      ),
+    reservation: (id: string) =>
+      apps.db.get<{ reviewer: string; approver: string; at: number }>(
+        'SELECT reviewer,approver,at FROM reservations WHERE id=?',
+        [id]
+      ),
     pending: () =>
       apps.db.all<{ id: string; version: number; digest: string; at: number }>(
         'SELECT id,version,digest,at FROM submissions WHERE ack IS NULL ORDER BY at LIMIT 50'
@@ -31,6 +42,11 @@ export function reviewChannel(apps: Applications) {
     },
     detail(id: string, version: number) {
       const a = apps.get(id, undefined, version);
+      const previous = apps.db.get<{ domain: string; host: string; locale: string; plan: string; changed: number }>(
+        `SELECT p.domain,p.host,p.locale,p.plan,p.nomination<>n.nomination changed FROM application_versions p JOIN application_versions n ON n.id=p.id
+        WHERE p.id=? AND p.version<? AND n.version=? ORDER BY p.version DESC LIMIT 1`,
+        [id, version, version]
+      );
       const before = apps.db.get<{ manifest: string }>(
         'SELECT manifest FROM submissions WHERE id=? AND version<? ORDER BY version DESC LIMIT 1',
         [id, version]
@@ -39,6 +55,7 @@ export function reviewChannel(apps: Applications) {
         digest: a.digest,
         manifest: a.manifest,
         prior: before?.manifest,
+        previous,
         host: a.host,
         nomination: !!a.nominee,
         proof: apps.evidence(a),
@@ -83,8 +100,11 @@ export class Desk {
   get now() {
     return this.access.stores.config.clock();
   }
+  private cursor = '';
   sync() {
-    for (const row of this.channel.pending()) {
+    const page = this.channel.active(this.cursor);
+    const pending = this.channel.pending();
+    for (const row of [...pending, ...page]) {
       this.db.transaction(() => {
         const summary = this.channel.summary(row.id);
         this.db.run('INSERT OR REPLACE INTO task_search VALUES(?,?,?)', [
@@ -99,13 +119,42 @@ export class Desk {
           row.digest,
           row.at,
         ]);
+        if (summary.version === row.version && ['placing', 'submitted'].includes(summary.state)) {
+          const current = this.db.get<Task>('SELECT * FROM inbox WHERE id=? AND version=?', [row.id, row.version])!;
+          this.db.run('UPDATE inbox SET closed=NULL WHERE id=? AND version=? AND closed IS NOT NULL', [row.id, row.version]);
+          if (summary.state === 'placing') {
+            const placement = this.channel.reservation(row.id);
+            ensure(placement, 409);
+            if (!current.approved)
+              this.db.run('UPDATE inbox SET assigned=?,approved=?,reviewed=? WHERE id=? AND version=?', [
+                placement.reviewer,
+                placement.approver,
+                placement.at,
+                row.id,
+                row.version,
+              ]);
+          } else if (
+            current.assigned &&
+            (!this.has(current.assigned, 'review') ||
+              !current.grant_id ||
+              !this.access.matchesGrant(current.assigned, current.grant_id, PLATFORM_SCOPE, 'org_admin') ||
+              current.approved ||
+              (current.reviewed && current.reviewed + 15 * minute <= this.now))
+          ) {
+            this.db.run(
+              'UPDATE inbox SET assigned=NULL,approved=NULL,reviewed=NULL,grant_id=NULL,proof=NULL WHERE id=? AND version=?',
+              [row.id, row.version]
+            );
+          }
+        }
         ensure(
           this.db.get('SELECT 1 FROM inbox WHERE id=? AND version=? AND digest=?', [row.id, row.version, row.digest]),
           409
         );
       });
-      this.channel.ack(row.id, row.version);
+      if (pending.includes(row)) this.channel.ack(row.id, row.version);
     }
+    this.cursor = page.length < 25 ? '' : page.at(-1)!.id;
   }
   has(subject: string, role: Capability) {
     return !!this.db.get('SELECT 1 FROM capabilities WHERE subject=? AND role=? AND expires>?', [subject, role, this.now]);
@@ -157,10 +206,14 @@ export class Desk {
       return;
     }
     if (action === 'claim') {
-      this.allow(s, 'review');
+      const grant = this.allow(s, 'review');
       ensure(
-        this.db.run('UPDATE inbox SET assigned=? WHERE id=? AND version=? AND assigned IS NULL', [actor, id, version])
-          .changes,
+        this.db.run('UPDATE inbox SET assigned=?,grant_id=? WHERE id=? AND version=? AND assigned IS NULL', [
+          actor,
+          grant.id,
+          id,
+          version,
+        ]).changes,
         409
       );
       return;
@@ -213,6 +266,9 @@ export function workforce(desk: Desk) {
   app.get('/staff', (c) => {
     const s = user(c),
       { t, form, link, page, lang } = view(c, s.csrf, true);
+    if(s.recoveryRequired) return c.redirect(view(c).url('/staff/rotate'),303);
+    if(!access.grants(s.userId).some(g=>g.orgId===PLATFORM_SCOPE.orgId && g.role==='org_admin'))
+      return c.redirect(view(c).url('/staff/custody/claim'),303);
     access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
     desk.sync();
     const q = (c.req.query('q') ?? '').slice(0, 100).toLowerCase();
@@ -262,7 +318,7 @@ export function workforce(desk: Desk) {
     return c.html(
       page(
         t('Applications', 'Başvurular'),
-        `<section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
+        `<nav>${link('/staff/custody/claim',t('Recovery assignments','Kurtarma görevleri'))}</nav><section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
       <p>${time(desk.now)}</p>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${more}</section>`
       )
     );
@@ -312,6 +368,8 @@ export function workforce(desk: Desk) {
             )
       }</p>
       <p>${current.nomination ? t('Second administrator nominated.', 'İkinci yönetici adayı var.') : t('No second administrator yet.', 'İkinci yönetici henüz yok.')}</p>
+      ${current.previous ? `<p>${t('Previous', 'Önceki')} · ${esc(current.previous.domain)} → ${esc(current.previous.host)} · ${esc(current.previous.locale)} · ${current.previous.plan} ${current.previous.changed ? t('Nominee changed', 'Aday değişti') : ''}</p>` : ''}
+      <p>${t('Page language', 'Sayfa dili')} · ${esc(current.locale)}</p>
       ${comparison(current.prior ?? current.manifest, current.manifest, ui)}${preview(m, ui)}
       <p>${t('Private only. No DNS, sending or charge.', 'Yalnızca özel erişim. DNS, gönderim veya tahsilat yok.')}</p>
       ${(current.state === 'placing' ? !mine : current.proof) ? form('/decision', keys + action) : ''}</section>

@@ -220,3 +220,17 @@ test('J06 a revoked intake grant sends a delayed pre-placement request back for 
   assert.equal(apps.get(a.id).state, 'submitted');
   assert.equal(apps.reserved(a.id), false);
 });
+
+test('J05 restores an acknowledged inbox and frees assignments when intake grants change', async (t) => {
+  const { submit, register, desk, workforce, auth, profile } = journey(t);
+  const { first } = await workforce();
+  const a = submit((await register('work@acme.test')).owner, 'work.test');
+  desk.sync();
+  desk.db.run('DELETE FROM inbox');
+  desk.sync();
+  desk.act(first, a.id, a.version, 'claim', '', '');
+  desk.db.run("DELETE FROM capabilities WHERE role='review'");
+  desk.sync();
+  assert.ok(desk.db.get('SELECT 1 FROM inbox WHERE assigned IS NULL AND id=?', [a.id]));
+  await assert.rejects(auth.enter('operator1@finch.test', randomToken(), 'a', profile('operator1@finch.test')));
+});

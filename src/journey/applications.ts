@@ -143,6 +143,7 @@ function normalize(app: Application, data: Candidate) {
     manifest: JSON.stringify(m),
   };
   ensure(Buffer.byteLength(candidate.manifest) <= 65536);
+  localManifest(m);
   return { ...candidate, digest: fingerprint([app.id, app.plan, PLAN_CATALOG, candidate]) };
 }
 export function setupLedger(db: Database, ledger: Database) {
@@ -175,9 +176,11 @@ export class Applications {
       manifest TEXT,digest TEXT DEFAULT '',submitted INTEGER,reason TEXT DEFAULT '',page TEXT,step INTEGER DEFAULT 1);
       CREATE INDEX IF NOT EXISTS application_owner ON applications(owner);
       CREATE UNIQUE INDEX IF NOT EXISTS reserved_status ON applications(host) WHERE state IN ('submitted','placing','ready');
+      CREATE TABLE IF NOT EXISTS application_versions(id TEXT,version INTEGER,domain TEXT,host TEXT,locale TEXT,nomination TEXT,plan TEXT,catalog TEXT,PRIMARY KEY(id,version));
       CREATE TABLE IF NOT EXISTS submissions(id TEXT,version INTEGER,digest TEXT,manifest TEXT,at INTEGER,ack INTEGER,
         PRIMARY KEY(id,version));
       CREATE TABLE IF NOT EXISTS proofs(id TEXT PRIMARY KEY,version INTEGER,party TEXT,lineage TEXT,expires INTEGER,observer TEXT,checked INTEGER);
+      CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, proof TEXT);
       CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,version INTEGER,digest TEXT,
         reviewer TEXT,approver TEXT,at INTEGER);
       CREATE TABLE IF NOT EXISTS terms(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,start INTEGER,deadline INTEGER,
@@ -245,8 +248,21 @@ export class Applications {
     let result;
     try {
       result = normalize(app, data);
-    } catch {
-      throw new AppError(422, 'invalid', 'Invalid application settings');
+    } catch (error) {
+      const field =
+        error instanceof Error
+          ? /^(?:scope|page|owners|components|version|manifest)[a-z0-9.[\]]{0,65}(?=:)/iu.exec(error.message)?.[0]
+          : undefined;
+      const limit = PLANS[app.plan];
+      throw new AppError(422, 'invalid', (field ?? 'manifest') + ': invalid settings', {
+        detail: {
+          id: app.id,
+          field: field ?? 'manifest',
+          components: limit.components,
+          checks: limit.checks,
+          series: limit.series,
+        },
+      });
     }
     ensure(result.nominee !== this.accounts.account(app.owner).email);
     ensure(
@@ -286,6 +302,16 @@ export class Applications {
       if (a.state === 'submitted') return;
       ensure(a.state === 'draft' && a.step === 4, 409);
       this.db.run("UPDATE applications SET state='submitted',submitted=?,reason='' WHERE id=?", [this.now, id]);
+      this.db.run('INSERT INTO application_versions VALUES(?,?,?,?,?,?,?,?)', [
+        id,
+        version,
+        a.domain,
+        a.host,
+        a.locale,
+        a.nominee ? fingerprint(a.nominee) : '',
+        a.plan,
+        PLAN_CATALOG,
+      ]);
       this.db.run('INSERT INTO submissions VALUES(?,?,?,?,?,NULL)', [id, version, digest, a.manifest, this.now]);
       this.accounts.notify(id + ':' + version, owner, 'submitted');
       this.accounts.event(owner, 'application.submit', id);
@@ -300,9 +326,9 @@ export class Applications {
     lineage: string,
     observer: 'pass' | 'failed' | 'pending'
   ) {
-    const a = this.get(id, undefined, version);
-    ensure(a.domain === domain && a.state === 'submitted' && isContractId(party) && isContractId(lineage));
     this.db.transaction(() => {
+      const a = this.get(id, undefined, version);
+      ensure(a.domain === domain && a.state === 'submitted' && isContractId(party) && isContractId(lineage));
       this.reconcile();
       this.db.run('INSERT OR IGNORE INTO custody_store.anchors VALUES(?,?)', [domain, lineage]);
       this.db.run('INSERT OR IGNORE INTO domain_history VALUES(?,?)', [domain, lineage]);
@@ -376,6 +402,7 @@ export class Applications {
       );
       const p = this.db.get<Proof>('SELECT * FROM proofs WHERE id=?', [id])!;
       ensure(!this.db.get('SELECT 1 FROM reservations WHERE lineage=?', [p.lineage]), 409);
+      this.db.run('INSERT OR REPLACE INTO approvals VALUES(?,?)', [id, proof]);
       this.db.run('INSERT INTO reservations VALUES(?,?,?,?,?,?,?,?)', [
         id,
         p.party,
@@ -399,10 +426,12 @@ export class Applications {
       [id]
     );
     ensure(r && r.version === a.version && r.digest === a.digest, 409);
+    const approval = this.db.get<{ proof: string }>('SELECT proof FROM approvals WHERE id=?', [id]);
     this.reconcile();
     ensure(
       this.accounts.account(a.owner).factor &&
-        (this.reserved(id) || (r.approver === actor && r.at + 15 * minute > this.now && this.evidence(a))),
+        (this.reserved(id) ||
+          (r.approver === actor && r.at + 15 * minute > this.now && approval && this.evidence(a) === approval.proof)),
       409
     );
     const m = localManifest(parseOnboardingManifest(a.manifest));

@@ -204,8 +204,9 @@ export function management(apps: Applications) {
         return c.html(
           page(
             t('Save your recovery codes', 'Kurtarma kodlarınızı saklayın'),
-            `<section><p>${t('One use each, until privileged access is granted. Store privately.', 'Yetkili erişim tanımlanana kadar her kod bir kez kullanılabilir. Güvenli bir yerde saklayın.')}</p><pre>${codes.join('\n')}</pre></section>${link('/applications', t('Set up platform', 'Platformumu kur'), true)}`,
-            true
+            `<section><p>${t('One use each, until privileged access is granted. Store privately.', 'Yetkili erişim tanımlanana kadar her kod bir kez kullanılabilir. Güvenli bir yerde saklayın.')}</p><p lang="${t('tr', 'en')}">${t('Kurtarma kodlarını şimdi saklayın. Tekrar gösterilmez.', 'Save the recovery codes now. They will only be shown once.')}</p><pre>${codes.join('\n')}</pre></section>${link('/applications', t('Set up platform', 'Platformumu kur'), true)}`,
+            true,
+            false
           )
         );
     }
