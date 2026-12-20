@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { EDITORIAL_STAGES, EDITORIAL_REASONS, ContractError, validateEditorialCommandV1 } from '../domain/contracts.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
+import { AuditService } from '../services/audit.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
@@ -33,11 +34,12 @@ function version(value: string): number {
 export function createStaffApp(stores: StoreManager, access: StaffAccess, editorial: Editorial, controls: Controls, evaluator: Evaluator,
   numeric: NumericApproval, delivery: Delivery, domains: Domains, archives: Archives, retirement: Retirement): Hono {
   const config = stores.config;
+  const audit = new AuditService(stores, config.clock);
   const app = new Hono();
   const sessionRoutes = mountStaffSession(app, access);
   const { user, staffHtml } = sessionRoutes;
   mountCustomerSetup(app, access, sessionRoutes);
-  mountCommercialView(app, access, sessionRoutes);
+  mountCommercialView(app, access, sessionRoutes, controls);
   mountPresentation(app, access, sessionRoutes);
   app.get('/', (c) => c.redirect('/staff', 303));
 
@@ -52,6 +54,11 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const session = user(c);
     const grants = access.grants(session.userId).filter((grant) => grant.role === 'org_admin');
     if (grants.length === 0 || session.recoveryRequired) throw new AppError(403, 'scope', 'administration grant required');
+    const directory = [...new Set(grants.filter(({ productId, envId, pageId }) => !productId && !envId && !pageId)
+      .map(({ orgId }) => orgId))].flatMap((orgId) => stores.registry.all<{ id: string; email: string; status: string }>(
+        "SELECT id,email,status FROM staff_users WHERE home_org_id=? AND status<>'removed' ORDER BY email", [orgId])
+      .map((item) => `<li>${escapeHtml(orgId)} · ${escapeHtml(item.email)} · ${escapeHtml(item.status)}<br><code>${escapeHtml(item.id)}</code>
+        <ul>${access.grants(item.id).map((grant) => `<li>${escapeHtml(grant.role)} · ${escapeHtml([grant.productId, grant.envId, grant.pageId].filter(Boolean).join(' / ') || 'organization')} · <code>${escapeHtml(grant.id)}</code></li>`).join('')}</ul></li>`));
     return c.html(staffHtml('Staff authority', `<section class="card"><h2>Fresh verification</h2>
       <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}
       <div class="field"><label for="reauth-code">Current authenticator code</label><input id="reauth-code" name="code" inputmode="numeric" required></div>
@@ -61,6 +68,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="new-address">Synthetic staff email</label><input id="new-address" type="email" name="email" required></div>
       <div class="field"><label for="name">Display name</label><input id="name" name="displayName" required></div>
       <button>Create enrollment</button></form></section>
+      <section class="card"><h2>Enrolled staff</h2><p>Check the account and organization before approving any change.</p>
+      <ul class="rows">${directory.join('')}</ul></section>
       <section class="card"><h2>Role approval</h2><form method="post" action="/staff/authority">${hidden('csrf', session.csrf)}
       <div class="grid"><div class="field"><label for="org">Organization key</label><input id="org" name="org" value="${escapeHtml(grants[0]!.orgId)}" required></div>
       <div class="field"><label for="product">Product key</label><input id="product" name="product"></div>
@@ -69,9 +78,18 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="subject">Staff ID</label><input id="subject" name="subject" required></div>
       <div class="field"><label for="role">Role</label><select id="role" name="role">${ROLES.map((role) => `<option value="${role}">${role.replace(/_/gu, ' ')}</option>`).join('')}</select></div>
       <div class="field"><label for="until">Grant expires in UTC</label><input id="until" name="until" placeholder="${formatUtc(Math.floor(config.clock() / 1000) * 1000 + 86_400_000)}"></div>
-      <div class="field"><label for="approval">Approval ID or existing grant ID</label><input id="approval" name="approval"></div>
+      <div class="field"><label for="approval">Approval ID</label><input id="approval" name="approval"></div>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
-      <button name="action" value="grant">Apply approved grant</button> <button name="action" value="revoke">Revoke grant</button></form></section>
+      <button name="action" value="grant">Apply approved grant</button>
+      <h3>Revoke a grant or disable an account</h3>
+      <p>Enter the staff ID and organization above. Administrator revocation and account changes require a second administrator and two remaining administrators.</p>
+      <label for="authority-change">Action</label><select name="change" id="authority-change">
+      <option value="revoke">Revoke one grant</option><option value="suspended">Suspend account and revoke access</option>
+      <option value="removed">Remove account and revoke access</option></select>
+      <label for="grant-id">Existing grant ID for revocation</label><input id="grant-id" name="grant">
+      <button name="action" value="request-removal">Request review</button>
+      <button name="action" value="approve-removal">Second approval</button>
+      <button name="action" value="apply-removal">Apply selected action</button></form></section>
       <section class="card"><h2>Recovery custody</h2><form method="post" action="/staff/custody">${hidden('csrf', session.csrf)}
       <div class="field"><label for="custody-subject">Staff ID</label><input id="custody-subject" name="subject" required></div>
       <div class="field"><label for="custodian-one">First custodian staff ID</label><input id="custodian-one" name="first" required></div>
@@ -99,9 +117,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     const account = await access.invite(session, field(form, 'org'), field(form, 'email'), field(form, 'displayName'));
-    return c.html(staffHtml('Synthetic staff enrollment', `<p>Deliver these one-time enrollment details privately.</p>
-      <dl><dt>Staff ID</dt><dd>${escapeHtml(account.id)}</dd><dt>Password</dt><dd><code>${escapeHtml(account.password)}</code></dd>
-      <dt>Authenticator key</dt><dd><code>${escapeHtml(account.totpSecret)}</code></dd></dl>`, session));
+    return c.html(staffHtml('Staff invitation created', `<p>Account reference <code>${escapeHtml(account.id)}</code></p>
+      <p>The private operator must deliver the single-use invitation to the recipient within 24 hours. Access requires separate approval after enrollment.</p>
+      <a href="/staff/authority">Return to staff authority</a>`, session));
   });
   app.post('/staff/authority', async (c) => {
     const session = user(c);
@@ -114,8 +132,17 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const staffId = field(form, 'subject');
     let id = field(form, 'approval');
     const action = field(form, 'action');
-    if (action === 'revoke') controls.revokeGrant(session, id, staffId);
-    else {
+    if (action === 'request-removal' || action === 'approve-removal' || action === 'apply-removal') {
+      const selected = field(form, 'change');
+      if (selected !== 'revoke' && selected !== 'suspended' && selected !== 'removed') throw new AppError(422, 'invalid', 'choose a removal action');
+      const grantId = field(form, 'grant');
+      const change = selected === 'revoke' ? controls.revokeChange(grantId, staffId) : controls.statusChange(scope.orgId, staffId, selected);
+      if (change.scope.orgId !== scope.orgId) throw new AppError(403, 'scope', 'staff account unavailable');
+      if (action === 'request-removal') id = controls.request(session, change);
+      else if (action === 'approve-removal') controls.approve(session, id, change);
+      else if (selected === 'revoke') controls.revokeGrant(session, grantId, staffId, id);
+      else controls.disable(session, id, scope.orgId, staffId, selected);
+    } else {
       const role = field(form, 'role') as Role;
       if (!ROLES.includes(role)) throw new AppError(422, 'invalid', 'choose a staff role');
       let until: number;
@@ -142,9 +169,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     let id = field(form, 'approval');
     const action = field(form, 'action');
     if (action === 'assign') {
-      const packs = controls.assignCustody(session, id, subject, custodians);
-      return c.html(staffHtml('Recovery custody issued', `<p>Give each synthetic custodian only their code.</p>
-        <ul>${packs.map((pack) => `<li>${escapeHtml(pack.custodianId)} <code>${escapeHtml(pack.code)}</code></li>`).join('')}</ul>`, session));
+      controls.assignCustody(session, id, subject, custodians);
+      return c.html(staffHtml('Recovery custody assigned', `<p>Each custodian must sign in separately and claim their own code under My recovery assignments.</p>
+        <a href="/staff/authority">Return to staff authority</a>`, session));
     }
     if (action === 'request') id = controls.request(session, change);
     else if (action === 'approve') controls.approve(session, id, change);
@@ -153,12 +180,15 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <p><a href="/staff/authority">Return to staff authority</a></p>`, session));
   });
   app.get('/staff', (c) => {
+    const lang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
+    const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
+    const suffix = copy('', '?lang=tr');
     let session: StaffSession;
     try { session = user(c); } catch (error) {
-      if (error instanceof AppError && error.status === 401) return c.redirect('/staff/login', 303);
+      if (error instanceof AppError && error.status === 401) return c.redirect(`/staff/login${suffix}`, 303);
       throw error;
     }
-    if (session.recoveryRequired) return c.redirect('/staff/rotate', 303);
+    if (session.recoveryRequired) return c.redirect(`/staff/rotate${suffix}`, 303);
     const grants = session.recoveryRequired ? [] : access.grants(session.userId);
     const links = stores.listActiveEnvironmentIds().flatMap((id) => {
       const info = stores.getEnvironmentInfo(id);
@@ -166,20 +196,20 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
           (!grant.productId || grant.productId === info.productId) && (!grant.envId || grant.envId === id))) return [];
       let pages: PageRow[];
       try { pages = stores.environment(id).all<PageRow>('SELECT * FROM pages WHERE env_id = ? AND active = 1 ORDER BY key', [id]); }
-      catch { return [`<li>${escapeHtml(info.name)} <span class="muted">· Workspace unavailable. Review its recovery record.</span></li>`]; }
+      catch { return [`<li>${escapeHtml(info.name)} <span class="muted">· ${copy('Workspace unavailable. Review its recovery record.', 'Çalışma alanı kullanılamıyor. Kurtarma kaydını inceleyin.')}</span></li>`]; }
       return pages
         .filter((page) => grants.some((grant) => covers(grant, pageScope(info, page.id))))
         .map((page) => {
           const link = `/staff/pages/${escapeHtml(id)}/${escapeHtml(page.id)}`;
           const canConfigure = grants.some((grant) => ['org_admin', 'product_operator'].includes(grant.role) && covers(grant, pageScope(info, page.id)));
-          return `<li><a href="${link}">${escapeHtml(page.title_en)}</a><span class="muted"> · ${escapeHtml(info.name)}</span>
-            ${canConfigure ? `<a class="muted" href="${link}/setup">Integration setup</a>` : ''}</li>`;
+          return `<li><a href="${link}">${escapeHtml(copy(page.title_en, page.title_tr))}</a><span class="muted"> · ${escapeHtml(info.name)}</span>
+            ${canConfigure ? `<a class="muted" href="${link}/setup${suffix}">${copy('Integration setup', 'Entegrasyon kurulumu')}</a>` : ''}</li>`;
         });
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
-      ? '<a class="button secondary" href="/staff/authority">Staff authority</a>' : '';
+      ? `<a class="button secondary" href="/staff/authority">${copy('Staff authority', 'Personel yetkileri')}</a>` : '';
     const planLinks = [...new Set(grants.filter(({ role, productId, envId, pageId }) => role === 'org_admin' && !productId && !envId && !pageId)
-      .map(({ orgId }) => orgId))].map((orgId) => `<li><a href="/staff/organizations/${escapeHtml(orgId)}/plan">${escapeHtml(orgId)} · Plan and usage</a></li>`);
+      .map(({ orgId }) => orgId))].map((orgId) => `<li><a href="/staff/organizations/${escapeHtml(orgId)}/plan">${escapeHtml(orgId)} · ${copy('Plan and usage', 'Paket ve kullanım')}</a></li>`);
     const retirementLinks = stores.listActiveEnvironmentIds().flatMap((envId) => {
       const info = stores.getActiveEnvironmentInfo(envId);
       if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
@@ -190,15 +220,15 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       if (!info || !grants.some((grant) => grant.role === 'privacy_reviewer' && covers(grant, { orgId: info.orgId, productId: info.productId, envId }))) return [];
       return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retired-privacy">${escapeHtml(info.name)} · ${escapeHtml(envId)}</a></li>`];
     });
-    const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer') ? `<section class="card"><h2>Fresh verification</h2>
+    const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer' || grant.role === 'product_operator') ? `<section class="card"><h2>${copy('Fresh verification', 'Kimliği yeniden doğrula')}</h2>
       <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}${hidden('return', 'workspace')}
-      <label for="fresh-code">Current authenticator code</label><input id="fresh-code" name="code" inputmode="numeric" required>
-      <p><button>Verify for five minutes</button></p></form></section>` : '';
-    return c.html(staffHtml('Status pages', `<section class="card"><div class="row"><h2>Your workspaces</h2>${settings}</div>
-      ${links.length ? `<ul class="rows service-list">${links.join('')}</ul>` : '<p>No pages are available with your current access.</p>'}</section>` + verify +
-      (planLinks.length ? `<section class="card"><h2>Organization plans</h2><ul class="rows">${planLinks.join('')}</ul></section>` : '') + (retirementLinks.length
-      ? `<section class="card"><h2>Environment retirement</h2><ul>${retirementLinks.join('')}</ul></section>` : '') + (retiredPrivacy.length
-      ? `<section class="card"><h2>Deletion requests for retired environments</h2><ul>${retiredPrivacy.join('')}</ul></section>` : ''), session));
+      <label for="fresh-code">${copy('Current authenticator code', 'Güncel doğrulama kodu')}</label><input id="fresh-code" name="code" inputmode="numeric" required>
+      <p><button>${copy('Verify for five minutes', 'Beş dakika süreyle doğrula')}</button></p></form></section>` : '';
+    return c.html(staffHtml(copy('Status pages', 'Durum sayfaları'), `<p><a href="?lang=${copy('tr', 'en')}" lang="${copy('tr', 'en')}">${copy('Türkçe', 'English')}</a></p><section class="card"><div class="row"><h2>${copy('Your workspaces', 'Çalışma alanlarınız')}</h2>${settings}</div>
+      ${links.length ? `<ul class="rows service-list">${links.join('')}</ul>` : `<p>${copy('No pages are available with your current access.', 'Mevcut yetkilerinizle erişebileceğiniz sayfa yok.')}</p>`}</section>` + verify +
+      (planLinks.length ? `<section class="card"><h2>${copy('Organization plans', 'Kuruluş paketleri')}</h2><ul class="rows">${planLinks.join('')}</ul></section>` : '') + (retirementLinks.length
+      ? `<section class="card"><h2>${copy('Environment retirement', 'Ortamı kullanımdan kaldırma')}</h2><ul>${retirementLinks.join('')}</ul></section>` : '') + (retiredPrivacy.length
+      ? `<section class="card"><h2>${copy('Deletion requests for retired environments', 'Kullanımdan kaldırılan ortamlar için silme talepleri')}</h2><ul>${retiredPrivacy.join('')}</ul></section>` : ''), session, lang));
   });
 
   function retirementPage(c: Context, session: StaffSession, envId: string, message = '', approval = '', status: 200 | 409 | 412 = 200) {
@@ -248,7 +278,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const env = c.req.param('env');
     const items = retirement.privacyRequests(session, env);
     const rows = items.map((item) => `<li>${escapeHtml(item.title_en)} · ${timeTag(formatUtc(Math.floor(item.requested_at / 1_000) * 1_000))}
-      <form method="post">${hidden('csrf', session.csrf)}${hidden('request', item.id)}<button>Record deletion review</button></form></li>`);
+      <form method="post">${hidden('csrf', session.csrf)}${hidden('request', item.id)}<label>Review purpose<select name="purpose" required><option value="">Choose purpose</option>
+      <option value="erasure">Verify erasure</option><option value="retention">Verify retention requirements</option></select></label>
+      <button>Record deletion review</button></form></li>`);
     return c.html(staffHtml('Deletion requests for a retired environment', `<p>${escapeHtml(env)}</p>
       ${rows.length ? `<ul class="rows">${rows.join('')}</ul>` : '<p>No pending deletion requests.</p>'}
       <p><a href="/staff">Back to status pages</a></p>`, session));
@@ -269,7 +301,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const info = stores.getEnvironmentInfo(env);
     const db = stores.environment(env);
     const items = db.all<{ key: string; label: string }>(`SELECT public_key AS key,label_en AS label
-      FROM page_items WHERE env_id = ? AND page_id = ? AND active = 1 ORDER BY sort_order`, [env, pageId]);
+      FROM page_items WHERE env_id=? AND page_id=? AND active=1 AND (visible_until IS NULL OR visible_until>?)
+      AND EXISTS(SELECT 1 FROM components WHERE id=page_items.component_id AND env_id=page_items.env_id AND active=1)
+      ORDER BY sort_order`, [env, pageId, config.clock()]);
     const pending = db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM projection_requests WHERE page_id = ? AND status = 'pending'`, [pageId]);
     const timeline = mayDraft ? db.all<{
       report: string; revision: number; action: string; stage: string; keys_json: string; text: string; lang: 'en' | 'tr';
@@ -361,6 +395,10 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ${hidden('csrf', session.csrf)}<div class="field"><label for="send-approval">Approval ID</label><input id="send-approval" name="approval"></div>
       <div class="field"><label for="reconcile-intent">Uncertain intent ID</label><input id="reconcile-intent" name="intent"></div>
       <p><button name="action" value="hold">Hold sends</button> <button name="action" value="reconcile">Check local receipt</button></p>
+      <p>If the receipt is permanently unavailable, two administrators can abandon this intent. It will never be retried.</p>
+      <p><button name="action" value="request-abandon">Request abandonment</button>
+      <button name="action" value="approve-abandon">Approve abandonment</button>
+      <button name="action" value="abandon">Abandon uncertain intent</button></p>
       <p><button name="action" value="request">Request send authority</button> <button name="action" value="approve">Second approval</button>
       <button name="action" value="enable">Enable local sink</button></p></form></details>` : '';
     const numericPanel = isAdministrator ? `<details class="card operation-group"><summary>Public measurement approval</summary>
@@ -384,6 +422,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const privacyPanel = privacyQueue.length ? `<details class="card operation-group" open><summary>Deletion requests</summary><ul class="rows">
       ${privacyQueue.map((item) => `<li>${timeTag(formatUtc(Math.floor(item.requested_at / 1000) * 1000))}
       <form method="post" action="${workspace}/privacy">${hidden('csrf', session.csrf)}${hidden('request', item.id)}
+      <label>Review purpose<select name="purpose" required><option value="">Choose purpose</option>
+      <option value="erasure">Verify erasure</option><option value="retention">Verify retention requirements</option></select></label>
       <button>Record deletion review</button></form></li>`).join('')}</ul></details>` : '';
     const verification = grants.some((grant) => grant.role === 'responder') ? `<section class="card" id="recovery-evidence"><h2>Record recovery evidence</h2>
       <form method="post" action="${workspace}/verify-recovery">${hidden('csrf', session.csrf)}
@@ -409,7 +449,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       </select></div><div class="field"><label for="${escapeHtml(item.id)}-checkpoint">Next check in UTC</label>
       <input id="${escapeHtml(item.id)}-checkpoint" name="checkpoint" placeholder="YYYY-MM-DDTHH:MM:SSZ"></div>
       <div class="field"><label for="${escapeHtml(item.id)}-reference">Reviewed dismissal reference, if applicable</label>
-      <input id="${escapeHtml(item.id)}-reference" name="reference" placeholder="false-alert-example"></div>
+      <input id="${escapeHtml(item.id)}-reference" name="reference" placeholder="false-alert-example"><small>To dismiss a false alert, two different responders must submit the same reviewed reference.</small></div>
       <button>Update case</button></form></li>`).join('')}</ul></section>` : '';
     const form = mayDraft ? `<section class="card" id="prepare-update"><h2>Prepare an update</h2>
       ${!submitted && !selected ? `<details><summary>Start with a template</summary><ul>
@@ -434,9 +474,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <small id="maintenance-format">YYYY-MM-DDTHH:MM:SSZ</small>
       <div class="field"><label for="source">Source revision for a correction or translation</label><input id="source" name="source" type="number" min="1" value="${value('sourceRevision')}"></div>
       </details>
-      ${mayPublish ? `<label><input type="checkbox" name="notify" value="yes"${draft.notify === true ? ' checked' : ''}> Request a subscriber notice after publication</label>` : ''}
+      ${mayPublish ? `<label><input type="checkbox" name="notify" value="yes"${draft.notify === true ? ' checked' : ''}> Request a subscriber notice after publication. Scheduled maintenance also authorizes a notice when work starts.</label>` : ''}
       <p><button>Preview update</button></p></form></section>` : '<p>Your current grant allows page review.</p>';
-    const warning = message ? `<p class="alert" role="alert">${escapeHtml(message)}</p>` : '';
+    const warning = message ? `<p class="alert" tabindex="-1" autofocus>${escapeHtml(message)}</p>` : '';
     const competing = conflict && timeline.find((entry) => entry.report === submitted?.report);
     const comparison = competing ? `<section class="card"><h2>Most recent saved revision of this report</h2>
       <p>Revision ${competing.revision} · ${escapeHtml(competing.action)}</p>
@@ -503,11 +543,20 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     const target = scopeFor(session, env, page);
+    access.requireFresh(session);
+    const purpose = field(form, 'purpose');
+    if (purpose !== 'erasure' && purpose !== 'retention') throw new AppError(422, 'invalid', 'choose a review purpose');
     stores.registry.transaction(() => {
+      access.requireFresh(session);
       access.requireGrant(session, target.scope, ['privacy_reviewer']);
       const request = field(form, 'request');
-      if (stores.environment(env).run('UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND page_id=? AND reviewed_at IS NULL',
-        [config.clock(), session.userId, request, page]).changes !== 1) throw new AppError(404, 'missing', 'deletion request unavailable');
+      const db = stores.environment(env);
+      db.transaction(() => {
+        if (db.run('UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND page_id=? AND reviewed_at IS NULL',
+          [config.clock(), session.userId, request, page]).changes !== 1) throw new AppError(404, 'missing', 'deletion request unavailable');
+        audit.record({ scope: target.scope, actor: { type: 'staff', id: session.userId }, action: 'privacy.deletion-reviewed',
+          targetType: 'privacy-request', targetId: request, outcome: 'allowed', detail: { purpose } });
+      }, false);
     });
     return c.redirect(`/staff/pages/${env}/${page}`, 303);
   });
@@ -558,33 +607,40 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const session = user(c);
     const { env, page } = c.req.param();
     const target = scopeFor(session, env, page);
-    const form = await readForm(c, 8192);
-    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
-    access.requireFresh(session);
-    access.requireGrant(session, target.scope, ['org_admin']);
-    const action = field(form, 'action');
-    const id = field(form, 'binding');
-    const hostname = field(form, 'hostname');
-    let reference = field(form, 'approval');
-    if (action === 'reserve' || action === 'renew') {
-      const reserved = action === 'reserve' ? domains.reserve(session, target.scope, hostname) : domains.renewChallenge(session, target.scope, id);
-      return c.html(staffHtml('Synthetic host reserved', `<p>Binding <code>${escapeHtml(reserved.id)}</code></p>
-        <p>Publish the following fixture TXT result on both synthetic resolvers.</p><p><code>${escapeHtml(reserved.challenge)}</code></p>`, session));
+    try {
+      const form = await readForm(c, 8192);
+      access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+      access.requireFresh(session);
+      access.requireGrant(session, target.scope, ['org_admin']);
+      const action = field(form, 'action');
+      const id = field(form, 'binding');
+      const hostname = field(form, 'hostname');
+      let reference = field(form, 'approval');
+      if (action === 'reserve' || action === 'renew') {
+        const reserved = action === 'reserve' ? domains.reserve(session, target.scope, hostname) : domains.renewChallenge(session, target.scope, id);
+        return c.html(staffHtml('Synthetic host reserved', `<p>Binding <code>${escapeHtml(reserved.id)}</code></p>
+          <p>Publish the following fixture TXT result on both synthetic resolvers.</p><p><code>${escapeHtml(reserved.challenge)}</code></p>`, session));
+      }
+      if (action === 'prove') domains.prove(session, target.scope, id, { a: field(form, 'proofA'), b: field(form, 'proofB') });
+      else if (action === 'prepare') domains.prepare(session, target.scope, id, { hostname, zoneControlled: field(form, 'zone') === 'yes', expiresAt: field(form, 'expiry') });
+      else if (action === 'suspend') domains.suspend(session, target.scope, id);
+      else {
+        const changeAction = field(form, 'change') === 'retire' ? 'retire' : 'activate';
+        const change = domains.change(target.scope, id, changeAction);
+        if (action === 'request') reference = controls.request(session, change);
+        else if (action === 'approve') controls.approve(session, reference, change);
+        else if (action === 'apply' && changeAction === 'activate') domains.activate(session, target.scope, id, reference);
+        else if (action === 'apply') domains.retire(session, target.scope, id, reference);
+        else throw new AppError(422, 'invalid', 'choose a domain action');
+      }
+      return c.html(staffHtml('Domain binding updated', `<p>${escapeHtml(reference || id)}</p>
+        <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
+    } catch (error) {
+      audit.record({ scope: target.scope, actor: { type: 'staff', id: session.userId }, action: 'domain.change-denied',
+        targetType: 'page', targetId: target.scope.pageId, outcome: 'denied',
+        detail: { code: error instanceof AppError ? error.code : 'unavailable' } }, 'registry');
+      throw error;
     }
-    if (action === 'prove') domains.prove(session, target.scope, id, { a: field(form, 'proofA'), b: field(form, 'proofB') });
-    else if (action === 'prepare') domains.prepare(session, target.scope, id, { hostname, zoneControlled: field(form, 'zone') === 'yes', expiresAt: field(form, 'expiry') });
-    else if (action === 'suspend') domains.suspend(session, target.scope, id);
-    else {
-      const changeAction = field(form, 'change') === 'retire' ? 'retire' : 'activate';
-      const change = domains.change(target.scope, id, changeAction);
-      if (action === 'request') reference = controls.request(session, change);
-      else if (action === 'approve') controls.approve(session, reference, change);
-      else if (action === 'apply' && changeAction === 'activate') domains.activate(session, target.scope, id, reference);
-      else if (action === 'apply') domains.retire(session, target.scope, id, reference);
-      else throw new AppError(422, 'invalid', 'choose a domain action');
-    }
-    return c.html(staffHtml('Domain binding updated', `<p>${escapeHtml(reference || id)}</p>
-      <p><a href="/staff/pages/${escapeHtml(env)}/${escapeHtml(page)}">Return to page workspace</a></p>`, session));
   });
 
   app.post('/staff/pages/:env/:page/delivery', async (c) => {
@@ -598,9 +654,15 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     access.requireGrant(session, scope, ['org_admin']);
     const action = field(form, 'action');
     let reference = field(form, 'approval');
-    if (action === 'hold') delivery.hold(env, 'operator');
+    if (action === 'hold') delivery.hold(env, 'operator', session.userId);
     else if (action === 'reconcile') {
-      if (!delivery.reconcile(env, field(form, 'intent'))) throw new AppError(409, 'conflict', 'local receipt unavailable');
+      if (!delivery.reconcile(env, field(form, 'intent'), session.userId)) throw new AppError(409, 'conflict', 'local receipt unavailable');
+    } else if (action === 'request-abandon' || action === 'approve-abandon' || action === 'abandon') {
+      const intent = field(form, 'intent');
+      const change = delivery.abandonChange(scope, intent);
+      if (action === 'request-abandon') reference = controls.request(session, change);
+      else if (action === 'approve-abandon') controls.approve(session, reference, change);
+      else delivery.abandon(session, scope, intent, reference);
     } else {
       const change = delivery.authorityChange(scope);
       if (action === 'request') reference = controls.request(session, change);

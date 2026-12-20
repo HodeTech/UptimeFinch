@@ -1,6 +1,8 @@
+import { readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import type { Clock } from '../config.ts';
 import type { StoreManager } from '../db/stores.ts';
-import { formatUtc } from '../domain/time.ts';
+import { DAY_MS, formatUtc } from '../domain/time.ts';
 import { randomToken } from '../lib/crypto.ts';
 
 export interface AuditScope {
@@ -59,21 +61,21 @@ interface AuditRow {
   at: string;
 }
 
-const SENSITIVE_KEY = /(secret|token|password|passcode|credential|address|email|body|cookie|totp)/iu;
+const AUDIT_FIELDS = new Set([
+  'action', 'activeFrom', 'activeUntil', 'approval', 'change', 'code', 'custodians', 'disposition', 'generation', 'grantId',
+  'intent', 'kind', 'lang', 'notify', 'policy', 'purpose', 'reason', 'reference', 'reviewer', 'revision', 'slotId', 'stage', 'state', 'version',
+]);
 
-function redact(value: unknown, depth = 0): unknown {
-  if (depth > 4) return '[truncated]';
-  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (typeof value === 'string') return value.length > 200 ? value.slice(0, 197) + '...' : value;
-  if (Array.isArray(value)) return value.slice(0, 20).map((item) => redact(item, depth + 1));
-  if (typeof value === 'object') {
-    const output: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      output[key] = SENSITIVE_KEY.test(key) ? '[redacted]' : redact(entry, depth + 1);
-    }
-    return output;
+function minimize(detail: Record<string, unknown>): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(detail)) {
+    if (!AUDIT_FIELDS.has(key)) continue;
+    if (typeof value === 'number' || typeof value === 'boolean' || value === null) fields[key] = value;
+    else if (key === 'custodians' && Array.isArray(value) && value.length === 2 &&
+        value.every((entry) => typeof entry === 'string' && /^staff-[\da-f-]{36}$/u.test(entry))) fields[key] = value;
+    else if (typeof value === 'string' && /^[a-z0-9][a-z0-9._:-]{0,127}$/iu.test(value)) fields[key] = value;
   }
-  return null;
+  return fields;
 }
 
 function mapAuditRow(row: AuditRow): AuditEventRecord {
@@ -120,10 +122,35 @@ export class AuditService {
       target_type, target_id, outcome, detail_json, at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
       id, scope.orgId ?? null, scope.productId ?? null, scope.envId ?? null, scope.pageId ?? null,
-      actor.type, actor.id, action, targetType, targetId, outcome, JSON.stringify(redact(input.detail ?? {})),
+      actor.type, actor.id, action, targetType, targetId, outcome, JSON.stringify(minimize(input.detail ?? {})),
       formatUtc(Math.floor(this.clock() / 1_000) * 1_000),
     ]);
     return id;
+  }
+
+  retain(): void {
+    const now = Math.floor(this.clock() / 1_000) * 1_000;
+    const cutoff = formatUtc(now - 400 * DAY_MS);
+    const db = this.stores.registry;
+    db.transaction(() => {
+      db.run('DELETE FROM audit_events WHERE at < ?', [cutoff]);
+      db.run('DELETE FROM role_grants WHERE expires_at < ? OR revoked_at < ?', [cutoff, cutoff]);
+      db.run('DELETE FROM sessions WHERE absolute_expires_at < ? OR revoked_at < ?', [cutoff, cutoff]);
+      db.run('DELETE FROM control_requests WHERE expires_at < ?', [cutoff]);
+      db.run(`DELETE FROM control_approvals WHERE expires_at < ?
+        AND id NOT IN (SELECT approval_id FROM environment_retirements)`, [cutoff]);
+      db.run('DELETE FROM staff_invitations WHERE expires_at<=?', [formatUtc(now)]);
+      db.run('DELETE FROM appearance_reviews WHERE expires_at<=?', [now]);
+      const directory = path.join(this.stores.config.dataDir, 'staff-invitations');
+      let names: string[];
+      try { names = readdirSync(directory); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+      for (const file of names) {
+        if (/^staff-[a-f0-9-]{36}\.json$/u.test(file) && !db.get('SELECT 1 FROM staff_invitations WHERE id=?', [file.slice(0,-5)])) {
+          rmSync(path.join(directory, file), { force: true });
+        }
+      }
+    });
   }
 
   forPage(envId: string, pageId: string): AuditEventRecord[] {

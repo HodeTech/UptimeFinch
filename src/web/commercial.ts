@@ -1,5 +1,7 @@
 import type { Context, Hono } from 'hono';
 import { isContractId } from '../domain/contracts.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { AuditService } from '../services/audit.ts';
 import { CommercialAccounts, PLANS } from '../services/commercial.ts';
@@ -12,8 +14,9 @@ import { escapeHtml, stageLabel, timeTag } from './html.ts';
 import { readForm } from './http.ts';
 import { field, hidden, type mountStaffSession } from './staff-session.ts';
 
-export function mountCommercialView(app: Hono, access: StaffAccess, { user, staffHtml }: ReturnType<typeof mountStaffSession>) {
-  const accounts = new CommercialAccounts(access.stores, new AuditService(access.stores, access.stores.config.clock));
+export function mountCommercialView(app: Hono, access: StaffAccess, { user, staffHtml }: ReturnType<typeof mountStaffSession>, controls: Controls) {
+  const audit = new AuditService(access.stores, access.stores.config.clock);
+  const accounts = new CommercialAccounts(access.stores, audit);
   const { config, registry } = access.stores;
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
   const snapshots = new SnapshotFiles(config.snapshotDir, config.clock);
@@ -73,22 +76,50 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
     return c.html(staffHtml('Public data transfer', `<section class="card"><p><a href="${origin}">Return to workspace</a></p>
       <p>${escapeHtml(scope.orgId)} / ${escapeHtml(scope.productId)} / ${escapeHtml(scope.envId)}</p>
       <h2>Export visible content</h2><p>Download the current public component labels and up to 100 retained public updates in the chosen language.</p>
-      <p><a class="button secondary" href="${origin}/transfer/export?lang=en">Export English JSON</a>
-      <a class="button secondary" href="${origin}/transfer/export?lang=tr">Export Turkish JSON</a></p></section>
+      <p>Two administrators must verify their authenticators and review the same language, purpose and public content. An approval expires after 15 minutes and allows one download.</p>
+      <form method="post" action="${origin}/transfer/export">${hidden('csrf', session.csrf)}
+      <label for="export-lang">Language</label><select name="lang" id="export-lang"><option value="en">English</option><option value="tr">Türkçe</option></select>
+      <label for="export-purpose">Purpose</label><select name="purpose" id="export-purpose" required><option value="">Choose purpose</option>
+      <option value="migration">Service migration</option><option value="review">Editorial review</option></select>
+      <label for="export-id">Approval ID</label><input name="approval" id="export-id">
+      <button name="action" value="request">Request export</button><button name="action" value="approve">Second approval</button>
+      <button name="action" value="download">Download approved JSON</button></form></section>
       <section class="card"><h2>Preview an import</h2><p>Paste a UptimeFinch public transfer file to compare it with this workspace.</p>
       <form method="post">${hidden('csrf', session.csrf)}<div class="field"><label for="transfer-json">Public transfer JSON</label>
       <textarea id="transfer-json" name="transfer" rows="8" spellcheck="false" required></textarea></div><button>Preview public content</button></form></section>`, session));
   });
 
-  app.get(`${path}/export`, (c) => {
-    const { scope } = transferTarget(c);
+  app.post(`${path}/export`, async (c) => {
+    const form = await readForm(c, 4096);
+    const { scope, session } = transferTarget(c);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    access.requireFresh(session);
+    const lang = field(form, 'lang');
+    const purpose = field(form, 'purpose');
+    if ((lang !== 'tr' && lang !== 'en') || (purpose !== 'migration' && purpose !== 'review')) {
+      throw new AppError(422, 'invalid', 'select a language and export purpose');
+    }
     const hosts = registry.all<{ hostname: string }>(`SELECT hostname FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'
       ORDER BY activated_at,hostname LIMIT 20`, [scope.envId, scope.pageId]);
     const binding = hosts.map(({ hostname }) => bindings.find(hostname))
       .find((row) => row?.envId === scope.envId && row.pageId === scope.pageId);
     if (!binding) throw new AppError(409, 'conflict', 'publish an approved snapshot before exporting');
-    const lang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
     const body = encodePublicTransfer(binding.hostname, snapshots.read(binding, lang));
+    const change = { action: 'transfer.export', targetType: 'page', targetId: scope.pageId, scope,
+      version: sha256Hex(body), payload: [binding.id, binding.generation, lang, purpose] };
+    const action = field(form, 'action');
+    let approval = field(form, 'approval');
+    if (action === 'request' || action === 'approve') {
+      if (action === 'request') approval = controls.request(session, change);
+      else controls.approve(session, approval, change);
+      return c.html(staffHtml(action === 'request' ? 'Export requested' : 'Export approved', `<p>${escapeHtml(purpose)} · ${lang}</p>
+        <p>Reference <code>${escapeHtml(approval)}</code></p><a href="/staff/pages/${scope.envId}/${scope.pageId}/transfer">Return to data transfer</a>`, session));
+    }
+    if (action !== 'download') throw new AppError(422, 'invalid', 'choose an export action');
+    controls.execute(session, approval, change, (reviewer) => {
+      audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'transfer.download', targetType: 'page',
+        targetId: scope.pageId, outcome: 'allowed', detail: { reviewer, approval, lang, purpose } }, 'registry');
+    });
     c.header('Content-Disposition', `attachment; filename="uptimefinch-public-${lang}.json"`);
     return c.body(body, 200, { 'Content-Type': 'application/json; charset=UTF-8' });
   });

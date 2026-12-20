@@ -47,10 +47,10 @@ export class Controls {
   private get now() { return Math.floor(this.stores.config.clock() / 1000) * 1000; }
 
   roleGrantChange(userId: string, role: Role, scope: Scope, expiresAt: number): Change {
-    const target = this.db.get<{ authority_version: number }>('SELECT authority_version FROM staff_users WHERE id = ?', [userId]);
-    if (!target) throw new AppError(404, 'missing', 'grant target unavailable');
+    const target = this.db.get<{ authority_version: number }>(
+      'SELECT authority_version FROM staff_users WHERE id=? AND home_org_id=?', [userId, scope.orgId]);
     return { action: 'staff.grant', targetType: 'staff', targetId: userId, scope,
-      version: String(target.authority_version), payload: [role, expiresAt] };
+      version: target ? String(target.authority_version) : null, payload: [role, expiresAt] };
   }
 
   custodyChange(userId: string, custodians: readonly [string, string]): Change {
@@ -66,7 +66,9 @@ export class Controls {
   assignCustody(actor: StaffSession, id: string, userId: string, custodians: readonly [string, string]) {
     return this.execute(actor, id, this.custodyChange(userId, custodians), () => {
       this.staff.revokeSessions(userId);
-      return this.staff.setRecoveryCodes(userId, custodians);
+      this.staff.assignRecovery(userId, custodians);
+      this.audit.record({ scope: this.custodyChange(userId, custodians).scope, actor: { type: 'staff', id: actor.userId },
+        action: 'staff.custody-assigned', targetType: 'staff', targetId: userId, outcome: 'allowed', detail: { custodians } }, 'registry');
     });
   }
 
@@ -80,6 +82,8 @@ export class Controls {
         requested_by,requester_grant_id,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       [id, change.action, change.targetType, change.targetId, scopeJson(change.scope), change.version, sha256Hex(JSON.stringify(change.payload)),
         actor.userId, grant.id, formatUtc(this.now), formatUtc(this.now + this.stores.config.approvalTtlMs)]);
+      this.audit.record({ scope: change.scope, actor: { type: 'staff', id: actor.userId }, action: 'control.request',
+        targetType: change.targetType, targetId: change.targetId, outcome: 'allowed', detail: { approval: id, action: change.action } }, 'registry');
       return id;
     });
   }
@@ -112,8 +116,7 @@ export class Controls {
       const versions = change.targetType === 'staff' && this.db.get<{ authority_version: number; custody_version: number }>(
         'SELECT authority_version,custody_version FROM staff_users WHERE id = ?', [change.targetId],
       );
-      const currentVersion = versions && (change.action === 'staff.grant' ? versions.authority_version
-        : change.action === 'staff.assign-custody' ? versions.custody_version : undefined);
+      const currentVersion = versions && (change.action === 'staff.assign-custody' ? versions.custody_version : versions.authority_version);
       if (typeof currentVersion === 'number' && String(currentVersion) !== change.version) {
         throw new AppError(412, 'version', 'staff authority changed since approval');
       }
@@ -139,19 +142,56 @@ export class Controls {
       this.staff.insertGrant(userId, role, scope, actor.userId, reviewer, id, expiresAt));
   }
 
-  revokeGrant(actor: StaffSession, grantId: string, userId: string): void {
+  revokeChange(grantId: string, userId: string): Change {
     const target = this.staff.grants(userId).find((grant) => grant.id === grantId);
     if (!target) throw new AppError(404, 'missing', 'grant unavailable');
-    const change: Change = { action: 'staff.revoke', scope: target, targetId: userId, targetType: 'staff', version: null, payload: [grantId] };
-    this.checked(actor, change, () => {
+    const authority = this.roleGrantChange(userId, target.role, target, 0);
+    return { ...authority, action: 'staff.revoke', payload: [grantId, target.role] };
+  }
+
+  private requireQuorum(orgId: string) {
+    if (this.staff.activeAdmins(orgId).length < 2) throw new AppError(409, 'conflict', 'two active organization administrators must remain');
+  }
+
+  revokeGrant(actor: StaffSession, grantId: string, userId: string, approval = ''): void {
+    const change = this.revokeChange(grantId, userId);
+    const target = change.scope;
+    const revoke = () => {
       this.staff.requireFresh(actor);
       this.staff.requireGrant(actor, target, ['org_admin']);
-      this.db.run('UPDATE role_grants SET active = 0, revoked_at = ? WHERE id = ? AND user_id = ?',
-        [formatUtc(this.now), grantId, userId]);
+      if (userId === actor.userId) throw new AppError(403, 'scope', 'self-revocation denied');
+      if (this.db.run('UPDATE role_grants SET active = 0, revoked_at = ? WHERE id = ? AND user_id = ? AND active=1',
+        [formatUtc(this.now), grantId, userId]).changes !== 1) throw new AppError(409, 'conflict', 'grant already revoked');
+      if (change.payload[1] === 'org_admin') this.requireQuorum(target.orgId);
       this.db.run('UPDATE staff_users SET authority_version = authority_version + 1 WHERE id = ?', [userId]);
       this.staff.revokeSessions(userId);
-      this.audit.record({ scope: target, actor: { type: 'staff', id: actor.userId }, action: change.action,
+      this.audit.record({ scope: target, actor: { type: 'staff', id: actor.userId }, action: 'staff.grant-revoked',
         targetType: 'staff', targetId: userId, outcome: 'allowed', detail: { grantId } }, 'registry');
+    };
+    if (change.payload[1] === 'org_admin') this.execute(actor, approval, change, revoke);
+    else this.checked(actor, change, revoke);
+  }
+
+  statusChange(orgId: string, userId: string, state: 'suspended' | 'removed'): Change {
+    const target = this.db.get<{ authority_version: number }>(
+      'SELECT authority_version FROM staff_users WHERE id=? AND home_org_id=?', [userId, orgId]);
+    return { action: 'staff.status', targetType: 'staff', targetId: userId, scope: { orgId },
+      version: target ? String(target.authority_version) : null, payload: [state] };
+  }
+
+  disable(actor: StaffSession, approval: string, orgId: string, userId: string, state: 'suspended' | 'removed') {
+    this.execute(actor, approval, this.statusChange(orgId, userId, state), () => {
+      const at = formatUtc(this.now);
+      if (this.db.run(`UPDATE staff_users SET status=?, authority_version=authority_version+1, custody_version=custody_version+1,
+        updated_at=? WHERE id=? AND status<>? AND status<>'removed'`, [state, at, userId, state]).changes !== 1) {
+        throw new AppError(409, 'conflict', 'account status already changed');
+      }
+      this.requireQuorum(orgId);
+      this.staff.revokeSessions(userId);
+      this.db.run('UPDATE role_grants SET active=0,revoked_at=? WHERE user_id=? AND active=1', [at, userId]);
+      this.db.run('DELETE FROM recovery_codes WHERE (user_id=? OR custodian_user_id=?) AND used_at IS NULL', [userId, userId]);
+      this.db.run('DELETE FROM custody_handoffs WHERE user_id=? OR custodian_user_id=?', [userId, userId]);
+      this.db.run('DELETE FROM appearance_reviews WHERE requested_by=?', [userId]);
     });
   }
 
@@ -166,12 +206,16 @@ export class Controls {
     try {
       return this.db.transaction(() => {
         if (!this.validScope(change.scope) || !isContractId(change.targetId)) throw new AppError(403, 'scope', 'invalid control scope');
+        if (change.targetType === 'staff' && !this.db.get(`SELECT 1 FROM staff_users WHERE id=? AND home_org_id=?
+          AND (status='active' OR (status='suspended' AND ?='staff.status'))`, [change.targetId, change.scope.orgId, change.action])) {
+          throw new AppError(403, 'scope', 'staff account unavailable in this organization');
+        }
         return action();
       });
     } catch (error) {
       const scope = this.validScope(change.scope) ? change.scope : {};
       const targetId = isContractId(change.targetId) && (change.targetType !== 'staff' ||
-        this.db.get('SELECT 1 FROM staff_users WHERE id = ?', [change.targetId])) ? change.targetId : 'unresolved';
+        this.db.get('SELECT 1 FROM staff_users WHERE id=? AND home_org_id=?', [change.targetId, change.scope.orgId])) ? change.targetId : 'unresolved';
       this.audit.record({ scope, actor: { type: 'staff', id: actor.userId }, action: change.action,
         targetType: change.targetType, targetId, outcome: 'denied' }, 'registry');
       throw error;

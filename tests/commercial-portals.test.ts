@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { servePlacement } from '../src/services/placement.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,9 +24,14 @@ test('workforce and customer portals rehearse private setup through separate ses
   const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-commercial-portal-'));
   let now = Date.UTC(2026, 11, 1, 10);
   const clock = () => now;
-  const config = createConfig({ dataDir, clock, secret: randomToken(), staffOrigin: 'http://management.uptimefinch.localhost:8787' });
+  const config = createConfig({ dataDir, clock, secret: randomToken(), staffOrigin: 'http://localhost:8787' });
   const runtime = createRuntime(config);
-  const platform = createPlatformRuntime(config, { UPTIMEFINCH_PLATFORM_SECRET: randomToken() });
+  const socket = path.join(dataDir, 'p.sock');
+  const listener = servePlacement(socket, runtime.registry);
+  t.after(() => listener.close());
+  await once(listener, 'listening');
+  const platform = createPlatformRuntime({ UPTIMEFINCH_PLATFORM_SECRET: randomToken(),
+    UPTIMEFINCH_PLATFORM_DATA_DIR: path.join(dataDir, 'private'), UPTIMEFINCH_PLACEMENT_SOCKET: socket }, clock);
   t.after(() => {
     platform.close();
     runtime.delivery.close();
@@ -60,6 +67,13 @@ test('workforce and customer portals rehearse private setup through separate ses
   const verifier = auth(adminOrigin, 'uptimefinch-platform-local', approver.token);
   const url = `${adminOrigin}/staff/setup/review-case`;
   runtime.registry.addPlacementSlot('fixture-capacity');
+  const reserved = structuredClone(manifest);
+  reserved.page.hostname = config.serviceHost;
+  const rejected = await backOffice.request(`${adminOrigin}/staff/setup`, { method: 'POST', headers: actor, body: new URLSearchParams({
+    csrf: author.session.csrf, reference: 'reserved-host', manifest: JSON.stringify(reserved),
+  }) });
+  assert.equal(rejected.status, 422);
+  assert.equal(db.get('SELECT id FROM platform_setup_requests'), undefined);
   const saved = await backOffice.request(`${adminOrigin}/staff/setup`, { method: 'POST', headers: actor, body: new URLSearchParams({
     csrf: author.session.csrf, reference: 'review-case', manifest: file,
   }) });
@@ -100,7 +114,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   const ownerHeaders = auth(customerOrigin, 'uptimefinch-local', owner.token);
   const pageId = runtime.stores.environment(manifest.scope.envId).get<{ id: string }>('SELECT id FROM pages')?.id;
   assert.ok(pageId);
-  assert.throws(() => runtime.domains.reserve(owner.session, { ...manifest.scope, pageId }, new URL(adminOrigin).hostname), /reserved synthetic hostname/u);
+  assert.throws(() => runtime.domains.reserve(owner.session, { ...manifest.scope, pageId }, config.serviceHost), /reserved synthetic hostname/u);
   const setup = `${customerOrigin}/staff/pages/${manifest.scope.envId}/${pageId}/setup?lang=tr`;
   assert.equal((await customer.request(setup, { headers: auth(customerOrigin, 'uptimefinch-local', approver.token) })).status, 401);
   assert.equal((await backOffice.request(url, { headers: auth(adminOrigin, 'uptimefinch-platform-local', owner.token) })).status, 401);
@@ -149,7 +163,18 @@ test('workforce and customer portals rehearse private setup through separate ses
   await assert.rejects(submitPrivateEvidence(runtime.registry, runtime.intake, evidence, evidence.activeFrom), /never been published/u);
   await assert.rejects(runtime.intake.submit(samplePrincipal, 'fixture-post-publish', async () => ({})), /workload grant unavailable/u);
   const transferPath = setup.split('/setup?')[0] + '/transfer';
-  const download = await customer.request(`${transferPath}/export?lang=tr`, { headers: ownerHeaders });
+  const secondHeaders = auth(customerOrigin, 'uptimefinch-local', secondOwner.token);
+  assert.equal((await customer.request(`${transferPath}/export?lang=tr`, { headers: ownerHeaders })).status, 404);
+  const exportRequest = (action: string, approval = '', reviewer = false, purpose = 'migration') =>
+    customer.request(`${transferPath}/export`, { method: 'POST', headers: reviewer ? secondHeaders : ownerHeaders,
+      body: new URLSearchParams({ csrf: (reviewer ? secondOwner : owner).session.csrf, action, approval, purpose, lang: 'tr' }) });
+  const exportApproval = /<code>(approval-[a-z0-9-]+)<\/code>/u.exec(await (await exportRequest('request')).text())?.[1];
+  assert.ok(exportApproval);
+  assert.equal((await exportRequest('approve', exportApproval)).status, 403);
+  assert.equal((await exportRequest('approve', exportApproval, true, 'review')).status, 403);
+  assert.equal((await exportRequest('approve', exportApproval, true)).status, 200);
+  const download = await exportRequest('download', exportApproval);
+  assert.equal((await exportRequest('download', exportApproval)).status, 403);
   assert.equal(download.status, 200);
   assert.equal(download.headers.get('cache-control'), 'no-store');
   assert.match(download.headers.get('content-disposition') ?? '', /attachment/u);
@@ -162,8 +187,21 @@ test('workforce and customer portals rehearse private setup through separate ses
   const presentation = setup.split('/setup?')[0] + '/presentation?lang=tr';
   const configure = (fields: Record<string, string>) => customer.request(presentation, { method: 'POST', headers: ownerHeaders,
     body: new URLSearchParams({ csrf: owner.session.csrf, ...fields }) });
+  async function approveAppearance() {
+    const pending = await (await customer.request(presentation, { headers: secondHeaders })).text();
+    const review = /name="review" value="(appearance-[a-z0-9-]+)"/u.exec(pending)?.[1];
+    assert.ok(review);
+    assert.equal((await configure({ review })).status, 403);
+    const accept = () => customer.request(presentation, { method: 'POST', headers: secondHeaders,
+      body: new URLSearchParams({ csrf: secondOwner.session.csrf, review, name: 'Ignored at review time' }) });
+    assert.equal((await accept()).status, 303);
+    assert.equal((await accept()).status, 403);
+  }
   assert.match(await (await customer.request(presentation, { headers: ownerHeaders })).text(), /Sayfa görünümü/u);
   assert.equal((await configure({ action: 'brand', name: 'Fixture Cloud', version: '0' })).status, 303);
+  assert.equal(runtime.stores.environment(scope.envId).get<{ editorial_version: number }>(
+    'SELECT editorial_version FROM pages WHERE id=?', [scope.pageId])?.editorial_version, 0);
+  await approveAppearance();
   const staleAppearance = await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '0', keys: manifest.components[0]!.key });
   assert.equal(staleAppearance.status, 412);
   assert.match(await staleAppearance.text(), /Sayfa ayarları değişti[\s\S]*value="Core services"/u);
@@ -171,6 +209,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   assert.match(await switchedAppearance.text(), /<html lang="en">[\s\S]*value="Unsaved group"/u);
   assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '1', keys: 'unknown-service' })).status, 422);
   assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '1', keys: manifest.components[0]!.key })).status, 303);
+  await approveAppearance();
   runtime.projector.publish(scope);
   const branded = await (await reader.request(`http://${manifest.page.hostname}/?lang=tr`)).text();
   assert.match(branded, /class="brand"[^>]*>Fixture Cloud<\/a>/u);
@@ -178,7 +217,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   const unbrandedContract = await (await reader.request(`http://${manifest.page.hostname}/v1/status?lang=tr`)).json() as Record<string, unknown>;
   assert.equal(unbrandedContract.brand, undefined);
   assert.equal(unbrandedContract.groups, undefined);
-  const statusOrigin = `http://${manifest.page.hostname}`;
+  const statusOrigin = `http://${manifest.page.hostname}:${config.port}`;
   assert.match(await (await reader.request(`${statusOrigin}/subscribe?lang=tr`)).text(), /class="brand"[^>]*>Fixture Cloud<\/a>/u);
   const enrollmentError = await reader.request(`${statusOrigin}/subscribe`, { method: 'POST', headers: { origin: statusOrigin },
     body: new URLSearchParams({ email: 'unexpected-address', lang: 'tr' }) });
@@ -187,6 +226,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   const group = runtime.stores.environment(scope.envId).get<{ key: string }>('SELECT key FROM page_groups WHERE page_id=? AND active=1', [scope.pageId]);
   assert.ok(group);
   assert.equal((await configure({ action: 'remove', group: group.key, version: '2' })).status, 303);
+  await approveAppearance();
   const orphan = await configure({ action: 'group', group: group.key, en: 'Attempted label', tr: 'Denenen grup', keys: manifest.components[0]!.key, version: '2' });
   assert.equal(orphan.status, 412);
   assert.match(await orphan.text(), /Kaydedilmemiş grubunuz[\s\S]*Attempted label[\s\S]*Denenen grup/u);

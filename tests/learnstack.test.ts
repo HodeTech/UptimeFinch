@@ -1,3 +1,4 @@
+import { enrollFixture } from '../scripts/enroll-fixture.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -211,13 +212,13 @@ test('LearnStack partial loss, private cohort gap and revoked exporter use uncha
   async function login(account: typeof admin) {
     assert.ok(account);
     const challenge = await runtime.staff.beginLogin(account.email, account.password);
-    return runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, now - 30_000));
+    return runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, now - ('enrolled' in account ? 0 : 30_000)));
   }
   const owner = await login(admin);
   const reviewer = await login(alternate);
   runtime.staff.reverify(owner.session, totpCode(admin.totpSecret, now));
   runtime.staff.reverify(reviewer.session, totpCode(alternate.totpSecret, now));
-  const publisher = await runtime.staff.invite(owner.session, setup.scope.orgId, 'education-publisher@example.test', 'Education publisher');
+  const publisher = await enrollFixture(runtime.staff, await runtime.staff.invite(owner.session, setup.scope.orgId, 'education-publisher@example.test', 'Education publisher'));
   const expires = Math.floor(now / 1_000) * 1_000 + 15 * MINUTE_MS;
   const grant = runtime.controls.roleGrantChange(publisher.id, 'communications_owner', setup.scope, expires);
   const approved = runtime.controls.request(owner.session, grant);

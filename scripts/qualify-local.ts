@@ -1,3 +1,4 @@
+import { enrollFixture } from './enroll-fixture.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -102,13 +103,13 @@ try {
   async function staffLogin(account: typeof owner) {
     assert.ok(account);
     const challenge = await runtime.staff.beginLogin(account.email, account.password);
-    return runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, config.clock() - 30_000));
+    return runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, config.clock() - ('enrolled' in account ? 0 : 30_000)));
   }
   const request = await staffLogin(owner);
   const review = await staffLogin(reviewer);
   runtime.staff.reverify(request.session, totpCode(owner.totpSecret, config.clock()));
   runtime.staff.reverify(review.session, totpCode(reviewer.totpSecret, config.clock()));
-  const comms = await runtime.staff.invite(request.session, setup.scope.orgId, 'qualification-publisher@example.test', 'Qualification publisher');
+  const comms = await enrollFixture(runtime.staff, await runtime.staff.invite(request.session, setup.scope.orgId, 'qualification-publisher@example.test', 'Qualification publisher'));
   const until = now + 60 * MINUTE_MS;
   const grant = runtime.controls.roleGrantChange(comms.id, 'communications_owner', setup.scope, until);
   const approval = runtime.controls.request(request.session, grant);
@@ -181,16 +182,20 @@ try {
   const candidate = localCandidate({ revision, fixture: 'local-qualification-one', map: 'review-map-one', method: 'M1', evidence: scenarios });
   const authority = { mode: 'local-synthetic' as const, candidateId: candidate.id, expectedHost: mainHost, authorizedBy: comms.id };
   const coldReader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
-  const opening = await rehearseOpening({ candidate, authority, bindings, next: expected, clock: config.clock, readback: {
+  const sessionToken = (await staffLogin(comms)).token;
+  const opening = await rehearseOpening({ staff: runtime.staff, audit: runtime.audit, sessionToken, candidate, authority, bindings, next: expected, clock: config.clock, readback: {
     a: clients.a,
     b: async (host, route) => {
       if (host !== mainHost) return clients.b(host, route);
       return secondReader.request(`http://${host}${route}`);
     },
   }, sendsHeld });
+  let network = 0;
   const read = async (app = reader) => {
     const start = performance.now();
-    const response = await app.request(`http://${mainHost}/v1/status`);
+    const response = await app.request(`http://${mainHost}/v1/status`, {}, {
+      incoming: { socket: { remoteAddress: `192.0.2.${1 + (network++ % 100)}` } },
+    });
     assert.equal(response.status, 200);
     const bytes = (await response.arrayBuffer()).byteLength;
     assert.ok(bytes > 0);
@@ -213,12 +218,12 @@ try {
   const burstStart = performance.now();
   const burst = await Promise.all(Array.from({ length: 1_200 }, () => read()));
   const burstMs = performance.now() - burstStart;
-  const timing = { surface: 'in-process reader, OS cache uncontrolled', firstReaderMs: cold.ms, responseBytes: cold.bytes,
+  const timing = { surface: 'in-process reader, 100 synthetic client addresses, OS cache uncontrolled', firstReaderMs: cold.ms, responseBytes: cold.bytes,
     pacedRequests: measured.length, targetRequestsPerSecond: 120, measuredWindowMs, largestStartDelayMs,
     steadyP95Ms: nearestRankPercentile(measured, 95), burstRequests: burst.length, burstMs, rssBytes: process.memoryUsage().rss };
   bindings.withdraw(mainHost);
   const unavailable = async () => new Response(null, { status: 503 });
-  await assert.rejects(rehearseOpening({ candidate, authority, bindings, next: expected, clock: config.clock,
+  await assert.rejects(rehearseOpening({ staff: runtime.staff, audit: runtime.audit, sessionToken, candidate, authority, bindings, next: expected, clock: config.clock,
     readback: { a: unavailable, b: clients.b }, sendsHeld }));
   assert.equal(bindings.find(mainHost), undefined);
   console.log(JSON.stringify({

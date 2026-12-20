@@ -1,3 +1,4 @@
+import { enrollFixture } from '../scripts/enroll-fixture.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -106,8 +107,8 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   const challenge = await runtime.staff.beginLogin(admin.email, admin.password);
   const login = runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(admin.totpSecret, now - 30_000));
   runtime.staff.reverify(login.session, totpCode(admin.totpSecret, now));
-  const third = await runtime.staff.invite(login.session, paidScope.orgId, 'buyer-three@example.test', 'Buyer responder');
-  const fourth = await runtime.staff.invite(login.session, paidScope.orgId, 'buyer-four@example.test', 'Buyer operator');
+  const third = await enrollFixture(runtime.staff, await runtime.staff.invite(login.session, paidScope.orgId, 'buyer-three@example.test', 'Buyer responder'));
+  const fourth = await enrollFixture(runtime.staff, await runtime.staff.invite(login.session, paidScope.orgId, 'buyer-four@example.test', 'Buyer operator'));
   runtime.staff.insertGrant(third.id, 'responder', paidScope, admin.id, approver.id, 'fixture-seat', now + 60_000);
   assert.throws(() => runtime.staff.insertGrant(fourth.id, 'product_operator', paidScope, admin.id, approver.id, 'fixture-seat', now + 60_000), /new staff access is outside/u);
   assert.throws(() => runtime.registry.provisionPage('buyer-excess', page('synthetic-buyer', 'buyer-excess'), '0'.repeat(64)), /outside its plan/u);

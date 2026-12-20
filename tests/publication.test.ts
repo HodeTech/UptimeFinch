@@ -1,3 +1,4 @@
+import { enrollFixture } from '../scripts/enroll-fixture.ts';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,12 +62,12 @@ async function users(f: Fixture) {
   assert.ok(one && two);
   const login = async (account: { email: string; password: string; totpSecret: string }) => {
     const challenge = await f.staff.beginLogin(account.email, account.password);
-    return f.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, f.config.clock() - 30_000));
+    return f.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, f.config.clock() - ('enrolled' in account ? 0 : 30_000)));
   };
   const [requester, reviewer] = await Promise.all([login(one), login(two)]);
   f.staff.reverify(requester.session, totpCode(one.totpSecret, f.config.clock()));
   f.staff.reverify(reviewer.session, totpCode(two.totpSecret, f.config.clock()));
-  const publisher = await f.staff.invite(requester.session, 'review', 'publisher@example.test', 'Local Publisher');
+  const publisher = await enrollFixture(f.staff, await f.staff.invite(requester.session, 'review', 'publisher@example.test', 'Local Publisher'));
   return { requester, reviewer, publisher, login, admins: [one, two] as const };
 }
 
@@ -104,6 +105,8 @@ test('independent cold reads bind duplicate aliases and stale no-script pages to
   assert.equal((await stale.json() as { stale: boolean }).stale, true);
   const binding = f.bindings.find('alpha.localhost');
   assert.ok(binding);
+  assert.throws(() => f.bindings.publish({ ...binding, generation: 2 }), /unowned/u);
+  f.bindings.withdraw(binding.hostname);
   f.bindings.publish({ ...binding, generation: 2 });
   const missing = await f.app.request('http://alpha.localhost/');
   assert.equal(missing.status, 503);
@@ -160,8 +163,8 @@ test('large public transfers remain downloadable with explicit bounded history a
 test('recovery consumes two independent factors and limits the session until all factors rotate', async (t) => {
   const f = fixture(t);
   const p = await authorizePublisher(f);
-  const [a, b] = p.admins;
-  const codes = f.stores.registry.transaction(() => f.staff.setRecoveryCodes(p.publisher.id, [a.id, b.id]));
+  const codes = [p.requester, p.reviewer].map(({ session }) => ({ code: f.staff.claimCustody(session, p.publisher.id) }));
+  assert.throws(() => f.staff.claimCustody(p.requester.session, p.publisher.id), AppError);
   assert.throws(() => f.staff.recover(p.publisher.email, [codes[0]!.code, codes[0]!.code]), AppError);
   const recovery = f.staff.recover(p.publisher.email, [codes[0]!.code, codes[1]!.code]);
   assert.throws(() => f.staff.recover(p.publisher.email, [codes[0]!.code, codes[1]!.code]), AppError);
@@ -171,7 +174,9 @@ test('recovery consumes two independent factors and limits the session until all
   const secret = generateTotpSecret();
   const password = 'synthetic-rotation-pw';
   const replacements = await f.staff.rotateRecovery(recovery.session, password, secret, totpCode(secret, f.config.clock()));
-  assert.equal(replacements.length, 2);
+  assert.equal(replacements, undefined);
+  assert.equal(f.staff.pendingCustody(p.requester.session)[0]?.id, p.publisher.id);
+  assert.equal(f.staff.pendingCustody(p.reviewer.session)[0]?.id, p.publisher.id);
   assert.throws(() => f.staff.authenticate(recovery.token), AppError);
   f.move(60_000);
   const recovered = await p.login({ email: p.publisher.email, password, totpSecret: secret });
@@ -210,6 +215,7 @@ test('manual publication checks conflicts and keeps approved copy visible and pr
 test('staff browser journey uses a host-only cookie and guarded update requests', async (t) => {
   const f = fixture(t);
   const { publisher } = await authorizePublisher(f);
+  f.move(30_000);
   const origin = f.config.staffOrigin;
   const headers = { origin, 'content-type': 'application/x-www-form-urlencoded' };
   const failure = await f.staffApp.request(`${origin}/staff/login`, {
@@ -218,7 +224,7 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
   assert.equal(failure.status, 401);
   assert.equal(failure.headers.has('set-cookie'), false);
   const retry = await failure.text();
-  assert.match(retry, /role="alert">Check your staff email and password/u);
+  assert.match(retry, /id="auth-error" tabindex="-1" autofocus>Check your staff email and password/u);
   assert.match(retry, /name="email"[^>]+value="[^"]+@example\.test"/u);
   assert.doesNotMatch(retry, /incorrect-fixture-password/u);
   const login = await f.staffApp.request(`${origin}/staff/login`, {
@@ -277,7 +283,7 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
 test('manual-only report resolves after scoped independent verification', async (t) => {
   const f = fixture(t);
   const people = await authorizePublisher(f);
-  const responder = await f.staff.invite(people.requester.session, 'review', 'responder@example.test', 'Local Responder');
+  const responder = await enrollFixture(f.staff, await f.staff.invite(people.requester.session, 'review', 'responder@example.test', 'Local Responder'));
   const ends = f.config.clock() + 3_600_000;
   const change = f.controls.roleGrantChange(responder.id, 'responder', f.alpha, ends);
   const id = f.controls.request(people.requester.session, change);
@@ -518,7 +524,7 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   f.projector.publish(f.beta);
   const service = createIngestApp(f.config, f.intake);
   addConsentRoutes(service, f.config, f.consent);
-  const origin = 'http://alpha.localhost';
+  const origin = `http://alpha.localhost:${f.config.port}`;
   const form = new URLSearchParams({ email: 'Synthetic@Example.TEST', keys: 'entry', incidents: 'yes', lang: 'tr' });
   const submit = () => f.app.request(`${origin}/subscribe`, {
     method: 'POST', headers: { origin }, body: form,
@@ -608,7 +614,9 @@ test('maintenance time boundaries and immutable history remain visible without a
   assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Maintenance in progress/u);
   f.maintenance.run(f.alpha.envId);
   f.projector.publish(f.alpha);
-  assert.match(await (await f.app.request('http://alpha.localhost/?lang=tr')).text(), /Faturalandırma bakımı planlandı/u);
+  const active = await (await f.app.request('http://alpha.localhost/?lang=tr')).text();
+  assert.doesNotMatch(active, /Faturalandırma bakımı planlandı/u);
+  assert.match(active, /Billing maintenance is scheduled/u);
   f.move(60_000);
   f.maintenance.run(f.alpha.envId);
   f.projector.publish(f.alpha);
@@ -621,7 +629,7 @@ test('maintenance time boundaries and immutable history remain visible without a
   assert.match(billing, /Billing maintenance is scheduled/u);
   assert.doesNotMatch(billing, /id="measurements"/u);
   assert.doesNotMatch(entry, /Billing maintenance is scheduled/u);
-  assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 6);
+  assert.equal(f.stores.environment(f.alpha.envId).get<{ count: number }>('SELECT COUNT(*) AS count FROM updates')?.count, 4);
 });
 
 test('dual-controlled numeric approval is scoped to HTML and revocation immediately gates a learned snapshot', async (t) => {
@@ -799,10 +807,11 @@ test('local release requires version-pinned authority and restores the prior bin
   const options = { revision: 'abc1234', fixture: 'review-one', map: 'map-one', method: 'M1' as const };
   const incomplete = localCandidate({ ...options, evidence: [] });
   const passed = localCandidate({ ...options, evidence: JOINT_CASES.map((caseId) => ({ case: caseId, passed: true, source: 'Qualified local fixture' })) });
-  const next = { ...previous, generation: previous.generation + 1 };
-  const authority = { mode: 'local-synthetic' as const, candidateId: passed.id, expectedHost: next.hostname, authorizedBy: 'review-owner' };
+  const next = { ...previous };
+  const people = await authorizePublisher(f);
+  const authority = { mode: 'local-synthetic' as const, candidateId: passed.id, expectedHost: next.hostname, authorizedBy: people.publisher.id };
   const unavailable = async () => new Response(null, { status: 503 });
-  const input = { bindings: f.bindings, next, authority, sendsHeld: () => true, clock: f.config.clock,
+  const input = { staff: f.staff, audit: f.audit, sessionToken: people.publisherLogin.token, bindings: f.bindings, next, authority, sendsHeld: () => true, clock: f.config.clock,
     readback: { a: unavailable, b: unavailable } };
   await assert.rejects(rehearseOpening({ ...input, candidate: incomplete }), AppError);
   await assert.rejects(rehearseOpening({ ...input, candidate: passed, next: { ...next, expiresAt: 'invalid' } }));
@@ -817,11 +826,13 @@ test('local release requires version-pinned authority and restores the prior bin
   assert.equal(f.bindings.find(next.hostname), undefined);
   f.bindings.publish(previous);
   const supersede = async () => {
+    f.bindings.withdraw(next.hostname);
     f.bindings.publish({ ...next, generation: 3 });
     return unavailable();
   };
   await assert.rejects(rehearseOpening({ ...input, candidate: passed, readback: { a: supersede, b: unavailable } }), AppError);
   assert.equal(f.bindings.find(next.hostname)?.generation, 3);
+  f.bindings.withdraw(next.hostname);
   f.bindings.publish(previous);
   let releaseRead: () => void = () => {};
   const readGate = new Promise<void>((resolve) => { releaseRead = resolve; });
@@ -842,7 +853,7 @@ test('local release requires version-pinned authority and restores the prior bin
 test('retirement withdraws a scoped audience while keeping independent opt-out and other products usable', async (t) => {
   const f = fixture(t);
   const people = await authorizePublisher(f);
-  const privacy = await f.staff.invite(people.requester.session, 'review', 'retired-privacy@example.test', 'Retired privacy reviewer');
+  const privacy = await enrollFixture(f.staff, await f.staff.invite(people.requester.session, 'review', 'retired-privacy@example.test', 'Retired privacy reviewer'));
   const scope = { orgId: 'review', productId: 'alpha' };
   const until = f.config.clock() + 15 * 60_000;
   const review = f.controls.roleGrantChange(privacy.id, 'privacy_reviewer', scope, until);
@@ -850,7 +861,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   f.controls.approve(people.reviewer.session, reviewed, review);
   f.controls.grant(people.requester.session, reviewed, privacy.id, 'privacy_reviewer', scope, until);
   const privacyLogin = await people.login(privacy);
-  f.staff.reverify(privacyLogin.session, totpCode(privacy.totpSecret, f.config.clock()));
+  f.staff.reverify(privacyLogin.session, totpCode(privacy.totpSecret, f.config.clock() + 30_000));
   const opted = subscriber(f, 'retiring@example.test', ['entry']);
   subscriber(f, 'retiring-second@example.test', ['entry']);
   const removal = f.consent.withdrawalProof(opted.management)!;
@@ -923,6 +934,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 200);
   f.stores.registry.exec('DROP TRIGGER synthetic_retirement_failure');
   const archiveFence = f.archives.fenceRetirement.bind(f.archives);
+  t.after(() => { f.archives.fenceRetirement = archiveFence; });
   f.archives.fenceRetirement = () => { throw new Error('synthetic archive fence interruption'); };
   const applied = await action(people.requester, 'apply', approval);
   assert.equal(applied.status, 200);

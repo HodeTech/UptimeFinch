@@ -5,7 +5,7 @@ import { generateTotpSecret } from '../lib/crypto.ts';
 import { syntheticAddress } from '../services/mail.ts';
 import type { StaffAccess, StaffSession } from '../services/staff.ts';
 import { documentHtml, escapeHtml } from './html.ts';
-import { configureHttp, readForm } from './http.ts';
+import { clientNetwork, configureHttp, readForm } from './http.ts';
 
 export function field(form: URLSearchParams, name: string): string {
   const all = form.getAll(name);
@@ -19,9 +19,9 @@ export function hidden(name: string, value: string | number): string {
 
 function renderStaffPage(label: string, title: string, content: string, session?: StaffSession, lang: 'en' | 'tr' = 'en'): string {
   return documentHtml({
-    title, lang, header: `<a class="brand" href="/staff">${escapeHtml(label)}</a>${session ? `<form class="inline" method="post" action="/staff/logout">
+    title, lang, header: `<a class="brand" href="/staff${lang === 'tr' ? '?lang=tr' : ''}">${escapeHtml(label)}</a>${session ? `<form class="inline" method="post" action="/staff/logout${lang === 'tr' ? '?lang=tr' : ''}">
       ${hidden('csrf', session.csrf)}<button class="secondary">${lang === 'tr' ? 'Çıkış yap' : 'Sign out'}</button></form>` : ''}`,
-    main: session ? `<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
+    main: session ? `${session.recoveryRequired ? '' : `<p><a href="/staff/custody/claim${lang === 'tr' ? '?lang=tr' : ''}">${lang === 'tr' ? 'Kurtarma görevlerim' : 'My recovery assignments'}</a></p>`}<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
       : `<section class="card auth-card"><h1>${escapeHtml(title)}</h1>${content}</section>`,
   });
 }
@@ -47,45 +47,60 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
     if (c.req.header('origin') !== config.staffOrigin) throw new AppError(403, 'scope', 'request verification failed');
   }
 
-  function signInHtml(email = '', error = '') {
-    return staffHtml(cookieName === 'uptimefinch' ? 'Staff sign-in' : 'Workforce sign-in', `<p>Sign in with your assigned account, then verify with your authenticator.</p>
-    ${error ? `<p class="alert" role="alert">${escapeHtml(error)}</p>` : ''}
-    <form method="post" action="/staff/login">
-    <div class="field"><label for="email">Staff email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="160" value="${escapeHtml(email)}" required></div>
-    <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required></div>
-    <button>Continue to verification</button></form><p><a href="/staff/recover">Recover a staff account</a></p>`);
+  function localized(c: Context) {
+    const lang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
+    const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
+    const suffix = copy('', '?lang=tr');
+    const alternate = copy('tr', 'en');
+    const switcher = `<p><a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a></p>`;
+    const page = (title: string, content: string, session?: StaffSession) => staffHtml(title, switcher + content, session, lang);
+    return { copy, page, suffix };
   }
-  app.get('/staff/login', (c) => c.html(signInHtml()));
+
+  function signInHtml(c: Context, email = '', error = '') {
+    const { copy, page, suffix } = localized(c);
+    return page(cookieName === 'uptimefinch' ? copy('Staff sign-in', 'Personel girişi') : copy('Workforce sign-in', 'Yönetim ekibi girişi'), `<p>${copy('Sign in with your assigned account, then verify with your authenticator.', 'Hesabınızla giriş yapın ve doğrulama uygulamanızdaki kodu girin.')}</p>
+    ${error ? `<p class="alert" id="auth-error" tabindex="-1" autofocus>${escapeHtml(error)}</p>` : ''}
+    <form method="post" action="/staff/login${suffix}">
+    <div class="field"><label for="email">${copy('Staff email', 'Personel e-posta adresi')}</label><input id="email" name="email" type="email" autocomplete="username" maxlength="160" value="${escapeHtml(email)}" required></div>
+    <div class="field"><label for="password">${copy('Password', 'Parola')}</label><input id="password" name="password"${error ? ' aria-invalid="true" aria-describedby="auth-error"' : ''} type="password" autocomplete="current-password" maxlength="256" required></div>
+    <button>${copy('Continue to verification', 'Doğrulamaya devam et')}</button></form><p><a href="/staff/recover${suffix}">${copy('Recover a staff account', 'Personel hesabını kurtar')}</a></p>
+    <p><a href="/staff/enroll${suffix}">${copy('Accept a staff invitation', 'Personel davetini kabul et')}</a></p>`);
+  }
+  app.get('/staff/login', (c) => c.html(signInHtml(c)));
   app.post('/staff/login', async (c) => {
+    const { copy, suffix } = localized(c);
     checkOrigin(c);
     const form = await readForm(c, 4096);
     const email = field(form, 'email');
     try {
-      const challenge = await access.beginLogin(email, field(form, 'password'));
+      const challenge = await access.beginLogin(email, field(form, 'password'), clientNetwork(c, config));
       setCookie(c, challengeCookie, challenge.challenge, { ...cookieSettings, maxAge: 300 });
-      return c.redirect('/staff/verify', 303);
+      return c.redirect(`/staff/verify${suffix}`, 303);
     } catch (error) {
       if (!(error instanceof AppError) || (error.status !== 401 && error.status !== 429)) throw error;
       let retainedEmail = '';
       try { if (email.length <= 160) retainedEmail = syntheticAddress(email); } catch { /* Retain synthetic addresses only. */ }
       if (error.retryAfterSeconds !== undefined) c.header('Retry-After', String(error.retryAfterSeconds));
-      return c.html(signInHtml(retainedEmail, error.status === 401
-        ? 'Check your staff email and password.' : 'Too many attempts. Wait a few minutes and try again.'), error.status);
+      return c.html(signInHtml(c, retainedEmail, error.status === 401
+        ? copy('Check your staff email and password.', 'Personel e-posta adresinizi ve parolanızı kontrol edin.') : copy('Too many attempts. Wait a few minutes and try again.', 'Çok sayıda deneme yapıldı. Birkaç dakika bekleyip tekrar deneyin.')), error.status);
     }
   });
-  function verifyHtml(csrf: string, error = '') {
-    return staffHtml('Verify your sign-in', `${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="/staff/verify">
-      ${hidden('csrf', csrf)}<div class="field"><label for="code">Six-digit authenticator code</label>
-      <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></div><button>Sign in</button></form><p><a href="/staff/login">Restart sign-in</a></p>`);
+  function verifyHtml(c: Context, csrf: string, error = '') {
+    const { copy, page, suffix } = localized(c);
+    return page(copy('Verify your sign-in', 'Girişinizi doğrulayın'), `${error ? `<p class="alert" id="auth-error" tabindex="-1" autofocus>${escapeHtml(error)}</p>` : ''}<form method="post" action="/staff/verify${suffix}">
+      ${hidden('csrf', csrf)}<div class="field"><label for="code">${copy('Six-digit authenticator code', 'Altı haneli doğrulama kodu')}</label>
+      <input id="code" name="code"${error ? ' aria-invalid="true" aria-describedby="auth-error"' : ''} inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></div><button>${copy('Sign in', 'Giriş yap')}</button></form><p><a href="/staff/login${suffix}">${copy('Restart sign-in', 'Girişi yeniden başlat')}</a></p>`);
   }
   app.get('/staff/verify', (c) => {
-    try { return c.html(verifyHtml(access.challengeCsrf(getCookie(c, challengeCookie) ?? ''))); }
+    try { return c.html(verifyHtml(c, access.challengeCsrf(getCookie(c, challengeCookie) ?? ''))); }
     catch (error) {
-      if (error instanceof AppError && error.status === 401) return c.redirect('/staff/login', 303);
+      if (error instanceof AppError && error.status === 401) return c.redirect(`/staff/login${localized(c).suffix}`, 303);
       throw error;
     }
   });
   app.post('/staff/verify', async (c) => {
+    const { copy, suffix } = localized(c);
     checkOrigin(c);
     const form = await readForm(c, 4096);
     const challenge = getCookie(c, challengeCookie) ?? '';
@@ -93,11 +108,11 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
       const result = access.finishLogin(challenge, field(form, 'csrf'), field(form, 'code'));
       deleteCookie(c, challengeCookie, cookieSettings);
       setCookie(c, sessionCookie, result.token, { ...cookieSettings, maxAge: config.sessionAbsoluteMs / 1000 });
-      return c.redirect('/staff', 303);
+      return c.redirect(`/staff${suffix}`, 303);
     } catch (error) {
       if (error instanceof AppError && error.status === 401) {
-        try { return c.html(verifyHtml(access.challengeCsrf(challenge), 'Code could not be verified. Try the current code.'), 401); }
-        catch { return c.redirect('/staff/login', 303); }
+        try { return c.html(verifyHtml(c, access.challengeCsrf(challenge), copy('Code could not be verified. Try the current code.', 'Kod doğrulanamadı. Güncel kodu deneyin.')), 401); }
+        catch { return c.redirect(`/staff/login${localized(c).suffix}`, 303); }
       }
       throw error;
     }
@@ -108,46 +123,104 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     access.logout(session);
     deleteCookie(c, sessionCookie, cookieSettings);
-    return c.redirect('/staff/login', 303);
+    return c.redirect(`/staff/login${localized(c).suffix}`, 303);
   });
-  app.get('/staff/recover', (c) => c.html(staffHtml('Recover a staff account', `<form method="post" action="/staff/recover">
-    <div class="field"><label for="address">Staff email</label><input id="address" name="email" type="email" required></div>
-    <div class="field"><label for="first-code">Code from the first custodian</label><input id="first-code" name="first" autocomplete="off" required></div>
-    <div class="field"><label for="second-code">Code from the second custodian</label><input id="second-code" name="second" autocomplete="off" required></div>
-    <button>Verify both recovery codes</button></form>`)));
-  app.post('/staff/recover', async (c) => {
+  app.get('/staff/enroll', (c) => {
+    const { copy, page } = localized(c);
+    const secret = generateTotpSecret();
+    return c.html(page(copy('Accept a staff invitation', 'Personel davetini kabul et'), `<p>${copy('Use the invitation delivered privately to you. Save this new setup key in your own authenticator.', 'Size iletilen özel davet kodunu kullanın. Yeni kurulum anahtarını kendi doğrulama uygulamanıza kaydedin.')}</p>
+      <p><code>${escapeHtml(secret)}</code></p><form method="post">${hidden('secret', secret)}
+      <div class="field"><label for="invite-token">${copy('One-time invitation code', 'Tek kullanımlık davet kodu')}</label>
+      <input id="invite-token" type="password" name="invitation" autocomplete="off" required maxlength="43"></div>
+      <div class="field"><label for="enroll-password">${copy('New password', 'Yeni parola')}</label>
+      <input id="enroll-password" type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" required></div>
+      <div class="field"><label for="enroll-code">${copy('Six-digit code from your authenticator', 'Uygulamanızdaki altı haneli doğrulama kodu')}</label>
+      <input id="enroll-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></div>
+      <button>${copy('Set up my account', 'Hesabımı oluştur')}</button></form>`));
+  });
+  app.post('/staff/enroll', async (c) => {
+    const { copy, page, suffix } = localized(c);
     checkOrigin(c);
     const form = await readForm(c, 4096);
     try {
-      const result = access.recover(field(form, 'email'), [field(form, 'first'), field(form, 'second')]);
+      await access.enroll(field(form, 'invitation'), field(form, 'password'), field(form, 'secret'), field(form, 'code'), clientNetwork(c, config));
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 422) throw error;
+      return c.html(page(copy('Check the invitation and both factors', 'Daveti, parolayı ve doğrulama kodunu kontrol edin'),
+        `<p><a href="/staff/enroll${suffix}">${copy('Start again with a new setup key', 'Yeni bir kurulum anahtarıyla tekrar deneyin')}</a></p>`), 422);
+    }
+    return c.html(page(copy('Account created', 'Hesap oluşturuldu'), `<p>
+      ${copy('Wait for the next authenticator code. Access requires separate approval.', 'Yeni bir doğrulama kodu bekleyin. Erişim yetkileri ayrıca onaylanır.')}
+      <a href="/staff/login${suffix}">${copy('Sign in', 'Giriş yap')}</a></p>`));
+  });
+
+  app.get('/staff/custody/claim', (c) => {
+    const { copy, page } = localized(c);
+    const session = user(c);
+    const pending = access.pendingCustody(session);
+    return c.html(page(copy('Your recovery assignments', 'Kurtarma görevleriniz'), `<section class="card">
+      <p>${copy('Claim each code once. Store it separately and release it only after independently verifying the recovery request.', 'Her kodu bir kez alabilirsiniz. Kodları ayrı saklayın ve yalnızca kurtarma talebini bağımsız olarak doğruladıktan sonra paylaşın.')}</p>
+      ${pending.length ? pending.map(({ id, display_name }) => `<form method="post">${hidden('csrf', session.csrf)}${hidden('subject', id)}
+        <p>${escapeHtml(display_name)} · ${escapeHtml(id)}</p><label>${copy('New authenticator code', 'Yeni doğrulama kodu')}
+        <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
+        <button>${copy('Claim my code', 'Kodumu al')}</button></form>`).join('') : `<p>${copy('No codes to claim.', 'Alınacak kod yok.')}</p>`}</section>`, session));
+  });
+  app.post('/staff/custody/claim', async (c) => {
+    const { copy, page, suffix } = localized(c);
+    const session = user(c);
+    const form = await readForm(c, 4096);
+    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
+    access.reverify(session, field(form, 'code'));
+    const subject = field(form, 'subject');
+    const code = access.claimCustody(session, subject);
+    return c.html(page(copy('Store your code privately', 'Kodu güvenli bir yerde saklayın'), `<p>${copy('Account', 'Hesap')} ${escapeHtml(subject)}</p>
+      <p><code>${escapeHtml(code)}</code></p><p>${copy('You can only see this code once.', 'Bu kodu yalnızca bir kez görüntüleyebilirsiniz.')}</p>
+      <a href="/staff/custody/claim${suffix}">${copy('Return to your assignments', 'Görevlerinize dönün')}</a>`, session));
+  });
+  app.get('/staff/recover', (c) => {
+    const { copy, page, suffix } = localized(c);
+    return c.html(page(copy('Recover a staff account', 'Personel hesabını kurtar'), `<form method="post" action="/staff/recover${suffix}">
+    <div class="field"><label for="address">${copy('Staff email', 'Personel e-posta adresi')}</label><input id="address" name="email" type="email" required></div>
+    <div class="field"><label for="first-code">${copy('Code from the first custodian', 'İlk sorumlunun kodu')}</label><input id="first-code" name="first" type="password" autocomplete="off" required></div>
+    <div class="field"><label for="second-code">${copy('Code from the second custodian', 'İkinci sorumlunun kodu')}</label><input id="second-code" name="second" type="password" autocomplete="off" required></div>
+    <button>${copy('Verify both recovery codes', 'Kurtarma kodlarını doğrula')}</button></form>`));
+  });
+  app.post('/staff/recover', async (c) => {
+    const { copy, page, suffix } = localized(c);
+    checkOrigin(c);
+    const form = await readForm(c, 4096);
+    try {
+      const result = access.recover(field(form, 'email'), [field(form, 'first'), field(form, 'second')], clientNetwork(c, config));
       setCookie(c, sessionCookie, result.token, { ...cookieSettings, maxAge: config.sessionAbsoluteMs / 1000 });
-      return c.redirect('/staff/rotate', 303);
+      return c.redirect(`/staff/rotate${suffix}`, 303);
     } catch (error) {
       if (error instanceof AppError && error.status === 401) {
-        return c.html(staffHtml('Recovery could not be verified', '<p><a href="/staff/recover">Check both custodian codes</a></p>'), 401);
+        return c.html(page(copy('Recovery could not be verified', 'Kurtarma doğrulanamadı'),
+          `<p><a href="/staff/recover${suffix}">${copy('Check both custodian codes', 'Her iki sorumlunun kodlarını kontrol edin')}</a></p>`), 401);
       }
       throw error;
     }
   });
   app.get('/staff/rotate', (c) => {
+    const { copy, page, suffix } = localized(c);
     const session = user(c);
-    if (!session.recoveryRequired) return c.redirect('/staff', 303);
+    if (!session.recoveryRequired) return c.redirect(`/staff${suffix}`, 303);
     const secret = generateTotpSecret();
-    return c.html(staffHtml('Replace staff sign-in factors', `<p>Add this setup key to a new authenticator entry.</p>
-      <p><code>${escapeHtml(secret)}</code></p><form method="post" action="/staff/rotate">${hidden('csrf', session.csrf)}${hidden('secret', secret)}
-      <div class="field"><label for="new-password">New password</label><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
-      <div class="field"><label for="new-code">Code from the replacement authenticator</label><input id="new-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></div>
-      <button>Rotate factors</button></form>`));
+    return c.html(page(copy('Replace staff sign-in factors', 'Personel giriş bilgilerini yenile'), `<p>${copy('Add this setup key to a new authenticator entry.', 'Kurulum anahtarıyla doğrulama uygulamanızda yeni bir kayıt oluşturun.')}</p>
+      <p><code>${escapeHtml(secret)}</code></p><form method="post" action="/staff/rotate${suffix}">${hidden('csrf', session.csrf)}${hidden('secret', secret)}
+      <div class="field"><label for="new-password">${copy('New password', 'Yeni parola')}</label><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
+      <div class="field"><label for="new-code">${copy('Code from the replacement authenticator', 'Yeni kayıttaki doğrulama kodu')}</label><input id="new-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></div>
+      <button>${copy('Rotate factors', 'Giriş bilgilerini yenile')}</button></form>`));
   });
   app.post('/staff/rotate', async (c) => {
+    const { copy, page, suffix } = localized(c);
     const session = user(c);
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
-    const packs = await access.rotateRecovery(session, field(form, 'password'), field(form, 'secret'), field(form, 'code'));
+    await access.rotateRecovery(session, field(form, 'password'), field(form, 'secret'), field(form, 'code'));
     deleteCookie(c, sessionCookie, cookieSettings);
-    return c.html(staffHtml('Sign-in factors replaced', `<p>Deliver each synthetic recovery code privately to its named custodian.</p>
-      <ul>${packs.map((pack) => `<li>${escapeHtml(pack.custodianId)} <code>${escapeHtml(pack.code)}</code></li>`).join('')}</ul>
-      <p><a href="/staff/login">Sign in again</a></p>`));
+    return c.html(page(copy('Sign-in factors replaced', 'Giriş bilgileri yenilendi'), `<p>${copy('The two assigned custodians each need to claim their replacement code separately.', 'İki kurtarma sorumlusu da kendi yeni kodunu ayrı ayrı almalıdır.')}</p>
+      <p><a href="/staff/login${suffix}">${copy('Sign in again', 'Tekrar giriş yap')}</a></p>`));
   });
   return { user, staffHtml };
 }

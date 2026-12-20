@@ -1,3 +1,6 @@
+import { mkdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { atomicFile } from '../lib/atomic-file.ts';
 import { randomUUID } from 'node:crypto';
 import type { StoreManager } from '../db/stores.ts';
 import { SECOND_MS, formatUtc } from '../domain/time.ts';
@@ -54,6 +57,11 @@ export interface StaffSession {
   recoveryRequired: boolean;
 }
 
+interface Invitation {
+  id: string; email: string; display_name: string; org_id: string;
+  invited_by: string; grant_id: string; expires_at: string;
+}
+
 interface Credentials {
   id: string;
   email: string;
@@ -86,18 +94,22 @@ export class StaffAccess {
 
   private get db() { return this.stores.registry; }
   private get now() { return Math.floor(this.stores.config.clock() / SECOND_MS) * SECOND_MS; }
-  private digest(token: string, purpose: 'session' | 'challenge'): string {
+  private digest(token: string, purpose: 'session' | 'challenge' | 'invite'): string {
     return hmacSha256Hex(this.tokenKey, `${purpose}:${token}`);
   }
 
-  private async prepare(email: string, displayName: string, password = randomToken()): Promise<Credentials> {
+  private normalizedEmail(email: string, displayName: string) {
     const normalized = email.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9.-]+\.(?:test|example)$/u.test(normalized) ||
         normalized.length > 160 || !displayName.trim() || displayName.length > 120) {
       throw new AppError(422, 'invalid', 'use a synthetic name and address');
     }
+    return normalized;
+  }
+
+  private async prepare(email: string, displayName: string, password = randomToken()): Promise<Credentials> {
     return {
-      id: `staff-${randomUUID()}`, email: normalized, displayName, password, secret: generateTotpSecret(),
+      id: `staff-${randomUUID()}`, email: this.normalizedEmail(email, displayName), displayName, password, secret: generateTotpSecret(),
       passwordHash: await hashPassword(password),
     };
   }
@@ -128,7 +140,7 @@ export class StaffAccess {
       const custody = accounts.flatMap(({ id }) => {
         const [first, second] = accounts.filter((account) => account.id !== id);
         if (!first || !second) throw new Error('two independent custodians required');
-        return this.setRecoveryCodes(id, [first.id, second.id]).map((record) => ({ accountId: id, ...record }));
+        return [first.id, second.id].map((custodianId) => ({ accountId: id, custodianId, code: this.issueRecoveryCode(id, custodianId) }));
       });
       stage(accounts, custody);
     });
@@ -158,21 +170,76 @@ export class StaffAccess {
     });
   }
 
+  private get invitationDir() { return path.join(this.stores.config.dataDir, 'staff-invitations'); }
+
+  // Only the synthetic offline operator can read the private handoff file. Never return its token to the inviter.
   async invite(session: StaffSession, orgId: string, email: string, displayName: string) {
-    this.requireFresh(session);
-    this.requireGrant(session, { orgId }, ['org_admin']);
-    const user = await this.prepare(email, displayName);
-    return this.db.transaction(() => {
-      this.requireFresh(session);
-      this.requireGrant(session, { orgId }, ['org_admin']);
-      if (this.db.get('SELECT id FROM staff_users WHERE email = ?', [user.email])) {
-        throw new AppError(409, 'conflict', 'account already initialized');
+    const address = this.normalizedEmail(email, displayName);
+    const id = `staff-${randomUUID()}`;
+    const invitationPath = path.join(this.invitationDir, `${id}.json`);
+    try {
+      return this.db.transaction(() => {
+        this.requireFresh(session);
+        const grant = this.requireGrant(session, { orgId }, ['org_admin']);
+        const at = formatUtc(this.now);
+        if (this.db.get('SELECT 1 FROM staff_users WHERE email=? UNION ALL SELECT 1 FROM staff_invitations WHERE email=? AND expires_at>?',
+          [address, address, at])) throw new AppError(409, 'conflict', 'account or invitation already exists');
+        this.db.run('DELETE FROM staff_invitations WHERE email=? AND expires_at<=?', [address, at]);
+        const token = randomToken();
+        const expiresAt = formatUtc(this.now + 24 * 60 * 60_000);
+        this.db.run(`INSERT INTO staff_invitations (id,org_id,email,display_name,token_digest,invited_by,grant_id,expires_at)
+          VALUES (?,?,?,?,?,?,?,?)`, [id, orgId, address, displayName, this.digest(token, 'invite'), session.userId, grant.id, expiresAt]);
+        this.audit.record({ scope: { orgId }, actor: { type: 'staff', id: session.userId }, action: 'staff.invite',
+          targetType: 'staff', targetId: id, outcome: 'allowed' }, 'registry');
+        mkdirSync(this.invitationDir, { recursive: true, mode: 0o700 });
+        atomicFile(invitationPath, JSON.stringify({ id, email: address, token, expiresAt }));
+        return { id, email: address };
+      });
+    } catch (error) {
+      rmSync(invitationPath, { force: true });
+      throw error;
+    }
+  }
+
+  async enroll(token: string, password: string, secret: string, code: string, network = 'local'): Promise<void> {
+    this.limitSource('enroll', network, 20);
+    const digest = this.digest(token, 'invite');
+    const invitation = () => this.db.get<Invitation>(
+      'SELECT * FROM staff_invitations WHERE token_digest=? AND expires_at>?', [digest, formatUtc(this.now)]);
+    const pending = invitation();
+    const step = /^[A-Z2-7]{32}$/u.test(secret) ? totpStep(secret, code, this.now) : null;
+    if (!pending || password.length < 12 || password.length > 256 || step === null) {
+      this.denied('staff.enroll', 'unidentified');
+      throw new AppError(422, 'invalid', 'check invitation and new factors');
+    }
+    const passwordHash = await hashPassword(password);
+    this.db.transaction(() => {
+      const current = invitation();
+      if (!current || !this.matchesGrant(current.invited_by, current.grant_id, { orgId: current.org_id }, 'org_admin')) {
+        throw new AppError(403, 'scope', 'invitation no longer available');
       }
-      this.addUser(user, orgId);
-      this.audit.record({ scope: { orgId }, actor: { type: 'staff', id: session.userId }, action: 'staff.invite',
-        targetType: 'staff', targetId: user.id, outcome: 'allowed' }, 'registry');
-      return { id: user.id, email: user.email, password: user.password, totpSecret: user.secret };
+      const [one, two] = this.activeAdmins(current.org_id);
+      if (!one || !two) throw new AppError(409, 'conflict', 'two administrators required for custody');
+      this.addUser({ id: current.id, email: current.email, displayName: current.display_name, password, secret, passwordHash }, current.org_id);
+      this.db.run('UPDATE staff_users SET last_totp_step=? WHERE id=?', [step, current.id]);
+      this.db.run('DELETE FROM staff_invitations WHERE id=?', [current.id]);
+      this.assignRecovery(current.id, [one, two]);
+      this.audit.record({ scope: { orgId: current.org_id }, actor: { type: 'staff', id: current.id }, action: 'staff.enroll',
+        targetType: 'staff', targetId: current.id, outcome: 'allowed', detail: { custodians: [one, two] } }, 'registry');
     });
+    // A failed cleanup cannot restore a consumed invitation. Scheduled retention also removes old handoffs.
+    try { rmSync(path.join(this.invitationDir, `${pending.id}.json`), { force: true }); } catch { this.denied('staff.handoff-cleanup', pending.id); }
+  }
+
+  activeAdmins(orgId: string): string[] {
+    return this.db.all<{ id: string }>(`SELECT DISTINCT u.id FROM staff_users u JOIN role_grants g ON g.user_id=u.id
+      WHERE u.status='active' AND u.recovery_pending=0 AND u.home_org_id=? AND g.org_id=u.home_org_id
+      AND g.active=1 AND g.expires_at>? AND g.role='org_admin' AND g.product_id IS NULL AND g.env_id IS NULL
+      AND g.page_id IS NULL ORDER BY u.id`, [orgId, formatUtc(this.now)]).map(({ id }) => id);
+  }
+
+  private limitSource(operation: string, source: string, max: number) {
+    this.rate(`${operation}:network:${hmacSha256Hex(this.tokenKey, source)}`, max);
   }
 
   private rate(scope: string, max: number): void {
@@ -185,9 +252,9 @@ export class StaffAccess {
     }
   }
 
-  async beginLogin(email: string, password: string): Promise<{ challenge: string; csrf: string }> {
+  async beginLogin(email: string, password: string, network = 'local'): Promise<{ challenge: string; csrf: string }> {
     const normalized = email.trim().toLowerCase();
-    this.rate('staff-login', 120);
+    this.limitSource('login', network, 120);
     this.rate(`login:${hmacSha256Hex(this.tokenKey, normalized)}`, 5);
     const row = this.db.get<UserRow>('SELECT * FROM staff_users WHERE email = ? AND status = ? AND recovery_pending = 0', [normalized, 'active']);
     const verified = await verifyPassword(password, row?.password_hash ?? await this.dummyHash);
@@ -303,6 +370,8 @@ export class StaffAccess {
       if (current.requires_rotation || !row || !this.acceptTotp(row, code)) return false;
       this.db.run('UPDATE sessions SET last_verified_at = ?, fresh_until = ? WHERE id = ?',
         [formatUtc(this.now), formatUtc(this.now + this.stores.config.freshVerificationMs), session.id]);
+      this.audit.record({ scope: {}, actor: { type: 'staff', id: session.userId }, action: 'staff.reverify',
+        targetType: 'staff', targetId: session.userId, outcome: 'allowed' }, 'registry');
       return true;
     });
     if (!ok) {
@@ -321,7 +390,7 @@ export class StaffAccess {
 
   grants(userId: string): StaffGrant[] {
     return this.db.all<GrantRow>(`SELECT g.* FROM role_grants g JOIN staff_users u ON u.id = g.user_id
-      WHERE g.user_id = ? AND g.active = 1 AND g.expires_at > ? AND u.status = 'active' ORDER BY g.id`,
+      WHERE g.user_id = ? AND g.active = 1 AND g.expires_at > ? AND u.status = 'active' AND u.home_org_id=g.org_id AND u.recovery_pending=0 ORDER BY g.id`,
     [userId, formatUtc(this.now)]).map((row) => ({
       id: row.id, role: row.role, userId: row.user_id, orgId: row.org_id,
       productId: row.product_id ?? undefined, envId: row.env_id ?? undefined, pageId: row.page_id ?? undefined,
@@ -347,7 +416,7 @@ export class StaffAccess {
   insertGrant(userId: string, role: Role, scope: Scope, by: string, reviewer: string, approvalId: string, expiresAt: number) {
     const env = scope.envId && this.stores.getActiveEnvironmentInfo(scope.envId);
     if (!ROLES.includes(role) || !Number.isSafeInteger(expiresAt) || expiresAt <= this.now ||
-        !this.db.get('SELECT id FROM staff_users WHERE id = ? AND status = ?', [userId, 'active']) ||
+        !this.db.get('SELECT id FROM staff_users WHERE id=? AND status=? AND home_org_id=? AND recovery_pending=0', [userId, 'active', scope.orgId]) ||
         (scope.productId !== undefined && !this.db.get('SELECT id FROM products WHERE id = ? AND org_id = ?', [scope.productId, scope.orgId])) ||
         (scope.envId !== undefined && (!env || env.orgId !== scope.orgId || env.productId !== scope.productId)) ||
         (scope.pageId !== undefined && (!scope.envId || !pageFor(this.stores, scope.envId, scope.pageId)))) {
@@ -373,27 +442,56 @@ export class StaffAccess {
   }
 
   logout(session: StaffSession): void {
-    this.db.run('UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ?', [formatUtc(this.now), session.id, session.userId]);
-  }
-
-  setRecoveryCodes(userId: string, custodians: readonly [string, string]): { custodianId: string; code: string }[] {
-    if (custodians[0] === custodians[1] || custodians.includes(userId) ||
-        !custodians.every((id) => this.db.get(`SELECT c.id FROM staff_users c JOIN staff_users u ON u.home_org_id = c.home_org_id
-          WHERE c.id = ? AND c.status = 'active' AND u.id = ?`, [id, userId]))) {
-      throw new AppError(422, 'invalid', 'recovery requires two distinct active custodians');
-    }
-    this.db.run('DELETE FROM recovery_codes WHERE user_id = ? AND used_at IS NULL', [userId]);
-    this.db.run('UPDATE staff_users SET custody_version = custody_version + 1 WHERE id = ?', [userId]);
-    return custodians.map((custodianId) => {
-      const code = randomToken();
-      this.db.run('INSERT INTO recovery_codes (id,user_id,custodian_user_id,code_hash,created_at) VALUES (?,?,?,?,?)',
-        [`recovery-${randomUUID()}`, userId, custodianId, hmacSha256Hex(this.recoveryKey, code), formatUtc(this.now)]);
-      return { custodianId, code };
+    this.db.transaction(() => {
+      this.assertActiveSession(session);
+      this.db.run('UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ?', [formatUtc(this.now), session.id, session.userId]);
+      this.audit.record({ scope: {}, actor: { type: 'staff', id: session.userId }, action: 'staff.logout',
+        targetType: 'staff', targetId: session.userId, outcome: 'allowed' }, 'registry');
     });
   }
 
-  recover(email: string, codes: readonly [string, string]): { token: string; session: StaffSession } {
-    this.rate('staff-recovery', 20);
+  assignRecovery(userId: string, custodians: readonly [string, string]): void {
+    if (custodians[0] === custodians[1] || custodians.includes(userId) ||
+        !custodians.every((id) => this.db.get(`SELECT c.id FROM staff_users c JOIN staff_users u ON u.home_org_id = c.home_org_id
+          WHERE c.id = ? AND c.status = 'active' AND c.recovery_pending=0 AND u.id = ? AND u.status='active'`, [id, userId]))) {
+      throw new AppError(422, 'invalid', 'recovery requires two distinct active custodians');
+    }
+    this.db.run('DELETE FROM recovery_codes WHERE user_id = ? AND used_at IS NULL', [userId]);
+    this.db.run('DELETE FROM custody_handoffs WHERE user_id=?', [userId]);
+    this.db.run('UPDATE staff_users SET custody_version = custody_version + 1 WHERE id = ?', [userId]);
+    for (const custodian of custodians) this.db.run('INSERT INTO custody_handoffs VALUES (?,?)', [userId, custodian]);
+  }
+
+  private issueRecoveryCode(userId: string, custodianId: string) {
+    const code = randomToken();
+    this.db.run('INSERT INTO recovery_codes (id,user_id,custodian_user_id,code_hash,created_at) VALUES (?,?,?,?,?)',
+      [`recovery-${randomUUID()}`, userId, custodianId, hmacSha256Hex(this.recoveryKey, code), formatUtc(this.now)]);
+    return code;
+  }
+
+  pendingCustody(session: StaffSession) {
+    if (this.assertActiveSession(session).requires_rotation) throw new AppError(403, 'scope', 'rotate factors first');
+    return this.db.all<{ id: string; display_name: string }>(`SELECT u.id,u.display_name FROM custody_handoffs h
+      JOIN staff_users u ON h.user_id=u.id JOIN staff_users c ON c.id=h.custodian_user_id
+      WHERE c.id=? AND u.status='active' AND u.home_org_id=c.home_org_id ORDER BY u.id LIMIT 100`, [session.userId]);
+  }
+
+  claimCustody(session: StaffSession, userId: string): string {
+    this.requireFresh(session);
+    return this.db.transaction(() => {
+      this.requireFresh(session);
+      if (!this.pendingCustody(session).some(({ id }) => id === userId)) throw new AppError(403, 'scope', 'custody unavailable');
+      this.db.run('DELETE FROM custody_handoffs WHERE user_id=? AND custodian_user_id=?', [userId, session.userId]);
+      const code = this.issueRecoveryCode(userId, session.userId);
+      this.audit.record({ scope: {}, actor: { type: 'staff', id: session.userId }, action: 'staff.claim-custody',
+        targetType: 'staff', targetId: userId, outcome: 'allowed' }, 'registry');
+      return code;
+    });
+  }
+
+  recover(email: string, codes: readonly [string, string], network = 'local'): { token: string; session: StaffSession } {
+    this.limitSource('recovery', network, 20);
+    this.rate(`recover:${hmacSha256Hex(this.tokenKey, email.trim().toLowerCase())}`, 5);
     const recovered = this.db.transaction(() => {
       const user = this.db.get<{ id: string }>('SELECT id FROM staff_users WHERE email = ? AND status = ?',
         [email.trim().toLowerCase(), 'active']);
@@ -408,7 +506,7 @@ export class StaffAccess {
       this.db.run('UPDATE staff_users SET recovery_pending = 1 WHERE id = ?', [user.id]);
       this.revokeSessions(user.id);
       this.audit.record({ scope: {}, actor: { type: 'staff', id: user.id }, action: 'staff.recovery',
-        targetType: 'staff', targetId: user.id, outcome: 'allowed' }, 'registry');
+        targetType: 'staff', targetId: user.id, outcome: 'allowed', detail: { custodians: [first.custodian_user_id, second.custodian_user_id] } }, 'registry');
       return this.issue(user.id, true, [first.custodian_user_id, second.custodian_user_id]);
     });
     if (!recovered) {
@@ -419,10 +517,20 @@ export class StaffAccess {
   }
 
   async rotateRecovery(session: StaffSession, password: string, secret: string, code: string) {
+    try {
+      this.rate(`rotate:${session.userId}`, 5);
+      await this.replaceFactors(session, password, secret, code);
+    } catch (error) {
+      this.denied('staff.recovery-rotated', session.userId);
+      throw error;
+    }
+  }
+
+  private async replaceFactors(session: StaffSession, password: string, secret: string, code: string) {
     const current = this.assertActiveSession(session);
     if (!current.requires_rotation || !current.custody_json) throw new AppError(403, 'scope', 'recovery session required');
     const row = this.db.get<UserRow>('SELECT * FROM staff_users WHERE id = ?', [session.userId]);
-    if (!row || secret === decryptText(this.secret, `uptimefinch/totp/${row.id}`, row.totp_secret_encrypted) ||
+    if (!row || password.length < 12 || password.length > 256 || secret === decryptText(this.secret, `uptimefinch/totp/${row.id}`, row.totp_secret_encrypted) ||
         await verifyPassword(password, row.password_hash)) {
       throw new AppError(422, 'invalid', 'choose new password and authenticator factors');
     }
@@ -432,14 +540,13 @@ export class StaffAccess {
     return this.db.transaction(() => {
       if (!this.assertActiveSession(session).requires_rotation) throw new AppError(403, 'scope', 'recovery session required');
       const custodians = JSON.parse(current.custody_json!) as [string, string];
-      const nextCodes = this.setRecoveryCodes(session.userId, custodians);
+      this.assignRecovery(session.userId, custodians);
       this.db.run(`UPDATE staff_users SET password_hash = ?, totp_secret_encrypted = ?, last_totp_step = ?,
         recovery_pending = 0, updated_at = ? WHERE id = ?`,
         [passwordHash, encryptText(this.secret, `uptimefinch/totp/${session.userId}`, secret), step, formatUtc(this.now), session.userId]);
       this.revokeSessions(session.userId);
       this.audit.record({ scope: {}, actor: { type: 'staff', id: session.userId }, action: 'staff.recovery-rotated',
-        targetType: 'staff', targetId: session.userId, outcome: 'allowed' }, 'registry');
-      return nextCodes;
+        targetType: 'staff', targetId: session.userId, outcome: 'allowed', detail: { custodians } }, 'registry');
     });
   }
 
