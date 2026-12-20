@@ -1,11 +1,12 @@
 # ADR-12 · Executable customer journey candidate
 
-**Proposed for local testing · 2026-12-20.** Engineering decision under the [delegation](../reviews/owner.md#customer-journey-and-trials). Hosted acceptance remains independent. [ADR-11](11-customer-applications-and-trials.md) controls business semantics.
+**Implemented for local testing · 2026-12-20.** Engineering decision under the [delegation](../reviews/owner.md#customer-journey-and-trials). Hosted acceptance remains independent. [ADR-11](11-customer-applications-and-trials.md) controls business semantics.
 
 ## Scope and sequencing
 
 1. Deliver P1–P3 as one testable path. Select a plan, create a verified applicant, prepare a revision, review with two workforce accounts and place privately. Run J01–J07 with independent clocks, failures, duplicate messages and a control organization.
 2. Deliver P4–P5 operations with P6–P7 rehearsal and release controls. Exercise scoped teams, publishing, trial changes, support, billing and exit. Run local journey, browser and recovery checks. Keep [J15 and J16](../roadmap/verification.md#commercial-journey-cases) open pending hosted evidence and seller inputs.
+3. Verify the selected services throughout J10 with a multi-service bilingual incident, including private draft recovery, independent review, both public views and a correction.
 
 ## Choice
 
@@ -16,6 +17,10 @@ Enroll disposable test addresses through a private account sink. Use the existin
 The server owns identities, aliases and catalog limits. Admit only synthetic, independently attested product control and fixed test observations. No customer URL causes outbound I/O. Hold uncertain evidence. Keep proposed production names separate from the staging v1 document. Derive a new deterministic local placement with reserved loopback names from the frozen revision. Preserve the original and the local operation digest. Never weaken the local-only provisioner or publish from an approval.
 
 Keep the approval reservation durable before placement. An interrupted operation resumes by reference. Activate membership, deadline, notice intent and receipt together after private readback. Fence consumption against restore with an independent record. Never infer missing trial history from an empty database. A failed ledger check holds the grant.
+
+## Review outcome
+
+The [implementation reviews](../roadmap/journey-evidence.md#implementation-and-review-record) retained the split between private placement, reader approval and sender approval. Page edits commit an effect receipt with the environment write. The registry reconciles it before a retry. Customer exports bind content, purpose, language and host generation to a one-use decision. Withdrawal remains under the bulletin custodian. Finance records the platform set on a quote and rechecks it on acceptance and settlement. Held or duplicate events retain their identity. These controls apply to the isolated candidate.
 
 ## Review and rollback
 

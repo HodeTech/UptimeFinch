@@ -2,7 +2,7 @@
 
 **For testers and release owners.** What blocks release? R01–R12 block the public pilot, R13 blocks second-product adoption and R14–R16 are deferred. The [local evidence register](implementation-evidence.md) covers synthetic checks for R01–R13. The matrix below records the outstanding production and paired acceptance evidence. Use [requirement meanings](../product/requirements.md), [decision index](../decisions/README.md) and [register](tasks.md).
 
-**Current status · 2026-12-20.** Local implementation and [Helsinki test deployment](../reviews/helsinki-uat-2026-12-20.md) are complete. [Owner UAT](../runbooks/helsinki-uat.md), production acceptance for R01–R12 and live LearnStack acceptance for R13 remain pending. The [commercial checklist](commercial-readiness.md#delivery-phases) tracks the work needed to produce that evidence and the additional gates before charging.
+**Current status · 2026-12-20.** The original local reference and [Helsinki test deployment](../reviews/helsinki-uat-2026-12-20.md) are complete. [Owner UAT](../runbooks/helsinki-uat.md), production acceptance for R01–R12 and live LearnStack acceptance for R13 remain pending. The [commercial checklist](commercial-readiness.md#delivery-phases) tracks the work needed to produce that evidence and the additional gates before charging.
 
 | Requirement | Decision and detailed rule | Tasks | Evidence required for acceptance |
 | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ Use the [v0.2 mapping](../integrations/relavium.md) with the latest Portal regis
 
 ## Commercial journey cases
 
-**Planned scenarios · 2026-12-20.** The [delivery phases](commercial-readiness.md#delivery-phases) reference these IDs. Preserve the original pilot requirements above. A design walkthrough, a local automated test and observed hosted acceptance are different evidence. Record candidate, environment, actor, locale, initial state, exact action, expected and observed result, side effects, unrelated control and rollback for each case. No J case is closed by the [prototype](../product/portal-preview.html).
+**Acceptance scenarios · 2026-12-20.** See [local results, controls and evidence limits](journey-evidence.md). The [delivery phases](commercial-readiness.md#delivery-phases) reference these IDs. Preserve the original pilot requirements above. A design walkthrough, a local automated test and observed hosted acceptance are different evidence. Record candidate, environment, actor, locale, initial state, exact action, expected and observed result, side effects, unrelated control and rollback for each case. No J case is closed by the [prototype](../product/portal-preview.html).
 
 | ID · phase | Required demonstration | Failure control |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ Use the [v0.2 mapping](../integrations/relavium.md) with the latest Portal regis
 | J07 · P3/P5 | At T grant one 360-hour trial. Recheck immediately before and at expiry, with timezone and daylight changes. Shorten and restore within cap by two authorized actors. | Review and provisioning delays use zero time. Reject a later end, expired restoration, duplicate reminder, automatic debit or a sponsor reset. |
 | J08 · P4 | A single applicant can preview privately with unfilled duties. Public activation requires staffed roles. Count owners and pending invitations once. Bootstrap Launch, then invite, grant, revoke and reassign custodians with required quorum. | Race two last-seat invitations, revoke during acceptance and attempt a stale privileged job. No self-approval or loss of required coverage. |
 | J09 · P4 | Change page language and appearance, verify a staged source, rotate a credential and bind each page to the correct test reader. | Wrong organization, stale diff or disputed alias blocks apply. A neighboring page remains correct. |
-| J10 · P4 | Draft, localize, approve, publish, correct and resolve. Schedule maintenance across time zones. Track private, projected and delivery states. | Concurrent edits preserve text. Unreviewed translations, withdrawn recipients, uncertain sends and duplicate submits cause no extra exposure. |
+| J10 · P4 | Draft an update for multiple services, localize, approve, publish, correct and resolve. Schedule maintenance across time zones. Track private, projected and delivery states. | Concurrent edits preserve text. Unreviewed translations, withdrawn recipients, uncertain sends and duplicate submits cause no extra exposure. |
 | J11 · P5 | Portfolio, finance, support and audit roles see correct authorized lists, counts, term dates and fields. | Search, sorting, filters, downloads and direct access cannot reveal unauthorized amounts, ticket bodies, credentials or other customers. |
 | J12 · P5 | Track customer reply, internal note, assignment, escalation, resolution and reopening across both portals. | Internal-only details never reach a customer notice. Expired support access ends immediately. |
 | J13 · P5 | Reconcile synthetic invoice, past payment, estimate, failure, grace, reversal and recovery. Verify separate zero-charge sponsor usage. | Reordered events and missed acknowledgments cause no duplicate entitlement, reopened account or service-state change. |

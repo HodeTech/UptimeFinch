@@ -1,6 +1,8 @@
 # UptimeFinch website
 
-A stand-alone bilingual product preview. The site has no link to a tenant, operator identity, subscription system, status API or payment flow. The four demo states are a fictional sequence on 12 June 2026 UTC. The email preview is local. Only a visitor choosing to open their own mail app initiates a contact draft.
+The default build is a stand-alone bilingual product preview. The default site has no link to a tenant, operator identity, subscription system, status API or payment flow. The four demo states are a fictional sequence on 12 June 2026 UTC. The email preview is local. Only a visitor choosing to open their own mail app initiates a contact draft.
+
+For the [local journey candidate](../docs/runbooks/journey.md), `npm run journey` builds a separate `artifacts/journey-site` and starts loopback services. Open `tr.html` or `index.html` there. The plan links and calculator use a fixed local management destination, with plan and locale only. Do not deploy this directory.
 
 ## Run
 

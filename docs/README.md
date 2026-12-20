@@ -2,6 +2,8 @@
 
 **For everyone joining UptimeFinch.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
 
+For the latest implementation use [P1–P7 progress](roadmap/README.md), the [local journey runbook](runbooks/journey.md) and [observed results](roadmap/journey-evidence.md). The installed Helsinki test is tracked independently.
+
 ## Evidence legend
 
 | Label | How to read it |

@@ -1,6 +1,6 @@
 # Roadmap to a commercial UptimeFinch release
 
-**2026-12-20 · Design recorded, implementation pending for the new journey.** [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) and the [Helsinki release](../reviews/helsinki-uat-2026-12-20.md) are the baseline. [Start here](README.md) for the summary. This file owns the active checklist. [Owner direction](../reviews/owner.md#customer-journey-and-trials) · [Design review](../reviews/customer-journey.md) · [Acceptance cases](verification.md#commercial-journey-cases)
+**2026-12-20 · Local journey candidate implemented through billing and exit. Hosted and paid acceptance open.** [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) and the [Helsinki release](../reviews/helsinki-uat-2026-12-20.md) are the baseline. [Start here](README.md) for the summary. This file owns the active checklist. [Owner direction](../reviews/owner.md#customer-journey-and-trials) · [Design review](../reviews/customer-journey.md) · [Acceptance cases](verification.md#commercial-journey-cases)
 
 ## Work packages
 
@@ -16,60 +16,73 @@ Use seven customer outcomes in order. Each phase reuses tested capabilities. Do 
 
 ## Delivery phases
 
+See [dated evidence by J case](journey-evidence.md) and [exercise the candidate](../runbooks/journey.md). A checked local row records synthetic implementation or a named rehearsal. Open rows retain the work required for complete acceptance. The current deployment does not automatically include this candidate.
+
 Execute P1 → P2 → P3 → P4 → P5 → P6 → P7. Start target-runtime, identity, privacy, DNS, sender, accessibility and payment-provider discovery in P1. Independent environment or vendor lead time need not block local fixture work. No public opening follows automatically from a phase. Record **In progress** when execution begins, **Blocked** with owner and missing evidence and **Complete** only with dated scope-appropriate results. Use the [release template](../templates/release.md) for hosted decisions.
 
 ### P1 · Website and verified accounts
 
-**Next · Product, identity and platform.** [Signup design](../product/customer-journey.md#site-and-signup) · [Access](../reference/access.md) · [Hosting options](../architecture/commercial-deployment.md)
+**Local candidate · Product, identity and platform.** [Signup design](../product/customer-journey.md#site-and-signup) · [Access](../reference/access.md) · [Hosting options](../architecture/commercial-deployment.md)
 
 - [x] Deploy separate customer and workforce sign-in and MFA to [private test](../reviews/helsinki-uat-2026-12-20.md#after-activation). Verify existing placement, setup, appearance, transfer and plan views.
 - [x] Document the journey and [locally verify the bilingual plan previews](../reviews/customer-journey.md#local-evidence). Keep the current private-test boundary visible.
-- [ ] Record [owner UAT](../runbooks/helsinki-uat.md) on both languages, independent approval, first enrollment, isolation and incident preview. Turn friction into reproducible acceptance tests. Import Node coverage into SonarCloud, triage the [258 baseline maintenance items](../reviews/helsinki-uat-2026-12-20.md#release-identity) by risk and frequency and resolve release blockers.
-- [ ] Compare edge first with portable on the same replay, region, transaction, restore, cost and capacity cases. Record the candidate, environment boundaries, dependency inventory, approval owners and open qualification work. Design identity, mail and recovery custody before enabling a real account.
-- [ ] Build shared accessible EN/TR controls, plan and locale handoff, returning-user path, email challenge, QR/manual authenticator enrollment, session rotation, recovery and restricted applicant access. Test account-message failures with a sink. Keep privileged workforce authentication separate.
+- [x] Generate TypeScript LCOV in CI and keep the PR artifact. Pin an optional project scanner and [triage the available sample](journey-evidence.md#runtime-comparison-and-quality-follow-up).
+- [ ] Record [owner UAT](../runbooks/helsinki-uat.md) in both languages, including independent approval, first enrollment, isolation and incident preview. Confirm remote LCOV ingestion and triage all [258 baseline maintenance findings](../reviews/helsinki-uat-2026-12-20.md#release-identity) against the new analysis.
+- [x] Record the [portable rehearsal and target runtime comparison](journey-evidence.md#runtime-comparison-and-quality-follow-up), dependency inventory, origin boundaries and separate test mail custody.
+- [ ] Run the same replay, concurrency, restore, residency, cost and capacity cases on approved hosted edge and portable infrastructure. Approve workforce identity and recovery custody.
+- [x] Build EN/TR plan handoff, returning-user intent, local email code, QR and manual enrollment, session rotation, applicant recovery and restricted applicant access. Exercise sink failures. Keep workforce login separate.
 
 **Exit · J01–J02.** An applicant can select any plan and securely reach only their own draft context on a test origin. Expired verification and interrupted signup recover without duplicate accounts. No trial, payment or workspace is issued.
 
 ### P2 · Guided setup and eligibility
 
-**Planned · Product and integration · Requires P1 applicant sessions.** [Wizard](../product/customer-journey.md#setup-wizard) · [Import](../reference/onboarding-manifest.md#customer-import-contract) · [ADR-11](../decisions/11-customer-applications-and-trials.md)
+**Local candidate · Product and integration · Requires P1 applicant sessions.** [Wizard](../product/customer-journey.md#setup-wizard) · [Import](../reference/onboarding-manifest.md#customer-import-contract) · [ADR-11](../decisions/11-customer-applications-and-trials.md)
 
-- [ ] Create revisioned applications, wizard, scoped v1 template, single-file import, cross-field errors, plan limits, normalized diff, private EN/TR preview and draft recovery. Separate requested production settings from staging scope.
-- [ ] Implement customer and platform matching, alias history, ownership proof, ambiguous-match review, claim uniqueness, the 360-hour invariant and restore fences. Review data minimization and deletion before real matching.
-- [ ] Submit to a durable outbox. Implement application-only read, edit, correction and resubmission with version checks and localized receipts. Test against a queue double before linking the two portals.
+- [x] Implement the four-stage wizard, scoped v1 import, size and cross-field validation, plan limits, saved revisions, comparison and private EN/TR preview. Preserve proposed hostnames separately from staging and local placement.
+- [x] Match synthetic customer and platform lineages with alias custody, require proof, hold ambiguous requests and fence restored or consumed claims. Keep the original 360-hour maximum.
+- [ ] Approve real ownership and transfer evidence, disputed matches, data minimization and deletion before processing actual customers.
+- [x] Submit via durable outbox, provide application-only access through review and test edit, correction, resubmission, version checks and notification intents.
 
 **Exit · J03–J05.** Guided and imported setups produce the same authorized candidate. A rejected file keeps the old draft. An email change cannot obtain a second claim. No network checks run from a form.
 
 ### P3 · Review and activation
 
-**Planned · Workforce and platform · Requires P2 frozen revisions.** [Review screen](../product/portal-workspaces.md#review-and-automatic-checks) · [Handoff](../decisions/11-customer-applications-and-trials.md#handoff-and-concurrency) · [Provisioning](../architecture/tenant-provisioning.md)
+**Local candidate · Workforce and platform · Requires P2 frozen revisions.** [Review screen](../product/portal-workspaces.md#review-and-automatic-checks) · [Handoff](../decisions/11-customer-applications-and-trials.md#handoff-and-concurrency) · [Provisioning](../architecture/tenant-provisioning.md)
 
 - [x] Reuse the [local registry, per-environment placement, reservations, independent approval and retry](commercial-implementation.md#local-review-evidence). Both private test stores were upgraded.
-- [ ] Connect management submissions to a scoped inbox. Add searchable queues, assignments, redacted diffs, safe check evidence, correction, refusal, independent approval, stale decision protection and recovery. Qualify authorized checks with isolated observers and synthetic targets first.
-- [ ] Resume placement by reference, bind verified initial owners, record approved nominations and unresolved duties, commit commercial start at usable private readiness and deliver account notifications. Keep DNS, live signals, publication and real sends separately held.
-- [ ] Show verified, pending and failed outcomes on both sides. Rehearse lost acknowledgments, superseded revisions, capacity exhaustion, revoked review authority and duplicate activation across two organizations.
+- [x] Connect submissions to the searchable local workforce queue with assignment, comparisons, expiry of evidence, correction, refusal, independent approval and recovery.
+- [ ] Validate the authenticated cross-service transport, isolated external check workers, verified targets and both portal readbacks before hosted use.
+- [x] Resume by reference, activate the verified owner at usable private readiness, retain the nomination for independent team review and queue the account notice. Hold publication, DNS, actual intake and mail separately.
+- [x] Rehearse stale decisions, lost acknowledgments, withdrawn grants, exhausted placement, repeat activation and two organizations.
+- [ ] Confirm proof, outcome and remediation copy with both applicant and workforce participants in the hosted candidate.
 
 **Exit · J04–J07.** One application reaches one reviewed workspace and one eligible trial. A correction stops the old approval. A temporary failure consumes no trial time before readiness.
 
 ### P4 · Customer operations
 
-**Planned · Customer product, integration and communications · Requires P3 activated membership.** [Workspace](../product/portal-workspaces.md#management-portal) · [Experience](../product/commercial-experience.md) · [Delivery](../reference/delivery.md)
+**Local candidate · Customer product, integration and communications · Requires P3 activated membership.** [Workspace](../product/portal-workspaces.md#management-portal) · [Experience](../product/commercial-experience.md) · [Delivery](../reference/delivery.md)
 
 - [x] Reuse [branding, groups, incident links](commercial-implementation.md#local-review-evidence) and [hosted EN/TR overview and 30/90-day history](../reviews/helsinki-uat-2026-12-20.md#after-activation).
-- [ ] Deliver role-specific daily work, invitations, seat reservations, grant review and recovery. Support locale defaults, fallback, brand preview, versions, DNS/TLS, bulletin, authorized manifest updates, first private signal and credential rotation.
-- [ ] Complete EN/TR workflows for incidents, planned maintenance, titles, templates, preview, audience, approvals, correction history, conflicts and distinct publication and delivery outcomes. Show scoped subscriber and sender health, consent, preferences, export review and opt-out.
-- [ ] Verify both management workspaces publishing to their own bound test readers. Use a separate dynamic test candidate. The current Helsinki export is fixed. Check long names, unknown intervals, failed DNS, withdrawal, keyboard, mobile, slow network and language switching.
+- [x] Add role-filtered workspaces, independent invitations and grants, seat reservations, default language, approved branding and manifest labels, local credentials, first-minute fixture receipts and separate bulletin custody.
+- [ ] Qualify privileged customer recovery, custom domain proof, DNS/TLS, runner custody and monitored target changes with their real authorities.
+- [x] Add private drafts, single and multi-service bilingual updates, reusable Team and Scale text, schedule fields, independent publication, correction, audience selection, sender holds, consent, withdrawal, uncertain delivery handling and reviewed exports.
+- [ ] Observe participants handling incidents and maintenance across multiple services in both languages. Verify real preference delivery and recovery.
+- [x] Verify two independently bound dynamic local readers, checkpoint recovery, separate locale choices, first-publication hold after expiry and withdrawal. Run browser layout and keyboard checks.
+- [ ] Verify both management workspaces against a separate hosted dynamic candidate under slow network, failed DNS, withdrawal and real assistive technology. Helsinki remains a fixed export.
 
 **Exit · J08–J10.** A Launch team can establish the required roles within three seats, rehearse and correct an incident on the intended page and observe scoped delivery with a sink. A second customer remains unaffected.
 
 ### P5 · Customer portfolio and billing operations
 
-**Planned · Operations, finance and support · Requires P3 terms and P4 permissions.** [Admin screens](../product/portal-workspaces.md#admin-portal) · [Billing](../product/billing-lifecycle.md) · [Migration](../runbooks/commercial-onboarding.md#migration-and-handoff)
+**Local candidate · Operations, finance and support · Requires P3 terms and P4 permissions.** [Admin screens](../product/portal-workspaces.md#admin-portal) · [Billing](../product/billing-lifecycle.md) · [Migration](../runbooks/commercial-onboarding.md#migration-and-handoff)
 
 - [x] Reuse [local sponsored Scale agreements, quota checks, Team lifecycle and public transfer preview](commercial-implementation.md#local-review-evidence).
-- [ ] Deliver the permission-filtered customer directory, trial and license calendar, audited bounded adjustments, closed accounts, support queues and replies, time-limited assistance and audit. Enforce field access on totals, searches, exports and jobs.
-- [ ] Build the provider-independent agreement, usage, invoices, current and forecast amounts, payment history, grace, retries, cancellation and correction ledgers with a simulator. Rehearse usage reconciliation, provider outage and term expiry. Show the correct customer and finance views.
-- [ ] Deliver reviewed import apply for public components, incidents and maintenance with provenance and idempotency, separate subscriber consent review, scoped exports, downgrade, offboarding and rollback. Preserve legitimate public, recovery, deletion and withdrawal access.
+- [x] Deliver scoped customer and license lists, deadlines, bounded dual-approved adjustments, closed accounts, failure filters, case assignment, internal notes, customer replies and audit views.
+- [ ] Qualify operational assistance, support response targets, accessible high-volume queues and field controls for actual jobs and reports.
+- [x] Rehearse scoped quotes, plan capacity, sponsor metering, failed renewals, grace, refund, dispute, cancellation, retry, reconciliation and historical and estimated amounts with a simulator.
+- [ ] Verify external settlement reconciliation, invoice documents, retry and migration policies when the provider integration is available.
+- [x] Apply and reverse a scoped public-history archive, reject incompatible imports, gate one-use exports, recheck capacity on plan changes, retire private and published pages and retain deletion reviews.
+- [ ] Validate customer migration into the active timeline, separate subscriber consent transfer, ownership recovery, assisted exit and reversal using approved external data handling.
 
 **Exit · J07 and J11–J14.** Finance reconciles a failed renewal while support resolves a separate case without financial access. A billing event cannot republish a retired page. Provider selection is unnecessary for this phase.
 
@@ -77,6 +90,7 @@ Execute P1 → P2 → P3 → P4 → P5 → P6 → P7. Start target-runtime, iden
 
 **External gates open · Platform, privacy, release and product owners · Requires P1–P5 candidate.** [Verification](verification.md) · [Assurance](../architecture/commercial-assurance.md) · [Sponsorship](../product/commercialization.md#internal-hodetech-campaign)
 
+- [x] Add a [revision-bound evidence register](../runbooks/journey.md#quality-and-release-evidence), rehearse both fixture manifests and verify local rollback with external effects held.
 - [ ] Qualify the selected runtime, approved cost, quotas, regional placement, independent staging and production, scoped jobs, migration and partial retry under load. Demonstrate neighboring reads and publication during a burst and isolated restore. Qualify production issuers, strong workforce MFA, recovery, scoped service credentials and ASVS evidence.
 - [ ] Verify independent reader and bulletin, expired snapshots, two observers, domain control, DNS/TLS, outside reads, writer and identity loss, rollback, recovery and host retirement. Validate both languages, keyboard, representative screen readers, comprehension, load and active setup time.
 - [ ] Approve privacy, account sender and subscriber sender separately. Qualify real consent, enrollment, preferences, suppression, verified withdrawal, delivery feedback, ambiguous sends, accepted usage, export and deletion across restore. Keep live sends separately authorized.
@@ -89,10 +103,11 @@ Execute P1 → P2 → P3 → P4 → P5 → P6 → P7. Start target-runtime, iden
 
 **Provider pending · Owner, finance, integration and release · Requires P5 adapter contract and P6 acceptance for collection.** [Provider handoff](../product/billing-lifecycle.md#provider-handoff) · [Pricing tests](../product/commercialization.md#unit-economics-and-pricing-tests)
 
+- [x] Implement the provider-independent checkout interface, fixture financial events and ordered release holds. Keep seller details open.
 - [ ] Confirm seller, markets, tax, currency, processor, terms, support, price revisions and approved trial availability. Map sandbox checkout or invoices, authentication, callbacks, settlements, disputes, refunds and cancellation. Verify real integration behavior, migration rehearsal and rollback in sandbox before collection.
 - [ ] Obtain approval for an assisted paid Team pilot. Test explicit conversion, renewal, recovery, cancellation, customer support, receipt and restoration. Measure actual contribution, support burden, acquisition and retention against the pricing hypotheses.
 - [ ] Qualify wider availability by offer. Confirm website claims, localized terms and privacy, indexing, support and production sign-in. Change preview actions to the matching management signup destination only after end-to-end readback. Verify all three trials and separate paid Launch and Scale readiness.
-- [ ] Record an adopt, defer or reject decision with evidence for R14 feeds, R15 restricted audiences and channels, R16 performance charts, embeds, connectors, richer branding and advanced Scale features. Keep buyer-dependent extensions outside the required paid pilot scope.
+- [x] Record [pilot deferrals and review triggers for R14–R16](journey-evidence.md#expansion-decisions) using the current evidence and feature order.
 
 **Exit · J16.** A named owner records the release audience, evidence, financial reconciliation, operating limits and rollback. No automatic general availability.
 

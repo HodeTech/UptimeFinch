@@ -15,6 +15,8 @@
 | [@types/node](https://www.npmjs.com/package/@types/node) | 22.20.8 | Node 22 type definitions | MIT | Development only; matches the Node 22 engine line |
 | [oxlint](https://www.npmjs.com/package/oxlint) | 1.98.0 | Fast lint checks | MIT | Development only; platform-specific optional binary |
 
+The optional CI analysis step pins [SonarSource's v9.0.0 action](https://github.com/SonarSource/sonarqube-scan-action/commit/df8fcbf68e4d0aa897a60b23717c13dec6bfe079) by commit. The [configuration procedure](../runbooks/journey.md#quality-and-release-evidence) keeps the scanner outside the release artifact.
+
 ## Runtime and lockfile policy
 
 - Target Node 22 (`>=22.13.0 <23`). The reference uses the built-in `node:sqlite` module, which is marked experimental on Node 22 and requires suppressing only the `ExperimentalWarning` in scripts. If Node 22 is upgraded or `node:sqlite` changes incompatibly, replace it behind the database wrapper with a vetted pinned SQLite driver; never silently change storage behavior.

@@ -7,21 +7,24 @@
 - [x] Complete all [25 local pilot tasks](tasks.md) in eight steps and the [five commercial implementation steps](commercial-implementation.md#local-review-evidence).
 - [x] Merge [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) into `Master` after CI and SonarCloud passed. The tested head and merge have identical trees.
 - [x] Upgrade the Helsinki reader, customer management and HodeTech back office. Verify protected HTTPS, mobile and desktop reading, MFA, existing workspace state and customer access.
-- [x] Review the end-to-end journey and update [the local website walkthrough](../reviews/customer-journey.md). The new portal workflows below are planned.
+- [x] Review the end-to-end journey and update [the local website walkthrough](../reviews/customer-journey.md). The dynamic candidate is separate from this deployment.
+- [x] Build and review the [local P1–P5 journey and P6–P7 rehearsal controls](journey-evidence.md). Use [the local runbook](../runbooks/journey.md) for the new flow.
 
-**Next work is P1.** Record the current [UAT findings](../runbooks/helsinki-uat.md) and build plan selection through verified management signup in a separate test candidate. Start the platform comparison and Sonar follow-up alongside it. See [the single implementation checklist](commercial-readiness.md#delivery-phases) for owners, dependencies, completed baselines and exit conditions.
+The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
+
+**Next is hosted qualification.** Record [owner UAT](../runbooks/helsinki-uat.md), verify the PR coverage import, qualify a separate dynamic environment and close the remaining customer and operator acceptance cases. Keep live pilot, payment and public availability decisions separate. See [the single implementation checklist](commercial-readiness.md#delivery-phases) for owners, dependencies, completed baselines and exit conditions.
 
 ## Commercial phases
 
 | In order | What a customer or operator can accomplish | Current state |
 | --- | --- | --- |
-| [P1 · Website and verified accounts](commercial-readiness.md#p1--website-and-verified-accounts) | Select Launch, Team or Scale and verify email and authenticator on management. | Website preview built locally. Signup pending. |
-| [P2 · Guided setup and eligibility](commercial-readiness.md#p2--guided-setup-and-eligibility) | Submit a wizard or JSON application and qualify for one 15-day trial per customer and platform. | Planned. v1 parser exists. |
-| [P3 · Review and activation](commercial-readiness.md#p3--review-and-activation) | Correct an application, review evidence and approve a private workspace with a single start time. | Planned. Operator-created queue exists. |
-| [P4 · Customer operations](commercial-readiness.md#p4--customer-operations) | Manage team, pages, integrations, multilingual incidents, consent and delivery by role. | Partial local and UAT baseline. |
-| [P5 · Customer portfolio and billing operations](commercial-readiness.md#p5--customer-portfolio-and-billing-operations) | Manage trials, licenses, support, statements, transactions, import and exit. | Planned. Billing fixtures available. |
-| [P6 · Hosted qualification and sponsored pilots](commercial-readiness.md#p6--hosted-qualification-and-sponsored-pilots) | Prove service continuity, then open Relavium and LearnStack in order under separate sponsorships. | Hosted acceptance pending. |
-| [P7 · Payment provider and paid release](commercial-readiness.md#p7--payment-provider-and-paid-release) | Reconcile a real provider, run a paid Team pilot and assess wider rollout. | Provider details and release authority pending. |
+| [P1 · Website and verified accounts](commercial-readiness.md#p1--website-and-verified-accounts) | Select Launch, Team or Scale and verify email and authenticator on management. | Signup and MFA run locally. Owner UAT and remote quality evidence open. |
+| [P2 · Guided setup and eligibility](commercial-readiness.md#p2--guided-setup-and-eligibility) | Submit a wizard or JSON application and qualify for one 15-day trial per customer and platform. | Local wizard and import. Real control evidence pending. |
+| [P3 · Review and activation](commercial-readiness.md#p3--review-and-activation) | Correct an application, review evidence and approve a private workspace with a single start time. | Local dual review and private activation. Hosted transport pending. |
+| [P4 · Customer operations](commercial-readiness.md#p4--customer-operations) | Manage team, pages, integrations, multilingual incidents, consent and delivery by role. | Dynamic local workspaces and reader. Hosted acceptance open. |
+| [P5 · Customer portfolio and billing operations](commercial-readiness.md#p5--customer-portfolio-and-billing-operations) | Manage trials, licenses, support, statements, transactions, import and exit. | Local portfolio, support and simulator. External reconciliation open. |
+| [P6 · Hosted qualification and sponsored pilots](commercial-readiness.md#p6--hosted-qualification-and-sponsored-pilots) | Prove service continuity, then open Relavium and LearnStack in order under separate sponsorships. | Local evidence register. Hosted acceptance and both pilots pending. |
+| [P7 · Payment provider and paid release](commercial-readiness.md#p7--payment-provider-and-paid-release) | Reconcile a real provider, run a paid Team pilot and assess wider rollout. | Simulated handoff. Provider details and paid authority pending. |
 
 [Interactive Turkish prototype](../product/portal-preview.html) · [Customer journey](../product/customer-journey.md) · [Admin and management screens](../product/portal-workspaces.md) · [Trial eligibility](../decisions/11-customer-applications-and-trials.md) · [Payment handoff](../product/billing-lifecycle.md#provider-handoff) · [Acceptance scenarios](verification.md#commercial-journey-cases)
 
@@ -41,6 +44,7 @@
 | Question | File |
 | --- | --- |
 | How do I test this release and report a finding? | [Helsinki UAT](../runbooks/helsinki-uat.md) · [Deployment evidence](../reviews/helsinki-uat-2026-12-20.md) |
+| How can I run the signup and workspace changes and see the review record? | [Local journey runbook](../runbooks/journey.md) · [Candidate evidence](journey-evidence.md) |
 | What commercial work is planned and how is it accepted? | [commercial-readiness.md](commercial-readiness.md) |
 | What changed in the five commercial implementation steps and how can I run it? | [commercial-implementation.md](commercial-implementation.md) · [local commercial runbook](../runbooks/local-commercial.md) |
 | What did the original tasks cover and what was observed locally? | [tasks.md](tasks.md) · [implementation-evidence.md](implementation-evidence.md) |
