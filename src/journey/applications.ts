@@ -52,7 +52,7 @@ export function localManifest(m: OnboardingManifest) {
     JSON.stringify({
       ...m,
       scope: { ...m.scope, stage: 'local' },
-      page: { ...m.page, hostname: id + '.localhost', fallbackUrl: 'http://' + id + '-bulletin.localhost/' },
+      page: { ...m.page, hostname: id + '.localhost', fallbackUrl: 'http://' + id + '-bulletin.localhost:8900/' },
       components: m.components.map((c, i) =>
         c.source.kind === 'probe' ? { ...c, source: { ...c.source, url: `https://source-${i}-${id}.localhost/health` } } : c
       ),
@@ -162,6 +162,7 @@ export function setupLedger(db: Database, ledger: Database) {
 
 export class Applications {
   readonly db;
+  existingAgreement?: (party: string) => boolean;
   currentOffer?: (id: string) => Plan;
   constructor(
     readonly accounts: Identity,
@@ -363,6 +364,7 @@ export class Applications {
       return;
     if (this.db.get('SELECT 1 FROM reservations WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
     if (this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
+    if (this.existingAgreement?.(p.party)) return;
     const others = this.db.all<{ id: string; plan: Plan; manifest: string; owner: string }>(
       `SELECT a.id,a.plan,a.manifest,a.owner FROM reservations r
       JOIN applications a ON a.id=r.id WHERE r.party=? AND a.id<>?`,
@@ -430,7 +432,7 @@ export class Applications {
       'SELECT * FROM reservations WHERE id=?',
       [id]
     );
-    ensure(r && r.version === a.version && r.digest === a.digest, 409);
+    ensure(r && r.version === a.version && r.digest === a.digest && !this.existingAgreement?.(r.party), 409);
     const approval = this.db.get<{ proof: string }>('SELECT proof FROM approvals WHERE id=?', [id]);
     this.reconcile();
     ensure(
@@ -447,6 +449,7 @@ export class Applications {
       if (current.state === 'ready') return;
       ensure(current.state === 'placing' && current.digest === a.digest && this.accounts.account(a.owner).factor, 409);
       this.reconcile();
+      ensure(!this.existingAgreement?.(r.party), 409);
       const at = this.now;
       this.db.run('INSERT INTO custody_store.consumed VALUES(?,?,?,?,?)', [r.lineage, id, r.party, a.digest, at]);
       this.db.run('INSERT INTO terms VALUES(?,?,?,?,?,?,1)', [id, r.party, r.lineage, at, at + trialMs, at + trialMs]);

@@ -36,6 +36,9 @@ export type Reply = { at: number; author: string; body: string; internal: number
 export class Operations {
   readonly db;
   readonly billing;
+  verifyWitness?: (request: string, reviewer: string, approver: string) => boolean;
+  financialSupport?: (actor: string) => boolean;
+  onRevocation?: (id: string, target: string) => void;
   constructor(readonly apps: Applications) {
     this.db = apps.db;
     this.billing = new Billing(apps, (id, plan) => this.fits(id, plan));
@@ -144,21 +147,13 @@ export class Operations {
   }
   invite(id: string, actor: string, email: string, role: string) {
     return this.db.transaction(() => {
-      this.require(id, actor, ['owner', 'admin']);
+      this.require(id, actor, ['owner', 'admin'], role !== 'billing');
       const to = address(email);
       ensure(
         roles.some((r) => r === role) &&
           to !== this.apps.accounts.account(actor).email &&
           !this.roster(id).some((m) => m.email === to && m.role === role)
       );
-      const a = this.apps.get(id);
-      const reservation = this.db.get<{ approver: string }>('SELECT approver FROM reservations WHERE id=?', [id]);
-      const bootstrap =
-        a.nominee === to &&
-        role === 'admin' &&
-        a.owner === actor &&
-        !this.db.get("SELECT 1 FROM team_requests WHERE id=? AND role='admin' AND state='accepted'", [id]);
-      const approved = bootstrap ? (reservation?.approver ?? null) : null;
       const request = ref();
       this.db.run("UPDATE team_requests SET state='replaced' WHERE id=? AND email=? AND role=? AND state='pending'", [
         id,
@@ -171,7 +166,7 @@ export class Operations {
         to,
         role,
         actor,
-        approved,
+        null,
         this.now + DAY_MS,
       ]);
       this.capacity(id);
@@ -190,20 +185,28 @@ export class Operations {
   reviewSeat(request: string, actor: string, mode: 'approve' | 'cancel') {
     this.db.transaction(() => {
       const r = this.pending(request);
-      this.require(r.id, actor, ['owner', 'admin'], mode === 'approve');
+      this.require(r.id, actor, ['owner', 'admin'], mode === 'approve' && r.role !== 'billing');
       if (mode === 'approve') {
         ensure(!r.approver && actor !== r.issuer && this.apps.accounts.account(actor).email !== r.email, 403);
-        this.require(r.id, r.issuer, ['owner', 'admin']);
+        this.require(r.id, r.issuer, ['owner', 'admin'], r.role !== 'billing');
         this.db.run('UPDATE team_requests SET approver=? WHERE request=?', [actor, request]);
       } else this.db.run("UPDATE team_requests SET state='cancelled' WHERE request=?", [request]);
       this.apps.accounts.event(actor, 'seat.' + mode, request);
     });
   }
   // A separately witnessed staff decision can supply missing quorum in a small organization.
+  needsWitness(r: Invitation) {
+    return !this.roster(r.id).some(
+      (m) => m.subject !== r.issuer && m.email !== r.email && ['owner', 'admin'].includes(m.role)
+    );
+  }
   witness(request: string, reviewer: string, approver: string) {
     const r = this.pending(request);
-    ensure(reviewer !== approver && !r.approver && r.issuer !== reviewer && r.issuer !== approver, 403);
-    this.require(r.id, r.issuer, ['owner', 'admin']);
+    ensure(
+      this.needsWitness(r) && reviewer !== approver && !r.approver && r.issuer !== reviewer && r.issuer !== approver,
+      403
+    );
+    this.require(r.id, r.issuer, ['owner', 'admin'], r.role !== 'billing');
     this.db.run('UPDATE team_requests SET approver=? WHERE request=?', ['witness:' + reviewer + ':' + approver, request]);
     this.apps.accounts.event(approver, 'seat.witness', request);
   }
@@ -215,12 +218,11 @@ export class Operations {
         a.factor && a.verified && a.email === r.email && r.approver && r.approver !== subject && r.issuer !== subject,
         403
       );
-      this.require(r.id, r.issuer, ['owner', 'admin']);
-      if (
-        !r.approver.startsWith('witness:') &&
-        r.approver !== this.db.get<{ approver: string }>('SELECT approver FROM reservations WHERE id=?', [r.id])?.approver
-      )
-        this.require(r.id, r.approver, ['owner', 'admin']);
+      this.require(r.id, r.issuer, ['owner', 'admin'], r.role !== 'billing');
+      if (r.approver.startsWith('witness:')) {
+        const [, first, second] = r.approver.split(':');
+        ensure(first && second && this.needsWitness(r) && this.verifyWitness?.(request, first, second), 403);
+      } else this.require(r.id, r.approver, ['owner', 'admin'], r.role !== 'billing');
       this.capacity(r.id);
       this.db.run('INSERT INTO memberships VALUES(?,?,?)', [r.id, subject, r.role]);
       this.db.run("UPDATE team_requests SET state='accepted' WHERE request=?", [request]);
@@ -266,13 +268,15 @@ export class Operations {
         r.target,
         r.target,
       ]);
-      this.db.run('DELETE FROM removal_requests WHERE id=? AND target=?', [r.id, r.target]);
+      this.db.run('DELETE FROM removal_requests WHERE id=? AND (target=? OR issuer=?)', [r.id, r.target, r.target]);
+      this.onRevocation?.(r.id, r.target);
       this.db.run('DELETE FROM entry_sessions WHERE subject=?', [r.target]);
       this.apps.accounts.event(actor, 'seat.revoked', code);
     });
   }
   open(id: string, customer: string, subject: string, category: string, priority: string, lang: string, body: string) {
-    this.grants(id, customer);
+    const granted = this.grants(id, customer);
+    if (category === 'billing') ensure(granted.includes('billing'), 403);
     ensure(
       ['billing', 'service', 'access'].includes(category) &&
         ['normal', 'urgent'].includes(priority) &&
@@ -303,10 +307,15 @@ export class Operations {
   ticket(ticket: string, actor: string, staff = false) {
     const item = this.db.get<Ticket>('SELECT * FROM cases WHERE ticket=?', [ticket]);
     ensure(item, 403);
+    if (staff && item.category === 'billing') ensure(this.financialSupport?.(actor), 403);
     if (staff) ensure(item.agent === actor && item.access_until > this.now, 403);
     else {
       ensure(item.customer === actor, 403);
-      this.grants(item.id, actor);
+      const granted = this.grants(item.id, actor);
+      if (item.category === 'billing') ensure(granted.includes('billing'), 403);
+      item.version = this.db.get<{ n: number }>('SELECT COUNT(*) n FROM conversations WHERE ticket=? AND internal=0', [
+        ticket,
+      ])!.n;
     }
     const messages = this.db.all<Reply>(
       'SELECT at,author,body,internal FROM conversations WHERE ticket=? AND (internal=0 OR ?) ORDER BY seq',
@@ -315,6 +324,8 @@ export class Operations {
     return { item, messages };
   }
   claim(ticket: string, agent: string) {
+    if (this.db.get("SELECT 1 FROM cases WHERE ticket=? AND category='billing'", [ticket]))
+      ensure(this.financialSupport?.(agent), 403);
     ensure(
       this.db.run(
         `UPDATE cases SET agent=?,access_until=?,version=version+1 WHERE ticket=? AND (agent=? OR access_until<=?)`,

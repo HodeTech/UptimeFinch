@@ -80,7 +80,7 @@ if (action === 'sponsor') {
         atomicFile(join(root, 'operator-' + (i + 1) + '.json'), JSON.stringify(r));
         const roles = [
           ['review', 'portfolio', 'trial', 'support'],
-          ['approve', 'trial', 'finance', 'operations', 'audit'],
+          ['approve', 'trial', 'finance', 'operations', 'audit', 'support'],
           [],
         ][i]!;
         for (const role of roles)

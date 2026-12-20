@@ -9,6 +9,7 @@
   },
   "scripts": {
     "journey": "node website/build.mjs --journey && node --disable-warning=ExperimentalWarning --import tsx scripts/journey.ts",
+    "journey:bulletin": "node --disable-warning=ExperimentalWarning --import tsx scripts/journey-bulletin.ts",
     "journey:evidence": "node --disable-warning=ExperimentalWarning --import tsx scripts/journey-evidence.ts",
     "coverage": "node scripts/coverage.mjs",
     "start": "node --disable-warning=ExperimentalWarning --import tsx src/server.ts",

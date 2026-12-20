@@ -1,3 +1,5 @@
+import { status } from './workspace.ts';
+import { minute } from './identity.ts';
 import type { Pages } from './pages.ts';
 import type { Invitation } from './operations.ts';
 import type { Context, Hono } from 'hono';
@@ -170,10 +172,14 @@ export function wizard(
           )
           .join('') +
           invitations
-            .filter((i) => pages!.ops.billing.active(i.id))
+            .filter(
+              (i) =>
+                pages!.ops.billing.active(i.id) ||
+                (i.role === 'billing' && pages!.ops.billing.state(i.id).state === 'expired')
+            )
             .map(
               (i) =>
-                `<section><h2>${esc(i.domain)}</h2>${esc(i.role)} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
+                `<section><h2>${esc(i.domain)}</h2>${esc(i.role)} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + (s.issued + 5 * minute <= apps.now ? input('fresh', t('New authenticator code', 'Yeni doğrulama kodu')) : '') + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
             )
             .join('') +
           list
@@ -226,12 +232,13 @@ export function wizard(
         )
       );
     }
+    const effective = a.state === 'ready' && pages ? pages.ops.billing.state(a.id) : undefined;
     const titles = {
       submitted: t('Under review', 'İnceleniyor'),
       changes: t('Changes requested', 'Düzeltme istendi'),
       declined: t('Declined', 'Reddedildi'),
       placing: t('Preparing workspace', 'Çalışma alanı hazırlanıyor'),
-      ready: t('Your workspace is ready', 'Çalışma alanınız hazır'),
+      ready: effective ? status(ui, effective.state) : t('Your workspace is ready', 'Çalışma alanınız hazır'),
     };
     const message = t(
       'We received your application. We’ll email you after review. You can edit it while you wait. Your trial starts at readiness.',
@@ -246,7 +253,7 @@ export function wizard(
             : '') +
           `<section><strong>${esc(a.host)}</strong><p>${a.state === 'submitted' ? message : esc(a.reason)}</p>
       ${['submitted', 'changes'].includes(a.state) ? form('/apply', fields(a) + submit(t('Edit and replace this revision', 'Bu sürümü düzenle ve yenile'), 'edit')) : ''}
-      ${a.state === 'ready' ? t('Trial ends', 'Deneme bitişi') + ' · ' + ui.time(apps.term(a.id).deadline, apps.accounts.account(a.owner).zone) : ''}</section>` +
+      ${a.state === 'ready' ? (effective ? status(ui, effective.state) : t('Trial ends', 'Deneme bitişi')) + ' · ' + ui.time(effective?.grace ?? effective?.until ?? apps.term(a.id).deadline, apps.accounts.account(a.owner).zone) : ''}</section>` +
           preview(parseOnboardingManifest(a.manifest), ui)
       )
     );

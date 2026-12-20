@@ -32,7 +32,9 @@ export async function setup(t: TestContext) {
     const third = await register('third@one.test');
     const grant = (actor: string, to: string, role: string, target: string) => {
       const request = ops.invite(one.id, actor, to, role);
-      ops.witness(request, 'worker-a', 'worker-b');
+      ops.verifyWitness = (_, a, b) => a === 'worker-a' && b === 'worker-b';
+      if (ops.needsWitness(ops.pending(request))) ops.witness(request, 'worker-a', 'worker-b');
+      else ops.reviewSeat(request, other.owner, 'approve');
       ops.accept(request, target);
     };
     grant(one.owner, 'second@one.test', 'admin', other.owner);

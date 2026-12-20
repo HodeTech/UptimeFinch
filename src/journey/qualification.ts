@@ -98,6 +98,18 @@ export function assess(revision: string, now: number, input: string) {
   let dependency: Stage | undefined;
   let prior = 0;
   const reports = stages.map(([stage, gates]) => {
+    const dependsOn: Record<string, string[]> = {
+      'relavium-opening': [...JOINT_CASES, 'paired-revisions', 'scale-relavium'],
+      'first-period': ['relavium-opening'],
+      'learnstack-opening': ['R13', 'classroom-approval', 'scale-learnstack'],
+      'education-period': ['learnstack-opening'],
+      checkout: ['seller', 'terms-tax', 'provider'],
+      reconciliation: ['checkout'],
+      'cancellation-rollback': ['checkout'],
+      J16: ['pilot-authority'],
+      'unit-economics': ['J16'],
+      'site-readback': ['offer-launch', 'offer-team', 'offer-scale', 'localized-terms'],
+    };
     const exceptions = gates.flatMap((gate) => {
       const row = rows.get(gate);
       const reason = !row
@@ -106,7 +118,7 @@ export function assess(revision: string, now: number, input: string) {
           ? 'failed'
           : row.expires <= now
             ? 'expired'
-            : row.observed < prior
+            : row.observed < prior || dependsOn[gate]?.some((k) => (rows.get(k)?.observed ?? Infinity) > row.observed)
               ? 'out-of-order'
               : '';
       return reason ? [{ gate, reason }] : [];

@@ -2,11 +2,11 @@ import type { Context, Hono } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import { hidden } from '../web/staff-session.ts';
 import { readForm } from '../web/http.ts';
-import { address, ensure, plan, ref, type Session } from './identity.ts';
+import { minute, address, ensure, plan, ref, type Session } from './identity.ts';
 import { PLANS } from '../services/commercial.ts';
 import { type Invitation, type Role, type Ticket, roles } from './operations.ts';
 import { type Pages, type Action, type Article, type Proposal } from './pages.ts';
-import { view, type View, get, input, select, submit } from './view.ts';
+import { pagination, nextPage, view, type View, get, input, select, submit } from './view.ts';
 import { type State, type Billing } from './billing.ts';
 import { parsePublicTransfer } from '../services/public-transfer.ts';
 
@@ -38,6 +38,7 @@ export function changeLabel(kind: Action, ui: View) {
     bind: t('Open local reader', 'Yerel okuyucuyu aç'),
     sender: t('Allow test messages', 'Test gönderimine izin ver'),
     retire: t('Retire workspace', 'Çalışma alanını kapat'),
+    export: t('Request public export', 'Dışa aktarım iste'),
     import: t('Import archive', 'Arşivi içe aktar'),
     reverse: t('Reverse import', 'İçe aktarımı geri al'),
     rotate: t('Rotate test credentials', 'Test erişimini yenile'),
@@ -108,7 +109,13 @@ function team(pages: Pages, id: string, s: Session, ui: View, send: Send) {
        t('Verified test email', 'Doğrulanmış test e-postası'),
        ops.apps.get(id).nominee,
        'type="email" required'
-     ) + select('role', t('Role', 'Rol'), Object.fromEntries(roles.map((r) => [r, names[r]])), 'viewer')
+     ) +
+       select(
+         'role',
+         t('Role', 'Rol'),
+         Object.fromEntries(roles.filter((r) => r === 'billing' || ops.billing.active(id)).map((r) => [r, names[r]])),
+         'viewer'
+       )
    )}
     <p>${t('For small teams, workforce can independently review when no other administrator can approve. Sign in with the invited address to accept.', 'Başka bir yönetici onaylayamıyorsa UptimeFinch ekibi bağımsız inceleme yapabilir. Kabul için davet edilen hesapla giriş yapın.')}</p>
     ${pending
@@ -123,7 +130,7 @@ function team(pages: Pages, id: string, s: Session, ui: View, send: Send) {
       .join('')}</section>`;
 }
 function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean) {
-  const { t, link } = ui;
+  const { t } = ui;
   const { page, m, binding } = pages.target(id);
   const a = pages.ops.apps.get(id);
   const result = pages.db.get<{ stored: number; duplicates: number; at: number }>(
@@ -145,12 +152,12 @@ function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean
   )}</section>
     <section><h2>${t('Domains and integration', 'Alan adları ve entegrasyon')}</h2><p>${esc(a.host)} · ${t('DNS and TLS pending', 'DNS ve TLS bekleniyor')}</p>
     <p>${esc(m.page.hostname)} · ${t('local test', 'yerel test')}</p>
-    <p>${t('Independent bulletin', 'Bağımsız bülten')} · ${esc(m.page.fallbackUrl)}</p>
+    <p>${t('Independent bulletin', 'Bağımsız bülten')} · <a href="${esc(m.page.fallbackUrl)}">${esc(m.page.fallbackUrl)}</a></p>
     ${m.components.map((c) => `<article>${esc(c.labels[ui.lang])} · ${esc(c.source.kind)}</article>`).join('')}
     ${result ? `<p>${ui.time(result.at)} · ${result.stored} ${t('stored', 'kayıt')} · ${result.duplicates} ${t('duplicates', 'tekrar')}</p>` : ''}
     ${!binding && m.components.some((c) => c.source.kind !== 'manual') ? `<div class="row">${send('prepare', t('Prepare test source', 'Test kaynağını hazırla'))}${send('signal', t('Send first minute', 'İlk dakikayı gönder'))}${send('rotate', changeLabel('rotate', ui))}</div>` : ''}
     ${admin && !binding && pages.ops.coverage(id) ? send('bind', changeLabel('bind', ui)) : ''}
-    </section><section><h2>${t('Public archive', 'Genel arşiv')}</h2>${binding ? link('/export?id=' + id, t('Export approved JSON', 'Onaylı JSON indir')) : ''}
+    </section><section><h2>${t('Public archive', 'Genel arşiv')}</h2>${binding ? send('export', changeLabel('export', ui), select('purpose', t('Purpose', 'Amaç'), { review: t('Review', 'İnceleme'), migration: t('Migration', 'Taşıma') }) + select('language', t('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }, ui.lang)) : ''}
     ${send('import', t('Preview import', 'İçe aktarımı önizle'), `<label>uptimefinch-public-v1<textarea required rows="4" name="data"></textarea></label>`)}
     ${imports.map((i) => `<details><summary>${esc(i.digest)}</summary><pre>${esc(i.payload)}</pre>${send('reverse', changeLabel('reverse', ui), hidden('data', i.digest))}</details>`).join('')}</section>
     ${admin ? `<section><details><summary>${changeLabel('retire', ui)}</summary><p>${t('Export first. After separate approval, access ends and bindings are retired. Published pages require a withdrawal bulletin.', 'Önce dışa aktarın. Ayrı onaydan sonra erişim ve yayın sona erer. Yayınlanmış sayfalar için kapanış bülteni gerekir.')}</p>${send('retire', changeLabel('retire', ui))}</details></section>` : ''}`;
@@ -158,8 +165,11 @@ function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean
 function compose(pages: Pages, id: string, ui: View, send: Send, responder: boolean) {
   const { t } = ui,
     { m, db, scope } = pages.target(id);
-  const list = db.all<{ key: string; revision: number; text: string; stage: string; created_at: string }>(
-    `SELECT r.key,u.revision,u.text,u.stage,u.created_at FROM updates u
+  const list = db.all<{ current: number; key: string; revision: number; text: string; stage: string; created_at: string }>(
+    `SELECT r.key,u.revision,u.text,u.stage,u.created_at,
+      u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id AND v.action<>'translate' AND v.public_visible=1
+        AND v.logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1)) current
+        FROM updates u
     JOIN reports r ON u.report_id=r.id WHERE u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL AND u.action<>'translate' ORDER BY u.rowid DESC LIMIT 40`,
     [scope.pageId]
   );
@@ -171,7 +181,10 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
       select(
         'report',
         t('Update', 'Güncelleme'),
-        Object.fromEntries([['new', t('New report', 'Yeni kayıt')], ...list.map((row) => [row.key, row.text.slice(0, 48)])])
+        Object.fromEntries([
+          ['new', t('New report', 'Yeni kayıt')],
+          ...list.filter((row) => row.current).map((row) => [row.key, row.text.slice(0, 48)]),
+        ])
       ) +
         select(
           'key',
@@ -197,7 +210,7 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
       </section><section><h2>${t('Timeline', 'Geçmiş')}</h2>${list
         .map(
           (row) => `<article>#${row.revision} · ${esc(row.stage)} · ${esc(row.created_at)}<p>${esc(row.text)}</p>
-        ${responder && ['monitoring', 'awaiting-verification'].includes(row.stage) ? send('verify', t('Verify recovery', 'Düzelmeyi doğrula'), hidden('report', row.key)) : ''}</article>`
+        ${responder && row.current && ['monitoring', 'awaiting-verification'].includes(row.stage) ? send('verify', t('Verify recovery', 'Düzelmeyi doğrula'), hidden('report', row.key) + hidden('expected', row.revision)) : ''}</article>`
         )
         .join('')}</section>`;
 }
@@ -269,6 +282,14 @@ function finance(pages: Pages, id: string, ui: View, send: Send) {
 export function conversation(data: ReturnType<OperationsTicket>, ui: View, staff: boolean, send: Send) {
   const { item, messages } = data,
     { t } = ui;
+  const done = ['resolved', 'closed'].includes(item.state);
+  const publicActions: Record<string, string> = staff
+    ? done
+      ? { close: t('Close', 'Kapat') }
+      : { reply: t('Customer reply', 'Müşteriye yanıt'), resolve: t('Resolve', 'Çöz') }
+    : done
+      ? { reopen: t('Reopen', 'Yeniden aç') }
+      : { reply: t('Reply', 'Yanıt') };
   const key = hidden('ticket', item.ticket) + hidden('version', item.version);
   return `<section><h2>${esc(item.subject)} · ${esc(item.state)}</h2>
     ${messages.map((r) => `<article class="${r.internal ? 'notice' : ''}">${r.internal ? t('Internal', 'İç not') : esc(r.author)} · ${ui.time(r.at)}<p>${esc(r.body)}</p></article>`).join('')}
@@ -276,13 +297,7 @@ export function conversation(data: ReturnType<OperationsTicket>, ui: View, staff
       'reply',
       t('Send response', 'Yanıtla'),
       key +
-        select(
-          'kind',
-          t('Action', 'İşlem'),
-          staff
-            ? { reply: t('Customer reply', 'Müşteriye yanıt'), resolve: t('Resolve', 'Çöz'), close: t('Close', 'Kapat') }
-            : { reply: t('Reply', 'Yanıt'), reopen: t('Reopen', 'Yeniden aç') }
-        ) +
+        select('kind', t('Action', 'İşlem'), publicActions) +
         input('body', t('Public reply', 'Müşterinin göreceği yanıt'))
     )}
     ${
@@ -291,19 +306,24 @@ export function conversation(data: ReturnType<OperationsTicket>, ui: View, staff
             'reply',
             t('Save private note', 'Özel not kaydet'),
             key +
-              select('kind', t('Action', 'İşlem'), { note: t('Note', 'Not'), escalate: t('Escalate', 'Önceliği yükselt') }) +
+              select(
+                'kind',
+                t('Action', 'İşlem'),
+                done ? { note: t('Note', 'Not') } : { note: t('Note', 'Not'), escalate: t('Escalate', 'Önceliği yükselt') }
+              ) +
               input('body', t('Internal note', 'İç not'))
           )}</details>`
         : ''
     }</section>`;
 }
 type OperationsTicket = Pages['ops']['ticket'];
-function help(pages: Pages, id: string, s: Session, ui: View, send: Send) {
+function help(pages: Pages, id: string, s: Session, ui: View, send: Send, offset: number) {
   const { t } = ui;
-  const tickets = pages.db.all<Ticket>('SELECT * FROM cases WHERE id=? AND customer=? ORDER BY changed DESC LIMIT 25', [
-    id,
-    s.subject,
-  ]);
+  const finance = pages.ops.grants(id, s.subject).includes('billing');
+  const tickets = pages.db.all<Ticket>(
+    "SELECT * FROM cases WHERE id=? AND customer=? AND (category<>'billing' OR ?) ORDER BY changed DESC,ticket LIMIT 26 OFFSET ?",
+    [id, s.subject, Number(finance), offset]
+  );
   return `<section><h2>${t('Request help', 'Destek iste')}</h2>${send(
     'open',
     t('Create ticket', 'Talep oluştur'),
@@ -311,21 +331,25 @@ function help(pages: Pages, id: string, s: Session, ui: View, send: Send) {
       select('category', t('Category', 'Kategori'), {
         service: t('Service', 'Hizmet'),
         access: t('Access', 'Erişim'),
-        billing: t('Billing', 'Ödeme'),
+        ...(finance ? { billing: t('Billing', 'Ödeme') } : {}),
       }) +
       select('priority', t('Priority', 'Öncelik'), { normal: t('Normal', 'Normal'), urgent: t('Urgent', 'Acil') }) +
       input('body', t('Message · omit private data', 'Mesaj · özel veri eklemeyin'))
   )}</section>
-    ${tickets.map((item) => conversation(pages.ops.ticket(item.ticket, s.subject), ui, false, send)).join('')}`;
+    ${tickets.length > 25 ? nextPage(ui, '/workspace?id=' + id + '&tab=support', offset) : ''}${tickets
+      .slice(0, 25)
+      .map((item) => conversation(pages.ops.ticket(item.ticket, s.subject), ui, false, send))
+      .join('')}`;
 }
 function pending(pages: Pages, id: string, s: Session, ui: View, send: Send, admin: boolean, publisher: boolean) {
   const { t } = ui;
   return pages.db
     .all<Proposal>(
-      'SELECT * FROM page_proposals WHERE id=? AND applied IS NULL AND expires>? ORDER BY rowid DESC LIMIT 20',
-      [id, pages.ops.now]
+      `SELECT p.*,e.approver export_ready FROM page_proposals p LEFT JOIN export_reviews e USING(request)
+       WHERE p.id=? AND p.applied IS NULL AND p.expires>? AND (p.author=? OR (p.kind='article' AND ?) OR (p.kind<>'article' AND ?))
+       ORDER BY p.rowid DESC LIMIT 20`,
+      [id, pages.ops.now, s.subject, Number(publisher), Number(admin)]
     )
-    .filter((p) => p.author === s.subject || (p.kind === 'article' ? publisher : admin))
     .map((p) => {
       const item: Article | undefined = p.kind === 'article' ? JSON.parse(p.payload) : undefined;
       const isImport = p.kind === 'import';
@@ -333,10 +357,11 @@ function pending(pages: Pages, id: string, s: Session, ui: View, send: Send, adm
       return `<section><h2>${changeLabel(p.kind, ui)} · #${p.version}</h2><small>${ui.time(p.expires)}</small>
         ${
           item
-            ? `<p>${esc(item.key)} · ${esc(item.stage)} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div>`
+            ? `<p>${esc(item.report)} · ${esc(item.key)} · ${esc(item.stage)}
+            ${item.source ? ' · #' + item.source : ''} ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div>`
             : `${isImport ? count + ' ' + t('revisions', 'sürüm') : ''}<details><summary>${t('Review details', 'Ayrıntıları incele')}</summary><pre>${esc(p.payload)}</pre></details>`
         }
-        ${p.author === s.subject ? t('Waiting for another reviewer', 'Bağımsız onay bekleniyor') : send('approve', t('Approve this revision', 'Bu sürümü onayla'), hidden('request', p.request))}</section>`;
+        ${p.export_ready ? (p.author === s.subject ? send('download', t('Download once', 'Bir kez indir'), hidden('request', p.request)) : t('Approved', 'Onaylandı')) : p.author === s.subject ? t('Waiting for another reviewer', 'Bağımsız onay bekleniyor') : send('approve', t('Approve this revision', 'Bu sürümü onayla'), hidden('request', p.request))}</section>`;
     })
     .join('');
 }
@@ -347,13 +372,6 @@ export function mountWorkspace(
   check: (s: Session, f: URLSearchParams) => void
 ) {
   const { ops } = pages;
-  app.get('/export', (c) => {
-    const text = pages.export(c.req.query('id') ?? '', ready(c).subject, view(c).lang);
-    return c.body(text, 200, {
-      'Content-Type': 'application/json',
-      'Content-Disposition': 'attachment; filename="public-history.json"',
-    });
-  });
   app.get('/workspace', (c) => {
     const s = ready(c),
       id = c.req.query('id') ?? '',
@@ -371,7 +389,19 @@ export function mountWorkspace(
     const send: Send = (action, title, body = '') =>
       form(
         '/workspace',
-        hidden('id', id) + hidden('tab', tab) + hidden('revision', record.editorial_version) + body + submit(title, action)
+        hidden('id', id) +
+          hidden('tab', tab) +
+          hidden('revision', record.editorial_version) +
+          body +
+          (s.issued + 5 * minute <= ops.now && !['open', 'reply', 'hold'].includes(action)
+            ? input(
+                'fresh',
+                t('New authenticator code', 'Yeni doğrulama kodu'),
+                '',
+                'required inputmode="numeric" pattern="[0-9]{6}"'
+              )
+            : '') +
+          submit(title, action)
       );
     const tabs: Record<string, [string, () => string]> = {
       home: [
@@ -400,7 +430,7 @@ export function mountWorkspace(
     if (operator) tabs.settings = [t('Page and sources', 'Sayfa ve kaynaklar'), () => settings(pages, id, ui, send, admin)];
     if (editor) tabs.incident = [t('Updates', 'Duyurular'), () => compose(pages, id, ui, send, has('responder'))];
     if (has('billing')) tabs.billing = [t('Billing', 'Ödemeler'), () => finance(pages, id, ui, send)];
-    tabs.support = [t('Support', 'Destek'), () => help(pages, id, s, ui, send)];
+    tabs.support = [t('Support', 'Destek'), () => help(pages, id, s, ui, send, pagination(c))];
     ensure(Object.hasOwn(tabs, tab), 403);
     return c.html(
       page(
@@ -425,11 +455,18 @@ export function mountWorkspace(
     const action = f('action'),
       id = f('id'),
       request = f('request');
+    if (!['open', 'reply', 'hold'].includes(action)) ops.apps.accounts.fresh(s, f('fresh'));
     if (action === 'join') {
       ops.accept(request, actor);
       return c.redirect(ui.url('/signin'), 303);
     }
     ops.grants(id, actor);
+    if (action === 'download')
+      return c.body(pages.download(id, s, request), 200, {
+        'Content-Type': 'application/json',
+        'Content-Disposition': 'attachment; filename="public-history.json"',
+        'Cache-Control': 'no-store',
+      });
     let tab = f('tab');
     if (action === 'approve-seat' || action === 'cancel-seat') ensure(ops.pending(request).id === id, 403);
     if (action === 'revoke')
@@ -460,7 +497,7 @@ export function mountWorkspace(
     } else if (action === 'approve') {
       pages.approve(id, s, request);
       if (ops.billing.state(id).state === 'closed') return c.redirect(ui.url('/applications'), 303);
-    } else if (action === 'verify') pages.verify(id, s, f('report'));
+    } else if (action === 'verify') pages.verify(id, s, f('report'), Number(f('expected')));
     else {
       const revision = Number(f('revision'));
       if (action === 'article') {
@@ -485,6 +522,8 @@ export function mountWorkspace(
           revision,
           JSON.stringify({ brand: f('brand'), en: f('en'), tr: f('tr'), locale: f('locale') })
         );
+      else if (action === 'export')
+        pages.propose(id, s, 'export', revision, JSON.stringify({ lang: f('language'), purpose: f('purpose') }));
       else if (action === 'import') {
         parsePublicTransfer(f('data'));
         pages.propose(id, s, 'import', revision, f('data'));

@@ -103,6 +103,7 @@ export class Identity {
     ensure(row, 401);
     return row;
   }
+  noticeCurrent?: (id: string, kind: string) => boolean;
   flush(deliver: (id: string, email: string, kind: string) => void) {
     const rows = this.db.all<{ id: string; subject: string; kind: string; attempts: number }>(
       `SELECT m.*,COALESCE(r.attempts,0) attempts FROM account_mail m
@@ -111,6 +112,11 @@ export class Identity {
     );
     for (const row of rows) {
       try {
+        if (this.noticeCurrent && !this.noticeCurrent(row.id, row.kind)) {
+          this.db.run('DELETE FROM account_retry WHERE id=?', [row.id]);
+          this.db.run('DELETE FROM account_mail WHERE id=? AND sent IS NULL', [row.id]);
+          continue;
+        }
         deliver(row.id, this.account(row.subject).email, row.kind);
         this.db.run('UPDATE account_mail SET sent=? WHERE id=?', [this.now, row.id]);
       } catch {
@@ -135,6 +141,29 @@ export class Identity {
       [key, this.now + 10 * minute]
     );
     ensure(count && count.count <= max, 429);
+  }
+  fresh(s: Session, input: string) {
+    ensure(s.stage === 'ready' && s.expires > this.now, 403);
+    if (s.issued + 5 * minute > this.now) return;
+    this.budget('refresh:' + s.subject, 6);
+    this.db.transaction(() => {
+      const a = this.account(s.subject);
+      ensure(a.factor && a.verified, 403);
+      const step = totpStep(decryptText(this.key, 'mfa:' + a.id, a.factor), input.trim(), this.now);
+      ensure(step !== null && step > a.last_step, 403);
+      this.db.run('UPDATE applicants SET last_step=? WHERE id=?', [step, a.id]);
+      ensure(
+        this.db.run("UPDATE entry_sessions SET issued=? WHERE token=? AND subject=? AND stage='ready' AND expires>?", [
+          this.now,
+          s.token,
+          a.id,
+          this.now,
+        ]).changes,
+        403
+      );
+      this.event(a.id, 'identity.reverified', a.id);
+    });
+    s.issued = this.now;
   }
   private rotate(id: string, stage: Stage, prior?: Session) {
     const intent = prior && this.intent(prior);

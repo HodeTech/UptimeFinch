@@ -906,4 +906,6 @@ CREATE TABLE delivery_feedback (
     sql: `ALTER TABLE subscriptions ADD COLUMN visible_after_revision INTEGER NOT NULL DEFAULT 0;
           ALTER TABLE updates ADD COLUMN released_revision INTEGER;`,
   },
+  { version: 22, name: 'page_locale', sql: `CREATE TABLE IF NOT EXISTS journey_preferences(
+      page_id TEXT PRIMARY KEY REFERENCES pages(id), locale TEXT NOT NULL CHECK(locale IN ('en','tr')));` },
 ];

@@ -8,7 +8,7 @@ import type { Desk, Capability } from './review.ts';
 import type { Correction } from './billing.ts';
 import { ensure, minute } from './identity.ts';
 import { type Operations, type Ticket, type Invitation } from './operations.ts';
-import { get, input, submit, view, select, type View } from './view.ts';
+import { pagination, nextPage, get, input, submit, view, select, type View } from './view.ts';
 import { conversation, deadline, invoices, status } from './workspace.ts';
 
 type Area = 'portfolio' | 'trial' | 'finance' | 'support' | 'audit' | 'operations' | 'seats';
@@ -95,7 +95,11 @@ function finances(ops: Operations, id: string, ui: View, send: Send) {
           hidden('id', id) +
             hidden('invoice', o.invoice) +
             hidden('version', o.version) +
-            select('kind', o.invoice, { settled: t('Paid', 'Ödendi'), failed: t('Failed', 'Başarısız') })
+            select('kind', o.invoice, {
+              settled: t('Paid', 'Ödendi'),
+              failed: t('Failed', 'Başarısız'),
+              cancelled: t('Confirmed void', 'İptal teyit edildi'),
+            })
         )
       )
       .join('')
@@ -128,8 +132,9 @@ function directory(
   const window = Number(filter);
   const rows = ops.db.all<{ id: string; company: string; domain: string }>(
     `WITH scopes AS (
-    SELECT a.id,a.domain,u.company,COALESCE(c.grace,c.until,t.deadline) until_ms,
+    SELECT a.id,a.domain,u.company,CASE WHEN c.state='active' AND c.until>? THEN c.until ELSE COALESCE(c.grace,c.until,t.deadline) END until_ms,
       CASE WHEN c.state='closed' THEN 'closed' WHEN COALESCE(c.grace,c.until,t.deadline)<=? THEN 'expired'
+        WHEN c.state='active' AND c.grace IS NOT NULL AND c.until<=? THEN 'grace'
         ELSE COALESCE(c.state,'trial') END state
     FROM applications a JOIN applicants u ON a.owner=u.id JOIN terms t ON t.id=a.id LEFT JOIN contracts c ON c.id=a.id
     WHERE a.id>? AND instr(lower(a.id||' '||a.domain||' '||u.company),?)>0)
@@ -137,7 +142,19 @@ function directory(
       (?>0 AND state<>'closed' AND until_ms>? AND until_ms<=?) OR
       (?='failed' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=scopes.id AND o.status='failed'))
     ORDER BY id LIMIT 26`,
-    [ops.now, after, query.toLowerCase(), filter, filter, window || 0, ops.now, ops.now + (window || 0) * 86400000, filter]
+    [
+      ops.now,
+      ops.now,
+      ops.now,
+      after,
+      query.toLowerCase(),
+      filter,
+      filter,
+      window || 0,
+      ops.now,
+      ops.now + (window || 0) * 86400000,
+      filter,
+    ]
   );
   const more = rows[24];
   const results = rows
@@ -154,22 +171,43 @@ function directory(
      ${submit(t('Filter', 'Filtrele'))}</form>${results || `<p>${t('No matching customers.', 'Eşleşen müşteri yok.')}</p>`}
      ${rows.length > 25 && more ? link('/office?tab=' + area + '&q=' + encodeURIComponent(query) + '&filter=' + filter + '&after=' + more.id, t('Next page', 'Sonraki sayfa')) : ''}`;
 }
-function support(ops: Operations, s: StaffSession, ui: View, send: Send) {
+function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset: number) {
   const { t } = ui;
   const queue = ops.db.all<Pick<Ticket, 'ticket' | 'priority' | 'category' | 'agent' | 'access_until' | 'changed'>>(
     `SELECT ticket,priority,category,agent,access_until,changed FROM cases
-    WHERE agent IS NULL OR agent=? OR access_until<=? ORDER BY state='closed',priority='urgent' DESC,changed LIMIT 25`,
-    [s.userId, ops.now]
+    WHERE (agent IS NULL OR agent=? OR access_until<=?) AND (category<>'billing' OR ?)
+    ORDER BY state='closed',priority='urgent' DESC,changed,ticket LIMIT 26 OFFSET ?`,
+    [s.userId, ops.now, Number(ops.financialSupport?.(s.userId) ?? false), offset]
   );
-  return queue
-    .map((q) =>
-      q.agent === s.userId && q.access_until > ops.now
-        ? conversation(ops.ticket(q.ticket, s.userId, true), ui, true, send)
-        : `<section><h2>${esc(q.category)} · ${esc(q.priority)}</h2>${ui.time(q.changed)}${send('claim', t('Claim for 30 minutes', '30 dakika üstlen'), hidden('ticket', q.ticket))}</section>`
-    )
-    .join('');
+  return (
+    queue
+      .slice(0, 25)
+      .map((q) =>
+        q.agent === s.userId && q.access_until > ops.now
+          ? conversation(ops.ticket(q.ticket, s.userId, true), ui, true, send)
+          : `<section><h2>${esc(q.category)} · ${esc(q.priority)}</h2>${ui.time(q.changed)}${send('claim', t('Claim for 30 minutes', '30 dakika üstlen'), hidden('ticket', q.ticket))}</section>`
+      )
+      .join('') + (queue.length > 25 ? nextPage(ui, '/office?tab=support', offset) : '')
+  );
 }
 export function portfolio(ops: Operations, desk: Desk) {
+  desk.db.exec(
+    'CREATE TABLE IF NOT EXISTS witnessed_seats(request TEXT PRIMARY KEY,reviewer TEXT,first_grant TEXT,approver TEXT,second_grant TEXT)'
+  );
+  ops.financialSupport = (actor) => authorized(desk, actor, 'support') && authorized(desk, actor, 'finance');
+  ops.verifyWitness = (request, reviewer, approver) => {
+    const pair = desk.db.get<{ first_grant: string; second_grant: string }>(
+      'SELECT * FROM witnessed_seats WHERE request=? AND reviewer=? AND approver=?',
+      [request, reviewer, approver]
+    );
+    return (
+      !!pair &&
+      desk.has(reviewer, 'review') &&
+      desk.has(approver, 'approve') &&
+      desk.access.matchesGrant(reviewer, pair.first_grant, PLATFORM_SCOPE, 'org_admin') &&
+      desk.access.matchesGrant(approver, pair.second_grant, PLATFORM_SCOPE, 'org_admin')
+    );
+  };
   desk.db.exec('CREATE TABLE IF NOT EXISTS seat_reviews(request TEXT PRIMARY KEY,actor TEXT,grant_id TEXT,expires INTEGER)');
   return {
     mount(app: Hono, user: (c: Context) => StaffSession) {
@@ -193,31 +231,45 @@ export function portfolio(ops: Operations, desk: Desk) {
               ) +
               submit(title, action)
           );
+        const offset = pagination(c);
+        let more = false;
+        function chunk<T>(rows: T[]) {
+          more = rows.length > 25;
+          return rows.slice(0, 25);
+        }
         let html;
-        if (tab === 'support') html = support(ops, s, ui, send);
+        if (tab === 'support') html = support(ops, s, ui, send, offset);
         else if (tab === 'audit')
-          html = ops.db
-            .all<{ action: string; at: number; actor: string; target: string }>(
-              'SELECT * FROM journey_audit ORDER BY seq DESC LIMIT 50'
+          html = chunk(
+            ops.db.all<{ action: string; at: number; actor: string; target: string }>(
+              'SELECT * FROM journey_audit ORDER BY seq DESC LIMIT 26 OFFSET ?',
+              [offset]
             )
+          )
             .map(
               (a) =>
                 `<article>${ui.time(a.at)} · ${esc(a.action)}<br><small>${esc(a.actor)} → ${esc(a.target)}</small></article>`
             )
             .join('');
         else if (tab === 'operations')
-          html = ops.db
-            .all<{ id: string; state: string; submitted: number }>(
-              "SELECT id,state,submitted FROM applications WHERE state IN ('submitted','placing') ORDER BY submitted LIMIT 25"
+          html = chunk(
+            ops.db.all<{ id: string; state: string; submitted: number }>(
+              "SELECT id,state,submitted FROM applications WHERE state IN ('submitted','placing') ORDER BY submitted,id LIMIT 26 OFFSET ?",
+              [offset]
             )
+          )
             .map((r) => `<article>${r.id} · ${esc(r.state)} · ${ui.time(r.submitted)}</article>`)
             .join('');
         else if (tab === 'seats')
-          html = ops.db
-            .all<Invitation>(
-              "SELECT * FROM team_requests WHERE state='pending' AND approver IS NULL AND expires>? ORDER BY expires LIMIT 25",
-              [ops.now]
+          html = chunk(
+            ops.db.all<Invitation>(
+              `SELECT r.* FROM team_requests r WHERE r.state='pending' AND r.approver IS NULL AND r.expires>?
+              AND NOT EXISTS(SELECT 1 FROM memberships m JOIN applicants a ON m.subject=a.id WHERE m.id=r.id AND
+                m.subject<>r.issuer AND a.email<>r.email AND m.role IN ('admin','owner'))
+              ORDER BY r.expires,r.request LIMIT 26 OFFSET ?`,
+              [ops.now, offset]
             )
+          )
             .map((r) => {
               const prior = desk.db.get<{ actor: string }>('SELECT actor FROM seat_reviews WHERE request=? AND expires>?', [
                 r.request,
@@ -244,6 +296,7 @@ export function portfolio(ops: Operations, desk: Desk) {
             c.req.query('filter') ?? 'all',
             c.req.query('after') ?? ''
           );
+        if (more) html += nextPage(ui, '/office?tab=' + tab, offset);
         return c.html(
           page(
             names(ui)[tab],
@@ -264,7 +317,7 @@ export function portfolio(ops: Operations, desk: Desk) {
         const request = f('request'),
           version = Number(f('version'));
         if (tab === 'seats') {
-          ops.pending(request);
+          ensure(ops.needsWitness(ops.pending(request)), 403);
           if (action === 'seat-propose')
             desk.db.run('INSERT OR REPLACE INTO seat_reviews VALUES(?,?,?,?)', [
               request,
@@ -284,6 +337,13 @@ export function portfolio(ops: Operations, desk: Desk) {
                 desk.access.matchesGrant(r.actor, r.grant_id, PLATFORM_SCOPE, 'org_admin'),
               403
             );
+            desk.db.run('INSERT OR REPLACE INTO witnessed_seats VALUES(?,?,?,?,?)', [
+              request,
+              r.actor,
+              r.grant_id,
+              actor,
+              grant.id,
+            ]);
             ops.witness(request, r.actor, actor);
           }
         } else if (tab === 'trial' && action === 'adjust') {
@@ -295,7 +355,7 @@ export function portfolio(ops: Operations, desk: Desk) {
         else if (tab === 'support' && action === 'reply') ops.reply(f('ticket'), version, actor, true, f('kind'), f('body'));
         else if (tab === 'finance' && action === 'settle') {
           const kind = f('kind');
-          ensure(kind === 'settled' || kind === 'failed');
+          ensure(kind === 'settled' || kind === 'failed' || kind === 'cancelled');
           ensure(ops.billing.simulate(f('id'), f('invoice'), kind, version + 1) === 'applied', 409);
           ops.apps.accounts.event(actor, 'fixture.reconcile', f('invoice'));
         } else ensure(false, 403);

@@ -10,7 +10,7 @@ import { formatUtc, parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { createRuntime } from '../runtime.ts';
-import { PublishedBindings } from '../services/bindings.ts';
+import { bindingIdentity, PublishedBindings } from '../services/bindings.ts';
 import { Consent } from '../services/consent.ts';
 import { Delivery } from '../services/delivery.ts';
 import { Editorial } from '../services/editorial.ts';
@@ -24,8 +24,9 @@ import { localManifest } from './applications.ts';
 import { type Operations, type Role } from './operations.ts';
 import { ensure, label, minute, ref, type Session } from './identity.ts';
 
-export type Action = 'article' | 'appearance' | 'bind' | 'sender' | 'retire' | 'import' | 'reverse' | 'rotate';
+export type Action = 'export' | 'article' | 'appearance' | 'bind' | 'sender' | 'retire' | 'import' | 'reverse' | 'rotate';
 export interface Proposal {
+  export_ready?: string;
   request: string;
   id: string;
   author: string;
@@ -36,6 +37,7 @@ export interface Proposal {
   applied: number | null;
 }
 export interface Article {
+  audience?: string;
   report: string;
   key: string;
   stage: string;
@@ -66,7 +68,8 @@ function command(a: Article) {
 }
 const rolesFor = (action: Action, approve: boolean): Role[] => {
   if (action === 'article') return approve ? ['publisher'] : ['responder', 'publisher'];
-  if (!approve && ['appearance', 'rotate', 'import', 'reverse'].includes(action)) return ['owner', 'admin', 'operator'];
+  if (!approve && ['appearance', 'rotate', 'import', 'reverse', 'export'].includes(action))
+    return ['owner', 'admin', 'operator'];
   return ['owner', 'admin'];
 };
 export class Pages {
@@ -87,8 +90,20 @@ export class Pages {
       .exec(`CREATE TABLE IF NOT EXISTS page_proposals(request TEXT PRIMARY KEY,id TEXT,author TEXT,kind TEXT,payload TEXT,
       version INTEGER,expires INTEGER,applied INTEGER);
       CREATE INDEX IF NOT EXISTS page_pending ON page_proposals(id,applied,expires);
+      CREATE TABLE IF NOT EXISTS export_reviews(request TEXT PRIMARY KEY,approver TEXT);
       CREATE TABLE IF NOT EXISTS local_imports(id TEXT,digest TEXT,request TEXT,applied INTEGER,reversed INTEGER,PRIMARY KEY(id,digest));
       CREATE TABLE IF NOT EXISTS receipt_checks(id TEXT PRIMARY KEY,at INTEGER,stored INTEGER,duplicates INTEGER);`);
+    ops.onRevocation = (id, target) => {
+      this.db.run(
+        `UPDATE page_proposals SET expires=0 WHERE id=? AND applied IS NULL AND
+        (author=? OR request IN (SELECT request FROM export_reviews WHERE approver=?))`,
+        [id, target, target]
+      );
+    };
+    this.db.run(`INSERT OR IGNORE INTO contracts(id,state,until,grace,plan,source)
+      SELECT a.id,'closed',r.retired_at,NULL,a.plan,r.approval_id FROM applications a JOIN environment_retirements r ON 'env-'||a.id=r.env_id`);
+    this.db.run(`UPDATE contracts SET state='closed',grace=NULL WHERE state<>'closed' AND EXISTS(
+      SELECT 1 FROM environment_retirements r WHERE 'env-'||contracts.id=r.env_id)`);
     const reserve = (_: typeof stores, org: string, key: string) => ops.reserveMail(org, key);
     this.consent = new Consent(
       stores,
@@ -234,7 +249,15 @@ export class Pages {
               id + '-' + s.subject,
             ]
           );
-          return apply(proposal.author);
+          const outcome = apply(proposal.author);
+          if (proposal.kind === 'retire') {
+            const plan = this.ops.billing.state(id).plan;
+            this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'closed',?,NULL,?,?)", [id, this.ops.now, plan, key]);
+            this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, key]);
+            this.db.run("UPDATE team_requests SET state='cancelled' WHERE id=? AND state='pending'", [id]);
+            this.ops.apps.accounts.event(s.subject, 'page.retire', key);
+          }
+          return outcome;
         });
       },
     };
@@ -242,12 +265,12 @@ export class Pages {
     const retirement = new Retirement(stores, access, controls, audit, this.consent, delivery, archives, mail);
     return { session, access, delivery, retirement, editor: new Editorial(stores, access, audit, snapshots) };
   }
-  verify(id: string, s: Session, report: string) {
+  verify(id: string, s: Session, report: string, expected: number) {
     const { session, editor } = this.services(id, s);
-    editor.verifyRecovery(session, this.target(id).scope, report, ref());
+    editor.verifyRecovery(session, this.target(id).scope, report, ref(), expected);
   }
   propose(id: string, s: Session, kind: Action, version: number, raw: string) {
-    this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article'].includes(kind));
+    this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article', 'export'].includes(kind));
     const { m, scope, page, binding } = this.target(id);
     ensure(page.editorial_version === version, 409);
     const { session, retirement, delivery, access } = this.services(id, s);
@@ -263,7 +286,15 @@ export class Pages {
           (!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender)),
         409
       );
-    } else if (kind === 'appearance') {
+      payload = JSON.stringify({
+        ...item,
+        audience: JSON.stringify([
+          binding ? bindingIdentity(binding) : null,
+          item.notify ? delivery.authorityChange(m.scope).version : null,
+        ]),
+      });
+    } else if (kind === 'export') payload = this.exportScope(id, raw).identity;
+    else if (kind === 'appearance') {
       const { en, tr, brand, locale } = JSON.parse(raw);
       ensure(locale === 'en' || locale === 'tr');
       payload = JSON.stringify({ en: label(en), tr: label(tr), brand: label(brand, 64), locale });
@@ -298,6 +329,7 @@ export class Pages {
               ))
         );
       payload = JSON.stringify(data);
+      ensure(!this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=?', [id, sha256Hex(payload)]), 409);
     } else if (kind === 'reverse')
       ensure(this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=? AND reversed IS NULL', [id, raw]), 409);
     else if (kind === 'rotate') ensure(!binding, 409);
@@ -321,7 +353,7 @@ export class Pages {
       [request, id, this.ops.now]
     );
     ensure(p && p.author !== s.subject, 403);
-    const grow = !['retire', 'article'].includes(p.kind);
+    const grow = !['retire', 'article', 'export'].includes(p.kind);
     this.ops.require(id, p.author, rolesFor(p.kind, false), grow);
     this.ops.require(id, s.subject, rolesFor(p.kind, true), grow);
     const { db, scope, m, binding, page } = this.target(id);
@@ -329,8 +361,24 @@ export class Pages {
     const { access, session, retirement, editor, delivery } = this.services(id, s, p);
     access.requireFresh(session);
     const envId = scope.envId;
+    if (p.kind === 'export') {
+      ensure(this.exportScope(id, p.payload).identity === p.payload, 409);
+      this.db.transaction(() => {
+        ensure(this.db.run('INSERT OR IGNORE INTO export_reviews VALUES(?,?)', [request, s.subject]).changes, 409);
+        this.ops.apps.accounts.event(s.subject, 'export.approved', request);
+      });
+      return;
+    }
     if (p.kind === 'article') {
       const item: Article = JSON.parse(p.payload);
+      ensure(
+        item.audience ===
+          JSON.stringify([
+            binding ? bindingIdentity(binding) : null,
+            item.notify ? delivery.authorityChange(m.scope).version : null,
+          ]),
+        409
+      );
       ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
       const body = command(item);
       this.db.transaction(() =>
@@ -357,7 +405,7 @@ export class Pages {
           ).changes,
           409
         );
-        db.exec('CREATE TABLE IF NOT EXISTS journey_preferences(page_id TEXT PRIMARY KEY,locale TEXT)');
+
         db.run('INSERT OR REPLACE INTO journey_preferences VALUES(?,?)', [scope.pageId, locale]);
         requestProjection(this.runtime.stores, scope, 'appearance');
       });
@@ -380,20 +428,18 @@ export class Pages {
       delivery.enable(session, { ...m.scope }, request);
     } else if (p.kind === 'retire') {
       retirement.apply(session, envId, request);
-      this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'closed',?,NULL,?,?)", [
-        id,
-        this.ops.now,
-        this.ops.apps.get(id).plan,
-        request,
-      ]);
-    } else if (p.kind === 'import')
-      this.db.run('INSERT OR IGNORE INTO local_imports VALUES(?,?,?,?,NULL)', [
-        id,
-        sha256Hex(p.payload),
-        request,
-        this.ops.now,
-      ]);
-    else if (p.kind === 'reverse')
+      return;
+    } else if (p.kind === 'import') {
+      ensure(
+        this.db.run('INSERT OR IGNORE INTO local_imports VALUES(?,?,?,?,NULL)', [
+          id,
+          sha256Hex(p.payload),
+          request,
+          this.ops.now,
+        ]).changes,
+        409
+      );
+    } else if (p.kind === 'reverse')
       ensure(
         this.db.run('UPDATE local_imports SET reversed=? WHERE id=? AND digest=? AND reversed IS NULL', [
           this.ops.now,
@@ -430,24 +476,65 @@ export class Pages {
     const setup = this.prepare(id, actor);
     ensure(setup.registrations.length && setup.activeFrom + minute <= this.ops.now, 409);
     const result = await submitPrivateEvidence(this.runtime.registry, this.runtime.intake, setup, setup.activeFrom);
-    this.db.run('INSERT OR REPLACE INTO receipt_checks VALUES(?,?,?,?)', [
-      id,
-      this.ops.now,
-      result.stored,
-      result.duplicateReceipts,
-    ]);
+    this.db.run(
+      'INSERT INTO receipt_checks VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at,stored=MAX(stored,excluded.stored),duplicates=excluded.duplicates',
+      [id, this.ops.now, result.stored, result.duplicateReceipts]
+    );
   }
-  export(id: string, actor: string, lang: 'en' | 'tr') {
-    this.ops.require(id, actor, ['operator', 'owner', 'admin'], false);
+  private exportScope(id: string, raw: string) {
+    const { lang, purpose } = JSON.parse(raw);
+    ensure((lang === 'en' || lang === 'tr') && (purpose === 'migration' || purpose === 'review'));
     const { binding } = this.target(id);
     if (!binding) throw new AppError(409, 'conflict', 'Publish a local reader first');
-    return encodePublicTransfer(binding.hostname, this.runtime.snapshots.read(binding, lang));
+    const text = encodePublicTransfer(binding.hostname, this.runtime.snapshots.read(binding, lang));
+    return { text, identity: JSON.stringify({ lang, purpose, binding: bindingIdentity(binding), digest: sha256Hex(text) }) };
   }
+  download(id: string, s: Session, request: string) {
+    return this.db.transaction(() => {
+      const p = this.db.get<Proposal & { approver: string }>(
+        `SELECT p.*,e.approver FROM page_proposals p JOIN export_reviews e USING(request)
+        WHERE request=? AND id=? AND author=? AND kind='export' AND applied IS NULL AND expires>?`,
+        [request, id, s.subject, this.ops.now]
+      );
+      ensure(p && p.approver !== s.subject, 403);
+      this.ops.require(id, s.subject, rolesFor('export', false), false);
+      this.ops.require(id, p.approver, rolesFor('export', true), false);
+      const { session, access } = this.services(id, s);
+      access.requireFresh(session);
+      const { text, identity } = this.exportScope(id, p.payload);
+      ensure(identity === p.payload && p.version === this.target(id).page.editorial_version, 409);
+      this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
+      this.ops.apps.accounts.event(s.subject, 'export.download', request);
+      return text;
+    });
+  }
+  private nextRetention = 0;
   tick() {
+    const retain = this.nextRetention <= this.ops.now;
+    if (retain) {
+      this.nextRetention = this.ops.now + 60 * minute;
+      try {
+        this.runtime.audit.retain();
+      } catch {
+        this.ops.apps.accounts.event('scheduler', 'retention.held', 'audit');
+      }
+    }
     for (const row of this.db.all<{ id: string }>(
       "SELECT a.id FROM applications a LEFT JOIN contracts c ON c.id=a.id WHERE a.state='ready' AND COALESCE(c.state,'')<>'closed'"
     )) {
       try {
+        const envId = 'env-' + row.id;
+        try {
+          this.consent.flushVerification(envId);
+        } catch {
+          this.ops.apps.accounts.event('scheduler', 'verification.held', row.id);
+        }
+        if (retain)
+          try {
+            this.runtime.archives.maintain(envId);
+          } catch {
+            this.ops.apps.accounts.event('scheduler', 'archive.held', row.id);
+          }
         const { scope, db, binding } = this.target(row.id);
         this.runtime.maintenance.run(scope.envId);
         const active = this.ops.billing.active(row.id);
@@ -464,7 +551,6 @@ export class Pages {
           this.publish(row.id, scope);
         } else if (db.get("SELECT 1 FROM projection_requests WHERE status='pending' LIMIT 1")) this.publish(row.id, scope);
         if (active) {
-          this.consent.flushVerification(scope.envId);
           this.sender.plan(scope.envId);
           this.sender.dispatch(scope.envId);
         }

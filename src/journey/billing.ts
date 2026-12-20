@@ -71,6 +71,15 @@ export class Billing {
     private readonly fits: (id: string, plan: Plan) => boolean
   ) {
     this.db = apps.db;
+    apps.existingAgreement = (party) =>
+      !!this.db.get('SELECT 1 FROM contracts c JOIN terms t ON c.id=t.id WHERE t.party=?', [party]);
+    apps.accounts.noticeCurrent = (id, kind) => {
+      if (!/^trial-[137]$/u.test(kind)) return true;
+      const reference = id.split('-reminder-')[0]!;
+      if (this.state(reference).state !== 'trial') return false;
+      const current = [1, 3, 7].find((days) => remaining(this.apps.term(reference), this.now) <= days * DAY_MS);
+      return kind === 'trial-' + current;
+    };
     this.db.exec(`CREATE TABLE IF NOT EXISTS term_changes(request TEXT PRIMARY KEY,id TEXT,version INTEGER,before_ms INTEGER,
       after_ms INTEGER,actor TEXT,reason TEXT,expires INTEGER,applied INTEGER,approver TEXT);
       CREATE TABLE IF NOT EXISTS contracts(id TEXT PRIMARY KEY,state TEXT,until INTEGER,grace INTEGER,plan TEXT,source TEXT);
@@ -92,12 +101,8 @@ export class Billing {
   state(id: string): Agreement {
     const t = this.apps.term(id);
     const paid = this.db.get<Agreement>('SELECT * FROM contracts WHERE id=?', [id]);
-    if (
-      paid?.state === 'active' &&
-      this.now >= paid.until &&
-      this.db.get("SELECT 1 FROM orders WHERE id=? AND period_start=? AND status='failed'", [id, paid.until])
-    ) {
-      return { ...paid, grace: paid.until + 3 * DAY_MS, state: this.now < paid.until + 3 * DAY_MS ? 'grace' : 'expired' };
+    if (paid?.state === 'active' && this.now >= paid.until && paid.grace !== null) {
+      return { ...paid, state: this.now < paid.grace ? 'grace' : 'expired' };
     }
     if (!paid)
       return {
@@ -108,6 +113,7 @@ export class Billing {
         source: 'trial',
         grace: null,
       };
+    if (paid.state === 'active' && this.now < paid.until) return { ...paid, grace: null };
     if (paid.state !== 'closed' && this.now >= (paid.grace ?? paid.until)) return { ...paid, state: 'expired' };
     return paid;
   }
@@ -283,11 +289,20 @@ export class Billing {
         this.db.run('INSERT OR IGNORE INTO discrepancies VALUES(?,?,?)', [digest, this.now, reason]);
         return 'held';
       };
+      if (![e.event, e.transaction].every((v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,160}$/u.test(v)))
+        return hold('invalid-reference');
       const prior = this.db.get<{ digest: string; result: string }>(
         'SELECT digest,result FROM provider_events WHERE event=?',
         [e.event]
       );
-      if (prior) return prior.digest === digest ? prior.result : hold('event-conflict');
+      if (prior && prior.digest !== digest) return hold('event-conflict');
+      if (prior && prior.result !== 'held') return prior.result;
+      if (!prior)
+        this.db.run('INSERT INTO provider_events VALUES(?,?,?,?,?)', [e.event, e.invoice, digest, this.now, 'held']);
+      const record = (result: string) => {
+        this.db.run('UPDATE provider_events SET result=? WHERE event=?', [result, e.event]);
+        return result;
+      };
       const o = this.db.get<Order>('SELECT * FROM orders WHERE invoice=?', [e.invoice]);
       if (
         !o?.accepted ||
@@ -308,7 +323,7 @@ export class Billing {
       );
       if (effect)
         return effect.invoice === o.invoice && effect.kind === e.kind && effect.amount === e.amount
-          ? 'duplicate'
+          ? record('duplicate')
           : hold('effect-conflict');
       if (o.version + 1 !== e.version || (o.status === 'cancelled' && !['disputed', 'refunded'].includes(e.kind)))
         return hold('reconcile-order');
@@ -340,19 +355,24 @@ export class Billing {
       } else if (e.kind === 'failed') {
         if (settlement) return hold('late-failure');
         status = 'failed';
-        if (current.source !== 'trial' && current.until === o.period_start && this.now >= current.until) {
-          this.db.run("UPDATE contracts SET state='grace',grace=until+? WHERE id=? AND state='active'", [3 * DAY_MS, o.id]);
+        if (current.source !== 'trial' && current.until === o.period_start) {
+          this.db.run("UPDATE contracts SET grace=until+? WHERE id=? AND state='active'", [3 * DAY_MS, o.id]);
         }
       } else if (e.kind === 'cancelled') {
+        if (settlement && this.db.get("SELECT 1 FROM orders WHERE id=? AND status IN ('pending','failed')", [o.id]))
+          return hold('pending-successor');
         if (settlement && current.source !== o.invoice) return hold('superseded-term');
         status = 'cancelled';
+        if (!settlement && current.until === o.period_start)
+          this.db.run("UPDATE contracts SET grace=NULL WHERE id=? AND state='active'", [o.id]);
+        if (settlement) this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [o.id]);
         if (settlement) this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE id=?", [o.id]);
       } else {
         if (!settlement) return hold('missing-settlement');
         if (e.kind === 'refunded') refunded += e.amount;
         if (refunded > o.amount) return hold('excess-refund');
       }
-      this.db.run('INSERT INTO provider_events VALUES(?,?,?,?,?)', [e.event, e.invoice, digest, this.now, 'applied']);
+      record('applied');
       this.db.run('INSERT INTO journal(invoice,id,at,kind,transaction_id,amount,currency,version) VALUES(?,?,?,?,?,?,?,?)', [
         o.invoice,
         o.id,

@@ -33,6 +33,14 @@ const formatTime = (lang: string, at: number, zone = 'UTC') =>
   `<time datetime="${new Date(at).toISOString()}">${new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(at)} · ${esc(zone)}</time>`;
 export const get = (form: URLSearchParams) => (key: string) => field(form, key);
 
+export function pagination(c: Context) {
+  const n = Number(c.req.query('page') ?? 1);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 100000) throw new RangeError('page');
+  return (n - 1) * 25;
+}
+export function nextPage(ui: View, path: string, offset: number) {
+  return ui.link(path + '&page=' + (offset / 25 + 2), ui.t('Next page', 'Sonraki sayfa'));
+}
 export function view(c: Context, csrf = '', staff = false) {
   const lang: 'en' | 'tr' = c.req.query('lang') === 'tr' ? 'tr' : 'en';
   const t = (en: string, tr: string) => (lang === 'tr' ? tr : en);

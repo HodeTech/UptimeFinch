@@ -160,7 +160,7 @@ export class Editorial {
     });
   }
 
-  verifyRecovery(session: StaffSession, scope: PageScope, reportKey: string, reference: string): void {
+  verifyRecovery(session: StaffSession, scope: PageScope, reportKey: string, reference: string, expectedRevision?: number): void {
     if (!isContractId(reference) || !isContractId(reportKey)) throw new AppError(422, 'invalid', 'provide an opaque verification reference');
     const db = this.stores.environment(scope.envId);
     this.stores.registry.transaction(() => {
@@ -174,7 +174,7 @@ export class Editorial {
           FROM reports r JOIN updates u ON u.report_id = r.id WHERE r.env_id = ? AND r.page_id = ? AND r.key = ?
           AND u.logical_event_id = (SELECT logical_event_id FROM updates WHERE report_id = r.id AND action = 'publish' ORDER BY revision DESC LIMIT 1)
           AND u.public_visible = 1 AND u.action <> 'translate' ORDER BY u.revision DESC LIMIT 1`, [scope.envId, scope.pageId, reportKey]);
-        if (!previous || !['monitoring', 'awaiting-verification'].includes(previous.stage)) {
+        if (!previous || (expectedRevision !== undefined && previous.revision !== expectedRevision) || !['monitoring', 'awaiting-verification'].includes(previous.stage)) {
           throw new AppError(409, 'conflict', 'the active report is not ready for recovery verification');
         }
         const now = Math.floor(this.stores.config.clock() / 1_000) * 1_000;

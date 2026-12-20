@@ -35,6 +35,13 @@ test('J15 J16 evidence is revision specific, independent and ordered. A comparis
   const early = review(records.map((r) => (r.gate === 'R13' ? { ...r, observed: 500 } : r)));
   assert.equal(early.reports[2]?.exceptions[0]?.reason, 'out-of-order');
   assert.equal(early.reports[3]?.blockedBy, 'learnstack');
+  for (const gate of ['first-period', 'J16', 'site-readback']) {
+    assert.ok(
+      review(records.map((r) => (r.gate === gate ? { ...r, observed: 950 } : r))).reports.some((r) =>
+        r.exceptions.some((e) => e.gate === gate)
+      )
+    );
+  }
   const result = review(records);
   assert.ok(result.reports.every((r) => r.state === 'awaiting independent verification'));
   assert.deepEqual([result.opening, result.liveMail, result.collection], ['held', 'held', 'held']);
