@@ -14,6 +14,8 @@ Relavium and LearnStack use the same customer management entry point with separa
 
 The three portals can share application modules. Give the public reader, customer management and back office separate deployable entry points and narrow service credentials. Machine intake, subscriber link handling and the independent emergency bulletin retain dedicated routes and scopes. The bulletin uses provider and DNS custody outside the normal publishing path. [Continuity runbook](../runbooks/continuity.md)
 
+An ordinary customer joins these shared deployments by receiving scoped workspace, storage, publication and hostname configuration. [Tenant provisioning](tenant-provisioning.md#runtime-and-resource-placement) lists the resources allocated at onboarding and the capacity changes made at the platform level.
+
 ## Customer domain and DNS
 
 ```mermaid

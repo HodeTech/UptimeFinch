@@ -1,6 +1,6 @@
 # Architecture decisions
 
-**For reviewers.** What needs acceptance? Every architecture record here is **Proposed** as of 2026-12-19 unless marked Accepted with a dated evidence link. Product direction comes from the [owner register](../reviews/owner.md). Acceptance must name the decision owner, date and evidence.
+**For reviewers.** What needs acceptance? Each architecture record stays **Proposed** until marked Accepted with a dated evidence link. Product direction comes from the [owner register](../reviews/owner.md). Acceptance must name the decision owner, date and evidence.
 
 | Record | Choice under review |
 | --- | --- |
@@ -12,5 +12,6 @@
 | [ADR-06](06-independent-staff-identity.md) | Independent staff identity and workload grants |
 | [ADR-07](07-public-numeric-approval.md) | Gate public numeric claims by page approval |
 | [ADR-08](08-integration-manifest.md) | Product integration manifest and separate qualification |
+| [ADR-09](09-shared-tenant-provisioning.md) | Shared runtimes with isolated environment stores and repeatable customer provisioning |
 
 Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md), [implementation evidence](../roadmap/implementation-evidence.md) and [task register](../roadmap/tasks.md).

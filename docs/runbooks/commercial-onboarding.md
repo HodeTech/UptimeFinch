@@ -40,7 +40,19 @@ Customer handoff includes the live and fallback URLs, support and duty contact, 
 
 **Example · cutover blocked.** The new certificate is still pending and the former vendor supplied a list without service-specific consent provenance. Keep the former verified page and sender active as agreed. Withhold the proposed binding and imported audience. Report separately who must finish DNS and which recipients need re-verification. Recheck both before a later change window.
 
-**Example · sponsored HodeTech workspace.** Relavium and LearnStack each follow the same evidence and approval path. The active plan and quotas match Scale. Finance records sponsorship and actual usage. Operations verifies that neither workspace shares the other's roles, contacts, integration identity, binding or emergency publication scope.
+## Relavium example
+
+This walkthrough describes a future authorized production onboarding. The [Relavium handoff](../integrations/relavium.md) controls the proposed service and evidence mapping. Start with the standard [onboarding record](../templates/onboarding.md), one intake reference and one nominated product owner. A new customer follows the same sequence with their own scope and approved plan.
+
+| Step | Relavium does | StatusTide or HodeTech does |
+| --- | --- | --- |
+| 1. Agree scope | Name the owner, publishers and DNS custodian. Request `status.relavium.ai` and identify the first public services. | Verify the organization and assign Scale with zero recurring charge under the HodeTech sponsorship. Open a separate staging workspace and invite named operators. Keep role and publication approvals independent of sponsorship. |
+| 2. Configure and preview | Sign in at `management.statustide.com` once available. Submit the manifest, approve service names and check the private Turkish and English preview. | Validate the versioned manifest and reserve an isolated environment on the shared platform. Stage Gateway readiness and approved Family A and Family B aggregates. Keep Billing manual and add website probing only after the marker is approved. |
+| 3. Connect and rehearse | Supply the reviewed readiness endpoint and configure the asynchronous exporter with staging credentials. Practice an incident and confirm that Portal can continue when StatusTide is unavailable. | Register independently hosted observers and scoped streams, rehearse an isolated Family A interruption with Family B as a control, confirm the unknown state after evidence expires, and test approval, consent via a sink and fallback. Pin Portal and StatusTide evidence. |
+| 4. Prepare the live address | Add the exact DNS ownership record shown in the workspace. In the agreed cutover window, set the `status` CNAME in the `relavium.ai` zone to the approved StatusTide reader target, for example `pages.statustide.com` once configured. | Prepare a clean production environment, verify ownership and TLS, approve the initial snapshot and publish the verified host binding. From two outside locations confirm the Relavium page and separately operated bulletin. The shared reader selects the page by hostname and keeps serving other customers. |
+| 5. Enable and hand off | Confirm public readback, add the approved status and fallback links to the product, and accept the incident duty and support handoff. | Admit the approved production emitters, keep real mail held until sender and consent checks pass, and record active revision, support routing and rollback. Rehearse rollback by withdrawing only Relavium's affected binding or returning to its still-verified predecessor. |
+
+LearnStack follows the same workflow with a separate organization, environment stores, credentials, audience, billing usage and fallback scope. Qualify its own classroom data and disclosure controls before use. [LearnStack handoff](../integrations/learnstack.md) · [Shared tenant provisioning](../architecture/tenant-provisioning.md)
 
 ## Close the request
 
