@@ -1,0 +1,46 @@
+# UptimeFinch website
+
+A stand-alone bilingual product preview. The site has no link to a tenant, operator identity, subscription system, status API or payment flow. The four demo states are a fictional sequence on 12 June 2026 UTC. The email preview is local. Only a visitor choosing to open their own mail app initiates a contact draft.
+
+## Run
+
+Use Node 22 and the system `zip` command. Run from the repository root.
+
+```sh
+node website/build.mjs
+node --test website/check.mjs
+python3 -m http.server 43819 --directory website/dist --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generated HTML files also work directly from disk. The clipboard button depends on browser permissions and offers manual copy on failure.
+
+- `build.mjs` renders all six destinations in English and Turkish. It produces the downloadable brand kit from the local brand and fonts directories.
+- `example.mjs` holds the service history, scenarios and notification examples.
+- `identity.mjs` renders the two brand guides. Keep the palette in sync with `site.css` and `assets/brand/guide.txt`.
+- `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards.
+- `assets/fonts` carries the English and Turkish web subsets from Fontsource Variable 5.3.1. Newsreader uses optical size 60 and weight 410. The wordmark uses custom spacing and outlines from DM Sans at 740. Both font licenses ship with the kit.
+
+## Visitor journeys
+
+| English | Turkish | Purpose |
+| --- | --- | --- |
+| index.html | tr.html | Public page demo and publishing walkthrough |
+| why.html | neden.html | Customer questions and incident examples for SaaS, API and education |
+| pricing.html | fiyatlar.html | Proposed monthly offers, capacity check and comparison |
+| faq.html | sss.html | Searchable answers by topic |
+| contact.html | iletisim.html | Local email draft with a copy option |
+| brand.html | marka.html | Downloadable artwork and visual guidance |
+
+Update the commercial proposal and `offers.mjs` together when changing prices or limits. The calculator checks the smallest matching set of limits. It excludes taxes, support agreements and custom work. Team is the guided pilot proposal. Published drafts are for discussion only.
+
+The contact page accepts only known plan identifiers from the query string. Drafts are prepared locally, with no intake endpoint, analytics or local storage. Long messages have a manual copy fallback. Delivery and a support response require an email sent by the visitor.
+
+## Visual direction
+
+The orange breast and two dark wing shapes link the small mark to the illustrated chaffinch. Pine carries the primary action. Use restrained italics for the second part of a headline. In service reports, prioritize specific actions and timestamps over the editorial voice of the marketing page.
+
+The landscape illustrations were created with the built-in ImageGen tool. [Art briefs](art-direction.md) records the three generation prompts. All images and fonts are served locally.
+
+## Preview boundary
+
+Serve only the contents of `dist/` as static files. This preview is marked `noindex`. For a future public release, confirm availability and contact copy, set absolute social image URLs on the selected origin and update indexing. Keep private test portals and the public marketing domain separate.

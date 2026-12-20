@@ -1,0 +1,232 @@
+/* Shared navigation and the illustrated title spread */
+.mast nav [aria-current] { text-decoration: underline; text-decoration-color: var(--finch); text-decoration-thickness: 2px; text-underline-offset: .5rem }
+footer nav, .quick-links, .pills, .letter-actions, .recipient { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.65rem }
+footer nav { justify-content: center }
+.plain, .more, .quick-links a { font-size: 1rem; font-weight: 620; color: var(--pine); text-underline-offset: .3rem }
+.more, .plain { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.75rem; text-decoration: underline }
+.more { margin-top: 1.1rem }
+.more:hover, .plain:hover, .quick-links a:hover { color: var(--ink); text-decoration-thickness: 2px }
+.contact .address { flex-wrap: wrap }
+.interior { --sky: clamp(27rem, 35vw, 35rem); background: linear-gradient(#fff3df 0, var(--body) var(--sky)) }
+.interior::before {
+  position: absolute; z-index: -1; content: ""; inset: 2rem 0 auto;
+  background: url('assets/in-flight.webp') 76% 65%/cover no-repeat;
+  height: var(--sky); mask-image: linear-gradient(transparent, black 14% 78%, transparent);
+}
+.page-intro { padding: clamp(3.25rem,4.8vw,5.7rem) 0 3.1rem; min-height: calc(var(--sky) - 8.1rem) }
+.page-intro h1 { font-size: clamp(3.7rem,5.8vw,6.3rem); max-width: 70%; text-wrap: balance }
+.page-intro p { color: #30473f; font-size: clamp(1.09rem,1.36vw,1.25rem); max-width: min(55%, 50ch); text-wrap: pretty; margin-top: .95rem; letter-spacing: -.01em }
+.page-intro .quick-links { margin-top: 1.25rem }
+.inset { max-width: 72rem }
+.interior h2 { font-size: clamp(2.65rem, 4.15vw, 4.1rem) }
+.interior h3 { font-size: 1.28rem; line-height: 1.3; letter-spacing: -.02em }
+.interior main p { text-wrap: pretty }
+.interior .contact { margin-top: 3.5rem }
+.interior main :is(input, select, textarea) {
+  display: block; font: 400 1rem/1.5 "DM Sans", sans-serif; color: var(--ink); border: 1px solid #a9b9ae;
+  padding: .76rem .9rem; border-radius: .7rem; width: 100%; background: white; cursor: text;
+}
+.interior main :is(input, textarea)::placeholder { color: #5d6c66; opacity: 1 }
+.interior main :is(input, select, textarea):user-invalid { border-color: #9a420a }
+.interior main label { display: block; font-size: .94rem; font-weight: 600 }
+.interior main label :is(input, select), .letter textarea { margin-top: .4rem }
+.interior main select { appearance: none; cursor: pointer; padding-right: 2.4rem; text-overflow: ellipsis }
+.select { display: block; position: relative }
+.select .icon { position: absolute; right: 1rem; top: 50%; transform: translateY(-50%); pointer-events: none }
+.split { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem 1.25rem }
+.split label { display: flex !important; flex-direction: column; justify-content: space-between }
+.pills { gap: .5rem; margin-top: 1.25rem }
+.pills button { padding: .6rem 1.15rem; min-height: 2.75rem; font-weight: 550; font-size: .95rem; border: 1px solid #bdcdc0; border-radius: 2rem }
+.pills button:hover { background: var(--mist) }
+.pills button[aria-pressed="true"] { color: white; background: var(--pine); border-color: var(--pine) }
+.interior p:not(.overline) { color: #40564e }
+.interior :is(.stories,.answers,.tier,.correspondence) {
+  border: 1px solid #142f2b24; border-radius: 1.35rem; background: #fffefa;
+  box-shadow: 0 1.2rem 3.4rem -1.2rem #293e301a;
+}
+
+/* Prices, capacity and comparison */
+.tiers { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.5rem) }
+.tier { display: flex; flex-direction: column; padding: clamp(1.35rem,2.4vw,2.3rem) }
+.tier h2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font: 670 1.6rem/1.25 "DM Sans",sans-serif; letter-spacing: -.04em }
+.tier h2 small { color: var(--ink); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: #fbe1bb }
+.tier p { margin-top: .72rem; min-height: 3.25rem }
+.amount { display: flex; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
+.amount span { font: 400 clamp(4rem, 4.8vw, 5.4rem)/1 var(--serif); letter-spacing: -.055em }
+.tier ul { padding: 1.45rem 0 1.85rem; margin: 0; border-top: 1px solid var(--line); list-style: none; display: grid; gap: .8rem }
+.tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
+.tier .icon { width: 1.1rem; height: 1.1rem; margin-top: .14rem; color: var(--pine); stroke-width: 2.5 }
+.tier .button { margin-top: auto; padding-inline: .8rem; text-align: center }
+.interior .tier.tier-team { background: #183e35; border-color: #183e35; color: var(--paper) }
+.interior .tier.tier-team p, .tier-team .icon { color: #d3eadc }
+.tier-team ul { border-top-color: #ffffff42 }
+.tier-team .button { background: var(--paper); color: var(--ink) }
+.tier-team .button:hover { background: #fbe1bb }
+.finder, .reasons { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 8%; padding-block: clamp(4.5rem,8vw,8rem) }
+.finder h2 + p, .comparison h2 + p, .terms p, .reasons p, .mailbox p { font-size: 1.08rem; margin-top: 1rem; line-height: 1.65 }
+.finder summary { justify-content: space-between; font-weight: 580; padding-block: 1.1rem }
+.finder details[open] { padding-bottom: 1.25rem }
+.suggestion { display: flex; gap: 1.1rem; justify-content: space-between; align-items: center; background: var(--mist); padding: 1.15rem 1.4rem; border-radius: 1rem; flex-wrap: wrap }
+.reason { flex: 1 0 100%; font-size: .94rem; border-top: 1px solid #b4ccc0; padding-top: .8rem }
+.suggestion strong { display: block; font-weight: 650; color: var(--ink); font-size: 1.25rem }
+.suggestion .button { min-height: 2.9rem; padding: .6rem 1.25rem; font-size: .96rem }
+.reset { margin-top: .35rem; font-size: .92rem }
+.comparison { padding-block: 2.2rem 1rem }
+.comparison h2 + p { max-width: 64ch }
+.comparison table { width: 100%; border-collapse: collapse; margin-block: 2.5rem; text-align: left; table-layout: fixed }
+.comparison th, .comparison td { font-weight: 470; padding: 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.comparison thead th { font-size: 1.16rem; background: var(--ink); color: white; font-weight: 600 }
+.comparison th:first-child { width: 32%; font-weight: 610 }
+.comparison thead th:first-child { border-radius: .75rem 0 0 .75rem }
+.comparison thead th:last-child { border-radius: 0 .75rem .75rem 0 }
+.comparison td:nth-child(3) { background: #ecf2ea }
+.comparison td span { display: none }
+.terms { display: grid; gap: 6%; grid-template-columns: repeat(2,1fr) }
+.terms p { font-size: 1rem; margin-top: .65rem }
+
+/* Industry examples and reasons */
+.stories, .correspondence { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 6%; padding: clamp(2rem,4vw,4.2rem) }
+.stories { align-items: center }
+.story-list article { padding: clamp(1.5rem,2.8vw,2.5rem); background: var(--mist); border-radius: 1rem }
+.story-list article + article { margin-top: 1rem }
+.ready .story-list article { margin-top: 0 }
+.story-list h3 { font: italic 400 clamp(1.95rem,2.8vw,2.9rem)/1.05 var(--serif); letter-spacing: -.025em; text-wrap: balance }
+.story-list article > div { border-top: 1px solid #b9cfc1; margin-top: 1.25rem; padding-top: 1.2rem }
+.story-list p { margin-block: .4rem 1rem }
+.story-list small { display: block; font-weight: 600; font-size: .92rem }
+.reasons { padding-bottom: 2.2rem }
+.reasons .button { margin-top: 1.75rem }
+.reasons article { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1.15rem }
+.reasons article + article { padding-top: 2rem; margin-top: 2rem; border-top: 1px solid var(--line) }
+.reasons .icon:not(.play) { color: var(--pine); width: 1.55rem; height: 1.55rem; margin-top: .1rem }
+.reasons p { grid-column: 2; margin: 0 }
+
+/* Question library */
+.interior .answers { padding: clamp(1.75rem,4.5vw,4.5rem); max-width: 68rem }
+.search-box { position: relative; max-width: 41rem }
+.search-box .icon { position: absolute; left: 1.05rem; top: 50%; transform: translateY(-50%) }
+.interior main .search-box input { padding: .95rem 1.3rem .95rem 3rem; appearance: none; margin-top: 0; border-radius: .95rem }
+.count { display: inline-block; font-size: .95rem; margin-block: 1rem }
+.clear { margin: 0 0 0 .8rem; font-size: .95rem }
+.answers .faq { max-width: none; padding-block: 2.45rem; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap: 4% }
+.answers .faq h2 { font-size: clamp(2rem,2.75vw,2.85rem) }
+.answers .faq details:last-child { border: none }
+.answers .faq summary { font-size: 1.09rem; letter-spacing: -.01em }
+.answers .faq details:not([hidden]):first-child summary { padding-top: 0 }
+.answers .faq p { font-size: 1rem }
+.answers .faq + .more { margin-top: .25rem }
+
+/* Draft editor */
+.correspondence { margin-bottom: clamp(4.5rem,9vw,9rem); grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr) }
+.correspondence h2 { font-size: clamp(2.1rem, 2.9vw, 3rem) }
+.letter h2 { margin-bottom: 1.5rem }
+.contact-target { display: none }
+.mailbox { padding-right: 9%; border-right: 1px solid var(--line) }
+.recipient { gap: .6rem; margin-top: 1.1rem; font-weight: 560; color: var(--pine); font-size: 1.15rem }
+.recipient button { width: 2.75rem; height: 2.75rem; background: var(--mist); display: grid; place-items: center; border-radius: 50% }
+.recipient button:hover { background: #c5dfcd }
+.mailbox h3 { margin-top: 1.75rem; font-size: 1.15rem }
+.mailbox p { font-size: 1rem; margin-top: .65rem }
+.letter .split { margin-bottom: 1.15rem }
+.letter textarea { resize: vertical; min-height: 7rem }
+.letter p { margin-top: .7rem; font-size: .9rem }
+.letter .plain { font-size: .96rem }
+.letter-actions { margin-top: 1.4rem }
+.letter #mail-result:not(:empty) { margin-top: 1rem; padding: 1rem; background: var(--mist); border-radius: .75rem }
+.letter #mail-result:empty { display: none }
+
+/* Compact screens */
+@media (min-width: 106rem) {
+  .interior::before { max-width: 112rem; margin: auto; mask-image: linear-gradient(transparent, black 15% 80%, transparent),linear-gradient(to right,transparent,black 8% 90%,transparent); mask-composite: intersect }
+}
+@media (min-width: 50.01rem) and (max-width: 62rem) {
+  .mast nav { gap: 1rem; letter-spacing: -.02em }
+  .mast .compact { padding-inline: 1rem }
+  .mast .actions { gap: .8rem }
+  .mast .wordmark img { width: 9rem }
+}
+@media (max-width: 62rem) {
+  .tiers { gap: .75rem }
+  .tier { padding: 1.3rem }
+  .tier h2 { font-size: 1.3rem }
+  .tier h2 small { padding: .25rem .5rem; font-size: .77rem }
+  .tier li { gap: .4rem; font-size: .94rem }
+  .amount { font-size: .94rem }
+  .amount span { font-size: 3.65rem }
+  .finder, .reasons { gap: 5% }
+  .page-intro h1 { font-size: 5.85vw }
+  .answers .faq { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem }
+  footer .wrap { gap: 1.25rem; justify-content: center }
+  footer nav { font-size: .91rem; gap: .5rem 1.15rem }
+}
+@media (max-width: 54rem) {
+  .tiers, .finder, .stories, .reasons, .terms, .answers .faq, .correspondence { grid-template-columns: minmax(0,1fr); gap: 1.6rem }
+  .tiers { gap: 1.1rem }
+  .inset, .interior .answers { max-width: 39rem }
+  .tier { padding: 1.8rem }
+  .tier h2 { font-size: 1.55rem }
+  .tier p { min-height: 0 }
+  .tier ul { padding-top: 1.1rem; padding-bottom: 1.4rem; gap: .5rem }
+  .tier li { font-size: 1rem; gap: .65rem }
+  .amount { margin-block: 1.15rem .9rem }
+  .finder { padding-block: 4rem 1.75rem }
+  .comparison thead th { font-size: 1rem }
+  .comparison th, .comparison td { padding: .65rem }
+  .reasons { max-width: 39rem }
+  .mailbox { padding: 0; border: 0 }
+  .ready .letter { order: -1; padding-bottom: 2.2rem; border-bottom: 1px solid var(--line) }
+  .contact-target { display: block; margin: -.35rem 0 1.1rem; font-weight: 550 }
+  footer .wrap { justify-content: space-between }
+  footer nav { width: 100% }
+  footer span { margin-right: 0 }
+  .page-intro h1 { font-size: 6.6vw }
+  .interior::before { background-position-x: 76% }
+  .page-intro p { max-width: 56%; font-size: 1.05rem }
+}
+@media (max-width: 42rem) {
+  .interior { --sky: clamp(13.5rem,44vw,19rem); background: linear-gradient(#fff6e7 0 15rem,var(--body) 37rem) }
+  .interior::before { display: none }
+  .page-intro { position: relative; padding-block: 2.1rem calc(var(--sky) - 1.8rem); text-align: center }
+  .page-intro::after { position: absolute; content: ""; inset: auto 0 -2rem; height: var(--sky); z-index: -1; background: url('assets/in-flight.webp') 96% center/cover; mask-image: linear-gradient(transparent,black 18% 85%,transparent) }
+  .page-intro h1 { max-width: 100%; font-size: clamp(2.55rem,10.5vw,4rem) }
+  .page-intro p { margin-inline: auto; max-width: 26rem; text-wrap: balance }
+  .quick-links { justify-content: center; gap: .6rem 1rem }
+  .quick-links a { font-size: .94rem }
+  .inset, .interior .answers { width: 92% }
+  .stories, .interior .answers, .correspondence, .tier { padding: 1.3rem }
+  .pills { gap: .45rem }
+  .pills button { font-size: .9rem; padding: .5rem .8rem }
+  .answers .faq { padding-block: 1.6rem }
+  .interior main .search-box input { padding-inline: 2.45rem .35rem }
+  .search-box .icon { left: .8rem }
+  .answers .clear { display: block; margin: 0 0 .85rem }
+  .interior .contact { margin-top: 1rem }
+  .comparison table, .comparison tbody { display: block }
+  .comparison thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  .comparison tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); text-align: center; margin-block: .85rem }
+  .comparison th:first-child { width: 100%; grid-column: 1/-1; font-size: 1rem; background: #e9efe7; border-radius: .5rem }
+  .comparison td { padding: .75rem .3rem; font-size: .94rem }
+  .comparison td span { display: block; font-size: .875rem; font-weight: 600; color: var(--pine); margin-bottom: .2rem }
+  .comparison td:nth-child(3) { background: transparent }
+  .story-list article { padding: 1.15rem }
+  .inset h2 { font-size: 2.25rem }
+  .tier h2 { font-size: 1.45rem }
+  .letter-actions { gap: .6rem }
+  .letter-actions button { justify-content: center; width: 100%; padding-inline: 1rem }
+  .letter .split { grid-template-columns: 1fr }
+  .contact .button { font-size: .95rem; padding-inline: 1.05rem }
+  footer .wrap { justify-content: center }
+  footer nav { column-gap: 1.4rem }
+  .mast nav { flex-wrap: wrap; row-gap: 0 }
+}
+@media (max-width: 25rem) {
+  .finder .split { grid-template-columns: 1fr }
+  .tier li { font-size: .955rem }
+  .quick-links a { font-size: .9rem }
+  .contact .address { flex-direction: column; align-items: center }
+  .contact .button { min-width: 12rem }
+  .recipient { font-size: 1rem }
+  .suggestion { padding: .9rem }
+  .interior main .search-box input { font-size: .92rem }
+  .story-choices h2 { font-size: 2.1rem }
+}

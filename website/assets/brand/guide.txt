@@ -1,0 +1,31 @@
+UptimeFinch by HodeTech
+
+Status pages, clear as day.
+Durum sayfaları, sade ve net.
+
+EN
+UptimeFinch helps people see which services work, which are affected and when to expect an update. A watchful finch is the visual cue for a calm, specific report.
+
+Use the full-color logo on a light, quiet surface. Use the ink version for one-color printing and the light version on dark backgrounds. At widths below 120 px, use the symbol. Keep half the symbol’s height free on all sides. Keep the proportions, colors and spelling intact.
+
+Set headlines in Newsreader. Use DM Sans for labels and copy. Use orange for the bird and small accents. Use text and a shape or pattern alongside status colors.
+
+Name the customer action first. Say what still works. Give an absolute time for the next update, including the time zone. When evidence stops, say so.
+
+TR
+UptimeFinch hangi hizmetlerin çalıştığını, hangilerinin aksadığını ve bir sonraki duyurunun saatini gösterir. Dalında çevresini izleyen ispinoz, sakin ve açık anlatımı temsil eder.
+
+Sade ve açık zeminde renkli logoyu, tek renkli baskıda mürekkep rengini, koyu zeminde açık sürümü kullanın. 120 pikselin altında simgeyi tek başına kullanın. Her kenarda simge yüksekliğinin en az yarısı kadar boşluk bırakın. Oranları, renkleri ve yazımı koruyun.
+
+Başlıklarda Newsreader, metinlerde ve etiketlerde DM Sans kullanın. Turuncuyu ispinoza ve küçük vurgulara ayırın. Durum renklerini metin ve şekil ya da desenle destekleyin.
+
+Önce etkilenen işlemi anlatın. Hangi işlemlerin hâlâ yapılabildiğini belirtin. Bir sonraki duyurunun saatini zaman dilimiyle yazın. Ölçüm kesildiyse bunu açıkça söyleyin.
+
+Ink / Mürekkep     #142F2B
+Pine / Çam         #205C48
+Finch / İspinoz    #DB7238
+Mist / Sis         #E3EDE5
+Paper / Kâğıt      #FFFAEF
+
+DM Sans and Newsreader are bundled as web subsets for English and Turkish.
+See the SIL Open Font License files in fonts.

@@ -1,0 +1,80 @@
+import { icon } from './icons.mjs';
+import { intro, closing } from './pages.mjs';
+
+function questions(t) {
+  return [
+    [t('Getting started', 'Başlangıç'), [
+      ['access', t('How do I get access?', 'Nasıl erişim alabilirim?'),
+        t('UptimeFinch is in private testing. Contact HodeTech with the services you run and the number of people who publish updates. We’ll discuss a suitable pilot.', 'UptimeFinch kapalı test aşamasında. Yönettiğiniz hizmetleri ve duyuru yayımlayacak ekip üyesi sayısını HodeTech’e yazın. Uygun bir pilot çalışmayı birlikte değerlendirelim.')],
+      ['domain', t('Can I use my own domain?', 'Kendi alan adımı kullanabilir miyim?'),
+        t('Each proposed plan includes a custom address such as status.example.com. The setup process verifies domain ownership and HTTPS before customers are directed there.', 'Her paket için status.example.com gibi özel bir adres öngörülüyor. Kullanıcılar yönlendirilmeden önce alan adı sahipliği ve HTTPS erişimi doğrulanır.')],
+      ['setup', t('What do I need to integrate?', 'Entegrasyon için ne gerekiyor?'),
+        t('Start with a list of services that customers recognize. For each one, decide whether your team will publish manually, check an HTTP endpoint or provide aggregated measurements.', 'Müşterilerin tanıdığı hizmetleri listeleyin. Her hizmet için elle duyuru yayımlama, HTTP kontrolü veya toplu ölçüm gönderme yöntemlerinden birini belirleyin.')],
+      ['migration', t('Can I move an existing status page?', 'Mevcut durum sayfamı taşıyabilir miyim?'),
+        t('We can assess your current provider, public history and subscription consent with you. Send approximate volumes first. Subscriber lists and credentials should stay out of the initial request.', 'Mevcut sağlayıcınızı, duyuru geçmişini ve abonelik izinlerini birlikte değerlendirebiliriz. İlk görüşme için yaklaşık sayılar yeterli. Abone listelerini ve giriş bilgilerini göndermeyin.')],
+    ]],
+    [t('Service status','Hizmet durumu'), [
+      ['availability', t('Can customers read updates if my app goes down?', 'Uygulamam çalışmazsa müşteriler duyuruları okuyabilir mi?'),
+        t('Yes. The public page runs separately from your app and its sign-in. People can read the last published update without a product account.', 'Evet. Herkese açık durum sayfası, uygulamanızdan ve giriş sisteminizden bağımsız çalışır. Son duyuruyu okumak için ürün hesabı gerekmez.')],
+      ['gap', t('What happens when measurements stop?', 'Ölçümler kesilirse ne olur?'),
+        t('The affected service is marked “Unknown” and the page shows the last verified time. Published incident updates remain visible.', 'İlgili hizmet “Bilinmiyor” olarak işaretlenir ve son doğrulama saati gösterilir. Yayımlanan olay duyuruları görünür kalır.')],
+      ['bars', t('How do I read the history bars?', 'Geçmiş çubuklarını nasıl okurum?'),
+        t('Each bar shows the worst observed state in one UTC day. Select a bar for its date and status. The example shows 90 days on large screens and 30 on small ones.', 'Her çubuk bir UTC gününde gözlenen en olumsuz durumu gösterir. Tarihi ve durumu görmek için çubuğu seçin. Örnekte geniş ekranlarda 90, dar ekranlarda 30 gün gösterilir.')],
+      ['recovery', t('Why is a bar still amber after recovery?', 'Hizmet düzelince çubuk neden sarı kalıyor?'),
+        t('The service label shows the current state. A day with a slowdown keeps its warning in history even if the service has already recovered.', 'Hizmet etiketi güncel durumu gösterir. Hizmet normale dönse bile o gün yaşanan yavaşlama geçmişte görünür kalır.')],
+    ]],
+    [t('Notifications','Bildirimler'), [
+      ['scope', t('Can subscribers choose which updates they get?', 'Aboneler alacakları bildirimleri seçebilir mi?'),
+        t('Yes. People can follow individual services and select English or Turkish. The demo lets you preview a sample email without sharing an address or signing up.', 'Evet. Aboneler hizmetleri seçebilir, Türkçe veya İngilizce bildirim alabilir. Demoda adresinizi paylaşmadan ve abone olmadan örnek bir e-postayı görüntüleyebilirsiniz.')],
+      ['unsubscribe', t('How do people stop emails?', 'E-postalar nasıl durdurulur?'),
+        t('A subscriber can use the link in their email to update preferences or unsubscribe without signing in to your product.', 'Abone, e-postadaki bağlantıdan tercihlerini güncelleyebilir veya abonelikten ayrılabilir. Ürününüzde oturum açması gerekmez.')],
+      ['sample', t('Does the demo send a message?', 'Demo e-posta gönderir mi?'),
+        t('No. All incidents and emails in the demo are fictional. Choose services to see a preview in your browser.', 'Hayır. Demodaki olaylar ve e-postalar örnektir. Hizmetleri seçerek tarayıcınızda bir önizleme görebilirsiniz.')],
+    ]],
+    [t('Pricing and pilots','Fiyatlar ve pilot kullanım'), [
+      ['plan', t('How do I choose a plan?', 'Hangi paketi seçmeliyim?'),
+        t('Use the plan finder to check page, team, subscription and email limits. Open the advanced options for domains, services and integrations. Contact us if you need custom capacity.', 'Paket seçimi aracında sayfa, ekip, abonelik ve e-posta sınırlarını kontrol edin. Alan adları, hizmetler ve entegrasyonlar için ek seçenekleri açın. Özel kapasite için bize yazın.')],
+      ['trial', t('Is a trial available?', 'Deneme süresi var mı?'),
+        t('We’re planning a 14-day trial by invitation. Contact us to discuss eligibility. There is no automatic paid conversion.', 'Davetle 14 günlük deneme planlıyoruz. Katılım koşullarını görüşmek için bize yazın. Ücretli pakete geçiş otomatik gerçekleşmez.')],
+      ['terms', t('Are the prices final?', 'Fiyatlar kesinleşti mi?'),
+        t('These are proposed monthly prices in USD per organization before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Kuruluş başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
+      ['volume', t('How is email volume counted?', 'E-posta adedi nasıl hesaplanıyor?'),
+        t('One update accepted for delivery to 50 addresses counts as 50 emails. Verified subscriptions are counted separately across your pages.', '50 adres için gönderimi kabul edilen bir duyuru 50 e-posta sayılır. Doğrulanmış abonelikler sayfalarınızın tamamında ayrıca sayılır.')],
+    ]],
+  ];
+}
+
+function row([key, question, answer]) {
+  return `<details id="q-${key}"><summary>${question}${icon('plus')}</summary><p>${answer}</p></details>`;
+}
+
+export function faq(t, urls) {
+  const items = questions(t).flatMap(([, entries]) => entries);
+  const featured = ['availability','gap','bars','scope','access'];
+  return `<section id="faq" class="wrap faq" aria-labelledby="faq-title">
+    <div><h2 id="faq-title">${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
+    <a class="more" href="${urls.faq}">${t('View all questions', 'Tüm sorular')}</a></div>
+    <div>${featured.map(id=>row(items.find(([key])=>key===id))).join('')}</div>
+  </section>`;
+}
+
+export function faqPage(t, urls) {
+  const sections = questions(t);
+  return `<main id="main">
+    ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
+      t('From your first service check to the last email of an incident.', 'İlk hizmet kontrolünden çözüm bildirimine kadar merak edilenler.'))}
+    <div class="wrap inset answers">
+      <div class="lookup js">
+        <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>
+        <div role="group" class="pills" aria-label="${t('Topics', 'Konular')}">
+          ${[t('All','Tümü'),...sections.map(([name])=>name)].map((name,i)=>`<button aria-pressed="${!i}">${name}</button>`).join('')}
+        </div>
+        <p class="count" role="status"></p>
+        <button class="more clear" hidden>${t('Clear search and filters', 'Aramayı ve filtreleri temizle')}</button>
+      </div>
+      ${sections.map(([name,items])=>`<section class="faq"><h2>${name}</h2><div>${items.map(row).join('')}</div></section>`).join('')}
+      <a class="more" href="${urls.pricing}#compare">${t('Compare all plans', 'Tüm paketleri karşılaştırın')}</a>
+    </div>
+    ${closing(t, urls, false)}
+  </main>`;
+}

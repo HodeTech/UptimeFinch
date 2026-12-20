@@ -1,0 +1,183 @@
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { icon } from './icons.mjs';
+import { example } from './example.mjs';
+import { identity } from './identity.mjs';
+import { why, contactPage, closing } from './pages.mjs';
+import { pricing } from './pricing.mjs';
+import { faq, faqPage } from './questions.mjs';
+
+process.chdir(fileURLToPath(new URL('.', import.meta.url)));
+mkdirSync('dist', { recursive: true });
+for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `dist/${file}`, { recursive: true });
+
+rmSync('dist/assets/uptimefinch-brand.zip', { force: true });
+execFileSync('zip', ['-q', '-X', '-r', '../dist/assets/uptimefinch-brand.zip', 'brand', 'fonts'], { cwd: 'assets' });
+
+const links = tr => ({
+  home: tr ? 'tr.html' : 'index.html',
+  why: tr ? 'neden.html' : 'why.html',
+  pricing: tr ? 'fiyatlar.html' : 'pricing.html',
+  faq: tr ? 'sss.html' : 'faq.html',
+  contact: tr ? 'iletisim.html' : 'contact.html',
+  brand: tr ? 'marka.html' : 'brand.html',
+});
+
+function header(t, tr, page) {
+  const urls = links(tr);
+  const root = page === 'home' ? '' : urls.home;
+  const nav = [
+    ['demo', 'Demo'],
+    ['why', t('Why UptimeFinch?', 'Neden UptimeFinch?')],
+    ['pricing', t('Pricing', 'Fiyatlar')],
+    ['faq', t('FAQ', 'SSS')],
+  ];
+  return `<a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a>
+  <header class="mast wrap">
+    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></a>
+    <nav id="nav" aria-label="${t('Main','Ana menü')}">
+      ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
+      <a class="narrow" href="${links(tr).brand}">${t('Brand kit', 'Marka kiti')}</a>
+      <a class="narrow" href="${urls.contact}">${t('Get in touch','İletişim')}</a>
+    </nav>
+    <div class="actions">
+      <details class="language">
+        <summary aria-label="${t('Language, English', 'Dil, Türkçe')}">${icon('globe')}${tr ? 'TR' : 'EN'}${icon('chevron')}</summary>
+        <div class="options">
+          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${links(turkish)[page]}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
+        </div>
+      </details>
+      <a class="button compact" href="${urls.contact}">${t('Get in touch','Bize ulaşın')}</a>
+      <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
+    </div>
+  </header>`;
+}
+
+function tour(t, urls) {
+  const steps = [
+    ['pulse',t('Track each service', 'Her hizmeti ayrı izleyin'),
+      t('A file upload can fail while the rest of your app works. Show customers exactly which service is affected.', 'Dosya yükleme aksasa da uygulamanızın kalanı çalışabilir. Hangi hizmetin etkilendiğini açıkça gösterin.')],
+    ['feather', t('Publish a clear update','Açık bir duyuru paylaşın'),
+      t('Review the impact in plain language. Share what people can still do, and give them a time for the next update.', 'Etkilenen işlemleri sade bir dille anlatın. Kullanıcıların neler yapabildiğini ve bir sonraki duyurunun saatini belirtin.')],
+    ['bell',t('Notify the right people','İlgili kişilere haber verin'),
+      t('Let people follow the services they use. When uploads recover, send the all-clear to the people waiting for it.', 'Herkes kullandığı hizmetleri takip edebilir. Yükleme sorunu çözüldüğünde, haber bekleyen abonelere bilgi verin.')],
+  ];
+  return `<section id="how" class="tour wrap" aria-labelledby="tour-title">
+    <div>
+      <p class="overline">${t('How it works','Nasıl çalışır?')}</p>
+      <h2 id="tour-title">${t('From first signal <br>to <em>all clear.</em>','İlk sinyalden <br><em>çözüme kadar.</em>')}</h2>
+      <div class="steps">
+        ${steps.map(([name,title,body],i)=>`<details name="steps" ${i===0?'open':''}>
+          <summary>${icon(name)}${title}${icon('plus')}</summary><p>${body}</p>
+        </details>`).join('')}
+      </div>
+      <a class="more" href="${urls.why}">${t('Why UptimeFinch?', 'Neden UptimeFinch?')}</a>
+    </div>
+    <div class="desk" aria-live="polite">
+      <article class="note">
+        <div class="postmark">${icon('pulse')}${t('Service checks','Hizmet kontrolleri')}<time>10:05 UTC</time></div>
+        <h3>${t('Uploads are slow.','Yüklemeler yavaşladı.')}</h3>
+        <p>${t('Uploading a file takes longer than usual. Existing files still open normally.', 'Dosya yüklemek normalden uzun sürüyor. Mevcut dosyalar sorunsuz açılıyor.')}</p>
+        <div class="reading">${icon('web')}${t('Web app','Web uygulaması')} <b>${t('Operational','Çalışıyor')}</b></div>
+        <div class="reading">${icon('cloud')}${t('File uploads','Dosya yükleme')} <b class="warn">${t('Degraded','Yavaşladı')}</b></div>
+      </article>
+      <article class="note" hidden>
+        <div class="postmark">${icon('feather')}${t('Public update','Durum duyurusu')}<time>10:10 UTC</time></div>
+        <h3>${t('We’re investigating.','Sorunu inceliyoruz.')}</h3>
+        <p>${t('You can still view and share files. If an upload is in progress, leave the window open while it finishes.', 'Dosyalarınızı görüntüleyebilir ve paylaşabilirsiniz. Devam eden bir yüklemeniz varsa tamamlanana kadar pencereyi açık tutun.')}</p>
+        <div class="note-foot">${t('Next update by 10:40 UTC', 'Sonraki duyuru en geç 10:40 UTC')}</div>
+      </article>
+      <article class="note" hidden>
+        <div class="postmark">${icon('mail')}${t('Subscriber email','Abone e-postası')}<time>10:32 UTC</time></div>
+        <h3>${t('Uploads are back to normal.','Yüklemeler normale döndü.')}</h3>
+        <p>${t('We verified that files are uploading at normal speed again. No action is needed.', 'Dosyaların yeniden normal hızda yüklendiğini doğruladık. Herhangi bir işlem yapmanız gerekmiyor.')}</p>
+        <div class="note-foot">${t('Following file uploads','Takip edilen hizmet · Dosya yükleme')}</div>
+      </article>
+    </div>
+  </section>`;
+}
+
+function landing(t, urls) {
+  return `<main id="main">
+    <section class="hero wrap" aria-labelledby="headline">
+      <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
+      <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
+      <div class="hero-actions">
+        <a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
+        <a class="button outline" href="#how">${t('How it works','Nasıl çalışır?')}</a>
+      </div>
+    </section>
+    ${example(t)}
+    ${tour(t, urls)}
+    ${faq(t, urls)}
+    ${closing(t, urls)}
+  </main>`;
+}
+
+const renderers = { home: landing, why, pricing, faq: faqPage, contact: contactPage, brand: identity };
+
+function render(tr, page) {
+  const t = (en, turkish) => tr ? turkish : en;
+  const lang = t('en','tr');
+  const urls = links(tr);
+  const [title, description] = {
+    home: [t('Independent status pages and incident updates', 'Bağımsız durum sayfaları ve olay duyuruları'),
+      t('Communicate service disruptions with independent status pages, daily history and service-specific updates.', 'Bağımsız durum sayfası, günlük hizmet geçmişi ve hizmete özel bildirimlerle müşterilerinizi bilgilendirin.')],
+    why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
+      t('See how a service-specific update helps customers decide what to do during an incident.', 'Bir aksaklık sırasında hizmete özel bir duyurunun müşterilerinize nasıl yardımcı olduğunu görün.')],
+    pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
+      t('Compare Launch, Team and Scale. Find the plan that fits your services, operators and audience.', 'Launch, Team ve Scale paketlerini karşılaştırın. Hizmetlerinize, ekibinize ve abone sayınıza uygun paketi bulun.')],
+    faq: [t('Frequently asked questions','Sık sorulan sorular'),
+      t('Find answers about setup, service status, notifications and pricing.', 'Kurulum, hizmet durumu, bildirimler ve fiyatlarla ilgili yanıtları bulun.')],
+    contact: [t('Contact','İletişim'),
+      t('Contact HodeTech about UptimeFinch plans, pilots and migration.', 'UptimeFinch paketleri, pilot kullanım ve geçiş için HodeTech ekibine ulaşın.')],
+    brand: [t('Brand kit','Marka kiti'),
+      t('Download the UptimeFinch logo and explore the visual identity.', 'UptimeFinch logosunu indirin ve görsel kimliği inceleyin.')],
+  }[page];
+  const interior = !['home', 'brand'].includes(page);
+  return `<!doctype html>
+<html lang="${lang}" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UptimeFinch — ${title}</title>
+  <meta name="description" content="${description}">
+  <meta name="theme-color" content="#fff6e8">
+  <meta name="robots" content="noindex">
+  <meta property="og:title" content="UptimeFinch — ${title}">
+  <meta property="og:description" content="${description}">
+  <meta property="og:image" content="assets/brand/uptimefinch-${lang}.jpg">
+  <link rel="alternate" hreflang="en" href="${links(false)[page]}">
+  <link rel="alternate" hreflang="tr" href="${links(true)[page]}">
+  <link rel="icon" href="assets/brand/uptimefinch-symbol-full.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/newsreader-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="pages.css">
+  <script defer src="site.js"></script>
+${interior ? '  <script defer src="pages.js"></script>' : ''}
+</head>
+<body class="${interior ? 'interior' : page}" data-page="${page}">
+  ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
+  ${header(t,tr,page)}
+  ${renderers[page](t, urls)}
+  <footer><div class="wrap">
+    <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
+    <span>© 2026 HodeTech</span>
+    <nav aria-label="${t('Footer', 'Alt menü')}">
+      <a href="${urls.why}">${t('Why UptimeFinch?', 'Neden UptimeFinch?')}</a>
+      <a href="${urls.pricing}">${t('Pricing', 'Fiyatlar')}</a>
+      <a href="${urls.faq}">${t('FAQ', 'SSS')}</a>
+      <a href="${urls.contact}">${t('Contact','İletişim')}</a>
+      <a href="${urls.brand}">${t('Brand kit','Marka kiti')}</a>
+    </nav>
+  </div></footer>
+</body>
+</html>`;
+}
+
+for (const tr of [false, true]) {
+  for (const [page, file] of Object.entries(links(tr))) {
+    writeFileSync(`dist/${file}`, render(tr, page));
+  }
+}
