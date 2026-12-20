@@ -1,17 +1,18 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Database } from '../db/database.ts';
-import { Database as LocalDatabase } from '../db/database.ts';
+import { publicOrigin } from '../config.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { isContractId } from '../domain/contracts.ts';
-import { DAY_MS, HOUR_MS, MINUTE_MS, parseUtc } from '../domain/time.ts';
-import { deriveKey, hmacSha256Hex, signHmacBase64Url, verifyHmacBase64Url } from '../lib/crypto.ts';
+import { HOUR_MS, MINUTE_MS, parseUtc } from '../domain/time.ts';
+import { deriveKey, signHmacBase64Url, verifyHmacBase64Url } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import type { Change, Controls } from './controls.ts';
 import type { Consent, SubscriptionRow } from './consent.ts';
 import type { PublicUpdateRow } from './editorial.ts';
-import type { LocalMailSink, SinkMessage } from './mail.ts';
+import { cleanNotices, reserveMail, type LocalMailSink, type SinkMessage } from './mail.ts';
+import type { Suppression } from './suppression.ts';
 import { pageFor, type Binding, type Scope } from './registry.ts';
 import type { StaffSession } from './staff.ts';
 import { SnapshotFiles } from './snapshots.ts';
@@ -73,50 +74,13 @@ const EXPIRY = 2 * HOUR_MS;
 const RETRIES = [1, 5, 20, 60];
 const LEASE = 30_000;
 
-class Suppression {
-  private database: LocalDatabase | undefined;
-  private readonly key: Buffer;
-
-  constructor(private readonly stores: StoreManager) {
-    this.key = deriveKey(stores.config.secret, 'uptimefinch/delivery-suppression');
-  }
-
-  get db() {
-    this.database ??= new LocalDatabase(this.stores.config.suppressionDbPath, [{ version: 1, name: 'restricted-suppression', sql: `
-      CREATE TABLE suppression (digest TEXT PRIMARY KEY, cause TEXT NOT NULL, suppressed_at INTEGER NOT NULL);
-      CREATE TABLE soft_bounces (event_id TEXT PRIMARY KEY,digest TEXT NOT NULL,received INTEGER NOT NULL);
-      CREATE INDEX soft_bounces_recent ON soft_bounces(digest,received);
-    ` }], this.stores.config.clock);
-    return this.database;
-  }
-
-  digest(address: string) { return hmacSha256Hex(this.key, JSON.stringify(['local-sink', address])); }
-  blocked(digest: string): boolean { return Boolean(this.db.get('SELECT 1 FROM suppression WHERE digest=?', [digest])); }
-
-  record(digest: string, kind: LocalFeedback['kind'], eventId: string, now: number): boolean {
-    return this.db.transaction(() => {
-      if (kind === 'soft-bounce') {
-        this.db.run('INSERT OR IGNORE INTO soft_bounces VALUES (?,?,?)', [eventId, digest, now]);
-        const count = this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM soft_bounces WHERE digest=? AND received>?', [digest, now - 7 * DAY_MS])!.n;
-        if (count >= 3) this.db.run('INSERT OR IGNORE INTO suppression VALUES (?,?,?)', [digest, kind, now]);
-      }
-      if (kind === 'hard-bounce' || kind === 'complaint') this.db.run('INSERT OR IGNORE INTO suppression VALUES (?,?,?)', [digest, kind, now]);
-      return this.blocked(digest);
-    });
-  }
-
-  close() { this.database?.close(); }
-}
-
 export class Delivery {
-  private readonly suppression: Suppression;
   private readonly bindingFiles: PublishedBindings;
   private readonly feedbackKey: Buffer;
   private readonly snapshots: SnapshotFiles;
 
   constructor(private readonly stores: StoreManager, private readonly consent: Consent, private readonly controls: Controls,
-    private readonly audit: AuditService, private readonly sink: LocalMailSink) {
-    this.suppression = new Suppression(stores);
+    private readonly audit: AuditService, private readonly sink: LocalMailSink, private readonly suppression: Suppression) {
     this.bindingFiles = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
     this.feedbackKey = deriveKey(stores.config.secret, 'uptimefinch/local-mail-feedback');
     this.snapshots = new SnapshotFiles(stores.config.snapshotDir, stores.config.clock);
@@ -141,18 +105,47 @@ export class Delivery {
       if (db.get("SELECT id FROM delivery_intents WHERE state IN ('uncertain','dispatching') LIMIT 1")) {
         throw new AppError(409, 'conflict', 'reconcile uncertain handoffs before enabling delivery');
       }
-      void this.suppression.db;
+      this.suppression.assertReady(scope.envId);
       if (db.run('UPDATE send_authority SET enabled=1,version=version+1,hold_reason=NULL,updated_at=? WHERE id=1 AND version=?',
         [this.stores.config.clock(), Number(intent.version)]).changes !== 1) throw new AppError(412, 'version', 'send authority changed');
     });
   }
 
-  hold(envId: string, reason: 'uncertain-handoff' | 'suppression-unavailable' | 'restore' | 'retired' | 'operator'): void {
-    this.stores.environment(envId).run(`UPDATE send_authority SET enabled=0,version=version+1,hold_reason=?,updated_at=? WHERE id=1
-      AND (enabled<>0 OR hold_reason IS NOT ?)`, [reason, this.stores.config.clock(), reason]);
+  hold(envId: string, reason: 'uncertain-handoff' | 'suppression-unavailable' | 'restore' | 'retired' | 'operator', actorId?: string): void {
+    const db = this.stores.environment(envId);
+    db.transaction(() => {
+      const result = db.run(`UPDATE send_authority SET enabled=0,version=version+1,hold_reason=?,updated_at=? WHERE id=1
+        AND (enabled<>0 OR hold_reason IS NOT ?)`, [reason, this.stores.config.clock(), reason]);
+      if (result.changes || actorId) this.audit.record({ scope: { envId }, actor: actorId ? { type: 'staff', id: actorId } : { type: 'system', id: 'delivery' },
+        action: 'delivery.hold', targetType: 'environment', targetId: envId, outcome: 'allowed', detail: { reason } });
+    });
   }
 
-  reconcile(envId: string, intentId: string): boolean {
+  abandonChange(scope: EnvironmentScope, intentId: string): Change {
+    const authority = this.authorityChange(scope);
+    const db = this.stores.environment(scope.envId);
+    const intent = db.get<{ updated_at: number }>("SELECT updated_at FROM delivery_intents WHERE id=? AND state='uncertain'", [intentId]);
+    if (!intent || this.sink.receipt(intentId)) throw new AppError(409, 'conflict', 'only uncertain handoffs without a receipt can be abandoned');
+    return { ...authority, action: 'delivery.abandon', targetType: 'intent', targetId: intentId, payload: [intent.updated_at, 'never-resend'] };
+  }
+
+  abandon(session: StaffSession, scope: EnvironmentScope, intentId: string, approval: string): void {
+    const change = this.abandonChange(scope, intentId);
+    this.controls.execute(session, approval, change, () => {
+      const db = this.stores.environment(scope.envId);
+      db.transaction(() => {
+        if (this.sink.receipt(intentId) || db.run(`UPDATE delivery_intents SET state='cancelled',
+          reason='abandoned-no-resend',lease_until=NULL,updated_at=? WHERE id=? AND state='uncertain' AND updated_at=?`,
+        [this.stores.config.clock(), intentId, Number(change.payload[0])]).changes !== 1) {
+          throw new AppError(409, 'conflict', 'handoff changed during review');
+        }
+        // A new send-authority request is required after the final disposition.
+        db.run('UPDATE send_authority SET version=version+1,updated_at=? WHERE id=1', [this.stores.config.clock()]);
+      });
+    });
+  }
+
+  reconcile(envId: string, intentId: string, actorId?: string): boolean {
     const receipt = this.sink.receipt(intentId);
     if (!receipt) return false;
     const db = this.stores.environment(envId);
@@ -161,6 +154,8 @@ export class Delivery {
         reason='confirmed-local-receipt',updated_at=? WHERE id=? AND state='uncertain'`,
       [receipt, this.stores.config.clock(), intentId]).changes !== 1) return false;
       this.reconcileFeedback(db, envId, intentId, receipt);
+      this.audit.record({ scope: { envId }, actor: actorId ? { type: 'staff', id: actorId } : { type: 'system', id: 'delivery' },
+        action: 'delivery.reconcile', targetType: 'intent', targetId: intentId, outcome: 'allowed' });
       return true;
     }));
   }
@@ -226,7 +221,11 @@ export class Delivery {
     const now = this.stores.config.clock();
     db.transaction(() => {
       if (db.run(`UPDATE delivery_intents SET state='uncertain',reason='lease-expired',updated_at=?
-        WHERE state='dispatching' AND lease_until<=?`, [now, now]).changes) this.hold(envId, 'uncertain-handoff');
+        WHERE state='dispatching' AND lease_until<=?`, [now, now]).changes) {
+        this.hold(envId, 'uncertain-handoff');
+        db.run(`INSERT OR IGNORE INTO notice_cleanup SELECT i.id,0 FROM delivery_intents i
+          JOIN subscriptions s ON s.id=i.subscription_id WHERE i.state='uncertain' AND (s.active=0 OR s.enrollment_epoch<>i.enrollment_epoch)`);
+      }
       db.run(`UPDATE delivery_intents SET state='expired',reason='time-limit',updated_at=? WHERE state='pending' AND expires_at<=?`, [now, now]);
     });
     let processed = 0;
@@ -246,13 +245,16 @@ export class Delivery {
       const { row } = claimed;
       this.stores.registry.transaction(() => db.transaction(() => {
         const current = this.stores.config.clock();
+        if (result.state === 'temporary' || result.state === 'rejected') {
+          this.stores.registry.run('DELETE FROM mail_reservations WHERE message_id=?', [row.id]);
+        }
         if (result.state === 'submitted' && isContractId(result.receipt) && !db.get('SELECT id FROM delivery_intents WHERE receipt=? AND id<>?', [result.receipt, row.id])) {
           db.run(`UPDATE delivery_intents SET state='submitted',receipt=?,lease_until=NULL,updated_at=? WHERE id=? AND state='dispatching'`,
             [result.receipt, current, row.id]);
           this.reconcileFeedback(db, envId, row.id, result.receipt);
         } else if (result.state === 'temporary' && row.attempts <= RETRIES.length) {
           const delay = RETRIES[row.attempts - 1]! * MINUTE_MS;
-          const due = Math.max(current + delay, Number.isFinite(result.retryAfter) ? result.retryAfter! : 0);
+          const due = Math.max(current + delay + randomInt(Math.floor(delay / 5) + 1), Number.isSafeInteger(result.retryAfter) ? result.retryAfter! : 0);
           db.run(`UPDATE delivery_intents SET state=?,due_at=?,lease_until=NULL,reason='definitive-refusal',updated_at=?
             WHERE id=? AND state='dispatching'`, [due < row.expires_at ? 'pending' : 'expired', due, current, row.id]);
         } else if (result.state === 'rejected' || result.state === 'temporary') {
@@ -261,9 +263,12 @@ export class Delivery {
           db.run("UPDATE delivery_intents SET state='uncertain',reason='receipt-unconfirmed',updated_at=? WHERE id=? AND state='dispatching'", [current, row.id]);
           this.hold(envId, 'uncertain-handoff');
         }
+        db.run(`INSERT OR IGNORE INTO notice_cleanup SELECT i.id,0 FROM delivery_intents i
+          JOIN subscriptions s ON s.id=i.subscription_id WHERE i.id=? AND (s.active=0 OR s.enrollment_epoch<>i.enrollment_epoch)`, [row.id]);
       }));
       processed += 1;
     }
+    cleanNotices(db, this.sink);
     return processed;
   }
 
@@ -302,13 +307,17 @@ export class Delivery {
       db.run("UPDATE delivery_intents SET state='suppressed',reason='suppression',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
+    if (!reserveMail(this.stores, page.scope.orgId, row.id)) {
+      db.run("UPDATE delivery_intents SET state='rejected',reason='monthly-mail-limit',updated_at=? WHERE id=?", [now, row.id]);
+      return 'skipped';
+    }
     const title = subscriber.lang === 'tr' ? page.page.title_tr : page.page.title_en;
-    const pageUrl = `http://${binding.hostname}:${this.stores.config.port}/?lang=${subscriber.lang}`;
+    const pageUrl = `${publicOrigin(this.stores.config, binding.hostname)}/?lang=${subscriber.lang}`;
     db.run(`UPDATE delivery_intents SET state='dispatching',attempts=attempts+1,lease_until=?,suppression_digest=?,updated_at=?
       WHERE id=? AND state='pending'`, [now + LEASE, digest, now, row.id]);
     return { row: { ...row, attempts: row.attempts + 1 }, message: {
       id: row.id, kind: 'notice', to: address, subject: `${title} · ${next.report_key}`,
-      text: `${next.created_at}\n${published.text}\n${pageUrl}`, pageUrl,
+      text: `${title} · ${next.report_key} · ${next.stage} · ${next.created_at}\n${published.text}\n${pageUrl}`, pageUrl,
       preferencesUrl: this.consent.managementUrl('/consent/preferences', envId, row.page_id, row.subscription_id, row.generation, row.binding_generation),
       unsubscribeUrl: this.consent.managementUrl('/consent/unsubscribe', envId, row.page_id, row.subscription_id, row.generation, row.binding_generation),
     } };
@@ -325,7 +334,7 @@ export class Delivery {
     const host = this.stores.registry.get<{ hostname: string }>(`SELECT hostname FROM host_bindings
       WHERE env_id=? AND page_id=? AND id=? AND generation=? AND state='active'`, [envId, row.page_id, row.binding_id, row.binding_generation]);
     const current = host && this.bindingFiles.find(host.hostname);
-    return current && current.id === row.binding_id && current.generation === row.binding_generation ? current : undefined;
+    return current && current.envId === envId && current.pageId === row.page_id && current.id === row.binding_id && current.generation === row.binding_generation ? current : undefined;
   }
 
   signature(envId: string, payload: LocalFeedback): string {

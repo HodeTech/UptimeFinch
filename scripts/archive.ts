@@ -9,8 +9,8 @@ import { AuditService } from '../src/services/audit.ts';
 import { Archives } from '../src/services/archive.ts';
 
 const [action, env, revision] = process.argv.slice(2);
-if (!isContractId(env) || !['capture','checkpoint','restore','retain'].includes(action ?? '')) {
-  throw new Error('usage: npm run archive -- capture|checkpoint|restore|retain ENVIRONMENT_ID [RESTORE_REVISION]');
+if (!isContractId(env) || !['capture','checkpoint','restore','retain','reconcile-suppression'].includes(action ?? '')) {
+  throw new Error('usage: npm run archive -- capture|checkpoint|restore|retain|reconcile-suppression ENVIRONMENT_ID [RESTORE_REVISION or RESTORE_DATA_DIR]');
 }
 const config = loadConfigFromEnv();
 const stores = new StoreManager(config);
@@ -20,6 +20,13 @@ try {
     console.log(JSON.stringify(archives.capture(env, action === 'checkpoint')));
   } else if (action === 'retain') {
     console.log(JSON.stringify(archives.retain(env)));
+  } else if (action === 'reconcile-suppression') {
+    if (!revision?.trim() || !fs.statSync(path.join(revision, 'registry.sqlite')).isFile()) throw new Error('provide the isolated restore directory');
+    const target = new StoreManager(createConfig({ dataDir: revision, secret: config.secret }));
+    try {
+      archives.reconcileSuppression(env, target);
+      console.log(JSON.stringify({ suppression: 'reconciled', sendAuthority: 'held' }));
+    } finally { target.close(); }
   } else {
     const selectedRevision = revision === undefined ? undefined : Number(revision);
     const archived = archives.read(env, selectedRevision);
@@ -42,7 +49,7 @@ try {
       for (const [index, admin] of admins.entries()) {
         fs.writeFileSync(path.join(isolation, `reviewer-${index+1}.json`), JSON.stringify(admin), { mode: 0o600, flag: 'wx' });
       }
-      console.log(JSON.stringify({ directory: isolation, ...restored }));
+      console.log(JSON.stringify({ directory: isolation, suppression: 'held', ...restored }));
     } finally { target.close(); }
   }
 } finally { stores.close(); }

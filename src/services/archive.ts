@@ -5,11 +5,14 @@ import type { Database, SqlValue } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { envDatabasePath } from '../config.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
-import { DAY_MS } from '../domain/time.ts';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '../domain/time.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
-import { LocalMailSink } from './mail.ts';
+import { AuditService } from './audit.ts';
+import { SnapshotFiles } from './snapshots.ts';
+import { Suppression } from './suppression.ts';
+import { cleanNotices, LocalMailSink } from './mail.ts';
 import { isContractId } from '../domain/contracts.ts';
 import type { Change, Controls } from './controls.ts';
 import { pageFor, requestProjection, type PageScope } from './registry.ts';
@@ -27,6 +30,7 @@ interface ArchiveEntry {
   revision: number;
   capturedAt: number;
   parent: string | null;
+  senderId?: string;
   tables: Record<string, string | Data[]>;
 }
 
@@ -78,6 +82,28 @@ function changes(current: Tables, previous: Tables): Tables {
     rows !== previous[name]));
 }
 
+function assertEmptyTarget(target: StoreManager, envId: string, db: Database): void {
+  const reject = () => { throw new AppError(409, 'conflict', 'isolated target is not empty'); };
+  if (target.listEnvironmentIds().some((id) => id !== envId) || target.registry.get('SELECT 1 FROM host_bindings LIMIT 1') ||
+      !target.registry.get("SELECT 1 FROM suppression_anchor WHERE id=1 AND state='new'") ||
+      fs.lstatSync(target.config.suppressionDbPath, { throwIfNoEntry: false })) reject();
+  const { publicBindingsDir, snapshotDir, mailDir, archiveDir } = target.config;
+  for (const directory of [publicBindingsDir, snapshotDir, mailDir, archiveDir]) {
+    const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
+    if (stat && (!stat.isDirectory() || fs.readdirSync(directory).length)) reject();
+  }
+  for (const name of tableNames(db)) {
+    // Migrations create exactly two default rows.
+    if (name === 'send_authority') {
+      if (!db.get(`SELECT 1 FROM send_authority WHERE id=1 AND enabled=0 AND version=0
+        AND hold_reason='unqualified' AND updated_at=0`)) reject();
+    } else if (name === 'dependency_revisions') {
+      if (!db.get(`SELECT 1 FROM dependency_revisions WHERE effective_slot=-8640000000000000 AND edges_json='[]'
+        AND (SELECT COUNT(*) FROM dependency_revisions)=1`)) reject();
+    } else if (db.get(`SELECT 1 FROM ${identifier(name)} LIMIT 1`)) reject();
+  }
+}
+
 export class Archives {
   constructor(private readonly source: StoreManager) {}
 
@@ -98,6 +124,11 @@ export class Archives {
     const directory = this.directory(envId);
     ensureDirectory(directory);
     const db = this.source.environment(envId);
+    const suppression = new Suppression(this.source);
+    let senderId: string | undefined;
+    try { senderId = suppression.senderId(); }
+    catch { /* Capture history during an outage without authorizing later sending. */ }
+    finally { suppression.close(); }
     return db.transaction(() => {
       const previous = this.read(envId);
       const now = this.source.config.clock();
@@ -109,7 +140,7 @@ export class Archives {
       const revision = (previous?.revision ?? 0) + 1;
       const entry: ArchiveEntry = {
         format: 'uptimefinch-env-2', environment: envId, organization: environment.orgId, product: environment.productId,
-        schema, revision, capturedAt: now, parent: segment ? previous.digest : null,
+        schema, revision, capturedAt: now, senderId, parent: segment ? previous.digest : null,
         tables: segment ? changes(tables, previous.tables) : tables,
       };
       const json = JSON.stringify(entry);
@@ -191,8 +222,9 @@ export class Archives {
     if (!Number.isSafeInteger(expectedThrough) || expectedThrough < archive.capturedAt) throw new AppError(422, 'invalid', 'invalid restore boundary');
     const db = target.environment(envId);
     if (version(db) !== archive.schema) throw new AppError(409, 'version', 'archive schema must match isolated target');
-    return db.transaction(() => {
-      if (db.get('SELECT id FROM pages LIMIT 1')) throw new AppError(409, 'conflict', 'isolated target is not empty');
+    if (target.config.secret !== this.source.config.secret) throw new AppError(403, 'scope', 'restore identity mismatch');
+    return target.registry.transaction(() => db.transaction(() => {
+      assertEmptyTarget(target, envId, db);
       const names = tableNames(db);
       if (names.length !== Object.keys(archive.tables).length || !names.every((name) => typeof archive.tables[name] === 'string')) {
         throw new Error('archive schema inventory mismatch');
@@ -215,16 +247,40 @@ export class Archives {
       const contactsHeld = db.run('UPDATE subscriptions SET active=0,contact_cipher=NULL,revoked_at=?,purge_at=? WHERE active=1 OR contact_cipher IS NOT NULL', [now, now]).changes;
       db.run('UPDATE consent_generations SET revoked_at=? WHERE revoked_at IS NULL', [now]);
       db.run('DELETE FROM verification_challenges');
+      db.run('DELETE FROM verification_cleanup');
+      db.run('DELETE FROM notice_cleanup');
+      target.registry.run("UPDATE suppression_anchor SET state='restore',identity=NULL,sender_id=? WHERE id=1", [archive.entry.senderId ?? null]);
       db.run("UPDATE send_authority SET enabled=0,version=version+1,hold_reason='restore',updated_at=? WHERE id=1", [now]);
       db.run("UPDATE delivery_intents SET state='uncertain',reason='restored-handoff' WHERE state='dispatching'");
       db.run("UPDATE delivery_intents SET state='cancelled',reason='reverify-consent' WHERE state='pending'");
       db.run(`INSERT INTO restore_public_holds SELECT id,?,NULL FROM pages WHERE active=1
         ON CONFLICT(page_id) DO UPDATE SET archive_revision=excluded.archive_revision,reviewed_at=NULL`, [archive.revision]);
       if (db.get('PRAGMA foreign_key_check')) throw new Error('restored environment relations did not verify');
+      for (const page of db.all<{ id: string }>('SELECT id FROM pages WHERE active=1')) {
+        const directory = safeDataPath(target.config.snapshotDir, envId, page.id);
+        ensureDirectory(directory);
+        // Only the first successful, reviewed projection can lift this independent reader fence.
+        atomicFile(path.join(directory, 'restore-hold'), 'review required\n');
+      }
       const cursor = db.get<{ last_slot: number }>('SELECT last_slot FROM evaluator_state WHERE id=1');
       return { revision: archive.revision, checkpointGapMs: expectedThrough - archive.capturedAt, contactsHeld,
         restoredWatermark: cursor ? cursor.last_slot + 60_000 : null };
-    });
+    }));
+  }
+
+  reconcileSuppression(envId: string, target: StoreManager): void {
+    const source = this.source.getActiveEnvironmentInfo(envId);
+    const restored = target.getActiveEnvironmentInfo(envId);
+    if (!source || !restored || restored.isProduction || restored.orgId !== source.orgId || restored.productId !== source.productId ||
+        !target.environment(envId).get('SELECT 1 FROM restore_public_holds LIMIT 1')) {
+      throw new AppError(403, 'scope', 'restore scope mismatch');
+    }
+    const suppression = new Suppression(this.source);
+    try {
+      suppression.reconcileRestore(target, envId);
+      new AuditService(target, target.config.clock).record({ scope: { envId }, actor: { type: 'system', id: 'archive' },
+        action: 'restore.suppression-reconciled', targetType: 'environment', targetId: envId, outcome: 'allowed' }, 'registry');
+    } finally { suppression.close(); }
   }
 
   audienceChange(scope: PageScope, visibleKeys: readonly string[], revisions: readonly string[]): Change {
@@ -254,21 +310,46 @@ export class Archives {
         for (const item of db.all<{ id: string; public_key: string }>('SELECT id,public_key FROM page_items WHERE page_id=? AND active=1', [scope.pageId])) {
           if (!approvedKeys.has(item.public_key)) db.run('UPDATE page_items SET active=0 WHERE id=?', [item.id]);
         }
-        for (const entry of db.all<{ id: string; label: string }>(`SELECT u.id, r.key || ':' || (CASE WHEN u.action='translate' THEN u.source_revision ELSE u.revision END) AS label
-          FROM updates u JOIN reports r ON r.id=u.report_id WHERE u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL`, [scope.pageId])) {
-          if (!approvedRevisions.has(entry.label)) db.run('UPDATE updates SET masked_at=created_at WHERE id=?', [entry.id]);
+        const files = new SnapshotFiles(this.source.config.snapshotDir, this.source.config.clock);
+        const entries = db.all<{ id: string; key: string; revision: number; masked_at: string | null; source_revision: number | null }>(
+          `SELECT u.id,r.key,u.revision,u.masked_at,u.source_revision FROM updates u JOIN reports r ON r.id=u.report_id
+            WHERE u.page_id=? AND u.public_visible=1 ORDER BY u.report_id,u.revision`, [scope.pageId]);
+        const accepted = new Set<string>();
+        const masks = new Map<string, number[]>();
+        for (const entry of entries) {
+          const label = `${entry.key}:${entry.revision}`;
+          if (entry.masked_at === null && approvedRevisions.has(label) &&
+              (entry.source_revision === null || accepted.has(`${entry.key}:${entry.source_revision}`))) {
+            accepted.add(label);
+          } else {
+            db.run('UPDATE updates SET masked_at=COALESCE(masked_at,created_at) WHERE id=?', [entry.id]);
+            const list = masks.get(entry.key) ?? [];
+            list.push(entry.revision);
+            masks.set(entry.key, list);
+          }
         }
-        db.run('UPDATE pages SET numeric_public_approved=0,numeric_granularity=NULL,numeric_approval_version=numeric_approval_version+1 WHERE id=?', [scope.pageId]);
+        for (const [key, revisions] of masks) files.maskRevisions(scope, key, revisions);
+        const gate = db.get<{ numeric_approval_version: number }>(`UPDATE pages SET numeric_public_approved=0,
+          numeric_approval_version=numeric_approval_version+1 WHERE id=? RETURNING numeric_approval_version`, [scope.pageId]);
+        if (!gate) throw new AppError(409, 'conflict', 'restored page unavailable');
+        files.setNumericGate(scope, gate.numeric_approval_version, false);
         requestProjection(this.source, scope, 'restored-audience-reviewed');
       });
     });
   }
 
-  retain(envId: string): { observations: number; minutes: number; delivery: number } {
+  maintain(envId: string): void {
+    const now = this.source.config.clock();
+    const current = this.read(envId);
+    if (!current || now - current.capturedAt >= HOUR_MS) this.capture(envId);
+    this.retain(envId, false);
+  }
+
+  retain(envId: string, includeRegistry = true): { observations: number; minutes: number; delivery: number } {
     const db = this.source.environment(envId);
     const now = this.source.config.clock();
     const rawCutoff = now - 7 * DAY_MS;
-    return db.transaction(() => {
+    const result = db.transaction(() => {
       const archived = this.read(envId);
       if (!archived || archived.capturedAt < now - DAY_MS) throw new AppError(409, 'conflict', 'a recent verified archive is required');
       const observations = db.run('DELETE FROM observation_receipts WHERE received<? AND slot<?', [rawCutoff, rawCutoff]).changes;
@@ -276,23 +357,37 @@ export class Archives {
       db.run('DELETE FROM evaluated_graphs WHERE slot<?', [rawCutoff]);
       db.run('DELETE FROM revised_dirty WHERE slot<?', [rawCutoff]);
       db.run('DELETE FROM delivery_feedback WHERE received_at<?', [now - 30 * DAY_MS]);
-      const mail = new LocalMailSink(this.source.config.mailDir);
-      for (const row of db.all<{ id: string }>("SELECT id FROM delivery_intents WHERE updated_at<? AND state IN ('dispatching','uncertain')", [now - 30 * DAY_MS])) {
-        mail.minimize(row.id);
-      }
-      for (const row of db.all<{ id: string }>("SELECT id FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS])) {
-        mail.remove(row.id);
-      }
+      db.run(`INSERT INTO notice_cleanup SELECT id,state NOT IN ('dispatching','uncertain') FROM delivery_intents
+        WHERE updated_at<? ON CONFLICT(id) DO UPDATE SET remove=MAX(remove,excluded.remove)`, [now - 30 * DAY_MS]);
       const delivery = db.run("DELETE FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS]).changes;
       db.run("DELETE FROM case_evidence WHERE case_id IN (SELECT id FROM cases WHERE state='closed' AND closed_at<?)", [now - 90 * DAY_MS]);
       db.run('DELETE FROM audit_events WHERE at<?', [new Date(now - 400 * DAY_MS).toISOString().replace(/\.\d{3}Z$/u, 'Z')]);
       db.run('DELETE FROM day_rollups WHERE day<?', [new Date(now - 400 * DAY_MS).toISOString().slice(0, 10)]);
-      this.pruneArchives(envId, archived.revision);
-      return { observations, minutes, delivery };
+      const cutoff = new Date(now - 400 * DAY_MS).toISOString().replace(/\.\d{3}Z$/u, 'Z');
+      const expiredReports = `SELECT r.id FROM reports r WHERE r.status='closed' AND r.closed_at<?
+        AND NOT EXISTS (SELECT 1 FROM updates u WHERE u.report_id=r.id AND u.created_at>=?)
+        AND NOT EXISTS (SELECT 1 FROM delivery_intents i WHERE i.report_id=r.id)`;
+      db.run(`DELETE FROM recovery_verifications WHERE report_id IN (${expiredReports})`, [cutoff, cutoff]);
+      db.run(`DELETE FROM updates WHERE report_id IN (${expiredReports})`, [cutoff, cutoff]);
+      db.run(`DELETE FROM reports WHERE id IN (${expiredReports})`, [cutoff, cutoff]);
+      db.run('DELETE FROM editorial_commands WHERE created_at<?', [cutoff]);
+      db.run('DELETE FROM editorial_attempts WHERE attempted_at<=?', [now - MINUTE_MS]);
+      db.run('DELETE FROM dismissal_requests WHERE expires_at<=?', [now]);
+      db.run('DELETE FROM challenge_attempts WHERE at<=?', [now - DAY_MS]);
+      db.run(`DELETE FROM consent_generations WHERE revoked_at<? AND NOT EXISTS (SELECT 1 FROM subscriptions s
+        WHERE s.id=subscription_id AND s.active=1 AND s.generation=consent_generations.generation)`, [now - 90 * DAY_MS]);
+      const obsolete = this.obsoleteArchives(envId, archived.revision);
+      return { observations, minutes, delivery, obsolete };
     });
+    // Decode and validate the full pruning decision before touching files. All removals are retryable.
+    for (const file of result.obsolete) fs.rmSync(file, { force: true });
+    cleanNotices(db, new LocalMailSink(this.source.config.mailDir));
+    if (includeRegistry) new AuditService(this.source, this.source.config.clock).retain();
+    this.source.registry.run('DELETE FROM mail_reservations WHERE period<?', [new Date(now - 31 * DAY_MS).toISOString().slice(0, 7)]);
+    return { observations: result.observations, minutes: result.minutes, delivery: result.delivery };
   }
 
-  private pruneArchives(envId: string, head: number): void {
+  private obsoleteArchives(envId: string, head: number): string[] {
     const directory = this.directory(envId);
     const files = fs.readdirSync(directory).flatMap((name) => {
       const parts = /^archive-(\d+)\.enc$/u.exec(name);
@@ -307,8 +402,6 @@ export class Archives {
       if (days.size > 7) break;
       if (days.size === 7) cutoff = file.revision;
     }
-    if (cutoff) for (const file of files) {
-      if (file.revision < cutoff) fs.rmSync(path.join(directory, file.name));
-    }
+    return files.filter((file) => file.revision < cutoff).map((file) => path.join(directory, file.name));
   }
 }

@@ -1,5 +1,8 @@
 import fs from 'node:fs';
-import { ensureDirectory, safeDataPath } from '../db/stores.ts';
+import type { Database } from '../db/database.ts';
+import { PLANS, commercialAgreement } from './commercial.ts';
+import { utcNow } from './registry.ts';
+import { ensureDirectory, safeDataPath, type StoreManager } from '../db/stores.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
 
 export function syntheticAddress(value: string): string {
@@ -65,6 +68,33 @@ export class LocalMailSink {
       atomicFile(file, JSON.stringify({ id, kind: 'notice', minimized: true }));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+
+/** Count an unresolved handoff until a definitive refusal. Serialize with the registry writer. */
+export function reserveMail(stores: StoreManager, orgId: string, id: string): boolean {
+  const agreement = commercialAgreement(stores, orgId);
+  if (!agreement) return true;
+  const period = utcNow(stores.config.clock).slice(0, 7);
+  const db = stores.registry;
+  if (db.get('SELECT 1 FROM mail_reservations WHERE message_id=? AND org_id=?', [id, orgId])) return true;
+  const used = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM mail_reservations WHERE org_id=? AND period=?', [orgId, period])!;
+  if (used.n >= PLANS[agreement.plan].email) return false;
+  db.run('INSERT INTO mail_reservations VALUES (?,?,?)', [id, orgId, period]);
+  return true;
+}
+
+/** A committed queue lets failed file operations retry without undoing revocation. */
+export function cleanNotices(db: Database, sink: LocalMailSink): void {
+  for (const row of db.all<{ id: string; remove: number }>('SELECT * FROM notice_cleanup ORDER BY rowid LIMIT 100')) {
+    try {
+      if (row.remove === 1) sink.remove(row.id);
+      else sink.minimize(row.id);
+      db.run('DELETE FROM notice_cleanup WHERE id=? AND remove=?', [row.id, row.remove]);
+    } catch {
+      // Move persistent failures behind the other pending copies.
+      db.run('UPDATE notice_cleanup SET rowid=(SELECT MAX(rowid)+1 FROM notice_cleanup) WHERE id=?', [row.id]);
     }
   }
 }

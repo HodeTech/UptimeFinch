@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { publicOrigin } from '../config.ts';
+import type { Suppression } from './suppression.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { DAY_MS, HOUR_MS } from '../domain/time.ts';
@@ -7,7 +9,7 @@ import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import { admitNewSubscription } from './commercial.ts';
-import { syntheticAddress, type LocalMailSink, type SinkMessage } from './mail.ts';
+import { cleanNotices, reserveMail, syntheticAddress, type LocalMailSink, type SinkMessage } from './mail.ts';
 import { pageFor, type Binding } from './registry.ts';
 
 const POLICY = 'consent-local-v1';
@@ -54,7 +56,8 @@ export class Consent {
   private readonly key: Buffer;
   private readonly bindings: PublishedBindings;
 
-  constructor(readonly stores: StoreManager, private readonly audit: AuditService, private readonly sink: LocalMailSink) {
+  constructor(readonly stores: StoreManager, private readonly audit: AuditService, private readonly sink: LocalMailSink,
+    private readonly suppression: Pick<Suppression, 'allows'>) {
     this.key = deriveKey(stores.config.secret, 'uptimefinch/consent-proof');
     this.bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
   }
@@ -101,7 +104,11 @@ export class Consent {
   private activeBinding(binding: Binding): boolean {
     const active = this.bindings.find(binding.hostname);
     return active?.id === binding.id && active.generation === binding.generation &&
-      active.envId === binding.envId && active.pageId === binding.pageId;
+      active.envId === binding.envId && active.pageId === binding.pageId &&
+      !!this.stores.registry.get(`SELECT 1 FROM host_bindings WHERE id=? AND env_id=? AND page_id=?
+        AND hostname=? AND generation=? AND state='active'`,
+      [binding.id, binding.envId, binding.pageId, binding.hostname, binding.generation]) &&
+      !this.stores.environment(binding.envId).get('SELECT 1 FROM restore_public_holds WHERE page_id=? AND reviewed_at IS NULL', [binding.pageId]);
   }
 
   enroll(binding: Binding, address: string, preferences: Preferences, network: string): { holdNew: boolean } {
@@ -116,12 +123,13 @@ export class Consent {
     const db = this.stores.environment(envId);
     const addressDigest = this.digest('address', envId, pageId, email);
     const now = this.stores.config.clock();
-    const networkDigest = hmacSha256Hex(this.key, `consent-network:${network}`);
+    const networkDigest = hmacSha256Hex(this.key, JSON.stringify(['consent-network', envId, pageId, network]));
     this.stores.registry.transaction(() => {
       const registry = this.stores.registry;
       registry.run('DELETE FROM consent_submit_limits WHERE at <= ?', [now - HOUR_MS]);
-      const attempts = registry.get<{ count: number }>('SELECT COUNT(*) AS count FROM consent_submit_limits WHERE network_digest = ?', [networkDigest])!.count;
-      if (attempts >= 10) throw new AppError(429, 'throttled', 'too many submissions', { retryAfterSeconds: 3600 });
+      const attempts = registry.get<{ count: number; oldest: number }>('SELECT COUNT(*) AS count,MIN(at) AS oldest FROM consent_submit_limits WHERE network_digest = ?', [networkDigest])!;
+      if (attempts.count >= 10) throw new AppError(429, 'throttled', 'too many submissions',
+        { retryAfterSeconds: Math.ceil((attempts.oldest + HOUR_MS - now) / 1000) });
       registry.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
     });
     let holdNew = false;
@@ -138,8 +146,8 @@ export class Consent {
       subject: options.lang === 'tr' ? `${title} · e-posta doğrulama` : `Verify your subscription · ${title}`,
       text: options.lang === 'tr' ? 'Bu sayfanın güncellemelerini almak için e-posta adresinizi doğrulayın.' : 'Verify your email to receive updates from this page.',
       verificationUrl };
-    const prepared = db.transaction(() => {
-      if (!this.activeBinding(binding)) return undefined;
+    const prepared = this.stores.registry.transaction(() => db.transaction(() => {
+      if (!this.activeBinding(binding) || !this.acceptsAddress(envId, email)) return undefined;
       if (holdNew && !db.get('SELECT id FROM subscriptions WHERE page_id=? AND address_digest=? AND active=1', [pageId, addressDigest])) return undefined;
       db.run('DELETE FROM challenge_attempts WHERE at <= ?', [now - DAY_MS]);
       const attempts = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM challenge_attempts WHERE page_id = ? AND address_digest = ?',
@@ -147,24 +155,30 @@ export class Consent {
       if (attempts >= 3) return undefined;
       db.run('INSERT INTO challenge_attempts VALUES (?,?,?)', [pageId, addressDigest, now]);
       const prior = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [pageId, addressDigest]);
-      db.run(`INSERT INTO verification_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      db.run(`INSERT INTO verification_challenges VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0)
         ON CONFLICT(page_id,address_digest) DO UPDATE SET id=excluded.id, contact_cipher=excluded.contact_cipher,
         verification_digest=excluded.verification_digest, management_digest=excluded.management_digest, binding_id=excluded.binding_id,
-        binding_generation=excluded.binding_generation, options_json=excluded.options_json, submitted_at=excluded.submitted_at, expires_at=excluded.expires_at, outbox_cipher=excluded.outbox_cipher`,
+        binding_generation=excluded.binding_generation, options_json=excluded.options_json, submitted_at=excluded.submitted_at, expires_at=excluded.expires_at, outbox_cipher=excluded.outbox_cipher, last_attempt=0`,
       [id, pageId, addressDigest, encryptText(this.stores.config.secret, this.contactLabel(envId, pageId, addressDigest), email),
         this.digest('verify', envId, pageId, token), this.digest('challenge', envId, pageId, token), binding.id, binding.generation,
         JSON.stringify(options), now, now + DAY_MS, encryptText(this.stores.config.secret, `uptimefinch/verify-mail/${id}`, JSON.stringify(message))]);
       if (prior) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [prior.id]);
       return true;
-    });
+    }));
     if (prepared) this.flushVerification(envId);
     return { holdNew };
+  }
+
+  private acceptsAddress(envId: string, email: string): boolean {
+    try { return this.suppression.allows(envId, email); }
+    catch { return false; } // Suppression unavailability never authorizes sending or activation.
   }
 
   flushVerification(envId: string): void {
     const db = this.stores.environment(envId);
     const now = this.stores.config.clock();
-    db.transaction(() => {
+    cleanNotices(db, this.sink);
+    this.stores.registry.transaction(() => db.transaction(() => {
       for (const row of db.all<{ id: string }>('SELECT id FROM verification_challenges WHERE expires_at <= ? LIMIT 50', [now])) {
         db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [row.id]);
         db.run('DELETE FROM verification_challenges WHERE id=? AND expires_at<=?', [row.id, now]);
@@ -173,20 +187,31 @@ export class Consent {
         try {
           this.sink.remove(row.id);
           db.run('DELETE FROM verification_cleanup WHERE id=?', [row.id]);
-        } catch { /* Retry when the local sink becomes available. */ }
+        } catch {
+          db.run('UPDATE verification_cleanup SET rowid=(SELECT MAX(rowid)+1 FROM verification_cleanup) WHERE id=?', [row.id]);
+        }
       }
       for (const row of db.all<Challenge & { outbox_cipher: string }>(
-        'SELECT * FROM verification_challenges WHERE expires_at>? AND outbox_cipher IS NOT NULL LIMIT 20', [now])) {
+        'SELECT * FROM verification_challenges WHERE expires_at>? AND outbox_cipher IS NOT NULL ORDER BY last_attempt,submitted_at,id LIMIT 20', [now])) {
         try {
+          // A suspended binding or broken copy must yield its batch slot to later requests.
+          db.run('UPDATE verification_challenges SET last_attempt=last_attempt+1 WHERE id=?', [row.id]);
           if (!this.publishedFor(envId, row)) continue;
           const message = JSON.parse(decryptText(this.stores.config.secret, `uptimefinch/verify-mail/${row.id}`, row.outbox_cipher)) as SinkMessage;
+          if (!this.suppression.allows(envId, message.to)) {
+            db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [row.id]);
+            db.run('DELETE FROM verification_challenges WHERE id=?', [row.id]);
+            continue;
+          }
+          const page = pageFor(this.stores, envId, row.page_id);
+          if (!page || !reserveMail(this.stores, page.scope.orgId, row.id)) continue;
           this.sink.put(message);
           db.run('UPDATE verification_challenges SET outbox_cipher=NULL WHERE id=?', [row.id]);
         } catch {
           // Keep the encrypted message for a later local sink attempt until challenge expiry.
         }
       }
-    });
+    }));
   }
 
   confirm(input: string): { management: string; lang: 'en' | 'tr' } | undefined {
@@ -200,6 +225,8 @@ export class Consent {
       [proof.pageId, this.digest('verify', proof.envId, proof.pageId, proof.token), proof.generation, now]);
       if (!row) return undefined;
       if (!this.publishedFor(proof.envId, row)) return undefined;
+      const email = decryptText(this.stores.config.secret, this.contactLabel(proof.envId, proof.pageId, row.address_digest), row.contact_cipher);
+      if (!this.acceptsAddress(proof.envId, email)) return undefined;
       const target = pageFor(this.stores, proof.envId, proof.pageId);
       if (!target) return undefined;
       const options = this.assertPreferences(proof, JSON.parse(row.options_json) as Preferences);
@@ -315,6 +342,22 @@ export class Consent {
     };
   }
 
+  /** A stale proof can navigate only to the still-published page generation, never to a successor. */
+  returnUrl(input: string, lang: 'en' | 'tr'): string | undefined {
+    const proof = this.decode(input);
+    if (!proof || !this.stores.getActiveEnvironmentInfo(proof.envId)) return undefined;
+    const hosts = this.stores.registry.all<{ id: string; hostname: string }>(`SELECT id,hostname FROM host_bindings
+      WHERE env_id=? AND page_id=? AND generation=? AND state='active'`, [proof.envId, proof.pageId, proof.generation]);
+    for (const host of hosts) {
+      const binding = this.bindings.find(host.hostname);
+      if (binding && binding.pageId === proof.pageId && binding.envId === proof.envId &&
+          binding.id === host.id && binding.generation === proof.generation) {
+        return `${publicOrigin(this.stores.config, binding.hostname)}/subscribe?lang=${lang}`;
+      }
+    }
+    return undefined;
+  }
+
   managementPageUrl(input: string, lang: 'en' | 'tr'): string | undefined {
     const found = this.manageProof(input);
     if (!found || found.row.active !== 1) return undefined;
@@ -325,7 +368,7 @@ export class Consent {
       WHERE id=? AND env_id=? AND page_id=? AND generation=? AND state='active'`, [generation.binding_id, proof.envId, proof.pageId, proof.generation]);
     const binding = host && this.bindings.find(host.hostname);
     if (!binding || binding.id !== generation?.binding_id || binding.generation !== proof.generation) return undefined;
-    return `http://${binding.hostname}:${this.stores.config.port}/subscribe?lang=${lang}`;
+    return `${publicOrigin(this.stores.config, binding.hostname)}/subscribe?lang=${lang}`;
   }
 
   narrow(input: string, requested: Preferences): string | undefined {
@@ -379,18 +422,18 @@ export class Consent {
     this.stores.registry.run('INSERT OR IGNORE INTO consent_removals VALUES (?,?,?,?,?)', [envId, pageId, id, generation, at]);
   }
 
-  requestDeletion(input: string): void {
-    this.endSubscription(input, true);
+  requestDeletion(input: string): boolean {
+    return this.endSubscription(input, true);
   }
 
-  withdraw(input: string): void {
-    this.endSubscription(input, false);
+  withdraw(input: string): boolean {
+    return this.endSubscription(input, false);
   }
 
-  private endSubscription(input: string, remove: boolean): void {
-    this.stores.registry.transaction(() => {
+  private endSubscription(input: string, remove: boolean): boolean {
+    const envId = this.stores.registry.transaction(() => {
       const found = this.withdrawalLookup(input);
-      if (!found) return;
+      if (!found) return undefined;
       const { proof, row } = found;
       const at = this.stores.config.clock();
       const db = this.stores.environment(proof.envId);
@@ -402,16 +445,30 @@ export class Consent {
           db.run('UPDATE consent_generations SET revoked_at=? WHERE subscription_id=? AND generation=?', [at, row.id, row.generation]);
           db.run(`UPDATE delivery_intents SET state='cancelled',reason='withdrawal',updated_at=?
             WHERE subscription_id=? AND generation=? AND state='pending'`, [at, row.id, row.generation]);
-          const pending = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
-          if (pending) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [pending.id]);
-          db.run('DELETE FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
           this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
             action: 'consent.withdrawn', targetType: 'subscription', targetId: row.id, outcome: 'allowed', detail: { generation: row.generation } });
         }
-        if (remove) db.run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
-          [`erasure-${randomUUID()}`, proof.pageId, row.id, row.generation, at]);
+        if (row.active || remove) {
+          const pending = db.get<{ id: string }>('SELECT id FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
+          if (pending) db.run('INSERT OR IGNORE INTO verification_cleanup VALUES (?)', [pending.id]);
+          db.run('DELETE FROM verification_challenges WHERE page_id=? AND address_digest=?', [proof.pageId, row.address_digest]);
+          db.run(`INSERT OR IGNORE INTO notice_cleanup SELECT id,0 FROM delivery_intents
+            WHERE subscription_id=? AND state<>'dispatching'`, [row.id]);
+        }
+        if (remove) {
+          const requestId = `erasure-${randomUUID()}`;
+          if (db.run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
+            [requestId, proof.pageId, row.id, row.generation, at]).changes) {
+            this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
+              action: 'consent.deletion-requested', targetType: 'privacy-request', targetId: requestId, outcome: 'allowed' });
+          }
+        }
       });
+      return proof.envId;
     });
+    if (!envId) return false;
+    this.flushVerification(envId);
+    return true;
   }
 
   address(envId: string, row: SubscriptionRow): string | undefined {
@@ -430,7 +487,7 @@ export class Consent {
 
   private url(path: string, proof: string): string {
     const config = this.stores.config;
-    const url = new URL(path, `http://${config.serviceHost}:${config.port}`);
+    const url = new URL(path, publicOrigin(config, config.serviceHost));
     url.searchParams.set('proof', proof);
     return url.href;
   }
