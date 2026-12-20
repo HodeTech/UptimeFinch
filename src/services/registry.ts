@@ -166,6 +166,21 @@ export class Registry {
     this.stores.registry.run('INSERT OR IGNORE INTO local_placement_slots (id) VALUES (?)', [slotId]);
   }
 
+  placementState(orgId: string, envId: string): 'pending' | 'ready' | 'retired' | 'unavailable' {
+    const db = this.stores.registry;
+    const row = db.get<{ page_id: string; ready_at: string | null }>(`SELECT h.page_id,r.ready_at FROM local_provisioning r
+      JOIN host_bindings h ON h.id=r.binding_id AND h.env_id=r.env_id JOIN environments e ON e.id=r.env_id
+      JOIN products p ON p.id=e.product_id WHERE r.env_id=? AND p.org_id=?`, [envId, orgId]);
+    if (!row) return 'unavailable';
+    if (db.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId])) return 'retired';
+    try {
+      if (this.published.environmentClosed(envId)) return 'retired';
+      if (!row.ready_at) return 'pending';
+      if (environmentStoreExists(this.stores.config, envId) && pageFor(this.stores, envId, row.page_id)) return 'ready';
+    } catch { /* Recovery must verify the private store before it can be used. */ }
+    return 'unavailable';
+  }
+
   /** Trusted offline synthetic operation. Callers must validate their manifest and own this scope. */
   provisionPage(requestId: string, input: SyntheticPage, manifestDigest: string): { scope: PageScope; slotId: string } {
     const page = this.normalize(input);

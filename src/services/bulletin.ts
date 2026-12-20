@@ -85,7 +85,7 @@ export class BulletinPublisher {
     ` }], clock);
   }
 
-  provision(hostname: string, publisher: string, title: string, mainUrl: string): string {
+  provision(hostname: string, publisher: string, title: string, mainUrl: string, stageCustody?: (token: string) => void): string {
     const host = safeHost(hostname);
     const main = safeMain(mainUrl, host);
     if (!isContractId(publisher) || !title.trim() || title.length > 240) throw new AppError(422, 'invalid', 'invalid bulletin setup');
@@ -95,6 +95,7 @@ export class BulletinPublisher {
       }
       const token = randomToken();
       const now = Math.floor(this.clock() / 1_000) * 1_000;
+      stageCustody?.(token);
       this.custody.run('INSERT INTO custody VALUES (?,?,?,1)', [host, publisher, sha256Hex(token)]);
       this.write(host, { version: 1, title, text: 'This bulletin carries dated updates during a publication interruption.',
         updated: formatUtc(now), nextCheck: formatUtc(now + DAY_MS), main, lang: 'en' });

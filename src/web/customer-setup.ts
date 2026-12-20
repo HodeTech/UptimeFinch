@@ -1,4 +1,5 @@
 import type { Context, Hono } from 'hono';
+import { parseUtc } from '../domain/time.ts';
 import { parseOnboardingManifest, type OnboardingManifest } from '../integrations/onboarding.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -44,6 +45,7 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
     const desired = new Set(manifest?.components.map(({ key }) => key));
     const path = `/staff/pages/${escapeHtml(scope.envId)}/${escapeHtml(scope.pageId)}`;
     const canManageDomain = access.grants(session.userId).some((grant) => grant.role === 'org_admin' && covers(grant, scope));
+    const now = stores.config.clock();
     return c.html(staffHtml(copy('Integration setup', 'Entegrasyon kurulumu'), `<section class="card"><div class="row">
       <a href="${path}">${copy('Back to workspace', 'Çalışma alanına dön')}</a>
       <button class="secondary" type="submit" form="manifest-form" name="locale" value="${lang === 'en' ? 'tr' : 'en'}"
@@ -75,7 +77,9 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
         `<li>${escapeHtml(lang === 'tr' ? item.label_tr : item.label_en)} <span class="muted">· ${copy('Omitted in draft', 'Taslakta yer almıyor')}</span></li>`).join('')}</ul></section>` : ''}
       <section class="card"><h2>${copy('Domain and certificate', 'Alan adı ve sertifika')}</h2>
       ${bindings.length ? `<ul class="rows">${bindings.map((binding) => `<li><strong>${escapeHtml(binding.hostname)}</strong>
-        <span class="muted"> · ${binding.state === 'active' ? copy('Binding active', 'Bağ etkin') : copy('Setup or review needed', 'Kurulum veya inceleme gerekli')}
+        <span class="muted"> · ${binding.state === 'active' && !(binding.cert_expires_at && parseUtc(binding.cert_expires_at) <= now) &&
+        !(binding.proof_verified_at && parseUtc(binding.proof_verified_at) + stores.config.hostReproveMs <= now)
+          ? copy('Binding active', 'Bağ etkin') : copy('Setup or review needed', 'Kurulum veya inceleme gerekli')}
         · ${binding.proof_verified_at ? copy('Last proof', 'Son doğrulama') + ' ' + timeTag(binding.proof_verified_at, lang) : copy('Proof pending', 'Doğrulama bekleniyor')}
         · ${binding.cert_expires_at ? copy('Certificate evidence valid until', 'Sertifika kanıtı geçerlilik sonu') + ' ' + timeTag(binding.cert_expires_at, lang)
           : copy('Certificate evidence pending', 'Sertifika kanıtı bekleniyor')}</span></li>`).join('')}</ul>` : `<p>${copy('No hostname is reserved.', 'Ayrılmış alan adı yok.')}</p>`}

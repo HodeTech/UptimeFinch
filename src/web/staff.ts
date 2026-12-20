@@ -160,7 +160,10 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       const info = stores.getEnvironmentInfo(id);
       if (!info || !grants.some((grant) => grant.orgId === info.orgId &&
           (!grant.productId || grant.productId === info.productId) && (!grant.envId || grant.envId === id))) return [];
-      return stores.environment(id).all<PageRow>('SELECT * FROM pages WHERE env_id = ? AND active = 1 ORDER BY key', [id])
+      let pages: PageRow[];
+      try { pages = stores.environment(id).all<PageRow>('SELECT * FROM pages WHERE env_id = ? AND active = 1 ORDER BY key', [id]); }
+      catch { return [`<li>${escapeHtml(info.name)} <span class="muted">· Workspace unavailable. Review its recovery record.</span></li>`]; }
+      return pages
         .filter((page) => grants.some((grant) => covers(grant, pageScope(info, page.id))))
         .map((page) => {
           const link = `/staff/pages/${escapeHtml(id)}/${escapeHtml(page.id)}`;

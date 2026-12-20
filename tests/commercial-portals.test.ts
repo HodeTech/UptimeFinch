@@ -9,6 +9,7 @@ import { randomToken, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { createPlatformRuntime, PLATFORM_SCOPE } from '../src/platform-runtime.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
+import { BulletinPublisher } from '../src/services/bulletin.ts';
 import { utcNow } from '../src/services/registry.ts';
 import type { StaffAccess } from '../src/services/staff.ts';
 import { createPlatformApp } from '../src/web/platform.ts';
@@ -78,7 +79,8 @@ test('workforce and customer portals rehearse private setup through separate ses
   runtime.flushProjections();
   assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 404);
 
-  const [account] = await runtime.staff.bootstrapOrganization(manifest.scope.orgId, accounts('customer'));
+  const [account, other] = await runtime.staff.bootstrapOrganization(manifest.scope.orgId, accounts('customer'));
+  assert.ok(account && other);
   const owner = await login(runtime.staff, account);
   const ownerHeaders = auth(customerOrigin, 'statustide-local', owner.token);
   const pageId = runtime.stores.environment(manifest.scope.envId).get<{ id: string }>('SELECT id FROM pages')?.id;
@@ -109,6 +111,24 @@ test('workforce and customer portals rehearse private setup through separate ses
   assert.match(await (await customer.request(setup, { headers: ownerHeaders })).text(), /Ad değişikliği/u);
   const wrong = { ...manifest, scope: { ...manifest.scope, orgId: 'different-tenant' } };
   assert.equal((await save(JSON.stringify(wrong), '2')).status, 422);
+  const secondOwner = await login(runtime.staff, other);
+  runtime.staff.reverify(owner.session, totpCode(account.totpSecret, clock()));
+  runtime.staff.reverify(secondOwner.session, totpCode(other.totpSecret, clock()));
+  const scope = { ...manifest.scope, pageId };
+  const binding = runtime.stores.registry.get<{ id: string }>('SELECT id FROM host_bindings WHERE env_id=?', [scope.envId]);
+  assert.ok(binding);
+  const proof = runtime.domains.renewChallenge(owner.session, scope, binding.id);
+  runtime.domains.prove(owner.session, scope, binding.id, { a: proof.challenge, b: proof.challenge });
+  runtime.domains.prepare(owner.session, scope, binding.id, { zoneControlled: true, hostname: manifest.page.hostname, expiresAt: '2026-12-02T00:00:00Z' });
+  const change = runtime.domains.change(scope, binding.id, 'activate');
+  const approval = runtime.controls.request(owner.session, change);
+  runtime.controls.approve(secondOwner.session, approval, change);
+  assert.throws(() => runtime.domains.activate(owner.session, scope, binding.id, approval), /independent bulletin/u);
+  const bulletin = new BulletinPublisher(config.bulletinDir, clock);
+  try { bulletin.provision(new URL(manifest.page.fallbackUrl).hostname, 'fixture-custodian', manifest.page.productName, `http://${manifest.page.hostname}/`); }
+  finally { bulletin.close(); }
+  runtime.domains.activate(owner.session, scope, binding.id, approval);
+  assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 200);
 });
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {

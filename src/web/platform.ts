@@ -1,5 +1,4 @@
 import { Hono, type Context } from 'hono';
-import { environmentStoreExists } from '../db/stores.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { parseOnboardingManifest, provisionOnboardingPage, type OnboardingManifest } from '../integrations/onboarding.ts';
 import { sha256Hex } from '../lib/crypto.ts';
@@ -24,6 +23,7 @@ interface SetupRequest {
   placement_slot: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  requester_grant_id: string | null;
 }
 
 export function createPlatformApp({ access, audit, registry }: ReturnType<typeof createPlatformRuntime>): Hono {
@@ -101,15 +101,16 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
       const { orgId, productId, envId } = manifest.scope;
       const digest = sha256Hex(JSON.stringify(manifest));
       db.transaction(() => {
-        access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
-        const prior = db.get<{ digest: string }>('SELECT digest FROM platform_setup_requests WHERE id=?', [input.reference]);
-        if (prior?.digest === digest) return;
+        const grant = access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
+        const prior = db.get<{ digest: string; requester_grant_id: string | null }>(
+          'SELECT digest,requester_grant_id FROM platform_setup_requests WHERE id=?', [input.reference]);
+        if (prior?.digest === digest && prior.requester_grant_id) return;
         if (prior) throw new AppError(409, 'conflict', 'This reference belongs to another manifest. Open the original request or use a new reference.');
         const createdAt = utcNow(access.stores.config.clock);
-        db.run(`INSERT INTO platform_setup_requests (id,org_id,product_id,env_id,manifest_json,digest,requested_by,created_at)
-          VALUES (?,?,?,?,?,?,?,?)`, [input.reference, orgId, productId, envId, input.manifest, digest, session.userId, createdAt]);
+        db.run(`INSERT INTO platform_setup_requests (id,org_id,product_id,env_id,manifest_json,digest,requested_by,created_at,requester_grant_id)
+          VALUES (?,?,?,?,?,?,?,?,?)`, [input.reference, orgId, productId, envId, input.manifest, digest, session.userId, createdAt, grant.id]);
         record({ id: input.reference, org_id: orgId, product_id: productId, env_id: envId, requested_by: session.userId,
-          created_at: createdAt, completed_at: null, placement_slot: null, reviewed_by: null, reviewed_at: null }, session, 'setup.request');
+          created_at: createdAt, completed_at: null, placement_slot: null, reviewed_by: null, reviewed_at: null, requester_grant_id: grant.id }, session, 'setup.request');
       });
       return c.redirect(`/staff/setup/${input.reference}`, 303);
     } catch (error) {
@@ -127,9 +128,9 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
   function review(c: Context, session: StaffSession, row: ReturnType<typeof request>, issue = '', status: 200 | 403 | 409 | 503 = 200) {
     const manifest = parseOnboardingManifest(row.manifest_json);
     const canReview = !row.completed_at && session.userId !== row.requested_by;
-    const scope = registry.stores.getActiveEnvironmentInfo(row.env_id);
-    const available = scope?.orgId === row.org_id && scope.productId === row.product_id && environmentStoreExists(registry.stores.config, row.env_id);
-    const retired = row.completed_at && registry.stores.registry.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [row.env_id]);
+    const state = registry.placementState(row.org_id, row.env_id);
+    const available = state === 'ready';
+    const retired = row.completed_at && state === 'retired';
     return c.html(staffHtml(manifest.page.productName, `<section class="card"><p><a href="/staff">Back to setup queue</a></p>
       <h2>${retired ? 'Workspace retired' : row.completed_at ? (available ? 'Private workspace ready' : 'Workspace unavailable') : 'Review private workspace'}</h2>
       ${issue ? `<p class="alert" role="alert">${escapeHtml(issue)}</p>` : ''}
@@ -158,17 +159,25 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
       return review(c, session, row, 'An independent reviewer must confirm the current request.', 403);
     }
     if (row.completed_at) return c.redirect(`/staff/setup/${row.id}`, 303);
+    const requireCurrentRequester = () => {
+      if (!row.requester_grant_id || !access.matchesGrant(row.requested_by, row.requester_grant_id, PLATFORM_SCOPE, 'org_admin')) {
+        throw new AppError(409, 'conflict', 'Requester authority changed. Submit a new request from an active administrator.');
+      }
+    };
     try {
+      requireCurrentRequester();
       access.reverify(session, field(form, 'code'));
       db.transaction(() => {
         access.requireFresh(session);
         access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
+        requireCurrentRequester();
         if (db.run('UPDATE platform_setup_requests SET reviewed_by=?,reviewed_at=? WHERE id=? AND reviewed_at IS NULL',
           [session.userId, utcNow(access.stores.config.clock), row.id]).changes) record(row, session, 'setup.approve');
       });
       db.transaction(() => {
         access.requireFresh(session);
         access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
+        requireCurrentRequester();
         if (request(row.id).completed_at) return;
         const placement = provisionOnboardingPage(registry, row.id, parseOnboardingManifest(row.manifest_json));
         if (db.run(`UPDATE platform_setup_requests SET completed_at=?,placement_slot=? WHERE id=? AND completed_at IS NULL`,

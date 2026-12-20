@@ -11,7 +11,7 @@ import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { PublicUpdateRow } from './editorial.ts';
 import { publicHistory, type PageHistory } from './history.ts';
-import { bindingFromRow, pageFor, utcNow, type Binding, type BindingRow, type PageScope } from './registry.ts';
+import { bindingFromRow, isReservedServiceHost, pageFor, utcNow, type Binding, type BindingRow, type PageScope } from './registry.ts';
 
 type Locale = 'en' | 'tr';
 
@@ -338,7 +338,7 @@ export class Projector {
         if (!row.proof_verified_at) return binding;
         const proofDeadline = parseUtc(row.proof_verified_at) + this.stores.config.hostReproveMs;
         return { ...binding, expiresAt: formatUtc(Math.min(proofDeadline, row.cert_expires_at ? parseUtc(row.cert_expires_at) : Infinity)) };
-      }).filter((binding) => this.directory.owns(binding.hostname, binding));
+      }).filter((binding) => !isReservedServiceHost(this.stores, binding.hostname) && this.directory.owns(binding.hostname, binding));
       const [first, ...aliases] = bindings;
       if (!first) throw new AppError(409, 'conflict', 'no active binding');
       return db.transaction(() => {

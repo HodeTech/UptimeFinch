@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type { StoreManager } from '../db/stores.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { validatePublicStatusV1 } from '../domain/contracts.ts';
@@ -7,6 +8,7 @@ import { randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
+import { BulletinReader } from './bulletin.ts';
 import type { Change, Controls } from './controls.ts';
 import { isReservedServiceHost, pageFor, utcNow, type PageScope } from './registry.ts';
 import type { Projector } from './snapshots.ts';
@@ -23,6 +25,7 @@ interface HostRow {
   proof_expires_at: string | null;
   proof_verified_at: string | null;
   cert_expires_at: string | null;
+  fallback_url: string | null;
 }
 
 export interface SyntheticProof {
@@ -141,6 +144,14 @@ export class Domains {
         throw new AppError(412, 'version', 'host proof changed');
       }
       this.requireRoutingOwnership(row);
+      if (this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND binding_id=?', [scope.envId, row.id])) {
+        const fallback = row.fallback_url ? new URL(row.fallback_url) : undefined;
+        const bulletins = new BulletinReader(path.join(this.stores.config.bulletinDir, 'public'), this.stores.config.clock);
+        const copy = fallback && fallback.pathname === '/' ? bulletins.copy(fallback.hostname) : undefined;
+        if (!copy || copy.withdrawn || parseUtc(copy.nextCheck) <= this.now || new URL(copy.main).hostname !== row.hostname) {
+          throw new AppError(409, 'conflict', 'Verify a current independent bulletin for this hostname before publication.');
+        }
+      }
       try {
         this.registry.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [formatUtc(this.now), id]);
         this.projector.publish(scope);

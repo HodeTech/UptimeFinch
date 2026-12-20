@@ -56,7 +56,11 @@ export class PublishedBindings {
   owns(hostname: string, binding: { envId: string; id: string; generation: number }): boolean {
     const existing = this.read(hostname);
     return existing ? existing.envId === binding.envId && existing.id === binding.id && existing.generation === binding.generation
-      : !fs.statSync(this.file(hostname), { throwIfNoEntry: false });
+      : !this.hasArtifact(hostname);
+  }
+
+  hasArtifact(hostname: string): boolean {
+    return fs.statSync(this.file(hostname), { throwIfNoEntry: false }) !== undefined;
   }
 
   private environmentFence(envId: string) {

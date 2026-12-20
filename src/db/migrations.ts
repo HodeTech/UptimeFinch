@@ -304,6 +304,18 @@ CREATE TABLE customer_manifest_drafts (
     sql: `ALTER TABLE platform_setup_requests ADD COLUMN reviewed_by TEXT;
       ALTER TABLE platform_setup_requests ADD COLUMN reviewed_at TEXT;`,
   },
+  {
+    version: 13,
+    name: 'local_enrollment_handoff_reference',
+    sql: `CREATE TABLE local_enrollment_batches (
+      org_id TEXT PRIMARY KEY REFERENCES organizations(id), directory TEXT NOT NULL UNIQUE
+    );`,
+  },
+  {
+    version: 14,
+    name: 'local_setup_request_authority',
+    sql: 'ALTER TABLE platform_setup_requests ADD COLUMN requester_grant_id TEXT;',
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
