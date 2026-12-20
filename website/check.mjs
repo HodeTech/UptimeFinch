@@ -84,6 +84,10 @@ test('Only the local journey offers sign-in and carries plan and language to sig
       assert.ok(page.includes(`href="http://localhost:8897/signin?lang=${lang ? 'tr' : 'en'}"`));
       assert.ok(page.includes('srcset="assets/brand/uptimefinch-symbol-full.svg"'));
       assert.doesNotMatch(read(file), /localhost|account-link|data-journey/);
+      assert.doesNotMatch(page, /Once registration opens|Kayıt açıldığında|We’ll email you|e-posta göndereceğiz/);
+      if (['tr', 'index', 'faq', 'sss'].includes(file)) {
+        assert.ok(page.includes(lang ? 'örnek bir e-posta adresiyle' : 'fictional .test address'));
+      }
     });
   }
   for (const [lang, prices, prefix] of [['tr', 'fiyatlar', 'kurulum-'], ['en', 'pricing', 'setup-']]) {

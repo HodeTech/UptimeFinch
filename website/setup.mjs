@@ -12,6 +12,7 @@ export function setupPreview(t, urls, plan) {
     [t('Send for review', 'İncelemeye gönderin'),
       t('Check the page in English and Turkish. Our team will review ownership and your configuration. You can track and correct your application while you wait. Review time costs no trial days.', 'Sayfanın Türkçe ve İngilizce görünümünü kontrol edin. Ekibimiz sahipliği ve ayarlarınızı incelerken başvurunuzu takip edebilir ve düzeltebilirsiniz. İnceleme süresi denemenizden düşmez.')],
     [t('Open your workspace', 'Çalışma alanınıza geçin'),
+      urls.signup ? t('Follow the review in the customer portal. When your workspace is ready, invite test teammates and rehearse an incident. This preview stays private.', 'İncelemeyi müşteri panelinden takip edin. Çalışma alanınız hazır olduğunda test ekibinizi davet edin ve örnek bir olay duyurusu hazırlayın. Önizleme gizli kalır.') :
       t('We’ll email you when it’s ready. Invite teammates, rehearse an incident and follow the DNS and HTTPS checks to publish on your domain.', 'Çalışma alanınız hazır olduğunda size e-posta göndereceğiz. Ekibinizi davet edin, örnek bir olay duyurusu hazırlayın ve kendi alan adınızda yayın için DNS ve HTTPS kontrollerini izleyin.')],
   ];
   return `<main id="main" class="wrap setup-preview">

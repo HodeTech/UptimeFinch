@@ -66,9 +66,12 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
     const suffix = copy('', '?lang=tr');
     const alternate = copy('tr', 'en');
-    const switcher = `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>`;
+    // Changing language must never replace a setup key or discard a one-time response.
+    const canSwitch = c.req.method === 'GET' && !['/staff/enroll', '/staff/rotate'].includes(c.req.path);
+    const switcher = canSwitch ? `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>` : '';
     const page = (title: string, content: string, session?: StaffSession) => staffHtml(title, content, session, lang, switcher);
-    return { copy, page, suffix, lang } as const;
+    const translation = (en: string, tr: string) => `<details lang="${alternate}"><summary>${copy('Türkçe', 'English')}</summary><p>${copy(tr, en)}</p></details>`;
+    return { copy, page, suffix, lang, translation } as const;
   }
 
   function signInHtml(c: Context, email = '', error = '') {
@@ -140,9 +143,10 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     return c.redirect(`/staff/login${localized(c).suffix}`, 303);
   });
   app.get('/staff/enroll', (c) => {
-    const { copy, page } = localized(c);
+    const { copy, page, translation } = localized(c);
     const secret = generateTotpSecret();
     return c.html(page(copy('Accept a staff invitation', 'Personel davetini kabul et'), `<p>${copy('Use the invitation delivered privately to you. Save this new setup key in your own authenticator.', 'Size iletilen özel davet kodunu kullanın. Yeni kurulum anahtarını kendi doğrulama uygulamanıza kaydedin.')}</p>
+      ${translation('Add this key to your authenticator. Enter your invitation code, a new password and a six-digit code. Reloading replaces the key.', 'Bu anahtarı doğrulama uygulamanıza ekleyin. Davet kodunuzu, yeni bir parola ve altı haneli doğrulama kodunu girin. Sayfayı yenilediğinizde anahtar değişir.')}
       <p><code>${escapeHtml(secret)}</code></p><form method="post">${hidden('secret', secret)}
       <div class="field"><label for="invite-token">${copy('One-time invitation code', 'Tek kullanımlık davet kodu')}</label>
       <input id="invite-token" type="password" name="invitation" autocomplete="off" required maxlength="43"></div>
@@ -180,7 +184,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
         <button>${copy('Claim my code', 'Kodumu al')}</button></form>`).join('') : `<p>${copy('No codes to claim.', 'Alınacak kod yok.')}</p>`}</section>`, session));
   });
   app.post('/staff/custody/claim', async (c) => {
-    const { copy, page, suffix } = localized(c);
+    const { copy, page, suffix, translation } = localized(c);
     const session = user(c);
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
@@ -189,6 +193,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     const code = access.claimCustody(session, subject);
     return c.html(page(copy('Store your code privately', 'Kodu güvenli bir yerde saklayın'), `<p>${copy('Account', 'Hesap')} ${escapeHtml(subject)}</p>
       <p><code>${escapeHtml(code)}</code></p><p>${copy('You can only see this code once.', 'Bu kodu yalnızca bir kez görüntüleyebilirsiniz.')}</p>
+      ${translation('Save this code privately before leaving. It will only be displayed once.', 'Ayrılmadan önce bu kodu güvenle saklayın. Kod yalnızca bir kez gösterilir.')}
       <a href="/staff/custody/claim${suffix}">${copy('Return to your assignments', 'Görevlerinize dönün')}</a>`, session));
   });
   app.get('/staff/recover', (c) => {
@@ -216,11 +221,12 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     }
   });
   app.get('/staff/rotate', (c) => {
-    const { copy, page, suffix } = localized(c);
+    const { copy, page, suffix, translation } = localized(c);
     const session = user(c);
     if (!session.recoveryRequired) return c.redirect(`/staff${suffix}`, 303);
     const secret = generateTotpSecret();
     return c.html(page(copy('Replace staff sign-in factors', 'Personel giriş bilgilerini yenile'), `<p>${copy('Add this setup key to a new authenticator entry.', 'Kurulum anahtarıyla doğrulama uygulamanızda yeni bir kayıt oluşturun.')}</p>
+      ${translation('Add this new key to your authenticator. Enter your new password and verification code. Reloading replaces the key.', 'Yeni anahtarı doğrulama uygulamanıza ekleyin. Yeni parolanızı ve doğrulama kodunu girin. Sayfayı yenilediğinizde anahtar değişir.')}
       <p><code>${escapeHtml(secret)}</code></p><form method="post" action="/staff/rotate${suffix}">${hidden('csrf', session.csrf)}${hidden('secret', secret)}
       <div class="field"><label for="new-password">${copy('New password', 'Yeni parola')}</label><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
       <div class="field"><label for="new-code">${copy('Code from the replacement authenticator', 'Yeni kayıttaki doğrulama kodu')}</label><input id="new-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></div>

@@ -37,9 +37,20 @@ function allowed(desk: Desk, s: StaffSession, tab: string): tab is Area {
   if (tab === 'seats') return desk.has(s.userId, 'review') || desk.has(s.userId, 'approve');
   return desk.has(s.userId, areaRole[tab as Area]);
 }
+export function searchKey(value: string) {
+  // Keep display text intact. Match both Turkish I variants in mixed-language names.
+  return value.normalize('NFC').toLowerCase().replaceAll('i\u0307', 'i').replaceAll('ı', 'i');
+}
+export function landing(desk: Desk, s: StaffSession) {
+  if (allowed(desk, s, 'seats')) return '/staff';
+  const tab = Object.keys(areaRole).find((key) => allowed(desk, s, key));
+  return tab ? '/office?tab=' + tab : '/staff/custody/claim';
+}
 export function navigation(desk: Desk, s: StaffSession, ui: View, current?: Area) {
   return (
-    ui.destination('applications', '/staff', ui.t('Applications', 'Başvurular'), !current) +
+    (allowed(desk, s, 'seats')
+      ? ui.destination('applications', '/staff', ui.t('Applications', 'Başvurular'), !current)
+      : '') +
     Object.entries(names(ui))
       .filter(([k]) => allowed(desk, s, k))
       .map(([k, name]) => ui.destination(k, '/office?tab=' + k, name, k === current))
@@ -140,7 +151,7 @@ function directory(
         WHEN c.state='active' AND c.grace IS NOT NULL AND c.until<=? THEN 'grace'
         ELSE COALESCE(c.state,'trial') END state
     FROM applications a JOIN applicants u ON a.owner=u.id JOIN terms t ON t.id=a.id LEFT JOIN contracts c ON c.id=a.id
-    WHERE a.id>? AND instr(lower(a.id||' '||a.domain||' '||u.company),?)>0)
+    WHERE a.id>? AND (?='' OR instr(uf_search(a.id||' '||a.domain||' '||u.company),?)>0))
     SELECT id,company,domain FROM scopes WHERE ?='all' OR state=? OR
       (?>0 AND state<>'closed' AND until_ms>? AND until_ms<=?) OR
       (?='failed' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=scopes.id AND o.status='failed'))
@@ -150,7 +161,8 @@ function directory(
       ops.now,
       ops.now,
       after,
-      query.toLowerCase(),
+      query,
+      searchKey(query),
       filter,
       filter,
       window || 0,
@@ -196,6 +208,7 @@ function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset:
   );
 }
 export function portfolio(ops: Operations, desk: Desk) {
+  ops.db.raw.function('uf_search', { deterministic: true }, (value) => searchKey(String(value)));
   desk.db.exec(
     'CREATE TABLE IF NOT EXISTS witnessed_seats(request TEXT PRIMARY KEY,reviewer TEXT,first_grant TEXT,approver TEXT,second_grant TEXT)'
   );
@@ -320,7 +333,7 @@ export function portfolio(ops: Operations, desk: Desk) {
         );
       });
       app.post('/office', async (c) => {
-        const f = get(await readForm(c, 8192)),
+        const f = get(await readForm(c, 16 * 1024)),
           s = user(c),
           tab = f('tab'),
           action = f('action'),

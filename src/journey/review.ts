@@ -111,7 +111,7 @@ export class Desk {
         this.db.run('INSERT OR REPLACE INTO task_search VALUES(?,?,?)', [
           row.id,
           row.version,
-          [row.id, summary.plan, summary.company, summary.domain].join(' ').toLowerCase(),
+          searchKey([row.id, summary.plan, summary.company, summary.domain].join(' ')),
         ]);
         this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version<?', [this.now, row.id, row.version]);
         this.db.run('INSERT OR IGNORE INTO inbox(id,version,digest,at) VALUES(?,?,?,?)', [
@@ -258,7 +258,7 @@ export class Desk {
     close();
   }
 }
-import { navigation, type portfolio } from './portfolio.ts';
+import { navigation, landing, searchKey, type portfolio } from './portfolio.ts';
 export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) {
   const app = new Hono();
   const { access } = desk;
@@ -273,8 +273,11 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
     if (!access.grants(s.userId).some((g) => g.orgId === PLATFORM_SCOPE.orgId && g.role === 'org_admin'))
       return c.redirect(view(c).url('/staff/custody/claim'), 303);
     access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
+    const start = extension ? landing(desk, s) : '/staff';
+    if (start !== '/staff') return c.redirect(view(c).url(start), 303);
     desk.sync();
-    const q = (c.req.query('q') ?? '').slice(0, 100).toLowerCase();
+    const q = (c.req.query('q') ?? '').slice(0, 100);
+    const term = searchKey(q);
     const cursor = Number(c.req.query('at') ?? 0);
     const after = c.req.query('after') ?? '';
     ensure(Number.isSafeInteger(cursor) && cursor >= 0);
@@ -283,7 +286,7 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
       WHERE closed IS NULL AND (at,id)>(?,?) AND instr(s.keywords,?)>0 AND
       ((? AND (assigned IS NULL OR assigned=?)) OR (? AND reviewed IS NOT NULL AND assigned<>?))
       ORDER BY at,id LIMIT 26`,
-      [cursor, after, q, Number(desk.has(s.userId, 'review')), s.userId, Number(desk.has(s.userId, 'approve')), s.userId]
+      [cursor, after, term, Number(desk.has(s.userId, 'review')), s.userId, Number(desk.has(s.userId, 'approve')), s.userId]
     );
     const last = rows[24];
     const more =
@@ -299,7 +302,7 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
       }
       if (r.assigned && r.assigned !== s.userId && !r.reviewed) continue;
       if (!desk.has(s.userId, r.reviewed && r.assigned !== s.userId ? 'approve' : 'review')) continue;
-      if (![a.company, r.id, a.domain, a.plan].some((field) => field.toLowerCase().includes(q))) continue;
+      if (![a.company, r.id, a.domain, a.plan].some((field) => searchKey(field).includes(term))) continue;
       const state =
         a.state === 'placing'
           ? t('Resume placement', 'Kuruluma devam et')

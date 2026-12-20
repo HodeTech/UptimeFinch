@@ -139,7 +139,7 @@ export function management(apps: Applications, pages?: Pages) {
       return c.html(
         page(
           t('Check your inbox', 'E-postanızı kontrol edin'),
-          `<p>${t('New accounts receive a code in the private test inbox. Existing users can sign in to resume.', 'Yeni hesapların kodu özel test kutusuna gelir. Mevcut kullanıcılar giriş yaparak devam edebilir.')}</p><nav>${link('/resume', t('Enter code', 'Kodu gir'), true)} ${link('/signin', t('Sign in', 'Giriş yap'))}</nav>`,
+          `<p>${t('New accounts receive a code in the private test inbox. Existing users can sign in to resume.', 'Yeni hesapların kodu özel test kutusuna gelir. Mevcut kullanıcılar giriş yaparak devam edebilir.')}</p><nav>${link('/resume', t('Enter code', 'Kodu gir'), true)} ${link('/signin?plan=' + p, t('Sign in', 'Giriş yap'))}</nav>`,
           true
         )
       );

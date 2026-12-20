@@ -362,6 +362,7 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .account-link { font-size: .88rem; padding-inline: .9rem }
   .mast nav { flex-wrap: wrap; gap: .3rem 1rem }
   html:not(.ready) .mast nav { padding-bottom: .8rem }
+  html:not(.ready) .mast .narrow { display: inline-flex !important }
   .wordmark img { width: 9.45rem }
   .hero { min-height: auto; padding-top: 2.1rem; padding-bottom: calc(var(--art-height) - .35rem); text-align: center; position: relative; width: 100% }
   .landscape { display: none }
@@ -404,9 +405,9 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   footer .wordmark img { width: 7.5rem }
   .palette { grid-template-columns: repeat(2,1fr) }
 }
-@media (max-width: 26rem) {
+@media (max-width: 28rem) {
   .with-account .wordmark img { width: 2.2rem; height: auto }
-  .with-account .actions { gap: .6rem }
+  .with-account .actions { gap: .6rem; margin-left: auto }
 }
 @media (max-width: 25rem) {
   .hero-actions .button { padding-inline: .92rem; font-size: .9rem; gap: .4rem }

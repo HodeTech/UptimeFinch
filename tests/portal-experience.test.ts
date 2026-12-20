@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { management } from '../src/journey/management.ts';
 import { workforce } from '../src/journey/review.ts';
 import { portfolio } from '../src/journey/portfolio.ts';
+import { randomToken } from '../src/lib/crypto.ts';
 import { setup } from './support/workspaces.ts';
 
 const customer = 'http://localhost:8787';
@@ -46,13 +47,19 @@ test('Both private portals serve the official identity at their own origin, inde
 });
 test('Localized navigation preserves admin search and limits finance controls to the right role', async (t) => {
   const j = await setup(t);
-  const { tokens } = await j.workforce();
+  const { tokens, first } = await j.workforce();
   const desk = workforce(j.desk, portfolio(j.ops, j.desk));
   const get = async (index: number, path: string) => {
     const res = await desk.request(staff + path, { headers: { cookie: 'finch-desk-local=' + tokens[index] } });
     assert.equal(res.status, 200);
     return res.text();
   };
+  const other = await j.register('author@other.test');
+  j.ops.db.run('UPDATE applicants SET company=? WHERE id IN (?,?)', ['Çınar İstanbul', j.one.owner, other.owner]);
+  j.submit(other.owner, 'other.test');
+  const query = encodeURIComponent('ÇINAR istanbul');
+  assert.match(await get(0, '/staff?lang=tr&q=' + query), /Çınar İstanbul · other.test/u);
+  assert.match(await get(0, '/office?tab=trial&q=' + query), /Çınar İstanbul/u);
   const search = await get(0, '/office?lang=tr&tab=trial&filter=trial&q=Test+%26+Co');
   assert.match(search, /lang=en&amp;tab=trial&amp;q=Test\+%26\+Co&amp;filter=trial/u);
   assert.match(search, /tab=trial&amp;lang=tr" aria-current="page"/u);
@@ -60,6 +67,30 @@ test('Localized navigation preserves admin search and limits finance controls to
   j.billing.accept(j.one.id, j.billing.quote(j.one.id, j.one.owner).invoice, j.one.owner);
   const finance = await get(1, '/office?lang=tr&tab=finance');
   assert.match(finance, /Test ödeme sonucu[^<]+<select name="kind" required><option value="" selected>Sonuç seçin/u);
+  const enrollment = await (await desk.request(staff + '/staff/enroll?lang=tr')).text();
+  assert.doesNotMatch(enrollment, /href="\?lang=en"/u);
+  j.desk.db.run("DELETE FROM capabilities WHERE subject=? AND role<>'support'", [first.userId]);
+  const start = () => desk.request(staff + '/staff?lang=tr', { headers: { cookie: 'finch-desk-local=' + tokens[0] } });
+  assert.equal((await start()).headers.get('location'), '/office?tab=support&lang=tr');
+  assert.doesNotMatch(await get(0, '/office?tab=support'), /href="\/staff\?lang=en"><svg/u);
+  j.desk.db.run('DELETE FROM capabilities WHERE subject=?', [first.userId]);
+  assert.equal((await start()).headers.get('location'), '/staff/custody/claim?lang=tr');
+});
+test('Signup confirmation keeps the same plan and copy for new and existing accounts', async (t) => {
+  const j = await setup(t);
+  const next = async (email: string) => {
+    const body = new URLSearchParams({ ...j.profile(email, 'scale'), terms: 'test-v1', password: randomToken() });
+    const result = await j.web.request(customer + '/signup?lang=tr', {
+      method: 'POST',
+      headers: { origin: customer },
+      body,
+    });
+    assert.equal(result.status, 200);
+    return result.text();
+  };
+  const html = await next('new@sample.test');
+  assert.match(html, /href="\/signin\?plan=scale&amp;lang=tr"/u);
+  assert.equal(await next(j.one.email), html);
 });
 test('Members appear once with all roles and multiline support messages remain readable', async (t) => {
   const j = await setup(t);
