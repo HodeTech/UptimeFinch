@@ -41,12 +41,12 @@ function header(t, tr, page) {
     ['faq', t('FAQ', 'SSS')],
   ];
   return `<a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a>
-  <header class="mast wrap">
-    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></a>
+  <header class="mast wrap${journey?' with-account':''}">
+    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${journey ? '<source media="(max-width: 26rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
       ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
-      <a class="narrow" href="${links(tr).brand}">${t('Brand kit', 'Marka kiti')}</a>
-      <a class="narrow" href="${urls.contact}">${t('Get in touch','İletişim')}</a>
+      <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
+      <a class="narrow" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','İletişim')}</a>
     </nav>
     <div class="actions">
       <details class="language">
@@ -55,8 +55,8 @@ function header(t, tr, page) {
           ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${links(turkish)[page]}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
-      ${journey ? `<a class="button compact" href="http://localhost:8897/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
-        `<a class="button compact" href="${urls.contact}">${t('Get in touch','Bize ulaşın')}</a>`}
+      ${journey ? `<a class="button compact account-link" href="http://localhost:8897/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
+        `<a class="button compact" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
   </header>`;
@@ -130,6 +130,7 @@ function render(tr, page) {
   const lang = t('en','tr');
   const urls = links(tr);
   const plan = plans.find(({ id }) => id === page);
+  if (journey) urls.signup = id => `http://localhost:8897/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
     t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
@@ -155,7 +156,7 @@ function render(tr, page) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
-  <meta name="theme-color" content="#fff6e8">
+  <meta name="theme-color" content="#fffaef">
   <meta name="robots" content="noindex">
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
@@ -190,15 +191,7 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 
 for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
-    let html = render(tr, page);
-    if (journey && page === 'pricing') {
-      for (const plan of plans) {
-        html = html.replaceAll(`href="${links(tr)[plan.id]}"`, `href="http://localhost:8897/signup?plan=${plan.id}&amp;lang=${tr?'tr':'en'}"`)
-          .replace(tr ? `${plan.name} kurulumunu incele` : `Preview ${plan.name} setup`, tr ? '15 günlük denemeye başvur' : 'Apply for a 15-day trial');
-      }
-      html = html.replace('data-custom=', 'data-journey data-custom=').replace('Once registration opens, each','In this local test, each')
-        .replace('Kayıt açıldığında her', 'Yerel testte her').replace('>Preview setup<','>Apply for a trial<').replace('>Kurulumu incele<','>Denemeye başvur<');
-    }
+    const html = render(tr, page);
     writeFileSync(`${destination}/${file}`, html);
   }
 }

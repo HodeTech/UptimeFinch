@@ -3,6 +3,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import qrcode from 'qrcode-generator';
 import { PLANS, PLAN_CATALOG } from '../services/commercial.ts';
 import { clientNetwork, configureHttp, readForm } from '../web/http.ts';
+import { mountPortalAssets } from '../web/portal-assets.ts';
 import { hidden } from '../web/staff-session.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import { randomToken, sha256Hex, safeEqualText } from '../lib/crypto.ts';
@@ -27,13 +28,14 @@ export function management(apps: Applications, pages?: Pages) {
       secure: config.cookieSecure,
       maxAge: token ? 1800 : 0,
     });
-  configureHttp(app);
+  configureHttp(app, config.staffOrigin);
   app.onError((e, c) => failure(e, c));
   app.use('*', async (c, next) => {
     ensure((c.req.header('host') ?? new URL(c.req.url).host) === new URL(config.staffOrigin).host, 403);
     if (c.req.method === 'POST') ensure(c.req.header('origin') === config.staffOrigin, 403);
     await next();
   });
+  mountPortalAssets(app);
   function check(s: Session, form: URLSearchParams) {
     ensure(safeEqualText(s.csrf, get(form)('csrf')), 403);
   }
@@ -71,8 +73,10 @@ export function management(apps: Applications, pages?: Pages) {
         '/signup',
         hidden('plan', p) +
           hidden('catalog', PLAN_CATALOG) +
+          '<div class="grid">' +
           input('name', t('Full name', 'Ad soyad'), '', 'autocomplete="name" maxlength="100" required') +
           input('company', t('Organization', 'Kuruluş'), '', 'autocomplete="organization" maxlength="100" required') +
+          '</div>' +
           credentials(c, true) +
           select(
             'zone',
@@ -110,7 +114,7 @@ export function management(apps: Applications, pages?: Pages) {
     return c.html(
       page(
         t('Welcome back', 'Tekrar hoş geldiniz'),
-        `<section>${form('/signin', hidden('plan', c.req.query('plan') ?? '') + credentials(c) + submit(t('Continue', 'Devam et')))}</section>${link('/signup', t('Create account', 'Hesap aç'))}`,
+        `<section>${form('/signin', hidden('plan', c.req.query('plan') ?? '') + credentials(c) + submit(t('Continue', 'Devam et')))}</section>${link(plan(c.req.query('plan') ?? '') ? '/signup?plan=' + c.req.query('plan') : '/signup', t('Create account', 'Hesap aç'))}`,
         true
       )
     );
@@ -184,7 +188,7 @@ export function management(apps: Applications, pages?: Pages) {
     return c.html(
       page(
         title,
-        `<section>${help}${form('/prove', input('code', t('Six-digit code', 'Altı haneli kod'), '', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required') + submit(t('Verify', 'Doğrula'), 'verify'))}
+        `<section>${help}${form('/prove', input('code', t('Six-digit code', 'Altı haneli kod'), '', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required') + submit(t('Verify', 'Doğrula'), 'verify'))}
       ${s.stage === 'login' && a.elevated ? `<p>${t('Lost your device? Contact the designated test custodian for independently witnessed recovery.', 'Cihazınızı kaybettiyseniz bağımsız doğrulama için yetkili test sorumlusuna başvurun.')}</p>` : ''}
       ${s.stage === 'login' && !a.elevated ? `<details><summary>${t('Lost your device?', 'Cihazınıza erişemiyor musunuz?')}</summary>${form('/prove', input('recovery', t('Recovery code', 'Kurtarma kodu')) + submit(t('Replace factor', 'Doğrulamayı yenile'), 'recover'))}</details>` : ''}</section>`,
         true

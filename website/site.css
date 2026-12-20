@@ -72,8 +72,8 @@ button, summary, input { font: inherit; cursor: pointer; color: inherit }
 button { background: transparent; border: 0; padding: 0 }
 summary { display: flex; align-items: center; list-style: none }
 summary::-webkit-details-marker { display: none }
-::selection { background: #f7c998; color: var(--ink) }
-:focus-visible { outline: 3px solid #15659a; outline-offset: 4px }
+::selection { background: var(--mist); color: var(--ink) }
+:focus-visible { outline: 3px solid var(--pine); outline-offset: 4px }
 [hidden], .narrow, .short, html:not(.ready) .js { display: none !important }
 .skip, .sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
 .skip:focus { clip-path: none; width: auto; height: auto; top: 1rem; left: 1rem; padding: .75rem; background: white; z-index: 10 }
@@ -93,7 +93,7 @@ em { color: var(--pine); font-weight: inherit }
   font-weight: 620;
   line-height: 1.3;
   letter-spacing: -.02em;
-  border-radius: 99rem;
+  border-radius: .7rem;
   text-decoration: none;
   background: var(--ink);
   border: 1px solid transparent;
@@ -111,6 +111,8 @@ em { color: var(--pine); font-weight: inherit }
 .mast nav { gap: clamp(1.7rem,3vw,3.4rem) }
 .mast nav a, .options a, footer a { text-decoration: none }
 .mast nav a { padding: .6rem 0 }
+footer :focus-visible { outline-color: var(--paper) }
+.mast picture { display: block }
 .mast nav a:hover, footer a:hover { text-decoration: underline; text-underline-offset: .38rem; text-decoration-thickness: 1px }
 .actions { gap: 1.65rem }
 .language { position: relative; font-size: .9rem }
@@ -157,8 +159,8 @@ details[open] .chevron { transform: rotate(180deg) }
 .report p { margin-top: .2rem }
 .report p span { margin: 0 .2rem }
 .report .explanation { grid-column: 2; font-size: 1rem; color: var(--ink); max-width: 47ch }
-[data-state="ok"] { --signal: #23815e; --soft: #e1f3e7; --text: #196849; --bar: #3a9c76 }
-[data-state="slow"], .bars i.slow { --signal: #b46011; --soft: #ffeecc; --text: #914408; --bar: #e7a035 }
+[data-state="ok"] { --signal: #23815e; --soft: #e1f3e7; --text: #196849; --bar: #45866b }
+[data-state="slow"], .bars i.slow { --signal: #b46011; --soft: #ffeecc; --text: #914408; --bar: #dba55f }
 [data-state="unknown"], .bars i.unknown { --signal: #596977; --soft: #e4e9eb; --text: #415361; --bar: #87959c }
 .badge { height: 3.35rem; width: 3.35rem; display: grid; place-items: center; border-radius: 100%; background: var(--soft); color: var(--signal) }
 .badge .icon { height: 2rem; width: 2rem; padding: .17rem; border: 2.5px solid currentColor; border-radius: 50%; stroke-width: 2.7 }
@@ -171,8 +173,8 @@ details[open] .chevron { transform: rotate(180deg) }
 .state::before, .legend span::before { content: ""; width: .48rem; height: .48rem; border-radius: 50%; background: var(--signal) }
 .history { position: relative; height: 1.83rem; margin-top: .6rem }
 .bars { display: flex; gap: min(.24vw,3.6px); height: 100% }
-.bars i { flex: 1; background: var(--bar,#3a9c76); border-radius: 2px; transition: opacity .15s }
-.bars .slow { background: repeating-linear-gradient(140deg, var(--bar) 0 5px,#ba6c19 5px 7px) }
+.bars i { flex: 1; background: var(--bar,#45866b); border-radius: 2px; transition: opacity .15s }
+.bars .slow { background: repeating-linear-gradient(140deg, var(--bar) 0 5px,#9c6526 5px 7px) }
 .bars .unknown { background: repeating-linear-gradient(#87959c 0 4px,#fffefa 4px 6px) }
 .history input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: crosshair }
 .history:focus-within { outline: 2px solid var(--pine); outline-offset: 3px; border-radius: 3px }
@@ -187,7 +189,7 @@ details[open] .chevron { transform: rotate(180deg) }
 .controls strong, .scenarios button { font-size: .9rem; font-weight: 600 }
 .controls strong { gap: .5rem }
 .scenarios { gap: .15rem }
-.scenarios button { color: #485c53; padding: .55rem .92rem; border-radius: 99rem; white-space: nowrap }
+.scenarios button { color: #485c53; padding: .55rem .92rem; border-radius: .7rem; white-space: nowrap }
 .scenarios button:hover { background: var(--mist) }
 .scenarios [aria-pressed="true"], .scenarios [aria-pressed="true"]:hover { color: white; background: var(--pine) }
 
@@ -356,7 +358,10 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .home { background: linear-gradient(#fff6e7 0 18rem, var(--body) 32rem) }
   .mast { min-height: 4.6rem }
   .actions { gap: .9rem }
-  .compact { display: none }
+  .compact:not(.account-link) { display: none }
+  .account-link { font-size: .88rem; padding-inline: .9rem }
+  .mast nav { flex-wrap: wrap; gap: .3rem 1rem }
+  html:not(.ready) .mast nav { padding-bottom: .8rem }
   .wordmark img { width: 9.45rem }
   .hero { min-height: auto; padding-top: 2.1rem; padding-bottom: calc(var(--art-height) - .35rem); text-align: center; position: relative; width: 100% }
   .landscape { display: none }
@@ -398,6 +403,10 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   footer span { order: 3; flex-basis: 100%; text-align: center; font-size: .84rem }
   footer .wordmark img { width: 7.5rem }
   .palette { grid-template-columns: repeat(2,1fr) }
+}
+@media (max-width: 26rem) {
+  .with-account .wordmark img { width: 2.2rem; height: auto }
+  .with-account .actions { gap: .6rem }
 }
 @media (max-width: 25rem) {
   .hero-actions .button { padding-inline: .92rem; font-size: .9rem; gap: .4rem }

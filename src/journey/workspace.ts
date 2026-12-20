@@ -37,7 +37,13 @@ export function status(ui: View, value: State) {
 }
 export function deadline(ui: View, until: number, now: number, zone = 'UTC') {
   const hours = Math.ceil(Math.max(0, until - now) / 3600000);
-  return `${ui.time(until, zone)} · ${hours < 24 ? hours + ui.t(' hours left', ' saat kaldı') : Math.ceil(hours / 24) + ui.t(' days left', ' gün kaldı')}`;
+  if (until <= now) return ui.time(until, zone);
+  const days = Math.ceil(hours / 24);
+  const remaining =
+    hours < 24
+      ? hours + ui.t(hours === 1 ? ' hour left' : ' hours left', ' saat kaldı')
+      : days + ui.t(days === 1 ? ' day left' : ' days left', ' gün kaldı');
+  return `${ui.time(until, zone)} · <strong>${remaining}</strong>`;
 }
 export function changeLabel(kind: Action, ui: View) {
   const { t } = ui;
@@ -54,7 +60,7 @@ export function changeLabel(kind: Action, ui: View) {
     rotate: t('Rotate test credentials', 'Test erişimini yenile'),
   }[kind];
 }
-function roleNames(ui: View) {
+export function roleNames(ui: View) {
   const { t } = ui;
   return {
     owner: t('Owner', 'Sahip'),
@@ -73,6 +79,12 @@ function team(pages: Pages, id: string, s: Session, ui: View, send: Send) {
     { t } = ui;
   const names = roleNames(ui);
   const roster = ops.roster(id);
+  const members = new Map<string, { email: string; roles: Role[] }>();
+  for (const { subject, email, role } of roster) {
+    const member = members.get(subject) ?? { email, roles: [] };
+    member.roles.push(role);
+    members.set(subject, member);
+  }
   const pending = ops.db.all<Invitation>("SELECT * FROM team_requests WHERE id=? AND expires>? AND state='pending'", [
     id,
     ops.now,
@@ -83,20 +95,21 @@ function team(pages: Pages, id: string, s: Session, ui: View, send: Send) {
   );
   return `<section><h2>${t('Team and roles', 'Ekip ve roller')} · ${ops.seats(id)} / ${PLANS[ops.billing.state(id).plan].staff}</h2>
    <p>${t('Two administrators, two publishers and a responder are required for local publication. One person can hold several roles.', 'Yerel yayın için iki yönetici, iki yayıncı ve bir müdahale görevlisi gerekir. Bir kişi birden fazla rol üstlenebilir.')}</p>
-   ${roster
-     .map(
-       (m) =>
-         `<article>${esc(m.email)} · ${names[m.role]}${
-           m.role !== 'owner' && m.subject !== s.subject
-             ? send(
-                 'remove',
-                 t('Request removal', 'Rolü kaldırma talebi'),
-                 hidden('target', m.subject) + hidden('role', m.role)
-               )
-             : ''
-         }</article>`
-     )
-     .join('')}
+   ${Array.from(members, ([subject, member]) => {
+     const removable = member.roles.filter((role) => role !== 'owner' && subject !== s.subject);
+     const actions = removable
+       .map((role) =>
+         send(
+           'remove',
+           t('Request removal', 'Rolü kaldırma talebi') + ' · ' + names[role],
+           hidden('target', subject) + hidden('role', role)
+         )
+       )
+       .join('');
+     return `<article class="member"><div class="row"><strong>${esc(member.email)}</strong>
+      ${member.roles.map((role) => `<span class="tag">${names[role]}</span>`).join('')}</div>
+      ${actions ? `<details><summary>${t('Manage roles', 'Rolleri yönet')}</summary>${actions}</details>` : ''}</article>`;
+   }).join('')}
    ${removals
      .filter((r) => r.issuer !== s.subject && r.target !== s.subject)
      .map((r) =>
@@ -168,7 +181,7 @@ function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean
     <section><h2>${t('Domains and integration', 'Alan adları ve entegrasyon')}</h2><p>${esc(a.host)} · ${t('DNS and TLS pending', 'DNS ve TLS bekleniyor')}</p>
     <p>${esc(local.page.hostname)} · ${t('local test', 'yerel test')}</p>
     <p>${t('Independent bulletin', 'Bağımsız bülten')} · <a href="${esc(local.page.fallbackUrl)}">${esc(local.page.fallbackUrl)}</a></p>
-    ${m.components.map((c) => `<article>${esc(c.labels[ui.lang])} · ${esc(c.source.kind)}</article>`).join('')}
+    ${m.components.map((c) => `<article>${esc(c.labels[ui.lang])} · ${esc(localState(c.source.kind, ui))}</article>`).join('')}
     ${result ? `<p>${ui.time(result.at)} · ${result.stored} ${t('stored', 'kayıt')} · ${result.duplicates} ${t('duplicates', 'tekrar')}</p>` : ''}
     ${!binding && m.components.some((c) => c.source.kind !== 'manual') ? `<div class="row">${send('prepare', t('Prepare test source', 'Test kaynağını hazırla'))}${send('signal', t('Send first minute', 'İlk dakikayı gönder'))}${send('rotate', changeLabel('rotate', ui))}</div>` : ''}
     ${admin && !binding && pages.ops.coverage(id) ? send('bind', changeLabel('bind', ui)) : ''}
@@ -214,7 +227,10 @@ function correctionFeedback(ui: View, issue: string | undefined) {
         'Taslak kaydedildi. Geçmişteki kaydı, aşamayı ve düzeltilecek son sürümü kontrol edin.'
       );
     case 'interval':
-      return t('Draft saved. Keep the maintenance window unchanged and check the original services.', 'Taslak kaydedildi. Bakım aralığını değiştirmeyin ve ilk hizmet seçimini kontrol edin.');
+      return t(
+        'Draft saved. Keep the maintenance window unchanged and check the original services.',
+        'Taslak kaydedildi. Bakım aralığını değiştirmeyin ve ilk hizmet seçimini kontrol edin.'
+      );
     case 'notice':
       return t(
         'Draft saved. Keep the original services, or explicitly request a corrective notice if test email is available.',
@@ -325,15 +341,47 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
         )
         .join('')}</section>`;
 }
+export function localState(value: string, { t }: View) {
+  const labels: Record<string, [string, string]> = {
+    service: ['Service', 'Hizmet'],
+    access: ['Access', 'Erişim'],
+    billing: ['Billing', 'Ödeme'],
+    priority: ['Priority', 'Öncelik'],
+    urgent: ['Urgent', 'Acil'],
+    normal: ['Normal', 'Normal'],
+    customer: ['Customer', 'Müşteri'],
+    support: ['Support', 'Destek'],
+    open: ['Open', 'Açık'],
+    closed: ['Closed', 'Kapalı'],
+    waiting: ['Awaiting reply', 'Yanıt bekliyor'],
+    resolved: ['Resolved', 'Çözüldü'],
+    submitted: ['Submitted', 'Gönderildi'],
+    placing: ['Provisioning', 'Hazırlanıyor'],
+    cancelled: ['Cancelled', 'İptal edildi'],
+    refunded: ['Refunded', 'İade edildi'],
+    settled: ['Paid', 'Ödendi'],
+    failed: ['Failed', 'Başarısız'],
+    pending: ['Pending', 'Beklemede'],
+    quoted: ['Quote', 'Teklif'],
+    disputed: ['Disputed', 'İtiraz edildi'],
+    sent: ['Sent', 'Gönderildi'],
+    uncertain: ['Unconfirmed', 'Teyit bekliyor'],
+    dispatching: ['Sending', 'Gönderiliyor'],
+    manual: ['Manual updates', 'Elle güncelleme'],
+    traffic: ['Aggregate', 'Toplu ölçüm'],
+    probe: ['HTTPS check', 'HTTPS kontrolü'],
+  };
+  return Object.hasOwn(labels, value) ? t(...labels[value]!) : value;
+}
 export function invoices(orders: ReturnType<Billing['history']>, ui: View, billing: Billing) {
   return orders
     .map(
-      (o) => `<article><strong>${money(o.amount)}</strong> · ${esc(o.status)} · ${ui.time(o.issued)}<br>
+      (o) => `<article><strong>${money(o.amount)}</strong> · ${esc(localState(o.status, ui))} · ${ui.time(o.issued)}<br>
     <p>${PLANS[o.plan].name} · ${ui.time(o.period_start)} → ${ui.time(o.period_end)}</p>
     <small>${esc(o.invoice)} · ${ui.t('Refunded', 'İade')} ${money(o.refunded)}</small>
       ${billing
         .events(o.invoice)
-        .map((e) => `<p>${ui.time(e.at)} · ${esc(e.kind)} · ${money(e.amount)}</p>`)
+        .map((e) => `<p>${ui.time(e.at)} · ${esc(localState(e.kind, ui))} · ${money(e.amount)}</p>`)
         .join('')}</article>`
     )
     .join('');
@@ -408,14 +456,14 @@ export function conversation(data: ReturnType<OperationsTicket>, ui: View, staff
       ? { reopen: t('Reopen', 'Yeniden aç') }
       : { reply: t('Reply', 'Yanıt') };
   const key = hidden('ticket', item.ticket) + hidden('version', item.version);
-  return `<section><h2>${esc(item.subject)} · ${esc(item.state)}</h2>
-    ${messages.map((r) => `<article class="${r.internal ? 'notice' : ''}">${r.internal ? t('Internal', 'İç not') : esc(r.author)} · ${ui.time(r.at)}<p>${esc(r.body)}</p></article>`).join('')}
+  return `<section><h2>${esc(item.subject)} · ${esc(localState(item.state, ui))}</h2>
+    ${messages.map((r) => `<article class="${r.internal ? 'notice' : ''}">${r.internal ? t('Internal', 'İç not') : esc(localState(r.author, ui))} · ${ui.time(r.at)}<p class="message">${esc(r.body)}</p></article>`).join('')}
     ${send(
       'reply',
       t('Send response', 'Yanıtla'),
       key +
         select('kind', t('Action', 'İşlem'), publicActions) +
-        input('body', t('Public reply', 'Müşterinin göreceği yanıt'))
+        `<label>${staff ? t('Reply visible to customer', 'Müşterinin göreceği yanıt') : t('Your reply', 'Yanıtınız')}<textarea name="body" rows="3" maxlength="1500" required></textarea></label>`
     )}
     ${
       staff
@@ -451,7 +499,7 @@ function help(pages: Pages, id: string, s: Session, ui: View, send: Send, offset
         ...(finance ? { billing: t('Billing', 'Ödeme') } : {}),
       }) +
       select('priority', t('Priority', 'Öncelik'), { normal: t('Normal', 'Normal'), urgent: t('Urgent', 'Acil') }) +
-      input('body', t('Message · omit private data', 'Mesaj · özel veri eklemeyin'))
+      `<label>${t('Message · omit private data', 'Mesaj · özel veri eklemeyin')}<textarea name="body" rows="4" maxlength="1500" required></textarea></label>`
   )}</section>
     ${tickets.length > 25 ? nextPage(ui, '/workspace?id=' + id + '&tab=support', offset) : ''}${tickets
       .slice(0, 25)
@@ -582,31 +630,44 @@ export function mountWorkspace(
         t('Overview', 'Genel bakış'),
         () => {
           const stats = pages.stats(id);
+          const ready = ops.coverage(id);
           const read = binding
-            ? `<a href="http://${esc(binding.hostname)}:8899/">${t('Open local status page', 'Yerel durum sayfasını aç')}</a>`
-            : t('Private preview', 'Özel önizleme');
-          return `<section><h2>${esc(ui.lang === 'en' ? record.title_en : record.title_tr)}</h2>${read}
-       <p>${t('Page revision', 'Sayfa sürümü')} ${record.editorial_version} · ${t('Last projection', 'Son yayın')} ${record.last_published_revision}</p>
-       <p>${t('Test reader requirements', 'Test yayını koşulları')} · ${ops.coverage(id) ? t('Team ready', 'Ekip hazır') : t('Assign two administrators, two publishers and a responder.', 'İki yönetici, iki yayıncı ve bir müdahale görevlisi atayın.')}</p>
+            ? `<a class="button" href="http://${esc(binding.hostname)}:8899/?lang=${ui.lang}">${t('Open local status page', 'Yerel durum sayfasını aç')}</a>`
+            : `<span class="tag">${t('Private preview', 'Özel önizleme')}</span>`;
+          const help = !ready
+            ? t(
+                'Assign two administrators, two publishers and a responder.',
+                'İki yönetici, iki yayıncı ve bir müdahale görevlisi atayın.'
+              )
+            : t('Team ready', 'Ekip hazır');
+          return `<section class="overview"><div class="record"><h2>${esc(ui.lang === 'en' ? record.title_en : record.title_tr)}</h2>${read}</div>
+       <dl class="metrics">
+         <div><dt>${t('Services', 'Hizmetler')}</dt><dd>${m.components.length}</dd></div>
+         <div><dt>${t('Page revision', 'Sayfa sürümü')}</dt><dd>${record.editorial_version}</dd></div>
+         <div><dt>${t('Last published revision', 'Son yayınlanan sürüm')}</dt><dd>${binding ? record.last_published_revision : '—'}</dd></div>
+       </dl>
        ${
          !binding
            ? `<details><summary>${t('Preview services', 'Hizmetleri önizle')}</summary>${pages
                .presentation(id)
                .components.map(
-                 (c) => `<p>${esc(c.labels[ui.lang])} · ${t('Unknown until verified', 'Doğrulanana kadar bilinmiyor')}</p>`
+                 (c) =>
+                   `<p class="record">${esc(c.labels[ui.lang])}<small>${t('Unknown until verified', 'Doğrulanana kadar bilinmiyor')}</small></p>`
                )
                .join('')}</details>`
            : ''
-       }
-       ${admin ? link(path + '&tab=team', t('Manage seats', 'Ekibi yönet')) : ''}</section>
+       }</section>
+       <div class="grid"><section><h2>${t('Publication requirements', 'Yayın koşulları')}</h2><p>${help}</p>
+       ${admin ? (!binding && ready ? link(path + '&tab=settings', t('Review page settings', 'Sayfa ayarlarını incele')) : link(path + '&tab=team', t('Manage seats', 'Ekibi yönet'))) : ''}</section>
        ${
          admin || editor || has('privacy')
-           ? `<section><h2>${t('Test delivery', 'Test gönderimi')}</h2><p>${stats.subscribers} ${t('verified subscriptions', 'doğrulanmış abonelik')} · ${stats.sender ? t('Sink enabled', 'Test kutusu etkin') : t('Held', 'Beklemede')}</p>
-       ${stats.delivery.map((r) => esc(r.state) + ' · ' + r.n).join(' / ')}
+           ? `<section><div class="record"><h2>${t('Test delivery', 'Test gönderimi')}</h2><span class="tag">${stats.sender ? t('Sink enabled', 'Test kutusu etkin') : t('Held', 'Beklemede')}</span></div>
+       <p>${stats.subscribers} ${t('verified subscriptions', 'doğrulanmış abonelik')}</p>
+       ${stats.delivery.map((r) => esc(localState(r.state, ui)) + ' · ' + r.n).join(' / ')}
        ${admin ? stats.uncertain.map((r) => `<article>${esc(r.id)}${send('reconcile', t('Check test receipt', 'Test makbuzunu kontrol et'), hidden('intent', r.id))}${send('abandon', changeLabel('abandon', ui), hidden('data', r.id))}</article>`).join('') : ''}
        ${admin && binding && !stats.uncertain.length ? (stats.sender ? send('hold', t('Hold messages', 'Gönderimi durdur')) : send('sender', changeLabel('sender', ui))) : ''}</section>`
            : ''
-       }
+       }</div>
        ${pending(pages, id, s, ui, send, admin, has('publisher'), pagination(c))}`;
         },
       ],
@@ -618,17 +679,18 @@ export function mountWorkspace(
     if (has('billing')) tabs.billing = [t('Billing', 'Ödemeler'), () => finance(pages, id, ui, send, pagination(c))];
     tabs.support = [t('Support', 'Destek'), () => help(pages, id, s, ui, send, pagination(c))];
     ensure(Object.hasOwn(tabs, tab), 403);
+    const [title, render] = tabs[tab]!;
     return c.html(
-      page(
-        m.page.productName,
-        `${link('/applications', t('Platforms', 'Platformlar'))} · ${esc(ops.apps.get(id).domain)}
-    ${admin || has('billing') ? `<p><span class="tag">${PLANS[term.plan].name} · ${status(ui, term.state)}</span> ${deadline(ui, term.grace ?? term.until, ops.now, ops.apps.accounts.account(s.subject).zone)}</p>` : ''}
-    <nav>${Object.entries(tabs)
-      .map(([key, [name]]) =>
-        key === tab ? `<span class="tag" aria-current="page">${name}</span>` : link(path + '&tab=' + key, name)
-      )
-      .join('')}</nav>${tabs[tab]![1]()}`
-      )
+      page(title, render(), {
+        context: `<div class="tenant">${link('/applications', t('All platforms', 'Tüm platformlar'))}<strong>${esc(m.page.productName)}</strong><small>${esc(ops.apps.get(id).domain)}</small></div>`,
+        nav: Object.entries(tabs)
+          .map(([key, [name]]) => ui.destination(key, path + '&tab=' + key, name, key === tab))
+          .join(''),
+        meta:
+          admin || has('billing')
+            ? `<div class="term"><span class="tag">${PLANS[term.plan].name} · ${status(ui, term.state)}</span> ${term.state === 'closed' ? '' : deadline(ui, term.grace ?? term.until, ops.now, ops.apps.accounts.account(s.subject).zone)}</div>`
+            : '',
+      })
     );
   });
   app.post('/workspace', async (c) => {

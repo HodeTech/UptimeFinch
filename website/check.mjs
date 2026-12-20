@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { plans } from './offers.mjs';
 
@@ -71,5 +72,25 @@ test('One 15-day offer per platform across every plan and locale', () => {
       assert.match(html, /no automatic charge|otomatik ödeme alınmaz/i);
     }
     assert.equal(read(prices).match(/15 (days|gün)<\/td>/g)?.length, plans.length);
+  }
+});
+
+test('Only the local journey offers sign-in and carries plan and language to signup', () => {
+  execFileSync(process.execPath, ['build.mjs', '--journey'], { cwd: new URL('.', import.meta.url) });
+  const local = name => readFileSync(new URL(`../artifacts/journey-site/${name}.html`, import.meta.url), 'utf8');
+  for (const pair of pairs) {
+    pair.forEach((file, lang) => {
+      const page = local(file);
+      assert.ok(page.includes(`href="http://localhost:8897/signin?lang=${lang ? 'tr' : 'en'}"`));
+      assert.ok(page.includes('srcset="assets/brand/uptimefinch-symbol-full.svg"'));
+      assert.doesNotMatch(read(file), /localhost|account-link|data-journey/);
+    });
+  }
+  for (const [lang, prices, prefix] of [['tr', 'fiyatlar', 'kurulum-'], ['en', 'pricing', 'setup-']]) {
+    for (const {id} of plans) {
+      const link = `href="http://localhost:8897/signup?plan=${id}&amp;lang=${lang}"`;
+      assert.ok(local(prices).includes(link));
+      assert.ok(local(prefix + id).includes(link));
+    }
   }
 });

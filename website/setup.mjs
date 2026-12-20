@@ -18,7 +18,7 @@ export function setupPreview(t, urls, plan) {
     <div>
       <p class="overline">${t('Setup preview', 'Kurulum önizlemesi')}</p>
       <h1>${t(`Getting started <br>with <em>${name}.</em>`, `<em>${name}</em> ile <br>ilk adımlar.`)}</h1>
-      <p>${t('Registration is closed during private testing. Explore the steps below or contact us about a pilot.', 'Kapalı test sırasında kayıt alınmıyor. Kurulum adımlarını inceleyebilir veya pilot kullanım için bize yazabilirsiniz.')}</p>
+      <p>${urls.signup ? t('Continue to the private test with a fictional account. No real messages or payments.', 'Özel teste örnek bir hesapla devam edin. Gerçek gönderim veya ödeme yapılmaz.') : t('Registration is closed during private testing. Explore the steps below or contact us about a pilot.', 'Kapalı test sırasında kayıt alınmıyor. Kurulum adımlarını inceleyebilir veya pilot kullanım için bize yazabilirsiniz.')}</p>
       <ol>${steps.map(([title, detail], index) => `<li><details name="setup" ${index ? '' : 'open'}>
         <summary><span aria-hidden="true">0${index + 1}</span>${title}${icon('plus')}</summary>
         <p>${detail}</p></details></li>`).join('')}</ol>
@@ -29,7 +29,7 @@ export function setupPreview(t, urls, plan) {
         `${pages} durum sayfası · Sayfa başına ${components} hizmet · ${seats} ekip üyesi`)}</p>
       <strong>${t(`${trialDays} days free`, `${trialDays} gün ücretsiz deneme`)}</strong>
       <p>${t('Once per customer and platform, starting when the approved workspace is ready. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanı hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
-      <a class="button" href="${urls.contact}?plan=${id}">${icon('mail')}${t('Ask about a pilot', 'Pilot kullanım için yazın')}</a>
+      <a class="button" href="${urls.signup ? urls.signup(id) : urls.contact + '?plan=' + id}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : icon('mail') + t('Ask about a pilot', 'Pilot kullanım için yazın')}</a>
       <a class="more" href="${urls.pricing}#${id}">${t('Compare plans', 'Paketleri karşılaştır')}</a>
     </aside>
   </main>`;

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { PLANS } from '../services/commercial.ts';
 import { PLATFORM_SCOPE } from '../platform-runtime.ts';
 import type { StaffAccess, StaffSession } from '../services/staff.ts';
 import { escapeHtml as esc } from '../web/html.ts';
@@ -261,7 +262,7 @@ import { navigation, type portfolio } from './portfolio.ts';
 export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) {
   const app = new Hono();
   const { access } = desk;
-  const { user } = mountStaffSession(app, access, 'UptimeFinch · Administration', 'finch-desk');
+  const { user } = mountStaffSession(app, access, 'finch-desk');
   extension?.mount(app, user);
   app.onError((e, c) => failure(e, c, true));
   app.get('/', (c) => c.redirect(view(c).url('/staff/login'), 303));
@@ -307,8 +308,8 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
             : r.assigned
               ? t('Assigned to you', 'Size atandı')
               : t('Unassigned', 'Atama bekliyor');
-      cards.push(`<article><span class="tag">${state}</span><h3>${esc(a.company)} · ${esc(a.domain)} · ${a.plan}</h3>
-        <p>${time(r.at)} · #${r.version}</p>${
+      cards.push(`<article class="record"><div><h2>${esc(a.company)} · ${esc(a.domain)}</h2>
+        <small>${PLANS[a.plan].name} · ${time(r.at)} · #${r.version}</small></div><span class="tag">${state}</span>${
           r.assigned
             ? link('/decision?id=' + r.id, t('Review', 'İncele'))
             : form(
@@ -320,8 +321,14 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
     return c.html(
       page(
         t('Applications', 'Başvurular'),
-        `<nav>${extension ? navigation(desk, s, view(c, s.csrf, true)) : ''}${link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri'))}</nav><section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
-      <p>${time(desk.now)}</p>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${more}</section>`
+        `<form method="get" class="search">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}${q || after ? link('/staff', t('Clear', 'Temizle')) : ''}</form>
+        <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${more}</section>`,
+        {
+          nav: extension
+            ? navigation(desk, s, view(c, s.csrf, true))
+            : link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri')),
+          meta: time(desk.now),
+        }
       )
     );
   });
@@ -356,9 +363,9 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
     return c.html(
       page(
         m.page.productName,
-        `${link('/staff', t('Queue', 'Kuyruk'))} · ${current.plan} · #${version} · ${id}
+        `<div class="context">${link('/staff', t('Queue', 'Kuyruk'))} · ${PLANS[current.plan].name} · #${version} <details><summary>${t('Application reference', 'Başvuru numarası')}</summary><small>${esc(id)}</small></details></div>
       <section><h2>${esc(current.domain)} → ${esc(current.host)}</h2>
-      <p>${
+      <p class="notice">${
         current.proof
           ? t(
               'Test ownership, eligibility and source checks passed.',
@@ -371,7 +378,7 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
       }</p>
       <p>${current.nomination ? t('Second administrator nominated.', 'İkinci yönetici adayı var.') : t('No second administrator yet.', 'İkinci yönetici henüz yok.')}</p>
       ${current.previous ? `<p>${t('Previous', 'Önceki')} · ${esc(current.previous.domain)} → ${esc(current.previous.host)} · ${esc(current.previous.locale)} · ${current.previous.plan} ${current.previous.changed ? t('Nominee changed', 'Aday değişti') : ''}</p>` : ''}
-      <p>${t('Page language', 'Sayfa dili')} · ${esc(current.locale)}</p>
+      <p>${t('Page language', 'Sayfa dili')} · ${current.locale === 'tr' ? 'Türkçe' : 'English'}</p>
       ${comparison(current.prior ?? current.manifest, current.manifest, ui)}${preview(m, ui)}
       <p>${t('Private only. No DNS, sending or charge.', 'Yalnızca özel erişim. DNS, gönderim veya tahsilat yok.')}</p>
       ${(current.state === 'placing' ? !mine : current.proof) ? form('/decision', keys + action) : ''}</section>

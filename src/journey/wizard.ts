@@ -1,4 +1,4 @@
-import { status } from './workspace.ts';
+import { roleNames, status, localState } from './workspace.ts';
 import { minute } from './identity.ts';
 import type { Pages } from './pages.ts';
 import type { Invitation } from './operations.ts';
@@ -29,7 +29,7 @@ export function comparison(old: string, updated: string, ui: View) {
     .map((s, i) => {
       const m = parseOnboardingManifest(s);
       return `<div><h3>${i || old === updated ? t('Proposed', 'Önerilen') : t('Saved', 'Kayıtlı')}</h3>${esc(m.page.productName)}
-      <ul>${m.components.map((c) => `<li>${esc(c.labels.en)} / ${esc(c.labels.tr)} · ${esc(c.source.kind)}${c.source.kind === 'probe' ? ' · ' + esc(c.source.url) : ''}</li>`).join('')}</ul>
+      <ul>${m.components.map((c) => `<li>${esc(c.labels.en)} / ${esc(c.labels.tr)} · ${esc(localState(c.source.kind, ui))}${c.source.kind === 'probe' ? ' · ' + esc(c.source.url) : ''}</li>`).join('')}</ul>
       <details><summary>JSON v1</summary><pre>${esc(JSON.stringify(m, null, 2))}</pre></details></div>`;
     })
     .join('')}</div>`;
@@ -66,7 +66,7 @@ function steps(a: Application, ui: View, step: number) {
     t('Page & team', 'Sayfa ve ekip'),
     t('Review', 'Kontrol'),
   ];
-  const nav = `<nav>${titles
+  const nav = `<nav class="steps" aria-label="${t('Setup progress', 'Kurulum adımları')}">${titles
     .map((name, i) =>
       i + 1 === step
         ? `<span class="tag" aria-current="step">${i + 1}. ${name}</span>`
@@ -126,7 +126,7 @@ function steps(a: Application, ui: View, step: number) {
   const primary = step === 4 ? t('Submit for review', 'İncelemeye gönder') : t('Save and continue', 'Kaydet ve devam et');
   return (
     nav +
-    `<div class="grid"><section><h2>${titles[step - 1]}</h2>${form('/apply', fields(a) + hidden('step', step) + (step === 2 ? '<button hidden>Enter</button>' : '') + body + `<p>${submit(primary, step === 4 ? 'submit' : 'next')}</p>`)}
+    `<div class="wizard"><section><h2>${titles[step - 1]}</h2>${form('/apply', fields(a) + hidden('step', step) + (step === 2 ? '<button hidden>Enter</button>' : '') + body + `<p>${submit(primary, step === 4 ? 'submit' : 'next')}</p>`)}
     ${
       a.domain
         ? `<details><summary>${t('Import or download JSON', 'JSON yükle veya indir')}</summary><p>${link('/template?id=' + a.id, t('Download scoped v1 template', 'Başvurunuza özel v1 şablonunu indirin'))}</p>
@@ -135,6 +135,16 @@ function steps(a: Application, ui: View, step: number) {
     }</section>
     <div>${preview(m, ui)}<p>${t('Private until approved. Your 15 days start at readiness.', 'Onaya kadar size özel. 15 gününüz çalışma alanınız hazır olunca başlar.')}</p></div></div>`
   );
+}
+function applicationState(state: Application['state'], { t }: View) {
+  return {
+    draft: t('Draft', 'Taslak'),
+    submitted: t('Under review', 'İnceleniyor'),
+    changes: t('Changes requested', 'Düzeltme istendi'),
+    declined: t('Declined', 'Reddedildi'),
+    placing: t('Preparing workspace', 'Çalışma alanı hazırlanıyor'),
+    ready: t('Ready', 'Hazır'),
+  }[state];
 }
 export function wizard(
   app: Hono,
@@ -145,7 +155,8 @@ export function wizard(
 ) {
   app.get('/applications', (c) => {
     const s = ready(c);
-    const { page, t, form, link, time } = view(c, s.csrf);
+    const ui = view(c, s.csrf);
+    const { page, t, form, link, time } = ui;
     const list = apps.db.all<Application>('SELECT * FROM applications WHERE owner=? ORDER BY rowid DESC', [s.subject]);
     const workspaces = pages
       ? apps.db.all<{ id: string; domain: string }>(
@@ -191,12 +202,15 @@ export function wizard(
             )
             .map(
               (i) =>
-                `<section><h2>${esc(i.domain)}</h2>${esc(i.role)} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + (s.issued + 5 * minute <= apps.now ? input('fresh', t('New authenticator code', 'Yeni doğrulama kodu')) : '') + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
+                `<section><h2>${esc(i.domain)}</h2>${roleNames(ui)[i.role]} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + (s.issued + 5 * minute <= apps.now ? input('fresh', t('New authenticator code', 'Yeni doğrulama kodu')) : '') + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
             )
             .join('') +
           list
             .filter((a) => !pages || a.state !== 'ready')
-            .map((a) => `<section>${link('/apply?id=' + a.id, a.domain || a.id)} · ${PLANS[a.plan].name}</section>`)
+            .map(
+              (a) =>
+                `<section class="record"><div><h2>${esc(a.domain || t('New platform', 'Yeni platform'))}</h2><small>${PLANS[a.plan].name} · ${applicationState(a.state, ui)}</small></div>${link('/apply?id=' + a.id, a.state === 'draft' ? t('Continue setup', 'Kuruluma devam et') : t('View application', 'Başvuruyu görüntüle'), true)}</section>`
+            )
             .join('') +
           (list.some((a) => !['ready', 'declined'].includes(a.state))
             ? ''
@@ -233,7 +247,7 @@ export function wizard(
       ui = view(c, s.csrf);
     const { page, link, t, form } = ui;
     const a = apps.get(c.req.query('id') ?? '', s.subject);
-    const header = `${link('/applications', t('Platforms', 'Platformlar'))} · ${PLANS[a.plan].name} · #${a.version} <small>${a.id}</small>`;
+    const header = `<div class="context">${link('/applications', t('Platforms', 'Platformlar'))} · ${PLANS[a.plan].name} · #${a.version} <details><summary>${t('Application reference', 'Başvuru numarası')}</summary><small>${esc(a.id)}</small></details></div>`;
     if (a.state === 'draft') {
       const step = Number(c.req.query('step') ?? a.step);
       ensure(Number.isInteger(step) && step >= 1 && step <= a.step);

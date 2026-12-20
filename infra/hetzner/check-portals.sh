@@ -125,5 +125,9 @@ if bash install-commercial-test.sh; then exit 1; fi
 [[ ! -e /reject && ! -e /run/uptimefinch-commercial-maintenance && ! -e "$workforce/enrollment" ]]
 curl -q -fsS -H 'Host: test-management.uptimefinch.com' http://127.0.0.1:18790/staff/login | grep -q 'Staff sign-in'
 curl -q -fsS -H 'Host: test-admin.uptimefinch.com' http://127.0.0.1:18791/staff/login | grep -q 'Workforce sign-in'
+for asset in portal.css logo.svg symbol.svg ridge.webp dm-sans.woff2 newsreader.woff2; do
+  curl -q -fsS -o /dev/null -H 'Host: test-management.uptimefinch.com' "http://127.0.0.1:18790/ui/$asset"
+  curl -q -fsS -o /dev/null -H 'Host: test-admin.uptimefinch.com' "http://127.0.0.1:18791/ui/$asset"
+done
 check_placement
 echo 'Verified isolated portal installation, placement, upgrade and rollback.'

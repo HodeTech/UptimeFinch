@@ -4,29 +4,32 @@ import { field, hidden } from '../web/staff-session.ts';
 import { AppError } from '../lib/errors.ts';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
-const styles = `*{box-sizing:border-box}body{margin:0;background:#f7f8f3;color:#152f2c;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
-header,nav,.row,footer{display:flex;flex-wrap:wrap;align-items:center;gap:1rem}header{justify-content:space-between;padding:1.1rem 5vw;border-bottom:1px solid #d9e3dc}
-header b{letter-spacing:-.04em;font-size:1.25rem}header b:before{content:'◒';margin-right:.5rem;color:#118060}
-main{margin:clamp(1rem,5vw,4rem) auto;padding:0 1rem;max-width:67rem}.narrow{max-width:35rem}
-h1{font:500 clamp(2rem,5vw,3.4rem)/1.12 Georgia,serif;letter-spacing:-.035em;margin:.8rem 0 1.4rem}h2{font-size:1.22rem;margin-top:0}h3{font-size:1rem}
-a,summary{color:#006047;text-underline-offset:.22em}summary{cursor:pointer}small,footer,.soft{color:#4c645f}small{font-size:.9rem}
-nav{margin:1.2rem 0}nav a[aria-current],.tag{background:#dff1df;color:#185139;border-radius:.55rem;padding:.32rem .65rem;font-weight:600}
-section,fieldset{border:1px solid #d9e3dc;border-radius:1.2rem;background:white;padding:clamp(1rem,3vw,1.85rem);margin:1rem 0;min-width:0}
-fieldset{border-radius:.7rem}article{border-top:1px solid #e1eae4;padding:1rem 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}
-.grid>*{min-width:0}input,button,textarea,select,.button{font:inherit;border-radius:.6rem;padding:.65rem .8rem;max-width:100%;border:1px solid #849b94;background:#fff;color:inherit}
-input:not([type=checkbox]),select,textarea{width:100%;display:block;margin-top:.35rem}input[type=checkbox]{width:1.2rem;height:1.2rem;vertical-align:middle}
-label{display:block;margin:.85rem 0;font-weight:550}label>*{font-weight:400}button,.button{display:inline-block;background:#005644;color:#fff;border:none;font-weight:600;cursor:pointer;text-decoration:none}
-button:hover,.button:hover{background:#043b34}.secondary{background:#e4ede7;color:#12392e}.secondary:hover{background:#cfdfd4}
-:focus-visible{outline:3px solid #785916;outline-offset:4px}.notice{padding:1rem;border-left:.24rem solid #936216;background:#fff5d9}
-svg{width:15rem;max-width:100%;height:auto}pre,code{white-space:pre-wrap;word-break:break-all}details{margin:1rem 0}footer{margin:2rem 0;font-size:.9rem}
-.skip{position:absolute;left:-500px}.skip:focus{position:static}time{font-variant-numeric:tabular-nums}.phone{max-width:23rem}
-@media(max-width:35rem){.row{gap:.6rem}header{gap:.5rem}button,.button{min-height:44px}nav{gap:.75rem}section{padding:.95rem}}`;
+import { portalHead, portalHeader } from '../web/portal.ts';
+
+const paths: Record<string, string> = {
+  home: 'M3 4h7v6H3z M14 4h7v6h-7z M3 14h7v6H3z M14 14h7v6h-7z',
+  team: 'M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M16 4a3.5 3.5 0 0 1 0 6.5 M18 13a5 5 0 0 1 4 5v2',
+  settings: 'M3 4h18v16H3z M3 9h18 M9 9v11',
+  incident: 'M3 12h4l3-9 4 18 3-9h4',
+  billing: 'M3 5h18v14H3z M3 10h18 M7 15h3',
+  support: 'M21 11a8 8 0 0 1-8 8H9l-5 3v-7a8 8 0 0 1 7-12h2a8 8 0 0 1 8 8Z M9 9h7 M9 13h4',
+  applications: 'M4 4h16l2 11v5H2v-5Z M2 14h6l1 2h6l1-2h6 M8 8h8',
+  portfolio: 'M3 21h18 M5 21V4h10v17 M15 9h4v12 M9 8h2 M9 12h2 M9 16h2',
+  trial: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
+  audit: 'M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h3',
+  custody: 'M3 5l9-3 9 3v6q0 7-9 11-9-4-9-11Z M8 12l3 3 5-6',
+};
+interface Sidebar {
+  nav: string;
+  context?: string;
+  meta?: string;
+}
 export const input = (name: string, title: string, value = '', attrs = 'required') =>
   `<label>${esc(title)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
 export const submit = (text: string, action = '', secondary = false) =>
   `<button ${action ? `name="action" value="${action}"` : ''} class="${secondary ? 'secondary' : ''}">${esc(text)}</button>`;
 export const select = (name: string, title: string, items: Record<string, string>, current = '') =>
-  `<label>${esc(title)}<select name="${name}">${Object.entries(items)
+  `<label>${esc(title)}<select name="${name}"${Object.hasOwn(items, '') ? ' required' : ''}>${Object.entries(items)
     .map(([key, value]) => `<option value="${esc(key)}" ${key === current ? 'selected' : ''}>${esc(value)}</option>`)
     .join('')}</select></label>`;
 const formatTime = (lang: string, at: number, zone = 'UTC') =>
@@ -49,20 +52,41 @@ export function view(c: Context, csrf = '', staff = false) {
     `<a href="${esc(url(path))}" class="${primary ? 'button' : ''}">${esc(title)}</a>`;
   const form = (path: string, body: string, file = false) =>
     `<form method="post" action="${esc(url(path))}" ${file ? 'enctype="multipart/form-data"' : ''}>${hidden('csrf', csrf)}${body}</form>`;
-  const page = (title: string, content: string, narrow = false, switchLanguage = true) => {
+  const destination = (key: string, path: string, label: string, current = false) => {
+    const d = paths[key === 'finance' ? 'billing' : key === 'operations' ? 'incident' : key === 'seats' ? 'team' : key];
+    return `<a href="${esc(url(path))}"${current ? ' aria-current="page"' : ''}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>${esc(label)}</a>`;
+  };
+  const page = (title: string, content: string, layout: boolean | Sidebar = false, switchLanguage = true) => {
     const alternate = new URLSearchParams({ lang: t('tr', 'en') });
     for (const k of ['plan', 'id', 'step', 'tab', 'page', 'draft', 'issue']) {
       const v = c.req.query(k);
       if (v && /^[a-z0-9-]+$/u.test(v)) alternate.set(k, v);
     }
+    if (staff && ['/office', '/staff'].includes(c.req.path)) {
+      for (const name of ['q', 'filter', 'after', 'at']) {
+        const value = c.req.query(name);
+        if (value && value.length <= 100) alternate.set(name, value);
+      }
+    }
+    const language = switchLanguage
+      ? `<a lang="${t('tr', 'en')}" href="${c.req.method === 'POST' ? (staff ? '/staff' : '/resume') : ''}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>`
+      : '';
+    const signout = csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : '';
+    const home = staff ? '/staff' : csrf ? '/resume' : '/signin';
+    const header = portalHeader(lang, staff, url(home), language + signout);
+    const entry = layout === true && ['/signup', '/signin'].includes(c.req.path);
+    const sidebar = typeof layout === 'object' ? layout : null;
+    const heading = `<h1>${esc(title)}</h1>`;
+    const body = sidebar
+      ? `<div class="console"><nav class="rail" aria-label="${t('Main navigation', 'Ana menü')}">${sidebar.context ?? ''}${sidebar.nav}</nav>
+      <main tabindex="-1" id="main"><div class="page-title">${heading}${sidebar.meta ?? ''}</div>${content}</main></div>`
+      : `<main tabindex="-1" id="main" class="${layout ? 'narrow' : ''}">${entry ? ' <div class="entry"><div>' : ''}${heading}${content}${entry ? '</div></div>' : ''}</main>`;
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>${esc(title)} · UptimeFinch</title><style>${styles}</style></head><body>
-      <a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a><header><b>UptimeFinch ${staff ? t('· Administration', '· Yönetim ekibi') : ''}</b>
-      <div class="row"><small>${t('Private test', 'Özel test')}</small>${switchLanguage ? `<a lang="${t('tr', 'en')}" href="${c.req.method === 'POST' ? (staff ? '/staff' : '/resume') : ''}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>` : ''}
-      ${csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : ''}</div></header>
-      <main id="main" class="${narrow ? 'narrow' : ''}"><h1>${esc(title)}</h1>${content}<footer>${t('Use test data only. No real messages or charges.', 'Yalnızca test verisi kullanın. Gerçek gönderim veya tahsilat yapılmaz.')}</footer></main></body></html>`;
+      <title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey">
+      <a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a><header>${header}</header>
+      ${body}<footer>${t('Use test data only. No real messages or charges.', 'Yalnızca test verisi kullanın. Gerçek gönderim veya tahsilat yapılmaz.')}</footer></body></html>`;
   };
-  return { t, lang, url, link, page, form, time: (at: number, zone?: string) => formatTime(lang, at, zone) };
+  return { t, lang, url, link, page, form, destination, time: (at: number, zone?: string) => formatTime(lang, at, zone) };
 }
 export type View = ReturnType<typeof view>;
 export function failure(error: Error, c: Context, staff = false) {

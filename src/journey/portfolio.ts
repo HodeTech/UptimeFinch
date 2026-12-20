@@ -9,7 +9,7 @@ import type { Correction } from './billing.ts';
 import { ensure, minute } from './identity.ts';
 import { type Operations, type Ticket, type Invitation } from './operations.ts';
 import { pagination, nextPage, get, input, submit, view, select, type View } from './view.ts';
-import { conversation, deadline, invoices, status } from './workspace.ts';
+import { conversation, deadline, invoices, status, localState, roleNames } from './workspace.ts';
 
 type Area = 'portfolio' | 'trial' | 'finance' | 'support' | 'audit' | 'operations' | 'seats';
 const areaRole: Record<Area, Capability> = {
@@ -38,12 +38,14 @@ function allowed(desk: Desk, s: StaffSession, tab: string): tab is Area {
   return desk.has(s.userId, areaRole[tab as Area]);
 }
 export function navigation(desk: Desk, s: StaffSession, ui: View, current?: Area) {
-  return Object.entries(names(ui))
-    .filter(([k]) => allowed(desk, s, k))
-    .map(([k, name]) =>
-      current === k ? `<span class="tag" aria-current="page">${name}</span>` : ui.link('/office?tab=' + k, name)
-    )
-    .join(' ');
+  return (
+    ui.destination('applications', '/staff', ui.t('Applications', 'Başvurular'), !current) +
+    Object.entries(names(ui))
+      .filter(([k]) => allowed(desk, s, k))
+      .map(([k, name]) => ui.destination(k, '/office?tab=' + k, name, k === current))
+      .join('') +
+    ui.destination('custody', '/staff/custody/claim', ui.t('Recovery assignments', 'Kurtarma görevleri'))
+  );
 }
 function authorized(desk: Desk, actor: string, role: Capability) {
   return (
@@ -95,7 +97,8 @@ function finances(ops: Operations, id: string, ui: View, send: Send) {
           hidden('id', id) +
             hidden('invoice', o.invoice) +
             hidden('version', o.version) +
-            select('kind', o.invoice, {
+            select('kind', t('Test payment outcome', 'Test ödeme sonucu') + ' · ' + o.invoice, {
+              '': t('Select outcome', 'Sonuç seçin'),
               settled: t('Paid', 'Ödendi'),
               failed: t('Failed', 'Başarısız'),
               cancelled: t('Confirmed void', 'İptal teyit edildi'),
@@ -161,14 +164,16 @@ function directory(
     .slice(0, 25)
     .map((r) => {
       const term = ops.billing.state(r.id);
-      return `<section><h2>${esc(r.company)} · ${esc(r.domain)}</h2><small>${r.id}</small>
-      <p><span class="tag">${esc(term.plan)} · ${status(ui, term.state)}</span> ${deadline(ui, term.grace ?? term.until, ops.now)}</p>
+      return `<section class="customer"><div class="record"><div><h2>${esc(r.company)}</h2>${esc(r.domain)}</div>
+      <span class="tag">${esc(term.plan[0]!.toUpperCase() + term.plan.slice(1))} · ${status(ui, term.state)}</span></div>
+      <p>${t('Term end', 'Dönem sonu')} · ${term.state === 'closed' ? ui.time(term.until) : deadline(ui, term.grace ?? term.until, ops.now)}</p>
+      <details><summary>${t('Customer reference', 'Müşteri referansı')}</summary><code>${r.id}</code></details>
       ${area === 'trial' ? terms(ops, r.id, s.userId, ui, send) : ''}${area === 'finance' ? finances(ops, r.id, ui, send) : ''}</section>`;
     })
     .join('');
-  return `<form action="/office" method="get">${hidden('tab', area)}${hidden('lang', lang)}<div class="grid">
+  return `<form class="search" action="/office" method="get">${hidden('tab', area)}${hidden('lang', lang)}<div class="grid">
      ${input('q', t('Name, domain or reference', 'Ad, alan adı veya referans'), query, 'maxlength="100"')}${select('filter', t('Status or time remaining', 'Durum veya kalan süre'), filters, filter)}</div>
-     ${submit(t('Filter', 'Filtrele'))}</form>${results || `<p>${t('No matching customers.', 'Eşleşen müşteri yok.')}</p>`}
+     ${submit(t('Filter', 'Filtrele'))}${query || filter !== 'all' || after ? link('/office?tab=' + area, t('Clear', 'Temizle')) : ''}</form>${results || `<p>${t('No matching customers.', 'Eşleşen müşteri yok.')}</p>`}
      ${rows.length > 25 && more ? link('/office?tab=' + area + '&q=' + encodeURIComponent(query) + '&filter=' + filter + '&after=' + more.id, t('Next page', 'Sonraki sayfa')) : ''}`;
 }
 function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset: number) {
@@ -185,7 +190,7 @@ function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset:
       .map((q) =>
         q.agent === s.userId && q.access_until > ops.now
           ? conversation(ops.ticket(q.ticket, s.userId, true), ui, true, send)
-          : `<section><h2>${esc(q.category)} · ${esc(q.priority)}</h2>${ui.time(q.changed)}${send('claim', t('Claim for 30 minutes', '30 dakika üstlen'), hidden('ticket', q.ticket))}</section>`
+          : `<section><h2>${esc(localState(q.category, ui))} · ${esc(localState(q.priority, ui))}</h2>${ui.time(q.changed)}${send('claim', t('Claim for 30 minutes', '30 dakika üstlen'), hidden('ticket', q.ticket))}</section>`
       )
       .join('') + (queue.length > 25 ? nextPage(ui, '/office?tab=support', offset) : '')
   );
@@ -214,7 +219,7 @@ export function portfolio(ops: Operations, desk: Desk) {
       app.get('/office', (c) => {
         const s = user(c),
           ui = view(c, s.csrf, true),
-          { t, link, form, page } = ui;
+          { t, form, page } = ui;
         desk.access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
         const tab = c.req.query('tab') ?? 'portfolio';
         ensure(allowed(desk, s, tab), 403);
@@ -248,7 +253,7 @@ export function portfolio(ops: Operations, desk: Desk) {
           )
             .map(
               (a) =>
-                `<article>${ui.time(a.at)} · ${esc(a.action)}<br><small>${esc(a.actor)} → ${esc(a.target)}</small></article>`
+                `<article><strong>${esc(a.action)}</strong> · ${ui.time(a.at)}<details><summary>${t('Event details', 'İşlem ayrıntıları')}</summary><small>${t('Actor', 'İşlemi yapan')} · ${esc(a.actor)}<br>${t('Target', 'Hedef')} · ${esc(a.target)}</small></details></article>`
             )
             .join('');
         else if (tab === 'operations')
@@ -258,7 +263,7 @@ export function portfolio(ops: Operations, desk: Desk) {
               [offset]
             )
           )
-            .map((r) => `<article>${r.id} · ${esc(r.state)} · ${ui.time(r.submitted)}</article>`)
+            .map((r) => `<article>${r.id} · ${esc(localState(r.state, ui))} · ${ui.time(r.submitted)}</article>`)
             .join('');
         else if (tab === 'seats')
           html = chunk(
@@ -282,7 +287,7 @@ export function portfolio(ops: Operations, desk: Desk) {
                 : desk.has(s.userId, 'review')
                   ? send('seat-propose', t('Recommend', 'Öner'), hidden('request', r.request))
                   : '';
-              return `<section><h2>${esc(ops.apps.get(r.id).domain)} · ${esc(r.role)}</h2><p>${esc(r.email)} · ${ui.time(r.expires)}</p>${button}</section>`;
+              return `<section><h2>${esc(ops.apps.get(r.id).domain)} · ${roleNames(ui)[r.role]}</h2><p>${esc(r.email)} · ${ui.time(r.expires)}</p>${button}</section>`;
             })
             .join('');
         else
@@ -309,7 +314,8 @@ export function portfolio(ops: Operations, desk: Desk) {
         return c.html(
           page(
             names(ui)[tab],
-            `<nav>${link('/staff', t('Applications', 'Başvurular'))}${navigation(desk, s, ui, tab)}</nav><p>${ui.time(ops.now)}</p>${html || t('No work in this queue.', 'Kuyrukta görev yok.')}`
+            html || `<section class="empty">${t('No work in this queue.', 'Kuyrukta görev yok.')}</section>`,
+            { nav: navigation(desk, s, ui, tab), meta: ui.time(ops.now) }
           )
         );
       });

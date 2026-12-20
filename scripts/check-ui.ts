@@ -208,6 +208,21 @@ try {
       assert.equal(state.width, width, view.url);
       assert.ok(state.scroll <= state.width, view.url);
       assert.equal(state.scripts, 0, view.url);
+      if (view.url.startsWith(staffOrigin)) {
+        const { result } = await call<{ result: { value: boolean } }>('Runtime.evaluate', {
+          expression: `(async () => {
+            const logo = document.querySelector('.signature img');
+            await logo.decode();
+            await document.fonts.ready;
+            return logo.naturalWidth > 0 && logo.currentSrc.endsWith(innerWidth < 624 ? '/symbol.svg' : '/logo.svg')
+              && document.documentElement.scrollWidth <= innerWidth
+              && getComputedStyle(document.body).fontFamily.includes('DM Sans')
+              && [...document.fonts].some(f => f.family.includes('DM Sans') && f.status === 'loaded');
+          })()`,
+          returnByValue: true, awaitPromise: true,
+        });
+        assert.equal(result.value, true, view.url);
+      }
       const { nodes } = await call<{ nodes: { role?: { value?: string }; name?: { value?: string } }[] }>('Accessibility.getFullAXTree');
       assert.ok(nodes.some((node) => node.role?.value === 'main'), view.url);
       assert.ok(nodes.some((node) => node.role?.value === 'heading' && node.name?.value === view.heading), view.url);

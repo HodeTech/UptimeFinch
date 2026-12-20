@@ -33,6 +33,11 @@ export type Ticket = {
   version: number;
 };
 export type Reply = { at: number; author: string; body: string; internal: number };
+function message(body: string) {
+  const normalized = body.replaceAll('\r\n', '\n');
+  label(normalized.replaceAll('\n',' '), 1500);
+  return normalized.trim();
+}
 export class Operations {
   readonly db;
   readonly billing;
@@ -314,7 +319,7 @@ export class Operations {
         ticket,
         this.now,
         'customer',
-        label(body, 1500),
+        message(body),
       ]);
       this.apps.accounts.event(customer, 'case.open', ticket);
       return ticket;
@@ -380,7 +385,7 @@ export class Operations {
         ticket,
         this.now,
         staff ? 'support' : 'customer',
-        label(body, 1500),
+        message(body),
         Number(internal),
       ]);
       this.db.run('UPDATE cases SET state=?,priority=?,changed=?,version=version+1 WHERE ticket=?', [

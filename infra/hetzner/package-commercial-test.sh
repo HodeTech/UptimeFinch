@@ -12,8 +12,12 @@ require_clean
 stage=${1:?Provide an empty artifact directory}
 [[ -d "$stage" ]]
 [[ -z "$(ls -A "$stage")" ]]
+node --import tsx --input-type=module -e '
+  import { portalFiles } from "./src/web/portal-assets.ts";
+  process.stdout.write(JSON.stringify(portalFiles()));
+' > "$stage/portal-assets.json"
 build() {
-  node_modules/.bin/esbuild "$1" --bundle --format=esm --platform=node --target=node22 --outfile="$stage/$2.mjs"
+  node_modules/.bin/esbuild "$1" --bundle --define:PACKAGED_PORTAL=true --format=esm --platform=node --target=node22 --outfile="$stage/$2.mjs"
   node --check "$stage/$2.mjs"
 }
 build src/server.ts management

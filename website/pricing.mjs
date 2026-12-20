@@ -47,7 +47,7 @@ function highlights(t, urls, format) {
         <p>${audience}</p>
         <div class="amount"><span>$${price}${startingAt?'+':''}</span> ${t('/ month','/ ay')}</div>
         <ul>${features.map(text => `<li>${icon('check')}${text}</li>`).join('')}</ul>
-        <a class="button ${i===1?'':'outline'}" href="${urls[id]}">${t(`Preview ${name} setup`, `${name} kurulumunu incele`)}</a>
+        <a class="button ${i===1?'':'outline'}" href="${urls.signup ? urls.signup(id) : urls[id]}">${urls.signup ? t('Apply for a 15-day trial','15 günlük denemeye başvur') : t(`Preview ${name} setup`, `${name} kurulumunu incele`)}${urls.signup ? `<span class="sr"> · ${name}</span>` : ''}</a>
       </article>`;
     }).join('')}</div>`;
 }
@@ -70,7 +70,7 @@ function estimator(t, urls, fields) {
         ${plans.map((plan,i) => `<p ${i?'hidden':''}><strong>${plan.name}</strong>${formatPrice(t, plan)} ${t('/ month', '/ ay')}</p>`).join('')}
         <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed Scale capacity.', 'İhtiyacınız Scale kapasitesini aşıyor.')}</p>
         <p hidden>${t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
-        <a class="button" data-custom="${urls.contact}?plan=custom" href="${urls.launch}">${t('Preview setup', 'Kurulumu incele')}</a>
+        <a class="button" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup('launch') : urls.launch}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : t('Preview setup', 'Kurulumu incele')}</a>
         <span class="reason" hidden></span>
       </div>
       <button class="plain reset" type="reset">${t('Reset example', 'Örnek değerlere dön')}</button>
@@ -119,7 +119,7 @@ export function pricing(t, urls) {
     <div class="wrap inset">
       <div class="trial-strip">
         <strong>${t(`${trialDays} days free on every plan`, `Her pakette ${trialDays} gün ücretsiz deneme`)}</strong>
-        <p>${t('Once registration opens, each customer can try a platform once. The clock starts when your approved workspace is ready. No automatic charge.', 'Kayıt açıldığında her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
+        <p>${urls.signup ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Once registration opens, each customer can try a platform once. The clock starts when your approved workspace is ready. No automatic charge.', 'Kayıt açıldığında her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
       </div>
       ${highlights(t, urls, format)}
       ${estimator(t, urls, fields)}

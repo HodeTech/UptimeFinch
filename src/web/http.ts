@@ -1,3 +1,4 @@
+import { portalHead, portalHeader } from './portal.ts';
 import { isIP } from 'node:net';
 import { escapeHtml, documentHtml } from './html.ts';
 import type { Context, Hono } from 'hono';
@@ -36,7 +37,7 @@ async function recoverDraft(c: Context, origin?: string): Promise<string> {
   } catch { return ''; }
 }
 
-export function configureHttp(app: Hono, staffOrigin?: string): void {
+export function configureHttp(app: Hono, staffOrigin?: string, workforce = false): void {
   app.use('*', async (c, next) => {
     await next();
     c.header('X-Content-Type-Options', 'nosniff');
@@ -45,7 +46,8 @@ export function configureHttp(app: Hono, staffOrigin?: string): void {
     // HTML forms need a real Origin on navigation POSTs. Omit paths and query proofs from referrers.
     c.header('Referrer-Policy', html ? 'strict-origin' : 'no-referrer');
     c.header('X-Frame-Options', 'DENY');
-    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    const styles = staffOrigin && html ? "style-src 'unsafe-inline' 'self'; img-src 'self'; font-src 'self'" : "style-src 'unsafe-inline'";
+    c.header('Content-Security-Policy', `default-src 'none'; ${styles}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
     if (!c.res.headers.get('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
   app.onError(async (error, c) => {
@@ -61,9 +63,10 @@ export function configureHttp(app: Hono, staffOrigin?: string): void {
       const action = login ? (tr ? 'Oturum aç' : 'Sign in') : (tr ? 'Panele dön' : 'Return to workspace');
       const advice = tr ? 'Taslağınıza dönmek için tarayıcınızın geri düğmesini kullanın. Yeniden göndermeden önce kayıt durumunu kontrol edin.'
         : 'Use your browser’s Back button to return to the form. Check the saved version before retrying.';
-      return c.html(documentHtml({ title, lang: tr ? 'tr' : 'en', header: '<strong>UptimeFinch</strong>',
+      return c.html(documentHtml({ title, lang: tr ? 'tr' : 'en', portalHead: staffOrigin ? portalHead : '',
+        header: staffOrigin ? portalHeader(tr ? 'tr' : 'en', workforce, (login ? '/staff/login' : '/staff') + (tr ? '?lang=tr' : ''), '') : '<strong>UptimeFinch</strong>',
         main: `<h1 tabindex="-1" autofocus>${title}</h1><p>${advice}</p><p>${safe.status} · ${escapeHtml(safe.reference)}</p>${draft}
-        <a href="${login ? '/staff/login' : '/staff'}" target="_blank" rel="noopener">${action} ↗</a>` }), safe.status as ContentfulStatusCode);
+        <a href="${login ? '/staff/login' : '/staff'}${tr ? '?lang=tr' : ''}" target="_blank" rel="noopener">${action} ↗</a>` }), safe.status as ContentfulStatusCode);
     }
     return c.json(errorResponseBody(safe), safe.status as ContentfulStatusCode);
   });

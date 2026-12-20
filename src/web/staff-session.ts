@@ -6,6 +6,8 @@ import { syntheticAddress } from '../services/mail.ts';
 import type { PageScope } from '../services/registry.ts';
 import type { StaffAccess, StaffSession } from '../services/staff.ts';
 import { documentHtml, escapeHtml } from './html.ts';
+import { portalHeader, portalHead } from './portal.ts';
+import { mountPortalAssets } from './portal-assets.ts';
 import { clientNetwork, configureHttp, readForm } from './http.ts';
 
 export function workspacePath(scope: PageScope): string {
@@ -22,27 +24,34 @@ export function hidden(name: string, value: string | number): string {
   return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
 }
 
-function renderStaffPage(label: string, title: string, content: string, session?: StaffSession, lang: 'en' | 'tr' = 'en'): string {
+function renderStaffPage(staff: boolean, title: string, content: string, session?: StaffSession, lang: 'en' | 'tr' = 'en', switcher = ''): string {
+  const suffix = lang === 'tr' ? '?lang=tr' : '';
+  const logout = session ? `<form method="post" action="/staff/logout${suffix}">
+    ${hidden('csrf', session.csrf)}<button class="secondary">${lang === 'tr' ? 'Çıkış yap' : 'Sign out'}</button></form>` : '';
+  const signedOut = `<div class="entry"><section><h1>${escapeHtml(title)}</h1>${content}</section></div>`;
   return documentHtml({
-    title, lang, header: `<a class="brand" href="/staff${lang === 'tr' ? '?lang=tr' : ''}">${escapeHtml(label)}</a>${session ? `<form class="inline" method="post" action="/staff/logout${lang === 'tr' ? '?lang=tr' : ''}">
-      ${hidden('csrf', session.csrf)}<button class="secondary">${lang === 'tr' ? 'Çıkış yap' : 'Sign out'}</button></form>` : ''}`,
-    main: session ? `${session.recoveryRequired ? '' : `<p><a href="/staff/custody/claim${lang === 'tr' ? '?lang=tr' : ''}">${lang === 'tr' ? 'Kurtarma görevlerim' : 'My recovery assignments'}</a></p>`}<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
-      : `<section class="card auth-card"><h1>${escapeHtml(title)}</h1>${content}</section>`,
+    title: title + ' · UptimeFinch', lang, portalHead,
+    header: portalHeader(lang, staff, (session ? '/staff' : '/staff/login') + suffix, switcher + logout),
+    main: session ? `${session.recoveryRequired ? '' : `<p class="recovery"><a href="/staff/custody/claim${suffix}">${lang === 'tr' ? 'Kurtarma görevlerim' : 'My recovery assignments'}</a></p>`}<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
+      : signedOut,
   });
 }
 
-export function mountStaffSession(app: Hono, access: StaffAccess, label = 'UptimeFinch staff', cookieName = 'uptimefinch') {
+export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = 'uptimefinch') {
   const config = access.stores.config;
-  const staffHtml = (title: string, content: string, session?: StaffSession, lang?: 'en' | 'tr') => renderStaffPage(label, title, content, session, lang);
+  const workforce = cookieName !== 'uptimefinch';
+  const staffHtml = (title: string, content: string, session?: StaffSession, lang?: 'en' | 'tr', switcher = '') => renderStaffPage(workforce, title, content, session, lang, switcher);
   const origin = new URL(config.staffOrigin);
   const sessionCookie = config.cookieSecure ? `__Host-${cookieName}` : `${cookieName}-local`;
   const challengeCookie = `${sessionCookie}-mfa`;
   const cookieSettings = { path: '/', httpOnly: true, sameSite: 'Strict' as const, secure: config.cookieSecure };
-  configureHttp(app, config.staffOrigin);
+  configureHttp(app, config.staffOrigin, workforce);
   app.use('*', async (c, next) => {
     if ((c.req.header('host') ?? new URL(c.req.url).host).toLowerCase() !== origin.host) return c.notFound();
     await next();
   });
+
+  mountPortalAssets(app);
 
   function user(c: Context) {
     return access.authenticate(getCookie(c, sessionCookie) ?? '');
@@ -57,8 +66,8 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
     const suffix = copy('', '?lang=tr');
     const alternate = copy('tr', 'en');
-    const switcher = `<p><a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a></p>`;
-    const page = (title: string, content: string, session?: StaffSession) => staffHtml(title, switcher + content, session, lang);
+    const switcher = `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>`;
+    const page = (title: string, content: string, session?: StaffSession) => staffHtml(title, content, session, lang, switcher);
     return { copy, page, suffix, lang } as const;
   }
 
