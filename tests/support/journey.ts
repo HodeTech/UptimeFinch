@@ -15,16 +15,17 @@ import { service, Applications } from '../../src/journey/applications.ts';
 import { Desk, reviewChannel, type Capability } from '../../src/journey/review.ts';
 import { management } from '../../src/journey/management.ts';
 
-export function journey(t: TestContext) {
+export function journey(t: TestContext, https = false) {
   const root = mkdtempSync(join(tmpdir(), 'finch-journey-'));
   let now = Date.UTC(2026, 11, 1, 9);
   const clock = () => now;
   const advance = (ms: number) => {
     now += ms;
   };
-  const runtime = createRuntime(createConfig({ dataDir: join(root, 'customer'), clock, secret: randomToken() }));
+  const runtime = createRuntime(createConfig({ staffOrigin: https ? 'https://management.example.test' : undefined, dataDir: join(root, 'customer'), clock, secret: randomToken() }));
   const platform = createPlatformRuntime(
-    { UPTIMEFINCH_PLATFORM_DATA_DIR: join(root, 'workforce'), UPTIMEFINCH_PLATFORM_SECRET: randomToken() },
+    { ...(https ? { UPTIMEFINCH_PLATFORM_ORIGIN: 'https://admin.example.test', UPTIMEFINCH_PLATFORM_PROXY_PORT: '8788' } : {}),
+      UPTIMEFINCH_PLATFORM_DATA_DIR: join(root, 'workforce'), UPTIMEFINCH_PLATFORM_SECRET: randomToken() },
     clock,
     async () => ({})
   );

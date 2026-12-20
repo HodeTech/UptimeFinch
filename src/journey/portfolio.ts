@@ -8,7 +8,7 @@ import type { Desk, Capability } from './review.ts';
 import type { Correction } from './billing.ts';
 import { ensure, minute } from './identity.ts';
 import { type Operations, type Ticket, type Invitation } from './operations.ts';
-import { pagination, nextPage, get, input, submit, view, select, type View } from './view.ts';
+import { pagination, pageLinks, get, input, submit, view, select, type View } from './view.ts';
 import { conversation, deadline, invoices, status, localState, roleNames } from './workspace.ts';
 
 type Area = 'portfolio' | 'trial' | 'finance' | 'support' | 'audit' | 'operations' | 'seats';
@@ -186,6 +186,7 @@ function directory(
   return `<form class="search" action="/office" method="get">${hidden('tab', area)}${hidden('lang', lang)}<div class="grid">
      ${input('q', t('Name, domain or reference', 'Ad, alan adı veya referans'), query, 'maxlength="100"')}${select('filter', t('Status or time remaining', 'Durum veya kalan süre'), filters, filter)}</div>
      ${submit(t('Filter', 'Filtrele'))}${query || filter !== 'all' || after ? link('/office?tab=' + area, t('Clear', 'Temizle')) : ''}</form>${results || `<p>${t('No matching customers.', 'Eşleşen müşteri yok.')}</p>`}
+     ${after ? link('/office?tab=' + area + '&q=' + encodeURIComponent(query) + '&filter=' + filter, t('First page', 'İlk sayfa')) : ''}
      ${rows.length > 25 && more ? link('/office?tab=' + area + '&q=' + encodeURIComponent(query) + '&filter=' + filter + '&after=' + more.id, t('Next page', 'Sonraki sayfa')) : ''}`;
 }
 function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset: number) {
@@ -204,7 +205,7 @@ function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset:
           ? conversation(ops.ticket(q.ticket, s.userId, true), ui, true, send)
           : `<section><h2>${esc(localState(q.category, ui))} · ${esc(localState(q.priority, ui))}</h2>${ui.time(q.changed)}${send('claim', t('Claim for 30 minutes', '30 dakika üstlen'), hidden('ticket', q.ticket))}</section>`
       )
-      .join('') + (queue.length > 25 ? nextPage(ui, '/office?tab=support', offset) : '')
+      .join('') + pageLinks(ui, '/office?tab=support', offset, queue.length > 25)
   );
 }
 export function portfolio(ops: Operations, desk: Desk) {
@@ -323,7 +324,9 @@ export function portfolio(ops: Operations, desk: Desk) {
               `<details><summary>${t('Reconciliation holds', 'Bekleyen mutabakatlar')}</summary>${issues.map((i) => `<article>${ui.time(i.at)} · ${esc(i.reason)} · ${esc(i.digest.slice(0, 12))}</article>`).join('')}</details>` +
               html;
         }
-        if (more) html += nextPage(ui, '/office?tab=' + tab, offset);
+        if (['audit','operations','seats'].includes(tab)) {
+          html += pageLinks(ui, '/office?tab=' + tab, offset, more);
+        }
         return c.html(
           page(
             names(ui)[tab],

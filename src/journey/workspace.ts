@@ -15,7 +15,7 @@ import {
   type Composition,
   type Proposal,
 } from './pages.ts';
-import { pagination, nextPage, view, type View, get, input, select, submit } from './view.ts';
+import { pagination, pageLinks, view, type View, get, input, select, submit } from './view.ts';
 import { type State, type Billing } from './billing.ts';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
 import { parsePublicTransfer } from '../services/public-transfer.ts';
@@ -37,14 +37,17 @@ export function status(ui: View, value: State) {
   );
 }
 export function deadline(ui: View, until: number, now: number, zone = 'UTC') {
-  const hours = Math.ceil(Math.max(0, until - now) / 3600000);
-  if (until <= now) return ui.time(until, zone);
-  const days = Math.ceil(hours / 24);
-  const remaining =
-    hours < 24
-      ? hours + ui.t(hours === 1 ? ' hour left' : ' hours left', ' saat kaldı')
-      : days + ui.t(days === 1 ? ' day left' : ' days left', ' gün kaldı');
-  return `${ui.time(until, zone)} · <strong>${remaining}</strong>`;
+  const difference = Math.max(0, until - now);
+  const hours = Math.floor(difference / 3600000);
+  const days = Math.floor(hours / 24);
+  const minutes = Math.floor(difference / 60000);
+  let remaining = ui.t('Expired', 'Süresi doldu');
+  if (days) remaining = days + ui.t(days === 1 ? ' day left' : ' days left', ' gün kaldı');
+  else if (hours) remaining = hours + ui.t(hours === 1 ? ' hour left' : ' hours left', ' saat kaldı');
+  else if (minutes) remaining = minutes + ui.t(minutes === 1 ? ' minute left' : ' minutes left', ' dakika kaldı');
+  else if (difference) remaining = ui.t('Less than a minute left', 'Bir dakikadan az kaldı');
+  const utc = zone === 'UTC' ? '' : `<details><summary>UTC</summary>${ui.time(until)}</details>`;
+  return `${ui.time(until, zone)} · <strong>${remaining}</strong>${utc}`;
 }
 export function changeLabel(kind: Action, ui: View) {
   const { t } = ui;
@@ -308,7 +311,7 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
       ' #' + row.revision + ' · ' + row.text.slice(0, 32) + ' · ' + label.slice(0, 24) + more + ' · ' + row.created_at,
     ];
   };
-  const more = list.length > 25 ? nextPage(ui, path + (selected ? '&draft=' + selected.draft : ''), offset) : '';
+  const more = pageLinks(ui, path + (selected ? '&draft=' + selected.draft : ''), offset, list.length > 25);
   const stats = pages.stats(id);
   return `<section><h2>${t('Incident or maintenance', 'Olay veya bakım')}</h2>
     ${drafts.length ? `<details><summary>${t('My drafts and templates', 'Taslaklarım ve şablonlarım')}</summary>${drafts.map((d) => `<p>${ui.link(path + '&draft=' + d.draft, (d.template ? t('Template', 'Şablon') : t('Draft', 'Taslak')) + ' · ' + (JSON.parse(d.content)[ui.lang] || '…').slice(0, 48))} · ${ui.time(d.created)}</p>`).join('')}</details>` : ''}
@@ -457,7 +460,7 @@ function finance(pages: Pages, id: string, ui: View, send: Send, offset: number)
           : ''
     }
     ${settled && !pending ? send('cancel', t('Cancel renewal', 'Yenilemeyi iptal et'), hidden('invoice', settled.invoice) + hidden('version', settled.version)) : ''}
-    </section><section><h2>${t('Invoices and attempts', 'Fatura ve denemeler')}</h2>${invoices(history.slice(0, 25), ui, billing) || t('No invoices yet.', 'Henüz fatura yok.')}${history.length > 25 ? nextPage(ui, '/workspace?id=' + id + '&tab=billing', offset) : ''}</section>`;
+    </section><section><h2>${t('Invoices and attempts', 'Fatura ve denemeler')}</h2>${invoices(history.slice(0, 25), ui, billing) || t('No invoices yet.', 'Henüz fatura yok.')}${pageLinks(ui, '/workspace?id=' + id + '&tab=billing', offset, history.length > 25)}</section>`;
 }
 export function conversation(data: ReturnType<OperationsTicket>, ui: View, staff: boolean, send: Send) {
   const { item, messages } = data,
@@ -516,7 +519,7 @@ function help(pages: Pages, id: string, s: Session, ui: View, send: Send, offset
       select('priority', t('Priority', 'Öncelik'), { normal: t('Normal', 'Normal'), urgent: t('Urgent', 'Acil') }) +
       `<label>${t('Message · omit private data', 'Mesaj · özel veri eklemeyin')}<textarea name="body" rows="4" maxlength="1500" required></textarea></label>`
   )}</section>
-    ${tickets.length > 25 ? nextPage(ui, '/workspace?id=' + id + '&tab=support', offset) : ''}${tickets
+    ${pageLinks(ui, '/workspace?id=' + id + '&tab=support', offset, tickets.length > 25)}${tickets
       .slice(0, 25)
       .map((item) => conversation(pages.ops.ticket(item.ticket, s.subject), ui, false, send))
       .join('')}`;
@@ -542,7 +545,7 @@ function pending(
   const current = pages.target(id).page.editorial_version;
   const services = pendingRows.some((p) => p.kind === 'article') ? serviceList(pages.presentation(id), ui) : null;
   return (
-    (pendingRows.length > 25 ? nextPage(ui, '/workspace?id=' + id + '&tab=home', offset) : '') +
+    (pageLinks(ui, '/workspace?id=' + id + '&tab=home', offset, pendingRows.length > 25)) +
     pendingRows
       .slice(0, 25)
       .map((p) => {

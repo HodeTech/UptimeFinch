@@ -259,10 +259,10 @@ export class Desk {
   }
 }
 import { navigation, landing, searchKey, type portfolio } from './portfolio.ts';
-export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) {
+export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>, issuer?: import('./federation.ts').PortalLogin) {
   const app = new Hono();
   const { access } = desk;
-  const { user } = mountStaffSession(app, access, 'finch-desk');
+  const { user } = mountStaffSession(app, access, 'finch-desk', issuer);
   extension?.mount(app, user);
   app.onError((e, c) => failure(e, c, true));
   app.get('/', (c) => c.redirect(view(c).url('/staff/login'), 303));
@@ -289,6 +289,7 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
       [cursor, after, term, Number(desk.has(s.userId, 'review')), s.userId, Number(desk.has(s.userId, 'approve')), s.userId]
     );
     const last = rows[24];
+    const first = after ? link('/staff?q=' + encodeURIComponent(q), t('First page', 'İlk sayfa')) : '';
     const more =
       rows.length > 25 && last
         ? link('/staff?at=' + last.at + '&after=' + last.id + '&q=' + encodeURIComponent(q), t('Next page', 'Sonraki sayfa'))
@@ -325,7 +326,7 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) 
       page(
         t('Applications', 'Başvurular'),
         `<form method="get" class="search">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}${q || after ? link('/staff', t('Clear', 'Temizle')) : ''}</form>
-        <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${more}</section>`,
+        <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${first} ${more}</section>`,
         {
           nav: extension
             ? navigation(desk, s, view(c, s.csrf, true))

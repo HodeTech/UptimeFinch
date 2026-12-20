@@ -37,12 +37,13 @@ function renderStaffPage(staff: boolean, title: string, content: string, session
   });
 }
 
-export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = 'uptimefinch') {
+export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = 'uptimefinch',
+  issuer?: import('../journey/federation.ts').PortalLogin) {
   const config = access.stores.config;
   const workforce = cookieName !== 'uptimefinch';
   const staffHtml = (title: string, content: string, session?: StaffSession, lang?: 'en' | 'tr', switcher = '') => renderStaffPage(workforce, title, content, session, lang, switcher);
   const origin = new URL(config.staffOrigin);
-  const sessionCookie = config.cookieSecure ? `__Host-${cookieName}` : `${cookieName}-local`;
+  const sessionCookie = issuer ? '__Host-finch-workforce-oidc' : config.cookieSecure ? `__Host-${cookieName}` : `${cookieName}-local`;
   const challengeCookie = `${sessionCookie}-mfa`;
   const cookieSettings = { path: '/', httpOnly: true, sameSite: 'Strict' as const, secure: config.cookieSecure };
   configureHttp(app, config.staffOrigin, workforce);
@@ -52,9 +53,12 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
   });
 
   mountPortalAssets(app);
+  issuer?.mount(app, 'workforce', config.staffOrigin, sessionCookie, (id) => access.issueLinkedAccount(id));
 
   function user(c: Context) {
-    return access.authenticate(getCookie(c, sessionCookie) ?? '');
+    const token = getCookie(c, sessionCookie) ?? '';
+    issuer?.check(token);
+    return access.authenticate(token);
   }
 
   function checkOrigin(c: Context): void {

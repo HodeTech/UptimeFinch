@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { jsx } from 'hono/jsx';
 import { escapeHtml as esc } from '../web/html.ts';
 import { field, hidden } from '../web/staff-session.ts';
 import { AppError } from '../lib/errors.ts';
@@ -42,8 +43,18 @@ export function pagination(c: Context) {
   if (!Number.isSafeInteger(n) || n < 1 || n > 100000) throw new RangeError('page');
   return (n - 1) * 25;
 }
-export function nextPage(ui: View, path: string, offset: number) {
-  return ui.link(path + '&page=' + (offset / 25 + 2), ui.t('Next page', 'Sonraki sayfa'));
+export function pageLinks(ui: View, path: string, offset: number, more: boolean) {
+  if (!offset && !more) return '';
+  const current = offset / 25 + 1;
+  const link = (page: number, rel: string, text: string) =>
+    jsx('a', { href: ui.url(path + '&page=' + page), rel }, text);
+  return jsx(
+    'span',
+    { class: 'pager', role: 'navigation', 'aria-label': ui.t('List pages', 'Liste sayfaları') },
+    offset ? link(current - 1, 'prev', ui.t('Previous page', 'Önceki sayfa')) : null,
+    jsx('span', { 'aria-current': 'page' }, ui.t('Page ', 'Sayfa ') + current),
+    more ? link(current + 1, 'next', ui.t('Next page', 'Sonraki sayfa')) : null
+  ).toString();
 }
 export function view(c: Context, csrf = '', staff = false) {
   const lang: 'en' | 'tr' = c.req.query('lang') === 'tr' ? 'tr' : 'en';
@@ -87,7 +98,16 @@ export function view(c: Context, csrf = '', staff = false) {
       <a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a><header>${header}</header>
       ${body}<footer>${t('Use test data only. No real messages or charges.', 'Yalnızca test verisi kullanın. Gerçek gönderim veya tahsilat yapılmaz.')}</footer></body></html>`;
   };
-  return { t, lang, url, link, page, form, destination, time: (at: number, zone?: string) => formatTime(lang, at, zone) };
+  return {
+    t,
+    lang,
+    url,
+    link,
+    page,
+    form,
+    destination,
+    time: (at: number, zone?: string) => formatTime(lang, at, zone),
+  };
 }
 export type View = ReturnType<typeof view>;
 export function failure(error: Error, c: Context, staff = false) {

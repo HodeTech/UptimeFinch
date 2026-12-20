@@ -14,12 +14,17 @@ import { wizard } from './wizard.ts';
 
 import { mountWorkspace } from './workspace.ts';
 import type { Pages } from './pages.ts';
-export function management(apps: Applications, pages?: Pages) {
+import type { PortalLogin } from './federation.ts';
+export function management(apps: Applications, pages?: Pages, issuer?: PortalLogin) {
   const app = new Hono();
   const auth = apps.accounts;
   const config = auth.stores.config;
-  const cookie = config.cookieSecure ? '__Host-finch-account' : 'finch-account-local';
-  const session = (c: Context) => auth.session(getCookie(c, cookie) ?? '');
+  const cookie = issuer ? '__Host-finch-customer-oidc' : config.cookieSecure ? '__Host-finch-account' : 'finch-account-local';
+  const session = (c: Context) => {
+    const token = getCookie(c, cookie) ?? '';
+    issuer?.check(token);
+    return auth.session(token);
+  };
   const rotate = (c: Context, token: string) =>
     setCookie(c, cookie, token, {
       path: '/',
@@ -36,6 +41,7 @@ export function management(apps: Applications, pages?: Pages) {
     await next();
   });
   mountPortalAssets(app);
+  issuer?.mount(app, 'customer', config.staffOrigin, cookie, (id, offer) => auth.issueLinkedAccount(id, offer));
   function check(s: Session, form: URLSearchParams) {
     ensure(safeEqualText(s.csrf, get(form)('csrf')), 403);
   }

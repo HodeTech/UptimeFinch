@@ -184,6 +184,7 @@ export class Applications {
       plan TEXT,domain TEXT DEFAULT '',host TEXT DEFAULT '',locale TEXT DEFAULT 'en',nominee TEXT DEFAULT '',
       manifest TEXT,digest TEXT DEFAULT '',submitted INTEGER,reason TEXT DEFAULT '',page TEXT,step INTEGER DEFAULT 1);
       CREATE INDEX IF NOT EXISTS application_owner ON applications(owner);
+      CREATE INDEX IF NOT EXISTS awaiting_placement ON applications(submitted,id) WHERE state IN ('submitted','placing');
       CREATE UNIQUE INDEX IF NOT EXISTS reserved_status ON applications(host) WHERE state IN ('submitted','placing','ready');
       CREATE TABLE IF NOT EXISTS application_versions(id TEXT,version INTEGER,domain TEXT,host TEXT,locale TEXT,nomination TEXT,plan TEXT,catalog TEXT,PRIMARY KEY(id,version));
       CREATE TABLE IF NOT EXISTS submissions(id TEXT,version INTEGER,digest TEXT,manifest TEXT,at INTEGER,ack INTEGER,

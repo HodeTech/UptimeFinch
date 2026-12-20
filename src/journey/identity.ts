@@ -182,6 +182,16 @@ export class Identity {
     if (intent) this.db.run('INSERT INTO plan_intent VALUES(?,?)', [sha256Hex(token), intent]);
     return token;
   }
+  issueLinkedAccount(id: string, offer?: Plan) {
+    return this.db.transaction(() => {
+      const a = this.account(id);
+      ensure(a.verified && a.factor, 403);
+      const token = this.rotate(id, 'ready');
+      if (offer) this.db.run('INSERT INTO plan_intent VALUES(?,?)', [sha256Hex(token), offer]);
+      this.event(id, 'identity.federated', id);
+      return token;
+    });
+  }
   session(token: string) {
     const session = this.db.get<Session>('SELECT * FROM entry_sessions WHERE token=? AND expires>?', [
       sha256Hex(token),

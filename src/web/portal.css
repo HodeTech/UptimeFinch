@@ -162,6 +162,8 @@ body.portal {
 .tenant a { font-weight: 560; font-size: .85rem; margin-bottom: .7rem }
 .journey .page-title { margin-bottom: 1.65rem }
 .journey .page-title h1 { margin: .25rem 0 0 }
+.journey .pager { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; margin-block: .75rem; font-size: .9rem; color: var(--muted) }
+.journey .pager a { display: inline-flex; align-items: center; min-height: 44px }
 .journey .term { font-size: .88rem; gap: .3rem .65rem; color: var(--muted) }
 .journey .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 1.45rem 0; background: var(--wash); border-radius: .7rem }
 .journey .metrics > div { padding: .9rem 1.1rem }

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Hono } from 'hono';
+import { view, pageLinks } from '../src/journey/view.ts';
+import { deadline } from '../src/journey/workspace.ts';
 import { readFileSync } from 'node:fs';
 import { management } from '../src/journey/management.ts';
 import { workforce } from '../src/journey/review.ts';
@@ -147,4 +150,29 @@ test('Expired accounts can inspect settings, reach help and request closure with
   assert.match(settings, /status\.one\.test/u);
   assert.match(settings, /value="retire"/u);
   assert.doesNotMatch(settings, /value="(?:appearance|bind|manifest|prepare|signal|import|rotate)"/u);
+});
+
+test('Queue navigation preserves view and locale and shows accurate expiry down to the last minute', async () => {
+  const app = new Hono();
+  app.get('/', c => {
+    const ui = view(c);
+    const path = '/workspace?id=demo&tab=incident&draft=saved';
+    return c.html([
+      pageLinks(ui, path, 0, false), pageLinks(ui, path, 25, false),
+      ...[86400000, 86399999, 60000, 59999, 0].map(ms => deadline(ui, ms, 0, 'Europe/Istanbul')),
+    ].join(''));
+  });
+  for (const lang of ['en','tr']) {
+    const html = await (await app.request('/?lang=' + lang)).text();
+    assert.ok(html.includes('id=demo&amp;tab=incident&amp;draft=saved&amp;page=1&amp;lang=' + lang));
+    assert.match(html, /rel="prev"/u);
+    assert.doesNotMatch(html, /rel="next"/u);
+    assert.equal(html.match(/role="navigation"/gu)?.length, 1);
+    assert.ok(html.includes('<summary>UTC</summary>'));
+    for (const text of lang === 'tr'
+      ? ['Önceki sayfa', '1 gün kaldı', '23 saat kaldı', '1 dakika kaldı', 'Bir dakikadan az kaldı', 'Süresi doldu']
+      : ['Previous page', '1 day left', '23 hours left', '1 minute left', 'Less than a minute left', 'Expired']) {
+      assert.ok(html.includes(text), text);
+    }
+  }
 });

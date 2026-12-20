@@ -4,6 +4,8 @@
 
 | Package | Version | Role | License | Notes |
 | --- | --- | --- | --- | --- |
+| [openid-client](https://www.npmjs.com/package/openid-client) | 6.9.1 | OpenID Connect code exchange and validation | MIT | Optional portal integration. No issuer enabled by default |
+| [jose](https://www.npmjs.com/package/jose) | 6.3.1 | Sign synthetic issuer fixtures | MIT | Direct development dependency. Also resolved by openid-client |
 | [pg](https://www.npmjs.com/package/pg) and @types/pg | 8.23.1 each | Disposable PostgreSQL comparison and declarations | MIT | Development only |
 | [Kysely](https://www.npmjs.com/package/kysely) | 0.29.10 | Compile two typed queries for comparison with direct SQL | MIT | Development only |
 | [Miniflare](https://www.npmjs.com/package/miniflare) | 5.20261216.0 | Disposable D1 simulator using workerd | MIT | Development only. Requires Node 22.19+ on the 22 line and the matching workerd platform package (Apache-2.0). |

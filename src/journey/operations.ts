@@ -56,6 +56,8 @@ export class Operations {
       CREATE TABLE IF NOT EXISTS cases(ticket TEXT PRIMARY KEY,id TEXT,customer TEXT,subject TEXT,category TEXT,priority TEXT,lang TEXT,
         state TEXT,agent TEXT,access_until INTEGER,changed INTEGER,version INTEGER);
       CREATE INDEX IF NOT EXISTS cases_owner ON cases(id,customer,changed);
+      CREATE INDEX IF NOT EXISTS support_priority ON cases((state='closed'),(priority='urgent') DESC,changed,ticket);
+      CREATE INDEX IF NOT EXISTS seats_due ON team_requests(expires,request) WHERE state='pending' AND approver IS NULL;
       CREATE TABLE IF NOT EXISTS conversations(seq INTEGER PRIMARY KEY,ticket TEXT,at INTEGER,author TEXT,body TEXT,internal INTEGER);
       CREATE INDEX IF NOT EXISTS case_history ON conversations(ticket,seq);`);
   }
