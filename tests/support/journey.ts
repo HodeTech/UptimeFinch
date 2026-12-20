@@ -11,7 +11,7 @@ import { randomToken, totpCode } from '../../src/lib/crypto.ts';
 import { PLAN_CATALOG, type Plan } from '../../src/services/commercial.ts';
 import { utcNow } from '../../src/services/registry.ts';
 import { Identity, minute } from '../../src/journey/identity.ts';
-import { Applications } from '../../src/journey/applications.ts';
+import { service, Applications } from '../../src/journey/applications.ts';
 import { Desk, reviewChannel, type Capability } from '../../src/journey/review.ts';
 import { management } from '../../src/journey/management.ts';
 
@@ -61,10 +61,18 @@ export function journey(t: TestContext) {
     const result = auth.prove(setup, totpCode(secret, now), 'browser');
     return { owner: setup.subject, secret, password, ...result };
   }
-  function submit(owner: string, domain: string) {
+  function submit(owner: string, domain: string, extra = false) {
     const id = apps.create(owner);
     const draft = apps.get(id, owner);
-    apps.save(owner, id, draft.version, { ...draft, domain, host: 'status.' + domain }, 4);
+    const manifest = JSON.parse(draft.manifest);
+    if (extra) manifest.components.push(service('search', 'Search', 'Arama', 'manual', ''));
+    apps.save(
+      owner,
+      id,
+      draft.version,
+      { ...draft, domain, host: 'status.' + domain, manifest: JSON.stringify(manifest) },
+      4
+    );
     const a = apps.get(id, owner);
     apps.submit(owner, id, a.version, a.digest);
     return apps.get(id, owner);

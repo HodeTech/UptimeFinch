@@ -179,6 +179,7 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
   const drafts = pages.drafts(id, actor);
   const selected = drafts.find((d) => d.draft === c.req.query('draft'));
   const saved: Record<string, string> = selected ? JSON.parse(selected.content) : {};
+  const affected: string[] = saved.keys ? JSON.parse(saved.keys) : m.components.length === 1 ? [m.components[0]!.key] : [];
   const choices = db.all<{ key: string; text: string }>(
     `SELECT r.key,u.text FROM reports r JOIN updates u ON r.id=u.report_id
     WHERE r.page_id=? AND u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id
@@ -187,8 +188,16 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
     ORDER BY r.updated_at DESC,r.id`,
     [scope.pageId]
   );
-  const list = db.all<{ current: number; key: string; revision: number; text: string; stage: string; created_at: string }>(
-    `SELECT r.key,u.revision,u.text,u.stage,u.created_at,
+  const list = db.all<{
+    current: number;
+    keys_json: string;
+    key: string;
+    revision: number;
+    text: string;
+    stage: string;
+    created_at: string;
+  }>(
+    `SELECT r.key,u.keys_json,u.revision,u.text,u.stage,u.created_at,
       u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id AND v.action<>'translate' AND v.public_visible=1
         AND v.logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1)) current
         FROM updates u
@@ -211,12 +220,16 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
         ]),
         saved.report
       ) +
-        select(
-          'key',
-          t('Affected service', 'Etkilenen hizmet'),
-          Object.fromEntries(m.components.map((c) => [c.key, c.labels[ui.lang]])),
-          saved.key
-        ) +
+        `<fieldset><legend>${t('Affected services', 'Etkilenen hizmetler')}</legend>
+        <small>${t('Select one or more. For corrections keep the original services.', 'En az bir hizmet seçin. Düzeltmelerde ilk seçimi koruyun.')}</small>
+        ${m.components
+          .map(
+            (
+              service
+            ) => `<label><input type="checkbox" name="key" value="${esc(service.key)}" ${affected.includes(service.key) ? 'checked' : ''}>
+        ${esc(service.labels[ui.lang])} <small>${esc(service.key)}</small></label>`
+          )
+          .join('')}</fieldset>` +
         select(
           'stage',
           t('Stage', 'Aşama'),
@@ -242,7 +255,9 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
       </section><section><h2>${t('Timeline', 'Geçmiş')}</h2>${list.length > 25 ? nextPage(ui, path, offset) : ''}${list
         .slice(0, 25)
         .map(
-          (row) => `<article>#${row.revision} · ${esc(row.stage)} · ${esc(row.created_at)}<p>${esc(row.text)}</p>
+          (
+            row
+          ) => `<article>#${row.revision} · ${esc(row.stage)} · ${esc(row.created_at)}<p>${esc(JSON.parse(row.keys_json).join(', '))}</p><p>${esc(row.text)}</p>
         ${responder && row.current && ['monitoring', 'awaiting-verification'].includes(row.stage) ? send('verify', t('Verify recovery', 'Düzelmeyi doğrula'), hidden('report', row.key) + hidden('expected', row.revision)) : ''}</article>`
         )
         .join('')}</section>`;
@@ -409,7 +424,7 @@ function pending(
         return `<section><h2>${changeLabel(p.kind, ui)} · #${p.version}</h2><small>${ui.time(p.expires)}</small>
         ${
           item
-            ? `<p>${esc(item.report)} · ${esc(item.key)} · ${esc(item.stage)}
+            ? `<p>${esc(item.report)} · ${esc(item.keys.join(', '))} · ${esc(item.stage)}
             ${item.source ? ' · #' + item.source : ''} ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div>`
             : `${isImport ? count + ' ' + t('revisions', 'sürüm') : ''}<details><summary>${t('Review details', 'Ayrıntıları incele')}</summary><pre>${esc(p.payload)}</pre></details>`
         }
@@ -566,7 +581,10 @@ export function mountWorkspace(
       pages.compose(
         id,
         actor,
-        Object.fromEntries(['en', 'tr', 'report', 'stage', 'key', 'begins', 'ends', 'source', 'next'].map((k) => [k, f(k)])),
+        {
+          ...Object.fromEntries(['en', 'tr', 'report', 'stage', 'begins', 'ends', 'source', 'next'].map((k) => [k, f(k)])),
+          keys: JSON.stringify(form.getAll('key')),
+        },
         action === 'template'
       );
     if (
@@ -640,7 +658,7 @@ export function mountWorkspace(
         const stage = f('stage');
         const item: Article = {
           report: f('report') === 'new' ? ref() : f('report'),
-          key: f('key'),
+          keys: form.getAll('key'),
           en: f('en'),
           tr: f('tr'),
           stage,

@@ -6,7 +6,7 @@ import { activateFixtureBinding } from '../../scripts/fixture-binding.ts';
 import { minute } from '../../src/journey/identity.ts';
 import { totpCode } from '../../src/lib/crypto.ts';
 
-export async function setup(t: TestContext) {
+export async function setup(t: TestContext, extra = false) {
   const j = journey(t);
   const { apps, register, submit, auth, runtime, clock, advance } = j;
   const ops = new Operations(apps);
@@ -14,7 +14,7 @@ export async function setup(t: TestContext) {
   async function activate(domain: string, offer: 'launch' | 'team' | 'scale' = 'launch') {
     const email = 'owner@' + domain;
     const signup = await register(email, offer);
-    const a = submit(signup.owner, domain);
+    const a = submit(signup.owner, domain, extra);
     apps.attest(a.id, a.version, domain, a.id, a.id, 'pass');
     runtime.registry.addPlacementSlot('slot-' + a.id);
     apps.approve(a.id, a.version, a.digest, apps.evidence(a)!, 'worker-a', 'worker-b');

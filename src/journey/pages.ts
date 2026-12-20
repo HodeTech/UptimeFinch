@@ -40,7 +40,7 @@ export interface Proposal {
 export interface Article {
   audience?: string;
   report: string;
-  key: string;
+  keys: string[];
   stage: string;
   en: string;
   tr: string;
@@ -55,7 +55,7 @@ function command(a: Article) {
   return {
     schema: '1.0',
     report: a.report,
-    keys: [a.key],
+    keys: a.keys,
     lang: 'en',
     text: a.en,
     stage: a.stage,
@@ -350,14 +350,20 @@ export class Pages {
     let payload = raw;
     if (kind === 'article') {
       const item: Article = JSON.parse(raw);
+      ensure(
+        Array.isArray(item.keys) &&
+          item.keys.length > 0 &&
+          item.keys.length <= m.components.length &&
+          new Set(item.keys).size === item.keys.length
+      );
+      ensure(
+        item.keys.every((k) => m.components.some((c) => c.key === k)),
+        409
+      );
       const body = command(item);
       validateEditorialCommandV1(body);
       validateEditorialCommandV1({ ...body, text: item.tr, lang: 'tr' });
-      ensure(
-        m.components.some((c) => c.key === item.key) &&
-          (!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender)),
-        409
-      );
+      ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
       payload = JSON.stringify({
         ...item,
         audience: JSON.stringify([

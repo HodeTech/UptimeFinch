@@ -70,7 +70,7 @@ test('J09 J10 public test binding, bilingual approval and correction stay within
     tr: 'Arama inceleniyor.',
     next: pages.suggestedNext(),
     notify: false,
-    key: 'main',
+    keys: ['main'],
   };
   const request = pages.propose(id, responder, 'article', 1, JSON.stringify(article));
   pages.approve(id, admin, request);
@@ -545,4 +545,64 @@ test('J09 delayed first binding does not publish after entitlement expires', asy
   advance(16 * DAY_MS);
   pages.tick();
   assert.ok(!pages.target(one.id).binding);
+});
+test('J10 affected services survive draft, language switch, review, publication and correction', async (t) => {
+  const { one, pages, apps, runtime, team } = await setup(t, true);
+  const { owner, admin, responder } = await team();
+  const id = one.id;
+  pages.approve(id, admin, pages.propose(id, owner, 'bind', 0, ''));
+  const web = management(apps, pages);
+  const headers = { cookie: 'finch-account-local=' + responder.raw, origin: 'http://localhost:8787' };
+  const body = new URLSearchParams({
+    csrf: responder.csrf,
+    id,
+    action: 'save',
+    en: 'Checking services',
+    tr: 'Hizmetler inceleniyor',
+    key: 'main',
+    stage: 'investigating',
+    report: 'new',
+    revision: '0',
+    next: pages.suggestedNext(),
+  });
+  body.append('key', 'search');
+  const post = () => web.request(headers.origin + '/workspace?lang=tr', { method: 'POST', headers, body });
+  const saved = await post();
+  assert.equal(saved.status, 303);
+  const url = new URL(saved.headers.get('location')!, headers.origin);
+  const html = await (await web.request(url.href, { headers })).text();
+  assert.match(html, /Etkilenen hizmetler/u);
+  assert.match(html, /value="main" checked/u);
+  assert.match(html, /value="search" checked/u);
+  assert.ok(html.includes('&amp;draft=' + url.searchParams.get('draft')));
+  body.set('action', 'article');
+  assert.equal((await post()).status, 303);
+  const p = pages.db.get<{ request: string; payload: string }>(
+    "SELECT request,payload FROM page_proposals WHERE kind='article' AND id=?",
+    [id]
+  )!;
+  const item: Article = JSON.parse(p.payload);
+  assert.deepEqual(item.keys, ['main', 'search']);
+  for (const keys of [[], ['main', 'main'], ['main', 'other']])
+    assert.throws(() => pages.propose(id, responder, 'article', 0, JSON.stringify({ ...item, keys })));
+  const preview = await web.request(headers.origin + '/workspace?id=' + id, {
+    headers: { cookie: 'finch-account-local=' + admin.raw },
+  });
+  assert.match(await preview.text(), /main, search/u);
+  pages.approve(id, admin, p.request);
+  pages.tick();
+  const binding = pages.target(id).binding!;
+  for (const lang of ['en', 'tr'] as const) {
+    const [entry] = runtime.snapshots.read(binding, lang).history.updates;
+    assert.deepEqual(entry?.keys, item.keys);
+    assert.equal(entry?.text, item[lang]);
+  }
+  const correction = { ...item, source: 1, en: 'Corrected', tr: 'Düzeltildi' };
+  pages.approve(id, admin, pages.propose(id, responder, 'article', 2, JSON.stringify(correction)));
+  pages.tick();
+  for (const lang of ['en', 'tr'] as const) {
+    const amendment = runtime.snapshots.read(binding, lang).history.updates.find((u) => u.correctionOf === 1);
+    assert.deepEqual(amendment?.keys, item.keys);
+    assert.equal(amendment?.text, correction[lang]);
+  }
 });
