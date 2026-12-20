@@ -31,7 +31,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       return binding ? submitEnrollment(c, binding, consent, (lang) => {
         try {
           const view = files.read(binding, lang);
-          return { title: view.title, choices: view.status.components };
+          return { title: view.title, brand: view.brand, choices: view.status.components };
         } catch { return undefined; }
       }) : c.notFound();
     });
@@ -59,7 +59,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
         const requested = c.req.query('component');
         const selected = read.status.components.find((item) => item.key === requested)?.key;
         return c.html(subscriptionHtml(read.title, lang, read.status.components, {
-          selected, unavailableSelection: !!requested && selected === undefined, fallback: binding.fallbackUrl,
+          selected, unavailableSelection: !!requested && selected === undefined, fallback: binding.fallbackUrl, brand: read.brand,
         }));
       }
       const component = c.req.param('key');

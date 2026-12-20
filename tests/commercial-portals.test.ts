@@ -34,7 +34,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   const backOffice = createPlatformApp(platform);
   const customer = createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator,
     runtime.numeric, runtime.delivery, runtime.domains, runtime.archives, runtime.retirement);
-  const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, clock));
+  const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, clock), runtime.consent);
   const adminOrigin = platform.access.stores.config.staffOrigin;
   const customerOrigin = config.staffOrigin;
   const db = platform.access.stores.registry;
@@ -178,6 +178,18 @@ test('workforce and customer portals rehearse private setup through separate ses
   const unbrandedContract = await (await reader.request(`http://${manifest.page.hostname}/v1/status?lang=tr`)).json() as Record<string, unknown>;
   assert.equal(unbrandedContract.brand, undefined);
   assert.equal(unbrandedContract.groups, undefined);
+  const statusOrigin = `http://${manifest.page.hostname}`;
+  assert.match(await (await reader.request(`${statusOrigin}/subscribe?lang=tr`)).text(), /class="brand"[^>]*>Fixture Cloud<\/a>/u);
+  const enrollmentError = await reader.request(`${statusOrigin}/subscribe`, { method: 'POST', headers: { origin: statusOrigin },
+    body: new URLSearchParams({ email: 'unexpected-address', lang: 'tr' }) });
+  assert.equal(enrollmentError.status, 422);
+  assert.match(await enrollmentError.text(), /class="brand"[^>]*>Fixture Cloud<\/a>/u);
+  const group = runtime.stores.environment(scope.envId).get<{ key: string }>('SELECT key FROM page_groups WHERE page_id=? AND active=1', [scope.pageId]);
+  assert.ok(group);
+  assert.equal((await configure({ action: 'remove', group: group.key, version: '2' })).status, 303);
+  const orphan = await configure({ action: 'group', group: group.key, en: 'Attempted label', tr: 'Denenen grup', keys: manifest.components[0]!.key, version: '2' });
+  assert.equal(orphan.status, 412);
+  assert.match(await orphan.text(), /Kaydedilmemiş grubunuz[\s\S]*Attempted label[\s\S]*Denenen grup/u);
 });
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {

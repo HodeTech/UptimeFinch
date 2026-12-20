@@ -106,13 +106,14 @@ function formFields(lang: Lang, choices: { key: string; label: string }[], selec
 }
 
 export function subscriptionHtml(mark: string, lang: Lang, choices: { key: string; label: string }[], input: {
-  selected?: string; unavailableSelection?: boolean; fallback: string; correction?: { options: Preferences; message: string; specific: boolean; address: string };
+  selected?: string; unavailableSelection?: boolean; fallback: string; brand?: string;
+  correction?: { options: Preferences; message: string; specific: boolean; address: string };
 }) {
   const copy = COPY[lang];
   const { correction } = input;
   const selected = correction?.options ?? (input.selected ? { pageWide: false, keys: [input.selected], incidents: false, maintenance: false, lang } : undefined);
   return documentHtml({ title: copy.subscribe, lang, header: publicHeader(lang, 'subscribe', {
-    enrollment: true, fallback: input.fallback, path: '/subscribe', query: input.selected ? { component: input.selected } : undefined,
+    enrollment: true, fallback: input.fallback, brand: input.brand, path: '/subscribe', query: input.selected ? { component: input.selected } : undefined,
   }), main: `<div class="page-heading"><h1>${copy.subscribe}</h1><p>${escapeHtml(mark)}</p></div><section class="card form-card" aria-label="${copy.subscribe}">
     <p>${copy.verifyHelp}</p>${correction ? `<p class="alert" id="enrollment-error" role="alert">${escapeHtml(correction.message)}</p>` : ''}
     ${input.unavailableSelection ? `<p class="measurement-note" role="status">${copy.serviceUnavailable}</p>` : ''}
@@ -123,7 +124,8 @@ export function subscriptionHtml(mark: string, lang: Lang, choices: { key: strin
     <p><small>${copy.unsubscribeHelp}</small></p></form></section>` });
 }
 
-export async function submitEnrollment(c: Context, binding: Binding, consent: Consent, view: (lang: Lang) => { title: string; choices: { key: string; label: string }[] } | undefined) {
+export async function submitEnrollment(c: Context, binding: Binding, consent: Consent,
+  view: (lang: Lang) => { title: string; brand?: string; choices: { key: string; label: string }[] } | undefined) {
   sameOrigin(c);
   const form = await readForm(c, 8192);
   const lang = locale(form.get('lang'));
@@ -156,7 +158,7 @@ export async function submitEnrollment(c: Context, binding: Binding, consent: Co
     let retainedAddress = '';
     try { retainedAddress = syntheticAddress(address); } catch { /* Retain eligible synthetic addresses only. */ }
     return c.html(subscriptionHtml(current.title, lang, current.choices, {
-      fallback: binding.fallbackUrl, correction: { options: selected, message, specific, address: retainedAddress },
+      fallback: binding.fallbackUrl, brand: current.brand, correction: { options: selected, message, specific, address: retainedAddress },
     }), error.status);
   }
 }

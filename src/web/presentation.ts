@@ -19,6 +19,11 @@ function plainName(value: string) {
   return value.length > 0 && value.length <= MAX_NAME && !/[<>\p{Cc}\p{Cf}]/u.test(value);
 }
 
+function staleAppearance(lang: 'en' | 'tr'): string {
+  return lang === 'tr' ? 'Sayfa ayarları değişti. Değişikliklerinizi uygulamadan önce güncel ayarları inceleyin.'
+    : 'Page settings changed. Review the current settings before applying your changes.';
+}
+
 export function mountPresentation(app: Hono, access: StaffAccess, { user, staffHtml }: ReturnType<typeof mountStaffSession>) {
   const { stores } = access;
   const audit = new AuditService(stores, stores.config.clock);
@@ -52,6 +57,7 @@ export function mountPresentation(app: Hono, access: StaffAccess, { user, staffH
     const post = `${base}/presentation?lang=${lang}`;
     const version = page.editorial_version;
     const csrf = hidden('csrf', session.csrf);
+    const removedDraft = changes?.group && changes.action === 'group' && !groups.some(({ key }) => key === changes.group) ? changes : undefined;
     const switchLanguage = `<button class="secondary" name="locale" value="${lang === 'tr' ? 'en' : 'tr'}" formnovalidate
       lang="${lang === 'tr' ? 'en' : 'tr'}">${lang === 'tr' ? 'English' : 'Türkçe'}</button>`;
     const groupForm = (group?: Group) => {
@@ -74,6 +80,11 @@ export function mountPresentation(app: Hono, access: StaffAccess, { user, staffH
     return c.html(staffHtml(copy('Page appearance', 'Sayfa görünümü'), `<section class="card"><p><a href="${base}">${copy('Return to workspace', 'Çalışma alanına dön')}</a></p>
       <p>${escapeHtml(scope.orgId)} / ${escapeHtml(scope.productId)} / ${escapeHtml(scope.envId)}</p>
       ${issue ? `<p role="alert" class="alert">${escapeHtml(issue)}</p>` : ''}
+      ${removedDraft ? `<section><h2>${copy('Your unsaved group', 'Kaydedilmemiş grubunuz')}</h2>
+        <p>${copy('The original group was removed. Keep these names if you decide to create a new group.',
+          'Önceki grup kaldırıldı. Yeni grup oluşturmak isterseniz bu adları kullanabilirsiniz.')}</p>
+        <p lang="en">${escapeHtml(removedDraft.en)}</p><p lang="tr">${escapeHtml(removedDraft.tr)}</p>
+        <ul>${removedDraft.keys.map((key) => `<li>${escapeHtml(services.find((service) => service.public_key === key)?.[lang === 'tr' ? 'label_tr' : 'label_en'] ?? key)}</li>`).join('')}</ul></section>` : ''}
       ${status === 412 ? `<p><a href="${post}">${copy('Load the current saved settings', 'Güncel kayıtlı ayarları yükle')}</a></p>` : ''}
       ${c.req.query('saved') === 'yes' && !issue ? `<p role="status">${copy('Appearance saved. The public reader updates after projection.', 'Görünüm kaydedildi. Yayın güncellendiğinde durum sayfasına yansır.')}</p>` : ''}
       <h2>${copy('Brand', 'Marka')}</h2>
@@ -101,7 +112,10 @@ export function mountPresentation(app: Hono, access: StaffAccess, { user, staffH
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
     const changes = { action: field(form, switching ? 'edit' : 'action'), group: field(form, 'group'), name: field(form, 'name').trim(),
       en: field(form, 'en').trim(), tr: field(form, 'tr').trim(), keys: form.getAll('keys'), version: field(form, 'version') };
-    if (switching) return render(c, current, changes, undefined, 200, locale);
+    if (switching) {
+      const stale = changes.version !== String(current.page.editorial_version);
+      return render(c, current, changes, stale ? staleAppearance(locale) : undefined, stale ? 412 : 200, locale);
+    }
     try {
       stores.registry.transaction(() => {
         target(c);
@@ -109,8 +123,7 @@ export function mountPresentation(app: Hono, access: StaffAccess, { user, staffH
         db.transaction(() => {
           const updated = db.get<{ editorial_version: number }>(`UPDATE pages SET editorial_version=editorial_version+1
             WHERE env_id=? AND id=? AND active=1 AND editorial_version=? RETURNING editorial_version`, [scope.envId, scope.pageId, changes.version]);
-          if (!updated) throw new AppError(412, 'version', copy('Page settings changed. Review the current settings before applying your changes.',
-            'Sayfa ayarları değişti. Değişikliklerinizi uygulamadan önce güncel ayarları inceleyin.'));
+          if (!updated) throw new AppError(412, 'version', staleAppearance(lang));
           if (changes.action === 'brand') {
             if (!plainName(changes.name)) throw new AppError(422, 'invalid', copy('Use a brand name of 1 to 80 plain-text characters.',
               '1 ile 80 karakter arasında bir marka adı girin.'));
