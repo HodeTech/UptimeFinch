@@ -2,6 +2,8 @@
 
 **For designers, editors and accessibility reviewers.** What should someone see first? Lead with affected actions, timing and uncertainty. Keep approved communication visible even if collection fails. Test against [requirements](requirements.md).
 
+The [commercial experience standard](commercial-experience.md) adds hosted setup, portal and buyer journeys, and measurable accessibility and UX acceptance.
+
 ## Visitor flow
 
 Page title and product identity → current notice and next update → monitored services and missing evidence → component details → planned work → recent incidents and reports → subscription choices. Provide a persistent fallback link and plain-language “How we measure” details. Each component opens a stable detail page with last evidence, location scope, observed history, applicable maintenance and related updates. Never link a public action to an account identifier.
