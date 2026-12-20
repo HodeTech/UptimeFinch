@@ -1,16 +1,43 @@
-# StatusTide by HodeTech
+# UptimeFinch by HodeTech
 
-StatusTide is a planned shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
+UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
-**Planning only · 2026-12-19.** This repository contains documentation. No application, monitored target, domain binding, subscription service, live operator channel or reliability result is established here.
+**Local reference implementation · 2026-12-19.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) tracks production acceptance separately.
 
 ## Start here
 
 - Working on Relavium? Read the [Portal handoff v0.2](docs/integrations/relavium.md) and [interface draft](docs/reference/contracts.md). Both teams can use fixtures independently.
 - Making the decision? Read the [owner brief](docs/reviews/owner.md), [comparisons](docs/research/selection.md) and [monthly arithmetic](docs/research/cost.md).
-- Preparing to build? Follow the [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md) and [roadmap](docs/roadmap/README.md).
+- Testing on Helsinki CX33? See the [test addresses, availability and cutover guide](docs/runbooks/helsinki-preview.md). The data is synthetic.
+- Preparing to build? Follow the [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md), [implementation plan](docs/roadmap/implementation-plan.md) and run `npm run check` after `npm ci --ignore-scripts`.
 - Reviewing failure response? Start with [continuity](docs/runbooks/continuity.md) and [paper walkthroughs](docs/reviews/review.md).
 
-HodeTech owns StatusTide. The recommended design keeps the page and publisher outside the product deployment. A failed status service cannot stop product traffic. Relavium's 99.9% monthly gateway objective is internal. No customer uptime promise or commercial launch is authorized.
+HodeTech owns UptimeFinch. The recommended design keeps the page and publisher outside the product deployment. A failed status service cannot stop product traffic. Relavium's 99.9% monthly gateway objective is internal. No customer uptime promise or commercial launch is authorized.
+
+## Run the synthetic reference locally
+
+Use Node 22.13 or later in the Node 22 line. Start from an empty local data directory.
+
+```sh
+npm ci --ignore-scripts
+export UPTIMEFINCH_SECRET="$(openssl rand -base64 32)"
+export UPTIMEFINCH_DATA_DIR="$(mktemp -d)"
+npm run seed
+npm start
+```
+
+Open the addresses printed by the seed command. It creates two separate synthetic audiences with the same page alias and writes restricted enrollment and individual custody files under the data directory. Use the synthetic publisher credentials and an authenticator to preview an update on the Alpha page. Run `npm start -- --reader` to serve existing snapshots with the staff application disabled. The reader needs the public snapshot and host-binding directories. Use a separate copy containing those directories for a policy review of independent readback. The local seed puts all synthetic custody packs on one workstation. Real custodians require their own trusted storage.
+
+`npm run rehearse:observe` creates a temporary synthetic environment and exercises two local runners, signed intake, ordered evaluation and scoped snapshot reading. The report includes observed states and private case counts. The local grant's optional origin constrains the intake host in the harness. External peer and network provenance require separate qualification.
 
 [Documentation map and evidence legend](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Safe reporting](SECURITY.md) · [Agent guidance](AGENTS.md)
+
+The staff workspace includes synthetic domain proof and local mail controls. Local send authority starts held. The publisher can review the current snapshot before independently authorized delivery. The seed also creates separate bulletin custody files. Run `npm start -- --bulletin` with `UPTIMEFINCH_BULLETIN_DIR` to serve only those public bulletin files. The bulletin publisher uses `npm run publish:bulletin -- CUSTODY.json COPY.json`, with reviewed `text`, `lang` and UTC `nextCheck` in the copy file. Publication rotates the custody token in the protected file.
+
+For a synthetic continuity rehearsal, run `npm run archive -- capture alpha-review` and `npm run archive -- restore alpha-review`. Restore creates a fresh temporary environment and reports checkpoint age and the restored measurement watermark. Archived contacts require re-verification, copied public material remains held for disclosure review and send authority starts disabled. Use `npm run archive -- retain alpha-review` to apply the synthetic retention window after verifying a recent encrypted archive.
+
+Run `npm run qualify:local` from a clean committed revision to assemble the local candidate and reproduce opening and rollback with sends held. Run `npm run rehearse:education` for cohort suppression, scoped local delivery and retirement. To inspect both products manually, use `npm run seed -- education` in a fresh data directory. The [onboarding guide](docs/integrations/onboarding.md#local-retirement-rehearsal) documents separate bulletin custody and retirement review.
+
+Run `npm run preview:ui` to open a loopback preview with a simulated Relavium family outage, separate planned work and an unmeasured LearnStack page. The command prints the addresses and the location of its synthetic mail inbox. For the browser check and the design rationale, see the [status experience review](docs/reviews/status-experience.md).
+
+To prepare another product, use the [integration manifest](docs/reference/onboarding-manifest.md). Run `npm run onboarding:check -- path/to/product.json` to validate a proposed scope. Add `--rehearse` before the file paths to exercise local synthetic manifests in a disposable runtime.

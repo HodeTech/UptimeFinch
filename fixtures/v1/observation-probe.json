@@ -1,0 +1,15 @@
+{
+  "schema": "1.0",
+  "id": "evt-a-1000",
+  "producer": "west",
+  "series": "gateway-entry",
+  "map": "map-seven",
+  "release": "build-nine",
+  "start": "2026-12-01T10:00:00Z",
+  "revision": 1,
+  "kind": "probe",
+  "region": "a",
+  "observed": "2026-12-01T10:00:04Z",
+  "durationMs": 212,
+  "result": "pass"
+}

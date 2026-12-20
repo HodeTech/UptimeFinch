@@ -1,12 +1,14 @@
-# Authoritative task register
+# Original pilot task register
 
-**For delivery leads.** What work can start together? Every engineering row is **Planned**. No execution or acceptance evidence exists. IDs are permanent. Dependencies below are finish-to-start. Parallel entries indicate compatible work when prerequisites and staffing permit. Days are person-days including ordinary tests, review and documentation. Responsible roles are proposed functions.
+**For delivery leads.** All 25 rows below have **completed local implementation** under the 2026-12-19 delegation. This register owns the original pilot IDs and acceptance scope. The [evidence register](implementation-evidence.md) records local results. The [verification matrix](verification.md) tracks pending hosted pilot and adoption evidence. Use the [commercial checklist](commercial-readiness.md#delivery-phases) for the next development work.
 
-All work requires appropriate owner authorization. External conditions in the [phase plans](README.md) still apply even where internal dependencies are empty. Each proof is expected evidence. On failure stop the affected path, retain the prior compatible release and record a new verdict. See [requirement coverage](verification.md).
+The dependencies, estimates and parallel-work columns preserve the original plan. The acceptance column describes required outcomes. A real-world acceptance step remains pending until recorded in [verification](verification.md). For example, ST-05-04 completed its synthetic opening and rollback exercise locally. The public pilot opening still requires separate authority and outside readback.
+
+The [eight implementation steps](implementation-plan.md#delivery-steps) map these permanent IDs to code, reviewed fixes and command results. Days are original person-day estimates for the listed role.
 
 ## Validate
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-00-01 | [Freeze scope, roles and release gates](../reviews/owner.md) | Lead · 2–3 | None | ST-00-02 | Independent authority and budget recorded. Unowned recovery blocks entry. |
 | ST-00-02 | [Compare edge and portable qualifications](../architecture/technology.md) | Architect · 3–5 | None | ST-00-01 | Record limits, region and identity inventory, cost and isolation experiment plan. Switch if mandatory placement fails. |
@@ -14,7 +16,7 @@ All work requires appropriate owner authorization. External conditions in the [p
 
 ## Publish
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-01-01 | [Separate scopes, registry, audit and version guards](../architecture/data.md) | Platform · 4–6 | ST-00-01, ST-00-02 | ST-00-03 | Two stores and duplicate aliases stay separate. Deny stale grants. Capture denial and concurrent-write records. |
 | ST-01-02 | [Serve an isolated branded snapshot and current read](../reference/contracts.md) | Web · 3–5 | ST-01-01 | ST-01-03 | Capture cold reads, no-script expiry, missing object and wrong host. Roll back on unsafe cache. |
@@ -23,7 +25,7 @@ All work requires appropriate owner authorization. External conditions in the [p
 
 ## Observe
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-02-01 | [Accept scoped observations and runner registrations](../reference/contracts.md) | Platform · 4–6 | ST-00-03, ST-01-01 | ST-01-04 | Return durable receipts, duplicate and conflict results, deny bad target and expired grants. Disable writer on leakage. |
 | ST-02-02 | [Evaluate two runners, coverage and ordered snapshots](../reference/measurement.md) | Reliability · 5–8 | ST-02-01, ST-01-02 | ST-03-01 | One staged target fails regionally and recovers. Compare M1 history after late replay and crash. Stop stale projector. |
@@ -31,7 +33,7 @@ All work requires appropriate owner authorization. External conditions in the [p
 
 ## Integrate
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-03-01 | [Map approved Relavium labels and fixture markers](../integrations/relavium.md) | Integration · 3–5 | ST-00-03, ST-01-01 | ST-02-02 | Compare eligible families, supported media and retired keys against local producer. Reject stale maps. |
 | ST-03-02 | [Connect a staged Relavium exporter and readiness targets](../integrations/relavium.md) | Integration · 4–7 | ST-03-01, ST-02-02 | ST-02-03 | Match both ends on interruption, silence, zero, retry and full buffer. Cut exporter to sink on coupling. |
@@ -39,7 +41,7 @@ All work requires appropriate owner authorization. External conditions in the [p
 
 ## Prepare
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-04-01 | [Add maintenance, history, corrections and bilingual views](../product/experience.md) | Web · 4–7 | ST-01-04 | ST-02-03 | Capture overlapping disruption, unknown history and translation fallback. Roll back unsafe public copy. |
 | ST-04-02 | [Verify page-specific consent, preference and deletion](../reference/delivery.md) | Privacy · 4–6 | ST-01-03, ST-01-02 | ST-03-02 | Verify one destination, rotate challenge, withdraw, purge and reject cross-page proof. Disable enrollment on doubt. |
@@ -49,7 +51,7 @@ All work requires appropriate owner authorization. External conditions in the [p
 
 ## Qualify
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-05-01 | [Rehearse H1–H6 and operational limits](../runbooks/continuity.md) | Reliability · 4–7 | ST-03-03, ST-04-03, ST-04-04, ST-04-05 | ST-05-02 | Attach P10-02 load and cost then P10-03 combined and reverse loss timelines. Hold for missing external evidence. |
 | ST-05-02 | [Review isolation, both languages and accessibility](../standards/README.md) | Review · 3–5 | ST-03-03, ST-04-01, ST-04-03, ST-04-04, ST-04-05 | ST-05-01 | Return keyboard, screen reader, five-person language trials, export and two-product denial results. Fix unsafe journeys. |
@@ -58,7 +60,7 @@ All work requires appropriate owner authorization. External conditions in the [p
 
 ## Repeat
 
-| Task · Planned | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
+| Pilot task | Outcome and scope | Owner · days | Requires | Parallel | Acceptance and evidence |
 | --- | --- | --- | --- | --- | --- |
 | ST-06-01 | [Review first period and education scope](../integrations/learnstack.md) | Product · 2–4 | ST-05-04 | Pilot review | Attach P10-07 costs, coverage, disclosure and classroom readiness decisions. Defer absent sources. |
 | ST-06-02 | [Register education cohort and exporter](../integrations/learnstack.md) | Integration · 4–7 | ST-06-01 | Translation review | Match join and playback evidence with school suppression. Disconnect adapter on private labels. |

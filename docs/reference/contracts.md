@@ -1,12 +1,14 @@
-# StatusTide interfaces · v1.0 draft
+# UptimeFinch interfaces · v1.0 draft
 
-**For producer, reader and editorial teams · Proposed 2026-12-19.** What crosses a boundary? Only a bounded observation enters evaluation. Only a screened projection leaves for the public. Edits use a separate permission and origin. These are illustrative logical HTTPS paths with no live service. Next [M1 semantics](measurement.md) and [fixtures](examples.md).
+**For producer, reader and editorial teams · Proposed 2026-12-19.** What crosses a boundary? Only a bounded observation enters evaluation. Only a screened projection leaves for the public. Edits use a separate permission and origin. These are logical HTTPS paths implemented locally by the [reference runtime](../decisions/05-portable-reference-runtime.md) with no live service. Next [M1 semantics](measurement.md) and [fixtures](examples.md).
+
+Public numeric percentages are HTML-only and require versioned per-page approval and the metric's minimum evidence in [ADR-07](../decisions/07-public-numeric-approval.md). Reader JSON carries no measurement counts or percentages.
 
 ## Common rules
 
 UTF-8 JSON. All times use RFC 3339 UTC with `Z` and whole seconds. Durations in payloads are integer ms. IDs are case-sensitive, opaque, 1–64 lowercase ASCII letters, digits or hyphens starting with a letter. Integers are nonnegative and at most 2,147,483,647. Reject duplicate keys, unknown private fields, nulls except where specified, oversized or free-form labels and nonfinite numbers. Examples are synthetic.
 
-Each private writer authenticates over TLS with its own rotatable bounded bearer credential, stored outside applications and logs. Resolve organization, product, environment, producer, allowed series, origin and limits from the server-side grant. Never accept a product selector as authority. Validate issuer, audience, lifetime and revocation using established libraries for issued tokens. Replace static bootstrap secrets with short-lived workload grants where supported. Use the Authorization bearer header with a distinct audience for ingestion and a maximum issued lifetime of 15 minutes. Reauthenticate after revocation, never put identity material inside events. Browser sessions cannot submit observations. No subscriber address enters the observation or editorial interfaces.
+Each private writer authenticates over TLS with its own rotatable bounded bearer credential, stored outside applications and logs. Resolve organization, product, environment, producer, allowed series, origin and limits from the server-side grant. Never accept a product selector as authority. Validate issuer, audience, lifetime and revocation using established libraries for issued tokens. Replace static bootstrap secrets with short-lived workload grants where supported. Use the Authorization bearer header with a distinct audience for ingestion and a maximum issued lifetime of 15 minutes. Reauthenticate after revocation, never put identity material inside events. Browser sessions cannot submit observations. The configured service hostname binds the receiver. In trusted proxy mode, authenticate the writer at the proxy, replace any inbound `X-UptimeFinch-Writer` with the authenticated producer ID and supply the client address. The service requires a trusted peer and matching producer grant. Keep external ingest closed where that identity check is unavailable. No subscriber address enters the observation or editorial interfaces.
 
 ## Readiness target
 
@@ -47,7 +49,7 @@ Producers are regional runners or a product exporter. Consumer is the environmen
 | Required keys | Meaning and validation |
 | --- | --- |
 | schema, id, producer, series, map, release | Literal version string, event ID, bound writer, registered series, active mapping revision and product or monitor release ID. Each series binds one owner, primary writer per region, target class and operation. No unregistered model labels. |
-| start, observed, revision | Minute start, probe start or exact traffic bucket end, and integer revision starting at 1. Server adds receipt time. Reject observations over five seconds in the future. Never accept open traffic minutes. |
+| start, observed, revision | Minute start, probe start or exact traffic bucket end, and integer revision starting at 1. Server adds receipt time. A producer exports only a closed minute. Allow at most five seconds of clock skew for both the exact traffic end and the probe start. |
 | kind, region | `probe` requires `a` or `b`. `traffic` requires registered `all`, `a` or `b`. Never pool global and constituent series. |
 | probe only · durationMs, result | 0–8,000. One of `pass`, `dns`, `tls`, `connect`, `timeout`, `response`, `runner`. Runner indicates missing vote. Late starts are rejected as invalid, generating a staff gap. This event also serves as the runner heartbeat for the slot. A failed self-test or uncertain clock must send `runner` where possible, never a target failure. |
 | traffic only · complete, counts | Boolean and all eleven counters shown, each ≤ 1,000,000. Zero traffic requires complete true and zero counts. Incomplete data requires false, zero counts and no performance. |
@@ -55,11 +57,11 @@ Producers are regional runners or a product exporter. Consumer is the environmen
 
 One writer per registered series/region. Semantic key = scope, series, region, start and revision. Map and release are checked against historical registration, never part of a second vote. Retired keys cannot re-enter the live projection through a historical correction. One registered writer aggregates the whole partition upstream. A rollout spanning versions uses an approved composite release key, never separate per-instance buckets. For an updated bucket send a new event ID, next integer revision and required `replaces` pointing at the previous event. Only the same authorized series owner can correct. If a predecessor is missing return 409 `predecessor`, retry that predecessor first. Revisions are full replacements. A revised fact cannot erase raw evidence.
 
-Commit event, key digest and pending evaluation cursor together. Reply 202 `{"id":"evt-a-1000","state":"stored"}` after durable write, without promising publication. A retry with the same ID and equivalent validated fields returns 200 `duplicate`. Changed content or a second ID for an occupied slot revision returns 409 `conflict`. Enforce across concurrent calls. Validate current grant first, then exact replay, then mapping and time for a new event. A revoked grant can never retrieve a prior receipt. Keep deduplication for seven days, beyond the M1 24-hour admission horizon. Older unseen events get 422 `expired`. Late eligible records can update history only.
+Commit event, key digest and pending evaluation cursor together. Reply 202 `{"id":"evt-a-1000","state":"stored"}` after durable write, without promising publication. A retry with the same ID and equivalent validated fields returns 200 `duplicate`. Changed content or a second ID for an occupied slot revision returns 409 `conflict`. Enforce across concurrent calls. Validate current grant first, then exact replay, then mapping and time for a new event. A revoked grant can never retrieve a prior receipt. Keep deduplication for seven days from receipt. The M1 admission horizon includes `start + 24h`. Unseen events and revisions after this boundary get 422 `expired`. A missing or mismatched idempotency key gets 422 `invalid`. Late eligible records can update history only.
 
 ## Public read
 
-Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and freshness state. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Expired responses use no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
+Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and the effective representation after freshness checks. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Page-wide expiry uses no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
 
 ```json
 {
@@ -101,8 +103,23 @@ Return 201 with report, immutable revision and `pending` projection state. Repea
 | --- | --- | --- |
 | Ingest | 120 per producer per scope, burst 60 in ten seconds | Reserve live slots over backfill. For transport failure, 429 or 5xx retry identical event after 2, 5, 15, 30 then 60 seconds with up to 20% jitter, respect later Retry-After. Stop at 15 minutes or 1,800 buffered events, evict oldest and alarm. |
 | Read | 120 per client network address per host, burst 30 in ten seconds | Retry after indicated interval, show dated local copy as stale. Review shared network effects. |
-| Editorial | 30 per actor per page, 8 KiB | On ambiguous receipt look up by original key in the private audit view before retrying. Recheck current grant. |
+| Editorial | 30 per actor per page including retries, 8 KiB | On ambiguous receipt look up by original key in the private audit view before retrying. Recheck current grant. |
 
 Errors use `{"error":"scope","reference":"ref-one"}` without payload reflection. 400 syntax, 401 authentication, 403 scope, 404 missing, 409 conflict/predecessor, 412 version, 413 size, 422 invalid/expired/map, 429 throttled with Retry-After seconds, 503 unavailable. Unsupported schema returns 422 `version`. Do not blindly retry permanent failures. Alert on repeated denials without recording credentials.
 
-StatusTide maintains this contract with product producer review. Freeze example fixtures per revision. Accept explicit supported versions only. Add optional fields through a negotiated minor version with readers first. Public readers ignore new optional fields and treat unknown state as unknown. Changed units, meaning, required fields or identity require parallel major paths. Run paired compatibility fixtures and compare shadow results without effects. Proposed retirement after 90 days' notice and verified consumer migration, extend on unresolved consumers. Revert writers first while old readers remain valid. Emergency revocation requires incident authority and a gap notice.
+UptimeFinch maintains this contract with product producer review. Freeze example fixtures per revision. Accept explicit supported versions only. Add optional fields through a negotiated minor version with readers first. Public readers ignore new optional fields and treat unknown state as unknown. Changed units, meaning, required fields or identity require parallel major paths. Run paired compatibility fixtures and compare shadow results without effects. Proposed retirement after 90 days' notice and verified consumer migration, extend on unresolved consumers. Revert writers first while old readers remain valid. Emergency revocation requires incident authority and a gap notice.
+
+## PR 1 compatibility review · 2026-12-20 UTC
+
+Local synthetic review for [ST-02 through ST-04](../roadmap/tasks.md). The wire schema remains the v1.0 draft. M1 units, producer mappings, event identities and raw thresholds are unchanged. The [evidence tests](../../tests/evidence-review.test.ts) and [editorial tests](../../tests/editorial-review.test.ts) exercise the corrected behavior. The previous outcomes are from the review of `7ac9044`.
+
+| Input | Reviewed behavior | Corrected local behavior |
+| --- | --- | --- |
+| Exact replay after one day within receipt retention | Duplicate | Duplicate after grant verification |
+| First event or revision after 24 hours | Stored without an eligible edition | Rejected as expired |
+| Traffic minute ending two seconds ahead of receiver | Rejected | Within producer clock tolerance |
+| Idle route with split gateway vote | Degraded lost during read | Inherited degraded until evidence expires |
+| Earlier join correction aimed at a closed minute | Removes the pending outcome | Refused, retains all 21 outcomes |
+| Ten minutes of approved maintenance including three failed minutes | Pure arithmetic only | Clock and public reader rehearsal confirms three down and seven operational minutes |
+
+Use isolated data and rehearse the schema migration before enabling writers. Check a trusted proxy’s writer identity, then verify each product’s registered map, duplicate receipt, missing evidence and withdrawn series. Revert writers before restoring a matched application and database checkpoint. Keep sending held during reconciliation. No external producer migration, additional network call or paid check was performed. Live acceptance needs the product owner and UptimeFinch release owner.

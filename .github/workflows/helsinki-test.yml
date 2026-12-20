@@ -1,0 +1,158 @@
+name: Helsinki test · UptimeFinch reader
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Validate and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      name: ${{ steps.bundle.outputs.name }}
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - name: Require an authorized development dispatch
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          (github.repository != 'HodeTech/UptimeFinch' ||
+           github.ref != 'refs/heads/development' ||
+           github.actor != 'cemililik' ||
+           github.triggering_actor != 'cemililik')
+        run: |
+          echo "::error::Run the test release as cemililik on development."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.1'
+          package-manager-cache: false
+      - name: Verify the reference implementation and build the synthetic reader
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run qualify:local
+          npm run rehearse:education
+          npm run onboarding:check -- --rehearse fixtures/onboarding/{relavium,learnstack}.json
+          UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:ui
+          node website/build.mjs
+          node --test website/check.mjs
+          bash infra/hetzner/package-preview.sh "$RUNNER_TEMP/test.tar"
+          bash infra/hetzner/check-reader.sh "$RUNNER_TEMP/test.tar"
+          mkdir "$RUNNER_TEMP/portals"
+          bash infra/hetzner/package-commercial-test.sh "$RUNNER_TEMP/portals"
+      - name: Check workflows, units and private portal installation
+        run: |
+          set -euo pipefail
+          shellcheck infra/hetzner/*.sh
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          for unit in infra/hetzner/*.service; do
+            # Runner has the pinned Node executable at a different path.
+            sed "s|^ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node |ExecStart=$(command -v node) |" "$unit" > "$RUNNER_TEMP/$(basename "$unit")"
+          done
+          systemd-analyze verify --man=no "$RUNNER_TEMP"/*.service
+          docker run --rm --network none --hostname catalog-prod-01 \
+            -v "$RUNNER_TEMP/portals:/package:ro" -v "$PWD/infra/hetzner/check-portals.sh:/check.sh:ro" \
+            node:22.23.1-bookworm bash /check.sh
+          docker run --rm --network none --entrypoint sh -v "$PWD/infra/hetzner/uptimefinch-test.caddy:/etc/caddy/Caddyfile:ro" caddy:2.10.2 -ec '
+            mkdir -p /etc/caddy/private
+            for name in uptimefinch-test uptimefinch-management-test uptimefinch-admin-test; do
+              echo "demo $(caddy hash-password --plaintext synthetic)" > "/etc/caddy/private/$name.users"
+            done
+            caddy validate --config /etc/caddy/Caddyfile'
+      - name: Record exact release bytes
+        id: bundle
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/test.tar"
+          test "$(stat -c %s "$RUNNER_TEMP/test.tar")" -le 16777216
+          echo "name=test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/test.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: ${{ runner.temp }}/test.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Publish to Helsinki test only
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'HodeTech/UptimeFinch' &&
+      github.ref == 'refs/heads/development' &&
+      github.actor == 'cemililik' &&
+      github.triggering_actor == 'cemililik'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: helsinki-test
+      url: https://test-status.uptimefinch.com/
+    concurrency:
+      group: helsinki-test
+      cancel-in-progress: false
+    steps:
+      # No repository checkout or package lifecycle scripts in the credentialed job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: ${{ runner.temp }}/release
+      - name: Reject a superseded revision or changed archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development" --jq .object.sha)
+          test "$GITHUB_SHA" = "$head_sha" || { echo "::error::Run again on the new development HEAD"; exit 1; }
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          cd "$RUNNER_TEMP/release"
+          printf '%s  test.tar\n' "$EXPECTED" | sha256sum --check -
+      - name: Confirm the renamed test hosts are protected
+        run: |
+          set -euo pipefail
+          for host in test-status.uptimefinch.com test-management.uptimefinch.com test-admin.uptimefinch.com; do
+            status=$(curl -q -sS --max-time 15 --retry 2 -D "$RUNNER_TEMP/challenge" -o /dev/null -w '%{http_code}' "https://$host/")
+            if [[ "$host" == test-status.uptimefinch.com ]]; then
+              grep -Eiq '^X-UptimeFinch-Proxy: loopback-v1[[:space:]]*$' "$RUNNER_TEMP/challenge"
+            fi
+            test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
+          done
+      - name: Publish using the dedicated test identity
+        env:
+          DEPLOY_HOST: ${{ vars.TEST_DEPLOY_HOST }}
+          KNOWN_HOSTS: ${{ vars.TEST_KNOWN_HOSTS }}
+          TEST_KEY: ${{ secrets.TEST_DEPLOY_KEY }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?}" "${KNOWN_HOSTS:?}" "${TEST_KEY:?}" "${DIGEST:?}"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$TEST_KEY" > "$dir/key"
+          unset TEST_KEY
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -F /dev/null -T -p 2224 -i "$dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
+            -- "test-uptimefinch@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/test.tar"
+      - name: Check the public HTTPS challenges without credentials
+        run: |
+          set -euo pipefail
+          for host in test-status.uptimefinch.com test-management.uptimefinch.com test-admin.uptimefinch.com; do
+            status=$(curl -q -sS --max-time 15 --retry 2 -D "$RUNNER_TEMP/challenge" -o /dev/null -w '%{http_code}' "https://$host/")
+            if [[ "$host" == test-status.uptimefinch.com ]]; then
+              grep -Eiq '^X-UptimeFinch-Proxy: loopback-v1[[:space:]]*$' "$RUNNER_TEMP/challenge"
+            fi
+            test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
+          done
+          echo "Published $GITHUB_SHA to Helsinki test." >> "$GITHUB_STEP_SUMMARY"

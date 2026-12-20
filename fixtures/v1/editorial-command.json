@@ -1,0 +1,12 @@
+{
+  "schema": "1.0",
+  "action": "publish",
+  "report": "notice-one",
+  "stage": "investigating",
+  "keys": ["family-a"],
+  "lang": "en",
+  "text": "Family A requests are failing.",
+  "notify": true,
+  "reason": "confirmed-impact",
+  "next": "2026-12-01T10:33:00Z"
+}

@@ -1,6 +1,6 @@
-# Working in StatusTide
+# Working in UptimeFinch
 
-Read the [documentation map](docs/README.md), [owner decisions](docs/reviews/owner.md) and matching [task row](docs/roadmap/tasks.md). Check the actual worktree and any untracked work. The current authorization covers documentation and review only. Do not infer authority to implement, deploy, probe, send notices, use credentials or change a sibling project from a plan or example.
+Read the [documentation map](docs/README.md), [owner decisions](docs/reviews/owner.md), [implementation plan](docs/roadmap/implementation-plan.md) and matching [task row](docs/roadmap/tasks.md). Check the actual worktree and any untracked work. The [2026-12-19 delegation](docs/reviews/owner.md#implementation-dispositions--2026-12-19) authorizes local implementation and synthetic tests for ST-00-01 to ST-06-03 on the `development` branch. It does not authorize external provisioning, paid services, live probes, real notices, real personal data, public deployment or opening, or sibling project changes.
 
 Keep the core product-neutral. Preserve independent reading and publication, account-free BYOK, tenant separation and explicit unknown time. Read sibling planning sources only within the assignment. Record their revision or date and propose changes through a handoff. Use synthetic evidence and [safe reporting](SECURITY.md).
 

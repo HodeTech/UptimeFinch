@@ -2,6 +2,8 @@
 
 **For engineers and incident leads.** What must survive a product outage? Run status outside the primary product site. Serve a bounded public projection separately from mutation and keep a second publication path. [Selection](../research/selection.md) compares alternatives. [Continuity](../runbooks/continuity.md) explains failure response.
 
+For the hosted commercial candidate, use the [deployment and hosting plan](commercial-deployment.md) and [commercial cost review](../research/commercial-costs.md).
+
 ## Context
 
 ```mermaid
@@ -12,7 +14,7 @@ flowchart LR
     B[Runner B] -->|Bounded check| P
     A --> I
     B --> I
-    I --> E[StatusTide evaluator]
+    I --> E[UptimeFinch evaluator]
     O[Authorized staff] --> W[Editorial control]
     W --> S[Publication]
     E --> S
@@ -24,7 +26,7 @@ flowchart LR
     V --> F
 ```
 
-Product clients have no call to StatusTide in their service path. Runners check only registered destinations. Staff own narrative and notice timing. A lost exporter reduces evidence. It never blocks users.
+Product clients have no call to UptimeFinch in their service path. Runners check only registered destinations. Staff own narrative and notice timing. A lost exporter reduces evidence. It never blocks users.
 
 ## Proposed deployment
 
@@ -86,4 +88,4 @@ Use one monotonic projection revision per page. Re-read the complete page model 
 
 Coalesce evaluation into one snapshot per page-minute, with an immediate path for publisher actions. Target operator-to-public visibility within the [operating objectives](operations.md). A 30-second read cache never extends absolute expiry. Reject oversized pages before activation. Preserve the previous safe snapshot if a build fails. A stale page keeps dated reports, labels uncertainty and points to fallback.
 
-**Portable alternative.** Run the same interfaces as a small application and scheduled worker in a non-Hetzner site, PostgreSQL transactional jobs with leases, and a separate read-only static server receiving versioned atomic file replacements. Keep the external runners, independent identity, fallback, archive and mail adapters. Enforce expiry at the reader even without browser scripting. Preserve idempotency keys and export domain records independently of provider metadata. Switch by shadow evaluation, publication freeze, verified cursor import and host rebind. Never run two sending authorities.
+**Portable alternative.** Run the same interfaces as a small application and scheduled worker in a non-Hetzner site, PostgreSQL transactional jobs with leases, and a separate read-only static server receiving versioned atomic file replacements. Keep the external runners, independent identity, fallback, archive and mail adapters. Enforce expiry at the reader even without browser scripting. Preserve idempotency keys and export domain records independently of provider metadata. Switch by shadow evaluation, publication freeze, verified cursor import and host rebind. Never run two sending authorities. The local synthetic reference runtime in [ADR-05](../decisions/05-portable-reference-runtime.md) implements these repository and lease interfaces with SQLite files for review; it does not replace this production path or its second-runtime validation.

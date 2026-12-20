@@ -1,0 +1,25 @@
+{
+  "schema": "1.0",
+  "page": "sample",
+  "revision": 81,
+  "lang": "en",
+  "generated": "2026-12-01T10:03:00Z",
+  "expires": "2026-12-01T10:05:04Z",
+  "stale": false,
+  "state": "degraded",
+  "components": [
+    { "key": "entry", "label": "Gateway", "state": "operational", "last": "2026-12-01T10:01:04Z" },
+    { "key": "family-a", "label": "Family A", "state": "down", "last": "2026-12-01T10:02:00Z" }
+  ],
+  "notices": [
+    {
+      "key": "notice-one",
+      "stage": "investigating",
+      "lang": "en",
+      "keys": ["family-a"],
+      "text": "Family A requests are failing.",
+      "published": "2026-12-01T10:03:00Z",
+      "next": "2026-12-01T10:33:00Z"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 ---
 name: status-incident
-description: Prepare a StatusTide incident rehearsal, triage record or reviewed public update.
+description: Prepare a UptimeFinch incident rehearsal, triage record or reviewed public update.
 ---
 
 Read [Incident procedure](../../../docs/runbooks/incident.md) and [continuity](../../../docs/runbooks/continuity.md). Confirm [repository scope](../../../AGENTS.md) and whether this is a rehearsal.

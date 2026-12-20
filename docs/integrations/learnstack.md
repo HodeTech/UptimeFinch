@@ -46,7 +46,17 @@ All times UTC. Start healthy. Both cohorts meet the privacy gate. Each minute ha
 
 ## What changes for product two
 
-1. An education operator registers another environment, theme, bilingual keys, page, component filters and approved hosts via [onboarding](onboarding.md). Assign separate classroom responder and education publisher grants. No institution role maps automatically.
+1. An education operator submits an [onboarding manifest](../reference/onboarding-manifest.md) for the environment, bilingual keys, page and approved hosts. The [local example](../../fixtures/onboarding/learnstack.json) registers these settings for rehearsal. Assign separate classroom responder and education publisher grants through [onboarding](onboarding.md).
 2. The LearnStack team owns the **new** internal join outcome and privacy suppression agreement, optional safe fixture endpoints and exporter. No Hub contract, shared evaluator branch or new v1 field is required. M1 already accepts per-series outcomes and missing buckets.
 3. Replay both cohorts, a small cohort, simultaneous identical aliases in another product, a revoked exporter and disconnected deployment. Verify zero cross-product notices. Rehearse retirement. Hold external publication until classroom capability, owner approval and evidence exist.
 4. A future private school page would require authenticated audiences, contractual ownership and a new privacy design. Treat it as new product scope. Do not add an institution identifier to v1.
+
+## Local handoff · 2026-12-19
+
+Rechecked LearnStack `730ee8a8e0d7` read-only, including the Phase 08c admission and provider callback design, Phase 09a scope, module boundaries, media, tenant ownership and EN/TR localization. The classroom, provider rollout, consent for education reporting and deployment cohort still need accountable LearnStack owners and evidence.
+
+`npm run rehearse:education` exercises the local adapter and retirement proof. `npm run seed -- education` prepares a fresh disposable two-product runtime with the same public page alias on separate hosts, EN/TR copy and separate staff and bulletin custody. The education exporter records each admitted join operation before it can accept a terminal outcome. Token issuance contributes nothing. A confirmed connection within 30 seconds completes the join. During complete collection, an admitted join with no terminal outcome by its deadline contributes a timeout. Recording stays manual and never votes for join or playback. The two fixture runners check only the sign-in entry.
+
+The source gate withholds the full affected series-minute when collection is incomplete, fewer than five institutions supply eligible outcomes or one contributes more than half. It applies to all education traffic in this fixture. Missing buckets remain unknown. No institution or operation identifier enters the v1 envelope, receipt identity or UptimeFinch store. The proposed guard still needs privacy review before processing actual classroom data. LearnStack owns any future mapping from authenticated callbacks and playback events to these internal outcomes.
+
+Use the [first-period review](../roadmap/reuse.md) and [scope-specific retirement procedure](onboarding.md#local-retirement-rehearsal) before widening the audience. The evaluator and public v1 required no product-specific change.

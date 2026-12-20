@@ -1,17 +1,18 @@
 # Owner decision brief
 
-**For the HodeTech owner · 2026-12-19.** What needs a ruling before work begins? Keep the independent shared product. Authorize a bounded design qualification first. Test the edge option against a portable alternative before procurement. See [cost](../research/cost.md), [effort](../roadmap/README.md) and [review](review.md).
+**For the HodeTech owner · 2026-12-19.** What needs a ruling before production work begins? Keep the independent shared product. Test the edge option against a portable alternative before procurement. The 2026-12-19 delegation below authorizes local reference implementation and synthetic review evidence only. See [cost](../research/cost.md), [effort](../roadmap/README.md), [implementation plan](../roadmap/implementation-plan.md) and [review](review.md).
 
 ## Owner decisions already in force
 
-- HodeTech builds and owns StatusTide for multiple products. Relavium first at `status.relavium.ai`, LearnStack as the second design case. Separate product audiences and branding. No external commercial approval.
-- Public reading, external observation and authorized communications must survive primary Relavium site or identity loss. No product runtime may depend on StatusTide.
+- HodeTech builds and owns UptimeFinch for multiple products. Relavium first at `status.relavium.ai`, LearnStack as the second design case. Separate product audiences and branding. No external commercial approval.
+- Public reading, external observation and authorized communications must survive primary Relavium site or identity loss. No product runtime may depend on UptimeFinch.
 - The internal monthly gateway objective is 99.9%. Supplier-only failure affects its route. Gateway loss affects the gateway and dependent routes. Overlap counts once per route. No per-route target or contractual promise. Portal decisions 75–76 reserve separately quoted optional enterprise terms after validation.
-- $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown. Planning and review are the current scope.
+- $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown.
+- **Implementation delegation · 2026-12-19.** The owner delegated decision-making and implementation authority for all planned tasks ST-00-01 through ST-06-03 on the repository `development` branch. The delegation covers local source code, tests, synthetic fixtures, documentation and review evidence. External provisioning, paid services, live probes, real notices, real personal data, public deployment and opening still require separate authorization. See the [implementation plan](../roadmap/implementation-plan.md).
 
 ## Open questions and recommended defaults
 
-Every recommendation below awaits disposition. [Architecture records](../decisions/README.md) remain Proposed. The service owner should record acceptance, amendment or rejection with date and evidence.
+Production acceptance of every recommendation below still awaits disposition; the local build dispositions below adapt or defer them for synthetic implementation. [Architecture records](../decisions/README.md) remain Proposed unless marked Accepted with dated evidence. The service owner should record acceptance, amendment or rejection with date and evidence.
 
 | Decision | Recommended default | Alternative and impact | Latest decision point |
 | --- | --- | --- | --- |
@@ -26,4 +27,43 @@ Every recommendation below awaits disposition. [Architecture records](../decisio
 | D09 · Source reuse | Own core logic. Use external contracts and vetted libraries, no fork by default. | Gatus may reduce probe maintenance after qualification. Modified third-party software needs license and distribution review. | Before dependency selection or distribution |
 | D10 · Expansion | Prove a shared classroom cohort and retain school privacy. Keep external SaaS deferred. | Private institutional pages or paid organizations require audience, operational and commercial redesign. | Before ST-06-02 or any commercial commitment |
 
-**Next authorized engineering task would be ST-00-01** once the owner grants that scope. ST-00-02 can proceed alongside. No decision here executes a deployment or authorizes Portal work.
+## Implementation dispositions · 2026-12-19
+
+Under the delegation above, these are local build dispositions that adapt or defer the recommended defaults for synthetic implementation only. Each row states its deviation; production acceptance still requires the named owners and external evidence.
+
+| Decision | Disposition for this build | Evidence or remaining external gate |
+| --- | --- | --- |
+| D01 · Authority and staffing | A single implementation role executes ST-00-01 to ST-06-03; production duty coverage remains unassigned. | [Implementation plan](../roadmap/implementation-plan.md); real coverage still blocks opening. |
+| D02 · Hosting and spend | Follow the portable reference runtime in [ADR-05](../decisions/05-portable-reference-runtime.md). No cloud provisioning or spend. | Local tests only; provider pricing and quotas remain unverified. |
+| D03 · Identity and host | Use local independent staff issuer and recovery path from [ADR-06](../decisions/06-independent-staff-identity.md) and synthetic DNS proofs following [onboarding](../integrations/onboarding.md) and [ADR-05](../decisions/05-portable-reference-runtime.md). | External issuer, zone control and provider bulletin remain blocked. |
+| D04 · Contract and visibility | Implement v1 fixtures and contract routes. Keep public numeric claims behind the versioned, dual-controlled page approval in [ADR-07](../decisions/07-public-numeric-approval.md), off by default. | Fixture tests in the reference suite; Portal paired approval remains external. |
+| D05 · Measurement | Implement M1 observed and revised editions, gaps, inherited failure and display recovery. | Deterministic vectors and drill evidence; operational method acceptance remains external. |
+| D06 · Inference | Keep paid checks off and absent from the reference service. | No paid provider calls or credentials. |
+| D07 · Privacy and retention | Use synthetic data only; implement minimised fields, retention jobs and removal evidence. | Specialist privacy review precedes real data. |
+| D08 · Notices and operations | Use a local mail sink and synthetic recipients; no real messages. | Provider approval, quotas and real escalation hours remain external. |
+| D09 · Source reuse | Own the core logic; use vetted runtime libraries without forks. | Versions and licenses recorded in the [dependency manifest](../architecture/dependencies.md); local evidence in the [evidence register](../roadmap/implementation-evidence.md). |
+| D10 · Expansion | Exercise LearnStack through a synthetic isolated environment and privacy-gated exporter. | Real classroom cohort and commercial terms remain deferred. |
+
+No decision here executes a deployment, live probe, message to a real person or Portal change.
+
+## Commercial implementation disposition · 2026-12-20
+
+The owner directed implementation on `development` with local fixture evidence and two independent review rounds per step. The [commercial implementation record](../roadmap/commercial-implementation.md) lists the delivered behavior and verification. Production placement, real processing, purchasing, payment collection and opening retain their separate approvals.
+
+## Commercial product direction · 2026-12-20
+
+HodeTech requested preparation of UptimeFinch for sale as a commercial product. Relavium and LearnStack are the first HodeTech customers, each with the highest package at no charge under an internal campaign. Apply a consistent integration, activation and administration standard to sponsored and paid customers.
+
+This direction authorizes product research and a commercial proposal. The price points, plan limits, commercial workspace design, budget and delivery sequencing remain proposals for review. Procurement, payment collection, production processing and opening retain separate owner approvals. The earlier pilot dispositions still describe their original scope. Follow the [commercial proposal](../product/commercialization.md) and [readiness roadmap](../roadmap/commercial-readiness.md).
+
+The [commercial cost review](../research/commercial-costs.md) estimates a broader hosted footprint above the pilot allowance in D02. Review a separately approved commercial budget and a qualified deployment before buying resources.
+
+## Private test environment · 2026-12-20
+
+The owner authorized installing the Helsinki reader and temporary DNS with password-protected HTTPS. The production status decision and independent service requirements remain in force. This authorization covers synthetic preview use only.
+
+**Historical setup.** The follow-up covered separate test hostnames and passwords. The independent reader was reachable and customer management and workforce administration were reserved behind authenticated 503 responses. The [Helsinki runbook](../runbooks/helsinki-preview.md) records the historical setup and required candidate readback. See [PR 1](pr-1-remediation.md#outstanding-acceptance) before any release.
+
+## Product name · 2026-12-20
+
+The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. The owner registered `uptimefinch.com` and authorized the three password-protected [Helsinki test hostnames](../runbooks/helsinki-preview.md). Production activation remains separate.

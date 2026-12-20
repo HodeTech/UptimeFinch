@@ -7,4 +7,6 @@ Copy these prompts into a scoped review. Use synthetic or redacted references on
 3. **Comparison** — Negative controls, drill results, outstanding risk, stop trigger and prior compatible revision.
 4. **Disposition** — Go or hold decision, approver and date, separately authorized readback and follow-up.
 
+For a commercial candidate, link applicable [experience evidence](../product/commercial-experience.md#quality-measures-and-release-evidence), [platform assurance](../architecture/commercial-assurance.md), and the scoped offer, measured cost and support coverage. Record unrelated-tenant denials, privacy and withdrawal evidence after restore, buyer-visible capabilities, and which controls were observed before versus after activation.
+
 Record the date in UTC and distinguish planned steps from observations. Link the relevant [task](../roadmap/tasks.md) and supporting material. Keep restricted records outside public copy.

@@ -1,6 +1,6 @@
 ---
 name: status-onboarding
-description: Plan or review a StatusTide product, tenant, page or hostname addition, reassignment or retirement.
+description: Plan or review a UptimeFinch product, tenant, page or hostname addition, reassignment or retirement.
 ---
 
 Read [Onboarding](../../../docs/integrations/onboarding.md) and [permissions](../../../docs/reference/access.md). Confirm [repository scope](../../../AGENTS.md) and whether this is a rehearsal.

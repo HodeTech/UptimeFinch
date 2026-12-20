@@ -1,0 +1,39 @@
+[Unit]
+Description=UptimeFinch synthetic customer management
+After=network.target
+
+[Service]
+Slice=previews.slice
+User=uptimefinch-test-management
+Group=uptimefinch-test-management
+SupplementaryGroups=uptimefinch-placement
+WorkingDirectory=/opt/relavium-previews/uptimefinch-commercial/current
+EnvironmentFile=/etc/uptimefinch-helsinki/management.env
+ExecStartPre=/usr/bin/rm -f /run/uptimefinch-placement/place.sock
+ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=256 management.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=48
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:18790
+ReadWritePaths=/var/lib/uptimefinch-helsinki /run/uptimefinch-placement
+InaccessiblePaths=-/srv -/etc/caddy -/etc/ssh -/var/lib/caddy -/opt/relavium-previews/portal -/var/lib/uptimefinch-helsinki-workforce
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

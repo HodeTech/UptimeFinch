@@ -1,6 +1,6 @@
 ---
 name: status-release
-description: Assess a StatusTide candidate, pilot opening or rollback against the evidence matrix.
+description: Assess a UptimeFinch candidate, pilot opening or rollback against the evidence matrix.
 ---
 
 Read [Release procedure](../../../docs/runbooks/release.md) and [matrix](../../../docs/roadmap/verification.md). Confirm [repository scope](../../../AGENTS.md) and whether this is a rehearsal.

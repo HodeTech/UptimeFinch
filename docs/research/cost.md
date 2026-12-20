@@ -2,6 +2,8 @@
 
 **For the owner and capacity reviewer · USD, 2026-12-19.** Can the pilot fit the $15 allowance? The proposed dedicated account model gives **$13.23** before tax, staffing, domain purchases and inference. Only $1.77 remains. Reprice before authorization, especially small hosts, identity, subscriber volume and fallback eligibility. [Delivery effort](../roadmap/README.md) is separate.
 
+The [commercial cost review](commercial-costs.md) covers supported staging, pooled customer workloads, separate recovery, fees and recurring support. Use it for commercial price tests and procurement proposals. This page documents the narrower pilot estimate.
+
 ## Workload assumptions
 
 Thirty days, 43,200 minutes. P is products with one active page each. Pilot has five reachability checks (Portal, sign-in entry, API, catalog, gateway). Multi adds LearnStack. Growth models four products and an incident wave of 10 million views over a day on top of two million ordinary views. These are sizing inputs, never observed demand. Count requests reaching the Worker even on local cache hits. Assume a 20 KB compressed response and no paid media.
