@@ -6,6 +6,8 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 **Local reference implementation.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) covers 25 pilot tasks. The [verification matrix](docs/roadmap/verification.md) tracks production acceptance.
 
+**Production engineering · 2026-12-21.** Review [A1–A5 implementation and remaining work](docs/roadmap/production-evidence.md), the [database comparison](docs/runbooks/production-comparison.md) and the [private staging procedure](docs/runbooks/shared-journey.md). The hosted runtime decision remains open.
+
 **New local customer journey.** Run `npm run journey` on Node 22 with the locked dependencies. Start with [account verification and setup](docs/runbooks/journey.md), then test [workspace, billing and closure](docs/runbooks/journey.md#run-customer-and-workforce-operations). Use disposable data. [Evidence and remaining gates](docs/roadmap/journey-evidence.md).
 
 **Customer journey design.** [Explore the offline prototype](docs/product/portal-preview.html) · [Signup to activation](docs/product/customer-journey.md) · [Customer and workforce portals](docs/product/portal-workspaces.md) · [Seven delivery phases](docs/roadmap/commercial-readiness.md#delivery-phases). The private UAT deployment still uses operator-created accounts.

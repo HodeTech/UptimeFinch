@@ -2,7 +2,7 @@
 
 **2026-12-20 · Local journey candidate implemented through billing and exit. Hosted and paid acceptance open.** [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) and the [Helsinki release](../reviews/helsinki-uat-2026-12-20.md) are the baseline. [Start here](README.md) for the summary. This file owns the active checklist. [Owner direction](../reviews/owner.md#customer-journey-and-trials) · [Design review](../reviews/customer-journey.md) · [Acceptance cases](verification.md#commercial-journey-cases)
 
-**Engineering plan · 2026-12-21.** [A1–A5](production-architecture.md) groups the production work. The [cross-reference](production-architecture.md#commercial-traceability) maps the stable IDs on the 19 open rows below to engineering deliverables. Preserve those IDs when a row closes. Record acceptance here with its evidence and scope.
+**Engineering progress · 2026-12-21.** The [A1–A5 evidence record](production-evidence.md) covers local implementation, repeatable checks and the next external decisions. All 19 acceptance rows remain open. The [cross-reference](production-architecture.md#commercial-traceability) maps the stable IDs on the 19 open rows below to engineering deliverables. Preserve those IDs when a row closes. Record acceptance here with its evidence and scope.
 
 ## Work packages
 

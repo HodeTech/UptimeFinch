@@ -46,6 +46,8 @@ The controlling dependencies, assigned roles and exit conditions are in the [19 
 
 ## Runtime comparison and quality follow-up
 
+**2026-12-21 follow-up.** The [local database comparison](production-evidence.md#local-comparison) and [operational checks](production-evidence.md#verification-and-hold-decision) extend this record. The hosted cases below remain open.
+
 Use the [portable reference](../decisions/05-portable-reference-runtime.md) to exercise the product locally. Preserve the [hosted comparison](../architecture/commercial-deployment.md) before selecting a production runtime. The current implementation depends on Node files, SQLite transactions, attached custody history and local atomic replacement. Moving this state machine to edge handlers needs a different atomicity and recovery design. Running the Node tests in another JavaScript engine would not demonstrate D1 or managed PostgreSQL semantics.
 
 | Same case to repeat | Local evidence | Hosted evidence needed on both candidates |

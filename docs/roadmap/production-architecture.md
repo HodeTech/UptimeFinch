@@ -1,18 +1,18 @@
 # Production engineering plan · A1–A5
 
-**2026-12-21 · Planned · 0 of 5 phases implemented under this plan.** This is the engineering sequence for the [proposed architecture](../architecture/production.md). The existing [P1–P7 checklist](commercial-readiness.md#delivery-phases) remains the single record of commercial acceptance. Existing local capabilities and the private Helsinki service retain their recorded scope.
+**2026-12-21 · In progress · 0 of 5 phase exits met.** See [current delivery and remaining work by ID](production-evidence.md). This is the engineering sequence for the [proposed architecture](../architecture/production.md). The existing [P1–P7 checklist](commercial-readiness.md#delivery-phases) remains the single record of commercial acceptance. Existing local capabilities and the private Helsinki service retain their recorded scope.
 
 ## Start here
 
-**First deliverable after implementation is authorized** — A1.1, one reproducible comparison of a two-tenant activation and publication workload. Use it to select the runtime before irreversible migration or a long-term hosting commitment. Start owner UAT and vendor discovery alongside the comparison when authorized. Do not wait for a payment processor to exercise provider-independent behavior.
+**Next engineering decision.** A1.1 has a [repeatable local workload](../runbooks/production-comparison.md). Compare the authorized hosted candidates before selecting a runtime or migrating. Review the existing CX33 for [private staging](../runbooks/shared-journey.md) in parallel with owner UAT and provider evaluation. The local identity, portal and operations changes are reversible while selection remains open.
 
 | Phase | Accountable lead | Required input | Deliverable | State |
 | --- | --- | --- | --- | --- |
-| [A1](#a1-foundation) | Platform | Baseline, approved comparison scope and cost ceiling for hosted work | Runtime decision, scoped stores, reliable jobs and reversible migration | Planned |
-| [A2](#a2-identity-and-security) | Identity and security | A1 identity, scope and transaction contracts | Verified access, recovery and service authority | Planned |
-| [A3](#a3-application-and-experience) | Product engineering | A1 domain interfaces and A2 access rules | Maintainable portals, website handoff and accessible workflows | Planned |
-| [A4](#a4-production-infrastructure) | Reliability | A1–A3 integrated candidate, approved environments and providers | Independent public delivery, verified operations and restore | Planned |
-| [A5](#a5-commercial-qualification) | Release owner | A4 evidence for hosted acceptance. Seller and provider inputs for A5.3. | Separate sponsor, payment and wider release decisions | Planned |
+| [A1](#a1-foundation) | Platform | Baseline, approved comparison scope and cost ceiling for hosted work | Runtime decision, scoped stores, reliable jobs and reversible migration | In progress |
+| [A2](#a2-identity-and-security) | Identity and security | A1 identity, scope and transaction contracts | Verified access, recovery and service authority | In progress |
+| [A3](#a3-application-and-experience) | Product engineering | A1 domain interfaces and A2 access rules | Maintainable portals, website handoff and accessible workflows | In progress |
+| [A4](#a4-production-infrastructure) | Reliability | A1–A3 integrated candidate, approved environments and providers | Independent public delivery, verified operations and restore | In progress |
+| [A5](#a5-commercial-qualification) | Release owner | A4 evidence for hosted acceptance. Seller and provider inputs for A5.3. | Separate sponsor, payment and wider release decisions | Blocked · missing hosted evidence and approvals |
 
 A1–A5 organize engineering work. P1–P7 organize product outcomes. Teams can gather evidence for more than one outcome in a phase. Follow the P1 → P7 dependencies, including the provider-independent P5 exit, the [J cases](verification.md#commercial-journey-cases) and applicable R and H checks. The mapping below prevents one successful rehearsal from closing unrelated work. The numbers within each phase group related changes into one review scope by default.
 
@@ -97,7 +97,7 @@ The 19 IDs below identify the remaining rows as of 2026-12-21. Update state and 
 
 ## Review and evidence
 
-Once separately authorized, implement one cohesive phase at a time on `development`. Use two fresh independent review rounds per delivered change set as requested by the owner. Review the implementation, verify and fix findings, then repeat on the corrected revision. Record exact revisions, commands, successful and failed cases, outstanding authorities and rollback evidence. Split a phase when a separately reversible change or external decision requires it.
+Continue on `development` with cohesive, reversible changes. The [review log](production-evidence.md#review-history) covers the current delivery. Use two fresh independent review rounds per delivered change set as requested by the owner. Review the implementation, verify and fix findings, then repeat on the corrected revision. Record exact revisions, commands, successful and failed cases, outstanding authorities and rollback evidence. Split a phase when a separately reversible change or external decision requires it.
 
 Use [change records](../templates/change.md) for engineering evidence and [release records](../templates/release.md) for scope decisions. Track engineering progress as Planned, In progress, Blocked with an owner and reason, or Complete with dated evidence. Never convert technical success into a release authorization.
 
@@ -105,5 +105,5 @@ Use [change records](../templates/change.md) for engineering evidence and [relea
 
 - **Scope.** Platform, product and reliability share this plan for the [owner’s architecture request](../reviews/owner.md#production-architecture-planning). It preserves the [original pilot tasks](tasks.md) and gives each outstanding commercial requirement a stable reference.
 - **Baseline.** The working revision is `6e43b00`. The [local interface review](../reviews/portal-experience.md#verification) through `2010ec3` recorded 197 application tests and 12 website tests. The [last recorded private deployment](../reviews/helsinki-uat-2026-12-20.md) used `ec6216f`. These observations cover earlier builds. Hosted comparison, independent recovery, privacy and cost results for the proposed design remain unverified.
-- **Comparison.** Reviewed the edge and portable proposals against the same tenant, activation, publication and restore requirements. A1.1 will supply measurements. The [proposed budgets](../architecture/operations.md#production-performance-budgets) preserve the existing service targets. All 19 outstanding commercial requirements retain their text and acceptance state.
+- **Comparison.** Reviewed the edge and portable proposals against the same tenant, activation, publication and restore requirements. See [A1.1 local results](production-evidence.md#local-comparison) for the follow-up. The [proposed budgets](../architecture/operations.md#production-performance-budgets) preserve the existing service targets. All 19 outstanding commercial requirements retain their text and acceptance state.
 - **Disposition.** ADR-13 remains proposed. Platform and reliability own the missing comparison evidence. The product owner decides the runtime after review. Rejecting the proposal leaves the existing writer and reader unchanged. Revise the plan and mapping before a different implementation proceeds.

@@ -4,7 +4,7 @@
 
 ## Build and test away from the host
 
-Use the CI Node version, Docker with a local engine and a clean reviewed revision. Use an empty private directory. The [packager](../../infra/hetzner/package-journey.sh) includes the application, bulletin utility, Linux counters, portal assets, unit and SHA-256 list. The separate website is a local client for the test operator.
+Use the CI Node version, Docker with a local engine and a clean reviewed revision. Use an empty private directory. The [packager](../../infra/hetzner/package-journey.sh) includes the application, bulletin utility, Linux counters, portal assets, two unit files and a SHA-256 list. The separate website is a local client for the test operator.
 
 ```sh
 npm ci --ignore-scripts

@@ -83,3 +83,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 **Owner direction · 2026-12-21.** Prioritize performance, security, maintainability and efficient use of infrastructure. Justify each new dependency against UptimeFinch’s workload, recovery needs and operating cost. Document the analysis and organize the work into development phases. This request is limited to documentation.
 
 [ADR-13](../decisions/13-production-runtime.md) proposes the technical direction. [A1–A5](../roadmap/production-architecture.md) maps the work to [P1–P7](../roadmap/commercial-readiness.md#delivery-phases). The engineering preference for a portable writer, managed identity and a typed query layer remains subject to comparison and acceptance. No release, purchase, migration or execution decision was made by this request.
+
+## Production engineering implementation
+
+**Owner direction · 2026-12-21.** The follow-up request authorizes A1–A5 implementation on `development` with delegated engineering choices and two fresh review rounds per step. The owner asked whether the existing CX33 can cover test workloads. The [staging plan](../runbooks/shared-journey.md) makes reuse conditional on host eligibility, measured headroom and co-tenant impact. No additional machine was purchased. No change to hosted services, provider selection, production data, live sends, charging or public release follows from the [local results](../roadmap/production-evidence.md).

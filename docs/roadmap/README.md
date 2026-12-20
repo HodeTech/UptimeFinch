@@ -1,6 +1,8 @@
 # UptimeFinch roadmap
 
-**2026-12-21 · Production architecture planned.** [A1–A5](production-architecture.md) is the next engineering sequence. All five phases are planned. The [runtime proposal](../decisions/13-production-runtime.md) still needs qualification and approval.
+**2026-12-21 · Engineering in progress.** See [the A1–A5 plan](production-architecture.md) and [local builds, review fixes and tests](production-evidence.md). All five phase exits remain open. The [runtime proposal](../decisions/13-production-runtime.md) awaits hosted comparison. The application still uses SQLite.
+
+**Next work.** Platform and reliability need an authorized Linux baseline for the [shared CX33 rehearsal](../runbooks/shared-journey.md) and separate environments for the [hosted comparison](../runbooks/production-comparison.md). Owner UAT on the existing previews, issuer evaluation and payment provider discovery can run in parallel.
 
 **Private test baseline · 2026-12-20.** The [verified release](../reviews/helsinki-uat-2026-12-20.md) runs `ec6216f` on all three test services. Start [user acceptance testing](../runbooks/helsinki-uat.md) with synthetic accounts. Production and paid release decisions remain open.
 
@@ -12,6 +14,7 @@
 - [x] Review the end-to-end journey and update [the local website walkthrough](../reviews/customer-journey.md). The dynamic candidate is separate from this deployment.
 - [x] Build and review the [local P1–P5 journey and P6–P7 rehearsal controls](journey-evidence.md). Use [the local runbook](../runbooks/journey.md) for the new flow.
 - [x] Review and refine [website and portal usability, branding and responsive layouts](../reviews/portal-experience.md) on `development`. Local verification covers the new customer and staff screens.
+- [x] Complete four [local engineering deliveries](production-evidence.md#review-history) with two review rounds each. The phase table below tracks the remaining production work.
 
 The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
 
@@ -23,11 +26,11 @@ Use [the phase plan](production-architecture.md) to decide what to implement nex
 
 | Phase | Next result | Status |
 | --- | --- | --- |
-| [A1 · Foundation](production-architecture.md#a1-foundation) | Compare the two runtimes on the same workload, then qualify data isolation, activation, jobs and migration. | Planned |
-| [A2 · Identity and security](production-architecture.md#a2-identity-and-security) | Qualify independent access, recovery, permissions and privacy controls. | Planned |
-| [A3 · Application and experience](production-architecture.md#a3-application-and-experience) | Consolidate portal components and business rules. Verify customer and workforce journeys. | Planned |
-| [A4 · Production infrastructure](production-architecture.md#a4-production-infrastructure) | Prove delivery, continuity, performance, observation and recovery on isolated infrastructure. | Planned |
-| [A5 · Commercial qualification](production-architecture.md#a5-commercial-qualification) | Decide sponsored pilots in order, then a paid Team pilot and wider access separately. | Planned |
+| [A1 · Foundation](production-architecture.md#a1-foundation) | Repeat the local comparison on hosted services. Select the adapter and prove migration. | In progress |
+| [A2 · Identity and security](production-architecture.md#a2-identity-and-security) | Qualify the linked identity adapter with real providers, recovery and privacy owners. | In progress |
+| [A3 · Application and experience](production-architecture.md#a3-application-and-experience) | Extend portal regression coverage and run hosted customer and workforce tasks with participants. | In progress |
+| [A4 · Production infrastructure](production-architecture.md#a4-production-infrastructure) | Measure staging impact before admission. Prove independent delivery and restore. | In progress |
+| [A5 · Commercial qualification](production-architecture.md#a5-commercial-qualification) | Obtain hosted evidence, then qualify sponsors and paid offers in sequence. | Blocked · release owner |
 
 ## Commercial phases
 
@@ -60,6 +63,7 @@ Use [the phase plan](production-architecture.md) to decide what to implement nex
 | --- | --- |
 | How do I test this release and report a finding? | [Helsinki UAT](../runbooks/helsinki-uat.md) · [Deployment evidence](../reviews/helsinki-uat-2026-12-20.md) |
 | How can I run the signup and workspace changes and see the review record? | [Local journey runbook](../runbooks/journey.md) · [Candidate evidence](journey-evidence.md) |
+| What has been implemented for A1–A5 and how can it be checked? | [Progress by ID](production-evidence.md#deliverables-and-open-work) · [Comparison](../runbooks/production-comparison.md) · [Staging](../runbooks/shared-journey.md) |
 | Why these technology choices and what would change them? | [ADR-13](../decisions/13-production-runtime.md) · [Target design](../architecture/production.md) · [Measurement plan](../architecture/operations.md#production-performance-budgets) |
 | What commercial work is planned and how is it accepted? | [commercial-readiness.md](commercial-readiness.md) |
 | What changed in the five commercial implementation steps and how can I run it? | [commercial-implementation.md](commercial-implementation.md) · [local commercial runbook](../runbooks/local-commercial.md) |
