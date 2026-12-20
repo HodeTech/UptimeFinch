@@ -144,7 +144,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     access.logout(session);
     issuer?.forget(getCookie(c, sessionCookie) ?? '');
     deleteCookie(c, sessionCookie, cookieSettings);
-    return c.redirect(`/staff/login${localized(c).suffix}`, 303);
+    return c.redirect((issuer ? '/identity/signed-out' : '/staff/login') + localized(c).suffix, 303);
   });
   app.get('/staff/enroll', (c) => {
     const { copy, page, translation } = localized(c);

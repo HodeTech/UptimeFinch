@@ -96,12 +96,20 @@ function terms(ops: Operations, id: string, actor: string, ui: View, send: Send)
       )
       .join('')}`;
 }
-function finances(ops: Operations, id: string, ui: View, send: Send) {
-  const open = ops.billing.unsettled(id);
+function financeDirectory(q = '', filter = 'all', after = '') {
+  const params = new URLSearchParams({ tab: 'finance' });
+  if (q) params.set('q', q.slice(0, 100));
+  if (/^(?:trial|active|closed|expired|ending|grace|sponsored|failed|1|3|7|30)$/u.test(filter))
+    params.set('filter', filter);
+  if (/^[a-z0-9-]{1,100}$/u.test(after)) params.set('after', after);
+  return '/office?' + params;
+}
+function finances(ops: Operations, id: string, ui: View, send: Send, back: string) {
+  const open = ops.billing.previewOrder(id);
   const orders = open ? [open] : [];
   const { t } = ui;
   return (
-    ui.link('/office?tab=finance&id=' + id, t('Invoice history', 'Fatura geçmişi')) +
+    ui.link(back + '&id=' + id, t('Invoice history', 'Fatura geçmişi')) +
     invoices(orders, ui, ops.billing) +
     orders
       .filter((o) => ['pending', 'failed'].includes(o.status))
@@ -184,7 +192,7 @@ function directory(
       <span class="tag">${esc(term.plan[0]!.toUpperCase() + term.plan.slice(1))} · ${status(ui, term.state)}</span></div>
       <p>${t('Term end', 'Dönem sonu')} · ${term.state === 'closed' ? ui.time(term.until) : deadline(ui, term.grace ?? term.until, ops.now)}</p>
       <details><summary>${t('Customer reference', 'Müşteri referansı')}</summary><code>${r.id}</code></details>
-      ${area === 'trial' ? terms(ops, r.id, s.userId, ui, send) : ''}${area === 'finance' ? finances(ops, r.id, ui, send) : ''}</section>`;
+      ${area === 'trial' ? terms(ops, r.id, s.userId, ui, send) : ''}${area === 'finance' ? finances(ops, r.id, ui, send, financeDirectory(query, filter, after)) : ''}</section>`;
     })
     .join('');
   return `<form class="search" action="/office" method="get">${hidden('tab', area)}${hidden('lang', lang)}<div class="grid">
@@ -313,10 +321,11 @@ export function portfolio(ops: Operations, desk: Desk) {
         else if (tab === 'finance' && c.req.query('id')) {
           const account = ops.apps.get(c.req.query('id')!);
           ensure(account.state === 'ready', 403);
-          const path = '/office?tab=finance&id=' + account.id;
+          const back = financeDirectory(c.req.query('q'), c.req.query('filter'), c.req.query('after'));
+          const path = back + '&id=' + account.id;
           const history = ops.billing.history(account.id, offset);
           html =
-            ui.link('/office?tab=finance', t('Back to finance', 'Finansa dön')) +
+            ui.link(back, t('Back to finance', 'Finansa dön')) +
             `<section><h2>${esc(account.domain)} · ${t('Invoice history', 'Fatura geçmişi')}</h2>` +
             (invoices(history.slice(0, 25), ui, ops.billing) ||
               t('No invoices on this page.', 'Bu sayfada fatura yok.')) +
@@ -335,12 +344,21 @@ export function portfolio(ops: Operations, desk: Desk) {
           );
         if (tab === 'finance' && !c.req.query('id')) {
           const issues = ops.db.all<{ at: number; reason: string; digest: string }>(
-            `SELECT d.* FROM discrepancies d LEFT JOIN provider_events p ON p.digest=d.digest WHERE p.result IS NULL OR p.result='held' ORDER BY d.at DESC LIMIT 25`
+            `SELECT d.* FROM discrepancies d WHERE NOT EXISTS
+             (SELECT 1 FROM provider_events p WHERE p.digest=d.digest AND p.result IS NOT NULL AND p.result<>'held')
+             ORDER BY d.at DESC,d.digest LIMIT 26 OFFSET ?`,
+            [offset]
           );
-          if (issues.length)
+          if (issues.length || offset) {
+            const path = financeDirectory(c.req.query('q'), c.req.query('filter'), c.req.query('after'));
+            const list = issues
+              .slice(0, 25)
+              .map((i) => `<article>${ui.time(i.at)} · ${esc(i.reason)} · ${esc(i.digest.slice(0, 12))}</article>`)
+              .join('');
             html =
-              `<details><summary>${t('Reconciliation holds', 'Bekleyen mutabakatlar')}</summary>${issues.map((i) => `<article>${ui.time(i.at)} · ${esc(i.reason)} · ${esc(i.digest.slice(0, 12))}</article>`).join('')}</details>` +
+              `<details${offset ? ' open' : ''}><summary>${t('Reconciliation holds', 'Bekleyen mutabakatlar')}</summary>${list}${pageLinks(ui, path, offset, issues.length > 25)}</details>` +
               html;
+          }
         }
         if (['audit', 'operations', 'seats'].includes(tab)) {
           html += pageLinks(ui, '/office?tab=' + tab, offset, more);

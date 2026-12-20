@@ -604,8 +604,8 @@ export function mountWorkspace(
     );
   });
   app.post('/privacy', async (c) => {
-    const s = ready(c),
-      form = await readForm(c, 2048),
+    const form = await readForm(c, 2048),
+      s = ready(c),
       f = get(form);
     check(s, form);
     ops.apps.accounts.fresh(s, f('fresh'));

@@ -159,7 +159,7 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
     auth.logout(s);
     issuer?.forget(getCookie(c, cookie) ?? '');
     rotate(c, '');
-    return c.redirect(view(c).url('/signin'), 303);
+    return c.redirect(view(c).url(issuer ? '/identity/signed-out' : '/signin'), 303);
   });
   app.get('/resume', (c) => {
     const s = session(c);

@@ -110,13 +110,13 @@ export class PortalLogin {
     ensure(this.#attempts.size < 512 && this.#sessions.size < 4096, 429);
   }
   async #start(c: Context, cookie: string) {
-    this.#prune();
     const key = oidc.randomState();
     const query = new URL(c.req.url).searchParams;
     const p = query.get('plan') ?? '';
     ensure(query.getAll('lang').length <= 1 && (!query.has('lang') || query.get('lang') === view(c).lang));
     ensure(query.getAll('plan').length <= 1 && (!query.has('plan') || plan(p)));
     this.#attempts.delete(sha256Hex(getCookie(c, cookie) ?? ''));
+    this.#prune();
     const attempt: Attempt = {
       state: oidc.randomState(),
       nonce: oidc.randomNonce(),
@@ -138,6 +138,7 @@ export class PortalLogin {
       ui_locales: attempt.lang,
       acr_values: this.#assurance,
     });
+    ensure(this.#attempts.size < 512, 429);
     this.#attempts.set(sha256Hex(key), attempt);
     setCookie(c, cookie, key, { ...credentials, sameSite: 'Lax', maxAge: lifetime });
     return c.redirect(destination.toString(), 303);
@@ -189,6 +190,22 @@ export class PortalLogin {
     const login = staff ? '/staff/login' : '/signin';
     const cookie = name + '-login';
     app.get(login, (c) => this.#start(c, cookie));
+    app.get('/identity/signed-out', (c) => {
+      const { page, t, link } = view(c, '', staff);
+      return c.html(
+        page(
+          t('Signed out of UptimeFinch', 'UptimeFinch oturumu kapatıldı'),
+          '<p>' +
+            t(
+              'Your organization may still have an active session. On a shared device, sign out there too.',
+              'Kuruluşunuzdaki oturumunuz açık olabilir. Ortak bir cihaz kullanıyorsanız oradan da çıkış yapın.'
+            ) +
+            '</p>' +
+            link(login, t('Sign in again', 'Yeniden giriş yap'), true),
+          true
+        )
+      );
+    });
     app.get('/identity/callback', async (c) => {
       const { lang, token, offer } = await this.#finish(c, cookie, issue);
       if (token) setCookie(c, name, token, { ...credentials, sameSite: 'Strict', maxAge: 1800 });

@@ -109,7 +109,9 @@ export class Billing {
       CREATE INDEX IF NOT EXISTS journal_customer ON journal(id,seq);
       CREATE TABLE IF NOT EXISTS checkout_scope(invoice TEXT PRIMARY KEY,accounts TEXT,actor TEXT);
       CREATE TABLE IF NOT EXISTS sponsorships(id TEXT PRIMARY KEY,reference TEXT UNIQUE,owner TEXT,reviewer TEXT,starts INTEGER,until INTEGER);
-      CREATE TABLE IF NOT EXISTS discrepancies(digest TEXT PRIMARY KEY,at INTEGER,reason TEXT);`);
+      CREATE TABLE IF NOT EXISTS discrepancies(digest TEXT PRIMARY KEY,at INTEGER,reason TEXT);
+      CREATE INDEX IF NOT EXISTS discrepancy_time ON discrepancies(at DESC,digest);
+      CREATE INDEX IF NOT EXISTS provider_digest ON provider_events(digest,result);`);
   }
   get now() {
     return this.apps.now;
@@ -247,6 +249,11 @@ export class Billing {
       id,
       offset,
     ]);
+  }
+  previewOrder(id: string) {
+    return this.unsettled(id) ?? this.db.get<Order>(
+      'SELECT * FROM orders WHERE id=? ORDER BY issued DESC,rowid DESC LIMIT 1', [id]
+    );
   }
   unsettled(id: string) {
     return this.db.get<Order>("SELECT * FROM orders WHERE id=? AND status IN ('pending','failed')", [id]);

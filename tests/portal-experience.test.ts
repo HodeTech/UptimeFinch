@@ -87,10 +87,23 @@ test('Localized navigation preserves admin search and limits finance controls to
   assert.match(last, /old-25/u);
   assert.doesNotMatch(last, /old-24|Sonraki sayfa/u);
   assert.match(last, /Önceki sayfa/u);
+  const filtered = '/office?tab=finance&q=one.test&filter=trial&after=f-0';
+  const href = filtered.replaceAll('&', '&amp;');
+  assert.ok((await get(1, filtered + '&lang=tr')).includes(href + '&amp;id=' + j.one.id));
+  const detail = await get(1, filtered + '&id=' + j.one.id + '&lang=tr');
+  assert.ok(detail.includes(href + '&amp;lang=tr'));
+  assert.ok(detail.includes(href + '&amp;id=' + j.one.id + '&amp;page=2'));
   assert.equal(
     (await desk.request(staff + history, { headers: { cookie: 'finch-desk-local=' + tokens[0] } })).status,
     403
   );
+  for (let i = 0; i < 26; i++)
+    j.ops.db.run('INSERT INTO discrepancies VALUES(?,?,?)', ['issue-' + i, i, 'verify-' + i]);
+  const holds = await get(1, filtered + '&lang=tr&page=2');
+  assert.match(holds, /verify-0 ·/u);
+  assert.doesNotMatch(holds, /verify-1 ·/u);
+  assert.ok(holds.includes(href + '&amp;page=1'));
+  assert.doesNotMatch(await get(1, history), /verify-/u);
   const enrollment = await (await desk.request(staff + '/staff/enroll?lang=tr')).text();
   assert.doesNotMatch(enrollment, /href="\?lang=en"/u);
   j.desk.db.run("DELETE FROM capabilities WHERE subject=? AND role<>'support'", [first.userId]);

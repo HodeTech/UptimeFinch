@@ -137,6 +137,10 @@ test('A2 linked customer sign-in binds issuer, nonce, subject, assurance, plan, 
     body: new URLSearchParams({ csrf: oldSession.csrf }),
   });
   assert.equal(signout.status, 303);
+  assert.equal(signout.headers.get('location'), '/identity/signed-out?lang=en');
+  const signedOut = await app.request(p.origin + signout.headers.get('location'));
+  assert.equal(signedOut.status, 200);
+  assert.match(await signedOut.text(), /Signed out of UptimeFinch/u);
   assert.throws(() => p.auth.resolve(oldHandle));
   p.auth.revoke('linked');
   assert.equal((await resume()).status, 401);
@@ -150,6 +154,15 @@ test('A2 workforce requires the dedicated assurance and an active account outsid
   const callback = await p.begin(app, { acr: 'mfa' });
   assert.match((await callback()).headers.get('location')!, /retry/u);
   const cookie = issued(await (await p.begin(app))());
+  const second = issued(await (await p.begin(app))());
+  const proof = j.desk.access.authenticate(p.auth.resolve(second.split('=')[1]!));
+  const logout = await app.request(p.origin + '/staff/logout?lang=tr', {
+    method: 'POST',
+    headers: { cookie: second, origin: p.origin },
+    body: new URLSearchParams({ csrf: proof.csrf }),
+  });
+  assert.equal(logout.headers.get('location'), '/identity/signed-out?lang=tr');
+  assert.match(await (await app.request(p.origin + logout.headers.get('location'))).text(), /oturumu kapatıldı/u);
   const home = () => app.request(p.origin + '/staff', { headers: { cookie } });
   assert.equal((await home()).status, 200);
   assert.doesNotMatch(await (await home()).text(), /custody\/claim/u);
