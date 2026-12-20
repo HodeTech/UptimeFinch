@@ -8,7 +8,7 @@ import { AuditService } from '../services/audit.ts';
 import type { StaffAccess } from '../services/staff.ts';
 import { escapeHtml, timeTag } from './html.ts';
 import { readForm } from './http.ts';
-import { field, hidden, type mountStaffSession } from './staff-session.ts';
+import { field, hidden, type mountStaffSession, workspacePath } from './staff-session.ts';
 
 interface Draft { revision: number; digest: string; manifest_json: string; updated_at: string }
 
@@ -50,7 +50,7 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
       WHERE i.env_id=? AND i.page_id=? AND i.active=1 AND c.active=1 AND c.kind='measured' LIMIT 1`, [scope.envId, scope.pageId]);
     const existing = new Map(current.map((item) => [item.public_key, item]));
     const desired = new Set(manifest?.components.map(({ key }) => key));
-    const path = `/staff/pages/${escapeHtml(scope.envId)}/${escapeHtml(scope.pageId)}`;
+    const path = escapeHtml(workspacePath(scope));
     const canManageDomain = access.grants(session.userId).some((grant) => grant.role === 'org_admin' && covers(grant, scope));
     const now = stores.config.clock();
     return c.html(staffHtml(copy('Integration setup', 'Entegrasyon kurulumu'), `<section class="card"><div class="row">
@@ -141,6 +141,6 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
     if (!updated) return render(c, page, saved(scope), input, { revision, status: 409,
       issue: tr ? 'Başka bir operatör daha yeni bir taslak kaydetti. Değişiklikleri karşılaştırın.'
         : 'Another operator saved a newer draft. Review the saved version before replacing it.' });
-    return c.redirect(`${c.req.path}?lang=${tr ? 'tr' : 'en'}`, 303);
+    return c.redirect(`${workspacePath(scope)}/setup?lang=${tr ? 'tr' : 'en'}`, 303);
   });
 }

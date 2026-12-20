@@ -7,7 +7,7 @@ import { pageFor, requestProjection } from '../services/registry.ts';
 import type { StaffAccess } from '../services/staff.ts';
 import { escapeHtml } from './html.ts';
 import { readForm } from './http.ts';
-import { field, hidden, type mountStaffSession } from './staff-session.ts';
+import { field, hidden, type mountStaffSession, workspacePath } from './staff-session.ts';
 
 const MAX_GROUPS = 8;
 const MAX_NAME = 80;
@@ -54,7 +54,7 @@ export function mountPresentation(app: Hono, access: StaffAccess, { user, staffH
     const { groups, services } = read(current);
     const lang = locale ?? (c.req.query('lang') === 'tr' ? 'tr' : 'en');
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
-    const base = `/staff/pages/${escapeHtml(scope.envId)}/${escapeHtml(scope.pageId)}`;
+    const base = escapeHtml(workspacePath(scope));
     const post = `${base}/presentation?lang=${lang}`;
     const version = page.editorial_version;
     const csrf = hidden('csrf', session.csrf);
@@ -215,6 +215,6 @@ export function mountPresentation(app: Hono, access: StaffAccess, { user, staffH
       if (!(error instanceof AppError) || (error.status !== 412 && error.status !== 422)) throw error;
       return render(c, target(c), changes, error.message, error.status);
     }
-    return c.redirect(`${c.req.path}?lang=${lang}&saved=${review ? 'yes' : 'pending'}`, 303);
+    return c.redirect(`${workspacePath(scope)}/presentation?lang=${lang}&saved=${review ? 'yes' : 'pending'}`, 303);
   });
 }

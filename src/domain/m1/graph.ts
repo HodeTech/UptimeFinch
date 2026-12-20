@@ -1,3 +1,4 @@
+import { compareIdentifiers } from '../identifiers.ts';
 import { classifyExternalVotes, classifyTraffic } from './classify.ts';
 import type {
   GraphNode,
@@ -83,7 +84,7 @@ function worse(left: RawState, right: RawState): RawState {
 function uniqueRegions(values: Iterable<Region>): Region[] {
   const set = new Set<Region>();
   for (const value of values) set.add(value);
-  return [...set].sort();
+  return [...set].sort(compareIdentifiers);
 }
 
 export function computeEffectiveRaw(

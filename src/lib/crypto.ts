@@ -101,7 +101,9 @@ export function base32Encode(input: Uint8Array): string {
 }
 
 export function base32Decode(input: string): Buffer {
-  const normalized = input.toUpperCase().replace(/=+$/u, '').replace(/\s+/gu, '');
+  let end = input.length;
+  while (end > 0 && input[end - 1] === '=') end -= 1;
+  const normalized = input.slice(0, end).toUpperCase().replaceAll(/\s/gu, '');
   const bytes: number[] = [];
   let bits = 0;
   let value = 0;

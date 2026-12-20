@@ -157,7 +157,7 @@ test('authorized masking removes corrections and translations from cached notice
   assert.equal(f.db.get<{ n: number }>('SELECT count(*) AS n FROM updates WHERE masked_at IS NOT NULL')?.n, 3);
   assert.equal(f.db.get<{ n: number }>("SELECT count(*) AS n FROM audit_events WHERE action='editorial.mask'")?.n, 1);
   const masks = JSON.parse(readFileSync(path.join(f.config.snapshotDir, f.envId, f.pageId, 'masks.json'), 'utf8')) as [string, number][];
-  assert.deepEqual(masks.map(([, revision]) => revision).sort(), [1, 2, 3]);
+  assert.deepEqual(masks.map(([, revision]) => revision).sort((left, right) => left - right), [1, 2, 3]);
   f.snapshots.maskRevisions(f.scope, 'unpublished', Array.from({ length: 12_000 }, (_, n) => n + 1));
   assert.equal(f.view().status.expires, at(2));
   for (const url of ['/', '/?lang=tr', '/v1/status', '/v1/status?lang=tr', '/history', '/history?lang=tr']) {

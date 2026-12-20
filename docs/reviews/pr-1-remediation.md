@@ -49,9 +49,15 @@ The in-process reader replay sampled 360 paced requests over three seconds acros
 
 The [workflow](../../.github/workflows/helsinki-test.yml) runs local qualification, rehearsals, browser checks, package checks, static validators and an isolated installer exercise. A pull request has no deployment step with credentials. Manual dispatch publishes only the reader. The commercial portals require separate operator installation and [hosted readback](../runbooks/helsinki-preview.md#verify-after-a-change).
 
+## CI and SonarCloud follow-up
+
+The original PR check reported Security E and Reliability D against `7ac9044` under the historical project key `HodeTech_StatusTide`. At `9a32958` the new Chrome check also stopped before loading a page. [Browser startup](../../scripts/ui-browser.ts) now waits for a complete port line and the first page within a bounded startup window, reporting process failure separately. The PR workflow passed at `eba4f6a`. Its SonarCloud analysis still reported seven security findings and eight reliability defects.
+
+The follow-up builds redirects from the authorized workspace, confines the reader export to a fixed subdirectory of the private packaging stage, limits HTTP links to local previews and uses the system ZIP executable with a fixed environment. [Identifier ordering](../../src/domain/identifiers.ts) preserves serialized keys and signatures across locales. Recheck the [portal redirects](../../tests/commercial-portals.test.ts), [origins](../../tests/delivery-recovery.test.ts), [identifier order](../../tests/contracts.test.ts) and [browser startup](../../tests/ui-browser.test.ts) on each proposed revision. Roll back a failed package by retaining the last verified release and keeping deployment on hold.
+
 ## Outstanding acceptance
 
-1. The original PR check reported SonarCloud Security E and Reliability D against `7ac9044` under the historical project key `HodeTech_StatusTide`. Preserve that history and verify the project binding with its administrator. Require a fresh successful analysis and CI result on the actual proposed head. No change to thresholds or exclusions.
+1. Require fresh successful SonarCloud and CI results on the actual proposed head. Preserve the historical project binding, thresholds and exclusions.
 2. Rehearse the exact approved package in Helsinki. Record receiver provenance, DNS, TLS, service confinement, browser sign-in, independent approval, customer placement and rollback. A synthetic run against an earlier build cannot satisfy that gate.
 3. The local fixture uses private handoff files and SQLite audit guards. Production still needs independent identity and recovery authority, external audit retention, provider feedback, qualified proxy identity, capacity and joint release evidence. Two mutually dependent operators losing access together require independent recovery. Keep the workspace closed if ownership or quorum cannot be established.
 4. Some advanced staff operations and the editorial workspace still use English. Complete bilingual review, representative assistive-technology trials and comprehension checks before claiming full accessibility or language coverage. The browser checks exercise selected journeys. They provide no coverage percentage or proof of every concurrency interleaving.

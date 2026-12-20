@@ -14,6 +14,7 @@ import { closeMaskedMaintenance } from './editorial.ts';
 import { SnapshotFiles } from './snapshots.ts';
 import { Suppression } from './suppression.ts';
 import { cleanNotices, LocalMailSink } from './mail.ts';
+import { compareIdentifiers } from '../domain/identifiers.ts';
 import { isContractId } from '../domain/contracts.ts';
 import type { Change, Controls } from './controls.ts';
 import { pageFor, requestProjection, type PageScope } from './registry.ts';
@@ -297,7 +298,7 @@ export class Archives {
       'SELECT archive_revision FROM restore_public_holds WHERE page_id=? AND reviewed_at IS NULL', [scope.pageId]);
     if (!hold) throw new AppError(409, 'conflict', 'page has no pending restored audience');
     return { action: 'restore.audience', targetType: 'page', targetId: scope.pageId, scope, version: String(hold.archive_revision),
-      payload: [JSON.stringify([...new Set(visibleKeys)].sort()), JSON.stringify([...new Set(revisions)].sort())] };
+      payload: [JSON.stringify([...new Set(visibleKeys)].sort(compareIdentifiers)), JSON.stringify([...new Set(revisions)].sort(compareIdentifiers))] };
   }
 
   reviewAudience(controls: Controls, actor: StaffSession, scope: PageScope, approval: string, keys: readonly string[], revisions: readonly string[]): void {

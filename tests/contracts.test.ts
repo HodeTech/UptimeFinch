@@ -8,6 +8,7 @@ import {
   validateObservationV1,
   validatePublicStatusV1,
 } from '../src/domain/contracts.ts';
+import { compareIdentifiers } from '../src/domain/identifiers.ts';
 import { parseStrictJson } from '../src/lib/strict-json.ts';
 
 const fixturesDir = new URL('../fixtures/v1/', import.meta.url);
@@ -238,4 +239,9 @@ test('strict JSON parser rejects duplicate keys and oversize bodies', () => {
     () => parseStrictJson('{bad', 1024),
     (error: unknown) => error instanceof Error && 'code' in error && (error as { code: string }).code === 'invalid',
   );
+});
+
+test('canonical identifier order preserves punctuation, duplicates and revision text', () => {
+  const values = ['api:2', 'api-v2', 'api', 'api0', 'api:10', 'api'];
+  assert.deepEqual(values.sort(compareIdentifiers), ['api', 'api', 'api-v2', 'api0', 'api:10', 'api:2']);
 });

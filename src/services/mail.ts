@@ -10,7 +10,7 @@ export function syntheticAddress(value: string): string {
   const [local, domain] = split;
   if (split.length !== 2 || !local || !domain || local.length > 64 || value.length > 254 ||
       !/^[A-Za-z0-9_+][A-Za-z0-9_.+-]*$/u.test(local) ||
-      !/^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*\.(?:test|example)$/iu.test(domain)) {
+      !/^[a-z0-9]+(?:[.-][a-z0-9]+)*\.(?:test|example)$/iu.test(domain)) {
     throw new RangeError('use a synthetic email address such as visitor@example.test');
   }
   return `${local}@${domain.toLowerCase()}`;

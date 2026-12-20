@@ -13,7 +13,12 @@ require_clean
 archive=${1:?Provide a new .tar path}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --export-reader "$stage/fixture"
+source_dir=$PWD
+loader=$(node -p 'require("node:url").pathToFileURL(require.resolve("tsx")).href')
+(
+  cd "$stage"
+  node --disable-warning=ExperimentalWarning --import "$loader" "$source_dir/scripts/check-ui.ts" --export-reader
+)
 node_modules/.bin/esbuild scripts/preview-reader.ts --bundle --format=esm --platform=node \
   --target=node22 --outfile="$stage/reader.mjs"
 node --check "$stage/reader.mjs"

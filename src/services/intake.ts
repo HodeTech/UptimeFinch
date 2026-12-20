@@ -225,7 +225,7 @@ export class Intake {
       throw new AppError(403, 'scope', 'active bounded workload grant required');
     }
     const issued = Math.floor(this.stores.config.clock() / 1_000);
-    return sign({ sub: id, gen: credential.generation, iat: issued, exp: issued + ttlSeconds,
+    return await sign({ sub: id, gen: credential.generation, iat: issued, exp: issued + ttlSeconds,
       aud: INGEST_AUDIENCE, iss: INGEST_ISSUER }, this.key, 'HS256');
   }
 

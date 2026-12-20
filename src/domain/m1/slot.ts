@@ -1,3 +1,4 @@
+import { compareIdentifiers } from '../identifiers.ts';
 import { advanceDisplay, initialDisplayState, type DisplayStreakState } from './display.ts';
 import { computeEffectiveRaw, type ComponentGraph } from './graph.ts';
 import type {
@@ -241,7 +242,7 @@ function computeConfigurationSignatures(
       node.source.type === 'traffic' ? node.source.region ?? 'all' : null,
       node.registrationRevision ?? null,
     ];
-    signatures.set(key, JSON.stringify([ruleVersion, source, [...node.dependsOn].sort()]));
+    signatures.set(key, JSON.stringify([ruleVersion, source, [...node.dependsOn].sort(compareIdentifiers)]));
   }
   return signatures;
 }

@@ -76,7 +76,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="env">Environment key</label><input id="env" name="env"></div>
       <div class="field"><label for="page">Page ID</label><input id="page" name="page"></div></div>
       <div class="field"><label for="subject">Staff ID</label><input id="subject" name="subject" required></div>
-      <div class="field"><label for="role">Role</label><select id="role" name="role">${ROLES.map((role) => `<option value="${role}">${role.replace(/_/gu, ' ')}</option>`).join('')}</select></div>
+      <div class="field"><label for="role">Role</label><select id="role" name="role">${ROLES.map((role) => `<option value="${role}">${role.replaceAll('_', ' ')}</option>`).join('')}</select></div>
       <div class="field"><label for="until">Grant expires in UTC</label><input id="until" name="until" placeholder="${formatUtc(Math.floor(config.clock() / 1000) * 1000 + 86_400_000)}"></div>
       <div class="field"><label for="approval">Approval ID</label><input id="approval" name="approval"></div>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
@@ -477,7 +477,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="lang">Language</label><select id="lang" name="lang"><option value="en"${pick('lang', 'en')}>English</option><option value="tr"${pick('lang', 'tr')}>Türkçe</option></select></div></div>
       <fieldset><legend>Affected components</legend><div class="choice-grid">${items.map((item) => `<label><input type="checkbox" name="keys" value="${escapeHtml(item.key)}"${Array.isArray(draft.keys) && draft.keys.includes(item.key) ? ' checked' : ''}> ${escapeHtml(item.label)}</label>`).join('')}</div></fieldset>
       <div class="field"><label for="text">Public wording</label><textarea id="text" name="text" maxlength="1000" required>${value('text')}</textarea></div>
-      <div class="grid"><div class="field"><label for="reason">Reason</label><select id="reason" name="reason">${EDITORIAL_REASONS.map((reason) => `<option value="${reason}"${pick('reason', reason)}>${reason.replace(/-/gu, ' ')}</option>`).join('')}</select></div>
+      <div class="grid"><div class="field"><label for="reason">Reason</label><select id="reason" name="reason">${EDITORIAL_REASONS.map((reason) => `<option value="${reason}"${pick('reason', reason)}>${reason.replaceAll('-', ' ')}</option>`).join('')}</select></div>
       <div class="field"><label for="next">Next update in UTC</label><input id="next" name="next" value="${value('next')}" aria-describedby="utc-format">
       <small id="utc-format">YYYY-MM-DDTHH:MM:SSZ. Leave empty for resolved or scheduled reports.</small></div></div>
       <details class="form-extras"${showExtras ? ' open' : ''}><summary>Maintenance, reported impact and source revision</summary>

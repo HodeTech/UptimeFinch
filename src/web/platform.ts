@@ -52,16 +52,16 @@ export function createPlatformApp({ access, audit, placement }: ReturnType<typeo
       actor: { type: 'staff', id: session.userId }, targetType: 'setup-request', targetId: row.id, outcome: 'allowed' }, 'registry');
   }
 
-  function setupForm(c: Context, session: StaffSession, input = { reference: '', manifest: '' }, issue = '') {
+  function setupForm(c: Context, session: StaffSession, input?: { reference: string; manifest: string }, issue = '') {
     const { copy, suffix } = language(c);
     return `<section class="card"><h2>${copy('Prepare a private workspace', 'Özel çalışma alanı hazırlayın')}</h2>
       <p>${copy('Use the agreed synthetic request reference and the customer’s local integration manifest.', 'Test talebinin kodunu ve müşterinin yerel entegrasyon manifestini kullanın.')}</p>
       ${issue ? `<p class="alert" id="setup-error" tabindex="-1" autofocus>${escapeHtml(issue)}</p>` : ''}
       <form method="post" action="/staff/setup${suffix}">${hidden('csrf', session.csrf)}
       <div class="field"><label for="request-reference">${copy('Request reference', 'Talep kodu')}</label><input id="request-reference" name="reference"
-        value="${escapeHtml(input.reference)}" maxlength="64" required></div>
+        value="${escapeHtml(input?.reference ?? '')}" maxlength="64" required></div>
       <div class="field"><label for="manifest">${copy('Integration manifest', 'Entegrasyon manifesti')}</label><textarea id="manifest" name="manifest" rows="8" ${issue ? 'aria-invalid="true" aria-describedby="setup-error"' : ''}
-        spellcheck="false" required>${escapeHtml(input.manifest)}</textarea></div>
+        spellcheck="false" required>${escapeHtml(input?.manifest ?? '')}</textarea></div>
       <button>${copy('Save for review', 'İncelemeye gönder')}</button></form></section>`;
   }
 

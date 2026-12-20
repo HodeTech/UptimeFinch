@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { compareIdentifiers } from '../domain/identifiers.ts';
 import { isContractId, validateEditorialCommandV1, type ValidatedEditorialCommandV1 } from '../domain/contracts.ts';
 import { hasFreshRecovery, overrideExpiryAt } from '../domain/m1/expiry.ts';
 import { formatUtc, parseUtc } from '../domain/time.ts';
@@ -61,7 +62,7 @@ function timestamp(value: number | undefined | null): string | null {
 }
 
 function stableKeys(keys: readonly string[]): string {
-  return JSON.stringify([...keys].sort());
+  return JSON.stringify([...keys].sort(compareIdentifiers));
 }
 
 function validatePublication(command: ValidatedEditorialCommandV1, report: ReportRow | undefined, now: number) {

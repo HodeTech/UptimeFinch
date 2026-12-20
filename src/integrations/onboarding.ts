@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
+import { compareIdentifiers } from '../domain/identifiers.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { validateGraph } from '../domain/m1/graph.ts';
@@ -293,7 +294,7 @@ function fixtureEvidencePlan(registry: Registry, manifest: OnboardingManifest, s
     else grants.set(producer, { kind: kind === 'probe' ? 'runner' : 'exporter', series: new Set([series]) });
   }
   return { registrations, edges, grants: new Map(Array.from(grants, ([producer, grant]) =>
-    [producer, { producer, kind: grant.kind, series: [...grant.series].sort() }])) };
+    [producer, { producer, kind: grant.kind, series: [...grant.series].sort(compareIdentifiers) }])) };
 }
 
 function applyFixtureEvidenceMap(intake: Intake, scope: PageScope, activeFrom: number, plan: ReturnType<typeof fixtureEvidencePlan>): void {
@@ -323,7 +324,7 @@ export function preparePrivateEvidence(registry: Registry, intake: Intake, audit
         'SELECT id,kind,active,series_allowlist_json,origin,purpose FROM api_credentials WHERE env_id=? AND producer=?', [envId, producer]);
       if (!row) return [producer, intake.credential(scope, { ...grant, purpose: 'fixture' })];
       if (row.active !== 1 || row.kind !== grant.kind || row.origin !== null || row.purpose !== 'fixture' ||
-          JSON.stringify((JSON.parse(row.series_allowlist_json) as string[]).sort()) !== JSON.stringify(grant.series)) {
+          JSON.stringify((JSON.parse(row.series_allowlist_json) as string[]).sort(compareIdentifiers)) !== JSON.stringify(grant.series)) {
         throw new AppError(409, 'conflict', 'review existing producer authority before retrying');
       }
       return [producer, row.id];

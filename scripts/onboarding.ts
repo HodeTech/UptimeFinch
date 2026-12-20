@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createConfig } from '../src/config.ts';
+import { createConfig, publicOrigin } from '../src/config.ts';
 import { SLOT_CLOSE_DELAY_MS } from '../src/domain/m1/slot.ts';
 import { emptyTrafficCounts } from '../src/domain/m1/types.ts';
 import { MINUTE_MS, formatUtc, parseUtc } from '../src/domain/time.ts';
@@ -36,7 +36,7 @@ async function rehearse(manifests: readonly OnboardingManifest[]) {
       const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
       const ingest = createIngestApp(config, runtime.intake);
       const bulletin = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);
-      const intakeUrl = `http://${config.serviceHost}/v1/observations`;
+      const intakeUrl = `${publicOrigin(config, config.serviceHost)}/v1/observations`;
       let stored = 0;
       now = start + MINUTE_MS;
       for (const setup of setups) {
@@ -62,7 +62,7 @@ async function rehearse(manifests: readonly OnboardingManifest[]) {
         runtime.evaluator.run(scope.envId);
         runtime.projector.publish(scope);
         const { hostname, fallbackUrl, key, titles } = manifest.page;
-        const origin = `http://${hostname}:${config.port}`;
+        const origin = publicOrigin(config, hostname);
         const response = await reader.request(`${origin}/v1/status?lang=tr`);
         assert.equal(response.status, 200, 'synthetic main host should resolve to its page');
         const status = await response.json() as { page: string; components: { key: string; label: string; state: string }[] };
@@ -79,7 +79,7 @@ async function rehearse(manifests: readonly OnboardingManifest[]) {
         publisher.provision(fallbackHost, 'onboarding-rehearsal', titles.en, origin);
         assert.equal(bulletin.read(fallbackHost)?.status, 200, 'separate synthetic bulletin should remain readable');
       }
-      assert.equal((await reader.request('http://unregistered.invalid/v1/status')).status, 404, 'unknown host must not expose a tenant');
+      assert.equal((await reader.request('https://unregistered.invalid/v1/status')).status, 404, 'unknown host must not expose a tenant');
       return { scope: 'local-synthetic', pages: setups.length, stored, duplicateReceipts: stored, sends: 0 };
     } finally {
       publisher.close();

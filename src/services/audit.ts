@@ -144,7 +144,10 @@ export class AuditService {
       const directory = path.join(this.stores.config.dataDir, 'staff-invitations');
       let names: string[];
       try { names = readdirSync(directory); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+      }
       for (const file of names) {
         if (/^staff-[a-f0-9-]{36}\.json$/u.test(file) && !db.get('SELECT 1 FROM staff_invitations WHERE id=?', [file.slice(0,-5)])) {
           rmSync(path.join(directory, file), { force: true });

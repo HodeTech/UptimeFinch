@@ -136,6 +136,11 @@ test('HTTPS consent uses canonical origins, scoped network windows and bounded d
     }, proxy);
   assert.equal((await submit(f.binding.hostname, '192.0.2.1', 'http://primary.localhost')).status, 403);
   assert.equal((await submit(f.binding.hostname, 'bad-address')).status, 403);
+  const read = (remoteAddress: string) => f.reader.request(`https://${f.binding.hostname}/`,
+    { headers: { 'x-real-ip': '192.0.2.1' } }, { incoming: { socket: { remoteAddress } } });
+  assert.equal((await read('::ffff:127.0.0.1')).status, 200);
+  assert.equal((await read('::1')).status, 200);
+  assert.equal((await read('::ffff:192.0.2.2')).status, 403);
   for (let i = 0; i < 10; i++) assert.equal((await submit(f.binding.hostname, '192.0.2.1')).status, 202);
   assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM challenge_attempts')!.n, 3);
   const limited = await submit(f.binding.hostname, '192.0.2.1');
@@ -155,6 +160,14 @@ test('HTTPS consent uses canonical origins, scoped network windows and bounded d
   assert.equal(f.consent.confirm(expired), undefined);
   f.consent.flushVerification(f.second.envId);
   assert.equal(f.copies().length, 0);
+});
+
+test('only unproxied local preview names generate HTTP origins', () => {
+  const preview = { port: 8787, trustedProxy: false };
+  assert.equal(publicOrigin(preview, 'Service.Localhost.'), 'http://service.localhost:8787');
+  assert.equal(publicOrigin(preview, 'status.example.test'), 'https://status.example.test');
+  assert.equal(publicOrigin(preview, 'service.localhost.example.test'), 'https://service.localhost.example.test');
+  assert.equal(publicOrigin({ ...preview, trustedProxy: true }, 'service.localhost'), 'https://service.localhost');
 });
 
 test('withdrawal links survive narrowing but old epochs never claim to revoke a new subscription', async (t) => {

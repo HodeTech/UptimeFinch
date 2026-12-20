@@ -52,7 +52,7 @@ export class Suppression {
       [this.fingerprint(db), this.fingerprint(db, true)]);
   }
 
-  private get db(): Database {
+  private verifiedDatabase(): Database {
     const { suppressionDbPath: file, clock } = this.stores.config;
     const expected = anchor(this.stores);
     if (expected.state === 'restore') throw unavailable();
@@ -88,17 +88,17 @@ export class Suppression {
         !this.stores.registry.get("SELECT 1 FROM suppression_anchor WHERE state='ready' AND reconciled_env=?", [envId])) {
       throw unavailable();
     }
-    void this.db;
+    this.verifiedDatabase();
   }
 
   /** Pin a checkpoint to the sender that can provide subsequent complaints and bounces. */
   senderId(): string {
-    return this.stores.registry.transaction(() => this.fingerprint(this.db, true));
+    return this.stores.registry.transaction(() => this.fingerprint(this.verifiedDatabase(), true));
   }
 
   digest(address: string) { return hmacSha256Hex(this.key, JSON.stringify(['local-sink', syntheticAddress(address)])); }
 
-  blocked(digest: string): boolean { return Boolean(this.db.get('SELECT 1 FROM suppression WHERE digest=?', [digest])); }
+  blocked(digest: string): boolean { return Boolean(this.verifiedDatabase().get('SELECT 1 FROM suppression WHERE digest=?', [digest])); }
 
   allows(envId: string, address: string): boolean {
     this.assertReady(envId);
@@ -106,7 +106,7 @@ export class Suppression {
   }
 
   record(digest: string, kind: LocalFeedback['kind'], eventId: string, now: number): boolean {
-    const db = this.db;
+    const db = this.verifiedDatabase();
     return db.transaction(() => {
       if (kind === 'soft-bounce') {
         db.run('INSERT OR IGNORE INTO soft_bounces VALUES (?,?,?)', [eventId, digest, now]);
@@ -128,7 +128,7 @@ export class Suppression {
       const destination = anchor(target);
       if (destination.state !== 'restore' || !destination.sender_id || anchor(this.stores).state !== 'ready' ||
           target.config.secret !== this.stores.config.secret || fs.existsSync(target.config.suppressionDbPath)) throw unavailable();
-      const source = this.db;
+      const source = this.verifiedDatabase();
       if (destination.sender_id !== this.fingerprint(source, true)) throw unavailable();
       const copy = new Database(target.config.suppressionDbPath, migrations, target.config.clock);
       try {

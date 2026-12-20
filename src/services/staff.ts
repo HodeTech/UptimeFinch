@@ -1,4 +1,5 @@
 import { mkdirSync, rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { randomUUID } from 'node:crypto';
@@ -196,7 +197,7 @@ export class StaffAccess {
         return { id, email: address };
       });
     } catch (error) {
-      rmSync(invitationPath, { force: true });
+      await rm(invitationPath, { force: true });
       throw error;
     }
   }

@@ -13,7 +13,9 @@ mkdirSync('dist', { recursive: true });
 for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `dist/${file}`, { recursive: true });
 
 rmSync('dist/assets/uptimefinch-brand.zip', { force: true });
-execFileSync('zip', ['-q', '-X', '-r', '../dist/assets/uptimefinch-brand.zip', 'brand', 'fonts'], { cwd: 'assets' });
+execFileSync('/usr/bin/zip', ['-q', '-X', '-r', '../dist/assets/uptimefinch-brand.zip', 'brand', 'fonts'], {
+  cwd: 'assets', env: { LC_ALL: 'C' },
+});
 
 const links = tr => ({
   home: tr ? 'tr.html' : 'index.html',

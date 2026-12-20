@@ -66,7 +66,11 @@ function proxySetting(value: string | undefined) {
 /** Only pass the configured service host or a resolved, active binding. */
 export function publicOrigin(config: Pick<AppConfig, 'port' | 'trustedProxy'>, hostname: string): string {
   const host = canonicalizeHostname(hostname);
-  return config.trustedProxy ? 'https://' + host : new URL('http://' + host + ':' + config.port).origin;
+  if (config.trustedProxy || !host.endsWith('.localhost')) return `https://${host}`;
+  const local = new URL('http://localhost');
+  local.hostname = host;
+  local.port = String(config.port);
+  return local.origin;
 }
 
 export function createConfig(overrides: ConfigOverrides = {}): AppConfig {

@@ -11,7 +11,9 @@ export function clientNetwork(c: Context, config: { trustedProxy?: boolean }): s
   const peer = c.env?.incoming?.socket?.remoteAddress as string | undefined;
   if (!config.trustedProxy) return peer ?? 'local';
   const address = c.req.header('x-real-ip');
-  if (!peer || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer) || !address || !isIP(address)) {
+  // A dual-stack listener may present its local IPv4 peer as an IPv6-mapped address.
+  const loopback = peer === '::1' || peer?.replace(/^::ffff:/u, '') === '127.0.0.1';
+  if (!loopback || !address || !isIP(address)) {
     throw new AppError(403, 'scope', 'trusted proxy client address required');
   }
   return address;

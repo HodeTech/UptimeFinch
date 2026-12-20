@@ -144,7 +144,9 @@ test('workforce and customer portals rehearse private setup through separate ses
   const save = (data: string, revision: string) => customer.request(setup, { method: 'POST', headers: ownerHeaders,
     body: new URLSearchParams({ csrf: owner.session.csrf, manifest: data, revision }),
   });
-  assert.equal((await save(file, '0')).status, 303);
+  const savedDraft = await save(file, '0');
+  assert.equal(savedDraft.status, 303);
+  assert.equal(savedDraft.headers.get('location'), setup.slice(customerOrigin.length));
   const revised = structuredClone(manifest);
   revised.components[0]!.labels.en = 'New synthetic name';
   const conflict = await save(JSON.stringify(revised), '0');
@@ -220,11 +222,15 @@ test('workforce and customer portals rehearse private setup through separate ses
     assert.equal((await configure({ review })).status, 403);
     const accept = () => customer.request(presentation, { method: 'POST', headers: secondHeaders,
       body: new URLSearchParams({ csrf: secondOwner.session.csrf, review, name: 'Ignored at review time' }) });
-    assert.equal((await accept()).status, 303);
+    const approved = await accept();
+    assert.equal(approved.status, 303);
+    assert.equal(approved.headers.get('location'), presentation.slice(customerOrigin.length) + '&saved=yes');
     assert.equal((await accept()).status, 403);
   }
   assert.match(await (await customer.request(presentation, { headers: ownerHeaders })).text(), /Sayfa görünümü/u);
-  assert.equal((await configure({ action: 'brand', name: 'Fixture Cloud', version: '0' })).status, 303);
+  const requested = await configure({ action: 'brand', name: 'Fixture Cloud', version: '0' });
+  assert.equal(requested.status, 303);
+  assert.equal(requested.headers.get('location'), presentation.slice(customerOrigin.length) + '&saved=pending');
   assert.equal(runtime.stores.environment(scope.envId).get<{ editorial_version: number }>(
     'SELECT editorial_version FROM pages WHERE id=?', [scope.pageId])?.editorial_version, 0);
   await approveAppearance();

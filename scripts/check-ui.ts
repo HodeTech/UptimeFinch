@@ -21,14 +21,15 @@ import { createStaffApp } from '../src/web/staff.ts';
 import { waitForBrowser } from './ui-browser.ts';
 
 const preview = process.argv.includes('--serve');
-const exportReader = process.argv[2] === '--export-reader' && process.argv[3];
+const exportReader = process.argv[2] === '--export-reader';
+if (exportReader && process.argv.length !== 3) throw new Error('Reader export does not accept an output path.');
 const binary = process.env.UPTIMEFINCH_BROWSER;
 if (!preview && !exportReader && !binary) throw new Error('Set UPTIMEFINCH_BROWSER to a local Chromium-family binary.');
 const dir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-ui-'));
 process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
 const snapshots = process.env.UPTIMEFINCH_UI_SCREENSHOTS;
 if (snapshots) mkdirSync(snapshots, { recursive: true });
-let handler: (request: Request) => Response | Promise<Response> = () => new Response(null, { status: 503 });
+let handler: (request: Request) => Response | Promise<Response> = (_request: Request) => new Response(null, { status: 503 });
 const server = serve({ fetch: (request) => handler(request), hostname: '127.0.0.1', port: 0 });
 if (!server.listening) await new Promise<void>((resolve) => server.once('listening', resolve));
 const address = server.address();
@@ -106,11 +107,13 @@ try {
 } finally { custodian.close(); }
 if (exportReader) {
   // Export only disposable public artifacts. Never copy the application data root.
-  mkdirSync(exportReader, { mode: 0o700 });
-  cpSync(cfg.snapshotDir, path.join(exportReader, 'snapshots'), { recursive: true });
-  cpSync(cfg.publicBindingsDir, path.join(exportReader, 'public-bindings'), { recursive: true });
-  cpSync(path.join(cfg.bulletinDir, 'public'), path.join(exportReader, 'bulletins'), { recursive: true });
-  writeFileSync(path.join(exportReader, 'clock'), String(previewAt));
+  // The packager runs this command in its fresh, private staging directory.
+  const fixtureDir = 'fixture';
+  mkdirSync(fixtureDir, { mode: 0o700 });
+  cpSync(cfg.snapshotDir, path.join(fixtureDir, 'snapshots'), { recursive: true });
+  cpSync(cfg.publicBindingsDir, path.join(fixtureDir, 'public-bindings'), { recursive: true });
+  cpSync(path.join(cfg.bulletinDir, 'public'), path.join(fixtureDir, 'bulletins'), { recursive: true });
+  writeFileSync(path.join(fixtureDir, 'clock'), String(previewAt));
   closeFixture();
   process.exit();
 }

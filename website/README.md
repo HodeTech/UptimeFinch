@@ -4,7 +4,7 @@ A stand-alone bilingual product preview. The site has no link to a tenant, opera
 
 ## Run
 
-Use Node 22 and the system `zip` command. Run from the repository root.
+Use Node 22 and the system `/usr/bin/zip` command. Run from the repository root.
 
 ```sh
 node website/build.mjs

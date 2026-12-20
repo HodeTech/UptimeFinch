@@ -3,9 +3,14 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { AppError } from '../lib/errors.ts';
 import { generateTotpSecret } from '../lib/crypto.ts';
 import { syntheticAddress } from '../services/mail.ts';
+import type { PageScope } from '../services/registry.ts';
 import type { StaffAccess, StaffSession } from '../services/staff.ts';
 import { documentHtml, escapeHtml } from './html.ts';
 import { clientNetwork, configureHttp, readForm } from './http.ts';
+
+export function workspacePath(scope: PageScope): string {
+  return `/staff/pages/${encodeURIComponent(scope.envId)}/${encodeURIComponent(scope.pageId)}`;
+}
 
 export function field(form: URLSearchParams, name: string): string {
   const all = form.getAll(name);

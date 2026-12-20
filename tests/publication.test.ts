@@ -570,7 +570,7 @@ test('synthetic consent rotates confirmation, isolates page proof and honors int
   });
   assert.doesNotMatch(pending.verification_digest, new RegExp(first.split('.').at(-1)!));
   const responses = [await confirm(first), await confirm(second)];
-  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 404]);
+  assert.deepEqual(responses.map((response) => response.status).sort((left, right) => left - right), [200, 404]);
   const accepted = (await responses.find((response) => response.status === 200)?.text())!;
   const management = decodeURIComponent(/preferences\?proof=([^"]+)/u.exec(accepted)?.[1] ?? '');
   assert.match(accepted, /Abonelik doğrulandı/u);

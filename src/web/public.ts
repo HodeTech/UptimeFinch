@@ -36,7 +36,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     clients.delete(key);
     if (clients.size >= 10_000) clients.delete(clients.keys().next().value!);
     clients.set(key, [...times, now]);
-    return next();
+    await next();
   });
   app.get('/', (c) => respond(c, false));
   app.get('/v1/status', (c) => respond(c, true));

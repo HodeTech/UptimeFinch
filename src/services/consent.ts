@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { publicOrigin } from '../config.ts';
 import type { Suppression } from './suppression.ts';
 import type { StoreManager } from '../db/stores.ts';
+import { compareIdentifiers } from '../domain/identifiers.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { DAY_MS, HOUR_MS } from '../domain/time.ts';
 import { decryptText, deriveKey, encryptText, hmacSha256Hex, randomToken } from '../lib/crypto.ts';
@@ -85,7 +86,7 @@ export class Consent {
 
   private assertPreferences(binding: Pick<Binding, 'envId' | 'pageId'>, value: Preferences): Preferences {
     const { envId, pageId } = binding;
-    const options = { ...value, keys: [...new Set(value.keys)].sort() };
+    const options = { ...value, keys: [...new Set(value.keys)].sort(compareIdentifiers) };
     if (!['en', 'tr'].includes(value.lang) || (!value.incidents && !value.maintenance) ||
         (value.pageWide ? options.keys.length !== 0 : options.keys.length === 0 || options.keys.length > 50) ||
         !options.keys.every(isContractId)) {

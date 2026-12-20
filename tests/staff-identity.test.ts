@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createConfig } from '../src/config.ts';
 import { DAY_MS, MINUTE_MS } from '../src/domain/time.ts';
-import { generateTotpSecret, randomToken, totpCode } from '../src/lib/crypto.ts';
+import { base32Decode, generateTotpSecret, randomToken, totpCode } from '../src/lib/crypto.ts';
 import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { createStaffApp } from '../src/web/staff.ts';
@@ -271,4 +271,10 @@ test('the staff Turkish flow keeps language through MFA and records a safe domai
   const denial = db.get("SELECT * FROM audit_events WHERE action='domain.change-denied' AND outcome='denied'");
   assert.ok(denial);
   assert.doesNotMatch(JSON.stringify(denial), /invalid-secret-proof/u);
+});
+
+test('Base32 accepts final padding and grouped input while rejecting embedded padding', () => {
+  assert.equal(base32Decode('mz xw6===').toString(), 'foo');
+  assert.equal(base32Decode('MZXW6').toString(), 'foo');
+  assert.throws(() => base32Decode('MZ=XW6'), /invalid base32 character/u);
 });

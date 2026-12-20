@@ -87,9 +87,9 @@ try {
   const independent = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);
   const expected = bindings.find(mainHost)!;
   const clients = {
-    a: async (host: string, route: string) => independent.read(host) ?? reader.request(`http://${host}${route}`),
-    b: async (host: string, route: string) => new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock).read(host)
-      ?? secondReader.request(`http://${host}${route}`),
+    a: (host: string, route: string) => Promise.resolve(independent.read(host) ?? reader.request(`http://${host}${route}`)),
+    b: (host: string, route: string) => Promise.resolve(new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock).read(host)
+      ?? secondReader.request(`http://${host}${route}`)),
   };
   const probe = () => outsideReadback({ mainHost, fallbackHost: fallback, page: 'status', clock: config.clock,
     binding: bindingIdentity(expected), ...clients });
@@ -222,7 +222,7 @@ try {
     pacedRequests: measured.length, targetRequestsPerSecond: 120, measuredWindowMs, largestStartDelayMs,
     steadyP95Ms: nearestRankPercentile(measured, 95), burstRequests: burst.length, burstMs, rssBytes: process.memoryUsage().rss };
   bindings.withdraw(mainHost);
-  const unavailable = async () => new Response(null, { status: 503 });
+  const unavailable = () => Promise.resolve(new Response(null, { status: 503 }));
   await assert.rejects(rehearseOpening({ staff: runtime.staff, audit: runtime.audit, sessionToken, candidate, authority, bindings, next: expected, clock: config.clock,
     readback: { a: unavailable, b: clients.b }, sendsHeld }));
   assert.equal(bindings.find(mainHost), undefined);
