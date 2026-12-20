@@ -6,7 +6,7 @@ import { createConfig } from '../src/config.ts';
 import { SLOT_CLOSE_DELAY_MS } from '../src/domain/m1/slot.ts';
 import { emptyTrafficCounts } from '../src/domain/m1/types.ts';
 import { MINUTE_MS, formatUtc, parseUtc } from '../src/domain/time.ts';
-import { loadOnboardingManifest, seedOnboardingFixture, validateOnboardingSet, type OnboardingManifest } from '../src/integrations/onboarding.ts';
+import { loadOnboardingManifest, provisionOnboardingPage, registerOnboardingFixture, validateOnboardingSet, type OnboardingManifest } from '../src/integrations/onboarding.ts';
 import { randomToken } from '../src/lib/crypto.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
@@ -24,7 +24,13 @@ async function rehearse(manifests: readonly OnboardingManifest[]) {
     const runtime = createRuntime(config);
     const publisher = new BulletinPublisher(config.bulletinDir, config.clock);
     try {
-      const setups = manifests.map((manifest) => seedOnboardingFixture(runtime.registry, runtime.intake, manifest, start));
+      manifests.forEach((_, index) => runtime.registry.addPlacementSlot(`slot-${index + 1}`));
+      const setups = manifests.map((manifest, index) => {
+        const request = `rehearsal-${index + 1}`;
+        const placement = provisionOnboardingPage(runtime.registry, request, manifest);
+        assert.deepEqual(provisionOnboardingPage(runtime.registry, request, manifest), placement);
+        return registerOnboardingFixture(runtime.registry, runtime.intake, manifest, placement.scope, start);
+      });
       const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
       const ingest = createIngestApp(config, runtime.intake);
       const bulletin = new BulletinReader(path.join(config.bulletinDir, 'public'), config.clock);

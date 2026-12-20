@@ -6,7 +6,8 @@ import type { GraphNode, TrafficRegion } from '../domain/m1/types.ts';
 import { isMinuteAligned, minuteStartOf } from '../domain/time.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import type { Intake, Registration } from '../services/intake.ts';
-import type { Registry } from '../services/registry.ts';
+import type { PageScope, Registry, SyntheticPage } from '../services/registry.ts';
+import { sha256Hex } from '../lib/crypto.ts';
 
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const STAGES = ['local', 'staging', 'production'] as const;
@@ -184,7 +185,11 @@ function plannedRegistrations(manifest: OnboardingManifest): RegistrationPlan[] 
 export function loadOnboardingManifest(path: string | URL): OnboardingManifest {
   const file = statSync(path);
   if (!file.isFile() || file.size > MAX_MANIFEST_BYTES) invalid('manifest', 'expected a regular JSON file of up to 64 KiB');
-  const manifest = readManifest(parseStrictJson(readFileSync(path, 'utf8'), MAX_MANIFEST_BYTES));
+  return parseOnboardingManifest(readFileSync(path, 'utf8'));
+}
+
+export function parseOnboardingManifest(raw: string): OnboardingManifest {
+  const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES));
   const byKey = new Map(manifest.components.map((item) => [item.key, item]));
   validateGraph(manifest.components.map(({ key, source, dependsOn }): GraphNode => {
     if ((source.kind === 'manual' && dependsOn.length > 0) ||
@@ -220,22 +225,46 @@ export function validateOnboardingSet(manifests: readonly OnboardingManifest[]):
   }
 }
 
-/** Bootstrap an isolated synthetic page using the same registry and intake as the runtime. */
-export function seedOnboardingFixture(registry: Registry, intake: Intake, manifest: OnboardingManifest, activeFrom: number, port = 8787) {
+function syntheticPage(manifest: OnboardingManifest, port: number): SyntheticPage {
   if (manifest.scope.stage !== 'local') invalid('scope.stage', 'only local manifests can be rehearsed');
-  if (!isMinuteAligned(activeFrom) || activeFrom <= minuteStartOf(registry.stores.config.clock())) {
-    throw new RangeError('onboarding fixture requires a future UTC activation minute');
-  }
-  const plan = plannedRegistrations(manifest);
   const { orgId, productId, envId } = manifest.scope;
   const fallback = new URL(manifest.page.fallbackUrl);
   fallback.port = String(port);
-  const scope = registry.seedPage({
+  return {
     orgId, productId, envId, ...manifest.page, fallbackUrl: fallback.href,
     items: manifest.components.map(({ key, labels, source }) => ({ key, labels, kind: source.kind === 'manual' ? 'manual' : 'measured' })),
-  });
+  };
+}
+
+export function provisionOnboardingPage(registry: Registry, requestId: string, manifest: OnboardingManifest) {
+  const validated = parseOnboardingManifest(JSON.stringify(manifest));
+  return registry.provisionPage(requestId, syntheticPage(validated, registry.stores.config.port), sha256Hex(JSON.stringify(validated)));
+}
+
+function requireFutureStart(registry: Registry, activeFrom: number): void {
+  if (!isMinuteAligned(activeFrom) || activeFrom <= minuteStartOf(registry.stores.config.clock())) {
+    throw new RangeError('onboarding fixture requires a future UTC activation minute');
+  }
+}
+
+/** Bootstrap an isolated synthetic page using the same registry and intake as the runtime. */
+export function seedOnboardingFixture(registry: Registry, intake: Intake, manifest: OnboardingManifest, activeFrom: number, port = 8787) {
+  requireFutureStart(registry, activeFrom);
+  const scope = registry.seedPage(syntheticPage(manifest, port));
+  return registerOnboardingFixture(registry, intake, manifest, scope, activeFrom);
+}
+
+/** Give the staged fixture an initial evidence map and producer credentials. */
+export function registerOnboardingFixture(registry: Registry, intake: Intake, manifest: OnboardingManifest, scope: PageScope, activeFrom: number) {
+  requireFutureStart(registry, activeFrom);
+  if (manifest.scope.stage !== 'local' || manifest.scope.orgId !== scope.orgId ||
+      manifest.scope.productId !== scope.productId || manifest.scope.envId !== scope.envId) {
+    invalid('scope', 'fixture registration requires the same local environment');
+  }
+  const plan = plannedRegistrations(manifest);
   const db = registry.stores.environment(scope.envId);
-  const ids = new Map(db.all<{ id: string; key: string }>('SELECT id,key FROM components')
+  const ids = new Map(db.all<{ id: string; key: string }>(`SELECT c.id,c.key FROM components c JOIN page_items i ON c.id=i.component_id
+    WHERE i.env_id=? AND i.page_id=? AND c.env_id=i.env_id`, [scope.envId, scope.pageId])
     .map(({ id: componentId, key }) => [key, componentId]));
   const registrations = plan.map(({ componentKey, ...item }) => ({ ...item, componentId: ids.get(componentKey)!, activeFrom }));
   if (registrations.length) intake.registerSet(scope, registrations);

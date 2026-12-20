@@ -77,12 +77,15 @@ export class StoreManager {
 
   getActiveEnvironmentInfo(envId: string): EnvironmentInfo | undefined {
     if (this.registry.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId])) return undefined;
+    if (this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND ready_at IS NULL', [envId])) return undefined;
     return this.getEnvironmentInfo(envId);
   }
 
   listActiveEnvironmentIds(): string[] {
     return this.registry.all<{ id: string }>(`SELECT id FROM environments
-      WHERE NOT EXISTS (SELECT 1 FROM environment_retirements WHERE env_id=environments.id) ORDER BY id`).map(({ id }) => id);
+      WHERE NOT EXISTS (SELECT 1 FROM environment_retirements WHERE env_id=environments.id)
+        AND NOT EXISTS (SELECT 1 FROM local_provisioning WHERE env_id=environments.id AND ready_at IS NULL)
+      ORDER BY id`).map(({ id }) => id);
   }
 
   close(): void {

@@ -255,6 +255,21 @@ CREATE INDEX consent_submit_windows ON consent_submit_limits(network_digest,at);
     sql: `ALTER TABLE environment_retirements ADD COLUMN fenced_at INTEGER;
       UPDATE environment_retirements SET fenced_at=retired_at WHERE cleaned_at IS NOT NULL;`,
   },
+  {
+    version: 10,
+    name: 'local_environment_placement',
+    sql: `
+CREATE TABLE local_placement_slots (id TEXT PRIMARY KEY);
+CREATE TABLE local_provisioning (
+  env_id TEXT PRIMARY KEY REFERENCES environments(id),
+  request_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL UNIQUE REFERENCES local_placement_slots(id),
+  binding_id TEXT NOT NULL UNIQUE REFERENCES host_bindings(id),
+  config_digest TEXT NOT NULL,
+  ready_at TEXT
+);
+`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
