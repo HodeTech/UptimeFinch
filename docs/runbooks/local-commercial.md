@@ -28,3 +28,32 @@ In another terminal with the same environment run `node --import tsx src/platfor
 Customer and workforce identity provider integration, hardware-backed workforce authentication, live proof and certificate verification and the actual deployment are hosted acceptance cases. The local platform queue records its own approver. The customer registry records the placement and its stable request reference. Retain those references together when reviewing a synthetic incident or rollout.
 
 Public notice links use the scoped report key. They show visible open notices and the retained public timeline entries. The reference limits that timeline to 90 days and 300 page-level updates. Expired, withdrawn and out-of-scope links show a localized unavailable page and a link to status history.
+
+## Rehearse sponsorship and billing state
+
+Prepare the two HodeTech fixture environments with distinct organization IDs. The selected organization must own the product ID used for sponsorship, and each beneficiary has one agreement. Choose a future review time in UTC.
+
+```sh
+node --import tsx scripts/commercial-billing.ts sponsor relavium-fixture relavium internal-finance 2027-06-01T00:00:00Z
+node --import tsx scripts/commercial-billing.ts sponsor learnstack-fixture learnstack internal-finance 2027-06-01T00:00:00Z
+node --import tsx scripts/commercial-billing.ts order buyer-fixture fixture-team-order
+```
+
+Create the separate buyer workspace before recording the synthetic Team order. To rehearse reconciliation, save this document as `event.json` in the private rehearsal directory. Set `period` to the current UTC calendar month.
+
+```json
+{
+  "id": "fixture-activation-1",
+  "agreement": "fixture-team-order",
+  "version": 1,
+  "period": "2026-12",
+  "plan": "team",
+  "state": "active"
+}
+```
+
+Run `node --import tsx scripts/commercial-billing.ts reconcile buyer-fixture event.json`. The identical replay returns `replayed`. Smaller versions are obsolete, conflicting facts at the same version are held and a closed agreement cannot reopen through a delayed event. A plan change takes effect in a newly effective test period. All price amounts are fixture terms. The command has no checkout, invoice submission, charge or provider callback route.
+
+In the customer portal open the organization’s **Plan and usage** page. It shows the catalog revision, charge or fixture price, allocated pages and hostnames, active staff and verified subscriptions. A missing private store marks subscriber usage unavailable. Compare another package’s limits before modeling a future-period change. Placement and new subscription confirmation enforce their local caps. Billing state and quota checks leave existing public content and withdrawal links available. Staff, evidence sources and accepted email still require their scoped usage and admission adapters.
+
+Open **Public data transfer** in a workspace to export approved visible components and recent public updates. The preview compares imported component keys with the selected workspace and reports the public revisions present in the file. It applies no change to history, subscriptions or consent. Vendor-specific parsers and approved historical apply require separate qualification.

@@ -129,6 +129,17 @@ test('workforce and customer portals rehearse private setup through separate ses
   finally { bulletin.close(); }
   runtime.domains.activate(owner.session, scope, binding.id, approval);
   assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 200);
+  const transferPath = setup.split('/setup?')[0] + '/transfer';
+  const download = await customer.request(`${transferPath}/export?lang=tr`, { headers: ownerHeaders });
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get('cache-control'), 'no-store');
+  assert.match(download.headers.get('content-disposition') ?? '', /attachment/u);
+  const content = await download.text();
+  assert.doesNotMatch(content, /@example|producer|credential|subscription/u);
+  const preview = await customer.request(transferPath, { method: 'POST', headers: ownerHeaders,
+    body: new URLSearchParams({ csrf: owner.session.csrf, transfer: content }) });
+  assert.equal(preview.status, 200);
+  assert.match(await preview.text(), /Matches an existing service key/u);
 });
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {

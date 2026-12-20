@@ -316,6 +316,34 @@ CREATE TABLE customer_manifest_drafts (
     name: 'local_setup_request_authority',
     sql: 'ALTER TABLE platform_setup_requests ADD COLUMN requester_grant_id TEXT;',
   },
+  {
+    version: 15,
+    name: 'local_commercial_agreements',
+    sql: `
+CREATE TABLE commercial_agreements (
+  org_id TEXT PRIMARY KEY REFERENCES organizations(id),
+  id TEXT NOT NULL UNIQUE,
+  catalog TEXT NOT NULL,
+  plan TEXT NOT NULL CHECK(plan IN ('launch','team','scale')),
+  kind TEXT NOT NULL CHECK(kind IN ('sponsor','paid-fixture')),
+  state TEXT NOT NULL CHECK(state IN ('pending','active','grace','ending','closed')),
+  period TEXT NOT NULL,
+  beneficiary TEXT UNIQUE,
+  funding_owner TEXT,
+  review_at TEXT,
+  source_version INTEGER NOT NULL DEFAULT 0,
+  source_digest TEXT
+);
+CREATE TABLE commercial_billing_events (
+  id TEXT PRIMARY KEY,
+  agreement_id TEXT NOT NULL REFERENCES commercial_agreements(id),
+  digest TEXT NOT NULL,
+  source_version INTEGER NOT NULL,
+  disposition TEXT NOT NULL CHECK(disposition IN ('applied','obsolete','equivalent')),
+  received_at TEXT NOT NULL
+);
+`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

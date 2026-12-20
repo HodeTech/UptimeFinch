@@ -136,6 +136,10 @@ export async function submitEnrollment(c: Context, binding: Binding, consent: Co
     consent.enroll(binding, address, selected, endpoint ?? 'synthetic-loopback');
     return c.html(page(copy.submitted, copy.subscribe, lang, `<p>${copy.received}</p><p><a href="/?lang=${lang}">${copy.statusPage}</a></p>`), 202);
   } catch (error) {
+    if (error instanceof AppError && (error.status === 409 || error.status === 503)) {
+      const message = lang === 'tr' ? 'Yeni abonelikler geçici olarak durduruldu.' : 'New subscriptions are temporarily on hold.';
+      return c.html(page(copy.subscribe, copy.subscribe, lang, `<p role="status">${message}</p><p><a href="/?lang=${lang}">${copy.statusPage}</a></p>`), 503);
+    }
     if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 429)) throw error;
     const message = error.status === 429
       ? (lang === 'tr' ? 'Daha sonra tekrar deneyin.' : 'Try again later.')
@@ -176,7 +180,14 @@ export function addConsentRoutes(app: Hono, config: AppConfig, consent: Consent)
     if (!hosted(c)) return c.notFound();
     sameOrigin(c);
     const form = await readForm(c, 4096);
-    const verified = consent.confirm(form.get('proof') ?? '');
+    let verified: ReturnType<Consent['confirm']>;
+    try { verified = consent.confirm(form.get('proof') ?? ''); }
+    catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 503)) throw error;
+      const lang = locale(form.get('lang'));
+      const message = lang === 'tr' ? 'Yeni abonelikler geçici olarak durduruldu.' : 'New subscriptions are temporarily on hold.';
+      return c.html(page(COPY[lang].confirm, 'StatusTide', lang, `<p role="status">${message}</p>`), 503);
+    }
     const lang = verified?.lang ?? locale(form.get('lang'));
     if (!verified) return c.html(unavailablePage(lang), 404);
     const url = `/consent/preferences?proof=${encodeURIComponent(verified.management)}`;

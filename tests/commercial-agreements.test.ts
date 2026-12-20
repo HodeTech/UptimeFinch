@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createConfig } from '../src/config.ts';
+import { randomToken } from '../src/lib/crypto.ts';
+import { createRuntime } from '../src/runtime.ts';
+import { PublishedBindings } from '../src/services/bindings.ts';
+import { CommercialAccounts, parseLocalBillingEvent, type LocalBillingEvent } from '../src/services/commercial.ts';
+import { createPublicApp } from '../src/web/public.ts';
+
+test('sponsor and billing fixtures preserve isolated entitlements, consent and public reads', async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-commercial-agreement-'));
+  let now = Date.UTC(2026, 11, 6);
+  const config = createConfig({ dataDir, secret: randomToken(), clock: () => now });
+  const runtime = createRuntime(config);
+  t.after(() => { runtime.delivery.close(); runtime.stores.close(); rmSync(dataDir, { recursive: true, force: true }); });
+  const contracts = new CommercialAccounts(runtime.stores, runtime.audit);
+  const page = (orgId: string, productId: string) => ({ orgId, productId, envId: `${productId}-test`, productName: productId,
+    environmentName: 'Synthetic local workspace', key: 'status', titles: { en: 'Service status', tr: 'Hizmet durumu' },
+    hostname: `${productId}.localhost`, fallbackUrl: `http://${productId}-bulletin.localhost/`,
+    items: [{ key: 'service', kind: 'manual' as const, labels: { en: 'Service', tr: 'Hizmet' } }],
+  });
+  runtime.registry.seedPage(page('synthetic-relavium', 'relavium'));
+  runtime.registry.seedPage(page('synthetic-learnstack', 'learnstack'));
+  const paidScope = runtime.registry.seedPage(page('synthetic-buyer', 'buyer'));
+  runtime.registry.addPlacementSlot('second-buyer-slot');
+  runtime.projector.publish(paidScope);
+  const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
+  const binding = bindings.find('buyer.localhost');
+  assert.ok(binding);
+  const reader = createPublicApp(config, bindings);
+  const review = '2027-06-01T00:00:00Z';
+  const relavium = contracts.sponsor('synthetic-relavium', 'relavium', 'internal-finance', review);
+  assert.deepEqual(contracts.sponsor('synthetic-relavium', 'relavium', 'internal-finance', review), relavium);
+  const learnstack = contracts.sponsor('synthetic-learnstack', 'learnstack', 'internal-finance', review);
+  assert.notEqual(relavium.org_id, learnstack.org_id);
+  assert.equal(contracts.summary('synthetic-relavium')?.recurringCents, 0);
+  assert.equal(contracts.summary('synthetic-learnstack')?.plan.pages, 10);
+  assert.throws(() => contracts.sponsor('synthetic-buyer', 'learnstack', 'internal-finance', review), /conflicts/u);
+  contracts.startPaidFixture('synthetic-buyer', 'fixture-team-order');
+  const input = page('synthetic-buyer', 'buyer-extra');
+  assert.throws(() => runtime.registry.provisionPage('buyer-place', input, '0'.repeat(64)), /outside its plan/u);
+  const active = { id: 'fixture-event-active', agreement: 'fixture-team-order', period: '2026-12', version: 2,
+    plan: 'team', state: 'active' } as const satisfies LocalBillingEvent;
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', active), 'applied');
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', active), 'replayed');
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-equivalent' }), 'equivalent');
+  assert.throws(() => contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-conflict', state: 'grace' }), /same version/u);
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-late', version: 1, state: 'grace' }), 'obsolete');
+  assert.throws(() => contracts.reconcileFixture('synthetic-relavium', active), /match this fixture agreement/u);
+  runtime.registry.provisionPage('buyer-place', input, '0'.repeat(64));
+  const prefs = { pageWide: true, keys: [], incidents: true, maintenance: false, lang: 'en' } as const;
+  runtime.consent.enroll(binding, 'buyer@example.test', { ...prefs, keys: [] }, 'fixture-net');
+  const [mail] = readdirSync(config.mailDir);
+  assert.ok(mail);
+  const message = JSON.parse(readFileSync(path.join(config.mailDir, mail), 'utf8')) as { verificationUrl: string };
+  const proof = new URL(message.verificationUrl).searchParams.get('proof');
+  assert.ok(proof);
+  const verified = runtime.consent.confirm(proof);
+  assert.ok(verified);
+  assert.equal(contracts.summary('synthetic-buyer')?.usage.subscribers, 1);
+  assert.equal(contracts.summary('synthetic-learnstack')?.usage.subscribers, 0);
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-grace', version: 3, state: 'grace' }), 'applied');
+  assert.throws(() => runtime.consent.enroll(binding, 'other@example.test', { ...prefs, keys: [] }, 'fixture-net'), /temporarily unavailable/u);
+  now = Date.UTC(2027, 0, 1);
+  const downgrade = { ...active, id: 'fixture-downgrade', version: 4, period: '2027-01', plan: 'launch' } as const;
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', downgrade), 'applied');
+  assert.equal(contracts.summary('synthetic-buyer')?.usage.pages, 2);
+  assert.equal(contracts.summary('synthetic-buyer')?.plan.pages, 1);
+  assert.throws(() => runtime.registry.provisionPage('buyer-excess', page('synthetic-buyer', 'buyer-excess'), '0'.repeat(64)), /outside its plan/u);
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...downgrade, id: 'fixture-close', version: 5, state: 'closed' }), 'applied');
+  assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...downgrade, id: 'fixture-delayed-active', version: 6 }), 'obsolete');
+  const withdrawal = runtime.consent.withdrawalProof(verified.management);
+  assert.ok(withdrawal);
+  runtime.consent.withdraw(withdrawal);
+  assert.equal(contracts.summary('synthetic-buyer')?.usage.subscribers, 0);
+  assert.equal((await reader.request('http://buyer.localhost/v1/status')).status, 200);
+  assert.throws(() => parseLocalBillingEvent('{"id":"fixture-one","id":"fixture-two"}'), /duplicate JSON key/u);
+});

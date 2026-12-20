@@ -6,6 +6,7 @@ import { decryptText, deriveKey, encryptText, hmacSha256Hex, randomToken } from 
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
+import { admitNewSubscription } from './commercial.ts';
 import { syntheticAddress, type LocalMailSink, type SinkMessage } from './mail.ts';
 import { pageFor, type Binding } from './registry.ts';
 
@@ -111,18 +112,19 @@ export class Consent {
     const target = pageFor(this.stores, binding.envId, binding.pageId);
     if (!target) throw new AppError(403, 'scope', 'page enrollment unavailable');
     const { envId, pageId } = binding;
+    admitNewSubscription(this.stores, target.scope.orgId);
     const options = this.assertPreferences(binding, preferences);
+    const db = this.stores.environment(envId);
+    const addressDigest = this.digest('address', envId, pageId, email);
     const now = this.stores.config.clock();
     const networkDigest = hmacSha256Hex(this.key, `consent-network:${network}`);
     this.stores.registry.transaction(() => {
-      const db = this.stores.registry;
-      db.run('DELETE FROM consent_submit_limits WHERE at <= ?', [now - HOUR_MS]);
-      const attempts = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM consent_submit_limits WHERE network_digest = ?', [networkDigest])!.count;
+      const registry = this.stores.registry;
+      registry.run('DELETE FROM consent_submit_limits WHERE at <= ?', [now - HOUR_MS]);
+      const attempts = registry.get<{ count: number }>('SELECT COUNT(*) AS count FROM consent_submit_limits WHERE network_digest = ?', [networkDigest])!.count;
       if (attempts >= 10) throw new AppError(429, 'throttled', 'too many submissions', { retryAfterSeconds: 3600 });
-      db.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
+      registry.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
     });
-    const db = this.stores.environment(envId);
-    const addressDigest = this.digest('address', envId, pageId, email);
     const token = randomToken();
     const id = `verify-${randomUUID()}`;
     const title = options.lang === 'tr' ? target.page.title_tr : target.page.title_en;
@@ -196,6 +198,7 @@ export class Consent {
       const options = this.assertPreferences(proof, JSON.parse(row.options_json) as Preferences);
       const current = db.get<SubscriptionRow>('SELECT * FROM subscriptions WHERE page_id = ? AND address_digest = ?',
         [proof.pageId, row.address_digest]);
+      if (current?.active !== 1) admitNewSubscription(this.stores, target.scope.orgId);
       const id = current?.id ?? `subscriber-${randomUUID()}`;
       const generation = (current?.generation ?? 0) + 1;
       const managementToken = this.managementToken(proof.envId, proof.pageId, id, generation);

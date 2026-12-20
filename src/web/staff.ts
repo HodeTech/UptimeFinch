@@ -19,6 +19,7 @@ import { escapeHtml, stageLabel, timeTag } from './html.ts';
 import { readForm, readJson } from './http.ts';
 import { field, hidden, mountStaffSession } from './staff-session.ts';
 import { mountCustomerSetup } from './customer-setup.ts';
+import { mountCommercialView } from './commercial.ts';
 
 const MAX_FORM = 16 * 1024;
 
@@ -35,6 +36,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
   const sessionRoutes = mountStaffSession(app, access);
   const { user, staffHtml } = sessionRoutes;
   mountCustomerSetup(app, access, sessionRoutes);
+  mountCommercialView(app, access, sessionRoutes);
   app.get('/', (c) => c.redirect('/staff', 303));
 
   function scopeFor(session: StaffSession, envId: string, pageId: string) {
@@ -174,6 +176,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
       ? '<a class="button secondary" href="/staff/authority">Staff authority</a>' : '';
+    const planLinks = [...new Set(grants.filter(({ role, productId, envId, pageId }) => role === 'org_admin' && !productId && !envId && !pageId)
+      .map(({ orgId }) => orgId))].map((orgId) => `<li><a href="/staff/organizations/${escapeHtml(orgId)}/plan">${escapeHtml(orgId)} · Plan and usage</a></li>`);
     const retirementLinks = stores.listActiveEnvironmentIds().flatMap((envId) => {
       const info = stores.getActiveEnvironmentInfo(envId);
       if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
@@ -189,7 +193,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <label for="fresh-code">Current authenticator code</label><input id="fresh-code" name="code" inputmode="numeric" required>
       <p><button>Verify for five minutes</button></p></form></section>` : '';
     return c.html(staffHtml('Status pages', `<section class="card"><div class="row"><h2>Your workspaces</h2>${settings}</div>
-      ${links.length ? `<ul class="rows service-list">${links.join('')}</ul>` : '<p>No pages are available with your current access.</p>'}</section>` + verify + (retirementLinks.length
+      ${links.length ? `<ul class="rows service-list">${links.join('')}</ul>` : '<p>No pages are available with your current access.</p>'}</section>` + verify +
+      (planLinks.length ? `<section class="card"><h2>Organization plans</h2><ul class="rows">${planLinks.join('')}</ul></section>` : '') + (retirementLinks.length
       ? `<section class="card"><h2>Environment retirement</h2><ul>${retirementLinks.join('')}</ul></section>` : '') + (retiredPrivacy.length
       ? `<section class="card"><h2>Deletion requests for retired environments</h2><ul>${retiredPrivacy.join('')}</ul></section>` : ''), session));
   });
@@ -299,6 +304,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const canConfigure = grants.some((grant) => grant.role === 'org_admin' || grant.role === 'product_operator');
     const context = `<nav class="workspace-context actions" aria-label="Page context"><a href="/staff">All status pages</a>
       ${canConfigure ? `<a href="${workspace}/setup">Integration setup</a>` : ''}
+      ${grants.some(({ role }) => role === 'org_admin') ? `<a href="${workspace}/transfer">Public data transfer</a>` : ''}
       <small>${escapeHtml(scope.orgId)} / ${escapeHtml(scope.productId)} / ${escapeHtml(info?.name ?? env)} · ${escapeHtml(page.key)}</small></nav>`;
     const hasPublicHost = stores.registry.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [env, pageId]);
     const summary = `<section class="card" id="publication"><h2>Publication and delivery</h2><dl class="staff-status">

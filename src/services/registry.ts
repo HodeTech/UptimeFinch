@@ -8,6 +8,7 @@ import { AppError } from '../lib/errors.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
+import { admitInitialPage } from './commercial.ts';
 
 export interface Scope {
   orgId: string;
@@ -206,6 +207,7 @@ export class Registry {
       if (occupied || environmentStoreExists(this.stores.config, envId)) {
         throw new AppError(409, 'conflict', 'environment already assigned');
       }
+      admitInitialPage(this.stores, orgId, page.items.length);
       this.requireUnreservedHosts(page);
       const slot = db.get<{ id: string }>(`SELECT s.id FROM local_placement_slots s
         WHERE NOT EXISTS (SELECT 1 FROM local_provisioning p WHERE p.slot_id=s.id) ORDER BY s.id LIMIT 1`);
