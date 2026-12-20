@@ -6,6 +6,8 @@
 
 Each entry states the repository revision, the exact command, the observed result and whether any external condition remains unverified. A passing local entry means the executable software and fixtures behaved as specified in isolation. It does not prove live hosting, real identity, real DNS, provider quotas, real subscriber delivery, privacy legal review, human accessibility/comprehension trials, paired Portal revisions, real classroom evidence or public opening authority.
 
+The [commercial review evidence](commercial-implementation.md#local-review-evidence) records the subsequent tenant placement, portals, commercial lifecycle, private evidence and appearance deliveries. The original pilot steps below retain their original acceptance and chronology.
+
 ## Step 1 · Foundation and M1
 
 - Implementation revisions `9a28ea5` and `9216bb2`, first-round fixes `2cab111`, followed by the second-round fix commit.

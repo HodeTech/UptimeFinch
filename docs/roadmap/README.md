@@ -1,6 +1,6 @@
 # StatusTide roadmap
 
-**Start here · 2026-12-20.** The local reference implementation is complete for all 25 pilot tasks. Production acceptance remains pending. The next development delivery is [Commercial Phase 1 · Shared platform foundation](commercial-readiness.md#phase-1--shared-platform-foundation).
+**Start here · 2026-12-20.** The local reference implementation is complete for all 25 original pilot tasks. Five commercial implementation steps have added local placement, separate portals, scoped setup, plan controls and public presentation. The next hosted milestone is [Commercial Phase 1 qualification](commercial-readiness.md#phase-1--shared-platform-foundation). [Commercial implementation and evidence](commercial-implementation.md)
 
 ## What is done
 
@@ -8,7 +8,9 @@
 | --- | --- | --- |
 | Public status, staff MFA and incident publishing, M1 monitoring, consent and mail sink, local host, backup and retirement controls | **Implemented and tested locally** across ST-00-01 through ST-06-03. | [Pilot task register](tasks.md) · [Eight delivery steps](implementation-plan.md#delivery-steps) · [Test evidence](implementation-evidence.md) |
 | Relavium and LearnStack onboarding, public history strips and bilingual browsing, subscription and staff flows | **Implemented and tested with fixtures.** Both products can use the same local reader. The latest review recorded 103 tests and eight browser views at two widths. | [Recent local evidence](implementation-evidence.md#interface-and-onboarding-follow-ups--2026-12-20) |
-| Shared hosting design, three portals, hosted onboarding and commercial UX, security and package research | **Design documented.** The resulting changes are assigned to the commercial checklist. | [Commercial product review](../reviews/commercial-quality.md) · [Tenant provisioning](../architecture/tenant-provisioning.md) · [Portal boundaries](../architecture/commercial-portals.md) |
+| Shared placement and private setup | **Implemented and tested locally.** Interrupted placement resumes on the same store and binding. The independent reader remains available to a neighboring organization. | [Placement evidence](commercial-implementation.md#local-review-evidence) · [Tenant provisioning](../architecture/tenant-provisioning.md) |
+| Customer portal, HodeTech back office and public appearance | **Implemented and tested locally.** Separate MFA sessions, independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
+| Sponsorship, capacity and paid lifecycle | **Implemented as a local fixture.** Zero-charge Scale agreements, quota checks, Team billing reconciliation, public export and import preview. | [Commercial test evidence](commercial-implementation.md#local-review-evidence) · [Rehearsal guide](../runbooks/local-commercial.md#rehearse-sponsorship-and-billing-state) |
 
 The operator's 2026-12-20 Helsinki installation record reports a password-protected synthetic reader at `statustide.relavium.ai`. Its workspace record is `docs/runbooks/helsinki-preview.md`. The [production status release](verification.md) awaits its own evidence.
 
@@ -22,7 +24,7 @@ The operator's 2026-12-20 Helsinki installation record reports a password-protec
 
 ## Commercial phases
 
-Update progress in the [commercial checklist](commercial-readiness.md#delivery-phases). The four phases are **Planned** at this snapshot.
+Use the [commercial checklist](commercial-readiness.md#delivery-phases) to track release acceptance. Local work is recorded by phase. Hosted exit criteria remain open.
 
 | Where | Focus | Design references |
 | --- | --- | --- |
@@ -36,11 +38,12 @@ Update progress in the [commercial checklist](commercial-readiness.md#delivery-p
 | Question | File |
 | --- | --- |
 | What commercial work is planned and how is it accepted? | [commercial-readiness.md](commercial-readiness.md) |
+| What changed in the five commercial implementation steps and how can I run it? | [commercial-implementation.md](commercial-implementation.md) · [local commercial runbook](../runbooks/local-commercial.md) |
 | What did the original tasks cover and what was observed locally? | [tasks.md](tasks.md) · [implementation-evidence.md](implementation-evidence.md) |
 | Which checks block a hosted pilot or live adoption? | [verification.md](verification.md) · [risks.md](risks.md) |
 | How was the original reference planned and delivered? | [implementation-plan.md](implementation-plan.md) · [foundation.md](foundation.md) · [pilot.md](pilot.md) · [reuse.md](reuse.md) |
 
-The original tracks use pilot phases **00–06** and local implementation steps **1–8**. The commercial checklist uses commercial phases **1–4** and describes future deliveries from that completed local baseline.
+The original tracks use pilot phases **00–06** and local implementation steps **1–8**. The commercial checklist uses commercial phases **1–4**. Five local engineering steps ran across those phases according to dependency and review scope.
 
 ## Original pilot estimates
 

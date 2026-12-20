@@ -46,6 +46,10 @@ Under the delegation above, these are local build dispositions that adapt or def
 
 No decision here executes a deployment, live probe, message to a real person or Portal change.
 
+## Commercial implementation disposition · 2026-12-20
+
+The owner directed implementation on `development` with local fixture evidence and two independent review rounds per step. The [commercial implementation record](../roadmap/commercial-implementation.md) lists the delivered behavior and verification. Production placement, real processing, purchasing, payment collection and opening retain their separate approvals.
+
 ## Commercial product direction · 2026-12-20
 
 HodeTech requested preparation of StatusTide for sale as a commercial product. Relavium and LearnStack are the first HodeTech customers, each with the highest package at no charge under an internal campaign. Apply a consistent integration, activation and administration standard to sponsored and paid customers.

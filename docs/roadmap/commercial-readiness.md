@@ -1,6 +1,6 @@
 # Roadmap to a commercial StatusTide release
 
-**Status snapshot · 2026-12-20 · Development baseline `cb13de0`.** Start at the [roadmap overview](README.md) for completed work. This file owns the commercial checklist and phase status. All four commercial phases are **Planned**. The local reference and the commercial design documents provide the starting point. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
+**Status snapshot · 2026-12-20 · Local candidate `d659a81`.** Start at the [roadmap overview](README.md). This file owns the release checklist. The [commercial evidence record](commercial-implementation.md#local-review-evidence) tracks five reviewed local deliveries. Hosted and paid acceptance remain open. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
 
 ## Work packages
 
@@ -8,13 +8,13 @@ Track platform foundation in Phase 1 and tenant setup and administration in Phas
 
 ## Delivery phases
 
-Start with Phase 1 when execution is authorized. Phase 2 interface design can overlap Phase 1 once the shared contracts are agreed. Phase 3 needs the hosted foundation and qualified customer workflows. Start Phase 4 billing design after agreeing the entitlement interface; paid activation follows successful sponsored pilots and its own approval. Hosted provider changes, real data, billing and public opening follow the [existing release approvals](verification.md).
+Qualify the hosted Phase 1 candidate before Phase 3. Phase 2 local portal workflows and Phase 4 billing fixtures already exercise the shared contracts. Successful sponsored pilots and a separate release decision gate paid activation. Hosted provider changes, real data, billing and public opening follow the [release approvals](verification.md).
 
 Use the checklists below for progress. Record **In progress** once execution begins and **Complete** once the exit evidence is linked. Record **Blocked** with the missing dependency and accountable role. A check mark needs the evidence appropriate to the scope. For example, locally rehearsing DNS proof can close a fixture test, while production DNS requires an observed bound host and certificate. Use the [release record](../templates/release.md) for hosted acceptance.
 
 ### Phase 1 · Shared platform foundation
 
-**Planned. Next development phase.** [Shared tenant provisioning](../architecture/tenant-provisioning.md) · [Hosting design](../architecture/commercial-deployment.md) · [Commercial assurance](../architecture/commercial-assurance.md) · [Cost model](../research/commercial-costs.md)
+**In progress · Local foundation demonstrated.** SQLite placement, versioned host reservations, retry and retirement fences, independent local reads and separate workforce sessions have test evidence. Hosted adapter selection, resource inventory and real recovery under load are the next acceptance work. [Shared tenant provisioning](../architecture/tenant-provisioning.md) · [Hosting design](../architecture/commercial-deployment.md) · [Commercial assurance](../architecture/commercial-assurance.md) · [Cost model](../research/commercial-costs.md)
 
 - [ ] Qualify edge hosting first. Compare the portable candidate against the same replay, regional placement, database and capacity cases. Confirm approved provider scope, cost, staging and production separation, and real resource limits.
 - [ ] Build the shared registry, per-environment storage placement, scoped jobs, capacity inventory and resumable, audited tenant provisioning. Apply storage migrations and verify retry after partial setup.
@@ -25,7 +25,7 @@ Use the checklists below for progress. Record **In progress** once execution beg
 
 ### Phase 2 · Customer and back-office setup
 
-**Planned.** [Portal design](../architecture/commercial-portals.md) · [Commercial experience](../product/commercial-experience.md) · [Commercial operations](../product/commercial-operations.md) · [Relavium walkthrough](../runbooks/commercial-onboarding.md#relavium-example)
+**In progress · Local setup and presentation demonstrated.** Two isolated portals support independent workspace approval, manifest drafts, same-workspace synthetic receipts, hostname and bulletin review, customer names, bilingual groups and incident links. Full hosted enrollment, reviewed ongoing manifest changes, producer rotation UI, partner-facing localization and representative assistive-technology trials remain open. [Portal design](../architecture/commercial-portals.md) · [Commercial operations](../product/commercial-operations.md) · [Relavium walkthrough](../runbooks/commercial-onboarding.md#relavium-example)
 
 - [ ] Deliver the separate HodeTech back office and customer workspace. Provide verified ownership, scoped invitations, tenant and environment context, support controls, audit and an actionable setup queue.
 - [ ] Deliver guided setup to the first private signal. Use the same manifest validator for CLI and UI, and show reviewable differences, scoped credential issue and rotation, draft recovery and DNS/TLS status with concrete next actions.
@@ -37,7 +37,7 @@ Use the checklists below for progress. Record **In progress** once execution beg
 
 ### Phase 3 · Sponsored production pilots
 
-**Planned. Production activation requires approved evidence.** [Pilot verification](verification.md) · [Sponsorship offer](../product/commercialization.md#internal-hodetech-campaign) · [Delivery rules](../reference/delivery.md) · [Privacy checks](../architecture/commercial-assurance.md#privacy-lifecycle)
+**Hosted activation blocked · Local sponsorship and capacity demonstrated.** Both anchor fixtures have separate zero-charge Scale agreements. Existing synthetic consent, withdrawal and publication continue under billing and capacity holds. The release owner, platform, privacy and product teams still need to qualify the hosted target, partner evidence, sender and restoration. [Pilot verification](verification.md) · [Sponsorship offer](../product/commercialization.md#internal-hodetech-campaign) · [Delivery rules](../reference/delivery.md)
 
 - [ ] Implement versioned plan entitlements, usage and quotas, and separate zero-charge Scale sponsorships for Relavium and LearnStack.
 - [ ] Verify production DNS/TLS, outside reads, distinct observers and approved producer signals. Qualify Relavium first with paired Portal evidence and an assigned publisher and alternate. Qualify LearnStack with approved aggregate classroom scope, privacy suppression and unrelated healthy controls.
@@ -49,7 +49,7 @@ Use the checklists below for progress. Record **In progress** once execution beg
 
 ### Phase 4 · Paid pilot and wider release
 
-**Planned.** [Offer and pricing tests](../product/commercialization.md#unit-economics-and-pricing-tests) · [Onboarding and migration](../runbooks/commercial-onboarding.md#workflow-and-completion-criteria) · [Competitive priorities](../reviews/commercial-quality.md#competitive-priorities)
+**Paid activation blocked · Local lifecycle and transfer preview demonstrated.** The local Team fixture reconciles delayed and repeated events, grace, downgrade and closure. Transfer exports and previews reviewed public fields. The seller and finance owner still need to approve a processor and terms. Vendor import application, payment and provider-accepted usage, and paid pilot evidence remain open. [Offer and pricing tests](../product/commercialization.md#unit-economics-and-pricing-tests) · [Onboarding and migration](../runbooks/commercial-onboarding.md#workflow-and-completion-criteria) · [Competitive priorities](../reviews/commercial-quality.md#competitive-priorities)
 
 - [ ] Verify seller, markets, processor terms, support and approved offer. Implement checkout or invoicing and reconciliation of late or duplicate provider events. Show plan, usage and renewal, and rehearse payment failure, downgrade and cancellation.
 - [ ] Deliver guided, previewable import of approved public components and incidents and a scoped export. Verify consent before importing subscriptions. Keep agreed public and withdrawal paths usable through downgrade or retirement.
@@ -74,10 +74,10 @@ Use the checklists below for progress. Record **In progress** once execution beg
 | Public page | EN/TR status, 90/30-day strips, service detail, history filters, maintenance, independent fallback and v1 current-state JSON. Local browser flows pass. | Supported production reader, verified global hostname binding and certificate renewal, customer branding and component configuration, representative accessibility and localized journeys. Baseline discovery should confirm which reports customers need to export. |
 | Monitoring and intake | M1 evaluates registered probe votes and aggregate outcomes. Synthetic scope, replays, late evidence and withdrawal are tested. | Two independently operated live runners, safe target validation and egress, actual Portal and classroom emitters, quotas and fairness under a noisy customer, active health and cost monitoring. |
 | Integration setup | Strict JSON manifest, local registration rehearsal with two product fixtures and a third generic product, duplicates and wrong-scope cases in the test suite. | Customer-owned draft, plan-aware validation, scope and credential approval, immutable revision, drift and apply controls, ownership proofs, production authorization and safe rollback. |
-| Customer management portal | One local staff origin serves scoped sign-in and MFA, roles, cases, publication preview, drafts, approval, restore/retirement and synthetic host/mail controls. | Dedicated customer entry point, setup, delivery visibility, quota and usage, identity recovery, membership lifecycle and tested EN/TR operator journeys. Send and export actions need the role and evidence shown at the point of decision. |
-| HodeTech back office | Scoped local organization administration actions and audit records support later reuse. | Dedicated workforce entry point, scoped provisioning and platform operations, separate session policy, and approved and audited support access. |
+| Customer management portal | A dedicated local entry point supports scoped MFA, enrollment and recovery, manifest drafts, staged evidence, appearance, public-data transfer, plan usage and the existing publishing and delivery controls. | Hosted identity, guided producer rotation and reviewed manifest apply, provider delivery visibility, complete EN/TR operator journeys and representative accessibility acceptance. |
+| HodeTech back office | A separate local process and workforce registry support an audited approval and resume queue. Customer and workforce sessions are denied on the other portal. | Hosted workforce identity and recovery, scoped operational credentials, production reconciliations and purpose-bound support workflows. |
 | Subscriber lifecycle | Synthetic page and service consent, verification, preference, opt-out, deletion, send intents, hold and retry reconciliation. Runtime uses a local mail sink and synthetic addresses. | Approved real email handling, provider adapter, verified sender and feedback, opt-out priority, staffing and abuse drills, processor review, secure contact import/export with proof and implemented retention procedures. |
-| Billing and support | Local sponsor and paid behavior remain to be implemented. The edge and portable models in the repository are estimates. | Versioned plans and entitlements, metering ledger, internal sponsorship, support operations, checkout or invoicing, customer portal and safe downgrade/retirement. Actual cost and service targets need observation. |
+| Billing and support | Local catalog, zero-charge sponsor agreements, fixture billing reconciliation, quotas and an organization plan view. | Authorized payment adapter and processor, provider-accepted email ledger, contractual period and support workflows, approved checkout or invoicing, actual cost and paid pilot evidence. |
 | Continuity | Synthetic isolated stores, restore, loss and rollback rehearsals. | Qualified hosted deployment, independent reader and bulletin, separately authenticated operators, actual recovery under load and durable consent evidence across restore. |
 
 ## Release and rollback criteria
