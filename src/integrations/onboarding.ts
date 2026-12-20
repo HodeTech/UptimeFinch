@@ -8,7 +8,7 @@ import { AppError } from '../lib/errors.ts';
 import type { AuditService } from '../services/audit.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import type { Intake, Registration } from '../services/intake.ts';
-import type { PageScope, Registry, SyntheticPage } from '../services/registry.ts';
+import { unpublishedFixturePage, type PageScope, type Registry, type SyntheticPage } from '../services/registry.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -332,12 +332,12 @@ export function preparePrivateEvidence(registry: Registry, intake: Intake, audit
       applyFixtureEvidenceMap(intake, scope, activeFrom, plan);
       audit.record({ scope, actor: { type: 'bootstrap', id: 'local-evidence' }, action: 'setup.synthetic-evidence-map',
         targetType: 'placement-request', targetId: requestId, outcome: 'allowed', detail: { activeFrom } });
-    });
+    }, false);
     const credentials = new Map(Array.from(plan.grants, ([producer, grant]) => {
-      const row = database.get<{ id: string; kind: string; active: number; series_allowlist_json: string; origin: string | null }>(
-        'SELECT id,kind,active,series_allowlist_json,origin FROM api_credentials WHERE env_id=? AND producer=?', [envId, producer]);
-      if (!row) return [producer, intake.credential(scope, grant)];
-      if (row.active !== 1 || row.kind !== grant.kind || row.origin !== null ||
+      const row = database.get<{ id: string; kind: string; active: number; series_allowlist_json: string; origin: string | null; purpose: string }>(
+        'SELECT id,kind,active,series_allowlist_json,origin,purpose FROM api_credentials WHERE env_id=? AND producer=?', [envId, producer]);
+      if (!row) return [producer, intake.credential(scope, { ...grant, purpose: 'fixture' })];
+      if (row.active !== 1 || row.kind !== grant.kind || row.origin !== null || row.purpose !== 'fixture' ||
           JSON.stringify((JSON.parse(row.series_allowlist_json) as string[]).sort()) !== JSON.stringify(grant.series)) {
         throw new AppError(409, 'conflict', 'review existing producer authority before retrying');
       }
@@ -348,8 +348,7 @@ export function preparePrivateEvidence(registry: Registry, intake: Intake, audit
 }
 
 export function requireUnpublishedFixture(registry: Registry, scope: PageScope): void {
-  if (registry.placementState(scope.orgId, scope.envId) !== 'ready' || registry.stores.registry.get(
-    "SELECT 1 FROM host_bindings WHERE env_id=? AND (activated_at IS NOT NULL OR state IN ('active','retired'))", [scope.envId])) {
+  if (registry.placementState(scope.orgId, scope.envId) !== 'ready' || unpublishedFixturePage(registry.stores, scope.envId) !== scope.pageId) {
     throw new AppError(409, 'conflict', 'synthetic signal requires a private workspace that has never been published');
   }
 }

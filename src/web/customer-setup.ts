@@ -42,10 +42,10 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
     const environment = stores.environment(scope.envId);
     const current = environment.all<{ public_key: string; label_en: string; label_tr: string }>(
       'SELECT public_key,label_en,label_tr FROM page_items WHERE env_id=? AND page_id=? AND active=1 ORDER BY sort_order', [scope.envId, scope.pageId]);
-    const evidence = environment.get<{ received: number }>(`SELECT r.received FROM observation_receipts r
-      JOIN series_registrations s ON s.id=r.registration_id AND s.env_id=?
-      JOIN page_items i ON i.component_id=s.component_id AND i.env_id=s.env_id AND i.page_id=? AND i.active=1
-      ORDER BY r.received DESC LIMIT 1`, [scope.envId, scope.pageId]);
+    const evidence = db.get<{ received: number }>(`SELECT received FROM local_fixture_receipts WHERE env_id=? AND page_id=?
+      ORDER BY received DESC LIMIT 1`, [scope.envId, scope.pageId]);
+    const hasMeasured = environment.get(`SELECT 1 FROM page_items i JOIN components c ON c.id=i.component_id AND c.env_id=i.env_id
+      WHERE i.env_id=? AND i.page_id=? AND i.active=1 AND c.active=1 AND c.kind='measured' LIMIT 1`, [scope.envId, scope.pageId]);
     const existing = new Map(current.map((item) => [item.public_key, item]));
     const desired = new Set(manifest?.components.map(({ key }) => key));
     const path = `/staff/pages/${escapeHtml(scope.envId)}/${escapeHtml(scope.pageId)}`;
@@ -82,7 +82,8 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
         `<li>${escapeHtml(lang === 'tr' ? item.label_tr : item.label_en)} <span class="muted">· ${copy('Omitted in draft', 'Taslakta yer almıyor')}</span></li>`).join('')}</ul></section>` : ''}
       <section class="card"><h2>${copy('Integration signal', 'Entegrasyon sinyali')}</h2>
       ${evidence ? `<p>${copy('Latest synthetic receipt', 'Son sentetik kayıt')} ${timeTag(formatUtc(Math.floor(evidence.received / 1000) * 1000), lang)}</p>`
-        : `<p>${copy('Waiting for the first synthetic receipt from this workspace.', 'Bu çalışma alanının ilk sentetik kaydı bekleniyor.')}</p>`}</section>
+        : `<p>${hasMeasured ? copy('Waiting for the first synthetic receipt from this workspace.', 'Bu çalışma alanının ilk sentetik kaydı bekleniyor.')
+          : copy('Manual services do not require an integration signal.', 'Manuel hizmetler entegrasyon sinyali gerektirmez.')}</p>`}</section>
       <section class="card"><h2>${copy('Domain and certificate', 'Alan adı ve sertifika')}</h2>
       ${bindings.length ? `<ul class="rows">${bindings.map((binding) => `<li><strong>${escapeHtml(binding.hostname)}</strong>
         <span class="muted"> · ${binding.state === 'active' && !(binding.cert_expires_at && parseUtc(binding.cert_expires_at) <= now) &&

@@ -9,7 +9,7 @@ import { deriveKey, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { admitEvidenceSources } from './commercial.ts';
-import { utcNow, type Scope } from './registry.ts';
+import { unpublishedFixturePage, utcNow, type Scope } from './registry.ts';
 
 export const OBSERVATION_RETENTION_MS = 7 * DAY_MS;
 const INGEST_AUDIENCE = 'status-ingest';
@@ -54,6 +54,7 @@ interface Credential {
   series_allowlist_json: string;
   origin: string | null;
   generation: number;
+  purpose: 'standard' | 'fixture';
 }
 
 interface TokenPrincipal {
@@ -150,7 +151,7 @@ export class Intake {
           targetType: 'series', targetId: id, outcome: 'allowed' });
         return id;
       });
-    }));
+    }, false));
   }
 
   private closePriorRegistration(db: Database, envId: string, input: Registration): void {
@@ -179,7 +180,7 @@ export class Intake {
   }
 
   credential(scope: { orgId: string; productId: string; envId: string }, input: {
-    producer: string; kind: ProducerKind; series: readonly string[]; origin?: string;
+    producer: string; kind: ProducerKind; series: readonly string[]; origin?: string; purpose?: 'fixture';
   }): string {
     checkedScope(this.stores, scope);
     const { producer, kind, series, origin } = input;
@@ -188,14 +189,20 @@ export class Intake {
     const db = this.stores.registry;
     return db.transaction(() => {
       checkedScope(this.stores, scope);
+      if (input.purpose === 'fixture' && (origin !== undefined || !unpublishedFixturePage(this.stores, scope.envId))) {
+        throw new AppError(403, 'scope', 'private fixture authority unavailable');
+      }
       const id = `workload-${randomUUID()}`;
-      const row = db.get<{ id: string }>(`INSERT INTO api_credentials (id,env_id,producer,kind,series_allowlist_json,origin,created_at)
-        VALUES (?,?,?,?,?,?,?) ON CONFLICT(env_id,producer) DO UPDATE SET kind=excluded.kind,
-        series_allowlist_json=excluded.series_allowlist_json, origin=excluded.origin, active=1, revoked_at=NULL, generation=generation+1
-        RETURNING id`, [id, scope.envId, producer, kind, JSON.stringify(series), origin ?? null, utcNow(this.stores.config.clock)]);
+      const row = db.get<{ id: string }>(`INSERT INTO api_credentials (id,env_id,producer,kind,series_allowlist_json,origin,created_at,purpose)
+        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(env_id,producer) DO UPDATE SET kind=excluded.kind,
+        series_allowlist_json=excluded.series_allowlist_json, origin=excluded.origin, active=1, revoked_at=NULL, generation=generation+1,
+        purpose=excluded.purpose WHERE api_credentials.purpose=excluded.purpose OR
+          (api_credentials.purpose='fixture' AND api_credentials.active=0 AND excluded.purpose='standard')
+        RETURNING id`, [id, scope.envId, producer, kind, JSON.stringify(series), origin ?? null, utcNow(this.stores.config.clock), input.purpose ?? 'standard']);
+      if (!row) throw new AppError(409, 'conflict', 'workload purpose conflicts with existing authority');
       this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.credential',
-        targetType: 'credential', targetId: row!.id, outcome: 'allowed' }, 'registry');
-      return row!.id;
+        targetType: 'credential', targetId: row.id, outcome: 'allowed' }, 'registry');
+      return row.id;
     });
   }
 
@@ -239,8 +246,7 @@ export class Intake {
     }
   }
 
-  async submit(principal: TokenPrincipal, intent: string | undefined, readBody: () => Promise<unknown>, origin?: string,
-    beforeCommit?: () => void): Promise<{ id: string; state: 'stored' | 'duplicate' }> {
+  async submit(principal: TokenPrincipal, intent: string | undefined, readBody: () => Promise<unknown>, origin?: string): Promise<{ id: string; state: 'stored' | 'duplicate' }> {
     let auditScope: Scope | undefined;
     try {
       const credential = this.currentCredential(principal, origin);
@@ -258,10 +264,10 @@ export class Intake {
             !(JSON.parse(active.series_allowlist_json) as string[]).includes(event.series)) {
           throw new AppError(403, 'scope', 'observation outside workload grant');
         }
-        beforeCommit?.();
         return db.transaction(() => {
           const received = this.stores.config.clock();
           if (received >= principal.expires) throw new AppError(401, 'auth', 'workload grant expired');
+          if (active.purpose === 'fixture') return this.commitFixture(db, active.env_id, event, raw, received);
           return this.commit(db, event, raw, received);
         });
       });
@@ -286,7 +292,46 @@ export class Intake {
       'SELECT * FROM api_credentials WHERE id = ? AND generation = ? AND active = 1', [principal.id, principal.generation]);
     if (!credential || this.stores.config.clock() >= principal.expires) throw new AppError(401, 'auth', 'workload grant unavailable');
     if (credential.origin !== null && origin !== credential.origin) throw new AppError(403, 'scope', 'workload origin mismatch');
+    if (credential.purpose === 'fixture' && !unpublishedFixturePage(this.stores, credential.env_id)) {
+      throw new AppError(403, 'scope', 'private fixture authority unavailable');
+    }
     return credential;
+  }
+
+  private commitFixture(db: Database, envId: string, event: ValidatedObservationV1, raw: unknown, received: number) {
+    const pageId = unpublishedFixturePage(this.stores, envId);
+    if (!pageId) throw new AppError(403, 'scope', 'private fixture authority unavailable');
+    const registry = this.stores.registry;
+    const digest = sha256Hex(JSON.stringify(event));
+    const prior = registry.get<{ digest: string }>('SELECT digest FROM local_fixture_receipts WHERE env_id=? AND producer=? AND event_id=?',
+      [envId, event.producer, event.id]);
+    if (prior) {
+      if (digest !== prior.digest) throw new AppError(409, 'conflict', 'fixture event ID reused with different content');
+      return { id: event.id, state: 'duplicate' as const };
+    }
+    validateObservationV1(raw, { nowMs: received });
+    const registration = this.registrationFor(db, event);
+    if (event.revision !== 1 || event.startAt !== registration.from_slot || received - event.startAt > OBSERVATION_RETENTION_MS) {
+      throw new AppError(422, 'expired', 'fixture evidence must use the first registered minute');
+    }
+    if (!registry.run('INSERT OR IGNORE INTO local_fixture_receipts VALUES (?,?,?,?,?,?,?,?)',
+      [envId, pageId, registration.id, event.producer, event.id, event.startAt, received, digest]).changes) {
+      throw new AppError(409, 'conflict', 'fixture receipt already exists for this scope');
+    }
+    return { id: event.id, state: 'stored' as const };
+  }
+
+  private registrationFor(db: Database, event: ValidatedObservationV1): RegistrationRow {
+    const registration = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE series = ? AND region = ?
+      AND from_slot <= ? AND (to_slot IS NULL OR to_slot > ?) ORDER BY from_slot DESC LIMIT 1`,
+    [event.series, event.region, event.startAt, event.startAt]);
+    if (!registration || event.kind !== registration.kind || event.producer !== registration.producer) {
+      throw new AppError(403, 'scope', 'series registration mismatch');
+    }
+    if (event.map !== registration.map_key || event.release !== registration.release_key) {
+      throw new AppError(422, 'map', 'mapping or release mismatch for slot');
+    }
+    return registration;
   }
 
   private countAttempt(db: Database, id: string, now: number): void {
@@ -316,15 +361,7 @@ export class Intake {
     }
     validateObservationV1(raw, { nowMs: now });
     if (now - event.startAt > OBSERVATION_RETENTION_MS) throw new AppError(422, 'expired', 'observation is too old');
-    const registration = db.get<RegistrationRow>(`SELECT * FROM series_registrations WHERE series = ? AND region = ?
-      AND from_slot <= ? AND (to_slot IS NULL OR to_slot > ?) ORDER BY from_slot DESC LIMIT 1`,
-    [event.series, event.region, event.startAt, event.startAt]);
-    if (!registration || event.kind !== registration.kind || event.producer !== registration.producer) {
-      throw new AppError(403, 'scope', 'series registration mismatch');
-    }
-    if (event.map !== registration.map_key || event.release !== registration.release_key) {
-      throw new AppError(422, 'map', 'mapping or release mismatch for slot');
-    }
+    const registration = this.registrationFor(db, event);
     if (db.get('SELECT 1 FROM observation_receipts WHERE series = ? AND region = ? AND slot = ? AND revision = ?',
       [event.series, event.region, event.startAt, event.revision])) throw new AppError(409, 'conflict', 'slot revision already stored');
     if (event.revision > 1) {

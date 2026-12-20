@@ -8,8 +8,8 @@ import { requireUnpublishedFixture, type preparePrivateEvidence } from './onboar
 
 export async function submitPrivateEvidence(registry: Registry, intake: Intake, setup: ReturnType<typeof preparePrivateEvidence>, slot: number) {
   const { scope, credentials, registrations, activeFrom } = setup;
-  if (!isMinuteAligned(slot) || slot < activeFrom || slot + MINUTE_MS > registry.stores.config.clock()) {
-    throw new AppError(422, 'invalid', 'choose a closed UTC minute after fixture registration');
+  if (!isMinuteAligned(slot) || slot !== activeFrom || slot + MINUTE_MS > registry.stores.config.clock()) {
+    throw new AppError(422, 'invalid', 'the first registered UTC minute must be closed');
   }
   requireUnpublishedFixture(registry, scope);
   const tokens = new Map<string, Awaited<ReturnType<Intake['authenticate']>>>();
@@ -23,7 +23,7 @@ export async function submitPrivateEvidence(registry: Registry, intake: Intake, 
     const identity = { schema: '1.0', id, kind, series, region, producer, map, release, start: formatUtc(slot), revision: 1 };
     const event = kind === 'probe' ? { ...identity, observed: formatUtc(slot + 4_000), durationMs: 20, result: 'pass' }
       : { ...identity, observed: formatUtc(slot + MINUTE_MS), complete: true, counts: { ...emptyTrafficCounts(), ok: 20 } };
-    const result = await intake.submit(auth, id, async () => event, undefined, () => requireUnpublishedFixture(registry, scope));
+    const result = await intake.submit(auth, id, async () => event);
     if (result.state === 'stored') stored += 1;
     else duplicateReceipts += 1;
   }

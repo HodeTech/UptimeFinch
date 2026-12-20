@@ -148,7 +148,8 @@ export class Domains {
       }
       this.requireRoutingOwnership(row);
       if (!row.activated_at) admitHostname(this.stores, scope.orgId, true);
-      if (this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND binding_id=?', [scope.envId, row.id])) {
+      if (this.registry.get(`SELECT 1 FROM local_provisioning p WHERE p.env_id=? AND NOT EXISTS
+        (SELECT 1 FROM host_bindings h WHERE h.env_id=p.env_id AND h.activated_at IS NOT NULL)`, [scope.envId])) {
         const fallback = row.fallback_url ? new URL(row.fallback_url) : undefined;
         const bulletins = new BulletinReader(path.join(this.stores.config.bulletinDir, 'public'), this.stores.config.clock);
         const copy = fallback && fallback.pathname === '/' ? bulletins.copy(fallback.hostname) : undefined;
@@ -157,6 +158,8 @@ export class Domains {
         }
       }
       try {
+        this.registry.run("UPDATE api_credentials SET active=0,generation=generation+1,revoked_at=? WHERE env_id=? AND purpose='fixture' AND active=1",
+          [formatUtc(this.now), scope.envId]);
         this.registry.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [formatUtc(this.now), id]);
         this.projector.publish(scope);
       } catch (error) {

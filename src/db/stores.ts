@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { AppConfig } from '../config.ts';
 import { envDatabasePath } from '../config.ts';
-import { Database } from './database.ts';
+import { Database, type SqlValue } from './database.ts';
 import { ENVIRONMENT_MIGRATIONS, REGISTRY_MIGRATIONS } from './migrations.ts';
 
 export class MissingEnvironmentError extends Error {
@@ -47,6 +48,15 @@ export class StoreManager {
     const db = new Database(filePath, ENVIRONMENT_MIGRATIONS, this.config.clock);
     this.envStores.set(envId, db);
     return db;
+  }
+
+  /** Read scoped capacity data without acquiring a neighboring writer or running migrations. */
+  readEnvironment<T>(envId: string, query: string, params: readonly SqlValue[] = []): T[] {
+    const existing = this.envStores.get(envId);
+    if (existing) return existing.all<T>(query, params);
+    const db = new DatabaseSync(envDatabasePath(this.config, envId), { readOnly: true });
+    try { return db.prepare(query).all(...params) as T[]; }
+    finally { db.close(); }
   }
 
   getEnvironmentInfo(envId: string): EnvironmentInfo | undefined {

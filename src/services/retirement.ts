@@ -116,6 +116,7 @@ export class Retirement {
         proof_verified_at=NULL,proof_resolvers_json=NULL,zone_controlled=0,cert_expires_at=NULL WHERE env_id=? AND state<>'retired'`, [at, envId]);
       registry.run('UPDATE api_credentials SET active=0,generation=generation+1,revoked_at=? WHERE env_id=? AND active=1', [at, envId]);
       registry.run('DELETE FROM customer_manifest_drafts WHERE env_id=?', [envId]);
+      registry.run('DELETE FROM local_fixture_receipts WHERE env_id=?', [envId]);
       registry.run('UPDATE role_grants SET active=0,revoked_at=? WHERE org_id=? AND product_id=? AND env_id=? AND active=1',
         [at, scope.orgId, scope.productId, envId]);
       const contacts = db.all<{ id: string; page_id: string; generation: number }>(

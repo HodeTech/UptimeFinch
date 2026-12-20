@@ -150,7 +150,7 @@ function evidenceInventory(stores: StoreManager, orgId: string) {
   try {
     for (const id of activeStoreIds(stores, orgId)) {
       if (!environmentStoreExists(stores.config, id)) throw new Error('workspace unavailable');
-      const rows = stores.environment(id).all<{ series: string; region: string; kind: string }>(
+      const rows = stores.readEnvironment<{ series: string; region: string; kind: string }>(id,
         'SELECT DISTINCT series,region,kind FROM series_registrations WHERE to_slot IS NULL OR to_slot>?', [now]);
       for (const row of rows) {
         if (row.kind === 'probe') checks.add(`${id}:${row.series}`);
@@ -166,6 +166,12 @@ function evidenceInventory(stores: StoreManager, orgId: string) {
 export function admitEvidenceSources(stores: StoreManager, orgId: string, envId: string, inputs: readonly Registration[]): void {
   const agreement = commercialAgreement(stores, orgId);
   if (!agreement) return;
+  const now = stores.config.clock();
+  const local = stores.readEnvironment<{ kind: string; series: string; region: string }>(envId,
+    'SELECT DISTINCT kind,series,region FROM series_registrations WHERE to_slot IS NULL OR to_slot>?', [now]);
+  const addsSource = inputs.some((input) => !local.some((row) => row.kind === input.kind && row.series === input.series &&
+    (input.kind === 'probe' || row.region === input.region)));
+  if (!addsSource) return;
   const plan = PLANS[agreement.plan];
   const { checks, series } = evidenceInventory(stores, orgId);
   const priorSize = checks.size + series.size;

@@ -87,6 +87,10 @@ test('workforce and customer portals rehearse private setup through separate ses
   assert.deepEqual(replay.credentials, evidence.credentials);
   const secondSignal = await submitPrivateEvidence(runtime.registry, runtime.intake, replay, evidence.activeFrom);
   assert.equal(secondSignal.duplicateReceipts, evidence.registrations.length);
+  assert.equal(runtime.stores.environment(manifest.scope.envId).get('SELECT event_id FROM observation_receipts LIMIT 1'), undefined);
+  const sampleId = evidence.credentials.values().next().value;
+  assert.ok(sampleId);
+  const samplePrincipal = await runtime.intake.authenticate(`Bearer ${await runtime.intake.token(sampleId)}`);
   runtime.flushProjections();
   assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 404);
 
@@ -139,8 +143,11 @@ test('workforce and customer portals rehearse private setup through separate ses
   try { bulletin.provision(new URL(manifest.page.fallbackUrl).hostname, 'fixture-custodian', manifest.page.productName, `http://${manifest.page.hostname}/`); }
   finally { bulletin.close(); }
   runtime.domains.activate(owner.session, scope, binding.id, approval);
-  assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 200);
+  const opened = await reader.request(`http://${manifest.page.hostname}/v1/status`);
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json() as { state: string }).state, 'unknown');
   await assert.rejects(submitPrivateEvidence(runtime.registry, runtime.intake, evidence, evidence.activeFrom), /never been published/u);
+  await assert.rejects(runtime.intake.submit(samplePrincipal, 'fixture-post-publish', async () => ({})), /workload grant unavailable/u);
   const transferPath = setup.split('/setup?')[0] + '/transfer';
   const download = await customer.request(`${transferPath}/export?lang=tr`, { headers: ownerHeaders });
   assert.equal(download.status, 200);

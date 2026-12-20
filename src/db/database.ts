@@ -54,7 +54,7 @@ export class Database {
     return this.raw.prepare(sql).all(...params) as T[];
   }
 
-  transaction<T>(fn: () => T): T {
+  transaction<T>(fn: () => T, waitForWriter = true): T {
     if (this.transactionDepth > 0) {
       const savepoint = `sp_${++this.savepointCounter}`;
       this.raw.exec(`SAVEPOINT ${savepoint}`);
@@ -71,7 +71,9 @@ export class Database {
         this.transactionDepth -= 1;
       }
     }
-    this.raw.exec('BEGIN IMMEDIATE');
+    if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 0;');
+    try { this.raw.exec('BEGIN IMMEDIATE'); }
+    finally { if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;'); }
     this.transactionDepth = 1;
     try {
       const result = fn();

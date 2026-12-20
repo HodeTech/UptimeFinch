@@ -128,6 +128,17 @@ export function isReservedServiceHost(stores: StoreManager, hostname: string): b
   return [config.serviceHost, new URL(config.staffOrigin).hostname, config.platformHostname].includes(hostname);
 }
 
+export function unpublishedFixturePage(stores: StoreManager, envId: string): string | undefined {
+  const db = stores.registry;
+  const result = db.get<{ page_id: string }>(`SELECT h.page_id FROM local_provisioning p JOIN host_bindings h ON h.id=p.binding_id AND h.env_id=p.env_id
+    JOIN environments e ON e.id=p.env_id WHERE p.env_id=? AND e.is_production=0 AND p.ready_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM environment_retirements r WHERE r.env_id=p.env_id)
+    AND NOT EXISTS (SELECT 1 FROM host_bindings b WHERE b.env_id=p.env_id
+      AND (b.activated_at IS NOT NULL OR b.state IN ('active','retired')))`, [envId]);
+  if (!result || new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock).environmentClosed(envId)) return undefined;
+  return result.page_id;
+}
+
 interface ProvisioningRow {
   request_id: string;
   slot_id: string;

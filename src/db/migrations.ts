@@ -355,6 +355,17 @@ CREATE TABLE commercial_billing_events (
     sql: `ALTER TABLE commercial_agreements ADD COLUMN plan_period TEXT;
       UPDATE commercial_agreements SET plan_period=period;`,
   },
+  {
+    version: 18,
+    name: 'private_fixture_receipt_authority',
+    sql: `ALTER TABLE api_credentials ADD COLUMN purpose TEXT NOT NULL DEFAULT 'standard' CHECK(purpose IN ('standard','fixture'));
+      CREATE TABLE local_fixture_receipts (
+        env_id TEXT NOT NULL REFERENCES environments(id), page_id TEXT NOT NULL, registration_id TEXT NOT NULL,
+        producer TEXT NOT NULL, event_id TEXT NOT NULL, slot INTEGER NOT NULL, received INTEGER NOT NULL, digest TEXT NOT NULL,
+        PRIMARY KEY(env_id,producer,event_id), UNIQUE(env_id,registration_id,slot)
+      );
+      CREATE INDEX local_fixture_receipts_page ON local_fixture_receipts(env_id,page_id,received);`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
