@@ -67,6 +67,7 @@ run_enrollment() (
   local environment=$2
   shift 2
   set -a
+  # shellcheck source=/dev/null
   source "$environment"
   set +a
   exec runuser -u "$account" -- "$node" --disable-warning=ExperimentalWarning "$release/enrollment.mjs" "$@"
@@ -96,8 +97,8 @@ trap rollback EXIT
 systemctl start "${units[@]}"
 check_service() {
   local port=$1 host=$2 marker=$3
-  local attempt response
-  for attempt in {1..15}; do
+  local response
+  for _ in {1..15}; do
     if response=$(curl -qsSf --max-time 3 -H "Host: $host" "http://127.0.0.1:$port/staff/login"); then
       if [[ "$response" == *"$marker"* ]]; then return; fi
     fi
