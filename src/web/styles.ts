@@ -38,7 +38,7 @@ footer { border-top: 1px solid var(--line); }
 }
 main { padding-block: clamp(1.4rem, 4vw, 2.75rem) 3.5rem; }
 main:focus { outline: none; }
-h1, h2, h3, h4, p, dd, li, code { overflow-wrap: anywhere; }
+h1, h2, h3, h4, p, dd, li, code, summary { overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 h1, h2, h3 { line-height: 1.18; margin: 0; }
 h1 { font-size: clamp(1.83rem, 4.5vw, 2.8rem); font-weight: 670; letter-spacing: -.047em; }
@@ -184,6 +184,7 @@ button:hover, .button:hover { color: #fff; background: #0d4f45; }
 .form-card :is(button, .button) { margin-block-start: .5rem; }
 hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 1rem; }
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); column-gap: .75rem; }
+.choice-grid label { min-inline-size: 0; overflow-wrap: anywhere; }
 @supports selector(:has(*)) {
   .scope:not(:has(input[value="selected"]:checked)) .service-choices { display: none; }
 }

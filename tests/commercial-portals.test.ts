@@ -164,7 +164,11 @@ test('workforce and customer portals rehearse private setup through separate ses
     body: new URLSearchParams({ csrf: owner.session.csrf, ...fields }) });
   assert.match(await (await customer.request(presentation, { headers: ownerHeaders })).text(), /Sayfa görünümü/u);
   assert.equal((await configure({ action: 'brand', name: 'Fixture Cloud', version: '0' })).status, 303);
-  assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '0', keys: manifest.components[0]!.key })).status, 412);
+  const staleAppearance = await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '0', keys: manifest.components[0]!.key });
+  assert.equal(staleAppearance.status, 412);
+  assert.match(await staleAppearance.text(), /Sayfa ayarları değişti[\s\S]*value="Core services"/u);
+  const switchedAppearance = await configure({ edit: 'group', locale: 'en', en: 'Unsaved group', tr: 'Taslak grup', version: '1' });
+  assert.match(await switchedAppearance.text(), /<html lang="en">[\s\S]*value="Unsaved group"/u);
   assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '1', keys: 'unknown-service' })).status, 422);
   assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '1', keys: manifest.components[0]!.key })).status, 303);
   runtime.projector.publish(scope);
