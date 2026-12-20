@@ -1,9 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { EDITORIAL_STAGES, EDITORIAL_REASONS, ContractError, validateEditorialCommandV1 } from '../domain/contracts.ts';
 import type { StoreManager } from '../db/stores.ts';
-import { generateTotpSecret } from '../lib/crypto.ts';
 import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
@@ -15,32 +13,14 @@ import type { Retirement } from '../services/retirement.ts';
 import type { NumericApproval } from '../services/numeric.ts';
 import type { Editorial, EditorialReceipt } from '../services/editorial.ts';
 import { CASE_TRANSITIONS, type CaseState, type Evaluator } from '../services/evaluator.ts';
-import { syntheticAddress } from '../services/mail.ts';
 import { covers, pageFor, pageScope, type PageRow } from '../services/registry.ts';
 import { ROLES, type StaffAccess, type StaffSession, type Role } from '../services/staff.ts';
-import { documentHtml, escapeHtml, stageLabel, timeTag } from './html.ts';
-import { configureHttp, readForm, readJson } from './http.ts';
+import { escapeHtml, stageLabel, timeTag } from './html.ts';
+import { readForm, readJson } from './http.ts';
+import { field, hidden, mountStaffSession } from './staff-session.ts';
+import { mountCustomerSetup } from './customer-setup.ts';
 
 const MAX_FORM = 16 * 1024;
-
-function field(form: URLSearchParams, name: string): string {
-  const all = form.getAll(name);
-  if (all.length > 1) throw new AppError(400, 'invalid', 'duplicate form field');
-  return all[0] ?? '';
-}
-
-function hidden(name: string, value: string | number): string {
-  return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-}
-
-function staffHtml(title: string, content: string, session?: StaffSession): string {
-  return documentHtml({
-    title, header: `<a class="brand" href="/staff">StatusTide staff</a>${session ? `<form class="inline" method="post" action="/staff/logout">
-      ${hidden('csrf', session.csrf)}<button class="secondary">Sign out</button></form>` : ''}`,
-    main: session ? `<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
-      : `<section class="card auth-card"><h1>${escapeHtml(title)}</h1>${content}</section>`,
-  });
-}
 
 function version(value: string): number {
   const match = /^"(0|[1-9]\d{0,9})"$/u.exec(value);
@@ -52,23 +32,9 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
   numeric: NumericApproval, delivery: Delivery, domains: Domains, archives: Archives, retirement: Retirement): Hono {
   const config = stores.config;
   const app = new Hono();
-  const origin = new URL(config.staffOrigin);
-  const sessionCookie = config.cookieSecure ? '__Host-statustide' : 'statustide-local';
-  const challengeCookie = config.cookieSecure ? '__Host-statustide-mfa' : 'statustide-local-mfa';
-  const cookieSettings = { path: '/', httpOnly: true, sameSite: 'Strict' as const, secure: config.cookieSecure };
-  configureHttp(app);
-  app.use('*', async (c, next) => {
-    if ((c.req.header('host') ?? new URL(c.req.url).host).toLowerCase() !== origin.host) return c.notFound();
-    await next();
-  });
-
-  function user(c: Context) {
-    return access.authenticate(getCookie(c, sessionCookie) ?? '');
-  }
-
-  function checkOrigin(c: Context): void {
-    if (c.req.header('origin') !== config.staffOrigin) throw new AppError(403, 'scope', 'request verification failed');
-  }
+  const sessionRoutes = mountStaffSession(app, access);
+  const { user, staffHtml } = sessionRoutes;
+  mountCustomerSetup(app, access, sessionRoutes);
 
   function scopeFor(session: StaffSession, envId: string, pageId: string) {
     const target = pageFor(stores, envId, pageId);
@@ -77,108 +43,6 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     return { ...target, grant };
   }
 
-  function signInHtml(email = '', error = '') {
-    return staffHtml('Staff sign-in', `<p>Sign in with your staff account, then verify with your authenticator.</p>
-    ${error ? `<p class="alert" role="alert">${escapeHtml(error)}</p>` : ''}
-    <form method="post" action="/staff/login">
-    <div class="field"><label for="email">Staff email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="160" value="${escapeHtml(email)}" required></div>
-    <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required></div>
-    <button>Continue to verification</button></form><p><a href="/staff/recover">Recover a staff account</a></p>`);
-  }
-  app.get('/staff/login', (c) => c.html(signInHtml()));
-  app.post('/staff/login', async (c) => {
-    checkOrigin(c);
-    const form = await readForm(c, 4096);
-    const email = field(form, 'email');
-    try {
-      const challenge = await access.beginLogin(email, field(form, 'password'));
-      setCookie(c, challengeCookie, challenge.challenge, { ...cookieSettings, maxAge: 300 });
-      return c.redirect('/staff/verify', 303);
-    } catch (error) {
-      if (!(error instanceof AppError) || (error.status !== 401 && error.status !== 429)) throw error;
-      let retainedEmail = '';
-      try { if (email.length <= 160) retainedEmail = syntheticAddress(email); } catch { /* Retain synthetic addresses only. */ }
-      if (error.retryAfterSeconds !== undefined) c.header('Retry-After', String(error.retryAfterSeconds));
-      return c.html(signInHtml(retainedEmail, error.status === 401
-        ? 'Check your staff email and password.' : 'Too many attempts. Wait a few minutes and try again.'), error.status);
-    }
-  });
-  function verifyHtml(csrf: string, error = '') {
-    return staffHtml('Verify your sign-in', `${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="/staff/verify">
-      ${hidden('csrf', csrf)}<div class="field"><label for="code">Six-digit authenticator code</label>
-      <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></div><button>Sign in</button></form><p><a href="/staff/login">Restart sign-in</a></p>`);
-  }
-  app.get('/staff/verify', (c) => {
-    try { return c.html(verifyHtml(access.challengeCsrf(getCookie(c, challengeCookie) ?? ''))); }
-    catch (error) {
-      if (error instanceof AppError && error.status === 401) return c.redirect('/staff/login', 303);
-      throw error;
-    }
-  });
-  app.post('/staff/verify', async (c) => {
-    checkOrigin(c);
-    const form = await readForm(c, 4096);
-    const challenge = getCookie(c, challengeCookie) ?? '';
-    try {
-      const result = access.finishLogin(challenge, field(form, 'csrf'), field(form, 'code'));
-      deleteCookie(c, challengeCookie, cookieSettings);
-      setCookie(c, sessionCookie, result.token, { ...cookieSettings, maxAge: config.sessionAbsoluteMs / 1000 });
-      return c.redirect('/staff', 303);
-    } catch (error) {
-      if (error instanceof AppError && error.status === 401) {
-        try { return c.html(verifyHtml(access.challengeCsrf(challenge), 'Code could not be verified. Try the current code.'), 401); }
-        catch { return c.redirect('/staff/login', 303); }
-      }
-      throw error;
-    }
-  });
-  app.post('/staff/logout', async (c) => {
-    const session = user(c);
-    const form = await readForm(c, 4096);
-    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
-    access.logout(session);
-    deleteCookie(c, sessionCookie, cookieSettings);
-    return c.redirect('/staff/login', 303);
-  });
-  app.get('/staff/recover', (c) => c.html(staffHtml('Recover a staff account', `<form method="post" action="/staff/recover">
-    <div class="field"><label for="address">Staff email</label><input id="address" name="email" type="email" required></div>
-    <div class="field"><label for="first-code">Code from the first custodian</label><input id="first-code" name="first" autocomplete="off" required></div>
-    <div class="field"><label for="second-code">Code from the second custodian</label><input id="second-code" name="second" autocomplete="off" required></div>
-    <button>Verify both recovery codes</button></form>`)));
-  app.post('/staff/recover', async (c) => {
-    checkOrigin(c);
-    const form = await readForm(c, 4096);
-    try {
-      const result = access.recover(field(form, 'email'), [field(form, 'first'), field(form, 'second')]);
-      setCookie(c, sessionCookie, result.token, { ...cookieSettings, maxAge: config.sessionAbsoluteMs / 1000 });
-      return c.redirect('/staff/rotate', 303);
-    } catch (error) {
-      if (error instanceof AppError && error.status === 401) {
-        return c.html(staffHtml('Recovery could not be verified', '<p><a href="/staff/recover">Check both custodian codes</a></p>'), 401);
-      }
-      throw error;
-    }
-  });
-  app.get('/staff/rotate', (c) => {
-    const session = user(c);
-    if (!session.recoveryRequired) return c.redirect('/staff', 303);
-    const secret = generateTotpSecret();
-    return c.html(staffHtml('Replace staff sign-in factors', `<p>Add this setup key to a new authenticator entry.</p>
-      <p><code>${escapeHtml(secret)}</code></p><form method="post" action="/staff/rotate">${hidden('csrf', session.csrf)}${hidden('secret', secret)}
-      <div class="field"><label for="new-password">New password</label><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
-      <div class="field"><label for="new-code">Code from the replacement authenticator</label><input id="new-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></div>
-      <button>Rotate factors</button></form>`));
-  });
-  app.post('/staff/rotate', async (c) => {
-    const session = user(c);
-    const form = await readForm(c, 4096);
-    access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
-    const packs = await access.rotateRecovery(session, field(form, 'password'), field(form, 'secret'), field(form, 'code'));
-    deleteCookie(c, sessionCookie, cookieSettings);
-    return c.html(staffHtml('Sign-in factors replaced', `<p>Deliver each synthetic recovery code privately to its named custodian.</p>
-      <ul>${packs.map((pack) => `<li>${escapeHtml(pack.custodianId)} <code>${escapeHtml(pack.code)}</code></li>`).join('')}</ul>
-      <p><a href="/staff/login">Sign in again</a></p>`));
-  });
   app.get('/staff/authority', (c) => {
     const session = user(c);
     const grants = access.grants(session.userId).filter((grant) => grant.role === 'org_admin');
@@ -297,8 +161,12 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
           (!grant.productId || grant.productId === info.productId) && (!grant.envId || grant.envId === id))) return [];
       return stores.environment(id).all<PageRow>('SELECT * FROM pages WHERE env_id = ? AND active = 1 ORDER BY key', [id])
         .filter((page) => grants.some((grant) => covers(grant, pageScope(info, page.id))))
-        .map((page) => `<li><a href="/staff/pages/${escapeHtml(id)}/${escapeHtml(page.id)}">${escapeHtml(page.title_en)}</a>
-          <span class="muted"> · ${escapeHtml(info.name)}</span></li>`);
+        .map((page) => {
+          const link = `/staff/pages/${escapeHtml(id)}/${escapeHtml(page.id)}`;
+          const canConfigure = grants.some((grant) => ['org_admin', 'product_operator'].includes(grant.role) && covers(grant, pageScope(info, page.id)));
+          return `<li><a href="${link}">${escapeHtml(page.title_en)}</a><span class="muted"> · ${escapeHtml(info.name)}</span>
+            ${canConfigure ? `<a class="muted" href="${link}/setup">Integration setup</a>` : ''}</li>`;
+        });
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
       ? '<a class="button secondary" href="/staff/authority">Staff authority</a>' : '';
@@ -399,11 +267,19 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       WHERE u.env_id = ? AND u.page_id = ? ORDER BY u.created_at DESC, u.rowid DESC LIMIT 50`, [env, pageId]) : [];
     const selected = timeline.find((entry) => entry.action === 'draft' && entry.report === c.req.query('report') &&
       String(entry.revision) === c.req.query('draft'));
+    const template = c.req.query('template');
+    const templateLang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
+    const initial: Record<string, unknown> = template === 'incident' ? { lang: templateLang, stage: 'investigating', reason: 'confirmed-impact',
+      text: templateLang === 'tr' ? 'Hizmeti etkileyen bir sorunu inceliyoruz. Doğrulanan kapsamı bir sonraki güncellemede paylaşacağız.'
+        : 'We are investigating a service issue. We will share the verified impact in the next update.' }
+      : template === 'maintenance' ? { lang: templateLang, stage: 'scheduled', reason: 'maintenance',
+        text: templateLang === 'tr' ? 'Planlı bakım sırasında seçili hizmetlerde kesinti yaşanabilir.'
+          : 'The selected services may be interrupted during planned maintenance.' } : {};
     const draft = submitted ?? (selected ? {
       stage: selected.stage, report: selected.report, keys: JSON.parse(selected.keys_json) as string[], lang: selected.lang,
       reason: selected.reason, text: selected.text, next: selected.next_at,
       sourceRevision: selected.source_revision, begins: selected.begins_at, ends: selected.ends_at,
-    } : {});
+    } : initial);
     const showExtras = draft.begins || draft.ends || draft.sourceRevision != null ||
       draft.stage === 'scheduled' || draft.action === 'correct' || draft.action === 'translate';
     const value = (key: string) => escapeHtml(typeof draft[key] === 'string' || typeof draft[key] === 'number' ? String(draft[key]) : '');
@@ -416,10 +292,13 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const workspace = `/staff/pages/${escapeHtml(env)}/${escapeHtml(pageId)}`;
     const sendState = db.get<{ enabled: number; hold_reason: string | null }>('SELECT enabled,hold_reason FROM send_authority WHERE id=1');
     const pendingMail = db.get<{ count: number }>("SELECT COUNT(*) AS count FROM delivery_intents WHERE page_id=? AND state='pending'", [pageId])?.count ?? 0;
+    const canConfigure = grants.some((grant) => grant.role === 'org_admin' || grant.role === 'product_operator');
     const context = `<nav class="workspace-context actions" aria-label="Page context"><a href="/staff">All status pages</a>
-      <small>${escapeHtml(info?.name ?? env)} · ${escapeHtml(page.key)}</small></nav>`;
+      ${canConfigure ? `<a href="${workspace}/setup">Integration setup</a>` : ''}
+      <small>${escapeHtml(scope.orgId)} / ${escapeHtml(scope.productId)} / ${escapeHtml(info?.name ?? env)} · ${escapeHtml(page.key)}</small></nav>`;
+    const hasPublicHost = stores.registry.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [env, pageId]);
     const summary = `<section class="card" id="publication"><h2>Publication and delivery</h2><dl class="staff-status">
-      <div><dt>Public page</dt><dd>${pending?.count ? 'Projection pending' : 'Projection current'}</dd><small>Published revision ${page.last_published_revision}</small></div>
+      <div><dt>Public page</dt><dd>${!hasPublicHost ? 'Private workspace' : pending?.count ? 'Projection pending' : 'Projection current'}</dd><small>Published revision ${page.last_published_revision}</small></div>
       <div><dt>Editorial workspace</dt><dd>Version ${page.editorial_version}</dd></div>
       <div><dt>Email delivery</dt><dd>${sendState?.enabled ? 'Local mail sink enabled' : 'Mail delivery held'}</dd><small>${pendingMail} pending</small></div></dl></section>`;
     const receiptMessage = receipt ? `<div class="card receipt" role="status">
@@ -440,7 +319,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const isAdministrator = grants.some((grant) => grant.role === 'org_admin');
     const hostRows = isAdministrator ? stores.registry.all<{ id: string; hostname: string; state: string; generation: number }>(
       'SELECT id,hostname,state,generation FROM host_bindings WHERE env_id=? AND page_id=? ORDER BY hostname,generation DESC', [env, pageId]) : [];
-    const domainsPanel = isAdministrator ? `<details class="card operation-group"><summary>Domain bindings</summary>
+    const domainsPanel = isAdministrator ? `<details id="domain-controls" class="card operation-group"><summary>Domain bindings</summary>
       <ul class="rows">${hostRows.map((host) => `<li><strong>${escapeHtml(host.hostname)}</strong> · ${escapeHtml(host.state)} · Generation ${host.generation}
       <br><code>${escapeHtml(host.id)}</code></li>`).join('')}</ul>
       <form method="post" action="${workspace}/domain">${hidden('csrf', session.csrf)}
@@ -519,9 +398,14 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="${escapeHtml(item.id)}-reference">Reviewed dismissal reference, if applicable</label>
       <input id="${escapeHtml(item.id)}-reference" name="reference" placeholder="false-alert-example"></div>
       <button>Update case</button></form></li>`).join('')}</ul></section>` : '';
-    const form = mayDraft ? `<section class="card" id="prepare-update"><h2>Prepare an update</h2><form class="workspace-form" method="post" action="${workspace}/preview">
+    const form = mayDraft ? `<section class="card" id="prepare-update"><h2>Prepare an update</h2>
+      ${!submitted && !selected ? `<details><summary>Start with a template</summary><ul>
+      <li>Incident · <a href="${workspace}?template=incident&amp;lang=en#prepare-update">English</a> · <a href="${workspace}?template=incident&amp;lang=tr#prepare-update" lang="tr">Türkçe</a></li>
+      <li>Maintenance · <a href="${workspace}?template=maintenance&amp;lang=en#prepare-update">English</a> · <a href="${workspace}?template=maintenance&amp;lang=tr#prepare-update" lang="tr">Türkçe</a></li></ul></details>` : ''}
+      <form class="workspace-form" method="post" action="${workspace}/preview">
       ${hidden('csrf', session.csrf)}${hidden('version', page.editorial_version)}
-      <div class="grid"><div class="field"><label for="report">Report key</label><input id="report" name="report" pattern="[a-z][a-z0-9-]{0,63}" value="${value('report')}" required></div>
+      <div class="grid"><div class="field"><label for="report">Existing incident reference</label><input id="report" name="report" pattern="[a-z][a-z0-9-]{0,63}" value="${value('report')}" aria-describedby="reference-help">
+      <small id="reference-help">Leave blank to start a new incident or maintenance notice.</small></div>
       <div class="field"><label for="action">Action</label><select name="action" id="action"><option value="draft"${pick('action', 'draft')}>Save private draft</option>
       ${mayPublish ? `<option value="publish"${pick('action', 'publish')}>Publish approved update</option><option value="correct"${pick('action', 'correct')}>Correct a revision</option><option value="translate"${pick('action', 'translate')}>Translate a revision</option>` : ''}</select></div></div>
       <div class="grid"><div class="field"><label for="stage">Stage</label><select id="stage" name="stage">${EDITORIAL_STAGES.map((stage) => `<option value="${stage}"${pick('stage', stage)}>${escapeHtml(stageLabel(stage, 'en'))}</option>`).join('')}</select></div>
@@ -724,8 +608,10 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const source = field(form, 'source');
     const begins = field(form, 'begins');
     const ends = field(form, 'ends');
+    const action = field(form, 'action');
+    const suppliedReference = field(form, 'report');
     const command = {
-      schema: '1.0', action: field(form, 'action'), report: field(form, 'report'), stage: field(form, 'stage'),
+      schema: '1.0', action, report: suppliedReference || (action === 'draft' || action === 'publish' ? `update-${randomBytes(16).toString('hex')}` : ''), stage: field(form, 'stage'),
       keys: form.getAll('keys'), lang: field(form, 'lang'), text: field(form, 'text'), notify: field(form, 'notify') === 'yes',
       reason: field(form, 'reason'), next: field(form, 'next') || null, ...(source ? { sourceRevision: Number(source) } : {}), ...(begins || ends ? { begins, ends } : {}),
     };

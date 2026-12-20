@@ -108,11 +108,24 @@ export class StaffAccess {
   }
 
   async bootstrap(orgId: string, users: readonly [{ email: string; displayName: string }, { email: string; displayName: string }]) {
-    if (this.db.get('SELECT 1 FROM staff_users LIMIT 1')) throw new AppError(409, 'conflict', 'already initialized');
+    return this.bootstrapAdministrators(orgId, users, true);
+  }
+
+  /** The operator issues the first two local customer accounts offline after verifying ownership. */
+  async bootstrapOrganization(orgId: string, users: readonly [{ email: string; displayName: string }, { email: string; displayName: string }]) {
+    return this.bootstrapAdministrators(orgId, users, false);
+  }
+
+  private async bootstrapAdministrators(orgId: string,
+    users: readonly [{ email: string; displayName: string }, { email: string; displayName: string }], emptyRegistry: boolean) {
+    const alreadyInitialized = () => emptyRegistry ? this.db.get('SELECT 1 FROM staff_users LIMIT 1') :
+      this.db.get(`SELECT 1 FROM staff_users WHERE home_org_id=? UNION ALL SELECT 1 FROM role_grants WHERE org_id=? LIMIT 1`, [orgId, orgId]);
+    if (alreadyInitialized()) throw new AppError(409, 'conflict', 'already initialized');
     const prepared = await Promise.all(users.map((user) => this.prepare(user.email, user.displayName)));
     return this.db.transaction(() => {
-      if (this.db.get('SELECT 1 FROM staff_users LIMIT 1') || prepared[0]?.email === prepared[1]?.email) {
-        throw new AppError(409, 'conflict', 'bootstrap requires an empty registry and separate accounts');
+      if (alreadyInitialized() || prepared[0]?.email === prepared[1]?.email ||
+          prepared.some(({ email }) => this.db.get('SELECT 1 FROM staff_users WHERE email=?', [email]))) {
+        throw new AppError(409, 'conflict', 'bootstrap requires an uninitialized scope and separate accounts');
       }
       return prepared.map((user) => {
         this.addUser(user, orgId);

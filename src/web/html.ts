@@ -106,14 +106,14 @@ function publicPath(path: string, lang: Locale, query?: Record<string, string>):
 }
 
 export function publicHeader(lang: Locale, view: PublicView, input: {
-  enrollment: boolean; fallback?: string; path?: string; query?: Record<string, string>;
+  enrollment: boolean; fallback?: string; path?: string; query?: Record<string, string>; brand?: string;
 }) {
   const copy = COPY[lang];
   const links = [
     ['current', '/', copy.navStatus],
     ['history', '/history', copy.history],
   ] as const;
-  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">StatusTide</a>
+  return `<div class="masthead"><a class="brand" href="${publicPath('/', lang)}">${escapeHtml(input.brand ?? 'StatusTide')}</a>
     <nav class="navlinks" aria-label="${copy.navigation}">
       ${links.map(([key, path, label]) => `<a href="${publicPath(path, lang)}"${view === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       ${input.enrollment ? `<a href="${publicPath('/subscribe', lang)}" aria-label="${copy.navSubscribe} · ${copy.subscribe}"${view === 'subscribe' ? ' aria-current="page"' : ''}>${copy.navSubscribe}</a>` : ''}
@@ -153,13 +153,14 @@ function serviceEvidence(read: ReadStatus, component: ReadStatus['status']['comp
     ${read.inheritedKeys.has(component.key) ? ` · ${copy.inherited}` : ''}`;
 }
 
-function noticesHtml(read: ReadStatus, now: number, componentKey?: string, zone = 'UTC'): { incidents: string; maintenance: string } {
+function noticesHtml(read: ReadStatus, now: number, componentKey?: string, zone = 'UTC', reportKey?: string): { incidents: string; maintenance: string } {
   const lang = read.status.lang;
   const copy = COPY[lang];
   const labels = new Map(read.status.components.map((component) => [component.key, component.label]));
   const grouped = { incidents: '', maintenance: '' };
   for (const notice of read.status.notices) {
     if (componentKey && !notice.keys.includes(componentKey)) continue;
+    if (reportKey && notice.key !== reportKey) continue;
     const components = notice.keys.map((key) => labels.get(key) ?? key).join(', ');
     const scheduled = !!notice.begins && !!notice.ends;
     const reported = notice.impact ? `<p>${copy.report} · ${STATES[lang][notice.impact]}</p>` : '';
@@ -170,7 +171,8 @@ function noticesHtml(read: ReadStatus, now: number, componentKey?: string, zone 
       <div class="row"><h3>${escapeHtml(components)}</h3><span class="stage">${escapeHtml(stageLabel(notice.stage, lang))}</span></div>
       ${notice.lang !== lang ? `<p class="muted">${copy.pending}</p>` : ''}
       <p class="notice-copy" lang="${notice.lang}">${escapeHtml(notice.text)}</p>${schedule}${reported}
-      <div class="row notice-meta"><small>${copy.lastUpdate} · ${timeTag(notice.published, lang, zone)}</small>${next}</div></article>`;
+      <div class="row notice-meta"><small>${copy.lastUpdate} · ${timeTag(notice.published, lang, zone)}</small>${next}
+      ${reportKey ? '' : `<a href="${publicPath(`/incidents/${encodeURIComponent(notice.key)}`, lang)}">${lang === 'tr' ? 'Duyuru ayrıntıları' : 'Update details'}</a>`}</div></article>`;
   }
   return grouped;
 }
@@ -281,7 +283,7 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
       ${unaffectedServices.length ? `<section class="service-group" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}</div>`
     : status.components.length ? `<div class="card services-card">${serviceRows(status.components)}</div>` : `<p class="empty">${copy.waiting}</p>`;
   return documentHtml({
-    title, lang, header: publicHeader(lang, 'current', { enrollment, fallback: fallbackUrl }),
+    title, lang, header: publicHeader(lang, 'current', { enrollment, fallback: fallbackUrl, brand: read.brand }),
     main: `<div class="page-heading home-heading"><h1>${escapeHtml(title)}</h1></div>
       <section class="health-banner" data-state="${status.state}" aria-labelledby="page-status">
       <div><h2 id="page-status" class="status" data-state="${status.state}">${headline}</h2>${context}</div>
@@ -304,38 +306,38 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
 
 export function historyHtml(read: ReadStatus, input: {
   zone: string; page: number; now: number; componentKey?: string; filter?: string;
-  view: HistoryView; enrollment: boolean; zoneError?: boolean;
+  view: HistoryView; enrollment: boolean; zoneError?: boolean; reportKey?: string;
 }): string {
   const { status, history } = read;
-  const { zone, page, componentKey, filter, view, enrollment, now } = input;
+  const { zone, page, componentKey, filter, view, enrollment, now, reportKey } = input;
   const lang = status.lang;
   const copy = COPY[lang];
   const component = status.components.find((item) => item.key === componentKey);
   const selected = status.components.find((item) => item.key === filter);
-  const title = component ? component.label : copy.history;
-  const base = component ? `/components/${encodeURIComponent(component.key)}` : '/history';
+  const title = component ? component.label : reportKey ? copy.updatesOnly : copy.history;
+  const base = reportKey ? `/incidents/${encodeURIComponent(reportKey)}` : component ? `/components/${encodeURIComponent(component.key)}` : '/history';
   const scope = component?.key ?? filter;
   const query = { zone, ...(filter ? { component: filter } : {}), ...(view === 'all' ? {} : { view }) };
   const windows = view === 'updates' ? [] : history.windows.filter((item) => !scope || item.componentKey === scope);
   const labels = new Map(status.components.map((item) => [item.key, item.label]));
-  const updates = view === 'measurements' ? [] : history.updates.filter((item) => !scope || item.keys.includes(scope));
+  const updates = view === 'measurements' ? [] : history.updates.filter((item) => (!scope || item.keys.includes(scope)) && (!reportKey || item.key === reportKey));
   const perPage = 30;
   const offset = (page - 1) * perPage;
   const visiblePeriods = windows.slice(offset, offset + perPage);
   const visibleUpdates = updates.slice(offset, offset + perPage);
   const hasOlder = Math.max(windows.length, updates.length) > offset + perPage;
   const details = component ? evidenceDetails(read, component.key, now, zone) : '';
-  const notices = component ? noticesHtml(read, now, component.key, zone) : undefined;
+  const notices = component || reportKey ? noticesHtml(read, now, component?.key, zone, reportKey) : undefined;
   const views = [['all', copy.allEntries], ['updates', copy.updatesOnly], ['measurements', copy.measurementsOnly]] as const;
   const tabs = views.map(([option, label]) => {
     const selection = { zone, ...(filter ? { component: filter } : {}), ...(option === 'all' ? {} : { view: option }) };
     return `<a href="${publicPath(base, lang, selection)}"${option === view ? ' aria-current="page"' : ''}>${label}</a>`;
   }).join('');
-  const serviceField = component || !status.components.length ? '' : `<div class="field"><label for="history-service">${copy.service}</label>
+  const serviceField = reportKey || component || !status.components.length ? '' : `<div class="field"><label for="history-service">${copy.service}</label>
     <select name="component" id="history-service"><option value="">${copy.allServices}</option>
     ${status.components.map((item) => `<option value="${escapeHtml(item.key)}"${item.key === filter ? ' selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select></div>`;
   const filters = `<div class="card history-tools">
-    <nav class="segment" aria-label="${copy.historyFilter}">${tabs}</nav>
+    ${reportKey ? '' : `<nav class="segment" aria-label="${copy.historyFilter}">${tabs}</nav>`}
     ${input.zoneError ? `<p class="alert" id="zone-error" role="alert">${copy.zoneError}</p>` : ''}
     <form class="filters" method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
       ${view === 'all' ? '' : `<input type="hidden" name="view" value="${view}">`}${serviceField}
@@ -344,7 +346,7 @@ export function historyHtml(read: ReadStatus, input: {
       <button class="secondary">${copy.apply}</button></form></div>`;
   const timeline = view === 'measurements' ? '' : `<section id="timeline" class="card" aria-labelledby="timeline-title"><h2 id="timeline-title">${copy.timeline}</h2>
       ${visibleUpdates.length ? `<ol class="rows timeline">${visibleUpdates.map((item) => `<li>
-      <div class="row"><h3>${escapeHtml(stageLabel(item.stage, lang))}</h3><small>${timeTag(item.published, lang, zone)}</small></div>
+      <div class="row"><h3>${reportKey ? escapeHtml(stageLabel(item.stage, lang)) : `<a href="${publicPath(`/incidents/${encodeURIComponent(item.key)}`, lang, { zone })}">${escapeHtml(stageLabel(item.stage, lang))}</a>`}</h3><small>${timeTag(item.published, lang, zone)}</small></div>
       <small>${escapeHtml(item.keys.map((key) => labels.get(key) ?? key).join(', '))}</small>
       ${item.superseded ? `<p><strong>${copy.superseded}</strong></p>` : ''}
       ${item.correctionOf !== null ? `<p>${copy.correction} ${item.correctionOf}</p>` : ''}
@@ -367,7 +369,7 @@ export function historyHtml(read: ReadStatus, input: {
     ${hasOlder ? `<a class="button secondary" href="${publicPath(base, lang, { ...query, page: String(page + 1) })}">${copy.older}</a>` : ''}</nav>` : '';
   const evidence = component ? serviceEvidence(read, component, zone) : '';
   return documentHtml({ title, lang, header: publicHeader(lang, 'history', {
-    enrollment, fallback: read.fallbackUrl, path: base, query: { ...query, page: String(page) },
+    enrollment, fallback: read.fallbackUrl, brand: read.brand, path: base, query: { ...query, page: String(page) },
   }),
   main: `<div class="page-heading"><a class="back-link" href="${publicPath('/', lang)}">${escapeHtml(read.title)}</a>
     <h1>${escapeHtml(title)}</h1></div>

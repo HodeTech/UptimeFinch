@@ -57,6 +57,7 @@ interface LocalizedSnapshot {
 interface Snapshot {
   bindings: { id: string; generation: number }[];
   pageKey: string;
+  brand?: string;
   revision: number;
   generatedAt: number;
   watermarkAt: number | null;
@@ -73,6 +74,7 @@ const MAX_ARTIFACT_BYTES = 6 * 1024 * 1024;
 
 export interface ReadStatus {
   title: string;
+  brand?: string;
   status: ValidatedPublicStatusV1;
   manualKeys: ReadonlySet<string>;
   inheritedKeys: ReadonlySet<string>;
@@ -139,7 +141,7 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   const historyCutoff = Math.floor(now / DAY_MS) * DAY_MS - 89 * DAY_MS;
   const oldestDay = formatUtc(historyCutoff).slice(0, 10);
   return {
-    title: scoped.title, status, fallbackUrl: binding.fallbackUrl,
+    title: scoped.title, brand: snapshot.brand, status, fallbackUrl: binding.fallbackUrl,
     manualKeys: new Set(freshItems.filter((item) => item.manual).map((item) => item.key)),
     inheritedKeys: new Set(freshItems.filter((item) => item.inheritedFailure && !item.expired).map((item) => item.key)),
     details: new Map(freshItems.flatMap((item) => item.presentation && !projection.stale ? [[item.key, {
@@ -393,7 +395,7 @@ export class Projector {
         const locales = { en: localized('en'), tr: localized('tr') };
         this.files.publish([first, ...aliases], {
           bindings: bindings.map(({ id, generation }) => ({ id, generation })),
-          pageKey: target.page.key, revision, generatedAt, watermarkAt: watermark?.watermark ?? null,
+          pageKey: target.page.key, brand: target.page.brand_name || undefined, revision, generatedAt, watermarkAt: watermark?.watermark ?? null,
           numericVersion: target.page.numeric_approval_version, locales,
         });
         for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);

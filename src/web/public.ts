@@ -23,6 +23,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
   app.get('/v1/status', (c) => respond(c, true));
   app.get('/history', (c) => respond(c, false));
   app.get('/components/:key', (c) => respond(c, false));
+  app.get('/incidents/:report', (c) => respond(c, false));
   if (consent) {
     app.get('/subscribe', (c) => respond(c, false));
     app.post('/subscribe', (c) => {
@@ -63,16 +64,19 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       }
       const component = c.req.param('key');
       if (component && !read.status.components.some((item) => item.key === component)) return c.notFound();
-      const historical = c.req.path === '/history' || component !== undefined;
+      const reportKey = c.req.param('report');
+      if (reportKey && !read.status.notices.some((item) => item.key === reportKey) &&
+          !read.history.updates.some((item) => item.key === reportKey)) return c.notFound();
+      const historical = c.req.path === '/history' || component !== undefined || reportKey !== undefined;
       const filter = c.req.path === '/history' ? c.req.query('component') || undefined : undefined;
       if (filter && !read.status.components.some((item) => item.key === filter)) return c.notFound();
-      const requestedView = historical ? c.req.query('view') ?? 'all' : 'all';
+      const requestedView = reportKey ? 'updates' : historical ? c.req.query('view') ?? 'all' : 'all';
       if (requestedView !== 'all' && requestedView !== 'updates' && requestedView !== 'measurements') return c.notFound();
       const view: HistoryView = requestedView;
       const zone = c.req.query('zone') ?? 'UTC';
       const page = Number(c.req.query('page') ?? 1);
       if (historical && (!Number.isInteger(page) || page < 1 || page > 300)) return c.notFound();
-      const historyInput = { zone, page, now, componentKey: component, filter, view, enrollment: !!consent };
+      const historyInput = { zone, page, now, componentKey: component, filter, view, reportKey, enrollment: !!consent };
       if (historical && !isValidTimeZone(zone)) {
         return c.html(historyHtml(read, { ...historyInput, zone: 'UTC', zoneError: true }), 422);
       }

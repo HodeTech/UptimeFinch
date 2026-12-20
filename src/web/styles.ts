@@ -30,7 +30,8 @@ footer { border-top: 1px solid var(--line); }
 .navlinks a:hover, .locale a:hover, .segment a:hover { color: var(--primary); background: var(--quiet); }
 .navlinks a[aria-current="page"], .locale a[aria-current="page"], .segment a[aria-current="page"] { color: #1d513e; background: #e6eee5; }
 .footer-links { justify-content: flex-start; }
-.brand { display: inline-flex; align-items: center; gap: .6rem; text-decoration: none; font-weight: 700; color: var(--ink); letter-spacing: -.02em; }
+.brand { display: inline-flex; align-items: center; gap: .6rem; min-inline-size: 0; overflow-wrap: anywhere; text-decoration: none; font-weight: 700; color: var(--ink); letter-spacing: -.02em; }
+.masthead .brand { max-inline-size: 16rem; }
 .brand::before {
   content: ""; inline-size: 1.42rem; block-size: 1.42rem; flex: 0 0 1.42rem;
   border: 1px solid #31674e; border-radius: 6px; background: #326a52; box-shadow: inset 0 0 0 4px #e3ece1;

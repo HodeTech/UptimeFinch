@@ -66,7 +66,8 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
   if (parsedOrigin.origin !== staffOrigin || !['http:', 'https:'].includes(parsedOrigin.protocol)) {
     throw new Error('STATUSTIDE_STAFF_ORIGIN must be an HTTP origin');
   }
-  const loopbackHttp = parsedOrigin.protocol === 'http:' && (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1');
+  const loopbackHttp = parsedOrigin.protocol === 'http:' && (parsedOrigin.hostname === 'localhost' ||
+    parsedOrigin.hostname === '127.0.0.1' || parsedOrigin.hostname.endsWith('.localhost'));
   if (!loopbackHttp && parsedOrigin.protocol !== 'https:') throw new Error('staff origin requires HTTPS');
   if (overrides.cookieSecure === false && !loopbackHttp) throw new Error('insecure staff cookie requires loopback');
   const bindHost = overrides.bindHost ?? '127.0.0.1';

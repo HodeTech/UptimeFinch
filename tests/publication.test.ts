@@ -575,6 +575,10 @@ test('maintenance time boundaries and immutable history remain visible without a
   f.projector.publish(f.alpha);
   const scheduled = await (await f.app.request('http://alpha.localhost/')).text();
   assert.match(scheduled, /aria-labelledby="maintenance"[^>]*>[\s\S]*?<h3>Billing<\/h3><span class="stage">Scheduled<\/span>/u);
+  assert.match(scheduled, /href="\/incidents\/planned-work\?lang=en"/u);
+  assert.match(await (await f.app.request('http://alpha.localhost/incidents/planned-work?lang=tr')).text(), /Faturalandırma bakımı planlandı/u);
+  f.projector.publish(f.beta);
+  assert.equal((await f.app.request('http://beta.localhost/incidents/planned-work')).status, 404);
   assert.doesNotMatch(scheduled, /aria-labelledby="updates"/u);
   f.move(60_000);
   assert.match(await (await f.app.request('http://alpha.localhost/')).text(), /Maintenance in progress/u);

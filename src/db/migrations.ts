@@ -270,6 +270,34 @@ CREATE TABLE local_provisioning (
 );
 `,
   },
+  {
+    version: 11,
+    name: 'synthetic_platform_setup_requests',
+    sql: `
+CREATE TABLE platform_setup_requests (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  env_id TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  requested_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  placement_slot TEXT
+);
+CREATE INDEX platform_setup_requests_queue ON platform_setup_requests(completed_at,created_at,id);
+CREATE TABLE customer_manifest_drafts (
+  env_id TEXT NOT NULL REFERENCES environments(id),
+  page_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (env_id,page_id)
+);
+`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
