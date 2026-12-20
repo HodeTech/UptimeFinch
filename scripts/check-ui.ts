@@ -153,6 +153,7 @@ try {
     connected.addEventListener('open', () => { clearTimeout(deadline); resolve(); }, { once: true });
     connected.addEventListener('error', () => { clearTimeout(deadline); reject(new Error('local browser session failed')); }, { once: true });
   });
+  class PageNavigating extends Error {}
   let sequence = 0;
   const responses = new Map<number, (result: unknown, error?: unknown) => void>();
   connected.addEventListener('message', (event) => {
@@ -166,7 +167,10 @@ try {
     const timer = setTimeout(() => { responses.delete(id); reject(new Error(`Browser deadline: ${method}`)); }, 5_000);
     responses.set(id, (result, error) => {
       clearTimeout(timer);
-      if (error) reject(new Error(`Browser command failed: ${method}`));
+      if (method === 'Runtime.evaluate' && error && typeof error === 'object' && 'message' in error &&
+          /execution context was destroyed|cannot find context|inspected target navigated/iu.test(String(error.message))) {
+        reject(new PageNavigating('Page changed during evaluation'));
+      } else if (error) reject(new Error(`Browser command failed: ${method}`));
       else resolve(result as T);
     });
     connected.send(JSON.stringify({ id, method, params }));
@@ -256,7 +260,12 @@ try {
   const evaluate = async (expression: string) => (await call<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true })).result.value;
   async function expectBrowserState(expression: string, expected: unknown) {
     for (let attempt = 0; attempt < 35; attempt += 1) {
-      if (await evaluate(expression) === expected) return;
+      // Retry only the read while a navigation replaces the previous document.
+      try {
+        if (await evaluate(expression) === expected) return;
+      } catch (error) {
+        if (!(error instanceof PageNavigating)) throw error;
+      }
       await wait(75);
     }
     assert.equal(await evaluate(expression), expected, expression);
@@ -370,7 +379,7 @@ try {
   await keyStroke('Enter', 'Enter', 13, '\r');
   await expectHeading('Status pages');
   process.stdout.write('Independent staff sign-in completed with real form submissions and synthetic MFA.\n');
-  await checkJourneyUi(dir, staffOrigin, now, { call, evaluate, expectBrowserState, route: (fetch) => { handler = fetch; } });
+  await checkJourneyUi(dir, staffOrigin, now, { call, evaluate, expectBrowserState, enter: () => keyStroke('Enter', 'Enter', 13, '\r'), route: (fetch) => { handler = fetch; } });
 } finally {
   socket?.close();
   if (processHandle.exitCode === null && processHandle.signalCode === null && processHandle.pid) {

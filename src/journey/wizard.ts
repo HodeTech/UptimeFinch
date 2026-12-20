@@ -10,7 +10,7 @@ import { escapeHtml as esc } from '../web/html.ts';
 import { readForm, readText } from '../web/http.ts';
 import { hidden } from '../web/staff-session.ts';
 import { ensure, plan, label, type Session } from './identity.ts';
-import { type Application, type Applications, service } from './applications.ts';
+import { type Application, type Applications, service, setupSource, AddressConflict } from './applications.ts';
 import { get, input, select, submit, view, type View } from './view.ts';
 
 export const fields = (a: Application) => hidden('id', a.id) + hidden('version', a.version);
@@ -58,7 +58,37 @@ async function upload(c: Context) {
   }
   return { form, source: new TextDecoder('utf8', { fatal: true }).decode(await file.arrayBuffer()) };
 }
-type Retry = { values: URLSearchParams; status: 409 | 422 };
+type Retry = { values: URLSearchParams; status: 409 | 422; field?: string };
+function errorField(retry: Retry, step: number, ui: View) {
+  const { t } = ui;
+  const title = /^page\.titles\.(en|tr)$/u.exec(retry.field ?? '');
+  const service = /^components\[(\d{1,2})\]\.labels\.(en|tr)$/u.exec(retry.field ?? '');
+  if (step === 3 && title)
+    return { name: title[1]!, text: t('Page title', 'Sayfa başlığı') + ' · ' + title[1]!.toUpperCase() };
+  if (step === 2 && service) {
+    const removed = /^remove-(\d+)$/u.exec(retry.values.get('action') ?? '');
+    let index = Number(service[1]);
+    if (removed && Number(removed[1]) <= index) index++;
+    return {
+      name: service[2]! + index,
+      text: t('Service ', 'Hizmet ') + (index + 1) + ' · ' + service[2]!.toUpperCase(),
+    };
+  }
+}
+function applicationHeader(a: Application, { link, t }: View) {
+  return `<div class="context">${link('/applications', t('Platforms', 'Platformlar'))} · ${PLANS[a.plan].name} · #${a.version} <details><summary>${t('Application reference', 'Başvuru numarası')}</summary><small>${esc(a.id)}</small></details></div>`;
+}
+function draft(a: Application, ui: View, step: number, retry?: Retry) {
+  const title = retry
+    ? ui.t('Check your entries', 'Girdilerinizi kontrol edin')
+    : ui.t('Set up your status page', 'Durum sayfanızı kurun');
+  return ui.page(
+    title,
+    applicationHeader(a, ui) + (a.reason ? `<p class="notice">${esc(a.reason)}</p>` : '') + steps(a, ui, step, retry),
+    false,
+    !retry
+  );
+}
 function guidance(ui: View, a: Application, step: number, status: Retry['status']) {
   const { t } = ui;
   if (status === 409)
@@ -89,9 +119,23 @@ function steps(a: Application, ui: View, step: number, retry?: Retry) {
   const { t, form, link } = ui;
   const m = parseOnboardingManifest(a.manifest);
   const value = (key: string, saved: string) => retry?.values.get(key) ?? saved;
+  const invalid = retry && errorField(retry, step, ui);
+  const text = (name: string, title: string, saved: string) =>
+    input(
+      name,
+      title,
+      value(name, saved),
+      'required maxlength="240"' +
+        (invalid?.name === name ? ' id="invalid-entry" aria-invalid="true" aria-describedby="entry-error"' : '')
+    );
+  const hint =
+    retry &&
+    (invalid
+      ? `<a href="#invalid-entry">${invalid.text}</a> · ${t('Use 1–240 characters of plain text.', '1–240 karakterlik düz metin girin.')}`
+      : guidance(ui, a, step, retry.status));
   const returnStep = retry?.status === 409 ? 1 : step;
   const warning = retry
-    ? `<div role="alert" class="notice" tabindex="-1" autofocus><strong>${t('Draft unchanged', 'Taslak değişmedi')}</strong><p>${guidance(ui, a, step, retry.status)}</p>${link('/apply?id=' + a.id + '&step=' + returnStep, retry.status === 409 ? t('Discard edits and change address', 'Değişiklikleri at ve adresi değiştir') : t('Discard edits and reload the saved step', 'Değişiklikleri at ve kayıtlı adımı aç'))}</div>`
+    ? `<div role="alert" class="notice" tabindex="-1" autofocus><strong>${t('Draft unchanged', 'Taslak değişmedi')}</strong><p id="entry-error">${hint}</p>${link('/apply?id=' + a.id + '&step=' + returnStep, retry.status === 409 ? t('Discard edits and change address', 'Değişiklikleri at ve adresi değiştir') : t('Discard edits and reload the saved step', 'Değişiklikleri at ve kayıtlı adımı aç'))}</div>`
     : '';
   const titles = [
     t('Platform', 'Platform'),
@@ -134,7 +178,7 @@ function steps(a: Application, ui: View, step: number, retry?: Retry) {
           (
             { labels, source },
             i
-          ) => `<fieldset><legend>${i + 1}</legend>${input('en' + i, 'English', value('en' + i, labels.en))}${input('tr' + i, 'Türkçe', value('tr' + i, labels.tr))}
+          ) => `<fieldset><legend>${i + 1}</legend>${text('en' + i, 'English', labels.en)}${text('tr' + i, 'Türkçe', labels.tr)}
         ${select('kind' + i, t('Source', 'Kaynak'), { manual: t('Manual updates', 'Elle güncelleme'), probe: 'HTTPS · /health', traffic: t('Aggregate · every minute', 'Toplu ölçüm · her dakika') }, value('kind' + i, source.kind))}
         ${m.components.length > 1 ? submit(t('Remove', 'Kaldır'), 'remove-' + i, true) : ''}</fieldset>`
         )
@@ -143,8 +187,8 @@ function steps(a: Application, ui: View, step: number, retry?: Retry) {
   }
   if (step === 3)
     body =
-      input('en', 'English', value('en', m.page.titles.en)) +
-      input('tr', 'Türkçe', value('tr', m.page.titles.tr)) +
+      text('en', 'English', m.page.titles.en) +
+      text('tr', 'Türkçe', m.page.titles.tr) +
       input(
         'nominee',
         t('Second administrator · optional test email', 'İkinci yönetici · isteğe bağlı test e-postası'),
@@ -171,6 +215,45 @@ function steps(a: Application, ui: View, step: number, retry?: Retry) {
     <div>${retry ? `<p>${t('Preview of the saved draft', 'Kayıtlı taslağın önizlemesi')}</p>` : ''}${preview(m, ui)}<p>${t('Private until approved. Your 15 days start at readiness.', 'Onaya kadar size özel. 15 gününüz çalışma alanınız hazır olunca başlar.')}</p></div></div>`
   );
 }
+function reserveKey(wanted: string, used: Set<string>) {
+  let key = wanted.slice(0, 64);
+  for (let n = 2; used.has(key); n++) {
+    const suffix = '-' + n;
+    key = wanted.slice(0, 64 - suffix.length) + suffix;
+  }
+  used.add(key);
+  return key;
+}
+function editServices(m: ReturnType<typeof parseOnboardingManifest>, domain: string, f: (key: string) => string) {
+  const taken = new Set<string>();
+  const identities = new Set<string>();
+  for (const { source } of m.components) {
+    if (source.kind === 'manual') continue;
+    taken.add(source.series);
+    if (source.kind === 'probe') {
+      identities.add(source.producers.a);
+      identities.add(source.producers.b);
+    } else identities.add(source.producer);
+  }
+  const producers = {
+    a: reserveKey('runner-a', identities),
+    b: reserveKey('runner-b', identities),
+    exporter: reserveKey('aggregate', identities),
+  };
+  return m.components.map((item, i) => {
+    const kind = f('kind' + i);
+    const source =
+      kind === item.source.kind
+        ? item.source
+        : setupSource(
+            kind,
+            'https://' + domain + '/health',
+            item.source.kind === 'manual' ? reserveKey('s-' + item.key, taken) : item.source.series,
+            producers
+          );
+    return { ...item, source, labels: { en: f('en' + i), tr: f('tr' + i) } };
+  });
+}
 function saveStep(apps: Applications, a: Application, step: number, mode: string, f: (key: string) => string) {
   const m = parseOnboardingManifest(a.manifest);
   let next = step + 1;
@@ -190,14 +273,7 @@ function saveStep(apps: Applications, a: Application, step: number, mode: string
     a.host = f('host').trim() || 'status.' + a.domain;
     a.locale = f('locale');
   } else if (step === 2) {
-    m.components = m.components.map((item, i) => {
-      const kind = f('kind' + i);
-      if (item.source.kind === kind) return { ...item, labels: { en: f('en' + i), tr: f('tr' + i) } };
-      return {
-        ...service(item.key, f('en' + i), f('tr' + i), kind, 'https://' + a.domain + '/health'),
-        dependsOn: item.dependsOn,
-      };
-    });
+    m.components = editServices(m, a.domain, f);
     if (mode === 'add') {
       let i = 1;
       while (m.components.some((c) => c.key === 'service-' + i)) i++;
@@ -328,17 +404,12 @@ export function wizard(
       ui = view(c, s.csrf);
     const { page, link, t, form } = ui;
     const a = apps.get(c.req.query('id') ?? '', s.subject);
-    const header = `<div class="context">${link('/applications', t('Platforms', 'Platformlar'))} · ${PLANS[a.plan].name} · #${a.version} <details><summary>${t('Application reference', 'Başvuru numarası')}</summary><small>${esc(a.id)}</small></details></div>`;
     if (a.state === 'draft') {
       const step = Number(c.req.query('step') ?? a.step);
       ensure(Number.isInteger(step) && step >= 1 && step <= a.step);
-      return c.html(
-        page(
-          t('Set up your status page', 'Durum sayfanızı kurun'),
-          header + (a.reason ? `<p class="notice">${esc(a.reason)}</p>` : '') + steps(a, ui, step)
-        )
-      );
+      return c.html(draft(a, ui, step));
     }
+    const header = applicationHeader(a, ui);
     const effective = a.state === 'ready' && pages ? pages.ops.billing.state(a.id) : undefined;
     const titles = {
       submitted: t('Under review', 'İnceleniyor'),
@@ -410,8 +481,16 @@ export function wizard(
     const a = apps.get(f('id'), s.subject, Number(f('version')));
     const mode = f('action');
     if (mode === 'edit') apps.edit(s.subject, a.id, a.version);
-    else if (mode === 'submit') apps.submit(s.subject, a.id, a.version, f('digest'));
-    else if (mode === 'import') apps.save(s.subject, a.id, a.version, { ...a, manifest: f('manifest') }, 4);
+    else if (mode === 'submit') {
+      try {
+        apps.submit(s.subject, a.id, a.version, f('digest'));
+      } catch (error) {
+        if (!(error instanceof AddressConflict) || a.state !== 'draft' || a.step !== 4) throw error;
+        const saved = apps.get(a.id, s.subject, a.version);
+        ensure(saved.state === 'draft', 409);
+        return c.html(draft(saved, view(c, s.csrf), 1, { values: new URLSearchParams(), status: 409 }), 409);
+      }
+    } else if (mode === 'import') apps.save(s.subject, a.id, a.version, { ...a, manifest: f('manifest') }, 4);
     else {
       const step = Number(f('step'));
       ensure(step > 0 && step <= a.step && step < 4 && Number.isInteger(step));
@@ -420,19 +499,12 @@ export function wizard(
       try {
         saveStep(apps, { ...a }, step, mode, f);
       } catch (error) {
-        if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 409)) throw error;
+        if (!(error instanceof AppError) || (error.status !== 422 && !(error instanceof AddressConflict))) throw error;
         const saved = apps.get(a.id, s.subject, a.version);
         ensure(saved.state === 'draft', 409);
-        const ui = view(c, s.csrf);
-        return c.html(
-          ui.page(
-            ui.t('Check your entries', 'Girdilerinizi kontrol edin'),
-            steps(saved, ui, step, { values, status: error.status }),
-            false,
-            false
-          ),
-          error.status
-        );
+        const status = error instanceof AddressConflict ? 409 : 422;
+        const field = typeof error.detail?.field === 'string' ? error.detail.field : undefined;
+        return c.html(draft(saved, view(c, s.csrf), step, { values, status, field }), status);
       }
     }
     return c.redirect(view(c).url('/apply?id=' + a.id), 303);

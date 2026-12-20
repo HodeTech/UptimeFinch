@@ -306,12 +306,16 @@ test('J03 wizard validation retains only current editable fields without changin
   const form = await serviceRetry.text();
   assert.match(form, /value="&lt;invalid&gt;"/);
   assert.match(form, /value="probe" selected/);
+  assert.match(form, /Hizmet 1 · EN/);
+  assert.match(form, /aria-invalid="true" aria-describedby="entry-error"/);
+  assert.equal((await post(2, { ...services, tr0: '' })).status, 422);
   assert.equal(apps.get(id).version, 2);
-  assert.equal((await post(2, services)).status, 303);
+  assert.equal((await post(2, { ...services, en0: 'S'.repeat(240) })).status, 303);
   const titles = { en: 'Our status', tr: 'Durumumuz', nominee: email };
   const teamRetry = await post(3, titles);
   assert.equal(teamRetry.status, 422);
   assert.match(await teamRetry.text(), /value="Durumumuz"/);
+  assert.match(await (await post(3, { ...titles, tr: 'x'.repeat(241) })).text(), /Sayfa başlığı · TR/);
   assert.equal(apps.get(id).version, 3);
   assert.equal((await post(3, { ...titles, nominee: '' })).status, 303);
   assert.equal(apps.get(id).step, 4);
@@ -326,4 +330,66 @@ test('J03 wizard validation retains only current editable fields without changin
   assert.deepEqual(parseOnboardingManifest(revised.manifest).components[1]?.dependsOn, ['main']);
   assert.equal((await post(2, { ...imported, kind1: 'manual' })).status, 422);
   assert.deepEqual(apps.get(id), revised);
+});
+
+test('J03 imported keys survive a source change and a newly reserved address can be corrected', async (t) => {
+  const { apps, register, submit, web, auth } = journey(t);
+  const { owner, token } = await register('setup@sample.test');
+  const id = apps.create(owner);
+  const draft = apps.get(id);
+  const manifest = parseOnboardingManifest(draft.manifest);
+  const key = 'k'.repeat(64);
+  const component = service('related', 'API', 'API', 'traffic', '');
+  assert.ok(component.source.kind === 'traffic');
+  component.source.series = ('s-' + key).slice(0, 64);
+  component.source.producer = 'runner-a';
+  manifest.components = [service(key, 'Main', 'Ana', 'manual', ''), component];
+  const domain = 'shared.test';
+  apps.save(owner, id, 1, { ...draft, domain, host: 'status.' + domain, manifest: JSON.stringify(manifest) }, 4);
+  const origin = 'http://localhost:8787';
+  const post = (fields: Record<string, string>) =>
+    web.request(origin + '/apply', {
+      method: 'POST',
+      body: new URLSearchParams({
+        csrf: auth.session(token).csrf,
+        id,
+        version: String(apps.get(id).version),
+        ...fields,
+      }),
+      headers: { origin, cookie: 'finch-account-local=' + token },
+    });
+  assert.equal(
+    (
+      await post({
+        action: 'next',
+        step: '2',
+        en0: 'Main',
+        tr0: 'Ana',
+        kind0: 'probe',
+        en1: 'API',
+        tr1: 'API',
+        kind1: 'traffic',
+      })
+    ).status,
+    303
+  );
+  const updated = parseOnboardingManifest(apps.get(id).manifest);
+  assert.equal(updated.components[0]?.key, key);
+  assert.deepEqual(updated.components[1], component);
+  assert.equal((await post({ action: 'next', step: '3', en: 'Title', tr: 'Başlık' })).status, 303);
+  const ready = apps.get(id);
+  submit((await register('other@another.test')).owner, domain);
+  const wrong = await post({ action: 'submit', digest: 'obsolete' });
+  assert.equal(wrong.status, 409);
+  assert.doesNotMatch(await wrong.text(), /name="host"/);
+  const blocked = await post({ action: 'submit', digest: ready.digest });
+  assert.equal(blocked.status, 409);
+  const body = await blocked.text();
+  assert.match(body, /status address is unavailable/);
+  assert.match(body, /name="host" value="status.shared.test"/);
+  assert.deepEqual(apps.get(id), ready);
+  assert.equal(
+    (await post({ action: 'next', step: '1', name: 'Main', domain, host: 'updates.shared.test', locale: 'en' })).status,
+    303
+  );
 });

@@ -73,19 +73,31 @@ export function service(
   kind: string,
   url: string
 ): OnboardingManifest['components'][number] {
-  ensure(['manual', 'traffic', 'probe'].includes(kind));
-  const base = { series: 's-' + key, targetRevision: 'v1' };
   return {
     key,
     labels: { en: label(en), tr: label(tr || en) },
     dependsOn: [],
-    source:
-      kind === 'manual'
-        ? { kind }
-        : kind === 'probe'
-          ? { kind, ...base, url, producers: { a: 'runner-a', b: 'runner-b' } }
-          : { kind: 'traffic', ...base, region: 'all', producer: 'aggregate' },
+    source: setupSource(kind, url, 's-' + key),
   };
+}
+
+export function setupSource(
+  kind: string,
+  url: string,
+  series: string,
+  producers = { a: 'runner-a', b: 'runner-b', exporter: 'aggregate' }
+): OnboardingManifest['components'][number]['source'] {
+  ensure(['manual', 'traffic', 'probe'].includes(kind));
+  const base = { series, targetRevision: 'v1' };
+  if (kind === 'manual') return { kind };
+  if (kind === 'probe') return { kind, ...base, url, producers: { a: producers.a, b: producers.b } };
+  return { kind: 'traffic', ...base, region: 'all', producer: producers.exporter };
+}
+
+export class AddressConflict extends AppError {
+  constructor() {
+    super(409, 'conflict', 'Status address unavailable.');
+  }
 }
 
 export function template(id: string, name: string): OnboardingManifest {
@@ -293,15 +305,15 @@ export class Applications {
       });
     }
     ensure(result.nominee !== this.accounts.account(app.owner).email);
-    ensure(
-      !isReservedServiceHost(this.registry.stores, result.host) &&
-        !this.db.get(
-          `SELECT 1 FROM applications WHERE id<>? AND host=? AND state IN ('submitted','placing','ready')
+    if (
+      isReservedServiceHost(this.registry.stores, result.host) ||
+      this.db.get(
+        `SELECT 1 FROM applications WHERE id<>? AND host=? AND state IN ('submitted','placing','ready')
         UNION ALL SELECT 1 FROM host_bindings WHERE hostname=? LIMIT 1`,
-          [app.id, result.host, result.host]
-        ),
-      409
-    );
+        [app.id, result.host, result.host]
+      )
+    )
+      throw new AddressConflict();
     return result;
   }
   save(owner: string, id: string, version: number, data: Candidate, step: number) {
