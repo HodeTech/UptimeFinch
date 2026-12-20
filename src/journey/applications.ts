@@ -125,10 +125,25 @@ export function template(id: string, name: string): OnboardingManifest {
     components: [service('main', name, name, 'manual', '')],
   };
 }
+function setupField(field: 'domain' | 'host' | 'nominee', read: () => string) {
+  try {
+    return read();
+  } catch {
+    throw new AppError(422, 'invalid', 'Invalid setup field.', { detail: { field } });
+  }
+}
 function normalize(app: Application, data: Candidate) {
-  const domain = canonicalizeHostname(data.domain),
-    host = canonicalizeHostname(data.host);
-  ensure(domain.endsWith('.test') && host.endsWith('.' + domain) && ['en', 'tr'].includes(data.locale));
+  const domain = setupField('domain', () => {
+    const value = canonicalizeHostname(data.domain);
+    ensure(value.endsWith('.test'));
+    return value;
+  });
+  const host = setupField('host', () => {
+    const value = canonicalizeHostname(data.host);
+    ensure(value.endsWith('.' + domain));
+    return value;
+  });
+  ensure(['en', 'tr'].includes(data.locale));
   const m = parseOnboardingManifest(data.manifest);
   const expected = parseOnboardingManifest(JSON.stringify(template(app.id, m.page.productName)));
   const fixed = (v: OnboardingManifest) => [
@@ -157,7 +172,7 @@ function normalize(app: Application, data: Candidate) {
     domain,
     host,
     locale: data.locale,
-    nominee: data.nominee ? address(data.nominee) : '',
+    nominee: data.nominee ? setupField('nominee', () => address(data.nominee)) : '',
     manifest: JSON.stringify(m),
   };
   ensure(Buffer.byteLength(candidate.manifest) <= 65536);
@@ -289,6 +304,7 @@ export class Applications {
     try {
       result = normalize(app, data);
     } catch (error) {
+      if (error instanceof AppError && error.detail?.field) throw error;
       const field =
         error instanceof Error
           ? /^(?:scope|page|owners|components|version|manifest)[a-z0-9.[\]]{0,65}(?=:)/iu.exec(error.message)?.[0]
@@ -304,7 +320,8 @@ export class Applications {
         },
       });
     }
-    ensure(result.nominee !== this.accounts.account(app.owner).email);
+    if (result.nominee === this.accounts.account(app.owner).email)
+      throw new AppError(422, 'invalid', 'Invalid second administrator.', { detail: { field: 'nominee' } });
     if (
       isReservedServiceHost(this.registry.stores, result.host) ||
       this.db.get(

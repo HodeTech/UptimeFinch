@@ -424,7 +424,11 @@ export class Pages {
       if (document) {
         const update = parseOnboardingManifest(document);
         const expected = this.presentation(id);
-        items = update.components.map((c) => ({ key: c.key, en: label(c.labels.en), tr: label(c.labels.tr) }));
+        items = update.components.map((c) => ({
+          key: c.key,
+          en: label(c.labels.en, 240),
+          tr: label(c.labels.tr, 240),
+        }));
         expected.page.titles = update.page.titles;
         expected.components.forEach((c, i) => {
           const item = update.components[i];
@@ -435,7 +439,7 @@ export class Pages {
         ensure(en === update.page.titles.en && tr === update.page.titles.tr, 409);
       }
       ensure(locale === 'en' || locale === 'tr');
-      payload = JSON.stringify({ en: label(en), tr: label(tr), brand: label(brand, 64), locale, items });
+      payload = JSON.stringify({ en: label(en, 240), tr: label(tr, 240), brand: label(brand, 64), locale, items });
     } else if (kind === 'bind') {
       ensure(this.ops.coverage(id) && !binding, 409);
       payload = m.page.hostname;

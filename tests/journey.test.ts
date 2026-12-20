@@ -314,7 +314,9 @@ test('J03 wizard validation retains only current editable fields without changin
   const titles = { en: 'Our status', tr: 'Durumumuz', nominee: email };
   const teamRetry = await post(3, titles);
   assert.equal(teamRetry.status, 422);
-  assert.match(await teamRetry.text(), /value="Durumumuz"/);
+  const teamHtml = await teamRetry.text();
+  assert.match(teamHtml, /value="Durumumuz"/);
+  assert.match(teamHtml, /name="nominee"[^>]*aria-invalid="true"/);
   assert.match(await (await post(3, { ...titles, tr: 'x'.repeat(241) })).text(), /Sayfa başlığı · TR/);
   assert.equal(apps.get(id).version, 3);
   assert.equal((await post(3, { ...titles, nominee: '' })).status, 303);
@@ -328,7 +330,11 @@ test('J03 wizard validation retains only current editable fields without changin
   assert.equal((await post(2, imported)).status, 303);
   const revised = apps.get(id);
   assert.deepEqual(parseOnboardingManifest(revised.manifest).components[1]?.dependsOn, ['main']);
-  assert.equal((await post(2, { ...imported, kind1: 'manual' })).status, 422);
+  const linked = await post(2, { ...imported, kind1: 'manual' });
+  assert.equal(linked.status, 422);
+  const linkedHtml = await linked.text();
+  assert.match(linkedHtml, /Gerekli hizmet · 1/);
+  assert.match(linkedHtml, /JSON dosyasını düzenleyip tekrar yükleyin/);
   assert.deepEqual(apps.get(id), revised);
 });
 
@@ -378,7 +384,33 @@ test('J03 imported keys survive a source change and a newly reserved address can
   assert.deepEqual(updated.components[1], component);
   assert.equal((await post({ action: 'next', step: '3', en: 'Title', tr: 'Başlık' })).status, 303);
   const ready = apps.get(id);
+  const revised = parseOnboardingManifest(ready.manifest);
+  revised.page.titles.en = 'Uncommitted file';
+  const content = JSON.stringify(revised);
+  const upload = () => {
+    const form = new FormData();
+    form.set('csrf', auth.session(token).csrf);
+    form.set('id', id);
+    form.set('version', String(ready.version));
+    form.set('manifest', new File([content], 'setup.json', { type: 'application/json' }));
+    return web.request(origin + '/import', {
+      method: 'POST',
+      body: form,
+      headers: { origin, cookie: 'finch-account-local=' + token },
+    });
+  };
+  assert.equal((await upload()).status, 200);
   submit((await register('other@another.test')).owner, domain);
+  for (const response of [await upload(), await post({ action: 'import', manifest: content })]) {
+    assert.equal(response.status, 409);
+    const retry = await response.text();
+    assert.match(retry, /status address is unavailable/);
+    assert.match(retry, /name="host" value="status.shared.test"/);
+    assert.doesNotMatch(retry, /Uncommitted file/);
+    assert.match(retry, /upload the file again/);
+    assert.match(retry, /name="host"[^>]*aria-invalid="true"/);
+    assert.deepEqual(apps.get(id), ready);
+  }
   const wrong = await post({ action: 'submit', digest: 'obsolete' });
   assert.equal(wrong.status, 409);
   assert.doesNotMatch(await wrong.text(), /name="host"/);

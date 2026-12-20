@@ -770,3 +770,25 @@ test('J10 limits report choices to the timeline page and preserves an older draf
   assert.ok(restored.includes('value="' + first + '" selected'));
   assert.equal(restored.match(/<option /gu)?.length, 15);
 });
+
+test('J09 approve a second translation without shortening the existing v1 titles or labels', async (t) => {
+  const { pages, one, team } = await setup(t);
+  const { owner, admin } = await team();
+  const { id } = one;
+  for (const version of [0, 1]) {
+    const m = pages.presentation(id);
+    if (version === 0) {
+      m.page.titles.en = 'T'.repeat(240);
+      m.components[0]!.labels.en = 'S'.repeat(240);
+    } else {
+      m.components[0]!.labels.tr = 'Arama';
+    }
+    const payload = (brand: string) =>
+      JSON.stringify({ brand, locale: 'tr', ...m.page.titles, document: JSON.stringify(m) });
+    assert.throws(() => pages.propose(id, owner, 'appearance', version, payload('a'.repeat(65))));
+    pages.approve(id, admin, pages.propose(id, owner, 'appearance', version, payload('Example')));
+  }
+  const result = pages.presentation(id);
+  assert.equal(result.page.titles.en, 'T'.repeat(240));
+  assert.deepEqual(result.components[0]!.labels, { en: 'S'.repeat(240), tr: 'Arama' });
+});

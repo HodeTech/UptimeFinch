@@ -6,6 +6,7 @@ import { Pages } from '../src/journey/pages.ts';
 import { activateFixtureBinding } from './fixture-binding.ts';
 import { createConfig } from '../src/config.ts';
 import { Database } from '../src/db/database.ts';
+import { parseOnboardingManifest } from '../src/integrations/onboarding.ts';
 import { Applications } from '../src/journey/applications.ts';
 import { Identity } from '../src/journey/identity.ts';
 import { management } from '../src/journey/management.ts';
@@ -106,6 +107,9 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
           await click(next, { name: 'Sample & Co', domain: 'invalid', locale: lang });
           await screen('[role=alert]');
           await expectBrowserState('document.activeElement?.getAttribute("role")', 'alert');
+          assert.equal(await evaluate('document.querySelector("#invalid-entry[aria-invalid=true]")?.name'), 'domain');
+          await click('[role=alert] a[href="#invalid-entry"]');
+          await expectBrowserState('document.activeElement?.name', 'domain');
           assert.equal(await evaluate('document.querySelector("[name=name]").value'), 'Sample & Co');
           assert.equal(await evaluate('document.querySelector("[name=locale]").value'), lang);
           await click(next, { domain });
@@ -131,6 +135,15 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
           assert.ok(row);
           assert.equal(row.state, 'submitted');
           assert.equal(row.plan, plan);
+          function checkSubmitted(id: string) {
+            const current = apps.get(id);
+            assert.equal(current.locale, lang);
+            assert.deepEqual(parseOnboardingManifest(current.manifest).components[0]?.labels, {
+              en: 'Search',
+              tr: 'Arama',
+            });
+          }
+          checkSubmitted(row.id);
           assert.equal(apps.db.get('SELECT 1 FROM memberships WHERE id=?', [row.id]), undefined);
           workspaceStatus = undefined;
           await call('Page.navigate', { url: `${staffOrigin}/workspace?id=${row.id}&lang=${lang}` });
@@ -156,6 +169,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
           assert.ok(updated.version > row.version);
           assert.equal(updated.host, 'updates.' + domain);
           assert.equal(updated.state, 'submitted');
+          checkSubmitted(row.id);
           assert.equal(apps.db.get('SELECT 1 FROM memberships WHERE id=?', [row.id]), undefined);
           await click('form[action^="/logout"] button');
           await screen('form[action^="/signin"]');
