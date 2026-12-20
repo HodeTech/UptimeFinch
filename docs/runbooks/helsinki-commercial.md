@@ -9,22 +9,32 @@ Use synthetic organizations, actors, addresses and observations on the commercia
 | Customer management | `https://test-management.uptimefinch.com/staff/login` | `uptimefinch-test-management.service` on loopback port 18790 |
 | HodeTech back office | `https://test-admin.uptimefinch.com/staff/login` | `uptimefinch-test-workforce.service` on loopback port 18791 |
 
-Each host requires its own Basic Auth password before showing the application sign-in page. Staff sign-in then requires the portal's synthetic account, password and authenticator. The application cookie is secure and host-only. Caddy removes proxy authorization before forwarding and preserves application cookies. The writer, workforce state and reader use separate datastores or release roots. The test writer and workforce share the approved placement registry and private environment directories. The workforce identity registry is private to its own Unix account. [Portal boundaries](../architecture/commercial-portals.md)
+Each host requires its own Basic Auth password before showing the application sign-in page. Staff sign-in then requires the portal's synthetic account, password and authenticator. The application cookie is secure and host-only. Caddy removes proxy authorization before forwarding and preserves application cookies. The writer, workforce state and reader use separate datastores or release roots. Management owns customer stores. Workforce owns its identity and setup registry and uses a [restricted placement socket](../decisions/10-private-placement-channel.md). [Portal boundaries](../architecture/commercial-portals.md)
 
 ## Package and install
 
 Use a clean, reviewed `development` revision and build on the workstation. This package contains executable bundles and synthetic manifests. Its five executable bundles cover the two portals, enrollment, plan fixtures and private signal rehearsal. Keep customer state, mail sink, identity databases and credentials outside the artifact.
 
 ```sh
-npm ci
-npm run check
+npm ci --ignore-scripts
+npm run qualify:local
 out=$(mktemp -d)
 bash infra/hetzner/package-commercial-test.sh "$out"
 ```
 
-Copy the checked package to a private staging directory over the pinned operator connection. On `catalog-prod-01`, invoke `bash install-commercial-test.sh` from that staged package as the authorized operator. It checks the bundled hashes, provisions loopback-only services in `previews.slice`, initializes six synthetic capacity slots and creates two workforce administrators and one custodian. Caddy keeps the existing authentication requirements and proxies the two test names only after application startup checks pass. The installer validates the full Caddy configuration and tests the 401 challenges over TLS. Keep the test machine's existing Node path and shared resource limits in place.
+Record the full commit and verify the package checksums against the trusted workstation copy before executing any staged code. Confirm backup space for both stores, the release trees and a failed candidate. Copy the checked package to a private staging directory over the pinned operator connection. On `catalog-prod-01`, invoke `bash install-commercial-test.sh` from that staged package as the authorized operator. It checks the bundled hashes, provisions loopback-only services in `previews.slice`, initializes six synthetic capacity slots and creates two workforce administrators and one custodian. Caddy keeps the existing authentication requirements and proxies the two test names only after application startup checks pass. The installer validates the full Caddy configuration and tests the 401 challenges over TLS. Keep the test machine's existing Node path and shared resource limits in place.
 
-The shared registry and environment SQLite databases are created group-writable under the two service identities' dedicated Unix group. Both hosted environment files set `UPTIMEFINCH_SHARED_STORE_GROUP_WRITE=1` and the units use `UMask=0007`. The workforce identity database stays in its own 0700 directory. For an earlier synthetic installation with group-read-only SQLite files, stop the two portal units, apply mode 0660 to the shared registry and environment database files and their WAL/SHM sidecars, then restart and repeat the placement rehearsal. Keep the private workforce database and its permissions separate.
+## Install and upgrade controls
+
+The dedicated service accounts are `uptimefinch-test-management` and `uptimefinch-test-workforce`. Each uses its own primary group and `UMask=0077`. Their separate trees are `/var/lib/uptimefinch-helsinki` and `/var/lib/uptimefinch-helsinki-workforce`, with directories 0700 and private files 0600. The shared `uptimefinch-placement` group can traverse `/run/uptimefinch-placement` (2710, management-owned) and connect to `place.sock` (0660). Test both denied cross-store reads under the service UIDs and successful private placement.
+
+1. Pause manual jobs. Record the current release link, active and enabled units, Caddy import and private data inventory. Plan a maintenance window for both portals. Keep the independent reader running.
+2. Run the installer as above. It takes an exclusive lock, writes the maintenance marker, stops active portals and creates an offline root-only rollback point under `/var/lib/uptimefinch-before-*`. The rollback point includes both data trees, both unit files, the environment directory, tmpfiles setting, Caddy snippet and prior release link. Protect it like the live databases. Retain only through acceptance and the approved rollback window.
+3. The installer reconstructs both environment files under `/etc/uptimefinch-helsinki` with current origins and ports. Upgrades preserve the distinct management and platform keys, drop obsolete variables and remove any customer settings from workforce. Missing registries or invalid key material block upgrade. Customer placement and store integrity checks run offline before switching `current`. Existing workforce enrollment and administrator quorum are checked without reissuing or requiring old handoff files.
+4. First installation creates workforce credentials and separate custody files. Deliver each to the named holder using the approved private channel. Remove staged plaintext after acknowledged handoff. Never copy credentials to the repo, package or CI.
+5. The installer verifies the units and atomically changes the release link. It checks both sign-in pages, socket access, full Caddy configuration and the protected TLS endpoints before leaving maintenance. A repeated install uses identical bytes for the same revision. A different release needs a new clean commit.
+
+**Key rotation.** Preserve matched keys and encrypted stores as a set. If prior sharing makes key rotation necessary, isolate the old preview, stop both services, seal the rollback set and use a fresh, explicitly disposable test installation with new independent keys. Re-enroll synthetic users, repeat approvals and discard old sessions, links and fixtures. Do not overwrite a key in a populated installation. A data-preserving rotation needs a separately verified re-encryption and restore procedure.
 
 After activation check both unauthenticated and authenticated HTTPS requests. Each sign-in must return 401 without the host password and 200 with it. Keep app sign-in, exact-origin writes and MFA checks separate. Rehearse with two different workforce users and one customer enrolled in the synthetic organization. Record the candidate revision and results before handing over the URLs. [Local release procedure](release.md)
 
@@ -38,4 +48,8 @@ The test endpoints exercise private customer placement. Verified customer custom
 
 ## Reverse an activation
 
-If an earlier protected configuration exists, use the preserved `/etc/uptimefinch-helsinki/caddy-reader-only.caddy` copy. On a first activation, move only `/etc/caddy/relavium-sites/uptimefinch-test.caddy` outside the Caddy import directory to withdraw the three hostnames. Validate the complete Caddy configuration and reload it. Stop the two synthetic portal units if their loopback routes should be withdrawn. Preserve fixture state and credentials for recovery.
+On failure the installer stops any candidate it tried to start, moves failed paths under the protected backup, restores the previous trees and release link, reloads units and checks previously active logins. On a fresh failure it removes the staged activation from service. Immutable release directories and service accounts can remain for inspection. Verify the two prior units' enabled state, validate the full Caddy file, check the reader and repeat the [HTTPS checks](helsinki-preview.md#verify-after-a-change). Confirm the maintenance marker has cleared.
+
+If stopping writers or restoring files fails, keep the portals offline. Record the recovery directory, prevent concurrent installation and verify both units are stopped. Recover the matched files listed above from the same rollback point, including environment keys, modes and the previous symlink. Reload systemd, restore prior enabled and active states from `enabled` and `active`, then check each previous loopback login. Validate and reload Caddy before lifting `/run/uptimefinch-commercial-maintenance`. Recheck the protected endpoints. If any write occurred after acceptance, reconcile it separately before restoring older state. Never switch the executable alone across a database migration.
+
+[Local rehearsal results and outstanding hosted checks](../reviews/pr-1-remediation.md)

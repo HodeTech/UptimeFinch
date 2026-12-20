@@ -26,6 +26,8 @@ Each step starts with a tested implementation commit and two independent review 
 
 ## Local review evidence
 
+The [PR 1 review](../reviews/pr-1-remediation.md) records the later UptimeFinch candidate. The five deliveries below are historical.
+
 All five steps ran two review rounds with fresh agents using the session model. The commits below include the implementation, first-round fixes and second-round fixes in order.
 
 | Step | Revisions | Observed result |
@@ -36,6 +38,6 @@ All five steps ran two review rounds with fresh agents using the session model. 
 | Private evidence and limits | `0a498c8` · `81f56b5` · `fe59732` | Same-workspace fixtures wrote and replayed scoped receipts without altering M1 evidence. Opening revoked the fixture grants and retained unknown state without qualifying observations. An unrelated private lock did not need to delay intake. Scheduled source handover avoided double counting. |
 | Appearance | `23bf002` · `852c508` · `d659a81` | Branded public and subscription pages, EN/TR groups, localized draft recovery, versioned concurrent edits and unchanged v1 JSON. Expired services could not be selected in presentation settings. |
 
-`npm run check` passed 108 tests. `npm run qualify:local` ran from a clean copy of `development` at `d659a81`, passed all seven local H cases and verified opening rollback with sends held. The two-product manifest rehearsal accepted 22 observations and returned 22 matching replay receipts with zero sends. A disposable Brave harness extended the repository smoke script to 13 views at 320 and 1,280 CSS pixels. It checked keyboard skip links, accessible names, no horizontal overflow, grouped EN/TR presentation and expanded appearance controls with long service and group names. These are browser smoke results. Representative screen-reader, touch and comprehension trials remain open. [Local runbook](../runbooks/local-commercial.md)
+**Historical pre-rename run.** `d659a81` passed 108 tests and seven local H cases with opening rollback and sends held. The repository browser script then exercised eight views. A wider disposable check was mentioned in an earlier note, but its harness was not retained. Use the [committed browser checks](../../scripts/check-ui.ts) and [current results](../reviews/pr-1-remediation.md#qualification) for reproducible coverage. [Local runbook](../runbooks/local-commercial.md)
 
 Production runtime comparison, actual DNS/TLS, workforce issuer, partner signals, sender, processor and paid activation remain subject to the [commercial checklist](commercial-readiness.md#delivery-phases) and [verification matrix](verification.md). Local transfer prepares a public-data preview and export. A reviewed vendor import apply and consent migration require their own acceptance. Provider-accepted email usage remains open until the real delivery adapter is qualified.

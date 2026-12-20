@@ -1,5 +1,7 @@
 # Status experience review
 
+**Historical review.** Counts and observed deployment state refer to the review baseline. See [current qualification](pr-1-remediation.md#qualification).
+
 This review covers the public status page, service detail, history, enrollment and the staff publishing workspace. The baseline is the local reference at `74494f9`. External pages were checked on 2026-12-19 for interaction patterns.
 
 | Reference | Observed pattern | Decision for UptimeFinch |

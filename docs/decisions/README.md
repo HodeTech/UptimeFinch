@@ -13,5 +13,6 @@
 | [ADR-07](07-public-numeric-approval.md) | Gate public numeric claims by page approval |
 | [ADR-08](08-integration-manifest.md) | Product integration manifest and separate qualification |
 | [ADR-09](09-shared-tenant-provisioning.md) | Shared runtimes with isolated environment stores and repeatable customer provisioning |
+| [ADR-10](10-private-placement-channel.md) | Separate customer and workforce stores with a restricted placement socket |
 
 Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md), [implementation evidence](../roadmap/implementation-evidence.md) and [task register](../roadmap/tasks.md).

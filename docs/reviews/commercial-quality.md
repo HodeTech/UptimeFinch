@@ -1,5 +1,7 @@
 # End-to-end commercial quality review
 
+**Historical review.** Counts and observed deployment state refer to the review baseline. See [current qualification](pr-1-remediation.md#qualification).
+
 **Review date · 2026-12-20 · Baseline `fc01cbe`.** Reviewed the shared platform design, public and subscriber journeys, local staff tools, planned customer and HodeTech portals, provisioning, identity, privacy, support, portability and commercial lifecycle. The local review used only fixtures. Market findings use public vendor documentation. Keep paid and hosted release gates pending until the [commercial assurance evidence](../architecture/commercial-assurance.md) and the [pilot matrix](../roadmap/verification.md) are satisfied.
 
 ## Existing strengths and confirmed gaps

@@ -69,6 +69,8 @@ Use the same assumptions for each cohort. `P` is pages, `O` workspaces, `M` emai
 | Payment fees + recurring support | $24.00 | $79.50 | $390.50 | $552.50 |
 | Modeled contribution after infrastructure reserve and support | **−$96.36** | **$125.63 · 40.5%** | **$1,213.30 · 55.9%** | **$588.48 · 27.1%** |
 
+The worksheet bills excess R2 Class A usage in whole million-operation blocks. Use `max(0, ceil(A / 1,000,000) − 1) × $4.50`. The two 50-customer scenarios have 78 and 113 pages, so 3 and 5 blocks are billable. Including queue overage and extra hostnames gives `$13.50 + $0.02603 = $13.52603` and `$22.50 + $0.55348 + $1.30 = $24.35348`. [Calculation regression](../../tests/release-review.test.ts) checks both totals and the contributions. These are estimates under the stated tariff assumptions.
+
 Amounts use full precision before rounding. The $96.36 sponsored cost is the pooled platform minimum and support for this internal scenario. Finance can allocate by measured use. Keep first-period contribution separate from company profitability, salaries, sales, one-off migration and taxes.
 
 ### What could move the price

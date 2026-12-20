@@ -2,6 +2,8 @@
 
 **For reviewers and release owners · 2026-12-19.** What has actually been demonstrated? This register records **local synthetic evidence** produced by commands in the repository, with revision, command and observed result. It never substitutes for external operational evidence in the [verification matrix](verification.md). External gates remain blocked until an authorized operator records them.
 
+See [PR 1 qualification](../reviews/pr-1-remediation.md#qualification) for the post-rename candidate. All older counts below are historical.
+
 ## How to read entries
 
 Each entry states the repository revision, the exact command, the observed result and whether any external condition remains unverified. A passing local entry means the executable software and fixtures behaved as specified in isolation. It does not prove live hosting, real identity, real DNS, provider quotas, real subscriber delivery, privacy legal review, human accessibility/comprehension trials, paired Portal revisions, real classroom evidence or public opening authority.

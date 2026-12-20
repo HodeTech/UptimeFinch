@@ -2,7 +2,7 @@
 
 **Production design and local evidence · 2026-12-20.** UptimeFinch has three portal types. The public status page is branded per customer. Customer operators share one management entry point with separate organization workspaces. HodeTech uses a separate internal back office. All production addresses below describe the target design. [Commercial deployment](commercial-deployment.md) · [Management standard](../product/commercial-operations.md)
 
-For the previously installed synthetic reader and the new brand's pending cutover, see [Helsinki test addresses and availability](../runbooks/helsinki-preview.md#test-addresses).
+The [private placement channel](../decisions/10-private-placement-channel.md) keeps the customer registry in management. For candidate verification see [Helsinki test addresses and availability](../runbooks/helsinki-preview.md#test-addresses).
 
 ## Portal responsibilities
 

@@ -1,5 +1,7 @@
 # Can UptimeFinch share Relavium’s Helsinki server?
 
+**Historical review.** Counts and observed deployment state refer to the review baseline. See [current qualification](pr-1-remediation.md#qualification).
+
 **Hosting review · 2026-12-20 Istanbul (2026-12-19 UTC) · ST-00-02.** The CX33 now runs a [password-protected test reader](../runbooks/helsinki-preview.md) with synthetic data. **Keep the public status service outside the Relavium server.** During the upgrade, the website and Catalog went offline together. A status page on the same machine would have disappeared just when readers needed it.
 
 The [owner’s continuity requirement](owner.md#owner-decisions-already-in-force) covers public reading, external observation and authorized publication through product or identity loss. Another hostname, container or system user on this VM shares its power, disk and network. The production recommendation remains [independent hosting](../decisions/01-independent-hosting.md). The owner separately authorized the test service and temporary DNS record after the upgrade.

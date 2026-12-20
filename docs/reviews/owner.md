@@ -62,7 +62,7 @@ The [commercial cost review](../research/commercial-costs.md) estimates a broade
 
 The owner authorized installing the Helsinki reader and temporary DNS with password-protected HTTPS. The production status decision and independent service requirements remain in force. This authorization covers synthetic preview use only.
 
-The follow-up covered separate test hostnames and passwords. The independent reader was reachable and customer management and workforce administration were reserved behind authenticated 503 responses. The [Helsinki runbook](../runbooks/helsinki-preview.md) records the prior configuration and pending cutover.
+**Historical setup.** The follow-up covered separate test hostnames and passwords. The independent reader was reachable and customer management and workforce administration were reserved behind authenticated 503 responses. The [Helsinki runbook](../runbooks/helsinki-preview.md) records the historical setup and required candidate readback. See [PR 1](pr-1-remediation.md#outstanding-acceptance) before any release.
 
 ## Product name · 2026-12-20
 
