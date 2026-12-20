@@ -14,7 +14,7 @@ python3 -m http.server 43819 --directory website/dist --bind 127.0.0.1
 
 Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generated HTML files also work directly from disk. The clipboard button depends on browser permissions and offers manual copy on failure.
 
-- `build.mjs` renders all six destinations in English and Turkish. It produces the downloadable brand kit from the local brand and fonts directories.
+- `build.mjs` renders the six main destinations and one setup preview per plan in English and Turkish. It produces the downloadable brand kit from the local brand and fonts directories.
 - `example.mjs` holds the service history, scenarios and notification examples.
 - `identity.mjs` renders the two brand guides. Keep the palette in sync with `site.css` and `assets/brand/guide.txt`.
 - `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards.
@@ -27,11 +27,14 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 | index.html | tr.html | Public page demo and publishing walkthrough |
 | why.html | neden.html | Customer questions and incident examples for SaaS, API and education |
 | pricing.html | fiyatlar.html | Proposed monthly offers, capacity check and comparison |
+| setup-{plan}.html | kurulum-{plan}.html | Read-only walkthrough for launch, team or scale, preserving plan and locale without scripts |
 | faq.html | sss.html | Searchable answers by topic |
 | contact.html | iletisim.html | Local email draft with a copy option |
 | brand.html | marka.html | Downloadable artwork and visual guidance |
 
 Update the commercial proposal and `offers.mjs` together when changing prices or limits. The calculator checks the smallest matching set of limits. It excludes taxes, support agreements and custom work. Team is the guided pilot proposal. Published drafts are for discussion only.
+
+The home action, cards and plan finder lead to plan-specific setup previews. Above Scale the finder routes to a custom quote. All three plans use the single 15-day duration in `offers.mjs`. Pilot contact remains available. This build collects no account details. Switch the plan actions to the [management signup route](../docs/product/customer-journey.md#site-and-signup) only with a qualified destination. The preview is the rollback destination.
 
 The contact page accepts only known plan identifiers from the query string. Drafts are prepared locally, with no intake endpoint, analytics or local storage. Long messages have a manual copy fallback. Delivery and a support response require an email sent by the visitor.
 

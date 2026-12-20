@@ -6,6 +6,7 @@ import { plans } from './offers.mjs';
 const dist = new URL('./dist/', import.meta.url);
 const pairs = [
   ['index','tr'], ['why','neden'], ['pricing','fiyatlar'],
+  ...plans.map(({id}) => [`setup-${id}`, `kurulum-${id}`]),
   ['faq','sss'], ['contact','iletisim'], ['brand','marka'],
 ];
 const read = name => readFileSync(new URL(name + '.html', dist), 'utf8');
@@ -37,7 +38,13 @@ test('Every plan has matching draft and capacity options in both languages', () 
   for (const [prices, contact] of [['pricing','contact'],['fiyatlar','iletisim']]) {
     const html = read(prices);
     for (const plan of plans) {
-      assert.ok(html.includes(`href="${contact}.html?plan=${plan.id}"`));
+      const setup = (prices === 'pricing' ? 'setup-' : 'kurulum-') + plan.id;
+      const preview = read(setup);
+      assert.ok(html.includes(`href="${setup}.html"`));
+      assert.ok(preview.includes(`href="${contact}.html?plan=${plan.id}"`));
+      assert.ok(preview.includes(`href="${prices}.html#${plan.id}"`));
+      assert.ok(preview.includes(`<h2>${plan.name}</h2>`));
+      assert.doesNotMatch(preview, /<(form|input|textarea)\b/i);
       assert.ok(html.includes(`<span>$${plan.price}${plan.startingAt ? '+' : ''}</span>`));
       assert.ok(read(contact).includes(`<option value="${plan.id}">${plan.name}</option>`));
     }
@@ -48,5 +55,21 @@ test('Every plan has matching draft and capacity options in both languages', () 
       assert.deepEqual(values, plans.map(plan => plan[key]));
       assert.deepEqual(values, values.toSorted((a,b)=>a-b));
     }
+  }
+});
+
+test('One 15-day offer per platform across every plan and locale', () => {
+  for (const [home, prices, faq, setup, duration] of [
+    ['index','pricing','faq','setup-', /15[- ]days?\b/i],
+    ['tr','fiyatlar','sss','kurulum-', /15 gün/],
+  ]) {
+    assert.ok(read(home).match(/<div class="hero-actions">[\s\S]*?<\/div>/)[0].includes(`href="${prices}.html"`));
+    for (const file of [home, prices, faq, ...plans.map(p => setup + p.id)]) {
+      const html = read(file);
+      assert.match(html, duration);
+      assert.doesNotMatch(html, /14[- ](day|gün)/i);
+      assert.match(html, /no automatic charge|otomatik ödeme alınmaz/i);
+    }
+    assert.equal(read(prices).match(/15 (days|gün)<\/td>/g)?.length, plans.length);
   }
 });

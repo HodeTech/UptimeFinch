@@ -1,6 +1,6 @@
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
-import { plans } from './offers.mjs';
+import { plans, trialDays } from './offers.mjs';
 
 function formatPrice(t, plan) {
   const amount = '$' + plan.price;
@@ -47,7 +47,7 @@ function highlights(t, urls, format) {
         <p>${audience}</p>
         <div class="amount"><span>$${price}${startingAt?'+':''}</span> ${t('/ month','/ ay')}</div>
         <ul>${features.map(text => `<li>${icon('check')}${text}</li>`).join('')}</ul>
-        <a class="button ${i===1?'':'outline'}" href="${urls.contact}?plan=${id}">${t(`Ask about ${name}`, `${name} için görüşelim`)}</a>
+        <a class="button ${i===1?'':'outline'}" href="${urls[id]}">${t(`Preview ${name} setup`, `${name} kurulumunu incele`)}</a>
       </article>`;
     }).join('')}</div>`;
 }
@@ -70,7 +70,7 @@ function estimator(t, urls, fields) {
         ${plans.map((plan,i) => `<p ${i?'hidden':''}><strong>${plan.name}</strong>${formatPrice(t, plan)} ${t('/ month', '/ ay')}</p>`).join('')}
         <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed Scale capacity.', 'İhtiyacınız Scale kapasitesini aşıyor.')}</p>
         <p hidden>${t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
-        <a class="button" data-contact="${urls.contact}" href="${urls.contact}?plan=launch">${t('Discuss my plan', 'Paketi görüşelim')}</a>
+        <a class="button" data-custom="${urls.contact}?plan=custom" href="${urls.launch}">${t('Preview setup', 'Kurulumu incele')}</a>
         <span class="reason" hidden></span>
       </div>
       <button class="plain reset" type="reset">${t('Reset example', 'Örnek değerlere dön')}</button>
@@ -83,11 +83,13 @@ function comparison(t, fields, format) {
   const days = t('90 days','90 gün');
   const year = t('Up to 365 days', '365 güne kadar');
   rows.push(
+    [t('Free trial', 'Ücretsiz deneme'), ...plans.map(() => t(`${trialDays} days`, `${trialDays} gün`))],
     [t('Daily measurements', 'Günlük ölçümler'), days, days, days],
     [t('Incident archive', 'Olay arşivi'), ...plans.map(p=>p.archive===90 ? days : year)],
     [t('Branding','Markalama'), t('Logo and colors','Logo ve renkler'), t('Shared theme, no badge','Ortak tema, etiketsiz'), t('Per-page variants','Sayfaya özel temalar')],
     [t('Publishing', 'Yayın süreci'), t('Incident updates and corrections','Olay duyuruları ve düzeltmeler'), t('Templates and approvals','Şablonlar ve onaylar'), t('Templates and approvals','Şablonlar ve onaylar')],
-    [t('Onboarding','Kurulum'), t('Self-service','Kendi kendine kurulum'), t('Guided setup','Rehberli kurulum'), t('Migration assistance','Taşıma desteği')],
+    [t('Setup', 'Kurulum'), ...plans.map(() => t('Wizard or JSON', 'Sihirbaz veya JSON'))],
+    [t('Setup assistance','Kurulum desteği'), t('Self-service','Kendi kendine'), t('Guided setup','Rehberli kurulum'), t('Migration assistance','Taşıma desteği')],
     [t('Support','Destek'), t('Business hours','Mesai saatlerinde'), t('Priority in business hours','Mesai saatlerinde öncelikli'), t('By agreement','Sözleşmeye göre')],
   );
   return `<section class="comparison" id="compare">
@@ -115,6 +117,10 @@ export function pricing(t, urls) {
       t('UptimeFinch is in private testing. These are proposed monthly prices per organization in USD, before tax.', 'UptimeFinch kapalı test aşamasında. Kuruluş başına aylık ön fiyatlar ABD doları cinsindendir. Vergiler hariçtir.'),
       `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
     <div class="wrap inset">
+      <div class="trial-strip">
+        <strong>${t(`${trialDays} days free on every plan`, `Her pakette ${trialDays} gün ücretsiz deneme`)}</strong>
+        <p>${t('Once registration opens, each customer can try a platform once. The clock starts when your approved workspace is ready. No automatic charge.', 'Kayıt açıldığında her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
+      </div>
       ${highlights(t, urls, format)}
       ${estimator(t, urls, fields)}
       ${comparison(t, fields, format)}

@@ -14,6 +14,8 @@
 | **Shared platform and isolation** | The reference uses scoped environment stores and published host bindings. Private data, publishing roles and consent have existing synthetic checks. Production identity is still represented by one staff origin locally. Local evidence does not demonstrate provider behavior, shared quota fairness or an outside recovery publisher. | Phase 1 tests staged placement and failure recovery with separate portal trust, hosted least privilege, field-level publication and defensive access matrices. Phase 3 qualifies real operational paths and privacy review before the pilot. |
 | **Product packaging and retention** | The older data ownership text describes the original shared HodeTech organization. The commercial sponsorship proposal treats both products as separate customers. Some proposed package archive windows also extend beyond current published display. | Align the data ownership text with the commercial separation and preserve school privacy. Keep extended archives, advanced auth and private scopes conditional on retention, usability and operational proof. |
 
+The phase numbers in the historical observations above belong to the former four-phase plan. Use the [current mapping](../roadmap/commercial-readiness.md#work-packages) and [journey review](customer-journey.md) for follow-up.
+
 ## Competitive priorities
 
 | What buyers can get today | UptimeFinch action |

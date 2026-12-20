@@ -5,6 +5,8 @@ import { icon } from './icons.mjs';
 import { example } from './example.mjs';
 import { identity } from './identity.mjs';
 import { why, contactPage, closing } from './pages.mjs';
+import { plans } from './offers.mjs';
+import { setupPreview } from './setup.mjs';
 import { pricing } from './pricing.mjs';
 import { faq, faqPage } from './questions.mjs';
 
@@ -23,6 +25,7 @@ const links = tr => ({
   pricing: tr ? 'fiyatlar.html' : 'pricing.html',
   faq: tr ? 'sss.html' : 'faq.html',
   contact: tr ? 'iletisim.html' : 'contact.html',
+  ...Object.fromEntries(plans.map(({ id }) => [id, (tr ? 'kurulum-' : 'setup-') + id + '.html'])),
   brand: tr ? 'marka.html' : 'brand.html',
 });
 
@@ -107,7 +110,7 @@ function landing(t, urls) {
       <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
       <div class="hero-actions">
         <a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
-        <a class="button outline" href="#how">${t('How it works','Nasıl çalışır?')}</a>
+        <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
     ${example(t)}
@@ -123,7 +126,11 @@ function render(tr, page) {
   const t = (en, turkish) => tr ? turkish : en;
   const lang = t('en','tr');
   const urls = links(tr);
-  const [title, description] = {
+  const plan = plans.find(({ id }) => id === page);
+  const [title, description] = plan ? [
+    t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
+    t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
+  ] : {
     home: [t('Independent status pages and incident updates', 'Bağımsız durum sayfaları ve olay duyuruları'),
       t('Communicate service disruptions with independent status pages, daily history and service-specific updates.', 'Bağımsız durum sayfası, günlük hizmet geçmişi ve hizmete özel bildirimlerle müşterilerinizi bilgilendirin.')],
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
@@ -162,7 +169,7 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
   ${header(t,tr,page)}
-  ${renderers[page](t, urls)}
+  ${plan ? setupPreview(t, urls, plan) : renderers[page](t, urls)}
   <footer><div class="wrap">
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
     <span>© 2026 HodeTech</span>

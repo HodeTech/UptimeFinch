@@ -1,3 +1,4 @@
+import { trialDays } from './offers.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
 
@@ -10,6 +11,8 @@ function questions(t) {
         t('Each proposed plan includes a custom address such as status.example.com. The setup process verifies domain ownership and HTTPS before customers are directed there.', 'Her paket için status.example.com gibi özel bir adres öngörülüyor. Kullanıcılar yönlendirilmeden önce alan adı sahipliği ve HTTPS erişimi doğrulanır.')],
       ['setup', t('What do I need to integrate?', 'Entegrasyon için ne gerekiyor?'),
         t('Start with a list of services that customers recognize. For each one, decide whether your team will publish manually, check an HTTP endpoint or provide aggregated measurements.', 'Müşterilerin tanıdığı hizmetleri listeleyin. Her hizmet için elle duyuru yayımlama, HTTP kontrolü veya toplu ölçüm gönderme yöntemlerinden birini belirleyin.')],
+      ['review', t('What happens after I submit my setup?', 'Kurulumu gönderdikten sonra ne olacak?'),
+        t('Our team will check ownership and your service settings. During review you can track and edit your application. We’ll email you when the workspace is ready or a correction is needed. Publishing on your domain requires separate DNS and HTTPS checks.', 'Ekibimiz sahiplik ve hizmet ayarlarınızı kontrol edecek. İnceleme sırasında başvurunuzu takip edip düzeltebileceksiniz. Çalışma alanınız hazır olduğunda veya düzeltme gerektiğinde e-posta göndereceğiz. Kendi alan adınızda yayın için ayrıca DNS ve HTTPS kontrolleri gerekir.')],
       ['migration', t('Can I move an existing status page?', 'Mevcut durum sayfamı taşıyabilir miyim?'),
         t('We can assess your current provider, public history and subscription consent with you. Send approximate volumes first. Subscriber lists and credentials should stay out of the initial request.', 'Mevcut sağlayıcınızı, duyuru geçmişini ve abonelik izinlerini birlikte değerlendirebiliriz. İlk görüşme için yaklaşık sayılar yeterli. Abone listelerini ve giriş bilgilerini göndermeyin.')],
     ]],
@@ -35,7 +38,7 @@ function questions(t) {
       ['plan', t('How do I choose a plan?', 'Hangi paketi seçmeliyim?'),
         t('Use the plan finder to check page, team, subscription and email limits. Open the advanced options for domains, services and integrations. Contact us if you need custom capacity.', 'Paket seçimi aracında sayfa, ekip, abonelik ve e-posta sınırlarını kontrol edin. Alan adları, hizmetler ve entegrasyonlar için ek seçenekleri açın. Özel kapasite için bize yazın.')],
       ['trial', t('Is a trial available?', 'Deneme süresi var mı?'),
-        t('We’re planning a 14-day trial by invitation. Contact us to discuss eligibility. There is no automatic paid conversion.', 'Davetle 14 günlük deneme planlıyoruz. Katılım koşullarını görüşmek için bize yazın. Ücretli pakete geçiş otomatik gerçekleşmez.')],
+        t(`During private testing you can preview setup. Once registration opens, choose Launch, Team or Scale for one ${trialDays}-day trial. It starts when your approved workspace is ready. A different email or plan cannot restart the trial for the same customer and platform. There is no automatic charge.`, `Kapalı testte kurulum adımlarını inceleyebilirsiniz. Kayıt açıldığında Launch, Team ve Scale paketlerinde ${trialDays} günlük ücretsiz deneme sunulacak. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. E-posta veya paket değiştirmek aynı müşteriye aynı platform için yeni bir deneme hakkı vermez. Otomatik ödeme alınmaz.`)],
       ['terms', t('Are the prices final?', 'Fiyatlar kesinleşti mi?'),
         t('These are proposed monthly prices in USD per organization before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Kuruluş başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
       ['volume', t('How is email volume counted?', 'E-posta adedi nasıl hesaplanıyor?'),
@@ -50,7 +53,7 @@ function row([key, question, answer]) {
 
 export function faq(t, urls) {
   const items = questions(t).flatMap(([, entries]) => entries);
-  const featured = ['availability','gap','bars','scope','access'];
+  const featured = ['availability','gap','bars','scope','trial','access'];
   return `<section id="faq" class="wrap faq" aria-labelledby="faq-title">
     <div><h2 id="faq-title">${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
     <a class="more" href="${urls.faq}">${t('View all questions', 'Tüm sorular')}</a></div>

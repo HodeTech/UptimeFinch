@@ -1,0 +1,36 @@
+import { icon } from './icons.mjs';
+import { trialDays } from './offers.mjs';
+
+// Public, read-only walkthrough. Account details belong exclusively on management.
+export function setupPreview(t, urls, plan) {
+  const { id, name, seats, pages, components } = plan;
+  const steps = [
+    [t('Verify your account', 'Hesabınızı doğrulayın'),
+      t('Confirm your email, then scan a QR code with Google Authenticator or enter the setup key by hand. Enter a six-digit code to finish.', 'E-postanızı doğrulayın. Google Authenticator ile QR kodunu okutun veya kurulum anahtarını elle girin. Altı haneli kodla işlemi tamamlayın.')],
+    [t('Describe your services', 'Hizmetlerinizi tanımlayın'),
+      t('Use the wizard to name your page and add a service. Start with manual updates, an HTTPS check or aggregated data. Already have an UptimeFinch JSON file? Import it and review the same preview.', 'Sihirbazda sayfanıza ad verin ve ilk hizmeti ekleyin. Elle güncelleme, HTTPS kontrolü veya toplu ölçüm seçin. Hazır bir UptimeFinch JSON dosyanız varsa içe aktararak aynı önizlemeye ulaşabilirsiniz.')],
+    [t('Send for review', 'İncelemeye gönderin'),
+      t('Check the page in English and Turkish. Our team will review ownership and your configuration. You can track and correct your application while you wait. Review time costs no trial days.', 'Sayfanın Türkçe ve İngilizce görünümünü kontrol edin. Ekibimiz sahipliği ve ayarlarınızı incelerken başvurunuzu takip edebilir ve düzeltebilirsiniz. İnceleme süresi denemenizden düşmez.')],
+    [t('Open your workspace', 'Çalışma alanınıza geçin'),
+      t('We’ll email you when it’s ready. Invite teammates, rehearse an incident and follow the DNS and HTTPS checks to publish on your domain.', 'Çalışma alanınız hazır olduğunda size e-posta göndereceğiz. Ekibinizi davet edin, örnek bir olay duyurusu hazırlayın ve kendi alan adınızda yayın için DNS ve HTTPS kontrollerini izleyin.')],
+  ];
+  return `<main id="main" class="wrap setup-preview">
+    <div>
+      <p class="overline">${t('Setup preview', 'Kurulum önizlemesi')}</p>
+      <h1>${t(`Getting started <br>with <em>${name}.</em>`, `<em>${name}</em> ile <br>ilk adımlar.`)}</h1>
+      <p>${t('Registration is closed during private testing. Explore the steps below or contact us about a pilot.', 'Kapalı test sırasında kayıt alınmıyor. Kurulum adımlarını inceleyebilir veya pilot kullanım için bize yazabilirsiniz.')}</p>
+      <ol>${steps.map(([title, detail], index) => `<li><details name="setup" ${index ? '' : 'open'}>
+        <summary><span aria-hidden="true">0${index + 1}</span>${title}${icon('plus')}</summary>
+        <p>${detail}</p></details></li>`).join('')}</ol>
+    </div>
+    <aside aria-label="${t('Selected plan','Seçilen paket')}">
+      <h2>${name}</h2>
+      <p>${t(`${pages} status page${pages === 1 ? '' : 's'} · ${components} services per page · ${seats} seats`,
+        `${pages} durum sayfası · Sayfa başına ${components} hizmet · ${seats} ekip üyesi`)}</p>
+      <strong>${t(`${trialDays} days free`, `${trialDays} gün ücretsiz deneme`)}</strong>
+      <p>${t('Once per customer and platform, starting when the approved workspace is ready. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanı hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
+      <a class="button" href="${urls.contact}?plan=${id}">${icon('mail')}${t('Ask about a pilot', 'Pilot kullanım için yazın')}</a>
+      <a class="more" href="${urls.pricing}#${id}">${t('Compare plans', 'Paketleri karşılaştır')}</a>
+    </aside>
+  </main>`;
+}

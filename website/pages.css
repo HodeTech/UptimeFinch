@@ -45,6 +45,31 @@ footer nav { justify-content: center }
   box-shadow: 0 1.2rem 3.4rem -1.2rem #293e301a;
 }
 
+/* Plan selection and setup walkthrough */
+.trial-strip { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap: 1rem 2rem; padding: 1.2rem 1.6rem; border-radius: 1rem; background: var(--mist); margin-bottom: 1.5rem }
+.trial-strip strong { font-size: 1.12rem; letter-spacing: -.02em }
+.trial-strip p { font-size: .98rem }
+.interior:has(.setup-preview)::before { display: none }
+.setup-preview { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 2.25rem 9%; align-items: start; max-width: 66rem; margin-block: clamp(2rem,6vw,6rem) }
+.setup-preview h1 { font-size: clamp(3rem,6vw,5.65rem) }
+.setup-preview h1 + p { margin-top: 1.25rem; max-width: 48ch; font-size: 1.1rem }
+.setup-preview ol { padding: 0; list-style: none; margin: 2rem 0 0 }
+.setup-preview li { border-block-start: 1px solid #c9d6ce }
+.setup-preview summary { padding-block: 1.2rem; gap: .95rem; font-weight: 640; font-size: 1.12rem }
+.setup-preview summary span { color: var(--pine); font-size: .95rem; font-variant-numeric: tabular-nums }
+.setup-preview details p { padding: 0 0 1.4rem 2.1rem }
+.setup-preview aside { background: #fffefa; border: 1px solid var(--line); border-radius: 1.35rem; padding: clamp(1.25rem,3vw,2.2rem); overflow: hidden; box-shadow: 0 1.2rem 3rem -1.25rem #293e301a }
+.setup-preview aside::before { display: block; content: ""; margin: -2.3rem -2.3rem 1.6rem; height: clamp(9.5rem,16vw,13rem); background: url('assets/in-flight.webp') 100% center/cover }
+.setup-preview aside h2 { font-size: 2.7rem }
+.setup-preview aside strong { display: block; border-top: 1px solid var(--line); margin-block: 1.2rem .4rem; padding-top: 1.2rem; color: var(--pine) }
+.setup-preview aside .button { display: flex; text-align: center; margin-top: 1.5rem; padding-inline: .7rem }
+.setup-preview aside .more { display: block; text-align: center; margin-top: 1.1rem }
+@media (max-width: 52rem) {
+  .trial-strip, .setup-preview { grid-template-columns: minmax(0,1fr) }
+  .trial-strip { gap: .45rem; padding: 1.15rem }
+  .setup-preview { max-width: 34rem }
+}
+
 /* Prices, capacity and comparison */
 .tiers { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.5rem) }
 .tier { display: flex; flex-direction: column; padding: clamp(1.35rem,2.4vw,2.3rem) }

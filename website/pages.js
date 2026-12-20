@@ -37,7 +37,11 @@
         reason.textContent = t(`Above the ${lower} limit · ${labels}`, `${lower} sınırını aşan değerler · ${labels}`);
       }
       link.hidden = !valid;
-      link.href = link.dataset.contact + '?plan=' + (tiers[index]?.id ?? 'custom');
+      if (valid) {
+        const tier = tiers[index];
+        link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
+        link.textContent = tier ? t('Preview setup', 'Kurulumu incele') : t('Request a quote', 'Teklif iste');
+      }
     }
 
     form.addEventListener('input', estimate);

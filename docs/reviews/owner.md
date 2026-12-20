@@ -69,3 +69,9 @@ The owner authorized installing the Helsinki reader and temporary DNS with passw
 ## Product name · 2026-12-20
 
 The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. The owner registered `uptimefinch.com` and authorized the three password-protected [Helsinki test hostnames](../runbooks/helsinki-preview.md). Production activation remains separate.
+
+## Customer journey and trials
+
+**Owner direction · 2026-12-20.** Design the journey from plan selection to management signup, verified email, authenticator QR enrollment, guided or validated JSON setup, automatic workforce review and role-scoped operation. Before approval customers may correct only their own application. Include role-controlled customer, payment, trial, license, support, language and incident workflows. Every plan offers a single trial of at most 15 days per customer and platform, including across email changes. The owner will supply payment provider details later.
+
+The [journey](../product/customer-journey.md), [decision proposal](../decisions/11-customer-applications-and-trials.md) and [delivery sequence](../roadmap/commercial-readiness.md#delivery-phases) distinguish that direction from proposed implementation details such as starting the clock at usable workspace readiness and correcting dates inside the original cap. The existing no-charge sponsorships remain separate. This design does not open live registration, processing, service checks, publication or payments.

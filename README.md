@@ -6,6 +6,8 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 **Local reference implementation.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) covers 25 pilot tasks. The [verification matrix](docs/roadmap/verification.md) tracks production acceptance.
 
+**Customer journey design.** [Explore the offline prototype](docs/product/portal-preview.html) · [Signup to activation](docs/product/customer-journey.md) · [Customer and workforce portals](docs/product/portal-workspaces.md) · [Seven delivery phases](docs/roadmap/commercial-readiness.md#delivery-phases). The private UAT deployment still uses operator-created accounts.
+
 ## Start here
 
 - Working on Relavium? Read the [Portal handoff v0.2](docs/integrations/relavium.md) and [interface draft](docs/reference/contracts.md). Both teams can use fixtures independently.
