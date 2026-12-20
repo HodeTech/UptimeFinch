@@ -22,8 +22,7 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
   const cookie = issuer ? '__Host-finch-customer-oidc' : config.cookieSecure ? '__Host-finch-account' : 'finch-account-local';
   const session = (c: Context) => {
     const token = getCookie(c, cookie) ?? '';
-    issuer?.check(token);
-    return auth.session(token);
+    return auth.session(issuer ? issuer.resolve(token) : token);
   };
   const rotate = (c: Context, token: string) =>
     setCookie(c, cookie, token, {
@@ -41,7 +40,7 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
     await next();
   });
   mountPortalAssets(app);
-  issuer?.mount(app, 'customer', config.staffOrigin, cookie, (id, offer) => auth.issueLinkedAccount(id, offer));
+  issuer?.mount(app, 'customer', config.staffOrigin, cookie, (id, age, offer) => auth.issueLinkedAccount(id, age, offer));
   function check(s: Session, form: URLSearchParams) {
     ensure(safeEqualText(s.csrf, get(form)('csrf')), 403);
   }
@@ -158,6 +157,7 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
     const s = session(c);
     check(s, await readForm(c, 2048));
     auth.logout(s);
+    issuer?.forget(getCookie(c, cookie) ?? '');
     rotate(c, '');
     return c.redirect(view(c).url('/signin'), 303);
   });

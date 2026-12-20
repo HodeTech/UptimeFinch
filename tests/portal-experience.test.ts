@@ -23,7 +23,10 @@ test('Both private portals serve the official identity at their own origin, inde
     const result = await app.request(origin + login + '?lang=tr');
     assert.equal(result.status, 200);
     assert.equal(result.headers.get('cache-control'), 'no-store');
-    assert.match(result.headers.get('content-security-policy')!, /default-src 'none'.*img-src 'self'.*font-src 'self'/u);
+    assert.match(
+      result.headers.get('content-security-policy')!,
+      /default-src 'none'.*img-src 'self'.*font-src 'self'/u
+    );
     const html = await result.text();
     assert.ok(html.includes(label));
     assert.match(html, /href="\/ui\/portal.css"/u);
@@ -70,6 +73,24 @@ test('Localized navigation preserves admin search and limits finance controls to
   j.billing.accept(j.one.id, j.billing.quote(j.one.id, j.one.owner).invoice, j.one.owner);
   const finance = await get(1, '/office?lang=tr&tab=finance');
   assert.match(finance, /Test ödeme sonucu[^<]+<select name="kind" required><option value="" selected>Sonuç seçin/u);
+  assert.match(finance, /Fatura geçmişi/u);
+  for (let i = 1; i <= 25; i++) {
+    j.ops.db.run(
+      `INSERT INTO orders SELECT ?,id,catalog,plan,amount,currency,issued-?,expires,accepted,
+      'cancelled',period_start,period_end,version,refunded,NULL FROM orders WHERE id=? AND status='pending'`,
+      ['old-' + i, i, j.one.id]
+    );
+  }
+  const history = '/office?tab=finance&lang=tr&id=' + j.one.id;
+  assert.match(await get(1, history), /Sonraki sayfa/u);
+  const last = await get(1, history + '&page=2');
+  assert.match(last, /old-25/u);
+  assert.doesNotMatch(last, /old-24|Sonraki sayfa/u);
+  assert.match(last, /Önceki sayfa/u);
+  assert.equal(
+    (await desk.request(staff + history, { headers: { cookie: 'finch-desk-local=' + tokens[0] } })).status,
+    403
+  );
   const enrollment = await (await desk.request(staff + '/staff/enroll?lang=tr')).text();
   assert.doesNotMatch(enrollment, /href="\?lang=en"/u);
   j.desk.db.run("DELETE FROM capabilities WHERE subject=? AND role<>'support'", [first.userId]);
@@ -154,15 +175,18 @@ test('Expired accounts can inspect settings, reach help and request closure with
 
 test('Queue navigation preserves view and locale and shows accurate expiry down to the last minute', async () => {
   const app = new Hono();
-  app.get('/', c => {
+  app.get('/', (c) => {
     const ui = view(c);
     const path = '/workspace?id=demo&tab=incident&draft=saved';
-    return c.html([
-      pageLinks(ui, path, 0, false), pageLinks(ui, path, 25, false),
-      ...[86400000, 86399999, 60000, 59999, 0].map(ms => deadline(ui, ms, 0, 'Europe/Istanbul')),
-    ].join(''));
+    return c.html(
+      [
+        pageLinks(ui, path, 0, false),
+        pageLinks(ui, path, 25, false),
+        ...[86400000, 86399999, 60000, 59999, 0].map((ms) => deadline(ui, ms, 0, 'Europe/Istanbul')),
+      ].join('')
+    );
   });
-  for (const lang of ['en','tr']) {
+  for (const lang of ['en', 'tr']) {
     const html = await (await app.request('/?lang=' + lang)).text();
     assert.ok(html.includes('id=demo&amp;tab=incident&amp;draft=saved&amp;page=1&amp;lang=' + lang));
     assert.match(html, /rel="prev"/u);

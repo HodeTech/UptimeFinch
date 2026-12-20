@@ -105,6 +105,7 @@ export class Billing {
       CREATE TABLE IF NOT EXISTS provider_events(event TEXT PRIMARY KEY,invoice TEXT,digest TEXT,at INTEGER,result TEXT);
       CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,invoice TEXT,id TEXT,at INTEGER,kind TEXT,
         transaction_id TEXT UNIQUE,amount INTEGER,currency TEXT,version INTEGER);
+      CREATE INDEX IF NOT EXISTS journal_invoice ON journal(invoice,seq);
       CREATE INDEX IF NOT EXISTS journal_customer ON journal(id,seq);
       CREATE TABLE IF NOT EXISTS checkout_scope(invoice TEXT PRIMARY KEY,accounts TEXT,actor TEXT);
       CREATE TABLE IF NOT EXISTS sponsorships(id TEXT PRIMARY KEY,reference TEXT UNIQUE,owner TEXT,reviewer TEXT,starts INTEGER,until INTEGER);

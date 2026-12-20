@@ -29,7 +29,7 @@ interface Attempt {
   lang: 'en' | 'tr';
   offer?: Profile['plan'];
 }
-type Issue = (id: string, offer?: Profile['plan']) => string;
+type Issue = (id: string, ageMs: number, offer?: Profile['plan']) => string;
 const lifetime = 300;
 const credentials = { httpOnly: true, secure: true, path: '/' } as const;
 const checked = (raw: string | undefined) => {
@@ -46,7 +46,7 @@ export class PortalLogin {
   readonly #client: oidc.Configuration;
   readonly #links = new Map<string, Link>();
   readonly #attempts = new Map<string, Attempt>();
-  readonly #sessions = new Map<string, { subject: string; expires: number }>();
+  readonly #sessions = new Map<string, { subject: string; expires: number; local: string }>();
   readonly #redirect: string;
   readonly #assurance: string;
   readonly #portal: Portal;
@@ -93,10 +93,14 @@ export class PortalLogin {
     this.#links.delete(subject);
     for (const [key, s] of this.#sessions) if (s.subject === subject) this.#sessions.delete(key);
   }
-  check(token: string) {
+  forget(token: string) {
+    this.#sessions.delete(sha256Hex(token));
+  }
+  resolve(token: string) {
     const key = sha256Hex(token);
     const grant = this.#sessions.get(key);
     ensure(grant && grant.expires > Date.now() && this.#links.has(grant.subject), 401);
+    return grant.local;
   }
   #prune() {
     const now = Date.now();
@@ -108,7 +112,11 @@ export class PortalLogin {
   async #start(c: Context, cookie: string) {
     this.#prune();
     const key = oidc.randomState();
-    const p = c.req.query('plan') ?? '';
+    const query = new URL(c.req.url).searchParams;
+    const p = query.get('plan') ?? '';
+    ensure(query.getAll('lang').length <= 1 && (!query.has('lang') || query.get('lang') === view(c).lang));
+    ensure(query.getAll('plan').length <= 1 && (!query.has('plan') || plan(p)));
+    this.#attempts.delete(sha256Hex(getCookie(c, cookie) ?? ''));
     const attempt: Attempt = {
       state: oidc.randomState(),
       nonce: oidc.randomNonce(),
@@ -162,12 +170,17 @@ export class PortalLogin {
       );
       const link = this.#links.get(claims.sub);
       ensure(link && link.expires > now && this.#sessions.size < 4096);
-      const token = issue(link.account, attempt.offer);
-      this.#sessions.set(sha256Hex(token), { subject: link.subject, expires: Math.min(link.expires, now + 1800000) });
+      const token = oidc.randomState();
+      const local = issue(link.account, Math.max(0, now - claims.auth_time * 1000), attempt.offer);
+      this.#sessions.set(sha256Hex(token), {
+        local,
+        subject: link.subject,
+        expires: Math.min(link.expires, now + 1800000),
+      });
       return { lang, token };
     } catch {
       // Never render or log authorization parameters, provider errors or identity data.
-      return { lang, token: null };
+      return { lang, token: null, offer: attempt?.offer };
     }
   }
   mount(app: Hono, portal: Portal, origin: string, name: string, issue: Issue) {
@@ -177,17 +190,22 @@ export class PortalLogin {
     const cookie = name + '-login';
     app.get(login, (c) => this.#start(c, cookie));
     app.get('/identity/callback', async (c) => {
-      const { lang, token } = await this.#finish(c, cookie, issue);
+      const { lang, token, offer } = await this.#finish(c, cookie, issue);
       if (token) setCookie(c, name, token, { ...credentials, sameSite: 'Strict', maxAge: 1800 });
-      return c.redirect('/identity/' + (token ? 'complete' : 'retry') + '?lang=' + lang, 303);
+      return c.redirect(
+        '/identity/' + (token ? 'complete' : 'retry') + '?lang=' + lang + (offer ? '&plan=' + offer : ''),
+        303
+      );
     });
     // A same-site navigation sends the Strict session cookie after the external redirect.
     for (const done of [false, true]) {
       app.get(done ? '/identity/complete' : '/identity/retry', (c) => {
         const { page, t, link } = view(c, '', staff);
+        const p = c.req.query('plan') ?? '';
+        const retry = !staff && plan(p) ? login + '?plan=' + p : login;
         return c.html(
           page(
-            done ? t('Sign-in complete', 'Giriş tamamlandı') : t('Sign-in paused', 'Giriş tamamlanamadı'),
+            done ? t('Continue to the portal', 'Panele devam edin') : t('Sign-in paused', 'Giriş tamamlanamadı'),
             done
               ? link(staff ? '/staff' : '/resume', t('Continue', 'Devam et'), true)
               : '<p>' +
@@ -196,7 +214,7 @@ export class PortalLogin {
                     'Bağlı hesabınızla tekrar deneyin. Sorun sürerse destek ekibine başvurun.'
                   ) +
                   '</p>' +
-                  link(login, t('Try again', 'Tekrar dene'), true),
+                  link(retry, t('Try again', 'Tekrar dene'), true),
             true
           ),
           done ? 200 : 401

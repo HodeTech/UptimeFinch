@@ -92,7 +92,8 @@ export class Desk {
     readonly channel: ReturnType<typeof reviewChannel>
   ) {
     this.db = access.stores.registry;
-    this.db.exec(`CREATE TABLE IF NOT EXISTS capabilities(subject TEXT,role TEXT,expires INTEGER,PRIMARY KEY(subject,role));
+    this.db
+      .exec(`CREATE TABLE IF NOT EXISTS capabilities(subject TEXT,role TEXT,expires INTEGER,PRIMARY KEY(subject,role));
       CREATE TABLE IF NOT EXISTS inbox(id TEXT,version INTEGER,digest TEXT,at INTEGER,assigned TEXT,reviewed INTEGER,
         proof TEXT,grant_id TEXT,approved TEXT,closed INTEGER,PRIMARY KEY(id,version));
       CREATE TABLE IF NOT EXISTS task_search(id TEXT,version INTEGER,keywords TEXT,PRIMARY KEY(id,version));
@@ -122,7 +123,10 @@ export class Desk {
         ]);
         if (summary.version === row.version && ['placing', 'submitted'].includes(summary.state)) {
           const current = this.db.get<Task>('SELECT * FROM inbox WHERE id=? AND version=?', [row.id, row.version])!;
-          this.db.run('UPDATE inbox SET closed=NULL WHERE id=? AND version=? AND closed IS NOT NULL', [row.id, row.version]);
+          this.db.run('UPDATE inbox SET closed=NULL WHERE id=? AND version=? AND closed IS NOT NULL', [
+            row.id,
+            row.version,
+          ]);
           if (summary.state === 'placing') {
             const placement = this.channel.reservation(row.id);
             ensure(placement, 409);
@@ -158,7 +162,11 @@ export class Desk {
     this.cursor = page.length < 25 ? '' : page.at(-1)!.id;
   }
   has(subject: string, role: Capability) {
-    return !!this.db.get('SELECT 1 FROM capabilities WHERE subject=? AND role=? AND expires>?', [subject, role, this.now]);
+    return !!this.db.get('SELECT 1 FROM capabilities WHERE subject=? AND role=? AND expires>?', [
+      subject,
+      role,
+      this.now,
+    ]);
   }
   allow(s: StaffSession, role: Capability, fresh = false) {
     if (fresh) this.access.requireFresh(s);
@@ -259,16 +267,41 @@ export class Desk {
   }
 }
 import { navigation, landing, searchKey, type portfolio } from './portfolio.ts';
-export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>, issuer?: import('./federation.ts').PortalLogin) {
+export function workforce(
+  desk: Desk,
+  extension?: ReturnType<typeof portfolio>,
+  issuer?: import('./federation.ts').PortalLogin
+) {
   const app = new Hono();
   const { access } = desk;
   const { user } = mountStaffSession(app, access, 'finch-desk', issuer);
-  extension?.mount(app, user);
+  extension?.mount(app, user, !!issuer);
   app.onError((e, c) => failure(e, c, true));
   app.get('/', (c) => c.redirect(view(c).url('/staff/login'), 303));
   app.get('/staff', (c) => {
     const s = user(c),
       { t, form, link, page, lang, time } = view(c, s.csrf, true);
+    if (
+      issuer &&
+      (!access
+        .grants(s.userId)
+        .some((g) => g.orgId === PLATFORM_SCOPE.orgId && g.role === 'org_admin' && !g.productId) ||
+        landing(desk, s) === '/staff/custody/claim')
+    ) {
+      return c.html(
+        page(
+          t('Access pending', 'Erişim bekleniyor'),
+          '<p>' +
+            t(
+              'Ask your workforce administrator to assign the required permissions.',
+              'Gerekli yetkileri tanımlaması için ekip yöneticinizle iletişime geçin.'
+            ) +
+            '</p>',
+          true
+        ),
+        403
+      );
+    }
     if (s.recoveryRequired) return c.redirect(view(c).url('/staff/rotate'), 303);
     if (!access.grants(s.userId).some((g) => g.orgId === PLATFORM_SCOPE.orgId && g.role === 'org_admin'))
       return c.redirect(view(c).url('/staff/custody/claim'), 303);
@@ -286,13 +319,24 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>, 
       WHERE closed IS NULL AND (at,id)>(?,?) AND instr(s.keywords,?)>0 AND
       ((? AND (assigned IS NULL OR assigned=?)) OR (? AND reviewed IS NOT NULL AND assigned<>?))
       ORDER BY at,id LIMIT 26`,
-      [cursor, after, term, Number(desk.has(s.userId, 'review')), s.userId, Number(desk.has(s.userId, 'approve')), s.userId]
+      [
+        cursor,
+        after,
+        term,
+        Number(desk.has(s.userId, 'review')),
+        s.userId,
+        Number(desk.has(s.userId, 'approve')),
+        s.userId,
+      ]
     );
     const last = rows[24];
     const first = after ? link('/staff?q=' + encodeURIComponent(q), t('First page', 'İlk sayfa')) : '';
     const more =
       rows.length > 25 && last
-        ? link('/staff?at=' + last.at + '&after=' + last.id + '&q=' + encodeURIComponent(q), t('Next page', 'Sonraki sayfa'))
+        ? link(
+            '/staff?at=' + last.at + '&after=' + last.id + '&q=' + encodeURIComponent(q),
+            t('Next page', 'Sonraki sayfa')
+          )
         : '';
     const cards: string[] = [];
     for (const r of rows.slice(0, 25)) {
@@ -318,7 +362,9 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>, 
             ? link('/decision?id=' + r.id, t('Review', 'İncele'))
             : form(
                 '/decision',
-                hidden('id', r.id) + hidden('version', r.version) + submit(t('Claim review', 'İncelemeyi üstlen'), 'claim')
+                hidden('id', r.id) +
+                  hidden('version', r.version) +
+                  submit(t('Claim review', 'İncelemeyi üstlen'), 'claim')
               )
         }</article>`);
     }
@@ -329,8 +375,10 @@ export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>, 
         <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${first} ${more}</section>`,
         {
           nav: extension
-            ? navigation(desk, s, view(c, s.csrf, true))
-            : link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri')),
+            ? navigation(desk, s, view(c, s.csrf, true), undefined, !!issuer)
+            : issuer
+              ? ''
+              : link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri')),
           meta: time(desk.now),
         }
       )

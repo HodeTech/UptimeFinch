@@ -46,7 +46,7 @@ export function landing(desk: Desk, s: StaffSession) {
   const tab = Object.keys(areaRole).find((key) => allowed(desk, s, key));
   return tab ? '/office?tab=' + tab : '/staff/custody/claim';
 }
-export function navigation(desk: Desk, s: StaffSession, ui: View, current?: Area) {
+export function navigation(desk: Desk, s: StaffSession, ui: View, current?: Area, managed = false) {
   return (
     (allowed(desk, s, 'seats')
       ? ui.destination('applications', '/staff', ui.t('Applications', 'Başvurular'), !current)
@@ -55,7 +55,9 @@ export function navigation(desk: Desk, s: StaffSession, ui: View, current?: Area
       .filter(([k]) => allowed(desk, s, k))
       .map(([k, name]) => ui.destination(k, '/office?tab=' + k, name, k === current))
       .join('') +
-    ui.destination('custody', '/staff/custody/claim', ui.t('Recovery assignments', 'Kurtarma görevleri'))
+    (managed
+      ? ''
+      : ui.destination('custody', '/staff/custody/claim', ui.t('Recovery assignments', 'Kurtarma görevleri')))
   );
 }
 function authorized(desk: Desk, actor: string, role: Capability) {
@@ -95,9 +97,11 @@ function terms(ops: Operations, id: string, actor: string, ui: View, send: Send)
       .join('')}`;
 }
 function finances(ops: Operations, id: string, ui: View, send: Send) {
-  const orders = ops.billing.history(id),
-    { t } = ui;
+  const open = ops.billing.unsettled(id);
+  const orders = open ? [open] : [];
+  const { t } = ui;
   return (
+    ui.link('/office?tab=finance&id=' + id, t('Invoice history', 'Fatura geçmişi')) +
     invoices(orders, ui, ops.billing) +
     orders
       .filter((o) => ['pending', 'failed'].includes(o.status))
@@ -227,9 +231,11 @@ export function portfolio(ops: Operations, desk: Desk) {
       desk.access.matchesGrant(approver, pair.second_grant, PLATFORM_SCOPE, 'org_admin')
     );
   };
-  desk.db.exec('CREATE TABLE IF NOT EXISTS seat_reviews(request TEXT PRIMARY KEY,actor TEXT,grant_id TEXT,expires INTEGER)');
+  desk.db.exec(
+    'CREATE TABLE IF NOT EXISTS seat_reviews(request TEXT PRIMARY KEY,actor TEXT,grant_id TEXT,expires INTEGER)'
+  );
   return {
-    mount(app: Hono, user: (c: Context) => StaffSession) {
+    mount(app: Hono, user: (c: Context) => StaffSession, managed = false) {
       app.get('/office', (c) => {
         const s = user(c),
           ui = view(c, s.csrf, true),
@@ -290,10 +296,10 @@ export function portfolio(ops: Operations, desk: Desk) {
             )
           )
             .map((r) => {
-              const prior = desk.db.get<{ actor: string }>('SELECT actor FROM seat_reviews WHERE request=? AND expires>?', [
-                r.request,
-                desk.now,
-              ]);
+              const prior = desk.db.get<{ actor: string }>(
+                'SELECT actor FROM seat_reviews WHERE request=? AND expires>?',
+                [r.request, desk.now]
+              );
               const button = prior
                 ? desk.has(s.userId, 'approve') && prior.actor !== s.userId
                   ? send('seat-confirm', t('Approve', 'Onayla'), hidden('request', r.request))
@@ -304,7 +310,19 @@ export function portfolio(ops: Operations, desk: Desk) {
               return `<section><h2>${esc(ops.apps.get(r.id).domain)} · ${roleNames(ui)[r.role]}</h2><p>${esc(r.email)} · ${ui.time(r.expires)}</p>${button}</section>`;
             })
             .join('');
-        else
+        else if (tab === 'finance' && c.req.query('id')) {
+          const account = ops.apps.get(c.req.query('id')!);
+          ensure(account.state === 'ready', 403);
+          const path = '/office?tab=finance&id=' + account.id;
+          const history = ops.billing.history(account.id, offset);
+          html =
+            ui.link('/office?tab=finance', t('Back to finance', 'Finansa dön')) +
+            `<section><h2>${esc(account.domain)} · ${t('Invoice history', 'Fatura geçmişi')}</h2>` +
+            (invoices(history.slice(0, 25), ui, ops.billing) ||
+              t('No invoices on this page.', 'Bu sayfada fatura yok.')) +
+            pageLinks(ui, path, offset, history.length > 25) +
+            '</section>';
+        } else
           html = directory(
             ops,
             tab,
@@ -315,7 +333,7 @@ export function portfolio(ops: Operations, desk: Desk) {
             c.req.query('filter') ?? 'all',
             c.req.query('after') ?? ''
           );
-        if (tab === 'finance') {
+        if (tab === 'finance' && !c.req.query('id')) {
           const issues = ops.db.all<{ at: number; reason: string; digest: string }>(
             `SELECT d.* FROM discrepancies d LEFT JOIN provider_events p ON p.digest=d.digest WHERE p.result IS NULL OR p.result='held' ORDER BY d.at DESC LIMIT 25`
           );
@@ -324,14 +342,14 @@ export function portfolio(ops: Operations, desk: Desk) {
               `<details><summary>${t('Reconciliation holds', 'Bekleyen mutabakatlar')}</summary>${issues.map((i) => `<article>${ui.time(i.at)} · ${esc(i.reason)} · ${esc(i.digest.slice(0, 12))}</article>`).join('')}</details>` +
               html;
         }
-        if (['audit','operations','seats'].includes(tab)) {
+        if (['audit', 'operations', 'seats'].includes(tab)) {
           html += pageLinks(ui, '/office?tab=' + tab, offset, more);
         }
         return c.html(
           page(
             names(ui)[tab],
             html || `<section class="empty">${t('No work in this queue.', 'Kuyrukta görev yok.')}</section>`,
-            { nav: navigation(desk, s, ui, tab), meta: ui.time(ops.now) }
+            { nav: navigation(desk, s, ui, tab, managed), meta: ui.time(ops.now) }
           )
         );
       });
@@ -383,7 +401,8 @@ export function portfolio(ops: Operations, desk: Desk) {
         } else if (tab === 'trial' && action === 'confirm')
           ops.billing.confirm(request, actor, (subject) => authorized(desk, subject, 'trial'));
         else if (tab === 'support' && action === 'claim') ops.claim(f('ticket'), actor);
-        else if (tab === 'support' && action === 'reply') ops.reply(f('ticket'), version, actor, true, f('kind'), f('body'));
+        else if (tab === 'support' && action === 'reply')
+          ops.reply(f('ticket'), version, actor, true, f('kind'), f('body'));
         else if (tab === 'finance' && action === 'settle') {
           const kind = f('kind');
           ensure(kind === 'settled' || kind === 'failed' || kind === 'cancelled');

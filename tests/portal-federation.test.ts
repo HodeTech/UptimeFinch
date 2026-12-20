@@ -3,6 +3,8 @@ import test from 'node:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { PortalLogin, type Trust } from '../src/journey/federation.ts';
 import { management } from '../src/journey/management.ts';
+import { Operations } from '../src/journey/operations.ts';
+import { portfolio } from '../src/journey/portfolio.ts';
 import { workforce } from '../src/journey/review.ts';
 import { journey } from './support/journey.ts';
 import { randomToken } from '../src/lib/crypto.ts';
@@ -98,7 +100,9 @@ test('A2 linked customer sign-in binds issuer, nonce, subject, assurance, plan, 
   );
   assert.equal((await app.request(p.origin + '/signup')).status, 404);
   assert.equal((await app.request(p.origin + p.login, { method: 'POST', headers: { origin: p.origin } })).status, 404);
-  const retry = '/identity/retry?lang=tr';
+  const retry = '/identity/retry?lang=tr&plan=scale';
+  assert.match(await (await app.request(p.origin + retry)).text(), /signin\?plan=scale&amp;lang=tr/u);
+  assert.equal((await app.request(p.origin + '/signin?plan=scale&plan=team')).status, 422);
   for (const bad of [
     { sub: 'new' },
     { nonce: 'other' },
@@ -115,11 +119,25 @@ test('A2 linked customer sign-in binds issuer, nonce, subject, assurance, plan, 
   const callback = await p.begin(app);
   const cookie = issued(await callback());
   assert.match((await callback()).headers.get('location')!, /retry/u);
-  const session = j.auth.session(cookie.split('=')[1]!);
+  const handle = cookie.split('=')[1]!;
+  assert.throws(() => j.auth.session(handle));
+  const session = j.auth.session(p.auth.resolve(handle));
   assert.equal(session.subject, user.owner);
   assert.equal(j.auth.intent(session), 'scale');
   const resume = () => app.request(p.origin + '/resume?lang=tr', { headers: { cookie } });
   assert.equal((await resume()).headers.get('location'), '/applications?lang=tr');
+  const older = issued(await (await p.begin(app, { auth_time: Math.floor(Date.now() / 1000) - 295 }))());
+  const oldHandle = older.split('=')[1]!;
+  const oldSession = j.auth.session(p.auth.resolve(oldHandle));
+  j.advance(6000);
+  assert.throws(() => j.auth.fresh(oldSession, ''));
+  const signout = await app.request(p.origin + '/logout', {
+    method: 'POST',
+    headers: { cookie: older, origin: p.origin },
+    body: new URLSearchParams({ csrf: oldSession.csrf }),
+  });
+  assert.equal(signout.status, 303);
+  assert.throws(() => p.auth.resolve(oldHandle));
   p.auth.revoke('linked');
   assert.equal((await resume()).status, 401);
 });
@@ -128,12 +146,17 @@ test('A2 workforce requires the dedicated assurance and an active account outsid
   const j = journey(t, true);
   const { first } = await j.workforce();
   const p = await provider('workforce', first.userId);
-  const app = workforce(j.desk, undefined, p.auth);
+  const app = workforce(j.desk, portfolio(new Operations(j.apps), j.desk), p.auth);
   const callback = await p.begin(app, { acr: 'mfa' });
   assert.match((await callback()).headers.get('location')!, /retry/u);
   const cookie = issued(await (await p.begin(app))());
   const home = () => app.request(p.origin + '/staff', { headers: { cookie } });
   assert.equal((await home()).status, 200);
+  assert.doesNotMatch(await (await home()).text(), /custody\/claim/u);
+  j.desk.db.run('DELETE FROM capabilities WHERE subject=?', [first.userId]);
+  const pending = await home();
+  assert.equal(pending.status, 403);
+  assert.match(await pending.text(), /Sign out/u);
   assert.equal((await app.request(p.origin + '/staff/recover')).status, 404);
   j.desk.db.run('UPDATE staff_users SET recovery_pending=1 WHERE id=?', [first.userId]);
   assert.equal((await home()).status, 401);

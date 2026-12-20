@@ -317,11 +317,13 @@ export class StaffAccess {
       [step, row.id, step]).changes === 1;
   }
 
-  issueLinkedAccount(id: string) {
+  issueLinkedAccount(id: string, ageMs: number) {
     return this.db.transaction(() => {
       const user = this.db.get("SELECT 1 FROM staff_users WHERE id=? AND status='active' AND recovery_pending=0", [id]);
       if (!user) throw new AppError(403, 'scope', 'account unavailable');
       const issued = this.issue(id, false);
+      this.db.run('UPDATE sessions SET last_verified_at=? WHERE id=?',
+        [formatUtc(Math.floor((this.now - ageMs) / SECOND_MS) * SECOND_MS), issued.session.id]);
       this.audit.record({ scope: {}, actor: { type: 'staff', id }, action: 'staff.federated',
         targetType: 'staff', targetId: id, outcome: 'allowed' }, 'registry');
       return issued.token;

@@ -53,12 +53,11 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
   });
 
   mountPortalAssets(app);
-  issuer?.mount(app, 'workforce', config.staffOrigin, sessionCookie, (id) => access.issueLinkedAccount(id));
+  issuer?.mount(app, 'workforce', config.staffOrigin, sessionCookie, (id, age) => access.issueLinkedAccount(id, age));
 
   function user(c: Context) {
     const token = getCookie(c, sessionCookie) ?? '';
-    issuer?.check(token);
-    return access.authenticate(token);
+    return access.authenticate(issuer ? issuer.resolve(token) : token);
   }
 
   function checkOrigin(c: Context): void {
@@ -143,6 +142,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     const form = await readForm(c, 4096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     access.logout(session);
+    issuer?.forget(getCookie(c, sessionCookie) ?? '');
     deleteCookie(c, sessionCookie, cookieSettings);
     return c.redirect(`/staff/login${localized(c).suffix}`, 303);
   });
