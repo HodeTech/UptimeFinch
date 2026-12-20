@@ -608,13 +608,48 @@ test('J10 affected services survive draft, language switch, review, publication 
     assert.equal(entry?.text, item[lang]);
   }
   const timeline = await (await web.request(url.href, { headers })).text();
-  assert.match(timeline, /Arama \(search\) · #1 · [^<]+ · Hizmetler inceleniyor<\/option>/u);
+  assert.match(timeline, /#1 · Hizmetler inceleniyor · [^<]+ \+1 · [^<]+<\/option>/u);
+  assert.match(timeline, /<article>#1 · İnceleniyor/u);
+  assert.match(timeline, /<label lang="tr">Türkçe<textarea/u);
+  assert.match(timeline, /<label lang="en">English<textarea/u);
   const correction = { ...item, source: 1, en: 'Corrected', tr: 'Düzeltildi' };
-  pages.approve(id, admin, pages.propose(id, responder, 'article', 2, JSON.stringify(correction)));
+  body.set('report', item.report);
+  body.set('source', '1');
+  body.set('revision', '2');
+  body.set('en', correction.en);
+  body.set('tr', correction.tr);
+  body.set('key', 'search');
+  const blocked = await post();
+  assert.equal(blocked.status, 303);
+  const recovered = new URL(blocked.headers.get('location')!, headers.origin);
+  assert.equal(recovered.searchParams.get('issue'), 'notice');
+  const recoverHtml = await (await web.request(recovered.href, { headers })).text();
+  assert.match(recoverHtml, /Taslak kaydedildi. İlk hizmet seçimini/u);
+  assert.match(recoverHtml, /Düzeltildi<\/textarea>/u);
+  assert.match(recoverHtml, /<details open><summary>Bakım/u);
+  assert.match(recoverHtml, /value="search" checked/u);
+  assert.doesNotMatch(recoverHtml, /value="main" checked/u);
+  const pending = () =>
+    pages.db.get<{ request: string }>(
+      "SELECT request FROM page_proposals WHERE kind='article' AND id=? AND applied IS NULL",
+      [id]
+    );
+  assert.equal(pending(), undefined);
+  body.append('key', 'main');
+  assert.equal((await post()).status, 303);
+  const review = await (
+    await web.request(headers.origin + '/workspace?lang=tr&id=' + id, {
+      headers: { cookie: 'finch-account-local=' + admin.raw },
+    })
+  ).text();
+  assert.match(review, /Düzeltilen sürüm #1/u);
+  assert.match(review, /Önceki hizmetler · [^<]+ \(main\), Arama \(search\)/u);
+  assert.match(review, /Önerilen hizmetler · Arama \(search\), [^<]+ \(main\) · İnceleniyor/u);
+  pages.approve(id, admin, pending()!.request);
   pages.tick();
   for (const lang of ['en', 'tr'] as const) {
     const amendment = runtime.snapshots.read(binding, lang).history.updates.find((u) => u.correctionOf === 1);
-    assert.deepEqual(amendment?.keys, item.keys);
+    assert.deepEqual(amendment?.keys, [...item.keys].reverse());
     assert.equal(amendment?.text, correction[lang]);
   }
 });
@@ -696,4 +731,42 @@ test('J10 a full service set and two maximal quoted translations fit private dra
   pages.compose(one.id, responder.subject, input, false);
   assert.deepEqual(JSON.parse(pages.drafts(one.id, responder.subject)[0]!.content), input);
   assert.throws(() => pages.compose(one.id, responder.subject, { ...input, next: 'a'.repeat(17000) }, false));
+});
+test('J10 limits report choices to the timeline page and preserves an older draft selection', async (t) => {
+  const { one, pages, apps, team, advance } = await setup(t, true);
+  const { admin, responder } = await team();
+  const { id } = one;
+  const first = ref();
+  const reports = Array.from({ length: 13 }, () => ref());
+  for (let index = 0; index < 26; index++) {
+    if (index === 15) advance(minute);
+    const item: Article = {
+      report: index === 0 ? first : reports[Math.floor((index - 1) / 2)]!,
+      stage: 'investigating',
+      keys: ['main', 'search'],
+      en: 'Issue ' + index,
+      tr: 'Olay ' + index,
+      next: pages.suggestedNext(),
+      notify: false,
+    };
+    pages.approve(id, admin, pages.propose(id, responder, 'article', 2 * index, JSON.stringify(item)));
+  }
+  const draft = pages.compose(id, responder.subject, { report: first, keys: ['main', 'search'], tr: 'Düzeltme' }, false);
+  const web = management(apps, pages);
+  const url = 'http://localhost:8787/workspace?id=' + id + '&lang=tr&tab=incident';
+  const choices = async (query: string) => {
+    const response = await web.request(url + query, { headers: { cookie: 'finch-account-local=' + responder.raw } });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    const options = html.match(/<select name="report">([\s\S]+?)<\/select>/u)?.[1];
+    assert.ok(options);
+    return options;
+  };
+  const recent = await choices('');
+  assert.equal(recent.match(/<option /gu)?.length, 14);
+  assert.ok(!recent.includes(first));
+  assert.ok((await choices('&page=2')).includes(first));
+  const restored = await choices('&draft=' + draft);
+  assert.ok(restored.includes('value="' + first + '" selected'));
+  assert.equal(restored.match(/<option /gu)?.length, 15);
 });

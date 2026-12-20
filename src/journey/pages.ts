@@ -13,7 +13,7 @@ import type { createRuntime } from '../runtime.ts';
 import { bindingIdentity, PublishedBindings } from '../services/bindings.ts';
 import { Consent } from '../services/consent.ts';
 import { Delivery } from '../services/delivery.ts';
-import { Editorial } from '../services/editorial.ts';
+import { Editorial, reviewedSource } from '../services/editorial.ts';
 import type { Change, Controls } from '../services/controls.ts';
 import type { StaffSession, StaffAccess } from '../services/staff.ts';
 import { Retirement } from '../services/retirement.ts';
@@ -38,6 +38,7 @@ export interface Proposal {
   applied: number | null;
 }
 export interface Article {
+  previousKeys?: string[];
   audience?: string;
   report: string;
   keys: string[];
@@ -50,6 +51,12 @@ export interface Article {
   source?: number;
   notify: boolean;
 }
+export class CorrectionError extends AppError {
+  constructor(readonly issue: 'source' | 'notice' | 'delivery' | 'interval') {
+    super(422, 'invalid', 'Review the source revision and affected services.');
+  }
+}
+
 export type Composition = Partial<
   Record<'en' | 'tr' | 'report' | 'stage' | 'begins' | 'ends' | 'source' | 'next' | 'notify' | 'key', string>
 > & { keys?: string[] };
@@ -357,7 +364,7 @@ export class Pages {
   }
   propose(id: string, s: Session, kind: Action, version: number, raw: string) {
     this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article', 'export', 'abandon'].includes(kind));
-    const { m, scope, page, binding } = this.target(id);
+    const { db, m, scope, page, binding } = this.target(id);
     ensure(page.editorial_version === version, 409);
     const { session, retirement, delivery, access } = this.services(id, s);
     access.requireFresh(session);
@@ -374,12 +381,34 @@ export class Pages {
         item.keys.every((k) => m.components.some((c) => c.key === k)),
         409
       );
+      if (item.source !== undefined && (!Number.isSafeInteger(item.source) || item.source < 1))
+        throw new CorrectionError('source');
       const body = command(item);
-      validateEditorialCommandV1(body);
+      const checked = validateEditorialCommandV1(body);
       validateEditorialCommandV1({ ...body, text: item.tr, lang: 'tr' });
+      let previousKeys: string[] | undefined;
+      if (checked.action === 'correct') {
+        const report = db.get<{ id: string }>('SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?', [
+          scope.envId,
+          scope.pageId,
+          item.report,
+        ]);
+        if (!report) throw new CorrectionError('source');
+        try {
+          const source = reviewedSource(db, scope.envId, scope.pageId, report.id, checked);
+          if (source) previousKeys = JSON.parse(source.keys_json);
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          if (error.detail?.field === 'interval') throw new CorrectionError('interval');
+          if (error.status === 412) throw new CorrectionError('source');
+          if (error.status === 409) throw new CorrectionError('delivery');
+          throw new CorrectionError(checked.beginsAt === undefined ? 'notice' : 'interval');
+        }
+      }
       ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
       payload = JSON.stringify({
         ...item,
+        previousKeys,
         audience: JSON.stringify([
           binding ? bindingIdentity(binding) : null,
           item.notify ? delivery.authorityChange(m.scope).version : null,

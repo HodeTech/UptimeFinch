@@ -65,6 +65,47 @@ function stableKeys(keys: readonly string[]): string {
   return JSON.stringify([...keys].sort(compareIdentifiers));
 }
 
+export function reviewedSource(db: Database, envId: string, pageId: string, reportId: string,
+  command: ValidatedEditorialCommandV1): PublicUpdateRow | undefined {
+  let source: PublicUpdateRow | undefined;
+  if (command.sourceRevision !== undefined) {
+    source = db.get<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id = u.report_id
+      WHERE r.env_id = ? AND r.page_id = ? AND r.id = ? AND u.revision = ? AND u.public_visible = 1 AND u.masked_at IS NULL AND u.action <> 'translate'`,
+    [envId, pageId, reportId, command.sourceRevision]);
+    const newest = source && db.get<{ revision: number }>(`SELECT MAX(revision) AS revision FROM updates
+      WHERE report_id = ? AND logical_event_id = ? AND public_visible = 1 AND action <> 'translate'`,
+    [reportId, source.logical_event_id]);
+    if (!source || source.stage !== command.stage || newest?.revision !== source.revision) {
+      throw new AppError(412, 'version', 'reload the source revision');
+    }
+    if (command.action === 'translate' && (source.lang === command.lang ||
+        stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) || source.next_at !== timestamp(command.nextAt) ||
+        source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
+        source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
+      throw new AppError(422, 'invalid', 'translation must preserve the approved audience and timing');
+    }
+  }
+  if (command.action === 'correct' && source && !command.notify && db.get(`SELECT 1 FROM updates u
+    WHERE u.report_id=? AND u.revision=? AND u.notify=1 AND (u.delivery_planned_at IS NULL OR EXISTS (
+      SELECT 1 FROM delivery_intents i WHERE i.update_id=u.id AND i.state IN ('pending','dispatching','uncertain')
+    ))`, [reportId, source.revision])) {
+    throw new AppError(409, 'conflict', 'wait for the approved notice or explicitly notify the correction');
+  }
+  if (command.action === 'correct' && source && !command.notify &&
+      (stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) ||
+       source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
+       source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
+    throw new AppError(422, 'invalid', 'confirm a corrective notice for the material change');
+  }
+  if (command.action === 'correct' && MAINTENANCE.has(command.stage) && source &&
+      (source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
+    throw new AppError(409, 'conflict', 'use an approved schedule or extension to change the interval', {
+      detail: { field: 'interval' },
+    });
+  }
+  return source;
+}
+
 function validatePublication(command: ValidatedEditorialCommandV1, report: ReportRow | undefined, now: number) {
   const stage = command.stage;
   const stageBefore = report?.current_stage;
@@ -253,36 +294,7 @@ export class Editorial {
           if (kind === 'incident' && command.beginsAt !== undefined) {
             throw new AppError(422, 'invalid', 'incident cannot carry a maintenance interval');
           }
-          let source: PublicUpdateRow | undefined;
-          if (command.sourceRevision !== undefined) {
-            source = db.get<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id = u.report_id
-              WHERE r.env_id = ? AND r.page_id = ? AND r.id = ? AND u.revision = ? AND u.public_visible = 1 AND u.masked_at IS NULL AND u.action <> 'translate'`,
-            [envId, pageId, report?.id ?? '', command.sourceRevision]);
-            const newest = source && db.get<{ revision: number }>(`SELECT MAX(revision) AS revision FROM updates
-              WHERE report_id = ? AND logical_event_id = ? AND public_visible = 1 AND action <> 'translate'`,
-            [report?.id ?? '', source.logical_event_id]);
-            if (!source || source.stage !== command.stage || newest?.revision !== source.revision) {
-              throw new AppError(412, 'version', 'reload the source revision');
-            }
-            if (command.action === 'translate' && (source.lang === command.lang ||
-                stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) || source.next_at !== timestamp(command.nextAt) ||
-                source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
-                source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
-              throw new AppError(422, 'invalid', 'translation must preserve the approved audience and timing');
-            }
-          }
-          if (command.action === 'correct' && source && !command.notify && db.get(`SELECT 1 FROM updates u
-            WHERE u.report_id=? AND u.revision=? AND u.notify=1 AND (u.delivery_planned_at IS NULL OR EXISTS (
-              SELECT 1 FROM delivery_intents i WHERE i.update_id=u.id AND i.state IN ('pending','dispatching','uncertain')
-            ))`, [report?.id ?? '', source.revision])) {
-            throw new AppError(409, 'conflict', 'wait for the approved notice or explicitly notify the correction');
-          }
-          if (command.action === 'correct' && source && !command.notify &&
-              (stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) ||
-               source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
-               source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
-            throw new AppError(422, 'invalid', 'confirm a corrective notice for the material change');
-          }
+          const source = reviewedSource(db, envId, pageId, report?.id ?? '', command);
           if (command.action === 'publish') {
             validatePublication(command, report, now);
             if (kind === 'maintenance') {
@@ -319,10 +331,6 @@ export class Editorial {
                 this.checkRecoveryState(scope, command.keys, now);
               }
             }
-          }
-          if (command.action === 'correct' && kind === 'maintenance' && source &&
-              (source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
-            throw new AppError(409, 'conflict', 'use an approved schedule or extension to change the interval');
           }
           if (command.action === 'correct' && command.impact !== undefined && command.untilAt !== undefined &&
               (source?.impact !== command.impact || source.until_at !== timestamp(command.untilAt))) {

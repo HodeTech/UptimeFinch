@@ -5,7 +5,15 @@ import { readForm } from '../web/http.ts';
 import { minute, address, ensure, plan, ref, type Session } from './identity.ts';
 import { PLANS } from '../services/commercial.ts';
 import { type Invitation, type Role, type Ticket, roles } from './operations.ts';
-import { storedArticle, type Pages, type Action, type Article, type Composition, type Proposal } from './pages.ts';
+import {
+  CorrectionError,
+  storedArticle,
+  type Pages,
+  type Action,
+  type Article,
+  type Composition,
+  type Proposal,
+} from './pages.ts';
 import { pagination, nextPage, view, type View, get, input, select, submit } from './view.ts';
 import { type State, type Billing } from './billing.ts';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
@@ -175,6 +183,53 @@ function serviceList(manifest: ReturnType<Pages['presentation']>, ui: View) {
   return (keys: string[]) => keys.map((key) => (labels.has(key) ? labels.get(key) + ' (' + key + ')' : key)).join(', ');
 }
 
+function stageLabels({ t }: View): Record<string, string> {
+  return {
+    investigating: t('Investigating', 'İnceleniyor'),
+    identified: t('Identified', 'Neden belirlendi'),
+    monitoring: t('Monitoring', 'İzleniyor'),
+    resolved: t('Resolved', 'Çözüldü'),
+    scheduled: t('Scheduled', 'Planlandı'),
+    cancelled: t('Cancelled', 'İptal edildi'),
+    completed: t('Completed', 'Tamamlandı'),
+  };
+}
+function stageName(ui: View, key: string) {
+  if (key === 'active') return ui.t('In progress', 'Devam ediyor');
+  if (key === 'awaiting-verification') return ui.t('Awaiting verification', 'Doğrulama bekliyor');
+  return stageLabels(ui)[key] ?? key;
+}
+
+function correctionFeedback(ui: View, issue: string | undefined) {
+  const { t } = ui;
+  switch (issue) {
+    case 'services':
+      return t(
+        'Draft saved. Choose at least one service before requesting approval.',
+        'Taslak kaydedildi. Onay istemeden önce en az bir hizmet seçin.'
+      );
+    case 'source':
+      return t(
+        'Draft saved. Check the report, stage and latest source revision in the timeline.',
+        'Taslak kaydedildi. Geçmişteki kaydı, aşamayı ve düzeltilecek son sürümü kontrol edin.'
+      );
+    case 'interval':
+      return t('Draft saved. Keep the maintenance window unchanged and check the original services.', 'Taslak kaydedildi. Bakım aralığını değiştirmeyin ve ilk hizmet seçimini kontrol edin.');
+    case 'notice':
+      return t(
+        'Draft saved. Keep the original services, or explicitly request a corrective notice if test email is available.',
+        'Taslak kaydedildi. İlk hizmet seçimini koruyun veya test e-postası açıksa düzeltme bildirimi göndermeyi seçin.'
+      );
+    case 'delivery':
+      return t(
+        'Draft saved. Wait for the previous notice or explicitly request a corrective notice.',
+        'Taslak kaydedildi. Önceki bildirimi bekleyin veya düzeltme bildirimi göndermeyi seçin.'
+      );
+    default:
+      return '';
+  }
+}
+
 function compose(pages: Pages, id: string, ui: View, send: Send, responder: boolean, c: Context, actor: string) {
   const { t } = ui,
     { db, scope } = pages.target(id);
@@ -186,20 +241,12 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
   const saved: Composition = selected ? JSON.parse(selected.content) : {};
   if (typeof saved.keys === 'string') saved.keys = JSON.parse(saved.keys);
   const affected = saved.keys ?? (saved.key ? [saved.key] : m.components.length === 1 ? [m.components[0]!.key] : []);
-  const missing = selected && !affected.length && c.req.query('issue') === 'services';
+  const feedback = selected && correctionFeedback(ui, c.req.query('issue'));
   const services = serviceList(m, ui);
   const displayText = `COALESCE((SELECT translation.text FROM updates translation
     WHERE translation.env_id=u.env_id AND translation.report_id=u.report_id AND translation.source_revision=u.revision
     AND translation.action='translate' AND translation.lang=? AND translation.masked_at IS NULL
     AND translation.public_visible=1 ORDER BY translation.revision DESC LIMIT 1),u.text) AS text`;
-  const choices = db.all<{ key: string; text: string; keys_json: string; revision: number; created_at: string }>(
-    `SELECT r.key,u.keys_json,u.revision,u.created_at,${displayText} FROM reports r JOIN updates u ON r.id=u.report_id
-    WHERE r.page_id=? AND u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id
-    AND v.action<>'translate' AND v.masked_at IS NULL AND v.public_visible=1 AND v.logical_event_id=(
-    SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1))
-    ORDER BY r.updated_at DESC,r.id`,
-    [ui.lang, scope.pageId]
-  );
   const list = db.all<{
     current: number;
     keys_json: string;
@@ -216,6 +263,26 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
     JOIN reports r ON u.report_id=r.id WHERE u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL AND u.action<>'translate' ORDER BY u.rowid DESC LIMIT 26 OFFSET ?`,
     [ui.lang, scope.pageId, offset]
   );
+  const choices = db.all<{ key: string; text: string; keys_json: string; revision: number; created_at: string }>(
+    `SELECT r.key,u.keys_json,u.revision,u.created_at,${displayText} FROM reports r JOIN updates u ON r.id=u.report_id
+    WHERE r.page_id=? AND r.key IN (SELECT value FROM json_each(?)) AND u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id
+    AND v.action<>'translate' AND v.masked_at IS NULL AND v.public_visible=1 AND v.logical_event_id=(
+    SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1))
+    ORDER BY r.updated_at DESC,r.id`,
+    [ui.lang, scope.pageId, JSON.stringify([...list.slice(0, 25).map((row) => row.key), saved.report ?? null])]
+  );
+  const names = new Map(m.components.map((c) => [c.key, c.labels[ui.lang]]));
+  const option = (row: (typeof choices)[number]) => {
+    const keys: string[] = JSON.parse(row.keys_json);
+    const first = keys[0]!;
+    const label = names.get(first) ?? first;
+    const more = keys.length > 1 ? ' +' + (keys.length - 1) : '';
+    return [
+      row.key,
+      ' #' + row.revision + ' · ' + row.text.slice(0, 32) + ' · ' + label.slice(0, 24) + more + ' · ' + row.created_at,
+    ];
+  };
+  const more = list.length > 25 ? nextPage(ui, path + (selected ? '&draft=' + selected.draft : ''), offset) : '';
   const stats = pages.stats(id);
   return `<section><h2>${t('Incident or maintenance', 'Olay veya bakım')}</h2>
     ${drafts.length ? `<details><summary>${t('My drafts and templates', 'Taslaklarım ve şablonlarım')}</summary>${drafts.map((d) => `<p>${ui.link(path + '&draft=' + d.draft, (d.template ? t('Template', 'Şablon') : t('Draft', 'Taslak')) + ' · ' + (JSON.parse(d.content)[ui.lang] || '…').slice(0, 48))} · ${ui.time(d.created)}</p>`).join('')}</details>` : ''}
@@ -226,23 +293,11 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
       select(
         'report',
         t('Update', 'Güncelleme'),
-        Object.fromEntries([
-          ['new', t('New report', 'Yeni kayıt')],
-          ...choices.map((row) => [
-            row.key,
-            services(JSON.parse(row.keys_json)) +
-              ' · #' +
-              row.revision +
-              ' · ' +
-              row.created_at +
-              ' · ' +
-              row.text.slice(0, 48),
-          ]),
-        ]),
+        Object.fromEntries([['new', t('New report', 'Yeni kayıt')], ...choices.map(option)]),
         saved.report
       ) +
-        `<fieldset id="services" tabindex="-1" aria-describedby="service-help"><legend>${t('Affected services', 'Etkilenen hizmetler')}</legend>
-        ${missing ? `<p class="notice" role="alert" id="service-help">${t('Draft saved. Choose at least one service before requesting approval.', 'Taslak kaydedildi. Onay istemeden önce en az bir hizmet seçin.')}</p>` : `<small id="service-help">${t('Select one or more. For corrections keep the original services.', 'En az bir hizmet seçin. Düzeltmelerde ilk seçimi koruyun.')}</small>`}
+        `<small>${t('Choose a report from the current timeline page. Save your draft before changing pages.', 'Geçmişin bu sayfasındaki kayıtlardan birini seçin. Sayfa değiştirmeden önce taslağı kaydedin.')} ${more}</small><fieldset id="services" tabindex="-1" aria-describedby="service-help"><legend>${t('Affected services', 'Etkilenen hizmetler')}</legend>
+        ${feedback ? `<p class="notice" role="alert" id="service-help">${feedback}</p>` : `<small id="service-help">${t('Select one or more. For corrections keep the original services.', 'En az bir hizmet seçin. Düzeltmelerde ilk seçimi koruyun.')}</small>`}
         ${m.components
           .map(
             (
@@ -251,34 +306,21 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
         ${esc(service.labels[ui.lang])} <small>${esc(service.key)}</small></label>`
           )
           .join('')}</fieldset>` +
-        select(
-          'stage',
-          t('Stage', 'Aşama'),
-          {
-            investigating: t('Investigating', 'İnceleniyor'),
-            identified: t('Identified', 'Neden belirlendi'),
-            monitoring: t('Monitoring', 'İzleniyor'),
-            resolved: t('Resolved', 'Çözüldü'),
-            scheduled: t('Scheduled', 'Planlandı'),
-            cancelled: t('Cancelled', 'İptal edildi'),
-            completed: t('Completed', 'Tamamlandı'),
-          },
-          saved.stage
-        ) +
-        `<div class="grid"><label>English<textarea required rows="4" name="en" maxlength="1000">${esc(saved.en ?? '')}</textarea></label><label>Türkçe<textarea required rows="4" name="tr" maxlength="1000">${esc(saved.tr ?? '')}</textarea></label></div>` +
+        select('stage', t('Stage', 'Aşama'), stageLabels(ui), saved.stage) +
+        `<div class="grid"><label lang="en">English<textarea required rows="4" name="en" maxlength="1000">${esc(saved.en ?? '')}</textarea></label><label lang="tr">Türkçe<textarea required rows="4" name="tr" maxlength="1000">${esc(saved.tr ?? '')}</textarea></label></div>` +
         input('next', t('Next update · UTC', 'Sonraki güncelleme · UTC'), saved.next ?? pages.suggestedNext(), '') +
-        `<details><summary>${t('Maintenance window or correction', 'Bakım aralığı veya düzeltme')}</summary>${input('begins', t('Starts · UTC', 'Başlangıç · UTC'), saved.begins ?? '', 'placeholder="2027-03-25T08:00:00Z"')}${input('ends', t('Ends · UTC', 'Bitiş · UTC'), saved.ends ?? '', 'placeholder="2027-03-25T09:00:00Z"')}${input('source', t('Correct source revision', 'Düzeltilecek sürüm'), saved.source ?? '', 'type="number" min="1"')}</details>` +
+        `<details${saved.source || saved.begins || saved.ends ? ' open' : ''}><summary>${t('Maintenance window or correction', 'Bakım aralığı veya düzeltme')}</summary>${input('begins', t('Starts · UTC', 'Başlangıç · UTC'), saved.begins ?? '', 'placeholder="2027-03-25T08:00:00Z"')}${input('ends', t('Ends · UTC', 'Bitiş · UTC'), saved.ends ?? '', 'placeholder="2027-03-25T09:00:00Z"')}${input('source', t('Correct source revision', 'Düzeltilecek sürüm'), saved.source ?? '', 'type="number" min="1"')}</details>` +
         `<div class="row"><button class="secondary" name="action" value="save" formnovalidate>${t('Save private draft', 'Özel taslağı kaydet')}</button>${pages.ops.billing.state(id).plan !== 'launch' && pages.ops.billing.active(id) ? submit(t('Save text as template', 'Metni şablon olarak kaydet'), 'template', true) : ''}</div>` +
         (stats.sender
           ? `<label><input type="checkbox" name="notify" value="yes"> ${t('Also notify eligible test subscribers', 'Uygun test abonelerine de gönder')} (≤ ${stats.subscribers})</label>`
           : `<p>${t('Test email held', 'Test e-postaları bekletiliyor')}</p>`)
     )}
-      </section><section><h2>${t('Timeline', 'Geçmiş')}</h2>${list.length > 25 ? nextPage(ui, path, offset) : ''}${list
+      </section><section><h2>${t('Timeline', 'Geçmiş')}</h2>${more}${list
         .slice(0, 25)
         .map(
           (
             row
-          ) => `<article>#${row.revision} · ${esc(row.stage)} · ${esc(row.created_at)}<p>${esc(services(JSON.parse(row.keys_json)))}</p><p>${esc(row.text)}</p>
+          ) => `<article>#${row.revision} · ${esc(stageName(ui, row.stage))} · ${esc(row.created_at)}<p>${esc(services(JSON.parse(row.keys_json)))}</p><p>${esc(row.text)}</p>
         ${responder && row.current && ['monitoring', 'awaiting-verification'].includes(row.stage) ? send('verify', t('Verify recovery', 'Düzelmeyi doğrula'), hidden('report', row.key) + hidden('expected', row.revision)) : ''}</article>`
         )
         .join('')}</section>`;
@@ -446,8 +488,8 @@ function pending(
         return `<section><h2>${changeLabel(p.kind, ui)} · #${p.version}</h2><small>${ui.time(p.expires)}</small>
         ${
           item && services
-            ? `<p>${esc(services(item.keys))} · ${esc(item.stage)}
-            ${item.source ? ' · #' + item.source : ''} ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div><details><summary>${t('Report reference','Olay referansı')}</summary>${esc(item.report)}</details>`
+            ? `${item.source ? `<p><strong>${t('Correction of revision', 'Düzeltilen sürüm')} #${item.source}</strong>${item.previousKeys ? `<br>${t('Original services', 'Önceki hizmetler')} · ${esc(services(item.previousKeys))}` : ''}</p>` : ''}<p>${t('Proposed services', 'Önerilen hizmetler')} · ${esc(services(item.keys))} · ${esc(stageName(ui, item.stage))}
+             ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div><details><summary>${t('Report reference', 'Olay referansı')}</summary>${esc(item.report)}</details>`
             : `${isImport ? count + ' ' + t('revisions', 'sürüm') : ''}<details><summary>${t('Review details', 'Ayrıntıları incele')}</summary><pre>${esc(p.payload)}</pre></details>`
         }
         ${p.version !== current ? t('Page changed. Review and submit a new revision.', 'Sayfa değişti. Kontrol edip yeni sürüm gönderin.') : p.export_ready ? (p.author === s.subject ? send('download', t('Download once', 'Bir kez indir'), hidden('request', p.request)) : t('Approved', 'Onaylandı')) : p.author === s.subject ? t('Waiting for another reviewer', 'Bağımsız onay bekleniyor') : send('approve', t('Approve this revision', 'Bu sürümü onayla'), hidden('request', p.request))}</section>`;
@@ -699,7 +741,12 @@ export function mountWorkspace(
         try {
           pages.propose(id, s, 'article', revision, JSON.stringify(item));
         } catch (error) {
-          copy();
+          const draft = copy();
+          if (error instanceof CorrectionError)
+            return c.redirect(
+              ui.url('/workspace?id=' + id + '&tab=incident&draft=' + draft + '&issue=' + error.issue) + '#services',
+              303
+            );
           throw error;
         }
       } else if (action === 'manifest') {
