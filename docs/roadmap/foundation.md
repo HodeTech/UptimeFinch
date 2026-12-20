@@ -2,6 +2,8 @@
 
 **For the first two engineers.** Which milestone proves independence earliest? Deliver a dated private page before adding model signals. Use the [register](tasks.md) for row details and the [internal gates](verification.md).
 
+**Current scope.** Local work in these original pilot phases is complete. [Local evidence](implementation-evidence.md) records what ran. The next hosted platform development is [Commercial Phase 1](commercial-readiness.md#phase-1--shared-platform-foundation).
+
 ## Validate
 
 Owner and technical lead review product boundary, budget and proposed architecture. Inventory possible identity, DNS, region, recovery and mail access without creating resources. Approve isolated experiment scope separately. Compare M1 fixtures independently including no data. Require an explicit disposition on missing fields, vendor risk and what each party will deliver. No need for a live Portal. Hold implementation without authority.

@@ -1,6 +1,71 @@
 # Roadmap to a commercial StatusTide release
 
-**Proposed · 2026-12-20 · Baseline `43dbf2e`.** The eight existing roadmap steps produced a local reference and synthetic evidence. This plan adds a commercial workstream after the [owner's direction](../reviews/owner.md#commercial-product-direction--2026-12-20). All new engineering and live acceptance below are **Planned**. Follow the [existing task register](tasks.md) for pilot work and the [release matrix](verification.md) for Relavium and LearnStack acceptance. Prices and package limits are described in the [commercial proposal](../product/commercialization.md).
+**Status snapshot · 2026-12-20 · Development baseline `cb13de0`.** Start at the [roadmap overview](README.md) for completed work. This file owns the commercial checklist and phase status. All four commercial phases are **Planned**. The local reference and the commercial design documents provide the starting point. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
+
+## Work packages
+
+Track platform foundation in Phase 1 and tenant setup and administration in Phase 2. Phase 3 contains production consent and delivery, internal entitlements and the two sponsored pilots. Phase 4 contains paid billing, partner migration and sales readiness. Use the [experience standard](../product/commercial-experience.md), [management workflow](../product/commercial-operations.md) and [assurance checks](../architecture/commercial-assurance.md) as acceptance references. The [quality review](../reviews/commercial-quality.md) records what has already been demonstrated locally.
+
+## Delivery phases
+
+Start with Phase 1 when execution is authorized. Phase 2 interface design can overlap Phase 1 once the shared contracts are agreed. Phase 3 needs the hosted foundation and qualified customer workflows. Start Phase 4 billing design after agreeing the entitlement interface; paid activation follows successful sponsored pilots and its own approval. Hosted provider changes, real data, billing and public opening follow the [existing release approvals](verification.md).
+
+Use the checklists below for progress. Record **In progress** once execution begins and **Complete** once the exit evidence is linked. Record **Blocked** with the missing dependency and accountable role. A check mark needs the evidence appropriate to the scope. For example, locally rehearsing DNS proof can close a fixture test, while production DNS requires an observed bound host and certificate. Use the [release record](../templates/release.md) for hosted acceptance.
+
+### Phase 1 · Shared platform foundation
+
+**Planned. Next development phase.** [Shared tenant provisioning](../architecture/tenant-provisioning.md) · [Hosting design](../architecture/commercial-deployment.md) · [Commercial assurance](../architecture/commercial-assurance.md) · [Cost model](../research/commercial-costs.md)
+
+- [ ] Qualify edge hosting first. Compare the portable candidate against the same replay, regional placement, database and capacity cases. Confirm approved provider scope, cost, staging and production separation, and real resource limits.
+- [ ] Build the shared registry, per-environment storage placement, scoped jobs, capacity inventory and resumable, audited tenant provisioning. Apply storage migrations and verify retry after partial setup.
+- [ ] Wire separate customer and workforce identities, host-only sessions, strong MFA and recovery. Scope secrets, services and operations and record the applicable ASVS evidence.
+- [ ] Qualify independent public read and bulletin paths, versioned host bindings and snapshot expiry. Rehearse writer or identity loss, backup restore, rollback and load isolation.
+
+**Exit evidence.** Two synthetic organizations use separate stores and pages on one release. Adding the second needs only resource and configuration changes. Retry, wrong-scope and stale reads behave safely. Another tenant can read and publish under load. Both independent public paths and recovery are verified on the approved target configuration.
+
+### Phase 2 · Customer and back-office setup
+
+**Planned.** [Portal design](../architecture/commercial-portals.md) · [Commercial experience](../product/commercial-experience.md) · [Commercial operations](../product/commercial-operations.md) · [Relavium walkthrough](../runbooks/commercial-onboarding.md#relavium-example)
+
+- [ ] Deliver the separate HodeTech back office and customer workspace. Provide verified ownership, scoped invitations, tenant and environment context, support controls, audit and an actionable setup queue.
+- [ ] Deliver guided setup to the first private signal. Use the same manifest validator for CLI and UI, and show reviewable differences, scoped credential issue and rotation, draft recovery and DNS/TLS status with concrete next actions.
+- [ ] Add controlled branding, service groups and durable public incident links. Carry forward the daily bars, explicit unknown state, and accessible English and Turkish views.
+- [ ] Add bilingual incident and maintenance templates, readable incident titles and audience-aware preview and approval. Display draft, public, held and sent states separately, including recovery from concurrent changes.
+- [ ] Rehearse failed validation, retried DNS, revoked access and withdrawn aliases with both products. Verify keyboard, screen reader, language and mobile journeys, comprehension and active setup time against the experience standard.
+
+**Exit evidence.** A customer owner can complete a private preview and a correctly scoped incident rehearsal. The back office can resume one stalled setup with its audit reference. The other workspace stays isolated and readable.
+
+### Phase 3 · Sponsored production pilots
+
+**Planned. Production activation requires approved evidence.** [Pilot verification](verification.md) · [Sponsorship offer](../product/commercialization.md#internal-hodetech-campaign) · [Delivery rules](../reference/delivery.md) · [Privacy checks](../architecture/commercial-assurance.md#privacy-lifecycle)
+
+- [ ] Implement versioned plan entitlements, usage and quotas, and separate zero-charge Scale sponsorships for Relavium and LearnStack.
+- [ ] Verify production DNS/TLS, outside reads, distinct observers and approved producer signals. Qualify Relavium first with paired Portal evidence and an assigned publisher and alternate. Qualify LearnStack with approved aggregate classroom scope, privacy suppression and unrelated healthy controls.
+- [ ] Qualify real sender and provider feedback, component consent, scoped enrollment, preference, withdrawal, basic delivery reporting and controlled exports. Reconcile uncertain sends and show their state in both appropriate portals. Keep real sending independently authorized.
+- [ ] Exercise isolated restore and retirement, including existing unsubscribe and deletion access. Verify independent publication and fallback under writer, identity or product loss.
+- [ ] Record authorized opening readback and one operating-period review with usage, cost, user experience, coverage, false alarms, publication and delivery latency, support and incident quality.
+
+**Exit evidence.** Both hosted customers have separate verified scope and zero-charge entitlements. Each completes approved publication and continuity exercises. Retention and opt-out survive recovery. Captured operating evidence supports the paid pilot decision.
+
+### Phase 4 · Paid pilot and wider release
+
+**Planned.** [Offer and pricing tests](../product/commercialization.md#unit-economics-and-pricing-tests) · [Onboarding and migration](../runbooks/commercial-onboarding.md#workflow-and-completion-criteria) · [Competitive priorities](../reviews/commercial-quality.md#competitive-priorities)
+
+- [ ] Verify seller, markets, processor terms, support and approved offer. Implement checkout or invoicing and reconciliation of late or duplicate provider events. Show plan, usage and renewal, and rehearse payment failure, downgrade and cancellation.
+- [ ] Deliver guided, previewable import of approved public components and incidents and a scoped export. Verify consent before importing subscriptions. Keep agreed public and withdrawal paths usable through downgrade or retirement.
+- [ ] Run a bounded paid Team pilot. Observe activation, support, cancellation, audit, restoration and unit economics. Qualify a wider release with truthful package comparison, published support and contract scope, actual performance and representative accessibility evidence.
+- [ ] Qualify optional expansion increments only with buyer evidence. Apply R14 to a public feed and assess one monitored integration or reviewed destination first. Use operating cost and demand for embeds, new channels and further branding.
+
+**Exit evidence.** The paid lifecycle reconciles correctly, safe migration and rollback are exercised, and the release decision uses actual cost, support and published product commitments. Self-serve Launch and advanced Scale capabilities retain separate qualification.
+
+## Feature order
+
+| Priority | Features | Decision rule |
+| --- | --- | --- |
+| **Before first paid Team activation · Phases 1–4** | Independent reader and bulletin, verified domains and live observations, separate portals, MFA and role controls, guided setup and manifest, branded accessible public pages, durable incident links and templates, planned maintenance, scoped verified email, basic delivery and audit records, assisted import/export, billing, retention and cancellation. | A customer can rehearse every contracted flow and reverse the change safely. Required accessibility, trust and commercial evidence pass. Each workspace remains within its scope during another workspace's failure or surge. |
+| **Expansion with buyer evidence · Phase 4** | Public feed after R14, lightweight public embed, one monitored integration or reviewed destination, deeper reports and branding. | Use the same sanitized state and generation as the public reader. Keep embeds optional in the product. Validate ownership, scope, revocation, egress, queues and replay for push channels. Benchmark adoption and cost before widening. |
+| **Scale qualification** | Staff SAML, separate private reader and audiences, richer audit export, optional sender or data-region controls, negotiated recovery and support. | Qualify restricted access, logout and cache separation, private exports, and operational obligations independently. Keep enterprise commitments conditional on actual capacity and custody. |
+| **Discovery only** | SCIM, private-location runners, public performance charts, full on-call orchestration, RUM, white-label reseller mode, per-school or per-account dashboards. | Revisit when named buyers have a use case and willingness to fund the work. Require architecture, privacy, policy and cost review before change. |
 
 ## What can be reused
 
@@ -14,42 +79,6 @@
 | Subscriber lifecycle | Synthetic page and service consent, verification, preference, opt-out, deletion, send intents, hold and retry reconciliation. Runtime uses a local mail sink and synthetic addresses. | Approved real email handling, provider adapter, verified sender and feedback, opt-out priority, staffing and abuse drills, processor review, secure contact import/export with proof and implemented retention procedures. |
 | Billing and support | Local sponsor and paid behavior remain to be implemented. The edge and portable models in the repository are estimates. | Versioned plans and entitlements, metering ledger, internal sponsorship, support operations, checkout or invoicing, customer portal and safe downgrade/retirement. Actual cost and service targets need observation. |
 | Continuity | Synthetic isolated stores, restore, loss and rollback rehearsals. | Qualified hosted deployment, independent reader and bulletin, separately authenticated operators, actual recovery under load and durable consent evidence across restore. |
-
-## Work packages
-
-The initial goal is a paid **Team** design-partner release. Use the [commercial experience standard](../product/commercial-experience.md), [management workflow](../product/commercial-operations.md) and [commercial assurance](../architecture/commercial-assurance.md) as acceptance references. The [end-to-end review](../reviews/commercial-quality.md) records local evidence and competitive gaps. Responsible roles are functions to staff. Availability of two independent custody holders and the emergency publisher is a real dependency.
-
-| Work package · state | Key deliverables and dependencies | Exit evidence |
-| --- | --- | --- |
-| **Production foundation · Planned** | Qualify the edge and portable options using the [hosting plan](../architecture/commercial-deployment.md) and [budget model](../research/commercial-costs.md). Decide approved hosting, regions, identity and mail prerequisites. Implement isolated deployment and scoped stores, jobs, workload identity, reader, fallback, migrations and observability. | Two external locations read the main and bulletin independently. Key rotation, denied wrong-scope reads, cold/expired responses, isolated restore and failed writer/identity drills pass. |
-| **Tenant setup and administration · Planned** | Provision and verify the organization through the back office. In customer management, deliver the staged setup wizard, manifest dry run and apply, domain setup, credential rotation, scoped revision comparison, branding and service groups. Define organization, billing owner and recovery roles. In parallel with foundation after interface review. | A new product with known signal types reaches a verified staged page via the shared workflow. A wrong-scope identity and stale manifest cannot change another environment. A revoked or deleted alias stays denied after restore. |
-| **Production consent and delivery · Planned** | Wire approved sender, email normalization, consent evidence, provider events, reconciled sends, suppression and privacy lifecycle. Requires appropriate processors, target environment and approval for real contacts. Show customer incident preview and scoped delivery states in customer management. Use the back office for platform mail reconciliation. | Test accepted, rejected, bounced, duplicate, delayed and uncertain provider feedback. Demonstrate out-of-order retries, opt-out during a send race, restoration without reviving removed contacts and a controlled send on the approved scope. |
-| **Plans, sponsorship and billing · Planned** | Implement catalog, quota and usage ledger, HodeTech sponsorship, billing role and observable entitlement reconciliation. Add hosted checkout or authorized invoicing and self-serve billing tools after choosing seller and processor. Can begin locally after the scope model is reviewed. | Two independently metered Scale sponsorships show zero charge. Trial conversion, upgrade, delinquency, downgrade, cancellation and late or duplicate callbacks preserve scope and safe publication. Incident and opt-out journeys remain usable through simulated payment failures. |
-| **Two internal operating pilots · Planned** | Qualify Relavium first with matched Portal evidence. Qualify LearnStack with an approved coarse cohort, privacy suppression and unrelated healthy controls. Use the same setup as customers. Requires the production foundation, setup, consent and internal entitlement. | Both owner groups complete independent incident drills and one operating-period review. Record actual usage, provider costs, publication latency, delivery lag, false alarms, duty coverage, restore and accessibility evidence. Reproduce absence of cross-product exposure. |
-| **External paid design partners · Planned** | Review the seller, territories, terms, support coverage, processors and budgets. Validate real payment and entitled activation. Start with bounded Team workspaces and follow the [customer request runbook](../runbooks/commercial-onboarding.md) for staged migration and handoff. | Complete a real support and payment lifecycle under separate authority, pass tenant-isolation and noisy-neighbor tests, confirm support rate and gross contribution against the product model, and execute a rollback and retirement drill. |
-| **Sales and general availability review · Planned** | Prepare the site, honest package comparison, trial and migration documentation, support contact, terms and incident communications. Use pilot results to tune price and capacity. Qualify self-serve Launch and advanced Scale offers separately. | Signed release decision, published support coverage and status continuity evidence. Display only released features. Track conversion, renewal, actual support effort and cost. |
-
-## Delivery phases
-
-Group the work packages into four reviewable deliveries. Keep one shared release pipeline and one repeatable [tenant provisioning workflow](../architecture/tenant-provisioning.md). The first three phases build and prove the sponsored path. Move payment collection into the authorized commercial pilot while designing its entitlement interface alongside sponsorship. Every delivery below remains Planned.
-
-| Phase | Layers and implementation scope | Exit evidence |
-| --- | --- | --- |
-| **1. Shared platform foundation** | Establish stage isolation, placement, identity, intake, jobs and independent reader. Qualify edge bindings and capacity assignment, with the portable adapter on the same conformance cases. Implement resumable provisioning, audit, tenant-aware limits, observable publication and tested restore. Map applicable ASVS controls before exposing portal actions. | Two synthetic organizations resolve to distinct stores and pages on one release. Prove interrupted setup, wrong-scope denial, writer and identity loss, safe stale responses and a neighbor's impact under load. Record performance, backup and rollback evidence. |
-| **2. Customer and back-office setup** | Connect the role-scoped portals. Add guided invite and first signal, clear DNS/TLS progress, manifest diff and preview/apply, accessible branding and public incident links. Carry forward the status strips and clear unknown indicator. Add bilingual incident and maintenance templates, readable editor controls and audience-aware approval. | Rehearse [Relavium](../runbooks/commercial-onboarding.md#relavium-example) and LearnStack through the same workflow. Test recovered errors, language, keyboard, screen reader and narrow layouts. Record comprehension, active setup time, load budget and correct publication intent. |
-| **3. Sponsored production pilots** | Build versioned entitlements, internal Scale sponsorship and usage. Qualify real DNS, observers, collectors, supported email and recovery. Deliver component consent, withdrawal, basic delivery receipts and scoped privacy/export operations. Start Relavium first after release authority and add LearnStack after paired privacy and signal evidence. | Confirm zero-charge entitlements, independent readback and publication, verified sender feedback, export and restore after withdrawal. Capture one operating-period review with cost, support effort, measurement coverage and incident quality. |
-| **4. Paid pilot and wider release** | Add authorized checkout or invoice, billing and support, staged import of approved public content, scoped export, renewal, cancellation and safe downgrade. Complete the bounded Team pilot. Qualify the public feed under R14 and one buyer-backed monitoring or communication connector as separate release increments. Use adoption and cost to choose the next channel, embed or self-serve expansion. | Observe a paid activation and cancellation, migration and reversal, rechecked consent, reconciled plan events and measured unit economics. Qualify field accessibility and performance evidence, support commitments and released feature claims before wider sales. |
-
-Track exit evidence at the end of each phase. Hosted provider changes, real personal data, billing and public opening follow the existing release approvals. [Owner decisions](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Verification](verification.md)
-
-## Feature order
-
-| Priority | Features | Decision rule |
-| --- | --- | --- |
-| **Before first paid Team activation · Phases 1–4** | Independent reader and bulletin, verified domains and live observations, separate portals, MFA and role controls, guided setup and manifest, branded accessible public pages, durable incident links and templates, planned maintenance, scoped verified email, basic delivery and audit records, assisted import/export, billing, retention and cancellation. | A customer can rehearse every contracted flow and reverse the change safely. Required accessibility, trust and commercial evidence pass. Each workspace remains within its scope during another workspace's failure or surge. |
-| **Expansion with buyer evidence · Phase 4** | Public feed after R14, lightweight public embed, one monitored integration or reviewed destination, deeper reports and branding. | Use the same sanitized state and generation as the public reader. Keep embeds optional in the product. Validate ownership, scope, revocation, egress, queues and replay for push channels. Benchmark adoption and cost before widening. |
-| **Scale qualification** | Staff SAML, separate private reader and audiences, richer audit export, optional sender or data-region controls, negotiated recovery and support. | Qualify restricted access, logout and cache separation, private exports, and operational obligations independently. Keep enterprise commitments conditional on actual capacity and custody. |
-| **Discovery only** | SCIM, private-location runners, public performance charts, full on-call orchestration, RUM, white-label reseller mode, per-school or per-account dashboards. | Revisit when named buyers have a use case and willingness to fund the work. Require architecture, privacy, policy and cost review before change. |
 
 ## Release and rollback criteria
 
@@ -72,7 +101,7 @@ Hold activation on unauthorized disclosure, false healthy state, unresolved cons
 
 ## Effort and decisions
 
-Initial uncommitted planning range in person-days: production foundation 18–30, tenant setup 12–20, delivery/privacy 10–18, plans/billing 12–20, internal qualification 12–22, external design partners 6–12, sales/review 4–8. Total **74–130**, or **89–156** with a rounded 20% reserve. At eight focused person-days per week across two generalists this is **12–20 weeks of effort capacity**, before procurement, customer feedback, approval waits or the operating-period observation window. No headcount, budget or calendar launch date is committed. Advanced Scale qualification requires its own estimate. The original local implementation effort is recorded separately.
+Initial uncommitted planning range in person-days: production foundation 18–30, tenant setup 12–20, delivery/privacy 10–18, plans/billing 12–20, internal qualification 12–22, external design partners 6–12, sales/review 4–8. Total **74–130**, or **89–156** with a rounded 20% reserve. At eight focused person-days per week across two generalists this is **12–20 weeks of effort capacity**, before procurement, customer feedback, approval waits or the operating-period observation window. No headcount, budget or calendar launch date is committed. Advanced Scale qualification requires its own estimate. The [original pilot estimates](README.md#original-pilot-estimates) provide the historical comparison.
 
 Resolve the following before spending or opening:
 

@@ -2,6 +2,8 @@
 
 **For both release owners.** When can the public depend on this page? Only after matching real candidate evidence and explicit opening approval. Follow the [handoff](../integrations/relavium.md) and [task register](tasks.md).
 
+**Current scope.** Local Relavium integration, preparation and qualification rehearsals are complete. Track pending paired and public opening evidence in the [release matrix](verification.md) and hosted execution in [Commercial Phase 3](commercial-readiness.md#phase-3--sponsored-production-pilots).
+
 ## Integrate
 
 Review the private map and fixture pack against Portal P01-03/05/06 and P05. Use local doubles first. The integrated exit requires an approved isolated exporter and actual consumer, both versioned, plus a witnessed interruption and unchanged client behavior when export is disabled. Portal's own entry rules still apply. If the exporter waits on StatusTide, disable it and keep the private page.

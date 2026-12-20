@@ -82,3 +82,13 @@ The follow-up from `c900e9b` added local reproducible onboarding for ST-03-01 an
 - A disposable third manifest declared one probe and one manual service. The same command onboarded all three pages, stored 24 events and recognized all 24 retries with zero delivery intents. The trial added no product-specific runtime code.
 - `npm run check` passed 103 tests, including malformed manifests, conflicting hosts and scopes, wrong producer roles, dependency cycles and the existing map withdrawal case. `npm run rehearse:education` passed four tests. Brave passed the eight views at 320 and 1280 CSS pixels and the staff and subscriber browser journeys after the fixture change.
 - Target DNS, live probes, staged access grants, production sending, paired external results and real activation remain unverified. The check validates declared configuration. The rehearsal provides synthetic observations in disposable stores.
+
+## Interface and onboarding follow-ups · 2026-12-20
+
+| Area | Implemented or observed | Evidence |
+| --- | --- | --- |
+| Public and staff UI | `3d7e121`, `b85fcfc` and `c900e9b` refined current status, added daily service history strips, and improved history filters, scoped subscriptions, incident preview and draft reload. | [Status experience review](../reviews/status-experience.md) |
+| One reader for both products | At `b0ee4da` a local rehearsal used temporary fixtures with two distinct organization IDs, served two pages with one reader, stored 22 observations and returned 22 duplicate receipts. It sent zero messages. | [Provisioning evidence](../architecture/tenant-provisioning.md#evidence-and-acceptance) |
+| Commercial quality baseline | The `cb13de0` review recorded checks on the `fc01cbe` local baseline. `npm run check` passed type checking, lint and 103 tests. `npm run check:ui` on local Brave passed eight fixture views at 320 and 1280 CSS pixels and exercised staff and subscriber flows. | [Commercial quality evidence](../reviews/commercial-quality.md#evidence-and-disposition) |
+
+The hosted portal split, live identity, real recipients, paid activation and external release still require the [commercial phase evidence](commercial-readiness.md#delivery-phases) and [pilot checks](verification.md).
