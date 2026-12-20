@@ -114,3 +114,37 @@ test('Members appear once with all roles and multiline support messages remain r
   open('Birinci satır\r\nİkinci & üçüncü');
   assert.match(await tab('support'), /class="message">Birinci satır\nİkinci &amp; üçüncü/u);
 });
+
+test('An expired session points to sign-in without a resume loop or arbitrary plan', async (t) => {
+  const { web } = await setup(t);
+  const expired = async (plan: string) => {
+    const result = await web.request(customer + '/resume?plan=' + plan + '&lang=tr');
+    assert.equal(result.status, 401);
+    const body = await result.text();
+    assert.doesNotMatch(body, /href="\/resume/u);
+    return body;
+  };
+  assert.match(await expired('scale'), /href="\/signin\?plan=scale&amp;lang=tr"/u);
+  assert.doesNotMatch(await expired('invalid'), /href="\/signin\?plan/u);
+});
+test('Expired accounts can inspect settings, reach help and request closure without being offered blocked edits', async (t) => {
+  const j = await setup(t);
+  const app = management(j.apps, j.pages);
+  j.advance(16 * 86400000);
+  const session = await j.session(j.one);
+  const get = async (tab: string) => {
+    const response = await app.request(customer + '/workspace?id=' + j.one.id + '&lang=tr&tab=' + tab, {
+      headers: { cookie: 'finch-account-local=' + session.raw },
+    });
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const home = await get('home');
+  assert.match(home, /Paket süresi doldu/u);
+  assert.match(home, /Destek iste/u);
+  assert.doesNotMatch(home, /tab=billing|Sayfa ayarlarını incele|value="sender"/u);
+  const settings = await get('settings');
+  assert.match(settings, /status\.one\.test/u);
+  assert.match(settings, /value="retire"/u);
+  assert.doesNotMatch(settings, /value="(?:appearance|bind|manifest|prepare|signal|import|rotate)"/u);
+});

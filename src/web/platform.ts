@@ -36,7 +36,7 @@ export function createPlatformApp({ access, audit, placement }: ReturnType<typeo
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
     const suffix = copy('', '?lang=tr');
     const alternate = copy('tr', 'en');
-    const switcher = `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>`;
+    const switcher = c.req.method === 'GET' ? `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>` : '';
     const page = (title: string, content: string, session: StaffSession) => staffHtml(title, content, session, lang, switcher);
     return { copy, lang, suffix, page };
   }

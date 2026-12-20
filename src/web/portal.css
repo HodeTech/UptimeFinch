@@ -187,6 +187,7 @@ body.portal {
   .tenant a { margin: 0 }
   .rail > a { font-size: .89rem; padding-inline: .6rem; gap: .55rem }
   .portal .entry { grid-template-columns: 1fr minmax(13rem,.67fr) }
+  .portal .entry:has(input[name=company])::after { background-position: 69% center }
   .portal .utilities { gap: .75rem }
   .reference .recovery { float: none; margin: 0 0 1rem }
 }

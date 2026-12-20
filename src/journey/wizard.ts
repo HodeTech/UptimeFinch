@@ -267,8 +267,8 @@ export function wizard(
       ready: effective ? status(ui, effective.state) : t('Your workspace is ready', 'Çalışma alanınız hazır'),
     };
     const message = t(
-      'We received your application. We’ll email you after review. You can edit it while you wait. Your trial starts at readiness.',
-      'Başvurunuzu aldık. Kurulumunuzu inceliyoruz. İncelemeyi en kısa sürede tamamlayıp sonucu e-postayla bildireceğiz. Bu sırada başvurunuzu düzenleyebilirsiniz. Deneme süreniz çalışma alanınız hazır olduğunda başlar.'
+      'Your application is under review. Track it in Platforms or check the private test inbox. You can edit it while you wait. Your trial starts when your workspace is ready.',
+      'Başvurunuzu aldık. Kurulumunuzu inceliyoruz. Sonucu Platformlar ekranından veya özel test kutusundan takip edebilirsiniz. İnceleme sürerken başvurunuzu düzenleyebilirsiniz. Deneme süreniz çalışma alanınız hazır olduğunda başlar.'
     );
     return c.html(
       page(

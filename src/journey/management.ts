@@ -139,11 +139,12 @@ export function management(apps: Applications, pages?: Pages) {
       return c.html(
         page(
           t('Check your inbox', 'E-postanızı kontrol edin'),
-          `<p>${t('New accounts receive a code in the private test inbox. Existing users can sign in to resume.', 'Yeni hesapların kodu özel test kutusuna gelir. Mevcut kullanıcılar giriş yaparak devam edebilir.')}</p><nav>${link('/resume', t('Enter code', 'Kodu gir'), true)} ${link('/signin?plan=' + p, t('Sign in', 'Giriş yap'))}</nav>`,
-          true
+          `<p>${t('New accounts receive a code in the private test inbox. Existing users can sign in to resume.', 'Yeni hesapların kodu özel test kutusuna gelir. Mevcut kullanıcılar giriş yaparak devam edebilir.')}</p><nav>${link('/resume?plan=' + p, t('Enter code', 'Kodu gir'), true)} ${link('/signin?plan=' + p, t('Sign in', 'Giriş yap'))}</nav>`,
+          true,
+          false
         )
       );
-    return c.redirect(url('/resume'), 303);
+    return c.redirect(url(plan(p) ? '/resume?plan=' + p : '/resume'), 303);
   }
   app.post('/signup', enter);
   app.post('/signin', enter);
@@ -173,7 +174,8 @@ export function management(apps: Applications, pages?: Pages) {
       )?.issued;
       const wait = issued ? Math.max(0, Math.ceil((issued + 60000 - auth.now) / 1000)) : 0;
       help = `<p>${esc(a.email[0] + '•••@' + a.email.split('@')[1])} · ${issued ? t('Code valid for 10 minutes', 'Kod 10 dakika geçerli') : t('Delivery held. Retry.', 'Gönderim bekliyor. Tekrar deneyin.')}</p>
-        ${form('/prove', submit(t('Resend', 'Tekrar gönder') + (wait ? ' · ' + wait + ' s' : ''), 'resend', true))}${link('/signup?plan=' + a.plan, t('Use another email', 'Başka e-posta kullan'))}`;
+        ${wait ? `<small>${t('Wait one minute after each request before asking for another code.', 'Yeni kod istemek için son isteğinizden sonra bir dakika bekleyin.')}</small>` : ''}
+        ${form('/prove', submit(t('Resend code', 'Kodu yeniden gönder'), 'resend', true))}${link('/signup?plan=' + a.plan, t('Use another email', 'Başka e-posta kullan'))}`;
     }
     if (s.stage === 'enroll') {
       const key = auth.setup(s);

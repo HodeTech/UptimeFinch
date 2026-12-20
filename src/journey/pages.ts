@@ -24,6 +24,9 @@ import { localManifest } from './applications.ts';
 import { type Operations, type Role } from './operations.ts';
 import { ensure, label, minute, ref, type Session } from './identity.ts';
 
+export function requiresActivePlan(kind: Action) {
+  return !['retire', 'article', 'export', 'abandon'].includes(kind);
+}
 export type Action =
   'abandon' | 'export' | 'article' | 'appearance' | 'bind' | 'sender' | 'retire' | 'import' | 'reverse' | 'rotate';
 export interface Proposal {
@@ -363,7 +366,7 @@ export class Pages {
     return entries;
   }
   propose(id: string, s: Session, kind: Action, version: number, raw: string) {
-    this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article', 'export', 'abandon'].includes(kind));
+    this.ops.require(id, s.subject, rolesFor(kind, false), requiresActivePlan(kind));
     const { db, m, scope, page, binding } = this.target(id);
     ensure(page.editorial_version === version, 409);
     const { session, retirement, delivery, access } = this.services(id, s);
@@ -562,7 +565,7 @@ export class Pages {
       [request, id, this.ops.now]
     );
     ensure(p && p.author !== s.subject, 403);
-    const grow = !['retire', 'article', 'export', 'abandon'].includes(p.kind);
+    const grow = requiresActivePlan(p.kind);
     this.ops.require(id, p.author, rolesFor(p.kind, false), grow);
     this.ops.require(id, s.subject, rolesFor(p.kind, true), grow);
     const { db, scope, m, binding, page } = this.target(id);

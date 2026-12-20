@@ -8,6 +8,7 @@ import { type Invitation, type Role, type Ticket, roles } from './operations.ts'
 import {
   CorrectionError,
   storedArticle,
+  requiresActivePlan,
   type Pages,
   type Action,
   type Article,
@@ -155,6 +156,7 @@ function team(pages: Pages, id: string, s: Session, ui: View, send: Send) {
 function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean) {
   const { t } = ui;
   const { page, binding } = pages.target(id);
+  const active = pages.ops.billing.active(id);
   const m = pages.presentation(id);
   const local = pages.target(id).m;
   const a = pages.ops.apps.get(id);
@@ -167,27 +169,35 @@ function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean
     WHERE i.id=? AND reversed IS NULL LIMIT 10`,
     [id]
   );
-  return `<section><h2>${t('Appearance', 'Görünüm')}</h2>${send(
-    'appearance',
-    t('Submit changes for review', 'Değişiklikleri incelemeye gönder'),
-    input('brand', t('Brand', 'Marka'), page.brand_name) +
-      input('en', 'English', page.title_en) +
-      input('tr', 'Türkçe', page.title_tr) +
-      select('locale', t('Default language', 'Varsayılan dil'), { tr: 'Türkçe', en: 'English' }, pages.locale(id))
-  )}</section>
-    <section><details><summary>${t('Edit service names with JSON v1', 'JSON v1 ile hizmet adlarını düzenle')}</summary>
-    <p>${t('Only page titles and service labels may change. Other changes require a new review.', 'Yalnızca sayfa başlıkları ve hizmet adları değiştirilebilir. Diğer değişiklikler yeni inceleme gerektirir.')}</p>
-    ${send('manifest', t('Request review', 'İnceleme iste'), `<label>JSON v1<textarea name="document" rows="12" required>${esc(JSON.stringify(m, null, 2))}</textarea></label>`)}</details></section>
+  return `<section><h2>${t('Appearance', 'Görünüm')}</h2>${
+    !active
+      ? `<p>${esc(page.brand_name)}</p><p lang="en">English · ${esc(page.title_en)}</p><p lang="tr">Türkçe · ${esc(page.title_tr)}</p>`
+      : send(
+          'appearance',
+          t('Submit changes for review', 'Değişiklikleri incelemeye gönder'),
+          input('brand', t('Brand', 'Marka'), page.brand_name) +
+            input('en', 'English', page.title_en) +
+            input('tr', 'Türkçe', page.title_tr) +
+            select('locale', t('Default language', 'Varsayılan dil'), { tr: 'Türkçe', en: 'English' }, pages.locale(id))
+        )
+  }</section>
+    <section><details><summary>${active ? t('Edit service names with JSON v1', 'JSON v1 ile hizmet adlarını düzenle') : 'JSON v1'}</summary>
+    ${
+      active
+        ? `<p>${t('Only page titles and service labels may change. Other changes require a new review.', 'Yalnızca sayfa başlıkları ve hizmet adları değiştirilebilir. Diğer değişiklikler yeni inceleme gerektirir.')}</p>
+    ${send('manifest', t('Request review', 'İnceleme iste'), `<label>JSON v1<textarea name="document" rows="12" required>${esc(JSON.stringify(m, null, 2))}</textarea></label>`)}`
+        : `<pre>${esc(JSON.stringify(m, null, 2))}</pre>`
+    }</details></section>
     <section><h2>${t('Domains and integration', 'Alan adları ve entegrasyon')}</h2><p>${esc(a.host)} · ${t('DNS and TLS pending', 'DNS ve TLS bekleniyor')}</p>
     <p>${esc(local.page.hostname)} · ${t('local test', 'yerel test')}</p>
     <p>${t('Independent bulletin', 'Bağımsız bülten')} · <a href="${esc(local.page.fallbackUrl)}">${esc(local.page.fallbackUrl)}</a></p>
     ${m.components.map((c) => `<article>${esc(c.labels[ui.lang])} · ${esc(localState(c.source.kind, ui))}</article>`).join('')}
     ${result ? `<p>${ui.time(result.at)} · ${result.stored} ${t('stored', 'kayıt')} · ${result.duplicates} ${t('duplicates', 'tekrar')}</p>` : ''}
-    ${!binding && m.components.some((c) => c.source.kind !== 'manual') ? `<div class="row">${send('prepare', t('Prepare test source', 'Test kaynağını hazırla'))}${send('signal', t('Send first minute', 'İlk dakikayı gönder'))}${send('rotate', changeLabel('rotate', ui))}</div>` : ''}
-    ${admin && !binding && pages.ops.coverage(id) ? send('bind', changeLabel('bind', ui)) : ''}
+    ${active && !binding && m.components.some((c) => c.source.kind !== 'manual') ? `<div class="row">${send('prepare', t('Prepare test source', 'Test kaynağını hazırla'))}${send('signal', t('Send first minute', 'İlk dakikayı gönder'))}${send('rotate', changeLabel('rotate', ui))}</div>` : ''}
+    ${active && admin && !binding && pages.ops.coverage(id) ? send('bind', changeLabel('bind', ui)) : ''}
     </section><section><h2>${t('Public archive', 'Genel arşiv')}</h2>${binding ? send('export', changeLabel('export', ui), select('purpose', t('Purpose', 'Amaç'), { review: t('Review', 'İnceleme'), migration: t('Migration', 'Taşıma') }) + select('language', t('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }, ui.lang)) : ''}
-    ${send('import', t('Preview import', 'İçe aktarımı önizle'), `<label>uptimefinch-public-v1<textarea required rows="4" name="data"></textarea></label>`)}
-    ${imports.map((i) => `<details><summary>${esc(i.digest)}</summary><pre>${esc(i.payload)}</pre>${send('reverse', changeLabel('reverse', ui), hidden('data', i.digest))}</details>`).join('')}</section>
+    ${active ? send('import', t('Preview import', 'İçe aktarımı önizle'), `<label>uptimefinch-public-v1<textarea required rows="4" name="data"></textarea></label>`) : !binding && !imports.length ? t('No published archive.', 'Yayımlanmış arşiv yok.') : ''}
+    ${imports.map((i) => `<details><summary>${esc(i.digest)}</summary><pre>${esc(i.payload)}</pre>${active ? send('reverse', changeLabel('reverse', ui), hidden('data', i.digest)) : ''}</details>`).join('')}</section>
     ${admin && !pages.ops.roster(id).some((person) => person.role === 'admin') ? `<p class="notice">${t('Closing requires another administrator. Request an ownership and closure review through support if you are working alone.', 'Hesap kapatma için ikinci yönetici gerekir. Tek kişiyseniz destekten sahiplik ve kapatma incelemesi isteyin.')} ${ui.link('/workspace?id=' + id + '&tab=support', t('Contact support', 'Destek iste'))}</p>` : ''}
     ${admin ? `<section><details><summary>${changeLabel('retire', ui)}</summary><p>${t('Export first. After separate approval, access ends and bindings are retired. Published pages require a withdrawal bulletin.', 'Önce dışa aktarın. Ayrı onaydan sonra erişim ve yayın sona erer. Yayınlanmış sayfalar için kapanış bülteni gerekir.')}</p>${send('retire', changeLabel('retire', ui))}</details></section>` : ''}`;
 }
@@ -327,7 +337,7 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
         input('next', t('Next update · UTC', 'Sonraki güncelleme · UTC'), saved.next ?? pages.suggestedNext(), '') +
         `<details${saved.source || saved.begins || saved.ends ? ' open' : ''}><summary>${t('Maintenance window or correction', 'Bakım aralığı veya düzeltme')}</summary>${input('begins', t('Starts · UTC', 'Başlangıç · UTC'), saved.begins ?? '', 'placeholder="2027-03-25T08:00:00Z"')}${input('ends', t('Ends · UTC', 'Bitiş · UTC'), saved.ends ?? '', 'placeholder="2027-03-25T09:00:00Z"')}${input('source', t('Correct source revision', 'Düzeltilecek sürüm'), saved.source ?? '', 'type="number" min="1"')}</details>` +
         `<div class="row"><button class="secondary" name="action" value="save" formnovalidate>${t('Save private draft', 'Özel taslağı kaydet')}</button>${pages.ops.billing.state(id).plan !== 'launch' && pages.ops.billing.active(id) ? submit(t('Save text as template', 'Metni şablon olarak kaydet'), 'template', true) : ''}</div>` +
-        (stats.sender
+        (stats.sender && pages.ops.billing.active(id)
           ? `<label><input type="checkbox" name="notify" value="yes"> ${t('Also notify eligible test subscribers', 'Uygun test abonelerine de gönder')} (≤ ${stats.subscribers})</label>`
           : `<p>${t('Test email held', 'Test e-postaları bekletiliyor')}</p>`)
     )}
@@ -522,6 +532,7 @@ function pending(
   offset: number
 ) {
   const { t } = ui;
+  const active = pages.ops.billing.active(id);
   const pendingRows = pages.db.all<Proposal>(
     `SELECT p.*,e.approver export_ready FROM page_proposals p LEFT JOIN export_reviews e USING(request)
        WHERE p.id=? AND p.applied IS NULL AND p.expires>? AND (p.author=? OR (p.kind='article' AND ?) OR (p.kind<>'article' AND ?))
@@ -545,7 +556,7 @@ function pending(
              ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div><details><summary>${t('Report reference', 'Olay referansı')}</summary>${esc(item.report)}</details>`
             : `${isImport ? count + ' ' + t('revisions', 'sürüm') : ''}<details><summary>${t('Review details', 'Ayrıntıları incele')}</summary><pre>${esc(p.payload)}</pre></details>`
         }
-        ${p.version !== current ? t('Page changed. Review and submit a new revision.', 'Sayfa değişti. Kontrol edip yeni sürüm gönderin.') : p.export_ready ? (p.author === s.subject ? send('download', t('Download once', 'Bir kez indir'), hidden('request', p.request)) : t('Approved', 'Onaylandı')) : p.author === s.subject ? t('Waiting for another reviewer', 'Bağımsız onay bekleniyor') : send('approve', t('Approve this revision', 'Bu sürümü onayla'), hidden('request', p.request))}</section>`;
+        ${!active && (requiresActivePlan(p.kind) || item?.notify) ? t('An active plan is required for this change.', 'Bu değişiklik için etkin bir paket gerekir.') : p.version !== current ? t('Page changed. Review and submit a new revision.', 'Sayfa değişti. Kontrol edip yeni sürüm gönderin.') : p.export_ready ? (p.author === s.subject ? send('download', t('Download once', 'Bir kez indir'), hidden('request', p.request)) : t('Approved', 'Onaylandı')) : p.author === s.subject ? t('Waiting for another reviewer', 'Bağımsız onay bekleniyor') : send('approve', t('Approve this revision', 'Bu sürümü onayla'), hidden('request', p.request))}</section>`;
       })
       .join('')
   );
@@ -613,6 +624,11 @@ export function mountWorkspace(
     const term = ops.billing.state(id);
     const tab = c.req.query('tab') ?? 'home';
     const path = '/workspace?id=' + id;
+    const active = ops.billing.active(id);
+    const notice =
+      !active && !['support', 'billing'].includes(tab)
+        ? `<p class="notice">${t('The plan has expired. Some changes are paused.', 'Paket süresi doldu. Bazı değişiklikler duraklatıldı.')} ${has('billing') ? link(path + '&tab=billing', t('Review billing', 'Ödemeleri incele')) : link(path + '&tab=support', t('Contact support', 'Destek iste'))}</p>`
+        : '';
     const send: Send = (action, title, body = '') =>
       form(
         '/workspace',
@@ -639,12 +655,17 @@ export function mountWorkspace(
           const read = binding
             ? `<a class="button" href="http://${esc(binding.hostname)}:8899/?lang=${ui.lang}">${t('Open local status page', 'Yerel durum sayfasını aç')}</a>`
             : `<span class="tag">${t('Private preview', 'Özel önizleme')}</span>`;
-          const help = !ready
+          const help = !active
             ? t(
-                'Assign two administrators, two publishers and a responder.',
-                'İki yönetici, iki yayıncı ve bir müdahale görevlisi atayın.'
+                'Page updates remain available without subscriber notifications.',
+                'Sayfa duyuruları abone bildirimi olmadan devam edebilir.'
               )
-            : t('Team ready', 'Ekip hazır');
+            : !ready
+              ? t(
+                  'Assign two administrators, two publishers and a responder.',
+                  'İki yönetici, iki yayıncı ve bir müdahale görevlisi atayın.'
+                )
+              : t('Team ready', 'Ekip hazır');
           return `<section class="overview"><div class="record"><h2>${esc(ui.lang === 'en' ? record.title_en : record.title_tr)}</h2>${read}</div>
        <dl class="metrics">
          <div><dt>${t('Services', 'Hizmetler')}</dt><dd>${m.components.length}</dd></div>
@@ -663,14 +684,14 @@ export function mountWorkspace(
            : ''
        }</section>
        <div class="grid"><section><h2>${t('Publication requirements', 'Yayın koşulları')}</h2><p>${help}</p>
-       ${admin ? (!binding && ready ? link(path + '&tab=settings', t('Review page settings', 'Sayfa ayarlarını incele')) : link(path + '&tab=team', t('Manage seats', 'Ekibi yönet'))) : ''}</section>
+       ${active && admin ? (!binding && ready ? link(path + '&tab=settings', t('Review page settings', 'Sayfa ayarlarını incele')) : link(path + '&tab=team', t('Manage seats', 'Ekibi yönet'))) : ''}</section>
        ${
          admin || editor || has('privacy')
            ? `<section><div class="record"><h2>${t('Test delivery', 'Test gönderimi')}</h2><span class="tag">${stats.sender ? t('Sink enabled', 'Test kutusu etkin') : t('Held', 'Beklemede')}</span></div>
        <p>${stats.subscribers} ${t('verified subscriptions', 'doğrulanmış abonelik')}</p>
        ${stats.delivery.map((r) => esc(localState(r.state, ui)) + ' · ' + r.n).join(' / ')}
        ${admin ? stats.uncertain.map((r) => `<article>${esc(r.id)}${send('reconcile', t('Check test receipt', 'Test makbuzunu kontrol et'), hidden('intent', r.id))}${send('abandon', changeLabel('abandon', ui), hidden('data', r.id))}</article>`).join('') : ''}
-       ${admin && binding && !stats.uncertain.length ? (stats.sender ? send('hold', t('Hold messages', 'Gönderimi durdur')) : send('sender', changeLabel('sender', ui))) : ''}</section>`
+       ${admin && binding && (active || stats.sender) && !stats.uncertain.length ? (stats.sender ? send('hold', t('Hold messages', 'Gönderimi durdur')) : send('sender', changeLabel('sender', ui))) : ''}</section>`
            : ''
        }</div>
        ${pending(pages, id, s, ui, send, admin, has('publisher'), pagination(c))}`;
@@ -686,7 +707,7 @@ export function mountWorkspace(
     ensure(Object.hasOwn(tabs, tab), 403);
     const [title, render] = tabs[tab]!;
     return c.html(
-      page(title, render(), {
+      page(title, notice + render(), {
         context: `<div class="tenant">${link('/applications', t('All platforms', 'Tüm platformlar'))}<strong>${esc(m.page.productName)}</strong><small>${esc(ops.apps.get(id).domain)}</small></div>`,
         nav: Object.entries(tabs)
           .map(([key, [name]]) => ui.destination(key, path + '&tab=' + key, name, key === tab))

@@ -4,6 +4,7 @@ import { field, hidden } from '../web/staff-session.ts';
 import { AppError } from '../lib/errors.ts';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
+import { plan } from './identity.ts';
 import { portalHead, portalHeader } from '../web/portal.ts';
 
 const paths: Record<string, string> = {
@@ -74,7 +75,7 @@ export function view(c: Context, csrf = '', staff = false) {
     const signout = csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : '';
     const home = staff ? '/staff' : csrf ? '/resume' : '/signin';
     const header = portalHeader(lang, staff, url(home), language + signout);
-    const entry = layout === true && ['/signup', '/signin'].includes(c.req.path);
+    const entry = layout === true && c.req.method === 'GET' && ['/signup', '/signin'].includes(c.req.path);
     const sidebar = typeof layout === 'object' ? layout : null;
     const heading = `<h1>${esc(title)}</h1>`;
     const body = sidebar
@@ -99,6 +100,8 @@ export function failure(error: Error, c: Context, staff = false) {
     /^f-[a-f0-9]{32}$/u.test(error.detail.id)
       ? error.detail
       : null;
+  const requested = c.req.query('plan') ?? '';
+  const login = staff ? '/staff/login' : plan(requested) ? '/signin?plan=' + requested : '/signin';
   const retry = staff ? '/staff' : data ? '/apply?id=' + data.id : '/resume';
   const detail =
     status === 429
@@ -122,8 +125,9 @@ export function failure(error: Error, c: Context, staff = false) {
   return c.html(
     page(
       t('Action needs attention', 'İşlem tamamlanamadı'),
-      `<p role="alert">${detail} ${data ? esc(String(data.field)) + ' · ' + t('Services / probes / series', 'Hizmet / kontrol / seri') + ' · ' + Number(data.components) + ' / ' + Number(data.checks) + ' / ' + Number(data.series) : ''}</p>${link(retry, t('Resume', 'Devam et'))} · ${link(staff ? '/staff/login' : '/signin', t('Sign in', 'Giriş yap'))}`,
-      true
+      `<p role="alert">${detail} ${data ? esc(String(data.field)) + ' · ' + t('Services / probes / series', 'Hizmet / kontrol / seri') + ' · ' + Number(data.components) + ' / ' + Number(data.checks) + ' / ' + Number(data.series) : ''}</p>${status === 401 ? '' : link(retry, t('Resume', 'Devam et')) + ' · '}${link(login, t('Sign in', 'Giriş yap'), status === 401)}`,
+      true,
+      c.req.method === 'GET'
     ),
     status as ContentfulStatusCode
   );
