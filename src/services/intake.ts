@@ -254,7 +254,7 @@ export class Intake {
       if (!info) throw new AppError(401, 'auth', 'workload scope unavailable');
       auditScope = { orgId: info.orgId, productId: info.productId, envId: info.id };
       const db = this.stores.environment(info.id);
-      db.transaction(() => this.countAttempt(db, credential.id, this.stores.config.clock()));
+      db.transaction(() => this.countAttempt(db, credential.id, this.stores.config.clock()), false);
       const raw = await readBody();
       const event = validateObservationV1(raw);
       return this.stores.registry.transaction(() => {
@@ -264,12 +264,10 @@ export class Intake {
             !(JSON.parse(active.series_allowlist_json) as string[]).includes(event.series)) {
           throw new AppError(403, 'scope', 'observation outside workload grant');
         }
-        return db.transaction(() => {
-          const received = this.stores.config.clock();
-          if (received >= principal.expires) throw new AppError(401, 'auth', 'workload grant expired');
-          if (active.purpose === 'fixture') return this.commitFixture(db, active.env_id, event, raw, received);
-          return this.commit(db, event, raw, received);
-        });
+        const received = this.stores.config.clock();
+        if (received >= principal.expires) throw new AppError(401, 'auth', 'workload grant expired');
+        if (active.purpose === 'fixture') return this.commitFixture(db, active.env_id, event, raw, received);
+        return db.transaction(() => this.commit(db, event, raw, received), false);
       });
     } catch (error) {
       this.stores.registry.transaction(() => {
@@ -311,7 +309,10 @@ export class Intake {
     }
     validateObservationV1(raw, { nowMs: received });
     const registration = this.registrationFor(db, event);
-    if (event.revision !== 1 || event.startAt !== registration.from_slot || received - event.startAt > OBSERVATION_RETENTION_MS) {
+    const marker = db.get<{ active_from: number }>(`SELECT json_extract(detail_json,'$.activeFrom') AS active_from FROM audit_events
+      WHERE env_id=? AND page_id=? AND action='setup.synthetic-evidence-map' LIMIT 1`, [envId, pageId]);
+    if (event.revision !== 1 || event.startAt !== marker?.active_from || event.startAt !== registration.from_slot ||
+        received < event.startAt + MINUTE_MS || received - event.startAt > OBSERVATION_RETENTION_MS) {
       throw new AppError(422, 'expired', 'fixture evidence must use the first registered minute');
     }
     if (!registry.run('INSERT OR IGNORE INTO local_fixture_receipts VALUES (?,?,?,?,?,?,?,?)',

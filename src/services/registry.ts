@@ -135,7 +135,9 @@ export function unpublishedFixturePage(stores: StoreManager, envId: string): str
     AND NOT EXISTS (SELECT 1 FROM environment_retirements r WHERE r.env_id=p.env_id)
     AND NOT EXISTS (SELECT 1 FROM host_bindings b WHERE b.env_id=p.env_id
       AND (b.activated_at IS NOT NULL OR b.state IN ('active','retired')))`, [envId]);
-  if (!result || new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock).environmentClosed(envId)) return undefined;
+  const bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
+  if (!result || bindings.environmentClosed(envId) || db.all<{ hostname: string }>('SELECT hostname FROM host_bindings WHERE env_id=?', [envId])
+    .some(({ hostname }) => bindings.hasArtifact(hostname))) return undefined;
   return result.page_id;
 }
 

@@ -143,43 +143,52 @@ export function admitStaffSeat(stores: StoreManager, orgId: string, userId: stri
   }
 }
 
-function evidenceInventory(stores: StoreManager, orgId: string) {
-  const checks = new Set<string>();
-  const series = new Set<string>();
-  const now = stores.config.clock();
+interface SourceReservation { key: string; kind: 'probe' | 'traffic'; start: number; end: number | null }
+
+function sourceKey(envId: string, kind: 'probe' | 'traffic', series: string, region: string): string {
+  return kind === 'probe' ? `${envId}:${series}` : `${envId}:${series}:${region}`;
+}
+
+function evidenceReservations(stores: StoreManager, orgId: string, from: number): SourceReservation[] {
   try {
-    for (const id of activeStoreIds(stores, orgId)) {
+    return activeStoreIds(stores, orgId).flatMap((id) => {
       if (!environmentStoreExists(stores.config, id)) throw new Error('workspace unavailable');
-      const rows = stores.readEnvironment<{ series: string; region: string; kind: string }>(id,
-        'SELECT DISTINCT series,region,kind FROM series_registrations WHERE to_slot IS NULL OR to_slot>?', [now]);
-      for (const row of rows) {
-        if (row.kind === 'probe') checks.add(`${id}:${row.series}`);
-        else series.add(`${id}:${row.series}:${row.region}`);
-      }
-    }
+      return stores.readEnvironment<{ series: string; region: string; kind: 'probe' | 'traffic'; from_slot: number; to_slot: number | null }>(id,
+        'SELECT series,region,kind,from_slot,to_slot FROM series_registrations WHERE to_slot IS NULL OR to_slot>?', [from]).map((row) => ({
+        key: sourceKey(id, row.kind, row.series, row.region), kind: row.kind, start: row.from_slot, end: row.to_slot,
+      }));
+    });
   } catch {
     throw new AppError(503, 'unavailable', 'evidence capacity could not be verified');
   }
-  return { checks, series };
 }
 
 export function admitEvidenceSources(stores: StoreManager, orgId: string, envId: string, inputs: readonly Registration[]): void {
   const agreement = commercialAgreement(stores, orgId);
   if (!agreement) return;
-  const now = stores.config.clock();
-  const local = stores.readEnvironment<{ kind: string; series: string; region: string }>(envId,
-    'SELECT DISTINCT kind,series,region FROM series_registrations WHERE to_slot IS NULL OR to_slot>?', [now]);
+  const local = stores.readEnvironment<{ kind: string; series: string; region: string; from_slot: number }>(envId,
+    'SELECT kind,series,region,from_slot FROM series_registrations WHERE to_slot IS NULL');
   const addsSource = inputs.some((input) => !local.some((row) => row.kind === input.kind && row.series === input.series &&
-    (input.kind === 'probe' || row.region === input.region)));
+    row.from_slot <= input.activeFrom && (input.kind === 'probe' || row.region === input.region)));
   if (!addsSource) return;
   const plan = PLANS[agreement.plan];
-  const { checks, series } = evidenceInventory(stores, orgId);
-  const priorSize = checks.size + series.size;
-  for (const input of inputs) {
-    if (input.kind === 'probe') checks.add(`${envId}:${input.series}`);
-    else series.add(`${envId}:${input.series}:${input.region}`);
+  const earliest = Math.min(...inputs.map(({ activeFrom }) => activeFrom));
+  const reservations = evidenceReservations(stores, orgId, earliest).concat(inputs.map((input) => ({
+    key: sourceKey(envId, input.kind, input.series, input.region), kind: input.kind, start: input.activeFrom, end: null,
+  })));
+  const events = reservations.flatMap(({ key, kind, start, end }) => [{ key, kind, at: Math.max(earliest, start), delta: 1 },
+    ...(end === null ? [] : [{ key, kind, at: end, delta: -1 }])]).sort((a, b) => a.at - b.at);
+  const present = { probe: new Map<string, number>(), traffic: new Map<string, number>() };
+  for (const [index, event] of events.entries()) {
+    const slots = present[event.kind];
+    const count = (slots.get(event.key) ?? 0) + event.delta;
+    if (count === 0) slots.delete(event.key);
+    else slots.set(event.key, count);
+    if (events[index + 1]?.at !== event.at && (present.probe.size > plan.checks || present.traffic.size > plan.series)) {
+      throw new AppError(409, 'conflict', 'new evidence sources are outside the organization’s plan or current commercial state');
+    }
   }
-  if (checks.size + series.size > priorSize && (!canGrow(stores, agreement) || checks.size > plan.checks || series.size > plan.series)) {
+  if (!canGrow(stores, agreement)) {
     throw new AppError(409, 'conflict', 'new evidence sources are outside the organization’s plan or current commercial state');
   }
 }
@@ -291,11 +300,12 @@ export class CommercialAccounts {
       WHERE g.org_id=? AND g.active=1 AND g.expires_at>? AND u.status='active'`, [orgId, this.now])?.n ?? 0;
     let subscribers: number | undefined;
     try { subscribers = verifiedSubscriptions(this.stores, orgId); } catch { /* A partial count would hide the missing store. */ }
-    let evidence: ReturnType<typeof evidenceInventory> | undefined;
-    try { evidence = evidenceInventory(this.stores, orgId); } catch { /* Recover the store before comparing evidence limits. */ }
+    let evidence: SourceReservation[] | undefined;
+    try { evidence = evidenceReservations(this.stores, orgId, this.stores.config.clock()); } catch { /* Recover the store before comparing evidence limits. */ }
     return { agreement, plan, recurringCents: agreement.kind === 'sponsor' ? 0 : plan.monthlyCents,
       growth: canGrow(this.stores, agreement), usage: { pages: hosts?.pages ?? 0, hostnames: hosts?.hostnames ?? 0, staff, subscribers,
-        checks: evidence?.checks.size, series: evidence?.series.size } };
+        checks: evidence && new Set(evidence.filter(({ kind }) => kind === 'probe').map(({ key }) => key)).size,
+        series: evidence && new Set(evidence.filter(({ kind }) => kind === 'traffic').map(({ key }) => key)).size } };
   }
 
   private record(orgId: string, id: string, action: string): void {

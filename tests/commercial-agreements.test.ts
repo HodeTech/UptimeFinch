@@ -95,6 +95,9 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   runtime.intake.registerSet(paidScope, permitted);
   runtime.intake.registerSet(paidScope, [{ ...permitted[0]!, region: 'b', producer: 'fixture-runner-b' }]);
   assert.equal(contracts.summary('synthetic-buyer')?.usage.checks, 3);
+  const switchAt = now + 120_000;
+  runtime.intake.retireSeries(paidScope, permitted[2]!.series, switchAt);
+  assert.doesNotThrow(() => runtime.intake.registerSet(paidScope, [{ ...registrations[3]!, activeFrom: switchAt }]));
   const [admin, approver] = await runtime.staff.bootstrapOrganization(paidScope.orgId, [
     { email: 'buyer-admin@example.test', displayName: 'Buyer administrator' },
     { email: 'buyer-reviewer@example.test', displayName: 'Buyer reviewer' },
