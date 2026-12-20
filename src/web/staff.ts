@@ -20,6 +20,7 @@ import { readForm, readJson } from './http.ts';
 import { field, hidden, mountStaffSession } from './staff-session.ts';
 import { mountCustomerSetup } from './customer-setup.ts';
 import { mountCommercialView } from './commercial.ts';
+import { mountPresentation } from './presentation.ts';
 
 const MAX_FORM = 16 * 1024;
 
@@ -37,6 +38,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
   const { user, staffHtml } = sessionRoutes;
   mountCustomerSetup(app, access, sessionRoutes);
   mountCommercialView(app, access, sessionRoutes);
+  mountPresentation(app, access, sessionRoutes);
   app.get('/', (c) => c.redirect('/staff', 303));
 
   function scopeFor(session: StaffSession, envId: string, pageId: string) {
@@ -304,6 +306,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const canConfigure = grants.some((grant) => grant.role === 'org_admin' || grant.role === 'product_operator');
     const context = `<nav class="workspace-context actions" aria-label="Page context"><a href="/staff">All status pages</a>
       ${canConfigure ? `<a href="${workspace}/setup">Integration setup</a>` : ''}
+      ${canConfigure ? `<a href="${workspace}/presentation">Page appearance</a>` : ''}
       ${grants.some(({ role }) => role === 'org_admin') ? `<a href="${workspace}/transfer">Public data transfer</a>` : ''}
       <small>${escapeHtml(scope.orgId)} / ${escapeHtml(scope.productId)} / ${escapeHtml(info?.name ?? env)} · ${escapeHtml(page.key)}</small></nav>`;
     const hasPublicHost = stores.registry.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [env, pageId]);

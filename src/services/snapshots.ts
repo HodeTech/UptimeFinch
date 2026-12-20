@@ -17,6 +17,7 @@ type Locale = 'en' | 'tr';
 
 interface ItemRow {
   public_key: string;
+  group_key: string | null;
   label_en: string;
   label_tr: string;
   kind: 'measured' | 'manual';
@@ -48,6 +49,7 @@ interface SnapshotItem {
 
 interface LocalizedSnapshot {
   title: string;
+  groups?: { label: string; keys: string[] }[];
   items: SnapshotItem[];
   notices: PublicStatusNotice[];
   history?: PageHistory;
@@ -76,6 +78,7 @@ export interface ReadStatus {
   title: string;
   brand?: string;
   status: ValidatedPublicStatusV1;
+  groups?: { label: string; keys: string[] }[];
   manualKeys: ReadonlySet<string>;
   inheritedKeys: ReadonlySet<string>;
   fallbackUrl: string;
@@ -142,6 +145,10 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   const oldestDay = formatUtc(historyCutoff).slice(0, 10);
   return {
     title: scoped.title, brand: snapshot.brand, status, fallbackUrl: binding.fallbackUrl,
+    groups: scoped.groups?.flatMap((group) => {
+      const keys = group.keys.filter((key) => visibleKeys.has(key));
+      return keys.length ? [{ label: group.label, keys }] : [];
+    }),
     manualKeys: new Set(freshItems.filter((item) => item.manual).map((item) => item.key)),
     inheritedKeys: new Set(freshItems.filter((item) => item.inheritedFailure && !item.expired).map((item) => item.key)),
     details: new Map(freshItems.flatMap((item) => item.presentation && !projection.stale ? [[item.key, {
@@ -345,7 +352,7 @@ export class Projector {
         const current = db.get<{ projection_revision: number }>('SELECT projection_revision FROM pages WHERE id = ?', [scope.pageId]);
         const revision = Math.max(current?.projection_revision ?? 0, this.files.currentRevision(first)) + 1;
         db.run('UPDATE pages SET projection_revision = ? WHERE id = ?', [revision, scope.pageId]);
-        const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.label_en,p.label_tr,p.visible_until,c.kind,
+        const activeItems = db.all<ItemRow>(`SELECT p.public_key,p.group_key,p.label_en,p.label_tr,p.visible_until,c.kind,
           d.state,d.last_at,d.inherited_failure,d.inherited_at,d.presentation_json
           FROM page_items p JOIN components c ON c.id = p.component_id AND c.env_id = p.env_id
           LEFT JOIN component_display d ON d.component_id = c.id
@@ -366,8 +373,14 @@ export class Projector {
             if (row.action !== 'translate' && !currentReports.has(row.report_key)) currentReports.set(row.report_key, row);
         }
         const visibleKeys = new Set(activeItems.map((item) => item.public_key));
+        const groups = db.all<{ key: string; label_en: string; label_tr: string }>(`SELECT key,label_en,label_tr FROM page_groups
+          WHERE env_id=? AND page_id=? AND active=1 ORDER BY sort_order,key`, [scope.envId, scope.pageId]);
         const localized = (lang: Locale): LocalizedSnapshot => ({
           title: lang === 'en' ? target.page.title_en : target.page.title_tr,
+          groups: groups.flatMap((group) => {
+            const keys = activeItems.filter((item) => item.group_key === group.key).map((item) => item.public_key);
+            return keys.length ? [{ label: lang === 'en' ? group.label_en : group.label_tr, keys }] : [];
+          }),
           history: publicHistory(db, target.page, lang, generatedAt),
           noticeRevisions: Object.fromEntries([...currentReports.values()].map((item) => [item.report_key, item.revision])),
           items: activeItems.map((item) => ({

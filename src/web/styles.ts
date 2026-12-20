@@ -38,12 +38,13 @@ footer { border-top: 1px solid var(--line); }
 }
 main { padding-block: clamp(1.4rem, 4vw, 2.75rem) 3.5rem; }
 main:focus { outline: none; }
-h1, h2, h3, p, dd, li, code { overflow-wrap: anywhere; }
+h1, h2, h3, h4, p, dd, li, code { overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 h1, h2, h3 { line-height: 1.18; margin: 0; }
 h1 { font-size: clamp(1.83rem, 4.5vw, 2.8rem); font-weight: 670; letter-spacing: -.047em; }
 h2 { font-size: 1.2rem; font-weight: 670; letter-spacing: -.024em; }
 h3 { font-size: 1.025rem; font-weight: 650; }
+h4 { font-size: .95rem; font-weight: 650; margin-block: .6rem 0; }
 p { margin: .55rem 0 0; }
 a { color: #23604c; text-underline-offset: .18em; text-decoration-thickness: .08em; }
 a:hover { color: #143e30; }

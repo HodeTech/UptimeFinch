@@ -159,6 +159,21 @@ test('workforce and customer portals rehearse private setup through separate ses
     body: new URLSearchParams({ csrf: owner.session.csrf, transfer: content }) });
   assert.equal(preview.status, 200);
   assert.match(await preview.text(), /Matches an existing service key/u);
+  const presentation = setup.split('/setup?')[0] + '/presentation?lang=tr';
+  const configure = (fields: Record<string, string>) => customer.request(presentation, { method: 'POST', headers: ownerHeaders,
+    body: new URLSearchParams({ csrf: owner.session.csrf, ...fields }) });
+  assert.match(await (await customer.request(presentation, { headers: ownerHeaders })).text(), /Sayfa görünümü/u);
+  assert.equal((await configure({ action: 'brand', name: 'Fixture Cloud', version: '0' })).status, 303);
+  assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '0', keys: manifest.components[0]!.key })).status, 412);
+  assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '1', keys: 'unknown-service' })).status, 422);
+  assert.equal((await configure({ action: 'group', en: 'Core services', tr: 'Temel hizmetler', version: '1', keys: manifest.components[0]!.key })).status, 303);
+  runtime.projector.publish(scope);
+  const branded = await (await reader.request(`http://${manifest.page.hostname}/?lang=tr`)).text();
+  assert.match(branded, /class="brand"[^>]*>Fixture Cloud<\/a>/u);
+  assert.match(branded, /<h3>Temel hizmetler<\/h3>/u);
+  const unbrandedContract = await (await reader.request(`http://${manifest.page.hostname}/v1/status?lang=tr`)).json() as Record<string, unknown>;
+  assert.equal(unbrandedContract.brand, undefined);
+  assert.equal(unbrandedContract.groups, undefined);
 });
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {

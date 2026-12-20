@@ -278,10 +278,24 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
         ${details ? `<details><summary>${copy.evidence}</summary>${details}</details>` : ''}</li>`;
     }).join('')}</ul>`;
   }
+  function groupedRows(components: typeof status.components, nested: boolean) {
+    if (!read.groups?.length) return serviceRows(components);
+    const ungrouped = new Map(components.map((component) => [component.key, component]));
+    const heading = nested ? 'h4' : 'h3';
+    const configured = read.groups.map(({ label, keys }) => {
+      const selected = keys.flatMap((key) => {
+        const item = ungrouped.get(key);
+        ungrouped.delete(key);
+        return item ? [item] : [];
+      });
+      return selected.length ? `<div class="service-group"><${heading}>${escapeHtml(label)}</${heading}>${serviceRows(selected)}</div>` : '';
+    }).join('');
+    return configured + (ungrouped.size ? serviceRows([...ungrouped.values()]) : '');
+  }
   const statusContent = affectedServices.length
-    ? `<div class="card services-card"><section class="service-group" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${serviceRows(affectedServices)}</section>
-      ${unaffectedServices.length ? `<section class="service-group" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${serviceRows(unaffectedServices)}</section>` : ''}</div>`
-    : status.components.length ? `<div class="card services-card">${serviceRows(status.components)}</div>` : `<p class="empty">${copy.waiting}</p>`;
+    ? `<div class="card services-card"><section class="service-group" aria-labelledby="affected-services"><h3 id="affected-services">${copy.affected}</h3>${groupedRows(affectedServices, true)}</section>
+      ${unaffectedServices.length ? `<section class="service-group" aria-labelledby="other-services"><h3 id="other-services">${copy.other}</h3>${groupedRows(unaffectedServices, true)}</section>` : ''}</div>`
+    : status.components.length ? `<div class="card services-card">${groupedRows(status.components, false)}</div>` : `<p class="empty">${copy.waiting}</p>`;
   return documentHtml({
     title, lang, header: publicHeader(lang, 'current', { enrollment, fallback: fallbackUrl, brand: read.brand }),
     main: `<div class="page-heading home-heading"><h1>${escapeHtml(title)}</h1></div>

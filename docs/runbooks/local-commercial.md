@@ -30,6 +30,10 @@ Customer and workforce identity provider integration, hardware-backed workforce 
 
 Public notice links use the scoped report key. They show visible open notices and the retained public timeline entries. The reference limits that timeline to 90 days and 300 page-level updates. Expired, withdrawn and out-of-scope links show a localized unavailable page and a link to status history.
 
+## Review public appearance
+
+Open **Page appearance** in the customer workspace. Set a plain-text brand name and create bilingual groups from existing services. A service can belong to one group and remains on the page when its group is removed. Brand and group edits apply to the selected page and advance its editing revision. If another operator saved first, load the current settings and review the changes again. The public HTML uses the approved appearance after projection. The v1 JSON keeps its existing structure.
+
 ## Rehearse sponsorship and billing state
 
 Prepare the two HodeTech fixture environments with distinct organization IDs. The selected organization must own the product ID used for sponsorship, and each beneficiary has one agreement. Choose a future review time in UTC.
