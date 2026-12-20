@@ -12,15 +12,19 @@ export const PLATFORM_SCOPE = { orgId: 'platform-operations' };
 export function createPlatformRuntime(customerConfig: AppConfig, env: NodeJS.ProcessEnv = process.env) {
   const staffOrigin = env.STATUSTIDE_PLATFORM_ORIGIN ?? 'http://admin.statustide.localhost:8788';
   const origin = new URL(staffOrigin);
-  if (!origin.hostname.endsWith('.localhost') || !origin.port || origin.hostname.endsWith('-bulletin.localhost') ||
+  const proxyPort = env.STATUSTIDE_PLATFORM_PROXY_PORT;
+  const localOrigin = origin.hostname.endsWith('.localhost') && !!origin.port;
+  const proxiedOrigin = origin.protocol === 'https:' && !origin.port && proxyPort !== undefined && /^\d+$/u.test(proxyPort);
+  if (!(proxyPort === undefined ? localOrigin : proxiedOrigin) || origin.hostname.endsWith('-bulletin.localhost') ||
       origin.hostname === new URL(customerConfig.staffOrigin).hostname || origin.hostname === customerConfig.serviceHost) {
-    throw new Error('platform requires a distinct synthetic hostname and explicit port');
+    throw new Error('platform requires a distinct loopback origin or an HTTPS origin with an explicit loopback proxy port');
   }
   if (origin.hostname !== customerConfig.platformHostname) throw new Error('the customer runtime must reserve the back-office hostname');
   const secret = env.STATUSTIDE_PLATFORM_SECRET;
   if (secret === customerConfig.secret) throw new Error('platform and customer credentials must be distinct');
-  const config = createConfig({ staffOrigin, port: Number(origin.port), secret, clock: customerConfig.clock,
-    dataDir: path.join(customerConfig.dataDir, 'platform-private') });
+  const dataDir = path.resolve(env.STATUSTIDE_PLATFORM_DATA_DIR ?? path.join(customerConfig.dataDir, 'platform-private'));
+  if (dataDir === customerConfig.dataDir) throw new Error('workforce and customer identity stores must be distinct');
+  const config = createConfig({ staffOrigin, port: Number(proxyPort ?? origin.port), secret, clock: customerConfig.clock, dataDir });
   const customerStores = new StoreManager(customerConfig);
   const publicBindings = new PublishedBindings(customerConfig.publicBindingsDir, customerConfig.clock);
   if (publicBindings.hasArtifact(origin.hostname) ||

@@ -27,6 +27,8 @@ The two reader addresses deliberately select the same `relavium-review.localhost
 
 The reader serves current status, history, details, JSON and a sample bulletin in the same process. It has no staff, enrollment, intake or delivery service. The [hosting review](../reviews/relavium-hosting.md) explains why real customer status such as `status.relavium.ai` needs independent hosting.
 
+Use the [commercial test portal runbook](helsinki-commercial.md) for the separately packaged customer management and HodeTech back-office services. Their activation requires a verified operator connection to the test host.
+
 ## Move the test domain
 
 The owner has not registered `statustide.com` for this project. After registration and DNS control verification, provision the three new test names with separate credentials, valid TLS and the same access checks. Verify each original application or intentional 503 before changing bookmarks, checks and any allowed origins. Keep the customer test name on `relavium.ai`. Redirect only the old reader to its verified successor. Retire previous management names after clients migrate. Never forward credentials or sessions between domains. Keep the previous configuration for rollback. The production reader, customer CNAME target, management and admin domains require separate activation.

@@ -45,14 +45,15 @@ test-management.statustide.relavium.ai {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		X-StatusTide-Preview "synthetic"
 	}
 	basic_auth bcrypt "StatusTide Management Test" {
 		import /etc/caddy/private/statustide-management-test.users
 	}
-	# Keep all paths unavailable until the service has its own reviewed deployment.
-	header Content-Type "text/plain; charset=utf-8"
-	respond "StatusTide Management · TEST · Servis henüz kurulmadı. / Service not deployed yet." 503
+	reverse_proxy 127.0.0.1:18790 {
+		header_up -Authorization
+		header_down -Cache-Control
+	}
 }
 
 test-admin.statustide.relavium.ai {
@@ -60,14 +61,15 @@ test-admin.statustide.relavium.ai {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		X-StatusTide-Preview "synthetic"
 	}
 	basic_auth bcrypt "StatusTide Admin Test" {
 		import /etc/caddy/private/statustide-admin-test.users
 	}
-	# Keep all paths unavailable until the service has its own reviewed deployment.
-	header Content-Type "text/plain; charset=utf-8"
-	respond "StatusTide Admin · TEST · Servis henüz kurulmadı. / Service not deployed yet." 503
+	reverse_proxy 127.0.0.1:18791 {
+		header_up -Authorization
+		header_down -Cache-Control
+	}
 }
 
 statustide.relavium.ai {
