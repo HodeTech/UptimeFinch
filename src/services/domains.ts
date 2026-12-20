@@ -8,7 +8,7 @@ import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import type { Change, Controls } from './controls.ts';
-import { pageFor, utcNow, type PageScope } from './registry.ts';
+import { isReservedServiceHost, pageFor, utcNow, type PageScope } from './registry.ts';
 import type { Projector } from './snapshots.ts';
 import type { StaffAccess, StaffSession } from './staff.ts';
 
@@ -51,7 +51,7 @@ export class Domains {
 
   reserve(session: StaffSession, scope: PageScope, name: string) {
     const hostname = canonicalizeHostname(name);
-    if (!hostname.endsWith('.localhost') || hostname.endsWith('-bulletin.localhost') || hostname === this.stores.config.serviceHost || hostname === new URL(this.stores.config.staffOrigin).hostname) {
+    if (!hostname.endsWith('.localhost') || hostname.endsWith('-bulletin.localhost') || isReservedServiceHost(this.stores, hostname)) {
       throw new AppError(422, 'invalid', 'a reserved synthetic hostname is required');
     }
     return this.registry.transaction(() => {
@@ -180,6 +180,7 @@ export class Domains {
   }
 
   private requireRoutingOwnership(row: HostRow): void {
+    if (isReservedServiceHost(this.stores, row.hostname)) throw new AppError(409, 'conflict', 'hostname belongs to a service portal');
     if (!this.directory.owns(row.hostname, { envId: row.env_id, id: row.id, generation: row.generation })) {
       throw new AppError(409, 'conflict', 'published host ownership changed');
     }

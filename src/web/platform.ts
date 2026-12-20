@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { environmentStoreExists } from '../db/stores.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { parseOnboardingManifest, provisionOnboardingPage, type OnboardingManifest } from '../integrations/onboarding.ts';
 import { sha256Hex } from '../lib/crypto.ts';
@@ -21,6 +22,8 @@ interface SetupRequest {
   created_at: string;
   completed_at: string | null;
   placement_slot: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
 }
 
 export function createPlatformApp({ access, audit, registry }: ReturnType<typeof createPlatformRuntime>): Hono {
@@ -60,12 +63,24 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
     }
     if (session.recoveryRequired) return c.redirect('/staff/rotate', 303);
     access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
-    const requests = db.all<SetupRequest>(`SELECT id,org_id,product_id,env_id,requested_by,created_at,completed_at,placement_slot
+    const requests = db.all<SetupRequest>(`SELECT id,org_id,product_id,env_id,requested_by,created_at,completed_at,placement_slot,reviewed_by,reviewed_at
       FROM platform_setup_requests ORDER BY completed_at IS NOT NULL,created_at DESC,id LIMIT 30`);
     return c.html(staffHtml('Workspace setup', `<section class="card"><h2>Setup queue</h2>
+      <form class="filters" action="/staff/setup" method="get"><div class="field"><label for="lookup">Find a request by reference</label>
+      <input id="lookup" name="reference" maxlength="64" required></div><button class="secondary">Find request</button></form>
       ${requests.length ? `<ul class="rows">${requests.map((row) => `<li><a href="/staff/setup/${escapeHtml(row.id)}">${escapeHtml(row.id)}</a>
-        <span class="muted"> · ${escapeHtml(row.org_id)} / ${escapeHtml(row.env_id)} · ${row.completed_at ? 'Private workspace ready' : 'Awaiting review'}</span></li>`).join('')}</ul>`
+        <span class="muted"> · ${escapeHtml(row.org_id)} / ${escapeHtml(row.env_id)} · ${row.completed_at ? 'Placement completed'
+          : row.reviewed_at ? 'Approved · placement pending' : 'Awaiting review'}</span></li>`).join('')}</ul>`
         : '<p>No setup requests yet.</p>'}</section>${setupForm(session)}`, session));
+  });
+
+  app.get('/staff/setup', (c) => {
+    const session = operator(c);
+    const reference = c.req.query('reference')?.trim();
+    if (!isContractId(reference) || !db.get('SELECT id FROM platform_setup_requests WHERE id=?', [reference])) {
+      return c.html(staffHtml('Request unavailable', '<p>Check the request reference or <a href="/staff">return to the setup queue</a>.</p>', session), 404);
+    }
+    return c.redirect(`/staff/setup/${reference}`, 303);
   });
 
   app.post('/staff/setup', async (c) => {
@@ -94,7 +109,7 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
         db.run(`INSERT INTO platform_setup_requests (id,org_id,product_id,env_id,manifest_json,digest,requested_by,created_at)
           VALUES (?,?,?,?,?,?,?,?)`, [input.reference, orgId, productId, envId, input.manifest, digest, session.userId, createdAt]);
         record({ id: input.reference, org_id: orgId, product_id: productId, env_id: envId, requested_by: session.userId,
-          created_at: createdAt, completed_at: null, placement_slot: null }, session, 'setup.request');
+          created_at: createdAt, completed_at: null, placement_slot: null, reviewed_by: null, reviewed_at: null }, session, 'setup.request');
       });
       return c.redirect(`/staff/setup/${input.reference}`, 303);
     } catch (error) {
@@ -112,15 +127,20 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
   function review(c: Context, session: StaffSession, row: ReturnType<typeof request>, issue = '', status: 200 | 403 | 409 | 503 = 200) {
     const manifest = parseOnboardingManifest(row.manifest_json);
     const canReview = !row.completed_at && session.userId !== row.requested_by;
+    const scope = registry.stores.getActiveEnvironmentInfo(row.env_id);
+    const available = scope?.orgId === row.org_id && scope.productId === row.product_id && environmentStoreExists(registry.stores.config, row.env_id);
+    const retired = row.completed_at && registry.stores.registry.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [row.env_id]);
     return c.html(staffHtml(manifest.page.productName, `<section class="card"><p><a href="/staff">Back to setup queue</a></p>
-      <h2>${row.completed_at ? 'Private workspace ready' : 'Review private workspace'}</h2>
+      <h2>${retired ? 'Workspace retired' : row.completed_at ? (available ? 'Private workspace ready' : 'Workspace unavailable') : 'Review private workspace'}</h2>
       ${issue ? `<p class="alert" role="alert">${escapeHtml(issue)}</p>` : ''}
       <dl><dt>Reference</dt><dd>${escapeHtml(row.id)}</dd><dt>Organization</dt><dd>${escapeHtml(row.org_id)}</dd>
       <dt>Product environment</dt><dd>${escapeHtml(row.product_id)} / ${escapeHtml(row.env_id)}</dd>
       <dt>Proposed status hostname</dt><dd>${escapeHtml(manifest.page.hostname)}</dd>
       <dt>Requested</dt><dd>${timeTag(row.created_at)}</dd>${row.completed_at ? `<dt>Placement</dt><dd>${escapeHtml(row.placement_slot ?? '')}</dd>` : ''}</dl>
       <h3>Service preview</h3><ul>${manifest.components.map(({ labels }) => `<li>${escapeHtml(labels.en)} <span lang="tr">· ${escapeHtml(labels.tr)}</span></li>`).join('')}</ul>
-      ${row.completed_at ? '<p>Issue the customer’s local enrollment. The workspace awaits domain proof and explicit publication.</p>' : canReview
+      ${retired ? '<p>Placement is retained as historical evidence. Start a new request for an approved replacement environment.</p>'
+        : row.completed_at ? available ? '<p>Issue the customer’s local enrollment if needed. Review domain proof and publication in the customer workspace.</p>'
+          : '<p>Review the scoped restore record before retrying setup or issuing access.</p>' : canReview
         ? `<form method="post">${hidden('csrf', session.csrf)}${hidden('digest', row.digest)}
           <label><input type="checkbox" name="verified" value="yes" required> I verified the synthetic organization and intended workspace.</label>
           <div class="field"><label for="code">Current authenticator code</label><input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}"
@@ -143,10 +163,16 @@ export function createPlatformApp({ access, audit, registry }: ReturnType<typeof
       db.transaction(() => {
         access.requireFresh(session);
         access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
+        if (db.run('UPDATE platform_setup_requests SET reviewed_by=?,reviewed_at=? WHERE id=? AND reviewed_at IS NULL',
+          [session.userId, utcNow(access.stores.config.clock), row.id]).changes) record(row, session, 'setup.approve');
+      });
+      db.transaction(() => {
+        access.requireFresh(session);
+        access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
         if (request(row.id).completed_at) return;
         const placement = provisionOnboardingPage(registry, row.id, parseOnboardingManifest(row.manifest_json));
         if (db.run(`UPDATE platform_setup_requests SET completed_at=?,placement_slot=? WHERE id=? AND completed_at IS NULL`,
-          [utcNow(access.stores.config.clock), placement.slotId, row.id]).changes) record(row, session, 'setup.approve');
+          [utcNow(access.stores.config.clock), placement.slotId, row.id]).changes) record(row, session, 'setup.place');
       });
       return c.redirect(`/staff/setup/${row.id}`, 303);
     } catch (error) {

@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { loadConfigFromEnv } from '../src/config.ts';
 import { StoreManager } from '../src/db/stores.ts';
 import { isContractId } from '../src/domain/contracts.ts';
+import { atomicFile, fsyncDirectory } from '../src/lib/atomic-file.ts';
 import { createPlatformRuntime, PLATFORM_SCOPE } from '../src/platform-runtime.ts';
 import { AuditService } from '../src/services/audit.ts';
 import { Registry, utcNow } from '../src/services/registry.ts';
@@ -12,14 +13,17 @@ const [action, ...args] = process.argv.slice(2);
 const config = loadConfigFromEnv();
 
 async function enroll(access: StaffAccess, orgId: string, workforce: boolean): Promise<void> {
-  const accounts = [1, 2].map((number) => ({
+  const identity = (number: number) => ({
     email: `operator-${number}@${orgId}.example`, displayName: `${workforce ? 'Workforce' : 'Customer'} operator ${number}`,
-  })) as [{ email: string; displayName: string }, { email: string; displayName: string }];
+  });
   const directory = path.join(access.stores.config.dataDir, 'enrollment');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const output = mkdtempSync(path.join(directory, `${orgId}-`));
-  const records = workforce ? await access.bootstrap(orgId, accounts) : await access.bootstrapOrganization(orgId, accounts);
-  records.forEach((record, i) => writeFileSync(path.join(output, `account-${i + 1}.json`), JSON.stringify(record, null, 2), { mode: 0o600, flag: 'wx' }));
+  await access.bootstrapLocalCustody(orgId, [identity(1), identity(2), identity(3)], workforce, (accounts, custody) => {
+    accounts.forEach((record, i) => atomicFile(path.join(output, `account-${i + 1}.json`), JSON.stringify(record, null, 2)));
+    custody.forEach((record) => atomicFile(path.join(output, `custody-${record.accountId}-${record.custodianId}.json`), JSON.stringify(record, null, 2)));
+    fsyncDirectory(directory);
+  });
   process.stdout.write(`Synthetic enrollment files saved in ${output}.\n`);
 }
 

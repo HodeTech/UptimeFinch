@@ -15,6 +15,7 @@ export interface AppConfig {
   bulletinDir: string;
   serviceHost: string;
   staffOrigin: string;
+  platformHostname: string;
   secret: string;
   clock: Clock;
   sessionIdleMs: number;
@@ -42,6 +43,7 @@ export interface ConfigOverrides {
   bulletinDir?: string;
   serviceHost?: string;
   staffOrigin?: string;
+  platformHostname?: string;
   secret?: string;
   clock?: Clock;
   cookieSecure?: boolean;
@@ -50,6 +52,7 @@ export interface ConfigOverrides {
 export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
   const dataDir = path.resolve(overrides.dataDir ?? './data');
   const staffOrigin = overrides.staffOrigin ?? 'http://localhost:8787';
+  const platformHostname = overrides.platformHostname ?? 'admin.statustide.localhost';
   const secret = overrides.secret;
   if (!secret || secret.length < 16) {
     throw new Error('STATUSTIDE_SECRET must be at least 16 characters');
@@ -88,6 +91,7 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
     bulletinDir: path.resolve(overrides.bulletinDir ?? path.join(dataDir, 'bulletin')),
     serviceHost: overrides.serviceHost ?? 'status-service.localhost',
     staffOrigin,
+    platformHostname,
     secret,
     clock: overrides.clock ?? Date.now,
     sessionIdleMs: DEFAULT_SESSION_IDLE_MS,
@@ -110,6 +114,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConf
     bulletinDir: env.STATUSTIDE_BULLETIN_DIR,
     serviceHost: env.STATUSTIDE_SERVICE_HOST,
     staffOrigin: env.STATUSTIDE_STAFF_ORIGIN,
+    platformHostname: env.STATUSTIDE_PLATFORM_ORIGIN ? new URL(env.STATUSTIDE_PLATFORM_ORIGIN).hostname : undefined,
     secret: env.STATUSTIDE_SECRET,
   });
 }

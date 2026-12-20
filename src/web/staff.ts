@@ -35,6 +35,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
   const sessionRoutes = mountStaffSession(app, access);
   const { user, staffHtml } = sessionRoutes;
   mountCustomerSetup(app, access, sessionRoutes);
+  app.get('/', (c) => c.redirect('/staff', 303));
 
   function scopeFor(session: StaffSession, envId: string, pageId: string) {
     const target = pageFor(stores, envId, pageId);

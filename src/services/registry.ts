@@ -122,6 +122,11 @@ function label(value: string): boolean {
   return value.trim().length > 0 && value.length <= 240;
 }
 
+export function isReservedServiceHost(stores: StoreManager, hostname: string): boolean {
+  const config = stores.config;
+  return [config.serviceHost, new URL(config.staffOrigin).hostname, config.platformHostname].includes(hostname);
+}
+
 interface ProvisioningRow {
   request_id: string;
   slot_id: string;
@@ -264,8 +269,7 @@ export class Registry {
     const fallback = localFallback(input.fallbackUrl);
     const fallbackHost = new URL(fallback).hostname;
     if (!hostname.endsWith('.localhost') || hostname.endsWith('-bulletin.localhost') || !fallbackHost.endsWith('-bulletin.localhost') ||
-        [hostname, fallbackHost].some((host) => host === this.stores.config.serviceHost ||
-          host === new URL(this.stores.config.staffOrigin).hostname)) {
+        [hostname, fallbackHost].some((host) => isReservedServiceHost(this.stores, host))) {
       throw new AppError(422, 'invalid', 'local page requires distinct synthetic hosts');
     }
     return { orgId, productId, envId, key, productName: input.productName, environmentName: input.environmentName,

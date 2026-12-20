@@ -62,6 +62,10 @@ interface Credentials {
   passwordHash: string;
 }
 
+interface EnrollmentAccount { id: string; email: string; password: string; totpSecret: string }
+interface EnrollmentCustody { accountId: string; custodianId: string; code: string }
+type StaffIdentity = { email: string; displayName: string };
+
 const SESSION_TOKEN = /^[\w-]{43}$/u;
 const CHALLENGE_MS = 5 * 60_000;
 
@@ -107,34 +111,49 @@ export class StaffAccess {
     ]);
   }
 
-  async bootstrap(orgId: string, users: readonly [{ email: string; displayName: string }, { email: string; displayName: string }]) {
+  async bootstrap(orgId: string, users: readonly [StaffIdentity, StaffIdentity]) {
     return this.bootstrapAdministrators(orgId, users, true);
   }
 
   /** The operator issues the first two local customer accounts offline after verifying ownership. */
-  async bootstrapOrganization(orgId: string, users: readonly [{ email: string; displayName: string }, { email: string; displayName: string }]) {
+  async bootstrapOrganization(orgId: string, users: readonly [StaffIdentity, StaffIdentity]) {
     return this.bootstrapAdministrators(orgId, users, false);
   }
 
-  private async bootstrapAdministrators(orgId: string,
-    users: readonly [{ email: string; displayName: string }, { email: string; displayName: string }], emptyRegistry: boolean) {
+  /** The offline handoff must durably write all files before committing the enrolled accounts. */
+  async bootstrapLocalCustody(orgId: string, users: readonly [StaffIdentity, StaffIdentity, StaffIdentity], emptyRegistry: boolean,
+    stage: (accounts: EnrollmentAccount[], custody: EnrollmentCustody[]) => void) {
+    return this.bootstrapAdministrators(orgId, users, emptyRegistry, (accounts) => {
+      const custody = accounts.flatMap(({ id }) => {
+        const [first, second] = accounts.filter((account) => account.id !== id);
+        if (!first || !second) throw new Error('two independent custodians required');
+        return this.setRecoveryCodes(id, [first.id, second.id]).map((record) => ({ accountId: id, ...record }));
+      });
+      stage(accounts, custody);
+    });
+  }
+
+  private async bootstrapAdministrators(orgId: string, users: readonly StaffIdentity[], emptyRegistry: boolean,
+    stage?: (accounts: EnrollmentAccount[]) => void) {
     const alreadyInitialized = () => emptyRegistry ? this.db.get('SELECT 1 FROM staff_users LIMIT 1') :
       this.db.get(`SELECT 1 FROM staff_users WHERE home_org_id=? UNION ALL SELECT 1 FROM role_grants WHERE org_id=? LIMIT 1`, [orgId, orgId]);
     if (alreadyInitialized()) throw new AppError(409, 'conflict', 'already initialized');
     const prepared = await Promise.all(users.map((user) => this.prepare(user.email, user.displayName)));
     return this.db.transaction(() => {
-      if (alreadyInitialized() || prepared[0]?.email === prepared[1]?.email ||
+      if (alreadyInitialized() || new Set(prepared.map(({ email }) => email)).size !== prepared.length ||
           prepared.some(({ email }) => this.db.get('SELECT 1 FROM staff_users WHERE email=?', [email]))) {
         throw new AppError(409, 'conflict', 'bootstrap requires an uninitialized scope and separate accounts');
       }
-      return prepared.map((user) => {
+      const accounts = prepared.map((user, index) => {
         this.addUser(user, orgId);
-        this.insertGrant(user.id, 'org_admin', { orgId }, 'local-bootstrap', 'local-bootstrap', 'bootstrap',
+        if (index < 2) this.insertGrant(user.id, 'org_admin', { orgId }, 'local-bootstrap', 'local-bootstrap', 'bootstrap',
           this.now + 365 * 24 * 60 * 60_000);
         this.audit.record({ scope: { orgId }, actor: { type: 'bootstrap', id: 'local-bootstrap' },
           action: 'staff.bootstrap', targetType: 'staff', targetId: user.id, outcome: 'allowed' }, 'registry');
         return { id: user.id, email: user.email, password: user.password, totpSecret: user.secret };
       });
+      stage?.(accounts);
+      return accounts;
     });
   }
 

@@ -66,7 +66,12 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
       if (component && !read.status.components.some((item) => item.key === component)) return c.notFound();
       const reportKey = c.req.param('report');
       if (reportKey && !read.status.notices.some((item) => item.key === reportKey) &&
-          !read.history.updates.some((item) => item.key === reportKey)) return c.notFound();
+          !read.history.updates.some((item) => item.key === reportKey)) {
+        const title = lang === 'tr' ? 'Duyuru bulunamadı' : 'Update unavailable';
+        return c.html(documentHtml({ title, lang, header: publicHeader(lang, 'history', { enrollment: !!consent,
+          brand: read.brand, fallback: read.fallbackUrl }), main: `<section class="card"><h1>${title}</h1>
+          <p><a href="/history?lang=${lang}">${lang === 'tr' ? 'Durum geçmişini gör' : 'Browse status history'}</a></p></section>` }), 404);
+      }
       const historical = c.req.path === '/history' || component !== undefined || reportKey !== undefined;
       const filter = c.req.path === '/history' ? c.req.query('component') || undefined : undefined;
       if (filter && !read.status.components.some((item) => item.key === filter)) return c.notFound();

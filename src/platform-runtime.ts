@@ -15,6 +15,7 @@ export function createPlatformRuntime(customerConfig: AppConfig, env: NodeJS.Pro
       origin.hostname === new URL(customerConfig.staffOrigin).hostname || origin.hostname === customerConfig.serviceHost) {
     throw new Error('platform requires a distinct synthetic hostname and explicit port');
   }
+  if (origin.hostname !== customerConfig.platformHostname) throw new Error('the customer runtime must reserve the back-office hostname');
   const secret = env.STATUSTIDE_PLATFORM_SECRET;
   if (secret === customerConfig.secret) throw new Error('platform and customer credentials must be distinct');
   const config = createConfig({ staffOrigin, port: Number(origin.port), secret, clock: customerConfig.clock,

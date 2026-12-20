@@ -71,6 +71,10 @@ test('workforce and customer portals rehearse private setup through separate ses
   assert.equal((await approve(verifier, approver.session.csrf)).status, 303);
   assert.equal((await approve(verifier, approver.session.csrf)).status, 303);
   assert.match(await (await backOffice.request(url, { headers: verifier })).text(), /Private workspace ready/u);
+  assert.equal((await backOffice.request(`${adminOrigin}/staff/setup?reference=review-case`, { headers: verifier })).headers.get('location'),
+    '/staff/setup/review-case');
+  assert.deepEqual(db.all<{ action: string }>("SELECT action FROM audit_events WHERE target_id='review-case' ORDER BY rowid").map(({ action }) => action),
+    ['setup.request', 'setup.approve', 'setup.place']);
   runtime.flushProjections();
   assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 404);
 
@@ -79,6 +83,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   const ownerHeaders = auth(customerOrigin, 'statustide-local', owner.token);
   const pageId = runtime.stores.environment(manifest.scope.envId).get<{ id: string }>('SELECT id FROM pages')?.id;
   assert.ok(pageId);
+  assert.throws(() => runtime.domains.reserve(owner.session, { ...manifest.scope, pageId }, new URL(adminOrigin).hostname), /reserved synthetic hostname/u);
   const setup = `${customerOrigin}/staff/pages/${manifest.scope.envId}/${pageId}/setup?lang=tr`;
   assert.equal((await customer.request(setup, { headers: auth(customerOrigin, 'statustide-local', approver.token) })).status, 401);
   assert.equal((await backOffice.request(url, { headers: auth(adminOrigin, 'statustide-platform-local', owner.token) })).status, 401);
@@ -92,9 +97,37 @@ test('workforce and customer portals rehearse private setup through separate ses
   revised.components[0]!.labels.en = 'New synthetic name';
   const conflict = await save(JSON.stringify(revised), '0');
   assert.equal(conflict.status, 409);
-  assert.match(await conflict.text(), /New synthetic name/u);
+  const conflictHtml = await conflict.text();
+  assert.match(conflictHtml, /New synthetic name/u);
+  assert.match(conflictHtml, /name="revision" value="0"/u);
+  assert.match(conflictHtml, /name="replaceRevision" value="1"/u);
+  assert.equal((await save(JSON.stringify(revised), '0')).status, 409);
+  const switched = await customer.request(setup, { method: 'POST', headers: ownerHeaders,
+    body: new URLSearchParams({ csrf: owner.session.csrf, manifest: JSON.stringify(revised), revision: '0', locale: 'en' }) });
+  assert.match(await switched.text(), /<html lang="en">[\s\S]*New synthetic name/u);
   assert.equal((await save(JSON.stringify(revised), '1')).status, 303);
   assert.match(await (await customer.request(setup, { headers: ownerHeaders })).text(), /Ad değişikliği/u);
   const wrong = { ...manifest, scope: { ...manifest.scope, orgId: 'different-tenant' } };
   assert.equal((await save(JSON.stringify(wrong), '2')).status, 422);
+});
+
+test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-enrollment-'));
+  const runtime = createRuntime(createConfig({ dataDir, secret: randomToken() }));
+  t.after(() => { runtime.delivery.close(); runtime.stores.close(); rmSync(dataDir, { recursive: true, force: true }); });
+  const db = runtime.stores.registry;
+  db.run('INSERT INTO organizations VALUES (?,?,?)', ['fixture-org', 'Fixture', utcNow(runtime.stores.config.clock)]);
+  const identity = (n: number) => ({ email: `operator-${n}@example.test`, displayName: `Synthetic operator ${n}` });
+  const folks = [identity(1), identity(2), identity(3)] as const;
+  await assert.rejects(runtime.staff.bootstrapLocalCustody('fixture-org', folks, false, () => { throw new Error('fixture write interruption'); }),
+    /fixture write interruption/u);
+  assert.equal(db.get('SELECT id FROM staff_users'), undefined);
+  const accounts = await runtime.staff.bootstrapLocalCustody('fixture-org', folks, false, (people, custody) => {
+    assert.equal(custody.length, 6);
+    const codes = custody.filter((entry) => entry.accountId === people[0]?.id);
+    assert.equal(codes.length, 2);
+    assert.notEqual(codes[0]?.custodianId, codes[1]?.custodianId);
+  });
+  assert.equal(accounts.length, 3);
+  assert.equal(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM recovery_codes')?.n, 6);
 });

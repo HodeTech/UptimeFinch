@@ -28,9 +28,11 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
   }
 
   function render(c: Context, page: ReturnType<typeof target>, draft: Draft | undefined, input = draft?.manifest_json ?? '',
-    issue = '', status: 200 | 409 | 422 = 200) {
+    options: { issue?: string; status?: 200 | 409 | 422; locale?: string; revision?: string } = {}) {
     const { scope, session } = page;
-    const lang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
+    const { issue, status = 200, revision = String(draft?.revision ?? 0) } = options;
+    const lang = (options.locale ?? c.req.query('lang')) === 'tr' ? 'tr' : 'en';
+    const conflict = draft && revision !== String(draft.revision);
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
     const manifest = draft ? parseOnboardingManifest(draft.manifest_json) : undefined;
     const bindings = db.all<{ hostname: string; state: string; proof_verified_at: string | null; cert_expires_at: string | null }>(
@@ -44,17 +46,23 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
     const canManageDomain = access.grants(session.userId).some((grant) => grant.role === 'org_admin' && covers(grant, scope));
     return c.html(staffHtml(copy('Integration setup', 'Entegrasyon kurulumu'), `<section class="card"><div class="row">
       <a href="${path}">${copy('Back to workspace', 'Çalışma alanına dön')}</a>
-      <a href="${path}/setup?lang=${lang === 'en' ? 'tr' : 'en'}" lang="${lang === 'en' ? 'tr' : 'en'}">${lang === 'en' ? 'Türkçe' : 'English'}</a></div>
+      <button class="secondary" type="submit" form="manifest-form" name="locale" value="${lang === 'en' ? 'tr' : 'en'}"
+        formnovalidate lang="${lang === 'en' ? 'tr' : 'en'}">${lang === 'en' ? 'Türkçe' : 'English'}</button></div>
       <p>${escapeHtml(scope.orgId)} / ${escapeHtml(scope.productId)} / ${escapeHtml(scope.envId)}</p>
       <h2>${copy('Integration manifest', 'Entegrasyon manifesti')}</h2>
       <p>${copy('Save a private draft to compare it with the current page. Changes require a separate review.',
       'Mevcut sayfayla karşılaştırmak için özel taslağı kaydedin. Değişiklikler ayrı inceleme gerektirir.')}</p>
-      ${issue ? `<p class="alert" role="alert">${escapeHtml(issue)}</p>` : ''}
+      ${issue ? `<p id="manifest-issue" class="alert" role="alert">${escapeHtml(issue)}</p>` : ''}
       ${draft ? `<p role="status">${copy('Saved draft', 'Kaydedilen taslak')} ${draft.revision} · ${timeTag(draft.updated_at, lang)}</p>` : ''}
-      <form method="post" action="${path}/setup?lang=${lang}">${hidden('csrf', session.csrf)}${hidden('revision', draft?.revision ?? 0)}
+      ${conflict ? `<details open><summary>${copy('Current saved version', 'Güncel kaydedilmiş sürüm')}</summary><pre>${escapeHtml(draft.manifest_json)}</pre></details>` : ''}
+      <form id="manifest-form" method="post" action="${path}/setup?lang=${lang}">${hidden('csrf', session.csrf)}${hidden('revision', revision)}
       <div class="field"><label for="manifest">${copy('Manifest JSON', 'Manifest JSON')}</label>
-      <textarea id="manifest" name="manifest" rows="10" spellcheck="false" required>${escapeHtml(input)}</textarea></div>
-      <button>${copy('Save and compare', 'Kaydet ve karşılaştır')}</button></form></section>
+      <textarea id="manifest" name="manifest" rows="10" spellcheck="false"${issue ? ' aria-describedby="manifest-issue"' : ''} required>${escapeHtml(input)}</textarea></div>
+      ${conflict ? `${hidden('replaceRevision', draft.revision)}<p><label><input type="checkbox" name="confirmed" value="yes" required>
+        ${copy('I reviewed the saved version', 'Kaydedilen sürümü inceledim')}</label></p>
+        <button name="replace" value="yes">${copy('Replace saved version', 'Kaydedilen sürümü değiştir')}</button>
+        <a class="button secondary" href="${path}/setup?lang=${lang}">${copy('Load saved version', 'Kaydedilen sürümü yükle')}</a>`
+        : `<button>${copy('Save and compare', 'Kaydet ve karşılaştır')}</button>`}</form></section>
       ${manifest ? `<section class="card"><h2>${copy('Proposed service changes', 'Önerilen hizmet değişiklikleri')}</h2>
       <p>${copy('Proposed hostname', 'Önerilen alan adı')} <code>${escapeHtml(manifest.page.hostname)}</code></p>
       <ul class="rows">${manifest.components.map(({ key, labels, source }) => {
@@ -87,27 +95,35 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     const input = field(form, 'manifest');
     const revision = field(form, 'revision');
+    const locale = field(form, 'locale');
+    if (locale === 'en' || locale === 'tr') return render(c, page, saved(scope), input, { locale, revision });
     const tr = c.req.query('lang') === 'tr';
     let manifest: OnboardingManifest;
     try { manifest = parseOnboardingManifest(input); }
-    catch { return render(c, page, saved(scope), input, tr ? 'Manifest biçimini ve zorunlu alanları kontrol edin.' : 'Check the manifest format and required fields.', 422); }
+    catch (error) {
+      const issue = tr ? 'Manifest biçimini ve zorunlu alanları kontrol edin.' : error instanceof Error ? error.message : 'Check the manifest format and required fields.';
+      return render(c, page, saved(scope), input, { issue, status: 422, revision });
+    }
     if (manifest.scope.stage !== 'local' || manifest.scope.orgId !== scope.orgId ||
         manifest.scope.productId !== scope.productId || manifest.scope.envId !== scope.envId || manifest.page.key !== page.page.key) {
-      return render(c, page, saved(scope), input, tr ? 'Manifest bu çalışma alanını ve sayfa anahtarını belirtmeli.' : 'Use the scope and page key of this workspace.', 422);
+      return render(c, page, saved(scope), input, { issue: tr ? 'Manifest bu çalışma alanını ve sayfa anahtarını belirtmeli.'
+        : 'Use the scope and page key of this workspace.', status: 422, revision });
     }
     const digest = sha256Hex(JSON.stringify(manifest));
     const updated = db.transaction(() => {
       target(c);
       const latest = saved(scope);
       if (latest?.digest === digest) return true;
-      if (revision !== String(latest?.revision ?? 0)) return false;
+      const expected = field(form, 'replace') === 'yes' && field(form, 'confirmed') === 'yes' ? field(form, 'replaceRevision') : revision;
+      if (expected !== String(latest?.revision ?? 0)) return false;
       db.run(`INSERT INTO customer_manifest_drafts VALUES (?,?,?,?,?,?) ON CONFLICT(env_id,page_id) DO UPDATE
         SET revision=excluded.revision,digest=excluded.digest,manifest_json=excluded.manifest_json,updated_at=excluded.updated_at`,
       [scope.envId, scope.pageId, (latest?.revision ?? 0) + 1, digest, input, utcNow(stores.config.clock)]);
       return true;
     });
-    if (!updated) return render(c, page, saved(scope), input, tr ? 'Başka bir operatör daha yeni bir taslak kaydetti. Değişiklikleri karşılaştırın.'
-      : 'Another operator saved a newer draft. Review the saved version before replacing it.', 409);
+    if (!updated) return render(c, page, saved(scope), input, { revision, status: 409,
+      issue: tr ? 'Başka bir operatör daha yeni bir taslak kaydetti. Değişiklikleri karşılaştırın.'
+        : 'Another operator saved a newer draft. Review the saved version before replacing it.' });
     return c.redirect(`${c.req.path}?lang=${tr ? 'tr' : 'en'}`, 303);
   });
 }

@@ -298,6 +298,12 @@ CREATE TABLE customer_manifest_drafts (
 );
 `,
   },
+  {
+    version: 12,
+    name: 'persist_workspace_review_before_placement',
+    sql: `ALTER TABLE platform_setup_requests ADD COLUMN reviewed_by TEXT;
+      ALTER TABLE platform_setup_requests ADD COLUMN reviewed_at TEXT;`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
