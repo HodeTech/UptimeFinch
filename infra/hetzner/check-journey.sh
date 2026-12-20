@@ -7,7 +7,11 @@ umask 077
 node /package/staging-capacity.mjs sample /state > sample.json
 test -s sample.json
 fixture=f-00000000000000000000000000000001
-node --disable-warning=ExperimentalWarning --max-old-space-size=64 /package/journey-bulletin.mjs &
+mkdir -p data/journey/customer/bulletin/public
+reader=(node --disable-warning=ExperimentalWarning --max-old-space-size=64 --permission
+  --allow-fs-read=/state/data/journey/customer/bulletin/public
+  --allow-fs-read=/package/journey-bulletin.mjs)
+"${reader[@]}" /package/journey-bulletin.mjs &
 bulletin=$!
 for round in 1 2; do
   node --disable-warning=ExperimentalWarning --max-old-space-size=256 /package/journey.mjs &
@@ -44,6 +48,11 @@ JS
   wait "$server"
   test ! -e /run/uptimefinch-journey/management.sock
   test -s data/journey/operator-1.json
+  "${reader[@]}" --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    import assert from "node:assert/strict";
+    assert.throws(() => readFileSync("data/journey/operator-1.json"), {code:"ERR_ACCESS_DENIED"});
+    assert.throws(() => readFileSync("data/journey/customer/registry.sqlite"), {code:"ERR_ACCESS_DENIED"});'
   test -s data/journey/customer/registry.sqlite
   if [[ "$round" == 1 ]]; then
     node --disable-warning=ExperimentalWarning /package/journey-bulletin.mjs enroll "$fixture" >/dev/null

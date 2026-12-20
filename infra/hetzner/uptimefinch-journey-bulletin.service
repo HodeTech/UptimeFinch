@@ -11,7 +11,9 @@ Group=uptimefinch-journey
 WorkingDirectory=/var/lib/uptimefinch-journey
 RuntimeDirectory=uptimefinch-journey-bulletin
 RuntimeDirectoryMode=0700
-ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=64 /opt/uptimefinch-journey/current/journey-bulletin.mjs
+TemporaryFileSystem=/var/lib/uptimefinch-journey:ro
+BindReadOnlyPaths=/var/lib/uptimefinch-journey/data/journey/customer/bulletin/public
+ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=64 --permission --allow-fs-read=/var/lib/uptimefinch-journey/data/journey/customer/bulletin/public --allow-fs-read=/opt/uptimefinch-journey/current/journey-bulletin.mjs /opt/uptimefinch-journey/current/journey-bulletin.mjs
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=25
@@ -33,4 +35,4 @@ ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX
 RestrictSUIDSGID=yes
 SocketBindDeny=any
-InaccessiblePaths=-/srv -/etc/caddy -/etc/ssh -/var/lib/caddy -/etc/uptimefinch-helsinki -/var/lib/uptimefinch-helsinki -/var/lib/uptimefinch-helsinki-workforce -/opt/relavium-previews/portal
+InaccessiblePaths=-/run/uptimefinch-journey -/srv -/etc/caddy -/etc/ssh -/var/lib/caddy -/etc/uptimefinch-helsinki -/var/lib/uptimefinch-helsinki -/var/lib/uptimefinch-helsinki-workforce -/opt/relavium-previews/portal

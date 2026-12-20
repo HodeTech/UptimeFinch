@@ -229,17 +229,28 @@ export function assess(revision: string, now: number, input: string) {
     prior = Math.max(prior, ...gates.map((g) => rows.get(g)?.observed ?? 0));
     return { stage, state: dependency ? 'held' : 'awaiting independent verification', blockedBy, exceptions };
   });
+  let firstHostedHold: string | undefined;
   const checklist = Object.entries(requirements).map(([id, gates]) => {
     const report = reports.find((r) => r.stage === required.find((row) => row.gate === gates[0])?.stage);
     ensure(report && gates.every((gate) => required.some((r) => r.gate === gate && r.stage === report.stage)));
-    const outstanding = report.exceptions.filter((e) => gates.includes(e.gate));
+    // The provider owns migration evidence. Finance relies on its outcome too.
+    const prerequisites = id === 'P5-FINANCE' ? ['provider-migration'] : [];
+    const outstanding = report.exceptions.filter((e) => gates.includes(e.gate) || prerequisites.includes(e.gate));
+    const blockedByRequirement =
+      report.stage === 'hosted' && firstHostedHold && firstHostedHold.slice(0, 2) !== id.slice(0, 2)
+        ? firstHostedHold
+        : undefined;
+    if (report.stage === 'hosted' && outstanding.length) firstHostedHold ??= id;
     return {
       id,
       stage: report.stage,
       gates,
       outstanding,
+      prerequisites,
+      blockedByRequirement,
       blockedBy: report.blockedBy,
-      state: outstanding.length || report.blockedBy ? 'held' : 'awaiting independent verification',
+      state:
+        outstanding.length || report.blockedBy || blockedByRequirement ? 'held' : 'awaiting independent verification',
     };
   });
   return {

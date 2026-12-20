@@ -82,6 +82,18 @@ test('A5 all open commercial rows have distinct evidence, independent sponsors p
       assert.ok(report.reports[3]?.exceptions.some((item) => item.blockedByGate === gate));
     }
   }
+  const early = review(records.filter((r) => r.gate !== 'J01'));
+  assert.equal(early.checklist.find((r) => r.id === 'P2-PROOF')?.blockedByRequirement, 'P1-HOST');
+  assert.equal(early.checklist.find((r) => r.id === 'P6-CONTINUITY')?.state, 'held');
+  for (const change of [{ expires: 500 }, { outcome: 'fail' }, null]) {
+    const migration = review(
+      records.flatMap((r) => (r.gate !== 'provider-migration' ? [r] : change ? [{ ...r, ...change }] : []))
+    );
+    const finance = migration.checklist.find((r) => r.id === 'P5-FINANCE');
+    assert.equal(finance?.state, 'held');
+    assert.ok(finance?.outstanding.some((e) => e.gate === 'provider-migration'));
+    assert.equal(migration.reports[2]?.state, 'awaiting independent verification');
+  }
   const restore = review(records.filter((r) => r.gate !== 'financial-restore'));
   assert.equal(restore.reports[4]?.blockedBy, 'sandbox');
   assert.equal(restore.reports[2]?.state, 'awaiting independent verification');

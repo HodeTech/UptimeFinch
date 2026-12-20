@@ -13,6 +13,7 @@ RuntimeDirectory=uptimefinch-journey
 RuntimeDirectoryMode=0700
 StateDirectory=uptimefinch-journey
 StateDirectoryMode=0700
+ExecStartPre=/usr/bin/mkdir -p /var/lib/uptimefinch-journey/data/journey/customer/bulletin/public
 ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=256 /opt/uptimefinch-journey/current/journey.mjs
 Restart=on-failure
 RestartSec=10
