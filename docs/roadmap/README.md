@@ -9,6 +9,7 @@
 - [x] Upgrade the Helsinki reader, customer management and HodeTech back office. Verify protected HTTPS, mobile and desktop reading, MFA, existing workspace state and customer access.
 - [x] Review the end-to-end journey and update [the local website walkthrough](../reviews/customer-journey.md). The dynamic candidate is separate from this deployment.
 - [x] Build and review the [local P1–P5 journey and P6–P7 rehearsal controls](journey-evidence.md). Use [the local runbook](../runbooks/journey.md) for the new flow.
+- [x] Review and refine [website and portal usability, branding and responsive layouts](../reviews/portal-experience.md) on `development`. Local verification covers the new customer and staff screens.
 
 The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
 

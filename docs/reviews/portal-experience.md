@@ -1,0 +1,49 @@
+# UptimeFinch interface review
+
+**20 December 2026 · development · local synthetic evidence**
+
+Reviewed the website, customer portal and workforce portal from `81a9c78` through `2010ec3`. The separate [Helsinki release record](helsinki-uat-2026-12-20.md) describes the deployed experience.
+
+## Design decisions
+
+Follow the [brand guide](../../website/assets/brand/guide.txt). Use the original full-color finch and wordmark on quiet light backgrounds. Use the symbol alone where the wordmark would be crowded. Keep the header name of the current portal and its environment visible. The website retains the illustrated landscape. Private entry screens use a cropped landscape on wider screens. Workspaces devote that space to navigation, customer context and tasks.
+
+Use Newsreader for page titles and DM Sans for navigation, forms and operational data. Keep surfaces white or warm off-white, use pine for primary actions and a pale tint for the current section. Reserve the orange accent for the finch. Convey status and selection in text and markup. Preserve a visible keyboard focus ring. Keep the public status reader independent of portal styling and assets.
+
+## Findings and changes
+
+| Surface | Observed friction | Change |
+| --- | --- | --- |
+| Website and local signup | The sign-in action disappeared on narrow screens. At 430 px the open language menu could extend beyond the viewport. Setup and FAQ copy mixed two access modes. | The local site keeps sign-in visible, uses the symbol at small widths and carries plan and language through pricing, calculator and setup. The default preview continues to offer contact and setup guidance. |
+| Sign-in and verification | Substitute shapes replaced the logo. Expired sessions offered a loop back to the same error. Changing language could discard a setup key, recovery code or restored form. | Use the same identity on both portals. Provide a direct sign-in path with the validated plan. Offer alternate instructions in place for one-time staff screens. |
+| Application and review | Progress, revision IDs and preview competed for attention. The waiting screen promised real email. | Show the current step, group application details, keep references available on demand and explain how to follow or edit an application in the private test. |
+| Customer workspace | Repeated membership rows obscured seat usage. Inactive plans offered unavailable edits. | Group roles by member. Surface plan status and remaining time to permitted roles. Keep read-only settings, permitted emergency actions and closure available after expiry. Link to billing or support according to access. |
+| Workforce portal | A support-only session could land on an empty applications screen. Search lost its filters on language changes and missed Turkish names. Test payment forms preselected a successful result. | Route by capability, retain search state, compare normalized text and require a deliberate payment outcome. Keep technical references in expandable details. |
+| Support | A multiline message could fail validation and a long Turkish reply could exceed the encoded form limit. | Keep the 1,500-character limit, handle form line endings, show escaped paragraphs and allow room for encoded text within a bounded request. |
+
+## Verification
+
+Run the following from the repository root. See [the local journey runbook](../runbooks/journey.md) for the isolated application and staff flow.
+
+```sh
+npm run qualify:local
+node website/build.mjs
+node --test website/check.mjs
+UPTIMEFINCH_BROWSER="/path/to/chromium" npm run check:ui
+```
+
+- Qualification passed with 197 application tests, static checks and the observation rehearsal. Website checks passed 12 tests. [Portal regression tests](../../tests/portal-experience.test.ts) cover brand resources, plan handoff, role visibility, session expiry, account state, support and localized search.
+- The browser check exercised 15 reference views at 320 and 1280 CSS pixels. It verifies logo and font loading under the actual content policy on staff screens. It also exercises staff sign-in, maintenance drafts, history and subscriber verification with synthetic data.
+- The private portal installation rehearsal ran in an isolated container. It served the common identity on both portal origins, checked asset availability and exercised upgrade and rollback after a simulated activation failure. Package the CSS, licensed fonts and marks together with the server revision. The [packager](../../infra/hetzner/package-commercial-test.sh) includes `portal-assets.json` in the release checksums.
+
+Additional local Brave observations used a temporary browser harness with example data. These counts describe this review and are separate from CI.
+
+| Sample | Checks |
+| --- | --- |
+| Nine website destinations per language | Home, why, pricing, three plan previews, FAQ, contact and brand kit at seven widths from 320 to 1440 px. No horizontal overflow in 126 views. The 36 automated axe scans at 320 and 1280 px reported no violations for the selected WCAG tags. |
+| Local website with and without scripts | 324 layout and sign-in checks across nine widths, including 417, 430 and 449 px. Also checked the open language panel, Escape focus return, pricing links, plan estimates, FAQ clearing and long contact drafts. |
+| Fifteen customer views | Registration, plan chooser, sign-in, four wizard stages, pending application, platform list, overview, team, settings, updates, billing and support. |
+| Ten workforce views | Sign-in, application queue, review, customers, licenses, finance, support, operations, seat review and activity. |
+| Combined portal sample | Both languages at 320, 430, 710 and 1280 px. No horizontal overflow. The 100 axe scans at 320 and 1280 px reported no violations. The temporary scanner allows its inspection script to run. A separate local form walkthrough with normal browser policy completed registration, email verification, authenticator enrollment, recovery display and plan selection in both languages. |
+
+Automated checks cannot establish full accessibility conformance. Manual screen-reader testing, physical iOS and Android devices, Safari and Firefox, every legacy staff operation and hosted end-to-end acceptance remain outside this sample. Some older operator workflows still use English. This review did not send real mail, take payments, change DNS or deploy to a hosted environment. No database migration is required for these visual changes.

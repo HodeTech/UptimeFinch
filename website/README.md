@@ -4,6 +4,8 @@ The default build is a stand-alone bilingual product preview. The default site h
 
 For the [local journey candidate](../docs/runbooks/journey.md), `npm run journey` builds a separate `artifacts/journey-site` and starts loopback services. Open `tr.html` or `index.html` there. The plan links and calculator use a fixed local management destination, with plan and locale only. Do not deploy this directory.
 
+The private portals use the same logo, symbol, illustration and font sources as the website. The [interface review](../docs/reviews/portal-experience.md) records the responsive rules and checks. After changing shared artwork, rebuild and verify both the website and the portal package. The website test command also builds the local variant to verify signup handoff.
+
 ## Run
 
 Use Node 22 and the system `/usr/bin/zip` command. Run from the repository root.
