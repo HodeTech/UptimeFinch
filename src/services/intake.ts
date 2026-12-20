@@ -3,6 +3,7 @@ import { sign, verify } from 'hono/jwt';
 import type { Database } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { isContractId, validateObservationV1, type ValidatedObservationV1 } from '../domain/contracts.ts';
+import { revisedCutoff } from '../domain/m1/slot.ts';
 import { validateGraph } from '../domain/m1/graph.ts';
 import { DAY_MS, MINUTE_MS, isMinuteAligned, minuteStartOf } from '../domain/time.ts';
 import { deriveKey, sha256Hex } from '../lib/crypto.ts';
@@ -91,13 +92,13 @@ export class Intake {
     store.transaction(() => {
       const prior = store.get<{ effective_slot: number }>('SELECT MAX(effective_slot) AS effective_slot FROM dependency_revisions');
       if (prior && activeFrom <= prior.effective_slot) throw new AppError(409, 'conflict', 'dependency revision already reserved');
-      const ids = store.all<{ id: string }>('SELECT id FROM components WHERE env_id = ? AND active = 1', [scope.envId]).map(({ id }) => id);
+      const ids = store.all<{ id: string }>("SELECT id FROM components WHERE env_id = ? AND active = 1 AND kind = 'measured'", [scope.envId]).map(({ id }) => id);
       const keys = new Set(ids);
       if (edges.some((edge) => !keys.has(edge.componentId) || !keys.has(edge.requiresId)) ||
           new Set(edges.map((edge) => JSON.stringify([edge.componentId, edge.requiresId]))).size !== edges.length) {
         throw new AppError(422, 'invalid', 'dependency map must name distinct edges within the environment');
       }
-      validateGraph(ids.map((key) => ({ key, kind: 'manual', dependsOn: edges.filter((edge) => edge.componentId === key).map((edge) => edge.requiresId) })));
+      validateGraph(ids.map((key) => ({ key, kind: 'measured', source: { type: 'none' }, dependsOn: edges.filter((edge) => edge.componentId === key).map((edge) => edge.requiresId) })));
       store.run('INSERT INTO dependency_revisions VALUES (?,?)', [activeFrom, JSON.stringify(edges)]);
       this.audit.record({ scope, actor: { type: 'system', id: 'local-registration' }, action: 'intake.dependencies',
         targetType: 'environment', targetId: scope.envId, outcome: 'allowed', detail: { activeFrom } });
@@ -246,10 +247,10 @@ export class Intake {
     }
   }
 
-  async submit(principal: TokenPrincipal, intent: string | undefined, readBody: () => Promise<unknown>, origin?: string): Promise<{ id: string; state: 'stored' | 'duplicate' }> {
+  async submit(principal: TokenPrincipal, intent: string | undefined, readBody: () => Promise<unknown>, origin?: string, verifiedProducer?: string): Promise<{ id: string; state: 'stored' | 'duplicate' }> {
     let auditScope: Scope | undefined;
     try {
-      const credential = this.currentCredential(principal, origin);
+      const credential = this.currentCredential(principal, origin, verifiedProducer);
       const info = this.stores.getEnvironmentInfo(credential.env_id);
       if (!info) throw new AppError(401, 'auth', 'workload scope unavailable');
       auditScope = { orgId: info.orgId, productId: info.productId, envId: info.id };
@@ -258,8 +259,9 @@ export class Intake {
       const raw = await readBody();
       const event = validateObservationV1(raw);
       return this.stores.registry.transaction(() => {
-        const active = this.currentCredential(principal, origin);
-        if (event.id !== intent || event.producer !== active.producer ||
+        const active = this.currentCredential(principal, origin, verifiedProducer);
+        if (event.id !== intent) throw new AppError(422, 'invalid', 'idempotency key must match observation ID');
+        if (event.producer !== active.producer ||
             (active.kind === 'runner') !== (event.kind === 'probe') ||
             !(JSON.parse(active.series_allowlist_json) as string[]).includes(event.series)) {
           throw new AppError(403, 'scope', 'observation outside workload grant');
@@ -285,10 +287,13 @@ export class Intake {
     }
   }
 
-  private currentCredential(principal: TokenPrincipal, origin?: string): Credential {
+  private currentCredential(principal: TokenPrincipal, origin?: string, verifiedProducer?: string): Credential {
     const credential = this.stores.registry.get<Credential>(
       'SELECT * FROM api_credentials WHERE id = ? AND generation = ? AND active = 1', [principal.id, principal.generation]);
     if (!credential || this.stores.config.clock() >= principal.expires) throw new AppError(401, 'auth', 'workload grant unavailable');
+    if (verifiedProducer !== undefined && verifiedProducer !== credential.producer) {
+      throw new AppError(403, 'scope', 'authenticated producer mismatch');
+    }
     if (credential.origin !== null && origin !== credential.origin) throw new AppError(403, 'scope', 'workload origin mismatch');
     if (credential.purpose === 'fixture' && !unpublishedFixturePage(this.stores, credential.env_id)) {
       throw new AppError(403, 'scope', 'private fixture authority unavailable');
@@ -361,7 +366,7 @@ export class Intake {
       return { id: event.id, state: 'duplicate' as const };
     }
     validateObservationV1(raw, { nowMs: now });
-    if (now - event.startAt > OBSERVATION_RETENTION_MS) throw new AppError(422, 'expired', 'observation is too old');
+    if (now > revisedCutoff(event.startAt)) throw new AppError(422, 'expired', 'observation is too old');
     const registration = this.registrationFor(db, event);
     if (db.get('SELECT 1 FROM observation_receipts WHERE series = ? AND region = ? AND slot = ? AND revision = ?',
       [event.series, event.region, event.startAt, event.revision])) throw new AppError(409, 'conflict', 'slot revision already stored');
@@ -376,7 +381,7 @@ export class Intake {
     if (prior) db.run('DELETE FROM observation_receipts WHERE producer = ? AND event_id = ?', [event.producer, event.id]);
     db.run('INSERT INTO observation_receipts VALUES (?,?,?,?,?,?,?,?,?,?)',
       [event.producer, event.id, event.series, event.region, event.startAt, event.revision, registration.id, now, digest, validatedJson]);
-    if (now <= event.startAt + DAY_MS) db.run('INSERT OR IGNORE INTO revised_dirty VALUES (?)', [event.startAt]);
+    db.run('INSERT OR IGNORE INTO revised_dirty VALUES (?)', [event.startAt]);
     return { id: event.id, state: 'stored' as const };
   }
 }

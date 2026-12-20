@@ -7,6 +7,7 @@ import {
   EVIDENCE_TTL_MS,
   evaluateSnapshot,
   initialSlowAlertState,
+  hasFreshRecovery,
   MAX_OVERRIDE_MINUTES,
   nearestRankPercentile,
   overrideExpiryAt,
@@ -73,7 +74,8 @@ test('snapshot expiry takes the earliest of creation, watermark, evidence and ov
     watermarkAt,
     evidence,
   });
-  assert.equal(expires, Math.min(generatedAt + SNAPSHOT_CREATION_TTL_MS, watermarkAt + WATERMARK_TTL_MS, generatedAt - 10_000 + EVIDENCE_TTL_MS));
+  assert.equal(expires, 1_180_000);
+  assert.equal(computeSnapshotExpiresAt({ generatedAt, watermarkAt: generatedAt - 100_000, evidence }), 1_140_000);
 
   const overrideDeadline = generatedAt + 30_000;
   assert.equal(
@@ -222,4 +224,14 @@ test('override expiry must be after approval and at most 60 minutes', () => {
   assert.throws(() => overrideExpiryAt(0, 0), RangeError);
   assert.throws(() => overrideExpiryAt(0, -1), RangeError);
   assert.throws(() => overrideExpiryAt(0, 3_600_001), RangeError);
+});
+
+test('recovery requires three clean, current checks with a non-future watermark and vote', () => {
+  const now = 500_000;
+  const clean = { state: 'operational', clean_streak: 3, watermark: 300_000, last_at: 260_001 };
+  assert.ok(hasFreshRecovery(clean, now));
+  for (const override of [{ clean_streak: 2 }, { state: 'degraded' }, { last_at: null }, { last_at: now + 1 },
+    { watermark: null }, { watermark: now + 1 }, { last_at: 260_000 }, { watermark: 260_000 }]) {
+    assert.equal(hasFreshRecovery({ ...clean, ...override }, now), false);
+  }
 });

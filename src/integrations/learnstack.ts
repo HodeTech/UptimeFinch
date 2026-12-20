@@ -109,7 +109,9 @@ export class LearnStackExporter {
     const lateForClosedSlot = slot <= this.closedThrough;
     if (lateForClosedSlot && (!join || minuteStartOf(deadline) <= this.closedThrough)) return false;
     const prior = this.seen.get(input.operation);
-    if (prior && (prior.series !== series || prior.contributor !== input.contributor || prior.startedAt !== input.startedAt ||
+    // A late first join can prevent a spurious timeout, but cannot move an existing
+    // observation into an immutable bucket.
+    if (prior && (lateForClosedSlot || prior.series !== series || prior.contributor !== input.contributor || prior.startedAt !== input.startedAt ||
         minuteStartOf(prior.endedAt) <= this.closedThrough || prior.endedAt < endedAt ||
         (prior.endedAt === endedAt && OUTCOME_ORDER.indexOf(prior.result) <= OUTCOME_ORDER.indexOf(result)))) return false;
     if (!prior && this.seen.size >= MAX_RETAINED_TERMINALS) {

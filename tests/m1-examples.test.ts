@@ -171,7 +171,7 @@ test('example row 4: supplier advisory with healthy observations stays healthy',
   assert.equal(stateAt(result, 'family-b'), 'operational');
 });
 
-test('example row 5: maintenance never suppresses unexpected failure minutes', () => {
+test('example row 5 arithmetic: three unexpected failure minutes in a ten-minute window', () => {
   const graph = gatewayOnlyGraph();
   const start = parseUtc('2026-12-01T13:00:00Z');
   const events: SlotEvent[] = [];

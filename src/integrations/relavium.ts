@@ -106,12 +106,13 @@ export class RelaviumExporter {
     const route = ACTIVE_ROUTES[input.route as keyof typeof ACTIVE_ROUTES];
     if (!route || !Object.hasOwn(ACTIVE_ROUTES, input.route) || route.operation !== input.operation ||
         (this.map === RELAVIUM_REVISED_MAP && input.route === 'fixture-route-b') ||
-        !isContractId(input.attempt) || !Number.isFinite(input.terminalAt) || input.terminalAt > this.clock() ||
+        !isContractId(input.attempt) || !Number.isSafeInteger(input.terminalAt) || input.terminalAt > this.clock() ||
         !Object.hasOwn(emptyTrafficCounts(), input.result)) return false;
     const slot = minuteStartOf(input.terminalAt);
     const prior = this.seen.get(input.attempt);
-    const order: readonly TrafficCounterKey[] = ['ok', 'interrupted', 'timeout', 'throttle', 'supplier', 'service',
-      'uncertain', 'cancel', 'limit', 'balance', 'invalid'];
+    const order: readonly TrafficCounterKey[] = ['cancel', 'limit', 'balance', 'invalid',
+      'ok', 'interrupted', 'timeout', 'throttle', 'supplier', 'service', 'uncertain'];
+    if (slot < this.collectorActiveFrom || slot < (this.prunedThrough ?? -Infinity)) return false;
     if ((this.latestClosed !== null && slot <= this.latestClosed) || slot < minuteStartOf(this.clock()) - 15 * MINUTE_MS ||
         (prior && (prior.route !== input.route || prior.operation !== input.operation ||
          (this.latestClosed !== null && minuteStartOf(prior.terminalAt) <= this.latestClosed) || input.terminalAt > prior.terminalAt ||
@@ -154,7 +155,7 @@ export class RelaviumExporter {
     }
     this.prune();
     this.latestClosed = slot;
-    const valid = complete && slot >= this.collectorActiveFrom && !this.incomplete.has(slot);
+    const valid = complete && slot >= (this.prunedThrough ?? -Infinity) && slot >= this.collectorActiveFrom && !this.incomplete.has(slot);
     const logged = valid ? [...(this.buckets.get(slot)?.values() ?? [])] : [];
     for (const [key, route] of Object.entries(ACTIVE_ROUTES)) {
       if (this.map === RELAVIUM_REVISED_MAP && key === 'fixture-route-b') continue;

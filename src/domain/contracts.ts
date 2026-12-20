@@ -69,9 +69,9 @@ function stringField(object: Record<string, unknown>, key: string, min: number, 
 function noticeText(object: Record<string, unknown>): string {
   const value = stringField(object, 'text', 1, 1000);
   if (/[<>]/u.test(value)) fail('text must be plain text without HTML', 'text');
-  if (/(?:https?|javascript|data):/iu.test(value)) fail('text must not contain arbitrary URLs', 'text');
+  if (/(?:\/\/|\b(?:https?|ftp|sftp|file|data|javascript|mailto|tel|sms|blob|ws|wss):)/iu.test(value)) fail('text must not contain arbitrary URLs', 'text');
   // eslint-disable-next-line no-control-regex -- Reject control characters except whitespace used in prose.
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)) fail('text contains forbidden control characters', 'text');
+  if (!value.trim() || /[\p{Cc}\p{Cf}]/u.test(value.replace(/[\t\n\r]/gu, ''))) fail('text contains forbidden control characters', 'text');
   return value;
 }
 
@@ -258,7 +258,7 @@ export function validateObservationV1(input: unknown, options: { nowMs?: number 
   const region = enumField(object, 'region', ['all', 'a', 'b'] as const);
   const complete = booleanField(object, 'complete');
   const counts = validateCounts(object.counts);
-  if (observed !== start + 60_000 || (options.nowMs !== undefined && observed > options.nowMs)) {
+  if (observed !== start + 60_000) {
     fail('traffic observation must be exactly at the closed minute end', 'observed');
   }
   if (complete === false) {

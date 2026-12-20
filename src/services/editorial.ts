@@ -4,6 +4,7 @@ import { hasFreshRecovery, overrideExpiryAt } from '../domain/m1/expiry.ts';
 import { formatUtc, parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
+import type { Database } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import type { AuditService } from './audit.ts';
 import { pageFor, requestProjection, type PageScope } from './registry.ts';
@@ -95,6 +96,20 @@ function validatePublication(command: ValidatedEditorialCommandV1, report: Repor
   }
 }
 
+function countEditorialAttempt(db: Database, pageId: string, actor: string, now: number): void {
+  db.transaction(() => {
+    db.run('DELETE FROM editorial_attempts WHERE attempted_at<=?', [now - 60_000]);
+    const window = db.get<{ oldest: number; n: number }>(`SELECT MIN(attempted_at) AS oldest,COUNT(*) AS n
+      FROM editorial_attempts WHERE page_id=? AND actor_id=?`, [pageId, actor]);
+    if (window && window.n >= 30) {
+      throw new AppError(429, 'throttled', 'editorial rate exceeded', {
+        retryAfterSeconds: Math.max(1, Math.ceil((window.oldest + 60_000 - now) / 1_000)),
+      });
+    }
+    db.run('INSERT INTO editorial_attempts VALUES (?,?,?)', [pageId, actor, now]);
+  });
+}
+
 export class Editorial {
   constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService,
     private readonly files: SnapshotFiles) {}
@@ -104,6 +119,10 @@ export class Editorial {
       throw new AppError(422, 'invalid', 'provide a report, revision and opaque review reason');
     }
     this.stores.registry.transaction(() => {
+      const target = pageFor(this.stores, scope.envId, scope.pageId);
+      if (!target || target.scope.orgId !== scope.orgId || target.scope.productId !== scope.productId) {
+        throw new AppError(403, 'scope', 'page unavailable');
+      }
       this.staff.requireFresh(session);
       this.staff.requireGrant(session, scope, ['privacy_reviewer']);
       const db = this.stores.environment(scope.envId);
@@ -113,12 +132,15 @@ export class Editorial {
         if (!row) throw new AppError(404, 'missing', 'public revision unavailable');
         const root = row.action === 'translate' ? row.source_revision ?? revision : revision;
         const at = formatUtc(Math.floor(this.stores.config.clock() / 1_000) * 1_000);
-        db.run(`UPDATE updates SET masked_at=? WHERE report_id=? AND (revision=? OR source_revision=? AND action='translate')`,
-          [at, row.report_id, root, root]);
+        const affected = db.all<{ revision: number }>(`WITH RECURSIVE descendants(revision) AS (
+          SELECT ? UNION SELECT u.revision FROM updates u JOIN descendants d ON u.source_revision=d.revision
+          WHERE u.report_id=? AND u.public_visible=1
+        ) UPDATE updates SET masked_at=COALESCE(masked_at,?) WHERE report_id=? AND revision IN descendants RETURNING revision`,
+        [root, row.report_id, at, row.report_id]);
         requestProjection(this.stores, scope, 'privacy-mask');
         this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'editorial.mask', targetType: 'update',
           targetId: row.id, outcome: 'allowed', detail: { revision, reason } });
-        this.files.maskRevision(scope, reportKey, root);
+        this.files.maskRevisions(scope, reportKey, affected.map((entry) => entry.revision));
       });
     });
   }
@@ -127,6 +149,10 @@ export class Editorial {
     if (!isContractId(reference) || !isContractId(reportKey)) throw new AppError(422, 'invalid', 'provide an opaque verification reference');
     const db = this.stores.environment(scope.envId);
     this.stores.registry.transaction(() => {
+      const target = pageFor(this.stores, scope.envId, scope.pageId);
+      if (!target || target.scope.orgId !== scope.orgId || target.scope.productId !== scope.productId) {
+        throw new AppError(403, 'scope', 'page unavailable');
+      }
       this.staff.requireGrant(session, scope, ['responder']);
       db.transaction(() => {
         const previous = db.get<{ id: string; revision: number; keys_json: string; stage: string }>(`SELECT r.id,u.revision,u.keys_json,u.stage
@@ -152,7 +178,7 @@ export class Editorial {
     const items = keys.map((key) => db.get<{ kind: string; state: string | null; last_at: number | null; clean_streak: number | null; watermark: number | null }>(`
       SELECT c.kind,d.state,d.last_at,d.clean_streak,d.watermark FROM page_items p JOIN components c ON c.id = p.component_id
       LEFT JOIN component_display d ON d.component_id = c.id WHERE p.env_id = ? AND p.page_id = ? AND p.public_key = ?
-      AND p.active = 1 AND c.active = 1`, [scope.envId, scope.pageId, key]));
+      AND p.active = 1 AND c.active = 1 AND (p.visible_until IS NULL OR p.visible_until>?)`, [scope.envId, scope.pageId, key, now]));
     if (items.some((item) => !item || (item.kind === 'measured' && !hasFreshRecovery(item, now)))) {
       throw new AppError(409, 'conflict', 'fresh qualifying recovery evidence required');
     }
@@ -164,19 +190,20 @@ export class Editorial {
     const actor = { type: 'staff' as const, id: session.userId };
     let authorizedScope: PageScope | undefined;
     try {
-      if (!isContractId(intent) || !Number.isSafeInteger(expected) || expected < 0) {
-        throw new AppError(422, 'invalid', 'editorial intent and version required');
-      }
-      const command = validateEditorialCommandV1(input.body);
-      const digest = sha256Hex(JSON.stringify(command));
       return this.stores.registry.transaction(() => {
         const target = pageFor(this.stores, envId, pageId);
         if (!target) throw new AppError(403, 'scope', 'access denied for this page');
         const { scope } = target;
         authorizedScope = scope;
-        const grant = this.staff.requireGrant(session, scope, command.action === 'draft'
-          ? ['responder', 'communications_owner'] : ['communications_owner']);
+        const editor = this.staff.requireGrant(session, scope, ['responder', 'communications_owner']);
         const db = this.stores.environment(envId);
+        countEditorialAttempt(db, pageId, session.userId, this.stores.config.clock());
+        if (!isContractId(intent) || !Number.isSafeInteger(expected) || expected < 0) {
+          throw new AppError(422, 'invalid', 'editorial intent and version required');
+        }
+        const command = validateEditorialCommandV1(input.body);
+        const digest = sha256Hex(JSON.stringify(command));
+        const grant = command.action === 'draft' ? editor : this.staff.requireGrant(session, scope, ['communications_owner']);
         return db.transaction(() => {
           const prior = db.get<{ actor_id: string; payload_digest: string; response_json: string }>(
             'SELECT actor_id, payload_digest, response_json FROM editorial_commands WHERE env_id = ? AND page_id = ? AND command_id = ?',
@@ -214,7 +241,7 @@ export class Editorial {
           let source: PublicUpdateRow | undefined;
           if (command.sourceRevision !== undefined) {
             source = db.get<PublicUpdateRow>(`SELECT u.*, r.key AS report_key FROM updates u JOIN reports r ON r.id = u.report_id
-              WHERE r.env_id = ? AND r.page_id = ? AND r.id = ? AND u.revision = ? AND u.public_visible = 1 AND u.action <> 'translate'`,
+              WHERE r.env_id = ? AND r.page_id = ? AND r.id = ? AND u.revision = ? AND u.public_visible = 1 AND u.masked_at IS NULL AND u.action <> 'translate'`,
             [envId, pageId, report?.id ?? '', command.sourceRevision]);
             const newest = source && db.get<{ revision: number }>(`SELECT MAX(revision) AS revision FROM updates
               WHERE report_id = ? AND logical_event_id = ? AND public_visible = 1 AND action <> 'translate'`,
@@ -229,6 +256,12 @@ export class Editorial {
               throw new AppError(422, 'invalid', 'translation must preserve the approved audience and timing');
             }
           }
+          if (command.action === 'correct' && source && !command.notify && db.get(`SELECT 1 FROM updates u
+            WHERE u.report_id=? AND u.revision=? AND u.notify=1 AND (u.delivery_planned_at IS NULL OR EXISTS (
+              SELECT 1 FROM delivery_intents i WHERE i.update_id=u.id AND i.state IN ('pending','dispatching','uncertain')
+            ))`, [report?.id ?? '', source.revision])) {
+            throw new AppError(409, 'conflict', 'wait for the approved notice or explicitly notify the correction');
+          }
           if (command.action === 'correct' && source && !command.notify &&
               (stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) ||
                source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
@@ -239,7 +272,9 @@ export class Editorial {
             validatePublication(command, report, now);
             if (kind === 'maintenance') {
               const previousInterval = report && db.get<{ begins_at: string | null; ends_at: string | null }>(`SELECT begins_at,ends_at FROM updates
-                WHERE report_id=? AND public_visible=1 AND action<>'translate' ORDER BY revision DESC LIMIT 1`, [report.id]);
+                WHERE report_id=? AND public_visible=1 AND action<>'translate' AND logical_event_id=(
+                  SELECT logical_event_id FROM updates WHERE report_id=? AND action='publish' ORDER BY revision DESC LIMIT 1
+                ) ORDER BY revision DESC LIMIT 1`, [report.id, report.id]);
               if (command.stage === 'awaiting-verification' || (command.stage === 'active' && report?.current_stage !== 'active')) {
                 throw new AppError(409, 'conflict', 'maintenance clock controls start and end');
               }

@@ -1,6 +1,6 @@
 import { isContractId } from '../domain/contracts.ts';
 import { PROBE_MAX_DURATION_MS, PROBE_START_WINDOW_MS } from '../domain/m1/slot.ts';
-import type { ProbeResult, Region } from '../domain/m1/types.ts';
+import { PROBE_RESULTS, type ProbeResult, type Region } from '../domain/m1/types.ts';
 import { formatUtc, isMinuteAligned } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 
@@ -32,10 +32,10 @@ export class LocalRunner {
 
   sample(slot: number, sample: RunnerSample) {
     if (!isMinuteAligned(slot) || (this.lastSlot !== null && slot <= this.lastSlot)) return null;
-    this.lastSlot = slot;
-    if (!Number.isFinite(sample.observedAt) || sample.observedAt < slot || sample.observedAt > slot + PROBE_START_WINDOW_MS) return null;
+    if (!PROBE_RESULTS.includes(sample.result) || !Number.isSafeInteger(sample.observedAt) || sample.observedAt < slot || sample.observedAt > slot + PROBE_START_WINDOW_MS) return null;
     const healthy = sample.selfTest && Number.isFinite(sample.clockOffsetMs) && Math.abs(sample.clockOffsetMs) <= 5_000;
     if (healthy && (!Number.isSafeInteger(sample.durationMs) || sample.durationMs < 0 || sample.durationMs > PROBE_MAX_DURATION_MS)) return null;
+    this.lastSlot = slot;
     const observed = Math.floor(sample.observedAt / 1_000) * 1_000;
     const { producer, series, region, map, release } = this.registration;
     return {

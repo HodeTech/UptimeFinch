@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
+import { emptyTrafficCounts } from '../src/domain/m1/index.ts';
 import {
   ContractError,
   validateEditorialCommandV1,
@@ -10,9 +10,9 @@ import {
 } from '../src/domain/contracts.ts';
 import { parseStrictJson } from '../src/lib/strict-json.ts';
 
-const fixturesDir = path.resolve('fixtures/v1');
+const fixturesDir = new URL('../fixtures/v1/', import.meta.url);
 function loadFixture(name: string): unknown {
-  return JSON.parse(fs.readFileSync(path.join(fixturesDir, name), 'utf8')) as unknown;
+  return JSON.parse(fs.readFileSync(new URL(name, fixturesDir), 'utf8')) as unknown;
 }
 
 function expectInvalid(fn: () => unknown): void {
@@ -74,7 +74,11 @@ test('traffic validation enforces closed buckets, all counters and performance p
   const counts = traffic.counts as Record<string, number>;
   expectInvalid(() => validateObservationV1({ ...traffic, observed: '2026-12-01T10:00:59Z' }));
   expectInvalid(() => validateObservationV1({ ...traffic, observed: '2026-12-01T10:01:01Z' }));
-  expectInvalid(() => validateObservationV1(traffic, { nowMs: Date.UTC(2026, 11, 1, 10, 0, 59) }));
+  const end = Date.UTC(2026, 11, 1, 10, 1);
+  for (const offset of [0, 2_000, 5_000]) {
+    assert.equal(validateObservationV1(traffic, { nowMs: end - offset }).observedAt, end);
+  }
+  expectInvalid(() => validateObservationV1(traffic, { nowMs: end - 5_001 }));
   expectInvalid(() => validateObservationV1({ ...traffic, counts: { ...counts, ok: -1 } }));
   expectInvalid(() => validateObservationV1({ ...traffic, counts: { ...counts, ok: 1_000_001 } }));
   const missingCounter = { ...counts };
@@ -108,6 +112,8 @@ test('traffic validation enforces closed buckets, all counters and performance p
   expectInvalid(() => validateObservationV1({ ...traffic, performance: {} }));
   const { performance: _omitted, ...withoutPerformance } = traffic;
   void _omitted;
+  const incomplete = validateObservationV1({ ...withoutPerformance, complete: false, counts: emptyTrafficCounts() });
+  assert.ok(incomplete.kind === 'traffic' && !incomplete.complete);
   const zero = validateObservationV1({
     ...withoutPerformance,
     counts: {
@@ -137,7 +143,11 @@ test('editorial command validation enforces v1 fields, plain text, keys and acti
   expectInvalid(() => validateEditorialCommandV1({ ...base, keys: [] }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, keys: ['family-a', 'family-a'] }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, text: '<b>bad</b>' }));
-  expectInvalid(() => validateEditorialCommandV1({ ...base, text: 'Visit https://example.test' }));
+  for (const text of ['Visit https://example.test', 'ftp://example.test', 'mailto:sample@example.test', '//example.test',
+    'Go to javascript:example', 'data:application/json,example', 'ambiguous\u202e', '   ']) {
+    expectInvalid(() => validateEditorialCommandV1({ ...base, text }));
+  }
+  assert.equal(validateEditorialCommandV1({ ...base, text: 'Metadata: restored.' }).text, 'Metadata: restored.');
   expectInvalid(() => validateEditorialCommandV1({ ...base, text: 'x'.repeat(1001) }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, notify: 'yes' }));
   expectInvalid(() => validateEditorialCommandV1({ ...base, action: 'draft', notify: true }));

@@ -213,12 +213,20 @@ export function computeEffectiveRaw(
     for (const dependency of node.dependsOn) {
       const dependencyState = result.get(dependency);
       if (!dependencyState) continue;
-      state = worse(state, dependencyState.state);
+      // Only evidence for the final severity can extend its lifetime. Discard
+      // lower-severity contributors when a stronger dependency is encountered.
+      const next = worse(state, dependencyState.state);
+      if (next !== state) {
+        inheritedFrom.length = 0;
+        inheritedEvidenceAt = null;
+      }
+      state = next;
       for (const region of dependencyState.missingRegions) missing.add(region);
       for (const region of dependencyState.failedRegions) failed.add(region);
-      if (dependencyState.state === 'down') {
+      if (state !== 'operational' && dependencyState.state === state) {
         inheritedFrom.push(dependency);
-        const direct = dependencyState.ownState === 'down' ? dependencyState.evidenceAt : null;
+        if (state === 'unknown') continue;
+        const direct = dependencyState.ownState === state ? dependencyState.evidenceAt : null;
         for (const candidate of [direct, dependencyState.inheritedEvidenceAt]) {
           if (candidate != null) {
             inheritedEvidenceAt = inheritedEvidenceAt === null ? candidate : Math.max(inheritedEvidenceAt, candidate);
@@ -226,7 +234,7 @@ export function computeEffectiveRaw(
         }
       }
     }
-    const inheritedFailure = state === 'down' && own.state !== 'down' && inheritedFrom.length > 0;
+    const inheritedFailure = (state === 'down' || state === 'degraded') && own.state !== state;
     result.set(key, {
       ...own,
       state,

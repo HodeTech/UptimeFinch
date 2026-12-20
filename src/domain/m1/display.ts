@@ -76,6 +76,17 @@ export interface RollupChild {
   manual?: boolean;
 }
 
+/** A summary is only as recent as its oldest contributing measured child. */
+export function groupEvidenceAt(children: readonly { manual?: boolean; evidenceAt: number | null }[]): number | null {
+  let oldest: number | null = null;
+  for (const child of children) {
+    if (child.manual) continue;
+    if (child.evidenceAt === null) return null;
+    oldest = oldest === null ? child.evidenceAt : Math.min(oldest, child.evidenceAt);
+  }
+  return oldest;
+}
+
 /**
  * M1 group rollup on displayed children, excluding manual-only components.
  * Down requires every measured visible child to be down.

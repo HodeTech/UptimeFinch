@@ -6,6 +6,8 @@ import {
   GraphValidationError,
   initialDisplayState,
   rollupGroup,
+  groupEvidenceAt,
+  applyEvidenceExpiry,
   validateGraph,
   type SlotInputs,
   type TrafficCounts,
@@ -252,4 +254,36 @@ test('traffic inputs keep global and constituent region buckets separate', () =>
   });
   assert.equal(states.get('global-route')?.state, 'operational');
   assert.equal(states.get('region-a-route')?.state, 'down');
+});
+
+test('group evidence excludes manual services and is absent if any measured contribution is missing', () => {
+  const manual = { manual: true, evidenceAt: null };
+  assert.equal(groupEvidenceAt([]), null);
+  assert.equal(groupEvidenceAt([manual]), null);
+  assert.equal(groupEvidenceAt([manual, { evidenceAt: 7 }, { evidenceAt: 3 }]), 3);
+  assert.equal(groupEvidenceAt([{ evidenceAt: 7 }, { evidenceAt: null }]), null);
+});
+
+test('only the strongest inherited condition contributes to freshness, independent of graph order', () => {
+  for (const dependsOn of [['a', 'b'], ['b', 'a']]) {
+    const graph = validateGraph([
+      { key: 'a', kind: 'measured', source: { type: 'probe', series: 'a' }, dependsOn: [] },
+      { key: 'b', kind: 'measured', source: { type: 'probe', series: 'b' }, dependsOn: [] },
+      { key: 'route', kind: 'measured', source: { type: 'traffic', series: 'route' }, dependsOn },
+      { key: 'dependent', kind: 'measured', source: { type: 'traffic', series: 'dependent' }, dependsOn: ['route'] },
+    ]);
+    const split = { a: { ...failVote('a'), observedAt: 8_000 }, b: passVote('b') };
+    const impaired = computeEffectiveRaw(graph, { probeVotes: { a: split } });
+    const dependent = impaired.get('dependent')!;
+    assert.equal(dependent.state, 'degraded');
+    assert.equal(dependent.inheritedFailure, true);
+    assert.deepEqual(dependent.inheritedFrom, ['route']);
+    assert.equal(dependent.inheritedEvidenceAt, 8_000);
+    assert.equal(applyEvidenceExpiry([dependent], 247_999)[0]?.state, 'degraded');
+    assert.equal(applyEvidenceExpiry([dependent], 248_000)[0]?.state, 'unknown');
+    const stronger = computeEffectiveRaw(graph, { probeVotes: { a: split, b: { a: failVote('a'), b: failVote('b') } } });
+    assert.deepEqual(stronger.get('route')?.inheritedFrom, ['b']);
+    assert.equal(stronger.get('dependent')?.inheritedEvidenceAt, 1_004);
+    assert.equal(applyEvidenceExpiry([stronger.get('dependent')!], 241_004)[0]?.state, 'unknown');
+  }
 });

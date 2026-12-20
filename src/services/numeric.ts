@@ -37,7 +37,7 @@ export class NumericApproval {
       const db = this.stores.environment(scope.envId);
       return db.transaction(() => {
         if (db.run(`UPDATE pages SET numeric_public_approved=?,numeric_approval_version=numeric_approval_version+1,
-          numeric_granularity=?,numeric_approved_by=?,numeric_approved_at=?,numeric_approval_reason=?
+          numeric_granularity=COALESCE(?,numeric_granularity),numeric_approved_by=?,numeric_approved_at=?,numeric_approval_reason=?
           WHERE env_id=? AND id=? AND numeric_approval_version=? AND active=1`,
         [Number(input.approved), input.granularity, reviewer, utcNow(this.stores.config.clock), input.reason.trim(),
           scope.envId, scope.pageId, expected]).changes !== 1) throw new AppError(412, 'version', 'page approval changed');

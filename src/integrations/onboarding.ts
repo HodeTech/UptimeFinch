@@ -53,7 +53,7 @@ function id(value: unknown, field: string, max = 64): string {
 }
 
 function label(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 240 || /[<>\p{Cc}]/u.test(value)) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 240 || /[<>\p{Cc}\p{Cf}]/u.test(value)) {
     invalid(field, 'expected plain text, 1–240 characters');
   }
   return value;
@@ -79,7 +79,7 @@ function host(value: unknown, field: string, stage: Stage): string {
 }
 
 function endpoint(value: unknown, field: string, stage: Stage): URL {
-  if (typeof value !== 'string' || value.length > 1024 || !/^https?:\/\/[^/@]+(?:\/|$)/u.test(value) || /[\s\\?#]/u.test(value)) {
+  if (typeof value !== 'string' || value.length > 1024 || !/^https?:\/\/[^/@]+(?:\/|$)/u.test(value) || /[\s\\?#\p{Cf}\p{Cc}]/u.test(value)) {
     invalid(field, 'expected a fixed URL without query or fragment');
   }
   let url: URL;
@@ -252,17 +252,23 @@ function requireFutureStart(registry: Registry, activeFrom: number): void {
 export function seedOnboardingFixture(registry: Registry, intake: Intake, manifest: OnboardingManifest, activeFrom: number, port = 8787) {
   requireFutureStart(registry, activeFrom);
   plannedRegistrations(manifest);
-  const scope = registry.seedPage(syntheticPage(manifest, port));
-  return registerOnboardingFixture(registry, intake, manifest, scope, activeFrom);
+  let result: ReturnType<typeof registerOnboardingFixture> | undefined;
+  registry.seedPage(syntheticPage(manifest, port), (scope) => {
+    result = registerOnboardingFixture(registry, intake, manifest, scope, activeFrom);
+  });
+  if (!result) throw new Error('fixture registration did not complete');
+  return result;
 }
 
 /** Give the staged fixture an initial evidence map and producer credentials. */
 export function registerOnboardingFixture(registry: Registry, intake: Intake, manifest: OnboardingManifest, scope: PageScope, activeFrom: number) {
   requireFutureStart(registry, activeFrom);
   const plan = fixtureEvidencePlan(registry, manifest, scope, activeFrom);
-  applyFixtureEvidenceMap(intake, scope, activeFrom, plan);
-  const credentials = new Map(Array.from(plan.grants, ([producer, grant]) => [producer, intake.credential(scope, grant)]));
-  return { scope, registrations: plan.registrations, credentials };
+  return registry.stores.registry.transaction(() => registry.stores.environment(scope.envId).transaction(() => {
+    applyFixtureEvidenceMap(intake, scope, activeFrom, plan);
+    const credentials = new Map(Array.from(plan.grants, ([producer, grant]) => [producer, intake.credential(scope, grant)]));
+    return { scope, registrations: plan.registrations, credentials };
+  }));
 }
 
 function fixtureEvidencePlan(registry: Registry, manifest: OnboardingManifest, scope: PageScope, activeFrom: number) {
@@ -311,6 +317,17 @@ export function preparePrivateEvidence(registry: Registry, intake: Intake, audit
       : minuteStartOf(registry.stores.config.clock()) + MINUTE_MS;
     if (!isMinuteAligned(activeFrom)) throw new AppError(409, 'conflict', 'review the recorded fixture map before retrying');
     const plan = fixtureEvidencePlan(registry, manifest, scope, activeFrom);
+    // Validate existing grants and stage new ones under the registry lock before committing the environment map.
+    const credentials = new Map(Array.from(plan.grants, ([producer, grant]) => {
+      const row = database.get<{ id: string; kind: string; active: number; series_allowlist_json: string; origin: string | null; purpose: string }>(
+        'SELECT id,kind,active,series_allowlist_json,origin,purpose FROM api_credentials WHERE env_id=? AND producer=?', [envId, producer]);
+      if (!row) return [producer, intake.credential(scope, { ...grant, purpose: 'fixture' })];
+      if (row.active !== 1 || row.kind !== grant.kind || row.origin !== null || row.purpose !== 'fixture' ||
+          JSON.stringify((JSON.parse(row.series_allowlist_json) as string[]).sort()) !== JSON.stringify(grant.series)) {
+        throw new AppError(409, 'conflict', 'review existing producer authority before retrying');
+      }
+      return [producer, row.id];
+    }));
     db.transaction(() => {
       if (marker) {
         const initial = db.all<{ series: string; region: string; producer: string; map_key: string; release_key: string; component_id: string; target_revision: string }>(
@@ -333,16 +350,6 @@ export function preparePrivateEvidence(registry: Registry, intake: Intake, audit
       audit.record({ scope, actor: { type: 'bootstrap', id: 'local-evidence' }, action: 'setup.synthetic-evidence-map',
         targetType: 'placement-request', targetId: requestId, outcome: 'allowed', detail: { activeFrom } });
     }, false);
-    const credentials = new Map(Array.from(plan.grants, ([producer, grant]) => {
-      const row = database.get<{ id: string; kind: string; active: number; series_allowlist_json: string; origin: string | null; purpose: string }>(
-        'SELECT id,kind,active,series_allowlist_json,origin,purpose FROM api_credentials WHERE env_id=? AND producer=?', [envId, producer]);
-      if (!row) return [producer, intake.credential(scope, { ...grant, purpose: 'fixture' })];
-      if (row.active !== 1 || row.kind !== grant.kind || row.origin !== null || row.purpose !== 'fixture' ||
-          JSON.stringify((JSON.parse(row.series_allowlist_json) as string[]).sort()) !== JSON.stringify(grant.series)) {
-        throw new AppError(409, 'conflict', 'review existing producer authority before retrying');
-      }
-      return [producer, row.id];
-    }));
     return { scope, activeFrom, registrations: plan.registrations, credentials };
   });
 }

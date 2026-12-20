@@ -167,6 +167,7 @@ test('Relavium staged map shows family-only failure while gateway and catalog re
     assert.equal(db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM cases k JOIN components c ON k.component_id = c.id
       WHERE k.symptom='impact' AND c.key = 'family-a'`)?.count, 1);
   } finally {
+    runtime.delivery.close();
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
   }
@@ -203,6 +204,7 @@ test('approved map boundary withdraws labels and rejects a stale producer map', 
     assert.equal(receipt.status, 422);
     assert.match(await receipt.text(), /"map"/u);
   } finally {
+    runtime.delivery.close();
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
   }

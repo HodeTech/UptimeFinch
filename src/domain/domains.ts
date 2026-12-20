@@ -15,7 +15,7 @@ export class HostnameError extends Error {
 export function canonicalizeHostname(input: string): string {
   if (typeof input !== 'string') throw new HostnameError('hostname must be a string');
   if (input.length === 0 || input.length > 255) throw new HostnameError('hostname length invalid');
-  if (/[\s/\\:@?#]/u.test(input)) throw new HostnameError('hostname contains forbidden characters');
+  if (/[\s/\\:@?#%\p{Cf}\p{Cc}]/u.test(input)) throw new HostnameError('hostname contains forbidden characters');
   if (input.includes('*')) throw new HostnameError('wildcards are not allowed');
   let hostname = input.toLowerCase();
   if (hostname.endsWith('.')) hostname = hostname.slice(0, -1);
@@ -46,7 +46,7 @@ export function hostnameFromHostHeader(hostHeader: string | null | undefined): s
   let hostPart = raw;
   if (colonIndex > 0 && raw.indexOf(':') === colonIndex) {
     const port = raw.slice(colonIndex + 1);
-    if (!/^\d{1,5}$/u.test(port)) return null;
+    if (!/^\d{1,5}$/u.test(port) || Number(port) < 1 || Number(port) > 65_535) return null;
     hostPart = raw.slice(0, colonIndex);
   } else if (raw.indexOf(':') !== -1) {
     return null;

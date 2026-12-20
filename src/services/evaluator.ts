@@ -261,23 +261,31 @@ export class Evaluator {
         }
         db.run('DELETE FROM revised_dirty WHERE slot = ?', [slot]);
       }
+      if (revised > 0) {
+        for (const page of db.all<{ id: string }>('SELECT id FROM pages WHERE env_id=? AND active=1', [envId])) {
+          requestProjection(this.stores, pageScope(info, page.id), 'revised-history');
+        }
+      }
     });
     return { finalized, revised, watermark };
   }
 
   transition(session: StaffSession, scope: Scope & { envId: string }, caseId: string, next: CaseState, reference?: string, checkpoint?: number): void {
     this.stores.registry.transaction(() => {
-      const environment = this.stores.getEnvironmentInfo(scope.envId);
+      const environment = this.stores.getActiveEnvironmentInfo(scope.envId);
       if (!environment || environment.orgId !== scope.orgId || environment.productId !== scope.productId ||
           (scope.pageId && !pageFor(this.stores, scope.envId, scope.pageId))) throw new AppError(403, 'scope', 'case scope unavailable');
-      this.staff.requireGrant(session, scope, ['responder']);
+      const grant = this.staff.requireGrant(session, scope, ['responder']);
       const db = this.stores.environment(scope.envId);
       db.transaction(() => {
         const row = db.get<CaseRow>('SELECT * FROM cases WHERE id = ?', [caseId]);
-        if (!row || (scope.pageId && !db.get(`SELECT id FROM page_items WHERE page_id = ? AND component_id = ? AND active = 1`,
-          [scope.pageId, row?.component_id ?? '']))) throw new AppError(403, 'scope', 'case unavailable');
-        if (!CASE_TRANSITIONS[row.state].includes(next)) throw new AppError(409, 'conflict', 'case cannot transition');
         const now = this.stores.config.clock();
+        if (!row || (scope.pageId && !db.get(`SELECT id FROM page_items WHERE page_id=? AND component_id=? AND active=1
+          AND (visible_until IS NULL OR visible_until>?)`, [scope.pageId, row.component_id, now]))) throw new AppError(403, 'scope', 'case unavailable');
+        if (!CASE_TRANSITIONS[row.state].includes(next)) throw new AppError(409, 'conflict', 'case cannot transition');
+        if (reference !== undefined && !/^false-alert-[a-z0-9-]{1,40}$/u.test(reference)) {
+          throw new AppError(422, 'invalid', 'use an opaque dismissal reference');
+        }
         if (checkpoint !== undefined && (!Number.isSafeInteger(checkpoint) || checkpoint <= now)) {
           throw new AppError(422, 'invalid', 'case checkpoint must be in the future');
         }
@@ -285,10 +293,27 @@ export class Evaluator {
           const display = db.get<{ state: string; last_at: number | null; clean_streak: number; watermark: number }>(
             'SELECT state,last_at,clean_streak,watermark FROM component_display WHERE component_id = ?', [row.component_id]);
           const recovered = display && hasFreshRecovery(display, now);
-          if (!recovered && (!reference || !/^false-alert-[a-z0-9-]{1,40}$/u.test(reference))) {
-            throw new AppError(409, 'conflict', 'record independent recovery or reviewed dismissal');
+          if (!recovered) {
+            if (!reference) {
+              throw new AppError(409, 'conflict', 'record independent recovery or reviewed dismissal');
+            }
+            const pending = db.get<{ requester: string; grant_id: string }>(`SELECT requester,grant_id FROM dismissal_requests
+              WHERE case_id=? AND generation=? AND transition_count=? AND latest_at=? AND reference=? AND expires_at>?`,
+            [row.id, row.generation, row.transition_count, row.latest_at, reference, now]);
+            if (!pending || !this.staff.matchesGrant(pending.requester, pending.grant_id, scope, 'responder')) {
+              db.run(`INSERT OR REPLACE INTO dismissal_requests VALUES (?,?,?,?,?,?,?,?)`,
+                [row.id, row.generation, row.transition_count, row.latest_at, reference, session.userId, grant.id, now + REOPEN_MS]);
+              this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'case.dismissal-request',
+                targetType: 'case', targetId: caseId, outcome: 'allowed', detail: { reference, generation: row.generation } });
+              return;
+            }
+            if (pending.requester === session.userId) throw new AppError(403, 'scope', 'independent responder review required');
+            this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'case.dismissal-review',
+              targetType: 'case', targetId: caseId, outcome: 'allowed',
+              detail: { reference, requester: pending.requester, generation: row.generation } });
           }
         }
+        db.run('DELETE FROM dismissal_requests WHERE case_id=?', [row.id]);
         db.run('UPDATE cases SET state = ?, owner_id = ?, closed_at = ?, next_check = ?, transition_count = transition_count + 1 WHERE id = ?',
           [next, session.userId, next === 'closed' ? now : null, next === 'closed' ? null : checkpoint ?? now + REOPEN_MS, row.id]);
         db.run('INSERT OR IGNORE INTO staff_alerts VALUES (?,?,?,?)', [row.id, row.generation, `transition-${row.transition_count + 1}-${next}`, now]);

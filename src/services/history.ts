@@ -22,12 +22,16 @@ export interface HistoryWindow {
   coverage?: string;
   availability?: string;
   success?: string;
+  degraded?: number;
+  validVotes?: string;
+  insufficientTraffic?: boolean;
 }
 
 export interface HistoricalUpdate {
   key: string;
   revision: number;
   correctionOf: number | null;
+  translationRevision?: number;
   superseded: boolean;
   stage: string;
   keys: string[];
@@ -55,6 +59,8 @@ interface WindowRow {
   revision: number;
   attempts: number;
   completed: number;
+  votes: number;
+  probes: number;
   amended: number | null;
 }
 
@@ -64,7 +70,7 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
   const granularity = page.numeric_granularity ?? 'day';
   const rows = db.all<WindowRow>(`SELECT p.public_key AS componentKey,p.label_en,p.label_tr,
     substr(m.day,1,?) AS period,SUM(m.down) AS down,SUM(m.degraded) AS degraded,SUM(m.operational) AS operational,
-    SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed,MAX(m.amended_at) AS amended
+    SUM(m.valid_votes) AS votes,SUM(m.probe_minutes) AS probes,SUM(m.unknown) AS unknown,SUM(m.corrected) AS revision,SUM(m.attempts) AS attempts,SUM(m.completed) AS completed,MAX(m.amended_at) AS amended
     FROM page_items p JOIN day_rollups m ON m.component_id=p.component_id
     WHERE p.env_id=? AND p.page_id=? AND p.active=1 AND (p.visible_until IS NULL OR p.visible_until>?) AND m.day>=?
     GROUP BY p.id,period ORDER BY period DESC,p.sort_order,p.public_key`,
@@ -94,6 +100,9 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
         hasGaps: row.unknown > 0, partial: now < periodEnd || metrics.E !== (periodEnd - periodStart) / 60_000,
         provisional: now < periodEnd + DAY_MS, corrected: row.revision > 0,
         amendedAt: row.amended === null ? undefined : formatUtc(Math.floor(row.amended / 1_000) * 1_000),
+        degraded: allowed && metrics.E >= 20 ? metrics.G : undefined,
+        validVotes: allowed && row.probes >= 20 ? formatPercentOf(row.votes, 2 * row.probes) : undefined,
+        insufficientTraffic: allowed && row.probes < metrics.E && row.attempts < 20 ? true : undefined,
         availability: allowed && metrics.K >= 20 ? metrics.observedAvailabilityDisplay : undefined,
         coverage: allowed && metrics.E >= 20 ? metrics.coverageDisplay ?? undefined : undefined,
         success: allowed && row.attempts >= 20 ? formatPercentOf(row.completed, row.attempts) : undefined,
@@ -105,7 +114,8 @@ export function publicHistory(db: Database, page: PageRow, lang: 'en' | 'tr', no
       if (keys.some((key) => !visible.has(key))) return [];
       const copy = translated.get(`${item.logical_event_id}:${item.revision}`) ?? item;
       return [{
-        key: item.report_key, revision: item.revision, correctionOf: item.source_revision, stage: item.stage,
+        key: item.report_key, revision: item.revision, correctionOf: item.action === 'correct' ? item.source_revision : null,
+        translationRevision: copy.action === 'translate' ? copy.revision : undefined, stage: item.stage,
         superseded: superseded.has(`${item.report_key}:${item.revision}`),
         keys, text: copy.text, lang: copy.lang, published: item.created_at,
         begins: item.begins_at ?? undefined, ends: item.ends_at ?? undefined,
@@ -124,7 +134,7 @@ export class MaintenanceClock {
     const now = Math.floor(this.stores.config.clock() / 1000) * 1000;
     const at = formatUtc(now);
     db.transaction(() => {
-      const schedules = db.all<PublicUpdateRow & { report_id: string; page_id: string; author_id: string }>(
+      const schedules = db.all<PublicUpdateRow & { report_id: string; page_id: string; author_id: string; notify: number }>(
         `SELECT u.*,r.key AS report_key FROM reports r JOIN updates u ON r.id=u.report_id
         WHERE r.env_id=? AND r.kind='maintenance' AND r.current_stage IN ('scheduled','active')
         AND u.public_visible=1 AND u.masked_at IS NULL AND u.action<>'translate' AND u.logical_event_id=(
@@ -140,27 +150,21 @@ export class MaintenanceClock {
         const revision = db.get<{ revision: number }>('SELECT MAX(revision) AS revision FROM updates WHERE report_id=?', [item.report_id])!.revision + 1;
         const scope = pageScope(environment, item.page_id);
         const id = `maintenance-${randomUUID()}`;
+        // Only a publisher-approved schedule can preauthorize the exact start.
+        // An overdue scheduler never sends an obsolete start. New stages require fresh translations.
+        const notify = stage === 'active' && item.notify === 1;
+        const override = item.until_at !== null && parseUtc(item.until_at) > now;
         db.run(`INSERT INTO updates (id,env_id,page_id,report_id,revision,logical_event_id,command_id,action,stage,keys_json,lang,text,notify,
-          reason,next_at,begins_at,ends_at,author_id,created_at,public_visible,approved_scope_json)
-          VALUES (?,?,?,?,?,?,?,'publish',?,?,?,?,0,'maintenance',?,?,?,?,?,1,?)`,
-        [id, envId, item.page_id, item.report_id, revision, id, id, stage, item.keys_json, item.lang, item.text,
-          next, item.begins_at, item.ends_at, 'system-maintenance', at, JSON.stringify(scope)]);
-        const translated = db.get<{ lang: 'en' | 'tr'; text: string }>(`SELECT lang,text FROM updates
-          WHERE report_id=? AND logical_event_id=? AND action='translate' AND source_revision=? AND public_visible=1
-          ORDER BY revision DESC LIMIT 1`, [item.report_id, item.logical_event_id, item.revision]);
-        if (translated) {
-          const translationId = `maintenance-copy-${randomUUID()}`;
-          db.run(`INSERT INTO updates (id,env_id,page_id,report_id,revision,logical_event_id,command_id,action,stage,keys_json,lang,text,notify,
-            reason,next_at,begins_at,ends_at,author_id,created_at,public_visible,approved_scope_json,source_revision)
-            VALUES (?,?,?,?,?,?,?,'translate',?,?,?,?,0,'maintenance',?,?,?,?,?,1,?,?)`,
-          [translationId, envId, item.page_id, item.report_id, revision + 1, id, translationId, stage, item.keys_json, translated.lang,
-            translated.text, next, item.begins_at, item.ends_at, 'system-maintenance', at, JSON.stringify(scope), revision]);
-        }
+          reason,next_at,begins_at,ends_at,author_id,created_at,public_visible,approved_scope_json,impact,until_at,source_revision)
+          VALUES (?,?,?,?,?,?,?,'publish',?,?,?,?,?,'maintenance',?,?,?,?,?,1,?,?,?,?)`,
+        [id, envId, item.page_id, item.report_id, revision, id, id, stage, item.keys_json, item.lang, item.text, Number(notify),
+          next, item.begins_at, item.ends_at, 'system-maintenance', at, JSON.stringify(scope),
+          override ? item.impact : null, override ? item.until_at : null, item.revision]);
         db.run('UPDATE reports SET current_stage=?,updated_at=? WHERE id=?', [stage, at, item.report_id]);
         db.run('UPDATE pages SET editorial_version=editorial_version+1 WHERE id=?', [item.page_id]);
         requestProjection(this.stores, scope, 'maintenance-clock');
         this.audit.record({ scope, actor: { type: 'system', id: 'maintenance-clock' }, action: 'maintenance.transition',
-          targetType: 'report', targetId: item.report_id, outcome: 'allowed', detail: { stage, revision } });
+          targetType: 'report', targetId: item.report_id, outcome: 'allowed', detail: { stage, revision, notify } });
       }
     });
   }

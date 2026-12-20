@@ -40,6 +40,8 @@ test('onboarding rejects ambiguous input, unsafe endpoints and inconsistent evid
   writeFileSync(input, '{"version":"1.0","version":"1.0"}');
   assert.throws(() => loadOnboardingManifest(input), /duplicate JSON key/u);
   verify({ ...relavium, version: '2.0' }, /unsupported onboarding version/u);
+  verify({ ...relavium, page: { ...relavium.page, productName: 'Example\u202eApp' } }, /plain text/u);
+  verify({ ...relavium, page: { ...relavium.page, environmentName: 'Ex\u200bample' } }, /plain text/u);
   verify({ ...relavium, apiToken: 'synthetic-placeholder' }, /unknown field/u);
   verify({ ...relavium, page: { ...relavium.page, fallbackUrl: `${relavium.page.fallbackUrl}status` } }, /separate bulletin host/u);
 
