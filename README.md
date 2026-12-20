@@ -2,7 +2,9 @@
 
 UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
-**Local reference implementation · 2026-12-19.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) tracks production acceptance separately.
+**Private UAT · 2026-12-20.** PR #1 merged. The Helsinki reader, customer management and HodeTech back office run `ec6216f`. [Test the release](docs/runbooks/helsinki-uat.md) · [Deployment evidence](docs/reviews/helsinki-uat-2026-12-20.md) · [Completed and pending work](docs/roadmap/README.md)
+
+**Local reference implementation.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) covers 25 pilot tasks. The [verification matrix](docs/roadmap/verification.md) tracks production acceptance.
 
 ## Start here
 

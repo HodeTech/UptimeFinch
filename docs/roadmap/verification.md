@@ -2,7 +2,7 @@
 
 **For testers and release owners.** What blocks release? R01–R12 block the public pilot, R13 blocks second-product adoption and R14–R16 are deferred. The [local evidence register](implementation-evidence.md) covers synthetic checks for R01–R13. The matrix below records the outstanding production and paired acceptance evidence. Use [requirement meanings](../product/requirements.md), [decision index](../decisions/README.md) and [register](tasks.md).
 
-**Current status.** Local implementation is complete. Hosted acceptance for R01–R12 and live LearnStack acceptance for R13 remain pending. The [commercial checklist](commercial-readiness.md#delivery-phases) tracks the work needed to produce that evidence and the additional gates before charging.
+**Current status · 2026-12-20.** Local implementation and [Helsinki test deployment](../reviews/helsinki-uat-2026-12-20.md) are complete. [Owner UAT](../runbooks/helsinki-uat.md), production acceptance for R01–R12 and live LearnStack acceptance for R13 remain pending. The [commercial checklist](commercial-readiness.md#delivery-phases) tracks the work needed to produce that evidence and the additional gates before charging.
 
 | Requirement | Decision and detailed rule | Tasks | Evidence required for acceptance |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Roadmap to a commercial UptimeFinch release
 
-**Status snapshot · 2026-12-20.** Local candidate `2036978` passed the [PR 1 qualification](../reviews/pr-1-remediation.md#qualification). Start at the [roadmap overview](README.md). This file owns the release checklist. The [commercial evidence record](commercial-implementation.md#local-review-evidence) tracks five reviewed local deliveries. Hosted and paid acceptance remain open. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
+**Status snapshot · 2026-12-20.** [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) merged. The [Helsinki release](../reviews/helsinki-uat-2026-12-20.md) is ready for [owner UAT](../runbooks/helsinki-uat.md). Start at the [roadmap overview](README.md). This file owns the release checklist. The [commercial evidence record](commercial-implementation.md#local-review-evidence) tracks five reviewed local deliveries. Production and paid acceptance remain open. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
 
 ## Work packages
 
@@ -14,22 +14,26 @@ Use the checklists below for progress. Record **In progress** once execution beg
 
 ### Phase 1 · Shared platform foundation
 
-**In progress · Local foundation demonstrated.** SQLite placement, versioned host reservations, retry and retirement fences, independent local reads and separate workforce sessions have test evidence. Hosted adapter selection, resource inventory and real recovery under load are the next acceptance work. [Shared tenant provisioning](../architecture/tenant-provisioning.md) · [Hosting design](../architecture/commercial-deployment.md) · [Commercial assurance](../architecture/commercial-assurance.md) · [Cost model](../research/commercial-costs.md)
+**In progress · Private test foundation deployed.** SQLite placement, versioned host reservations, retry and retirement fences, independent local reads and separate workforce sessions have test evidence. Hosted adapter selection, resource inventory and real recovery under load are the next acceptance work. [Shared tenant provisioning](../architecture/tenant-provisioning.md) · [Hosting design](../architecture/commercial-deployment.md) · [Commercial assurance](../architecture/commercial-assurance.md) · [Cost model](../research/commercial-costs.md)
 
 - [ ] Qualify edge hosting first. Compare the portable candidate against the same replay, regional placement, database and capacity cases. Confirm approved provider scope, cost, staging and production separation, and real resource limits.
-- [ ] Build the shared registry, per-environment storage placement, scoped jobs, capacity inventory and resumable, audited tenant provisioning. Apply storage migrations and verify retry after partial setup.
-- [ ] Wire separate customer and workforce identities, host-only sessions, strong MFA and recovery. Scope secrets, services and operations and record the applicable ASVS evidence.
+- [x] Implement shared registry, per-environment placement, capacity slots and audited retry in the [portable runtime](commercial-implementation.md#local-review-evidence). Upgrade the two [Helsinki test stores](../reviews/helsinki-uat-2026-12-20.md#after-activation).
+- [ ] Verify scoped jobs, capacity inventory, production migrations and retry after partial setup under representative hosted load.
+- [x] Separate workforce and customer stores and services. Verify [private test sign-in and MFA](../reviews/helsinki-uat-2026-12-20.md#after-activation) for both portals.
+- [ ] Qualify production identity, host-only sessions, strong MFA and independent recovery. Scope secrets, services and operations and record the applicable ASVS evidence.
 - [ ] Qualify independent public read and bulletin paths, versioned host bindings and snapshot expiry. Rehearse writer or identity loss, backup restore, rollback and load isolation.
 
 **Exit evidence.** Two synthetic organizations use separate stores and pages on one release. Adding the second needs only resource and configuration changes. Retry, wrong-scope and stale reads behave safely. Another tenant can read and publish under load. Both independent public paths and recovery are verified on the approved target configuration.
 
 ### Phase 2 · Customer and back-office setup
 
-**In progress · Local setup and presentation demonstrated.** Two isolated portals support independent workspace approval, manifest drafts, same-workspace synthetic receipts, hostname and bulletin review, customer names, bilingual groups and incident links. Full hosted enrollment, reviewed ongoing manifest changes, producer rotation UI, partner-facing localization and representative assistive-technology trials remain open. [Portal design](../architecture/commercial-portals.md) · [Commercial operations](../product/commercial-operations.md) · [Relavium walkthrough](../runbooks/commercial-onboarding.md#relavium-example)
+**In progress · Owner UAT pending.** Two isolated portals support independent workspace approval, manifest drafts, same-workspace synthetic receipts, hostname and bulletin review, customer names, bilingual groups and incident links. Full hosted enrollment, reviewed ongoing manifest changes, producer rotation UI, partner-facing localization and representative assistive-technology trials remain open. [Portal design](../architecture/commercial-portals.md) · [Commercial operations](../product/commercial-operations.md) · [Relavium walkthrough](../runbooks/commercial-onboarding.md#relavium-example)
 
-- [ ] Deliver the separate HodeTech back office and customer workspace. Provide verified ownership, scoped invitations, tenant and environment context, support controls, audit and an actionable setup queue.
+- [x] Deploy the two [test portals](../reviews/helsinki-uat-2026-12-20.md#after-activation). Read the existing ready placement, integration setup, appearance, transfer and plan after the upgrade.
+- [ ] Complete [two-person UAT](../runbooks/helsinki-uat.md#rehearse-a-new-workspace). Verify ownership, scoped invitations, tenant context, support controls, audit and queue recovery on the production candidate.
 - [ ] Deliver guided setup to the first private signal. Use the same manifest validator for CLI and UI, and show reviewable differences, scoped credential issue and rotation, draft recovery and DNS/TLS status with concrete next actions.
-- [ ] Add controlled branding, service groups and durable public incident links. Carry forward the daily bars, explicit unknown state, and accessible English and Turkish views.
+- [x] Add [controlled branding, service groups and public incident links](commercial-implementation.md#local-review-evidence). Check the English and Turkish overview and 30/90-day history on the [hosted reader](../reviews/helsinki-uat-2026-12-20.md#after-activation).
+- [ ] Verify publication from both customer workspaces to their own bound readers, including stable links after corrections, accessible unknown states and approved branding.
 - [ ] Add bilingual incident and maintenance templates, readable incident titles and audience-aware preview and approval. Display draft, public, held and sent states separately, including recovery from concurrent changes.
 - [ ] Rehearse failed validation, retried DNS, revoked access and withdrawn aliases with both products. Verify keyboard, screen reader, language and mobile journeys, comprehension and active setup time against the experience standard.
 
@@ -39,7 +43,8 @@ Use the checklists below for progress. Record **In progress** once execution beg
 
 **Hosted activation blocked · Local sponsorship and capacity demonstrated.** Both anchor fixtures have separate zero-charge Scale agreements. Existing synthetic consent, withdrawal and publication continue under billing and capacity holds. The release owner, platform, privacy and product teams still need to qualify the hosted target, partner evidence, sender and restoration. [Pilot verification](verification.md) · [Sponsorship offer](../product/commercialization.md#internal-hodetech-campaign) · [Delivery rules](../reference/delivery.md)
 
-- [ ] Implement versioned plan entitlements, usage and quotas, and separate zero-charge Scale sponsorships for Relavium and LearnStack.
+- [x] Exercise versioned entitlements, usage limits and separate zero-charge Scale agreements in the [local sponsorship rehearsal](commercial-implementation.md#local-review-evidence).
+- [ ] Approve production sponsorship terms, activate separate metered agreements and reconcile each product's actual usage and funding owner.
 - [ ] Verify production DNS/TLS, outside reads, distinct observers and approved producer signals. Qualify Relavium first with paired Portal evidence and an assigned publisher and alternate. Qualify LearnStack with approved aggregate classroom scope, privacy suppression and unrelated healthy controls.
 - [ ] Qualify real sender and provider feedback, component consent, scoped enrollment, preference, withdrawal, basic delivery reporting and controlled exports. Reconcile uncertain sends and show their state in both appropriate portals. Keep real sending independently authorized.
 - [ ] Exercise isolated restore and retirement, including existing unsubscribe and deletion access. Verify independent publication and fallback under writer, identity or product loss.
@@ -51,6 +56,7 @@ Use the checklists below for progress. Record **In progress** once execution beg
 
 **Paid activation blocked · Local lifecycle and transfer preview demonstrated.** The local Team fixture reconciles delayed and repeated events, grace, downgrade and closure. Transfer exports and previews reviewed public fields. The seller and finance owner still need to approve a processor and terms. Vendor import application, payment and provider-accepted usage, and paid pilot evidence remain open. [Offer and pricing tests](../product/commercialization.md#unit-economics-and-pricing-tests) · [Onboarding and migration](../runbooks/commercial-onboarding.md#workflow-and-completion-criteria) · [Competitive priorities](../reviews/commercial-quality.md#competitive-priorities)
 
+- [x] Rehearse the [Team billing lifecycle and public transfer preview](commercial-implementation.md#local-review-evidence). Check [bilingual draft offers and contact pages](../../website/README.md) locally.
 - [ ] Verify seller, markets, processor terms, support and approved offer. Implement checkout or invoicing and reconciliation of late or duplicate provider events. Show plan, usage and renewal, and rehearse payment failure, downgrade and cancellation.
 - [ ] Deliver guided, previewable import of approved public components and incidents and a scoped export. Verify consent before importing subscriptions. Keep agreed public and withdrawal paths usable through downgrade or retirement.
 - [ ] Run a bounded paid Team pilot. Observe activation, support, cancellation, audit, restoration and unit economics. Qualify a wider release with truthful package comparison, published support and contract scope, actual performance and representative accessibility evidence.

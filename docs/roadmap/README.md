@@ -1,20 +1,27 @@
 # UptimeFinch roadmap
 
-**Local candidate `2036978` · 2026-12-20.** 155 tests, seven local H cases and 15 browser views at two widths passed. **Merge and deployment remain held** for the [PR 1 checks](../reviews/pr-1-remediation.md#outstanding-acceptance).
+**2026-12-20 · PR #1 merged and Helsinki test deployment complete.** The [verified release](../reviews/helsinki-uat-2026-12-20.md) runs `ec6216f` on all three test services. Start [user acceptance testing](../runbooks/helsinki-uat.md) with synthetic accounts. Production and paid release decisions remain open.
 
-**Start here · 2026-12-20.** The local reference implementation is complete for all 25 original pilot tasks. Five commercial implementation steps have added local placement, separate portals, scoped setup, plan controls and public presentation. The next hosted milestone is [Commercial Phase 1 qualification](commercial-readiness.md#phase-1--shared-platform-foundation). [Commercial implementation and evidence](commercial-implementation.md)
+## Current delivery checklist
+
+- [x] Complete all [25 local pilot tasks](tasks.md) in eight steps and the [five commercial implementation steps](commercial-implementation.md#local-review-evidence).
+- [x] Merge [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) into `Master` after CI and SonarCloud passed. The tested head and merge have identical trees.
+- [x] Upgrade the Helsinki reader, customer management and HodeTech back office. Verify protected HTTPS, mobile and desktop reading, MFA, existing workspace state and customer access.
+- [ ] Owner UAT. Review both languages, new workspace approval, first customer enrollment and incident preview. Record findings and retest any corrections.
+- [ ] Engineering follow-up. Import the Node coverage report into SonarCloud and triage the 258 remaining [quality findings](../reviews/helsinki-uat-2026-12-20.md#release-identity) by risk and frequency. Keep security and reliability gates in force.
+- [ ] Platform qualification. Close [Phase 1](commercial-readiness.md#phase-1--shared-platform-foundation) with runtime comparison, isolation under load, independent fallback and measured recovery. Complete [Phase 2](commercial-readiness.md#phase-2--customer-and-back-office-setup) onboarding and usability checks alongside it.
+- [ ] Qualify the sponsored Relavium and LearnStack production pilots, then the first paid Team pilot. See [commercial release criteria](commercial-readiness.md#delivery-phases).
 
 ## What is done
 
 | Work | Status | Evidence |
 | --- | --- | --- |
 | Public status, staff MFA and incident publishing, M1 monitoring, consent and mail sink, local host, backup and retirement controls | **Implemented and tested locally** across ST-00-01 through ST-06-03. | [Pilot task register](tasks.md) · [Eight delivery steps](implementation-plan.md#delivery-steps) · [Test evidence](implementation-evidence.md) |
-| Relavium and LearnStack onboarding, public history strips and bilingual browsing, subscription and staff flows | **Implemented and tested with fixtures.** Both products can use the same local reader. The [PR 1 record](../reviews/pr-1-remediation.md#qualification) tracks the current test and browser suite. | [Recent local evidence](implementation-evidence.md#interface-and-onboarding-follow-ups--2026-12-20) |
+| Relavium and LearnStack onboarding, public history strips and bilingual browsing, subscription and staff flows | **Implemented and tested with fixtures.** Both products can use the same local reader. The [release record](../reviews/helsinki-uat-2026-12-20.md) separates the local suite from hosted checks. | [Recent local evidence](implementation-evidence.md#interface-and-onboarding-follow-ups--2026-12-20) |
 | Shared placement and private setup | **Implemented and tested locally.** Interrupted placement resumes on the same store and binding. The independent reader remains available to a neighboring organization. | [Placement evidence](commercial-implementation.md#local-review-evidence) · [Tenant provisioning](../architecture/tenant-provisioning.md) |
-| Customer portal, HodeTech back office and public appearance | **Implemented and tested locally.** Separate MFA sessions, independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
+| Customer portal, HodeTech back office and public appearance | **Deployed to private test.** [Helsinki checks](../reviews/helsinki-uat-2026-12-20.md#after-activation) covered MFA and scoped views. Local tests cover independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
 | Sponsorship, capacity and paid lifecycle | **Implemented as a local fixture.** Zero-charge Scale agreements, quota checks, Team billing reconciliation, public export and import preview. | [Commercial test evidence](commercial-implementation.md#local-review-evidence) · [Rehearsal guide](../runbooks/local-commercial.md#rehearse-sponsorship-and-billing-state) |
-
-The [Helsinki test record](../runbooks/helsinki-preview.md#latest-hosted-test) concerns a historical build. The current isolated portals require a new hosted test. The [PR 1 checklist](../reviews/pr-1-remediation.md#outstanding-acceptance) tracks remaining evidence. The [production status release](verification.md) awaits its own evidence.
+| Bilingual marketing website | **Built and checked locally.** Home, rationale, pricing, FAQ, contact and brand pages in two languages. The public marketing domain is outside the three test services. | [Website preview](../../website/README.md) |
 
 ## What still needs production evidence
 
@@ -39,6 +46,7 @@ Use the [commercial checklist](commercial-readiness.md#delivery-phases) to track
 
 | Question | File |
 | --- | --- |
+| How do I test this release and report a finding? | [Helsinki UAT](../runbooks/helsinki-uat.md) · [Deployment evidence](../reviews/helsinki-uat-2026-12-20.md) |
 | What commercial work is planned and how is it accepted? | [commercial-readiness.md](commercial-readiness.md) |
 | What changed in the five commercial implementation steps and how can I run it? | [commercial-implementation.md](commercial-implementation.md) · [local commercial runbook](../runbooks/local-commercial.md) |
 | What did the original tasks cover and what was observed locally? | [tasks.md](tasks.md) · [implementation-evidence.md](implementation-evidence.md) |

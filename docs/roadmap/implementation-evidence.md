@@ -2,7 +2,7 @@
 
 **For reviewers and release owners · 2026-12-19.** What has actually been demonstrated? This register records **local synthetic evidence** produced by commands in the repository, with revision, command and observed result. It never substitutes for external operational evidence in the [verification matrix](verification.md). External gates remain blocked until an authorized operator records them.
 
-See [PR 1 qualification](../reviews/pr-1-remediation.md#qualification) for the post-rename candidate. All older counts below are historical.
+See [PR 1 qualification](../reviews/pr-1-remediation.md#qualification) and the [Helsinki record](../reviews/helsinki-uat-2026-12-20.md) for the merged candidate and test deployment. All older counts below are historical.
 
 ## How to read entries
 

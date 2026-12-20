@@ -64,6 +64,8 @@ The owner authorized installing the Helsinki reader and temporary DNS with passw
 
 **Historical setup.** The follow-up covered separate test hostnames and passwords. The independent reader was reachable and customer management and workforce administration were reserved behind authenticated 503 responses. The [Helsinki runbook](../runbooks/helsinki-preview.md) records the historical setup and required candidate readback. See [PR 1](pr-1-remediation.md#outstanding-acceptance) before any release.
 
+**Current scope.** After merging PR #1, the owner authorized deployment to the existing Helsinki test environment for user acceptance testing. [All three test services](helsinki-uat-2026-12-20.md) were upgraded with synthetic data. [UAT](../runbooks/helsinki-uat.md) remains with the owner. The decision leaves production DNS, publication, billing and delivery gates unchanged.
+
 ## Product name · 2026-12-20
 
 The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. The owner registered `uptimefinch.com` and authorized the three password-protected [Helsinki test hostnames](../runbooks/helsinki-preview.md). Production activation remains separate.
