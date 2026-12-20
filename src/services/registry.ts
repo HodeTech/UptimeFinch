@@ -242,6 +242,7 @@ export class Registry {
         throw new AppError(409, 'conflict', 'environment retired during provisioning');
       }
       if (current?.ready_at) return;
+      admitInitialPage(this.stores, orgId, page.items.length, true);
       if (!db.get("SELECT id FROM host_bindings WHERE id=? AND state='reserved'", [operation.binding_id])) {
         throw new AppError(409, 'conflict', 'hostname reservation changed');
       }

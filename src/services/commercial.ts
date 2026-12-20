@@ -101,15 +101,27 @@ export function admitNewSubscription(stores: StoreManager, orgId: string): void 
 }
 
 /** Called under the placement reservation transaction. Open reservations consume capacity too. */
-export function admitInitialPage(stores: StoreManager, orgId: string, componentCount: number): void {
+export function admitInitialPage(stores: StoreManager, orgId: string, componentCount: number, alreadyReserved = false): void {
   const agreement = commercialAgreement(stores, orgId);
   if (!agreement) return;
   const plan = PLANS[agreement.plan];
   const assigned = stores.registry.get<{ pages: number; hosts: number }>(`SELECT COUNT(DISTINCT h.page_id) AS pages,COUNT(*) AS hosts
     FROM host_bindings h JOIN environments e ON e.id=h.env_id JOIN products p ON p.id=e.product_id
     WHERE p.org_id=? AND h.state<>'retired'`, [orgId]);
-  if (!canGrow(stores, agreement) || componentCount > plan.components || (assigned?.pages ?? 0) >= plan.pages || (assigned?.hosts ?? 0) >= plan.hostnames) {
+  const additional = alreadyReserved ? 0 : 1;
+  if (!canGrow(stores, agreement) || componentCount > plan.components ||
+      (assigned?.pages ?? 0) + additional > plan.pages || (assigned?.hosts ?? 0) + additional > plan.hostnames) {
     throw new AppError(409, 'conflict', 'workspace placement is outside its plan or current commercial state');
+  }
+}
+
+export function admitHostname(stores: StoreManager, orgId: string): void {
+  const agreement = commercialAgreement(stores, orgId);
+  if (!agreement) return;
+  const hosts = stores.registry.get<{ n: number }>(`SELECT COUNT(*) AS n FROM host_bindings h
+    JOIN environments e ON e.id=h.env_id JOIN products p ON p.id=e.product_id WHERE p.org_id=? AND h.state<>'retired'`, [orgId])?.n ?? 0;
+  if (!canGrow(stores, agreement) || hosts >= PLANS[agreement.plan].hostnames) {
+    throw new AppError(409, 'conflict', 'new hostnames are outside the organization’s plan or current commercial state');
   }
 }
 
@@ -120,12 +132,14 @@ export class CommercialAccounts {
   private get now() { return utcNow(this.stores.config.clock); }
 
   sponsor(orgId: string, beneficiary: 'relavium' | 'learnstack', fundingOwner: string, reviewAt: string): Agreement {
-    if (!isContractId(orgId) || !isContractId(fundingOwner) || !['relavium', 'learnstack'].includes(beneficiary) ||
-        parseUtc(reviewAt) <= this.stores.config.clock()) throw new AppError(422, 'invalid', 'invalid sponsorship terms');
+    if (!isContractId(orgId) || !isContractId(fundingOwner) || !['relavium', 'learnstack'].includes(beneficiary)) {
+      throw new AppError(422, 'invalid', 'invalid sponsorship terms');
+    }
     const id = `sponsor-${beneficiary}`;
     return this.db.transaction(() => {
       const current = commercialAgreement(this.stores, orgId);
       if (current?.id === id && current.funding_owner === fundingOwner && current.review_at === reviewAt) return current;
+      if (parseUtc(reviewAt) <= this.stores.config.clock()) throw new AppError(422, 'invalid', 'the sponsorship review must be in the future');
       if (current || this.db.get('SELECT id FROM commercial_agreements WHERE id=?', [id])) throw new AppError(409, 'conflict', 'sponsorship conflicts with an existing agreement');
       if (!this.db.get('SELECT id FROM products WHERE org_id=? AND id=?', [orgId, beneficiary])) {
         throw new AppError(403, 'scope', 'sponsorship requires the named product in its own organization');
@@ -151,6 +165,21 @@ export class CommercialAccounts {
     });
   }
 
+  reviewSponsorship(orgId: string, expected: string, next: string): Agreement {
+    if (parseUtc(next) <= this.stores.config.clock() || parseUtc(next) <= parseUtc(expected)) {
+      throw new AppError(422, 'invalid', 'choose a later future sponsorship review');
+    }
+    return this.db.transaction(() => {
+      const agreement = commercialAgreement(this.stores, orgId);
+      if (!agreement || agreement.kind !== 'sponsor') throw new AppError(404, 'missing', 'sponsorship unavailable');
+      if (agreement.review_at === next) return agreement;
+      if (agreement.review_at !== expected) throw new AppError(409, 'conflict', 'sponsorship review already changed');
+      this.db.run('UPDATE commercial_agreements SET review_at=? WHERE org_id=?', [next, orgId]);
+      this.record(orgId, agreement.id, 'commercial.sponsor-reviewed');
+      return commercialAgreement(this.stores, orgId)!;
+    });
+  }
+
   reconcileFixture(orgId: string, input: LocalBillingEvent): 'applied' | 'obsolete' | 'equivalent' | 'replayed' {
     const event = normalizeEvent(input);
     const digest = sha256Hex(JSON.stringify([event.agreement, event.version, event.period, event.plan, event.state]));
@@ -164,14 +193,16 @@ export class CommercialAccounts {
         if (receipt.agreement_id === agreement.id && receipt.digest === digest) return 'replayed';
         throw new AppError(409, 'conflict', 'billing event reference already used');
       }
-      if (event.version === agreement.source_version && digest !== agreement.source_digest) {
+      const priorVersion = this.db.get<{ digest: string }>(`SELECT digest FROM commercial_billing_events WHERE agreement_id=? AND source_version=? LIMIT 1`,
+        [agreement.id, event.version]);
+      if ((priorVersion && priorVersion.digest !== digest) || (event.version === agreement.source_version && digest !== agreement.source_digest)) {
         throw new AppError(409, 'conflict', 'billing facts differ at the same version');
       }
       const disposition = event.version === agreement.source_version ? 'equivalent' : event.version < agreement.source_version ||
         event.period < agreement.period || agreement.state === 'closed' ? 'obsolete' : 'applied';
       if (disposition === 'applied') {
         if (event.period > this.now.slice(0, 7)) throw new AppError(409, 'conflict', 'billing period is not effective yet');
-        if (agreement.state === 'pending' && (event.plan !== 'team' || !['active', 'closed'].includes(event.state))) {
+        if (agreement.state === 'pending' && event.plan !== 'team') {
           throw new AppError(409, 'conflict', 'first fixture activation requires the Team offer');
         }
         if (agreement.plan !== event.plan && (event.period === agreement.period || event.state !== 'active')) {

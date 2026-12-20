@@ -35,6 +35,7 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   const relavium = contracts.sponsor('synthetic-relavium', 'relavium', 'internal-finance', review);
   assert.deepEqual(contracts.sponsor('synthetic-relavium', 'relavium', 'internal-finance', review), relavium);
   const learnstack = contracts.sponsor('synthetic-learnstack', 'learnstack', 'internal-finance', review);
+  assert.equal(contracts.reviewSponsorship('synthetic-relavium', review, '2027-07-01T00:00:00Z').review_at, '2027-07-01T00:00:00Z');
   assert.notEqual(relavium.org_id, learnstack.org_id);
   assert.equal(contracts.summary('synthetic-relavium')?.recurringCents, 0);
   assert.equal(contracts.summary('synthetic-learnstack')?.plan.pages, 10);
@@ -50,6 +51,11 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   assert.throws(() => contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-conflict', state: 'grace' }), /same version/u);
   assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-late', version: 1, state: 'grace' }), 'obsolete');
   assert.throws(() => contracts.reconcileFixture('synthetic-relavium', active), /match this fixture agreement/u);
+  runtime.registry.seedPage(page('synthetic-reordered', 'reordered'));
+  contracts.startPaidFixture('synthetic-reordered', 'fixture-reordered');
+  assert.equal(contracts.reconcileFixture('synthetic-reordered', { ...active, agreement: 'fixture-reordered', id: 'fixture-grace-first', state: 'grace' }), 'applied');
+  assert.equal(contracts.reconcileFixture('synthetic-reordered', { ...active, agreement: 'fixture-reordered', id: 'fixture-late-active', version: 1 }), 'obsolete');
+  assert.equal(contracts.summary('synthetic-reordered')?.growth, false);
   runtime.registry.provisionPage('buyer-place', input, '0'.repeat(64));
   const prefs = { pageWide: true, keys: [], incidents: true, maintenance: false, lang: 'en' } as const;
   runtime.consent.enroll(binding, 'buyer@example.test', { ...prefs, keys: [] }, 'fixture-net');
@@ -63,12 +69,17 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   assert.equal(contracts.summary('synthetic-buyer')?.usage.subscribers, 1);
   assert.equal(contracts.summary('synthetic-learnstack')?.usage.subscribers, 0);
   assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-grace', version: 3, state: 'grace' }), 'applied');
-  assert.throws(() => runtime.consent.enroll(binding, 'other@example.test', { ...prefs, keys: [] }, 'fixture-net'), /temporarily unavailable/u);
+  const previousMail = readdirSync(config.mailDir).length;
+  assert.deepEqual(runtime.consent.enroll(binding, 'other@example.test', { ...prefs, keys: [] }, 'fixture-net'), { holdNew: true });
+  assert.equal(readdirSync(config.mailDir).length, previousMail);
+  assert.deepEqual(runtime.consent.enroll(binding, 'buyer@example.test', { ...prefs, keys: [] }, 'fixture-net'), { holdNew: true });
+  assert.equal(readdirSync(config.mailDir).length, previousMail + 1);
   now = Date.UTC(2027, 0, 1);
   const downgrade = { ...active, id: 'fixture-downgrade', version: 4, period: '2027-01', plan: 'launch' } as const;
   assert.equal(contracts.reconcileFixture('synthetic-buyer', downgrade), 'applied');
   assert.equal(contracts.summary('synthetic-buyer')?.usage.pages, 2);
   assert.equal(contracts.summary('synthetic-buyer')?.plan.pages, 1);
+  assert.throws(() => contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-old-conflict', state: 'grace' }), /same version/u);
   assert.throws(() => runtime.registry.provisionPage('buyer-excess', page('synthetic-buyer', 'buyer-excess'), '0'.repeat(64)), /outside its plan/u);
   assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...downgrade, id: 'fixture-close', version: 5, state: 'closed' }), 'applied');
   assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...downgrade, id: 'fixture-delayed-active', version: 6 }), 'obsolete');

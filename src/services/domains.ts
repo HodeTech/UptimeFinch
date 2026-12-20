@@ -9,6 +9,7 @@ import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import { BulletinReader } from './bulletin.ts';
+import { admitHostname } from './commercial.ts';
 import type { Change, Controls } from './controls.ts';
 import { isReservedServiceHost, pageFor, utcNow, type PageScope } from './registry.ts';
 import type { Projector } from './snapshots.ts';
@@ -62,6 +63,7 @@ export class Domains {
       if (!page || page.scope.orgId !== scope.orgId || page.scope.productId !== scope.productId) throw new AppError(403, 'scope', 'page unavailable');
       this.staff.requireFresh(session);
       this.staff.requireGrant(session, scope, ['org_admin']);
+      admitHostname(this.stores, scope.orgId);
       if (new URL(page.page.fallback_url).hostname === hostname) throw new AppError(409, 'conflict', 'bulletin host is reserved separately');
       const previous = this.registry.get<{ state: string; generation: number; retired_at: string | null; pending_withdrawal: number }>(
         `SELECT h.state,h.generation,h.retired_at,(e.env_id IS NOT NULL AND e.fenced_at IS NULL) AS pending_withdrawal FROM host_bindings h

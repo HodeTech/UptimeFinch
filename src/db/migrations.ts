@@ -344,6 +344,11 @@ CREATE TABLE commercial_billing_events (
 );
 `,
   },
+  {
+    version: 16,
+    name: 'commercial_billing_version_lookup',
+    sql: 'CREATE INDEX commercial_billing_versions ON commercial_billing_events(agreement_id,source_version);',
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

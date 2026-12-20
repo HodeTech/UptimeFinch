@@ -5,7 +5,7 @@ import { AuditService } from '../services/audit.ts';
 import { CommercialAccounts, PLANS } from '../services/commercial.ts';
 import { PublishedBindings } from '../services/bindings.ts';
 import { encodePublicTransfer, MAX_PUBLIC_TRANSFER_BYTES, parsePublicTransfer } from '../services/public-transfer.ts';
-import { pageFor } from '../services/registry.ts';
+import { pageFor, utcNow } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import type { StaffAccess } from '../services/staff.ts';
 import { escapeHtml, timeTag } from './html.ts';
@@ -33,7 +33,9 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
       { label: 'Active staff', metric: 'staff' }, { label: 'Verified subscriptions', metric: 'subscribers' },
     ] as const;
     const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(recurringCents / 100);
-    const status = { pending: 'Awaiting fixture confirmation', active: 'Active', grace: 'Payment recovery', ending: 'Ends this period', closed: 'Closed' }[agreement.state];
+    const previousPeriod = agreement.kind === 'paid-fixture' && agreement.period < utcNow(config.clock).slice(0, 7);
+    const status = previousPeriod && agreement.state !== 'closed' ? 'Renewal confirmation needed' :
+      { pending: 'Awaiting fixture confirmation', active: 'Active', grace: 'Payment recovery', ending: 'Ends this period', closed: 'Closed' }[agreement.state];
     return c.html(staffHtml('Plan and usage', `<section class="card"><a href="/staff">Return to your workspaces</a>
       <h2>${plan.name} · ${escapeHtml(orgId)}</h2><dl class="staff-status">
       <div><dt>Agreement</dt><dd>${agreement.kind === 'sponsor' ? 'HodeTech sponsorship' : 'Synthetic paid lifecycle'}</dd></div>

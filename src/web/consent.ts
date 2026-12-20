@@ -133,8 +133,11 @@ export async function submitEnrollment(c: Context, binding: Binding, consent: Co
   const specific = form.getAll('scope').length === 1 && form.get('scope') === 'selected' || selected.keys.length > 0;
   const endpoint = c.env?.incoming?.socket?.remoteAddress as string | undefined;
   try {
-    consent.enroll(binding, address, selected, endpoint ?? 'synthetic-loopback');
-    return c.html(page(copy.submitted, copy.subscribe, lang, `<p>${copy.received}</p><p><a href="/?lang=${lang}">${copy.statusPage}</a></p>`), 202);
+    const result = consent.enroll(binding, address, selected, endpoint ?? 'synthetic-loopback');
+    const received = result.holdNew ? (lang === 'tr'
+      ? 'Yeni abonelikler geçici olarak durduruldu. Zaten aboneyseniz doğrulama e-postası için gelen kutunuzu kontrol edin.'
+      : 'New subscriptions are temporarily on hold. If you already subscribe, check your inbox for a verification link.') : copy.received;
+    return c.html(page(copy.submitted, copy.subscribe, lang, `<p>${received}</p><p><a href="/?lang=${lang}">${copy.statusPage}</a></p>`), 202);
   } catch (error) {
     if (error instanceof AppError && (error.status === 409 || error.status === 503)) {
       const message = lang === 'tr' ? 'Yeni abonelikler geçici olarak durduruldu.' : 'New subscriptions are temporarily on hold.';

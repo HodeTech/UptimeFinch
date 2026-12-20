@@ -104,7 +104,7 @@ export class Consent {
       active.envId === binding.envId && active.pageId === binding.pageId;
   }
 
-  enroll(binding: Binding, address: string, preferences: Preferences, network: string): void {
+  enroll(binding: Binding, address: string, preferences: Preferences, network: string): { holdNew: boolean } {
     let email: string;
     try { email = syntheticAddress(address); }
     catch { throw new AppError(422, 'invalid', 'enter a synthetic email address'); }
@@ -112,7 +112,6 @@ export class Consent {
     const target = pageFor(this.stores, binding.envId, binding.pageId);
     if (!target) throw new AppError(403, 'scope', 'page enrollment unavailable');
     const { envId, pageId } = binding;
-    admitNewSubscription(this.stores, target.scope.orgId);
     const options = this.assertPreferences(binding, preferences);
     const db = this.stores.environment(envId);
     const addressDigest = this.digest('address', envId, pageId, email);
@@ -125,6 +124,12 @@ export class Consent {
       if (attempts >= 10) throw new AppError(429, 'throttled', 'too many submissions', { retryAfterSeconds: 3600 });
       registry.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
     });
+    let holdNew = false;
+    try { admitNewSubscription(this.stores, target.scope.orgId); }
+    catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 503)) throw error;
+      holdNew = true;
+    }
     const token = randomToken();
     const id = `verify-${randomUUID()}`;
     const title = options.lang === 'tr' ? target.page.title_tr : target.page.title_en;
@@ -135,6 +140,7 @@ export class Consent {
       verificationUrl };
     const prepared = db.transaction(() => {
       if (!this.activeBinding(binding)) return undefined;
+      if (holdNew && !db.get('SELECT id FROM subscriptions WHERE page_id=? AND address_digest=? AND active=1', [pageId, addressDigest])) return undefined;
       db.run('DELETE FROM challenge_attempts WHERE at <= ?', [now - DAY_MS]);
       const attempts = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM challenge_attempts WHERE page_id = ? AND address_digest = ?',
         [pageId, addressDigest])!.count;
@@ -152,6 +158,7 @@ export class Consent {
       return true;
     });
     if (prepared) this.flushVerification(envId);
+    return { holdNew };
   }
 
   flushVerification(envId: string): void {

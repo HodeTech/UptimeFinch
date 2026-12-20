@@ -17,6 +17,9 @@ try {
   } else if (action === 'order' && args.length === 1) {
     const agreement = commercial.startPaidFixture(orgId, args[0]!);
     process.stdout.write(`Synthetic Team agreement ${agreement.id} is ${agreement.state}. No collection was initiated.\n`);
+  } else if (action === 'review' && args.length === 2) {
+    const agreement = commercial.reviewSponsorship(orgId, args[0]!, args[1]!);
+    process.stdout.write(`Sponsorship ${agreement.id} review recorded through ${agreement.review_at}.\n`);
   } else if (action === 'reconcile' && args.length === 1) {
     const source = args[0]!;
     const file = statSync(source);
@@ -24,6 +27,6 @@ try {
     const result = commercial.reconcileFixture(orgId, parseLocalBillingEvent(readFileSync(source, 'utf8')));
     process.stdout.write(`Synthetic billing event ${result}.\n`);
   } else {
-    throw new Error('usage: commercial-billing.ts sponsor ORG PRODUCT FUNDING-OWNER REVIEW-UTC | order ORG FIXTURE-ID | reconcile ORG EVENT.json');
+    throw new Error('usage: commercial-billing.ts sponsor ORG PRODUCT FUNDING-OWNER REVIEW-UTC | review ORG PRIOR-UTC NEXT-UTC | order ORG FIXTURE-ID | reconcile ORG EVENT.json');
   }
 } finally { stores.close(); }
