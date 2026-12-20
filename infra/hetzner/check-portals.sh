@@ -16,7 +16,7 @@ export PATH=/mock:$PATH
 ln -s /bin/true /mock/ss
 cat > /mock/systemd-analyze <<'MOCK'
 #!/bin/bash
-[[ ! -f /reject-unit ]]
+if [[ -f /reject-unit ]]; then unlink /reject-unit; exit 1; fi
 MOCK
 cat > /mock/caddy <<'MOCK'
 #!/bin/bash
@@ -63,11 +63,11 @@ case "$op" in
     sleep 1;;
 esac
 MOCK
-chmod +x /mock/{curl,caddy,systemctl,systemd-tmpfiles}
+chmod +x /mock/{curl,caddy,systemctl,systemd-tmpfiles,systemd-analyze}
 touch /reject-unit
 if bash install-commercial-test.sh; then exit 1; fi
 [[ ! -e /etc/uptimefinch-helsinki && ! -e /var/lib/uptimefinch-helsinki && ! -e /run/uptimefinch-commercial-maintenance ]]
-unlink /reject-unit
+[[ ! -e /reject-unit ]]
 bash install-commercial-test.sh
 root=/etc/uptimefinch-helsinki
 current=/opt/relavium-previews/uptimefinch-commercial/current

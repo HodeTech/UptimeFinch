@@ -81,7 +81,7 @@ check_service() {
   local port=$1 host=$2 marker=$3 response
   for _ in {1..15}; do
     if response=$(curl -qsSf --max-time 3 -H "Host: $host" "http://127.0.0.1:$port/staff/login"); then
-      if [[ "$response" == *"$marker"* ]]; then return; fi
+      if [[ "$response" == *"$marker"* ]]; then return 0; fi
     fi
     sleep 1
   done
