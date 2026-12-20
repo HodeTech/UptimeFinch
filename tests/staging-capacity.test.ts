@@ -28,6 +28,12 @@ test('A4 separate baseline and shared capacity include reserved resources, press
   assert.equal(report.shared.peakSteal, 0.5);
   assert.equal(report.shared.peakWait, 1);
   assert.deepEqual(summarizeWindow(shared, now, true).holds, ['memory', 'disk']);
+  const reserved = 2 * GiB + 640 * 1024 ** 2;
+  assert.deepEqual(summarizeWindow(window(7, { available: reserved, free: 26 * GiB }), now, true).holds, []);
+  assert.deepEqual(summarizeWindow(window(7, { available: reserved - 1, free: 26 * GiB - 1 }), now, true).holds, [
+    'memory',
+    'disk',
+  ]);
   const sparse = shared
     .split('\n')
     .slice(0, 500)

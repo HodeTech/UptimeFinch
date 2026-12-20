@@ -1,5 +1,5 @@
 import { readFileSync, statfsSync, statSync } from 'node:fs';
-import { compareCapacity } from '../src/journey/capacity.ts';
+import { compareCapacity, summarizeWindow } from '../src/journey/capacity.ts';
 
 function readWindow(path: string) {
   const file = statSync(path);
@@ -32,12 +32,18 @@ const [action, first, second, ...extra] = process.argv.slice(2);
 try {
   if (extra.length || !first) throw Error();
   if (action === 'sample' && second === undefined) console.log(JSON.stringify(sample(first)));
-  else if (action === 'compare' && second) {
+  else if (action === 'baseline' && second === undefined) {
+    const baseline = summarizeWindow(readWindow(first), Date.now(), true);
+    console.log(JSON.stringify({ baseline, approval: 'held' }, null, 2));
+    if (baseline.holds.length) process.exitCode = 2;
+  } else if (action === 'compare' && second) {
     const report = compareCapacity(readWindow(first), readWindow(second), Date.now());
     console.log(JSON.stringify(report, null, 2));
     if (report.headroom === 'held') process.exitCode = 2;
   } else throw Error();
 } catch {
-  console.error('Invalid capacity input. Use sample MOUNT on Linux or compare BASELINE CANDIDATE. Approval held.');
+  console.error(
+    'Invalid capacity input. Use sample MOUNT on Linux, baseline FILE or compare BASELINE CANDIDATE. Approval held.'
+  );
   process.exitCode = 1;
 }

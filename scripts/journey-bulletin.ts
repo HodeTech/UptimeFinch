@@ -26,7 +26,7 @@ if (!action) {
     },
   });
   if (typeof PRIVATE_JOURNEY !== 'undefined' && PRIVATE_JOURNEY) {
-    server.listen('/run/uptimefinch-journey/bulletin.sock');
+    server.listen('/run/uptimefinch-journey-bulletin/bulletin.sock');
   } else {
     server.listen(8900, '127.0.0.1');
     console.log('Independent fixture bulletin reader on loopback port 8900.');

@@ -6,18 +6,19 @@ set -euo pipefail
 umask 077
 node /package/staging-capacity.mjs sample /state > sample.json
 test -s sample.json
+fixture=f-00000000000000000000000000000001
+node --disable-warning=ExperimentalWarning --max-old-space-size=64 /package/journey-bulletin.mjs &
+bulletin=$!
 for round in 1 2; do
   node --disable-warning=ExperimentalWarning --max-old-space-size=256 /package/journey.mjs &
   server=$!
-  node --disable-warning=ExperimentalWarning /package/journey-bulletin.mjs &
-  bulletin=$!
-  node --input-type=module <<'JS'
+  ROUND="$round" node --input-type=module <<'JS'
 import {request} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 import {existsSync,statSync} from 'node:fs';
 import assert from 'node:assert/strict';
 async function check(name,host,path,status,expected='') {
-  const socketPath='/run/uptimefinch-journey/'+name+'.sock';
+  const socketPath='/run/uptimefinch-journey'+(name==='bulletin'?'-bulletin':'')+'/'+name+'.sock';
   for(let i=0;i<200 && !existsSync(socketPath);i++)await wait(100);
   assert.equal(statSync(socketPath).mode & 0o077,0);
   const response=await new Promise((resolve,reject)=>{
@@ -37,17 +38,32 @@ await check('management','other.test','/signin',403);
 await check('workforce','127.0.0.1:8898','/staff/login',200,'Workforce sign-in');
 await check('reader','unassigned.invalid','/',404);
 await check('bulletin','unassigned.invalid','/',404);
+if (process.env.ROUND==='2') await check('bulletin','env-f-00000000000000000000000000000001-bulletin.localhost:8900','/',200,'Independent status bulletin');
 JS
-  kill -TERM "$server" "$bulletin"
+  kill -TERM "$server"
   wait "$server"
-  wait "$bulletin"
   test ! -e /run/uptimefinch-journey/management.sock
   test -s data/journey/operator-1.json
   test -s data/journey/customer/registry.sqlite
   if [[ "$round" == 1 ]]; then
+    node --disable-warning=ExperimentalWarning /package/journey-bulletin.mjs enroll "$fixture" >/dev/null
     sha256sum data/journey/*.key data/journey/operator-*.json > before
   else
     sha256sum --quiet --check before
   fi
 done
+node --disable-warning=ExperimentalWarning /package/journey-bulletin.mjs withdraw "$fixture" >/dev/null
+node --input-type=module <<'JS'
+import { get } from 'node:http';
+import assert from 'node:assert/strict';
+const socketPath='/run/uptimefinch-journey-bulletin/bulletin.sock';
+const host='env-f-00000000000000000000000000000001-bulletin.localhost:8900';
+const res=await new Promise((resolve,reject)=>get({socketPath,headers:{host},agent:false},resolve).on('error',reject));
+assert.equal(res.statusCode,200);
+assert.equal(res.headers['x-uptimefinch-withdrawn'],'true');
+assert.equal(res.headers['x-uptimefinch-main'],undefined);
+res.resume();
+JS
+kill -TERM "$bulletin"
+wait "$bulletin"
 echo 'Private journey startup, host controls, assets and restart verified.'

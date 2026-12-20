@@ -20,7 +20,7 @@ for entry in journey journey-bulletin staging-capacity; do
     --format=esm --platform=node --target=node22 --outfile="$out/$entry.mjs"
   node --check "$out/$entry.mjs"
 done
-install -m 0600 infra/hetzner/uptimefinch-journey.service "$out/"
+install -m 0600 infra/hetzner/uptimefinch-journey{,-bulletin}.service "$out/"
 clean
 printf '%s\n' "$revision" > "$out/revision"
 (cd "$out" && shasum -a 256 ./*.mjs ./*.service portal-assets.json revision > SHA256SUMS)

@@ -60,7 +60,7 @@ export function summarizeWindow(input: string, now: number, baseline: boolean) {
     }
     available = Math.min(available, s.available);
     free = Math.min(free, s.free);
-    if (s.available < 2 * GiB + (baseline ? 512 * MiB : 0)) holds.add('memory');
+    if (s.available < 2 * GiB + (baseline ? 640 * MiB : 0)) holds.add('memory');
     if (s.free - (baseline ? 10 * GiB : 0) < s.volume / 5) holds.add('disk');
     prev = s;
   }

@@ -52,10 +52,13 @@ const stages = [
       'verified-callbacks',
       'invoice-documents',
       'renewal',
+      'failed-collection',
+      'retry-recovery',
       'settlement',
       'refund-dispute',
       'reconciliation',
       'cancellation-rollback',
+      'financial-restore',
       'provider-migration',
     ],
   ],
@@ -186,16 +189,26 @@ export function assess(revision: string, now: number, input: string) {
       'invoice-documents': ['checkout'],
       renewal: ['verified-callbacks'],
       settlement: ['verified-callbacks'],
+      'failed-collection': ['renewal'],
+      'retry-recovery': ['failed-collection'],
       'refund-dispute': ['settlement'],
-      reconciliation: ['invoice-documents', 'settlement', 'refund-dispute', 'renewal'],
-      'provider-migration': ['reconciliation', 'cancellation-rollback'],
+      reconciliation: ['invoice-documents', 'settlement', 'refund-dispute', 'renewal', 'retry-recovery'],
+      'financial-restore': ['reconciliation', 'cancellation-rollback'],
+      'provider-migration': ['financial-restore'],
       'cancellation-rollback': ['checkout'],
       J16: ['pilot-authority'],
       'unit-economics': ['J16'],
       'trial-readback': ['offer-launch', 'offer-team', 'offer-scale'],
       'site-readback': ['trial-readback', 'localized-terms', 'support-capacity'],
     };
+    const blocked = new Map<string, string>();
+    const evaluated = new Set<string>();
+    // Each stage is ordered by prerequisites. Fail closed on a missing or forward declaration.
     const exceptions = gates.flatMap((gate) => {
+      const inputs = dependsOn[gate] ?? [];
+      ensure(inputs.every((input) => evaluated.has(input)));
+      evaluated.add(gate);
+      const prerequisite = inputs.find((input) => blocked.has(input));
       const row = rows.get(gate);
       const reason = !row
         ? 'missing'
@@ -206,7 +219,10 @@ export function assess(revision: string, now: number, input: string) {
             : row.observed < prior || dependsOn[gate]?.some((k) => (rows.get(k)?.observed ?? Infinity) > row.observed)
               ? 'out-of-order'
               : '';
-      return reason ? [{ gate, reason }] : [];
+      if (!reason && !prerequisite) return [];
+      const cause = prerequisite ? blocked.get(prerequisite)! : gate;
+      blocked.set(gate, cause);
+      return [{ gate, reason: reason || 'prerequisite', blockedByGate: prerequisite ? cause : undefined }];
     });
     const blockedBy = dependency;
     if (!dependency && exceptions.length) dependency = stage;

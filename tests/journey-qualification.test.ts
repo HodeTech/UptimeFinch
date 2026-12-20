@@ -67,6 +67,24 @@ test('A5 all open commercial rows have distinct evidence, independent sponsors p
   assert.equal(state('P6-LEARNSTACK').state, 'awaiting independent verification');
   assert.equal(state('P5-FINANCE').state, 'held');
   assert.equal(state('P7-TEAM').blockedBy, 'sandbox');
+  for (const gate of [
+    'checkout',
+    'verified-callbacks',
+    'failed-collection',
+    'retry-recovery',
+    'settlement',
+    'reconciliation',
+  ]) {
+    for (const patch of [{ outcome: 'fail' }, { expires: 500 }, { observed: 50 }]) {
+      const report = review(records.map((r) => (r.gate === gate ? { ...r, ...patch } : r)));
+      for (const id of ['P5-FINANCE', 'P7-PROVIDER', 'P7-TEAM'])
+        assert.equal(report.checklist.find((r) => r.id === id)?.state, 'held');
+      assert.ok(report.reports[3]?.exceptions.some((item) => item.blockedByGate === gate));
+    }
+  }
+  const restore = review(records.filter((r) => r.gate !== 'financial-restore'));
+  assert.equal(restore.reports[4]?.blockedBy, 'sandbox');
+  assert.equal(restore.reports[2]?.state, 'awaiting independent verification');
   const outOfOrder = review(records.map((r) => (r.gate === 'trial-readback' ? { ...r, observed: 200 } : r)));
   assert.ok(
     outOfOrder.reports.at(-1)?.exceptions.some((e) => e.gate === 'site-readback' && e.reason === 'out-of-order')

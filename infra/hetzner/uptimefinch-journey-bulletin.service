@@ -1,0 +1,36 @@
+[Unit]
+Description=UptimeFinch fixture bulletin reader
+After=local-fs.target uptimefinch-journey.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Slice=previews.slice
+User=uptimefinch-journey
+Group=uptimefinch-journey
+WorkingDirectory=/var/lib/uptimefinch-journey
+RuntimeDirectory=uptimefinch-journey-bulletin
+RuntimeDirectoryMode=0700
+ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=64 /opt/uptimefinch-journey/current/journey-bulletin.mjs
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=25
+MemoryHigh=96M
+MemoryMax=128M
+CPUQuota=10%
+TasksMax=48
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+SocketBindDeny=any
+InaccessiblePaths=-/srv -/etc/caddy -/etc/ssh -/var/lib/caddy -/etc/uptimefinch-helsinki -/var/lib/uptimefinch-helsinki -/var/lib/uptimefinch-helsinki-workforce -/opt/relavium-previews/portal
