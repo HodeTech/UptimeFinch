@@ -8,15 +8,16 @@ const registry = [
   `CREATE TABLE applications (tenant TEXT PRIMARY KEY, operation TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL,
     state TEXT NOT NULL, valid_until BIGINT NOT NULL, reviewer TEXT NOT NULL, approver TEXT NOT NULL, CHECK (reviewer <> approver))`,
   `CREATE TABLE terms (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY, lineage TEXT UNIQUE NOT NULL,
-    started BIGINT NOT NULL, deadline BIGINT NOT NULL, CHECK (deadline = started + ${trialMs}))`,
-  'CREATE TABLE members (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY REFERENCES terms(operation))',
-  'CREATE TABLE audit (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY REFERENCES terms(operation))',
-  `CREATE TABLE jobs (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY REFERENCES terms(operation),
-    fence INTEGER NOT NULL DEFAULT 0, leased BIGINT NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0)`,
+    started BIGINT NOT NULL, deadline BIGINT NOT NULL, UNIQUE(tenant,operation), CHECK (deadline = started + ${trialMs}))`,
+  'CREATE TABLE members (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY, FOREIGN KEY(tenant,operation) REFERENCES terms(tenant,operation))',
+  'CREATE TABLE audit (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY, FOREIGN KEY(tenant,operation) REFERENCES terms(tenant,operation))',
+  `CREATE TABLE jobs (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY,
+    fence INTEGER NOT NULL DEFAULT 0, leased BIGINT NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(tenant,operation) REFERENCES terms(tenant,operation))`,
 ];
 const history = [
   `CREATE TABLE claims (tenant TEXT NOT NULL, lineage TEXT PRIMARY KEY, operation TEXT UNIQUE NOT NULL,
   revision INTEGER NOT NULL, started BIGINT)`,
+  'CREATE TABLE accepted (tenant TEXT NOT NULL, operation TEXT PRIMARY KEY, fence INTEGER NOT NULL)',
 ];
 const environment = [
   `CREATE TABLE editions (tenant TEXT NOT NULL, page TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -90,6 +91,15 @@ async function activate(s: Stores, tenant: Tenant, at: number, fault?: 'placemen
       tenant
     );
     assert.ok(claims?.[0]?.started != null, 'pending history requires reconciliation');
+    const [accepted] = await s.db('history')(
+      [['SELECT fence FROM accepted WHERE tenant=? AND operation=?', tenant, operation]],
+      tenant
+    );
+    const [job] = await s.db('registry')(
+      [['SELECT fence FROM jobs WHERE tenant=? AND operation=? AND sent=1', tenant, operation]],
+      tenant
+    );
+    assert.ok(accepted?.length === 1 && job?.[0]?.fence === accepted[0]!.fence, 'delivery needs reconciliation');
   }
   const started = await reserve(s, tenant, operation, lineage);
   const reg = s.db('registry');
@@ -236,6 +246,11 @@ export async function activationCases(s: Stores) {
       ]);
     }
     await lease(reg, tenant);
+    const [jobs] = await reg([['SELECT fence FROM jobs WHERE tenant=? AND sent=1', tenant]], tenant);
+    await s.db('history')(
+      [['INSERT INTO accepted VALUES (?,?,?)', tenant, 'op-' + tenant, Number(jobs?.[0]?.fence)]],
+      tenant
+    );
   }
   // Simulate an incomplete restore with the original term but without its job.
   const restore = s.db('restore');
@@ -248,9 +263,26 @@ export async function activationCases(s: Stores) {
     ],
     'south'
   );
+  await assert.rejects(
+    restore([['INSERT INTO jobs (tenant,operation) VALUES (?,?)', 'north', 'op-south']], 'north'),
+    /foreign key/iu
+  );
   await assert.rejects(activate(restored, 'south', now + 3), /reconciliation/u);
   await restore([['INSERT INTO jobs (tenant,operation) VALUES (?,?)', 'south', 'op-south']], 'south');
+  await assert.rejects(activate(restored, 'south', now + 4), /delivery needs reconciliation/u);
+  const [accepted] = await s.db('history')(
+    [['SELECT fence FROM accepted WHERE tenant=? AND operation=?', 'south', 'op-south']],
+    'south'
+  );
+  await restore(
+    [['UPDATE jobs SET sent=1,fence=? WHERE operation=?', Number(accepted![0]!.fence), 'op-south']],
+    'south'
+  );
   assert.equal(Number((await activate(restored, 'south', now + 4)).started), now + 1);
+  assert.deepEqual(
+    await restore([['UPDATE jobs SET fence=fence+1 WHERE tenant=? AND sent=0 RETURNING fence', 'south']], 'south'),
+    [[]]
+  );
   await assert.rejects(reserve(s, 'south', 'new-login', 'product-north'), /lineage held/u);
   // A restored, empty registry cannot award a trial already consumed in recovery history.
   await assert.rejects(activate(restored, 'north', now + trialMs), /reconciliation/u);

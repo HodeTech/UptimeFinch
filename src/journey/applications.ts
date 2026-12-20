@@ -208,7 +208,11 @@ export class Applications {
       LEFT JOIN applications a ON a.id=t.id
       WHERE r.id IS NULL OR a.id IS NULL OR a.state IS NOT 'ready'
         OR r.lineage IS NOT t.lineage OR r.party IS NOT t.party
+        OR NOT EXISTS (SELECT 1 FROM memberships m WHERE m.id=a.id AND m.subject=a.owner AND m.role='owner')
+        OR EXISTS (SELECT 1 FROM memberships m WHERE m.id=a.id AND m.subject IS NOT a.owner AND m.role='owner')
         OR r.version IS NOT a.version OR r.digest IS NOT a.digest
+      UNION ALL SELECT 1 FROM reservations r LEFT JOIN applications a ON a.id=r.id
+        WHERE NOT EXISTS (SELECT 1 FROM domain_history h WHERE h.domain=a.domain AND h.lineage=r.lineage)
       UNION ALL SELECT 1 FROM applications a LEFT JOIN terms t ON t.id=a.id
         WHERE a.state='ready' AND t.id IS NULL LIMIT 1`),
       503
@@ -405,7 +409,7 @@ export class Applications {
       services.filter((c) => c.source.kind === 'traffic').length > cap.series
     )
       return;
-    return fingerprint([p, a.digest]);
+    return fingerprint([p, a.digest, a.owner]);
   }
   respond(id: string, version: number, actor: string, state: 'changes' | 'declined', reason: string) {
     this.db.transaction(() => {
@@ -457,7 +461,7 @@ export class Applications {
           `SELECT 1 FROM reservations r JOIN approvals p USING(id)
         WHERE r.id=? AND r.party=? AND r.lineage=? AND r.version=? AND r.digest=?
           AND r.approver=? AND r.reviewer<>r.approver AND p.proof=?`,
-          [a.id, party, lineage, a.version, a.digest, actor, fingerprint([proof, a.digest])]
+          [a.id, party, lineage, a.version, a.digest, actor, fingerprint([proof, a.digest, a.owner])]
         ),
       409
     );

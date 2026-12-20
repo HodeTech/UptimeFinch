@@ -95,7 +95,9 @@ export async function postgres(): Promise<Stores> {
   const password = randomBytes(24).toString('hex');
   const docker = localDocker(password);
   const id = 'uptimefinch-compare-' + randomBytes(10).toString('hex');
+  let launched = false;
   const stop = () => {
+    if (!launched) return;
     docker('rm', '-f', id);
   };
   const interrupted = () => {
@@ -130,6 +132,7 @@ export async function postgres(): Promise<Stores> {
       'POSTGRES_PASSWORD',
       'postgres:18.6'
     );
+    launched = true;
     const config: PoolConfig = {
       host: '127.0.0.1',
       port: Number(docker('port', id, '5432/tcp').split(':')[1]),
@@ -273,7 +276,32 @@ export async function postgres(): Promise<Stores> {
           .where('state', '=', 'approved')
           .returning('operation')
           .compile();
-        assert.deepEqual(await db('registry')([[claim.sql, ...(claim.parameters as string[])]], 'north'), [[]]);
+        const apply: Statement = [claim.sql, ...(claim.parameters as string[])];
+        assert.deepEqual(await db('registry')([apply], 'north'), [[]]);
+        // The isolated restore database has no north application. Exercise both successful updates there.
+        const probe = db('restore');
+        const directChange: Statement = [
+          "UPDATE applications SET state='ready' WHERE operation=? AND tenant=? AND state='approved' RETURNING operation",
+          'op-north',
+          'north',
+        ];
+        const read: Statement = ['SELECT state FROM applications WHERE tenant=?', 'north'];
+        const result = await probe(
+          [
+            ["INSERT INTO applications VALUES (?, ?,1,'approved',1,'one','two')", 'north', 'op-north'],
+            directChange,
+            read,
+            ["UPDATE applications SET state='approved' WHERE tenant=?", 'north'],
+            apply,
+            read,
+            apply,
+          ],
+          'north'
+        );
+        assert.deepEqual(result[1], [{ operation: 'op-north' }]);
+        assert.deepEqual(result[1], result[4]);
+        assert.deepEqual(result[2], result[5]);
+        assert.deepEqual(result[6], []);
       },
     };
   } catch (err) {
