@@ -192,7 +192,7 @@ export function loadOnboardingManifest(path: string | URL): OnboardingManifest {
 }
 
 export function parseOnboardingManifest(raw: string): OnboardingManifest {
-  const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES));
+  const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES, 16));
   const byKey = new Map(manifest.components.map((item) => [item.key, item]));
   validateGraph(manifest.components.map(({ key, source, dependsOn }): GraphNode => {
     if ((source.kind === 'manual' && dependsOn.length > 0) ||

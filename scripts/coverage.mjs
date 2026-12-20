@@ -1,0 +1,55 @@
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mergeProcessCovs } from '@bcoe/v8-coverage';
+import convert from 'v8-to-istanbul';
+
+// Collect only the generated reports from this run and map tsx offsets to TypeScript.
+const root = path.resolve('artifacts/coverage');
+fs.mkdirSync(root, { recursive: true });
+const output = path.join(root, 'lcov.info');
+fs.rmSync(output, { force: true });
+const dir = fs.mkdtempSync(path.join(root, 'run-'));
+try {
+  const tests = spawnSync(
+    process.execPath,
+    ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--test', 'tests/*.test.ts'],
+    { stdio: 'inherit', env: { ...process.env, NODE_V8_COVERAGE: dir } }
+  );
+  if (tests.status !== 0) throw new Error('Coverage requires a green suite');
+  const maps = new Map();
+  const prefix = pathToFileURL(path.resolve('src')).href + '/';
+  const runs = fs
+    .readdirSync(dir)
+    .filter((n) => n.endsWith('.json'))
+    .map((name) => {
+      const data = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+      const result = data.result.filter((s) => s.url.startsWith(prefix) && s.url.endsWith('.ts'));
+      for (const s of result) if (data['source-map-cache']?.[s.url]) maps.set(s.url, data['source-map-cache'][s.url]);
+      return { result };
+    });
+  const records = [];
+  for (const { url, functions } of mergeProcessCovs(runs).result) {
+    const map = maps.get(url);
+    if (!map?.data) throw new Error('Missing source map for ' + url);
+    const file = fileURLToPath(url);
+    const source = map.lineLengths.map((n) => 'x'.repeat(n)).join('\n');
+    const converter = convert(file, 0, {
+      source,
+      sourceMap: { sourcemap: map.data },
+      originalSource: fs.readFileSync(file, 'utf8'),
+    });
+    await converter.load();
+    converter.applyCoverage(functions);
+    for (const result of Object.values(converter.toIstanbul())) {
+      const lines = Object.entries(result.statementMap).map(([key, s]) => `DA:${s.start.line},${result.s[key]}`);
+      records.push(['TN:', 'SF:' + path.relative(process.cwd(), file), ...lines, 'end_of_record'].join('\n'));
+    }
+  }
+  if (!records.length) throw new Error('No application coverage');
+  fs.writeFileSync(output, records.join('\n') + '\n');
+  console.log('LCOV files', records.length);
+} finally {
+  fs.rmSync(dir, { recursive: true, force: true });
+}

@@ -1,0 +1,298 @@
+import { Hono } from 'hono';
+import { PLATFORM_SCOPE } from '../platform-runtime.ts';
+import type { StaffAccess, StaffSession } from '../services/staff.ts';
+import { escapeHtml as esc } from '../web/html.ts';
+import { mountStaffSession, hidden } from '../web/staff-session.ts';
+import { readForm } from '../web/http.ts';
+import { parseOnboardingManifest } from '../integrations/onboarding.ts';
+import { type Applications } from './applications.ts';
+import { ensure, minute } from './identity.ts';
+import { failure, get, input, submit, time, view } from './view.ts';
+import { comparison, preview } from './wizard.ts';
+
+export function reviewChannel(apps: Applications) {
+  return {
+    pending: () =>
+      apps.db.all<{ id: string; version: number; digest: string; at: number }>(
+        'SELECT id,version,digest,at FROM submissions WHERE ack IS NULL ORDER BY at LIMIT 50'
+      ),
+    ack: (id: string, version: number) =>
+      apps.db.run('UPDATE submissions SET ack=? WHERE id=? AND version=?', [apps.now, id, version]),
+    summary(id: string) {
+      const a = apps.get(id);
+      return {
+        id,
+        state: a.state,
+        version: a.version,
+        plan: a.plan,
+        domain: a.domain,
+        company: apps.accounts.account(a.owner).company,
+      };
+    },
+    detail(id: string, version: number) {
+      const a = apps.get(id, undefined, version);
+      const before = apps.db.get<{ manifest: string }>(
+        'SELECT manifest FROM submissions WHERE id=? AND version<? ORDER BY version DESC LIMIT 1',
+        [id, version]
+      );
+      return {
+        digest: a.digest,
+        manifest: a.manifest,
+        prior: before?.manifest,
+        host: a.host,
+        nomination: !!a.nominee,
+        proof: apps.evidence(a),
+        state: a.state,
+        plan: a.plan,
+        domain: a.domain,
+        locale: a.locale,
+      };
+    },
+    respond: apps.respond.bind(apps),
+    approve: apps.approve.bind(apps),
+    place: apps.place.bind(apps),
+  };
+}
+export type Capability = 'review' | 'approve' | 'portfolio' | 'trial' | 'finance' | 'support' | 'audit' | 'operations';
+interface Task {
+  id: string;
+  version: number;
+  digest: string;
+  at: number;
+  assigned: string | null;
+  reviewed: number | null;
+  proof: string | null;
+  grant_id: string | null;
+  approved: string | null;
+}
+export class Desk {
+  readonly db;
+  constructor(
+    readonly access: StaffAccess,
+    readonly channel: ReturnType<typeof reviewChannel>
+  ) {
+    this.db = access.stores.registry;
+    this.db.exec(`CREATE TABLE IF NOT EXISTS capabilities(subject TEXT,role TEXT,expires INTEGER,PRIMARY KEY(subject,role));
+      CREATE TABLE IF NOT EXISTS inbox(id TEXT,version INTEGER,digest TEXT,at INTEGER,assigned TEXT,reviewed INTEGER,
+        proof TEXT,grant_id TEXT,approved TEXT,closed INTEGER,PRIMARY KEY(id,version));
+      CREATE INDEX IF NOT EXISTS oldest ON inbox(closed,at,id);`);
+  }
+  get now() {
+    return this.access.stores.config.clock();
+  }
+  sync() {
+    for (const row of this.channel.pending()) {
+      this.db.transaction(() => {
+        this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version<?', [this.now, row.id, row.version]);
+        this.db.run('INSERT OR IGNORE INTO inbox(id,version,digest,at) VALUES(?,?,?,?)', [
+          row.id,
+          row.version,
+          row.digest,
+          row.at,
+        ]);
+        ensure(
+          this.db.get('SELECT 1 FROM inbox WHERE id=? AND version=? AND digest=?', [row.id, row.version, row.digest]),
+          409
+        );
+      });
+      this.channel.ack(row.id, row.version);
+    }
+  }
+  has(subject: string, role: Capability) {
+    return !!this.db.get('SELECT 1 FROM capabilities WHERE subject=? AND role=? AND expires>?', [subject, role, this.now]);
+  }
+  allow(s: StaffSession, role: Capability, fresh = false) {
+    if (fresh) this.access.requireFresh(s);
+    const grant = this.access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
+    ensure(this.has(s.userId, role), 403);
+    return grant;
+  }
+  task(s: StaffSession, id: string, version: number) {
+    const task = this.db.get<Task>('SELECT * FROM inbox WHERE id=? AND version=? AND closed IS NULL', [id, version]);
+    ensure(task, 409);
+    const mine = task.assigned === s.userId;
+    this.allow(s, task.reviewed && !mine ? 'approve' : 'review');
+    ensure(!task.assigned || mine || task.reviewed, 403);
+    const current = this.channel.detail(id, version);
+    ensure(task.digest === current.digest && ['submitted', 'placing'].includes(current.state), 409);
+    return { task, current, mine };
+  }
+  act(s: StaffSession, id: string, version: number, action: string, reason: string, expected: string) {
+    const { task, current, mine } = this.task(s, id, version);
+    const actor = s.userId;
+    const close = () => this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version=?', [this.now, id, version]);
+    if (current.state === 'placing') {
+      this.allow(s, 'approve', true);
+      ensure(action === 'retry' && !mine, 403);
+      this.channel.place(id, actor);
+      close();
+      return;
+    }
+    if (action === 'claim') {
+      this.allow(s, 'review');
+      ensure(
+        this.db.run('UPDATE inbox SET assigned=? WHERE id=? AND version=? AND assigned IS NULL', [actor, id, version])
+          .changes,
+        409
+      );
+      return;
+    }
+    if (action === 'changes' || action === 'declined') {
+      this.allow(s, 'review', true);
+      ensure(mine, 403);
+      this.channel.respond(id, version, actor, action, reason);
+      close();
+      return;
+    }
+    ensure(current.proof && current.proof === expected, 409);
+    if (action === 'recommend') {
+      const grant = this.allow(s, 'review', true);
+      ensure(mine, 403);
+      this.db.run('UPDATE inbox SET reviewed=?,proof=?,grant_id=? WHERE id=? AND version=?', [
+        this.now,
+        current.proof,
+        grant.id,
+        id,
+        version,
+      ]);
+      return;
+    }
+    this.allow(s, 'approve', true);
+    ensure(
+      action === 'approve' &&
+        !mine &&
+        task.assigned &&
+        task.reviewed &&
+        task.grant_id &&
+        task.proof === current.proof &&
+        task.reviewed + 15 * minute > this.now &&
+        this.has(task.assigned, 'review') &&
+        this.access.matchesGrant(task.assigned, task.grant_id, PLATFORM_SCOPE, 'org_admin'),
+      403
+    );
+    this.channel.approve(id, version, task.digest, current.proof, task.assigned, actor);
+    this.db.run('UPDATE inbox SET approved=? WHERE id=? AND version=?', [actor, id, version]);
+    this.channel.place(id, actor);
+    close();
+  }
+}
+export function workforce(desk: Desk) {
+  const app = new Hono();
+  const { access } = desk;
+  const { user } = mountStaffSession(app, access, 'UptimeFinch · Administration', 'finch-desk');
+  app.onError((e, c) => failure(e, c, true));
+  app.get('/', (c) => c.redirect(view(c).url('/staff/login'), 303));
+  app.get('/staff', (c) => {
+    const s = user(c),
+      { t, form, link, page, lang } = view(c, s.csrf, true);
+    access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
+    desk.sync();
+    const q = (c.req.query('q') ?? '').slice(0, 100).toLowerCase();
+    const rows = desk.db.all<Task>('SELECT * FROM inbox WHERE closed IS NULL ORDER BY at,id LIMIT 100');
+    const cards: string[] = [];
+    for (const r of rows) {
+      const a = desk.channel.summary(r.id);
+      if (a.version !== r.version || !['submitted', 'placing'].includes(a.state)) {
+        desk.db.run('UPDATE inbox SET closed=? WHERE id=? AND version=?', [desk.now, r.id, r.version]);
+        continue;
+      }
+      if (r.assigned && r.assigned !== s.userId && !r.reviewed) continue;
+      if (!desk.has(s.userId, r.reviewed && r.assigned !== s.userId ? 'approve' : 'review')) continue;
+      if (![a.company, r.id, a.domain, a.plan].some((field) => field.toLowerCase().includes(q))) continue;
+      const state =
+        a.state === 'placing'
+          ? t('Resume placement', 'Kuruluma devam et')
+          : r.reviewed
+            ? t('Second decision', 'İkinci onay')
+            : r.assigned
+              ? t('Assigned to you', 'Size atandı')
+              : t('Unassigned', 'Atama bekliyor');
+      cards.push(`<article><span class="tag">${state}</span><h3>${esc(a.company)} · ${esc(a.domain)} · ${a.plan}</h3>
+        <p>${time(r.at)} · #${r.version}</p>${
+          r.assigned
+            ? link('/decision?id=' + r.id, t('Review', 'İncele'))
+            : form(
+                '/decision',
+                hidden('id', r.id) + hidden('version', r.version) + submit(t('Claim review', 'İncelemeyi üstlen'), 'claim')
+              )
+        }</article>`);
+    }
+    return c.html(
+      page(
+        t('Applications', 'Başvurular'),
+        `<section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
+      <p>${time(desk.now)}</p>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}</section>`
+      )
+    );
+  });
+  app.get('/decision', (c) => {
+    const s = user(c),
+      ui = view(c, s.csrf, true);
+    const { t, page, form, link } = ui;
+    const id = c.req.query('id') ?? '';
+    const version = desk.db.get<{ version: number }>('SELECT version FROM inbox WHERE id=? AND closed IS NULL', [
+      id,
+    ])?.version;
+    ensure(version, 409);
+    const { task, current, mine } = desk.task(s, id, version);
+    ensure(task.assigned, 403);
+    const m = parseOnboardingManifest(current.manifest);
+    const keys =
+      hidden('id', id) +
+      hidden('version', version) +
+      hidden('proof', current.proof ?? '') +
+      input(
+        'code',
+        t('Fresh authenticator code', 'Yeni doğrulama kodu'),
+        '',
+        'pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required'
+      );
+    const action =
+      current.state === 'placing'
+        ? submit(t('Retry placement', 'Kurulumu yeniden dene'), 'retry')
+        : mine
+          ? submit(t('Recommend approval', 'Onay öner'), 'recommend')
+          : submit(t('Approve private workspace', 'Özel kurulumu onayla'), 'approve');
+    return c.html(
+      page(
+        m.page.productName,
+        `${link('/staff', t('Queue', 'Kuyruk'))} · ${current.plan} · #${version} · ${id}
+      <section><h2>${esc(current.domain)} → ${esc(current.host)}</h2>
+      <p>${
+        current.proof
+          ? t(
+              'Test ownership, eligibility and source checks passed.',
+              'Test sahipliği, uygunluk ve kaynak kontrolleri geçti.'
+            )
+          : t(
+              'Hold for ownership, eligibility or recent source evidence.',
+              'Sahiplik, uygunluk veya güncel kaynak kanıtı bekleniyor.'
+            )
+      }</p>
+      <p>${current.nomination ? t('Second administrator nominated.', 'İkinci yönetici adayı var.') : t('No second administrator yet.', 'İkinci yönetici henüz yok.')}</p>
+      ${comparison(current.prior ?? current.manifest, current.manifest, ui)}${preview(m, ui)}
+      <p>${t('Private only. No DNS, sending or charge.', 'Yalnızca özel erişim. DNS, gönderim veya tahsilat yok.')}</p>
+      ${current.proof || current.state === 'placing' ? form('/decision', keys + action) : ''}</section>
+      ${
+        mine && current.state === 'submitted'
+          ? `<section>${form(
+              '/decision',
+              keys +
+                input('reason', t('Public reply to applicant', 'Başvuru sahibine yanıt')) +
+                `<div class="row">${submit(t('Request changes', 'Düzeltme iste'), 'changes')}${submit(t('Decline', 'Reddet'), 'declined', true)}</div>`
+            )}</section>`
+          : ''
+      }`
+      )
+    );
+  });
+  app.post('/decision', async (c) => {
+    const f = get(await readForm(c, 4096)),
+      s = user(c);
+    access.checkMutation(s, c.req.header('origin'), f('csrf'));
+    if (f('action') !== 'claim') access.reverify(s, f('code'));
+    desk.act(s, f('id'), Number(f('version')), f('action'), f('reason'), f('proof'));
+    return c.redirect(view(c).url(f('action') === 'claim' ? '/decision?id=' + f('id') : '/staff'), 303);
+  });
+  return app;
+}

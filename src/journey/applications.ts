@@ -1,0 +1,391 @@
+import type { Database } from '../db/database.ts';
+import { canonicalizeHostname } from '../domain/domains.ts';
+import { isContractId } from '../domain/contracts.ts';
+import { parseOnboardingManifest, provisionOnboardingPage, type OnboardingManifest } from '../integrations/onboarding.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import { PLAN_CATALOG, PLANS, type Plan } from '../services/commercial.ts';
+import { isReservedServiceHost, unpublishedFixturePage, type Registry } from '../services/registry.ts';
+import { address, ensure, type Identity, label, minute, ref } from './identity.ts';
+
+export const trialMs = 360 * 60 * minute;
+export interface Application {
+  id: string;
+  owner: string;
+  version: number;
+  state: 'draft' | 'submitted' | 'changes' | 'declined' | 'placing' | 'ready';
+  plan: Plan;
+  domain: string;
+  host: string;
+  locale: string;
+  nominee: string;
+  manifest: string;
+  digest: string;
+  submitted: number;
+  reason: string;
+  page: string | null;
+  step: number;
+}
+interface Proof {
+  id: string;
+  version: number;
+  party: string;
+  lineage: string;
+  expires: number;
+  observer: string;
+  checked: number;
+}
+export interface Term {
+  id: string;
+  party: string;
+  lineage: string;
+  start: number;
+  deadline: number;
+  version: number;
+  hard_end: number;
+}
+export type Candidate = Pick<Application, 'domain' | 'host' | 'locale' | 'nominee' | 'manifest'>;
+const fingerprint = (item: unknown) => sha256Hex(JSON.stringify(item));
+export function localManifest(m: OnboardingManifest) {
+  const id = m.scope.envId;
+  return parseOnboardingManifest(
+    JSON.stringify({
+      ...m,
+      scope: { ...m.scope, stage: 'local' },
+      page: { ...m.page, hostname: id + '.localhost', fallbackUrl: 'http://' + id + '-bulletin.localhost/' },
+      components: m.components.map((c, i) =>
+        c.source.kind === 'probe' ? { ...c, source: { ...c.source, url: `https://source-${i}-${id}.localhost/health` } } : c
+      ),
+    })
+  );
+}
+
+export function service(
+  key: string,
+  en: string,
+  tr: string,
+  kind: string,
+  url: string
+): OnboardingManifest['components'][number] {
+  ensure(['manual', 'traffic', 'probe'].includes(kind));
+  const base = { series: 's-' + key, targetRevision: 'v1' };
+  return {
+    key,
+    labels: { en: label(en), tr: label(tr || en) },
+    dependsOn: [],
+    source:
+      kind === 'manual'
+        ? { kind }
+        : kind === 'probe'
+          ? { kind, ...base, url, producers: { a: 'runner-a', b: 'runner-b' } }
+          : { kind: 'traffic', ...base, region: 'all', producer: 'aggregate' },
+  };
+}
+
+export function template(id: string, name: string): OnboardingManifest {
+  return {
+    version: '1.0',
+    scope: { stage: 'staging', orgId: 'org-' + id, productId: 'product-' + id, envId: 'env-' + id },
+    map: 'map-' + id,
+    release: 'release-' + id,
+    owners: {
+      product: id,
+      responder: 'responder-' + id,
+      publisher: 'primary-' + id,
+      backupPublisher: 'alternate-' + id,
+      domain: 'dns-' + id,
+      privacy: 'privacy-' + id,
+    },
+    page: {
+      key: 'status',
+      productName: name,
+      titles: { en: name + ' status', tr: name + ' durumu' },
+      environmentName: 'Staging',
+      hostname: id + '.stage.example',
+      fallbackUrl: 'https://' + id + '.bulletin.example/',
+    },
+    components: [service('main', name, name, 'manual', '')],
+  };
+}
+function normalize(app: Application, data: Candidate) {
+  const domain = canonicalizeHostname(data.domain),
+    host = canonicalizeHostname(data.host);
+  ensure(domain.endsWith('.test') && host.endsWith('.' + domain) && ['en', 'tr'].includes(data.locale));
+  const m = parseOnboardingManifest(data.manifest);
+  const expected = parseOnboardingManifest(JSON.stringify(template(app.id, m.page.productName)));
+  const fixed = (v: OnboardingManifest) => [
+    v.scope,
+    v.owners,
+    v.map,
+    v.release,
+    v.page.key,
+    v.page.environmentName,
+    v.page.hostname,
+    v.page.fallbackUrl,
+  ];
+  ensure(fingerprint(fixed(m)) === fingerprint(fixed(expected)));
+  const plan = PLANS[app.plan];
+  ensure(
+    m.components.length <= plan.components &&
+      m.components.filter((c) => c.source.kind === 'probe').length <= plan.checks &&
+      m.components.filter((c) => c.source.kind === 'traffic').length <= plan.series
+  );
+  for (const { source } of m.components)
+    if (source.kind === 'probe') {
+      const url = new URL(source.url);
+      ensure(url.hostname === domain && url.pathname === '/health' && source.url === 'https://' + domain + '/health');
+    }
+  const candidate = {
+    domain,
+    host,
+    locale: data.locale,
+    nominee: data.nominee ? address(data.nominee) : '',
+    manifest: JSON.stringify(m),
+  };
+  ensure(Buffer.byteLength(candidate.manifest) <= 65536);
+  return { ...candidate, digest: fingerprint([app.id, app.plan, PLAN_CATALOG, candidate]) };
+}
+export function setupLedger(db: Database, ledger: Database) {
+  ledger.exec(`CREATE TABLE IF NOT EXISTS anchors(domain TEXT PRIMARY KEY, lineage TEXT);
+    CREATE TABLE IF NOT EXISTS consumed(lineage TEXT PRIMARY KEY, id TEXT UNIQUE, party TEXT, digest TEXT, started INTEGER);
+    CREATE TABLE IF NOT EXISTS custody(id TEXT PRIMARY KEY);`);
+  db.exec('CREATE TABLE IF NOT EXISTS custody(id TEXT PRIMARY KEY)');
+  const stamp = db.get<{ id: string }>('SELECT id FROM custody');
+  const seal = ledger.get<{ id: string }>('SELECT id FROM custody');
+  if (!stamp && !seal && !db.get("SELECT 1 FROM sqlite_master WHERE name='applications'")) {
+    const id = ref();
+    db.run('INSERT INTO custody VALUES(?)', [id]);
+    ledger.run('INSERT INTO custody VALUES(?)', [id]);
+  } else ensure(stamp && stamp.id === seal?.id, 503);
+}
+
+export class Applications {
+  readonly db;
+  constructor(
+    readonly accounts: Identity,
+    readonly registry: Registry,
+    readonly history: Database
+  ) {
+    this.db = accounts.db;
+    setupLedger(this.db, history);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS applications(
+      id TEXT PRIMARY KEY,owner TEXT REFERENCES applicants(id),version INTEGER DEFAULT 1,state TEXT DEFAULT 'draft',
+      plan TEXT,domain TEXT DEFAULT '',host TEXT DEFAULT '',locale TEXT DEFAULT 'en',nominee TEXT DEFAULT '',
+      manifest TEXT,digest TEXT DEFAULT '',submitted INTEGER,reason TEXT DEFAULT '',page TEXT,step INTEGER DEFAULT 1);
+      CREATE INDEX IF NOT EXISTS application_owner ON applications(owner);
+      CREATE UNIQUE INDEX IF NOT EXISTS reserved_status ON applications(host) WHERE state IN ('submitted','placing','ready');
+      CREATE TABLE IF NOT EXISTS submissions(id TEXT,version INTEGER,digest TEXT,manifest TEXT,at INTEGER,ack INTEGER,
+        PRIMARY KEY(id,version));
+      CREATE TABLE IF NOT EXISTS proofs(id TEXT PRIMARY KEY,version INTEGER,party TEXT,lineage TEXT,expires INTEGER,observer TEXT,checked INTEGER);
+      CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,version INTEGER,digest TEXT,
+        reviewer TEXT,approver TEXT,at INTEGER);
+      CREATE TABLE IF NOT EXISTS terms(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,start INTEGER,deadline INTEGER,
+        hard_end INTEGER,version INTEGER, CHECK(hard_end=start+1296000000 AND deadline>start AND deadline<=hard_end));
+      CREATE TABLE IF NOT EXISTS memberships(id TEXT,subject TEXT,role TEXT,PRIMARY KEY(id,subject,role));`);
+  }
+  get now() {
+    return this.accounts.now;
+  }
+  get(id: string, owner?: string, version?: number) {
+    const row = this.db.get<Application>('SELECT * FROM applications WHERE id=?', [id]);
+    ensure(row && (!owner || row.owner === owner), 403);
+    ensure(version === undefined || row.version === version, 409);
+    return row;
+  }
+  create(owner: string) {
+    const user = this.accounts.account(owner);
+    ensure(user.verified && user.factor && user.catalog === PLAN_CATALOG, 403);
+    return this.db.transaction(() => {
+      const current = this.db.get<{ id: string }>(
+        "SELECT id FROM applications WHERE owner=? AND state NOT IN ('ready','declined')",
+        [owner]
+      );
+      if (current) return current.id;
+      const id = ref();
+      this.db.run('INSERT INTO applications(id,owner,plan,manifest) VALUES(?,?,?,?)', [
+        id,
+        owner,
+        user.plan,
+        JSON.stringify(template(id, user.company)),
+      ]);
+      return id;
+    });
+  }
+  validate(app: Application, data: Candidate) {
+    const result = normalize(app, data);
+    ensure(result.nominee !== this.accounts.account(app.owner).email);
+    ensure(
+      !isReservedServiceHost(this.registry.stores, result.host) &&
+        !this.db.get(
+          `SELECT 1 FROM applications WHERE id<>? AND host=? AND state IN ('submitted','placing','ready')
+        UNION ALL SELECT 1 FROM host_bindings WHERE hostname=? LIMIT 1`,
+          [app.id, result.host, result.host]
+        ),
+      409
+    );
+    return result;
+  }
+  save(owner: string, id: string, version: number, data: Candidate, step: number) {
+    this.db.transaction(() => {
+      const a = this.get(id, owner, version);
+      ensure(a.state === 'draft' && Number.isInteger(step) && step >= 1 && step <= 4, 409);
+      const d = this.validate(a, data);
+      this.db.run(
+        `UPDATE applications SET domain=?,host=?,locale=?,nominee=?,manifest=?,digest=?,version=version+1,step=? WHERE id=?`,
+        [d.domain, d.host, d.locale, d.nominee, d.manifest, d.digest, step, id]
+      );
+    });
+  }
+  edit(owner: string, id: string, version: number) {
+    this.db.transaction(() => {
+      const a = this.get(id, owner, version);
+      ensure(['submitted', 'changes'].includes(a.state), 409);
+      this.db.run("UPDATE applications SET state='draft',version=version+1,step=1 WHERE id=?", [id]);
+      this.accounts.event(owner, 'application.edit', id);
+    });
+  }
+  submit(owner: string, id: string, version: number, digest: string) {
+    this.db.transaction(() => {
+      const a = this.get(id, owner, version);
+      ensure(digest === a.digest && this.validate(a, a).digest === digest, 409);
+      if (a.state === 'submitted') return;
+      ensure(a.state === 'draft' && a.step === 4, 409);
+      this.db.run("UPDATE applications SET state='submitted',submitted=?,reason='' WHERE id=?", [this.now, id]);
+      this.db.run('INSERT INTO submissions VALUES(?,?,?,?,?,NULL)', [id, version, digest, a.manifest, this.now]);
+      this.accounts.notify(id + ':' + version, owner, 'submitted');
+      this.accounts.event(owner, 'application.submit', id);
+    });
+  }
+  // Offline fixture custodian supplies reviewed identity and observer evidence. Never called by an applicant.
+  attest(
+    id: string,
+    version: number,
+    domain: string,
+    party: string,
+    lineage: string,
+    observer: 'pass' | 'failed' | 'pending'
+  ) {
+    const a = this.get(id, undefined, version);
+    ensure(a.domain === domain && a.state === 'submitted' && isContractId(party) && isContractId(lineage));
+    this.history.run('INSERT OR IGNORE INTO anchors VALUES(?,?)', [domain, lineage]);
+    ensure(this.history.get('SELECT 1 FROM anchors WHERE domain=? AND lineage=?', [domain, lineage]), 409);
+    this.db.run('INSERT OR REPLACE INTO proofs VALUES(?,?,?,?,?,?,?)', [
+      id,
+      version,
+      party,
+      lineage,
+      this.now + 1440 * minute,
+      observer,
+      this.now,
+    ]);
+    this.accounts.event('fixture-custodian', 'proof.recorded', id);
+  }
+  evidence(a: Application) {
+    const p = this.db.get<Proof>('SELECT * FROM proofs WHERE id=? AND version=?', [a.id, a.version]);
+    if (
+      !p ||
+      p.expires <= this.now ||
+      !this.history.get('SELECT 1 FROM anchors WHERE domain=? AND lineage=?', [a.domain, p.lineage])
+    )
+      return;
+    const m = parseOnboardingManifest(a.manifest);
+    if (
+      m.components.some((c) => c.source.kind !== 'manual') &&
+      (p.observer !== 'pass' || p.checked + 10 * minute <= this.now)
+    )
+      return;
+    if (this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
+    const others = this.db.all<{ plan: Plan; manifest: string; owner: string }>(
+      `SELECT a.plan,a.manifest,a.owner FROM reservations r
+      JOIN applications a ON a.id=r.id WHERE r.party=? AND a.id<>?`,
+      [p.party, a.id]
+    );
+    const cap = PLANS[a.plan];
+    if (others.length >= cap.pages || others.some((o) => o.plan !== a.plan || o.owner !== a.owner)) return;
+    const services = [m, ...others.map((o) => parseOnboardingManifest(o.manifest))].flatMap((o) => o.components);
+    if (
+      services.filter((c) => c.source.kind === 'probe').length > cap.checks ||
+      services.filter((c) => c.source.kind === 'traffic').length > cap.series
+    )
+      return;
+    return fingerprint([p, a.digest]);
+  }
+  respond(id: string, version: number, actor: string, state: 'changes' | 'declined', reason: string) {
+    this.db.transaction(() => {
+      const a = this.get(id, undefined, version);
+      ensure(a.state === 'submitted', 409);
+      this.db.run('UPDATE applications SET state=?,reason=? WHERE id=?', [state, label(reason, 500), id]);
+      this.accounts.notify(id + ':' + version + state, a.owner, state);
+      this.accounts.event(actor, state, id);
+    });
+  }
+  approve(id: string, version: number, digest: string, proof: string, reviewer: string, approver: string) {
+    this.db.transaction(() => {
+      const a = this.get(id, undefined, version);
+      ensure(
+        a.state === 'submitted' &&
+          reviewer !== approver &&
+          reviewer &&
+          approver &&
+          proof &&
+          proof === this.evidence(a) &&
+          a.digest === digest &&
+          this.validate(a, a).digest === digest,
+        409
+      );
+      const p = this.db.get<Proof>('SELECT * FROM proofs WHERE id=?', [id])!;
+      ensure(!this.db.get('SELECT 1 FROM reservations WHERE lineage=?', [p.lineage]), 409);
+      this.db.run('INSERT INTO reservations VALUES(?,?,?,?,?,?,?,?)', [
+        id,
+        p.party,
+        p.lineage,
+        version,
+        digest,
+        reviewer,
+        approver,
+        this.now,
+      ]);
+      this.db.run("UPDATE applications SET state='placing' WHERE id=?", [id]);
+      this.accounts.event(approver, 'placement.approved', id);
+    });
+  }
+  place(id: string, actor: string) {
+    const a = this.get(id);
+    if (a.state === 'ready') return;
+    ensure(a.state === 'placing' && this.validate(a, a).digest === a.digest, 409);
+    const r = this.db.get<Proof & { digest: string }>('SELECT * FROM reservations WHERE id=?', [id]);
+    ensure(r && r.version === a.version && r.digest === a.digest, 409);
+    const m = localManifest(parseOnboardingManifest(a.manifest));
+    const { scope } = provisionOnboardingPage(this.registry, id, m);
+    ensure(unpublishedFixturePage(this.registry.stores, scope.envId) === scope.pageId, 503);
+    this.db.transaction(() => {
+      const current = this.get(id);
+      if (current.state === 'ready') return;
+      ensure(current.state === 'placing' && current.digest === a.digest && this.accounts.account(a.owner).factor, 409);
+      this.history.run('INSERT OR IGNORE INTO consumed VALUES(?,?,?,?,?)', [r.lineage, id, r.party, a.digest, this.now]);
+      const at = this.history.get<{ started: number }>('SELECT started FROM consumed WHERE lineage=?', [r.lineage])!.started;
+      ensure(at <= this.now, 409);
+      ensure(
+        this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id=? AND party=? AND digest=?', [
+          r.lineage,
+          id,
+          r.party,
+          a.digest,
+        ]),
+        409
+      );
+      this.db.run('INSERT INTO terms VALUES(?,?,?,?,?,?,1)', [id, r.party, r.lineage, at, at + trialMs, at + trialMs]);
+      this.db.run("INSERT INTO memberships VALUES(?,?,'owner')", [id, a.owner]);
+      this.db.run("UPDATE applications SET state='ready',page=? WHERE id=?", [scope.pageId, id]);
+      this.db.run('UPDATE applicants SET elevated=1 WHERE id=?', [a.owner]);
+      this.db.run('DELETE FROM recovery_keys WHERE subject=?', [a.owner]);
+      this.db.run('DELETE FROM entry_sessions WHERE subject=?', [a.owner]);
+      this.accounts.event(actor, 'workspace.ready', id);
+      this.accounts.notify(id + ':ready', a.owner, 'ready');
+    });
+  }
+  term(id: string) {
+    const t = this.db.get<Term>('SELECT * FROM terms WHERE id=?', [id]);
+    ensure(t, 403);
+    return t;
+  }
+}

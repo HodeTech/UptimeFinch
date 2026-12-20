@@ -40,7 +40,7 @@
       if (valid) {
         const tier = tiers[index];
         link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
-        link.textContent = tier ? t('Preview setup', 'Kurulumu incele') : t('Request a quote', 'Teklif iste');
+        link.textContent = tier ? (link.hasAttribute('data-journey') ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele')) : t('Request a quote', 'Teklif iste');
       }
     }
 

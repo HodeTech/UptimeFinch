@@ -15,5 +15,6 @@
 | [ADR-09](09-shared-tenant-provisioning.md) | Shared runtimes with isolated environment stores and repeatable customer provisioning |
 | [ADR-10](10-private-placement-channel.md) | Separate customer and workforce stores with a restricted placement socket |
 | [ADR-11](11-customer-applications-and-trials.md) | Applicant authority, independent review, platform matching and one bounded trial |
+| [ADR-12](12-journey-candidate.md) | Isolated customer journey candidate, local QR and placement mapping |
 
 Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md), [implementation evidence](../roadmap/implementation-evidence.md) and [task register](../roadmap/tasks.md).

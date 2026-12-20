@@ -1,0 +1,289 @@
+import type { Context, Hono } from 'hono';
+import { parseOnboardingManifest } from '../integrations/onboarding.ts';
+import { PLANS } from '../services/commercial.ts';
+import { escapeHtml as esc } from '../web/html.ts';
+import { readForm, readText } from '../web/http.ts';
+import { hidden } from '../web/staff-session.ts';
+import { ensure, label, type Session } from './identity.ts';
+import { type Application, type Applications, service } from './applications.ts';
+import { get, input, select, submit, time, view, type View } from './view.ts';
+
+export const fields = (a: Application) => hidden('id', a.id) + hidden('version', a.version);
+export function preview(m: ReturnType<typeof parseOnboardingManifest>, ui: View) {
+  const { t, lang } = ui;
+  return `<section class="phone"><small>${t('Private preview', 'Özel önizleme')}</small><h2>${esc(m.page.titles[lang])}</h2>${m.components
+    .map(
+      (c) =>
+        `<article><strong>${esc(c.labels[lang])}</strong><br><small>${c.source.kind === 'manual' ? t('Manual updates', 'Elle güncelleme') : t('Awaiting data', 'Veri bekleniyor')} · ${t('Unknown', 'Bilinmiyor')}</small></article>`
+    )
+    .join('')}</section>`;
+}
+export function comparison(old: string, updated: string, ui: View) {
+  const { t } = ui;
+  return `<div class="grid">${[old, updated]
+    .filter((_, i) => old !== updated || i === 1)
+    .map((s, i) => {
+      const m = parseOnboardingManifest(s);
+      return `<div><h3>${i || old === updated ? t('Proposed', 'Önerilen') : t('Saved', 'Kayıtlı')}</h3>${esc(m.page.productName)}
+      <ul>${m.components.map((c) => `<li>${esc(c.labels.en)} / ${esc(c.labels.tr)} · ${esc(c.source.kind)}${c.source.kind === 'probe' ? ' · ' + esc(c.source.url) : ''}</li>`).join('')}</ul>
+      <details><summary>JSON v1</summary><pre>${esc(JSON.stringify(m, null, 2))}</pre></details></div>`;
+    })
+    .join('')}</div>`;
+}
+async function upload(c: Context) {
+  const content = c.req.header('content-type') ?? '';
+  ensure(/^multipart\/form-data;\s*boundary=/iu.test(content));
+  const text = await readText(c, 70 * 1024);
+  const parts = await new Response(text, { headers: { 'content-type': content } }).formData();
+  const keys = ['csrf', 'id', 'version', 'manifest'];
+  ensure([...parts].length === 4 && keys.every((k) => parts.getAll(k).length === 1));
+  const file = parts.get('manifest');
+  ensure(
+    file instanceof File &&
+      file.size > 0 &&
+      file.size <= 65536 &&
+      /\.json$/iu.test(file.name) &&
+      ['application/json', 'application/octet-stream', ''].includes(file.type)
+  );
+  const form = new URLSearchParams();
+  for (const k of keys.slice(0, 3)) {
+    const v = parts.get(k);
+    ensure(typeof v === 'string');
+    form.set(k, v);
+  }
+  return { form, source: new TextDecoder('utf8', { fatal: true }).decode(await file.arrayBuffer()) };
+}
+function steps(a: Application, ui: View, step: number) {
+  const { t, form, link } = ui;
+  const m = parseOnboardingManifest(a.manifest);
+  const titles = [
+    t('Platform', 'Platform'),
+    t('Services', 'Hizmetler'),
+    t('Page & team', 'Sayfa ve ekip'),
+    t('Review', 'Kontrol'),
+  ];
+  const nav = `<nav>${titles
+    .map((name, i) =>
+      i + 1 === step
+        ? `<span class="tag" aria-current="step">${i + 1}. ${name}</span>`
+        : i < a.step
+          ? link('/apply?id=' + a.id + '&step=' + (i + 1), i + 1 + '. ' + name)
+          : `<small>${i + 1}. ${name}</small>`
+    )
+    .join('')}</nav>`;
+  let body = '';
+  if (step === 1)
+    body =
+      input('name', t('Product name', 'Ürün adı'), m.page.productName) +
+      input(
+        'domain',
+        t('Product domain · example.test', 'Ürün alan adı · ornek.test'),
+        a.domain,
+        'required placeholder="acme.test"'
+      ) +
+      input(
+        'host',
+        t('Proposed address · defaults to status', 'Önerilen adres · boş bırakırsanız status kullanılır'),
+        a.host,
+        'placeholder="status.acme.test"'
+      ) +
+      select('locale', t('Page language', 'Sayfa dili'), { tr: 'Türkçe', en: 'English' }, a.locale);
+  if (step === 2) {
+    const limit = PLANS[a.plan].components;
+    body =
+      `<p>${m.components.length} / ${limit} · ${t('Manual updates start without monitoring. No network requests.', 'Elle güncellemede otomatik izleme yoktur. Ağ isteği gönderilmez.')}</p>` +
+      m.components
+        .map(
+          (
+            { labels, source },
+            i
+          ) => `<fieldset><legend>${i + 1}</legend>${input('en' + i, 'English', labels.en)}${input('tr' + i, 'Türkçe', labels.tr)}
+        ${select('kind' + i, t('Source', 'Kaynak'), { manual: t('Manual updates', 'Elle güncelleme'), probe: 'HTTPS · /health', traffic: t('Aggregate · every minute', 'Toplu ölçüm · her dakika') }, source.kind)}
+        ${m.components.length > 1 ? submit(t('Remove', 'Kaldır'), 'remove-' + i, true) : ''}</fieldset>`
+        )
+        .join('') +
+      (m.components.length < limit ? submit(t('Add a service', 'Hizmet ekle'), 'add', true) : '');
+  }
+  if (step === 3)
+    body =
+      input('en', 'English', m.page.titles.en) +
+      input('tr', 'Türkçe', m.page.titles.tr) +
+      input(
+        'nominee',
+        t('Second administrator · optional test email', 'İkinci yönetici · isteğe bağlı test e-postası'),
+        a.nominee,
+        'type="email"'
+      ) +
+      `<small>${t('Nominations grant no access. A publisher and backup are required before opening.', 'Aday göstermek erişim sağlamaz. Yayına geçmeden önce yayıncı ve yedeği gereklidir.')}</small>`;
+  if (step === 4)
+    body = `<p>${esc(a.domain)} → ${esc(a.host)} · ${a.locale.toUpperCase()}</p><p>${t('Product control and eligibility will be reviewed. Public address and email remain on hold.', 'Ürün sahipliği ve deneme uygunluğu incelenecek. Genel yayın ve e-posta kapalı kalacak.')}</p>
+    <code>_uptimefinch.${esc(a.domain)} TXT ${a.id}</code><p>${t('Test record only. Do not change DNS.', 'Test kaydıdır. DNS değişikliği yapmayın.')}</p>
+    ${comparison(a.manifest, a.manifest, ui)}${hidden('digest', a.digest)}`;
+  const primary = step === 4 ? t('Submit for review', 'İncelemeye gönder') : t('Save and continue', 'Kaydet ve devam et');
+  return (
+    nav +
+    `<div class="grid"><section><h2>${titles[step - 1]}</h2>${form('/apply', fields(a) + hidden('step', step) + body + `<p>${submit(primary, step === 4 ? 'submit' : 'next')}</p>`)}
+    ${
+      a.domain
+        ? `<details><summary>${t('Import or download JSON', 'JSON yükle veya indir')}</summary><p>${link('/template?id=' + a.id, t('Download scoped v1 template', 'Başvurunuza özel v1 şablonunu indirin'))}</p>
+    ${form('/import', fields(a) + input('manifest', 'JSON v1 · 64 KiB', '', 'type="file" accept=".json" required') + submit(t('Compare', 'Karşılaştır')), true)}</details>`
+        : ''
+    }</section>
+    <div>${preview(m, ui)}<p>${t('Private until approved. Your 15 days start at readiness.', 'Onaya kadar size özel. 15 gününüz çalışma alanınız hazır olunca başlar.')}</p></div></div>`
+  );
+}
+export function wizard(
+  app: Hono,
+  apps: Applications,
+  ready: (c: Context) => Session,
+  check: (s: Session, f: URLSearchParams) => void
+) {
+  app.get('/applications', (c) => {
+    const s = ready(c);
+    const { page, t, form, link } = view(c, s.csrf);
+    const list = apps.db.all<Application>('SELECT * FROM applications WHERE owner=? ORDER BY rowid DESC', [s.subject]);
+    return c.html(
+      page(
+        t('Your platforms', 'Platformlarınız'),
+        list
+          .map((a) => `<section>${link('/apply?id=' + a.id, a.domain || a.id)} · ${PLANS[a.plan].name}</section>`)
+          .join('') + form('/new', submit(t('Set up a platform', 'Platform kur'))),
+        true
+      )
+    );
+  });
+  app.post('/new', async (c) => {
+    const f = await readForm(c, 1024),
+      s = ready(c);
+    check(s, f);
+    return c.redirect(view(c).url('/apply?id=' + apps.create(s.subject)), 303);
+  });
+  app.get('/template', (c) => {
+    const a = apps.get(c.req.query('id') ?? '', ready(c).subject);
+    return c.body(a.manifest, 200, {
+      'Content-Type': 'application/json',
+      'Content-Disposition': 'attachment; filename="uptimefinch.json"',
+    });
+  });
+  app.get('/apply', (c) => {
+    const s = ready(c),
+      ui = view(c, s.csrf);
+    const { page, link, t, form } = ui;
+    const a = apps.get(c.req.query('id') ?? '', s.subject);
+    const header = `${link('/applications', t('Platforms', 'Platformlar'))} · ${PLANS[a.plan].name} · #${a.version} <small>${a.id}</small>`;
+    if (a.state === 'draft') {
+      const step = Number(c.req.query('step') ?? a.step);
+      ensure(Number.isInteger(step) && step >= 1 && step <= a.step);
+      return c.html(
+        page(
+          t('Set up your status page', 'Durum sayfanızı kurun'),
+          header + (a.reason ? `<p class="notice">${esc(a.reason)}</p>` : '') + steps(a, ui, step)
+        )
+      );
+    }
+    const titles = {
+      submitted: t('Under review', 'İnceleniyor'),
+      changes: t('Changes requested', 'Düzeltme istendi'),
+      declined: t('Declined', 'Reddedildi'),
+      placing: t('Preparing workspace', 'Çalışma alanı hazırlanıyor'),
+      ready: t('Your workspace is ready', 'Çalışma alanınız hazır'),
+    };
+    const message = t(
+      'We received your application. We’ll email you after review. You can edit it while you wait. Your trial starts at readiness.',
+      'Başvurunuzu aldık. Kurulumunuzu inceliyoruz. İncelemeyi en kısa sürede tamamlayıp sonucu e-postayla bildireceğiz. Bu sırada başvurunuzu düzenleyebilirsiniz. Deneme süreniz çalışma alanınız hazır olduğunda başlar.'
+    );
+    return c.html(
+      page(
+        titles[a.state],
+        header +
+          `<section><strong>${esc(a.host)}</strong><p>${a.state === 'submitted' ? message : esc(a.reason)}</p>
+      ${['submitted', 'changes'].includes(a.state) ? form('/apply', fields(a) + submit(t('Edit and replace this revision', 'Bu sürümü düzenle ve yenile'), 'edit')) : ''}
+      ${a.state === 'ready' ? t('Trial ends', 'Deneme bitişi') + ' · ' + time(apps.term(a.id).deadline, apps.accounts.account(a.owner).zone) : ''}</section>` +
+          preview(parseOnboardingManifest(a.manifest), ui)
+      )
+    );
+  });
+  app.post('/import', async (c) => {
+    const { form, source } = await upload(c);
+    const s = ready(c),
+      ui = view(c, s.csrf),
+      f = get(form);
+    check(s, form);
+    const a = apps.get(f('id'), s.subject, Number(f('version')));
+    ensure(a.state === 'draft', 409);
+    try {
+      const data = apps.validate(a, { ...a, manifest: source });
+      return c.html(
+        ui.page(
+          ui.t('Review changes', 'Değişiklikleri inceleyin'),
+          comparison(a.manifest, data.manifest, ui) +
+            ui.form(
+              '/apply',
+              fields(a) + hidden('manifest', data.manifest) + submit(ui.t('Save as draft', 'Taslak olarak kaydet'), 'import')
+            )
+        )
+      );
+    } catch (error) {
+      const path =
+        error instanceof Error && /^(?:scope|page|owners|components|version|manifest)[a-z0-9.[\]]*:/iu.test(error.message)
+          ? error.message.split(':')[0]
+          : 'manifest';
+      return c.html(
+        ui.page(
+          ui.t('Check your file', 'Dosyanızı kontrol edin'),
+          `<p role="alert">${esc(path ?? 'manifest')} · ${ui.t('Check the template, identifiers and plan limits. Saved draft unchanged.', 'Şablonu, kimlikleri ve paket sınırlarını kontrol edin. Taslak değişmedi.')}</p>${ui.link('/apply?id=' + a.id, ui.t('Return', 'Geri dön'))}`
+        ),
+        422
+      );
+    }
+  });
+  app.post('/apply', async (c) => {
+    const values = await readForm(c, 224 * 1024),
+      f = get(values),
+      s = ready(c);
+    check(s, values);
+    const a = apps.get(f('id'), s.subject, Number(f('version')));
+    const mode = f('action');
+    if (mode === 'edit') apps.edit(s.subject, a.id, a.version);
+    else if (mode === 'submit') apps.submit(s.subject, a.id, a.version, f('digest'));
+    else if (mode === 'import') apps.save(s.subject, a.id, a.version, { ...a, manifest: f('manifest') }, 4);
+    else {
+      const step = Number(f('step'));
+      ensure(step > 0 && step <= a.step && step < 4 && Number.isInteger(step));
+      const m = parseOnboardingManifest(a.manifest);
+      let next = step + 1;
+      if (step === 1) {
+        const name = label(f('name'));
+        if (!a.domain) {
+          m.page.titles = { en: name + ' status', tr: name + ' durumu' };
+          m.components = [service('main', name, name, 'manual', '')];
+        }
+        m.page.productName = name;
+        a.domain = f('domain').trim();
+        a.host = f('host').trim() || 'status.' + a.domain;
+        a.locale = f('locale');
+      } else if (step === 2) {
+        m.components = m.components.map((item, i) => {
+          const kind = f('kind' + i);
+          if (item.source.kind === kind) return { ...item, labels: { en: f('en' + i), tr: f('tr' + i) } };
+          return service(item.key, f('en' + i), f('tr' + i), kind, 'https://' + a.domain + '/health');
+        });
+        if (mode === 'add') {
+          let i = 1;
+          while (m.components.some((c) => c.key === 'service-' + i)) i++;
+          m.components.push(service('service-' + i, 'Service ' + i, 'Hizmet ' + i, 'manual', ''));
+          next = 2;
+        }
+        if (/^remove-\d+$/u.test(mode)) {
+          m.components.splice(Number(mode.slice(7)), 1);
+          next = 2;
+        }
+      } else {
+        m.page.titles = { en: f('en'), tr: f('tr') };
+        a.nominee = f('nominee').trim();
+      }
+      apps.save(s.subject, a.id, a.version, { ...a, manifest: JSON.stringify(m) }, next);
+    }
+    return c.redirect(view(c).url('/apply?id=' + a.id), 303);
+  });
+}

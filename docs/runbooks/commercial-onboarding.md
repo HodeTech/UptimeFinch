@@ -58,3 +58,7 @@ LearnStack follows the same workflow with a separate organization, environment s
 ## Close the request
 
 Record the owner, environment, trial and approved plan, candidate revision, onboarding duration versus waiting, impact of any limits, DNS/TLS results, successful independent reads, mail acceptance state and final support handoff in the [onboarding record](../templates/onboarding.md). Retain the related [release record](../templates/release.md). Collect activation, setup effort, retained usage and first review outcomes for the [pricing experiment](../product/commercialization.md#unit-economics-and-pricing-tests).
+
+## Customer-led trial order
+
+Apply [ADR-11](../decisions/11-customer-applications-and-trials.md) to new trial requests. Verify the product and its lineage before authorization. Public status-host DNS and TLS can follow private readiness. Keep both public and sender activation separately held.

@@ -70,7 +70,7 @@ export function configureHttp(app: Hono, staffOrigin?: string): void {
   app.notFound((c) => c.json({ error: 'missing' }, 404));
 }
 
-async function readText(c: Context, maxBytes: number): Promise<string> {
+export async function readText(c: Context, maxBytes: number): Promise<string> {
   const declared = c.req.header('content-length');
   if (declared !== undefined && (!/^\d+$/u.test(declared) || Number(declared) > maxBytes)) {
     throw new AppError(413, 'size', 'request body exceeds limit');

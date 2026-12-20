@@ -11,11 +11,13 @@ import { pricing } from './pricing.mjs';
 import { faq, faqPage } from './questions.mjs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
-mkdirSync('dist', { recursive: true });
-for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `dist/${file}`, { recursive: true });
+const journey = process.argv.includes('--journey');
+const destination = journey ? '../artifacts/journey-site' : 'dist';
+mkdirSync(destination, { recursive: true });
+for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `${destination}/${file}`, { recursive: true });
 
-rmSync('dist/assets/uptimefinch-brand.zip', { force: true });
-execFileSync('/usr/bin/zip', ['-q', '-X', '-r', '../dist/assets/uptimefinch-brand.zip', 'brand', 'fonts'], {
+rmSync(`${destination}/assets/uptimefinch-brand.zip`, { force: true });
+execFileSync('/usr/bin/zip', ['-q', '-X', '-r', `../${destination}/assets/uptimefinch-brand.zip`, 'brand', 'fonts'], {
   cwd: 'assets', env: { LC_ALL: 'C' },
 });
 
@@ -53,7 +55,8 @@ function header(t, tr, page) {
           ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${links(turkish)[page]}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
-      <a class="button compact" href="${urls.contact}">${t('Get in touch','Bize ulaşın')}</a>
+      ${journey ? `<a class="button compact" href="http://localhost:8897/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
+        `<a class="button compact" href="${urls.contact}">${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
   </header>`;
@@ -187,6 +190,15 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 
 for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
-    writeFileSync(`dist/${file}`, render(tr, page));
+    let html = render(tr, page);
+    if (journey && page === 'pricing') {
+      for (const plan of plans) {
+        html = html.replaceAll(`href="${links(tr)[plan.id]}"`, `href="http://localhost:8897/signup?plan=${plan.id}&amp;lang=${tr?'tr':'en'}"`)
+          .replace(tr ? `${plan.name} kurulumunu incele` : `Preview ${plan.name} setup`, tr ? '15 günlük denemeye başvur' : 'Apply for a 15-day trial');
+      }
+      html = html.replace('data-custom=', 'data-journey data-custom=').replace('Once registration opens, each','In this local test, each')
+        .replace('Kayıt açıldığında her', 'Yerel testte her').replace('>Preview setup<','>Apply for a trial<').replace('>Kurulumu incele<','>Denemeye başvur<');
+    }
+    writeFileSync(`${destination}/${file}`, html);
   }
 }

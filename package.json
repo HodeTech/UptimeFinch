@@ -8,6 +8,8 @@
     "node": ">=22.13.0 <23"
   },
   "scripts": {
+    "journey": "node website/build.mjs --journey && node --disable-warning=ExperimentalWarning --import tsx scripts/journey.ts",
+    "coverage": "node scripts/coverage.mjs",
     "start": "node --disable-warning=ExperimentalWarning --import tsx src/server.ts",
     "seed": "node --disable-warning=ExperimentalWarning --import tsx scripts/seed.ts",
     "typecheck": "tsc --noEmit",
@@ -26,13 +28,16 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",
-    "hono": "5.0.3"
+    "hono": "5.0.3",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
+    "@bcoe/v8-coverage": "1.0.2",
     "@types/node": "22.20.8",
     "esbuild": "0.28.2",
     "oxlint": "1.98.0",
     "tsx": "4.23.16",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "v8-to-istanbul": "9.3.0"
   }
 }

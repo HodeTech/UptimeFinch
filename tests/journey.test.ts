@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { journey } from './support/journey.ts';
+import { minute } from '../src/journey/identity.ts';
+import { trialMs } from '../src/journey/applications.ts';
+import { totpCode, randomToken } from '../src/lib/crypto.ts';
+import { parseOnboardingManifest } from '../src/integrations/onboarding.ts';
+import { parseStrictJson } from '../src/lib/strict-json.ts';
+import { PLANS } from '../src/services/commercial.ts';
+
+test('J01 fixed plan and locale routing ignores unknown destinations and limits unverified access', async (t) => {
+  const { web, auth, profile, mail, advance } = journey(t);
+  const origin = 'http://localhost:8787';
+  for (const [id, item] of Object.entries(PLANS))
+    for (const lang of ['tr', 'en']) {
+      const page = await web.request(origin + '/signup?plan=' + id + '&lang=' + lang);
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      const html = await page.text();
+      assert.ok(html.includes(item.name) && html.includes('lang="' + lang + '"'));
+    }
+  for (const query of ['', 'plan=other', 'plan=team&next=/', 'plan=team&plan=team', 'lang=fr&plan=team']) {
+    assert.match(await (await web.request(origin + '/signup?' + query)).text(), /Choose your plan/u);
+  }
+  const email = 'first@sample.test',
+    pw = randomToken();
+  const key = await auth.enter(email, pw, 'a', profile(email));
+  assert.ok(key);
+  const s = auth.session(key);
+  assert.throws(() => auth.send(s));
+  const first = mail.get(email)!;
+  advance(minute);
+  auth.send(s);
+  if (first !== mail.get(email)) assert.throws(() => auth.prove(s, first, 'a'));
+  assert.equal(await auth.enter(email, pw, 'a', profile(email)), null);
+  const headers = { cookie: 'finch-account-local=' + key };
+  assert.equal((await web.request(origin + '/applications', { headers })).status, 403);
+  advance(10 * minute);
+  assert.throws(() => auth.prove(s, mail.get(email)!, 'a'));
+  const retry = await auth.enter(email, pw, 'a');
+  assert.equal(auth.session(retry!).stage, 'email');
+  const held = await auth.enter('held@sample.test', pw, 'b', profile('held@sample.test'));
+  assert.ok(held);
+  assert.equal(auth.session(held).stage, 'email');
+  assert.ok(!mail.has('held@sample.test'));
+});
+
+test('J02 QR, recovery, rotated sessions and single-use factors', async (t) => {
+  const { web, auth, mail, profile, clock, advance } = journey(t);
+  const email = 'new@sample.test',
+    pw = randomToken();
+  const key = (await auth.enter(email, pw, 'a', profile(email)))!;
+  const setup = auth.prove(auth.session(key), mail.get(email)!, 'a');
+  assert.throws(() => auth.session(key));
+  const page = await web.request('http://localhost:8787/resume', {
+    headers: { cookie: 'finch-account-local=' + setup.token },
+  });
+  const html = await page.text();
+  assert.match(html, /<svg/u);
+  assert.ok(!html.includes('otpauth:'));
+  const s = auth.session(setup.token),
+    secret = auth.setup(s);
+  assert.ok(html.includes(secret));
+  const { codes, token } = auth.prove(s, totpCode(secret, clock()), 'a');
+  assert.throws(() => auth.session(setup.token));
+  const login = auth.session((await auth.enter(email, pw, 'a'))!);
+  assert.throws(() => auth.prove(login, totpCode(secret, clock()), 'a'));
+  const recovered = auth.prove(login, codes[0]!, 'a', true);
+  assert.throws(() => auth.session(token));
+  const fresh = auth.session(recovered.token);
+  advance(minute);
+  auth.prove(fresh, totpCode(auth.setup(fresh), clock()), 'a');
+  const again = auth.session((await auth.enter(email, pw, 'a'))!);
+  assert.throws(() => auth.prove(again, codes[0]!, 'a', true));
+});
+
+test('J03 strict upload, valid boundary, stale edits and unauthorized scopes preserve the draft', async (t) => {
+  const { apps, register, web, auth } = journey(t);
+  const { owner, token } = await register('first@sample.test', 'launch');
+  const id = apps.create(owner);
+  const a = apps.get(id);
+  const d = { ...a, domain: 'demo.test', host: 'status.demo.test' };
+  const raw = a.manifest.padEnd(65536);
+  assert.equal(parseOnboardingManifest(raw).scope.stage, 'staging');
+  const source = parseOnboardingManifest(raw);
+  const invalid = [
+    raw + ' ',
+    raw.replace('"owners":{', '"owners":{"\\u0064omain":"alias",'),
+    raw.replace('"staging"', '"local"'),
+    raw.replace('"staging"', '"production"'),
+    raw.replace(a.id, 'other'),
+    raw.trim().replace('1.0', '2.0'),
+    JSON.stringify({
+      ...source,
+      components: Array.from({ length: 16 }, (_, i) => ({ ...source.components[0], key: 's' + i })),
+    }),
+  ];
+  for (const manifest of invalid) assert.throws(() => apps.save(owner, id, 1, { ...d, manifest }, 4));
+  assert.throws(() => parseStrictJson('['.repeat(17) + ']'.repeat(17), 65536, 16));
+  assert.deepEqual(apps.get(id), a);
+  apps.save(owner, id, 1, d, 2);
+  const form = new FormData();
+  form.set('version', '2');
+  form.set('id', id);
+  form.set('csrf', auth.session(token).csrf);
+  form.set('manifest', new File([raw], 'setup.json', { type: 'application/json' }));
+  const origin = 'http://localhost:8787';
+  const upload = () =>
+    web.request(origin + '/import', {
+      method: 'POST',
+      body: form,
+      headers: { origin, cookie: 'finch-account-local=' + token },
+    });
+  assert.equal((await upload()).status, 200);
+  form.append('other', 'extra');
+  assert.equal((await upload()).status, 422);
+  assert.equal(apps.get(id).version, 2);
+  assert.throws(() => apps.save(owner, id, 1, d, 4));
+  assert.throws(() => apps.get(id, 'other'));
+});
+
+test('J04–07 reviewed submission, corrections, delayed queue, exhausted placement and immutable trial lineage', async (t) => {
+  const { apps, register, submit, workforce, desk, runtime, auth, advance, clock } = journey(t);
+  const { first, second } = await workforce();
+  const { owner, token } = await register('first@sample.test');
+  const a = submit(owner, 'one.test');
+  apps.submit(owner, a.id, a.version, a.digest);
+  desk.sync();
+  apps.db.run('UPDATE submissions SET ack=NULL');
+  desk.sync();
+  assert.equal(desk.db.all('SELECT id FROM inbox').length, 1);
+  desk.act(first, a.id, a.version, 'claim', '', '');
+  assert.throws(() => desk.act(first, a.id, a.version, 'recommend', '', ''));
+  desk.act(first, a.id, a.version, 'changes', 'Please confirm name', '');
+  apps.edit(owner, a.id, a.version);
+  const b = submit(owner, 'one.test');
+  assert.throws(() => desk.act(second, a.id, a.version, 'approve', '', ''));
+  apps.attest(b.id, b.version, b.domain, 'party', 'product', 'pass');
+  const proof = apps.evidence(b)!;
+  desk.sync();
+  desk.act(first, b.id, b.version, 'claim', '', '');
+  desk.act(first, b.id, b.version, 'recommend', '', proof);
+  assert.throws(() => desk.act(first, b.id, b.version, 'approve', '', proof));
+  desk.db.run("UPDATE capabilities SET expires=0 WHERE role='review'");
+  assert.throws(() => desk.act(second, b.id, b.version, 'approve', '', proof));
+  desk.db.run("UPDATE capabilities SET expires=? WHERE role='review'", [clock() + minute]);
+  assert.throws(() => desk.act(second, b.id, b.version, 'approve', '', proof), /capacity/u);
+  assert.equal(apps.get(b.id).state, 'placing');
+  assert.throws(() => apps.term(b.id));
+  advance(minute);
+  runtime.registry.addPlacementSlot('first');
+  desk.act(second, b.id, b.version, 'retry', '', '');
+  const term = apps.term(b.id);
+  assert.equal(term.start, clock());
+  assert.equal(term.deadline, clock() + trialMs);
+  assert.throws(() => auth.session(token));
+  apps.place(b.id, second.userId);
+  assert.deepEqual(term, apps.term(b.id));
+  const other = await register('other@sample.test');
+  const again = submit(other.owner, 'renamed.test');
+  apps.attest(again.id, again.version, again.domain, 'different', 'product', 'pass');
+  assert.equal(apps.evidence(again), undefined);
+  assert.throws(() => apps.attest(again.id, again.version, again.domain, 'different', 'new', 'pass'));
+  const next = submit(owner, 'another.test');
+  apps.attest(next.id, next.version, next.domain, 'party', 'second', 'pass');
+  assert.ok(apps.evidence(next));
+  assert.equal(apps.db.all("SELECT * FROM host_bindings WHERE state='active'").length, 0);
+});

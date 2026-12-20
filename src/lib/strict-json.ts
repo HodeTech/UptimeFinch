@@ -1,11 +1,11 @@
 import { AppError } from './errors.ts';
 
-export function parseStrictJson(text: string, maxBytes: number): unknown {
+export function parseStrictJson(text: string, maxBytes: number, maxDepth = 128): unknown {
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes > maxBytes) {
     throw new AppError(413, 'size', 'request body exceeds size limit');
   }
-  assertNoDuplicateKeys(text);
+  assertNoDuplicateKeys(text, maxDepth);
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -13,7 +13,7 @@ export function parseStrictJson(text: string, maxBytes: number): unknown {
   }
 }
 
-function assertNoDuplicateKeys(text: string): void {
+function assertNoDuplicateKeys(text: string, maxDepth: number): void {
   type Container = { type: 'object' | 'array'; keys: Set<string>; expectKey: boolean };
   const stack: Container[] = [];
   let index = 0;
@@ -61,6 +61,9 @@ function assertNoDuplicateKeys(text: string): void {
         top.expectKey = false;
       }
       continue;
+    }
+    if ((char === '{' || char === '[') && stack.length >= maxDepth) {
+      throw new AppError(400, 'invalid', 'excessive JSON depth');
     }
     if (char === '{') {
       const parent = stack[stack.length - 1];

@@ -4,8 +4,11 @@
 
 | Package | Version | Role | License | Notes |
 | --- | --- | --- | --- | --- |
+| [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) | 2.0.4 | Local QR matrix for enrollment in the isolated candidate | MIT | No remote request or transitive runtime dependency |
 | [hono](https://www.npmjs.com/package/hono) | 5.0.3 | HTTP routing on the Workers-compatible adapter | MIT | No fork; routing only, no mutable authority |
 | [@hono/node-server](https://www.npmjs.com/package/@hono/node-server) | 2.1.13 | Node HTTP adapter for local reference serving | MIT | Local reference only |
+| [v8-to-istanbul](https://www.npmjs.com/package/v8-to-istanbul) | 9.3.0 | Remap V8 ranges for LCOV | ISC | Development only |
+| [@bcoe/v8-coverage](https://www.npmjs.com/package/@bcoe/v8-coverage) | 1.0.2 | Merge per-process test ranges | MIT | Development only |
 | [typescript](https://www.npmjs.com/package/typescript) | 7.1.2 | Type checking and compiler | Apache-2.0 | Development only; `noEmit`; platform-specific optional packages |
 | [esbuild](https://www.npmjs.com/package/esbuild) | 0.28.2 | Bundle the Linux reader and private test services | MIT | Direct development dependency with platform-specific binaries |
 | [tsx](https://www.npmjs.com/package/tsx) | 4.23.16 | TypeScript execution for local server/tests | MIT | Development only; pulls `esbuild` 0.28.2 with platform-specific optional binary and install script |
