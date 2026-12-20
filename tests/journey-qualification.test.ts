@@ -46,3 +46,30 @@ test('J15 J16 evidence is revision specific, independent and ordered. A comparis
   assert.ok(result.reports.every((r) => r.state === 'awaiting independent verification'));
   assert.deepEqual([result.opening, result.liveMail, result.collection], ['held', 'held', 'held']);
 });
+
+test('A5 all open commercial rows have distinct evidence, independent sponsors precede provider qualification', () => {
+  const revision = '3'.repeat(40);
+  const records = register(revision).map((r) => ({
+    ...r,
+    owner: 'owner',
+    reviewer: 'peer',
+    reference: 'ref-' + r.gate.toLowerCase(),
+    observed: 100,
+    expires: 1000,
+    outcome: 'pass',
+  }));
+  const review = (input: unknown) => assess(revision, 500, JSON.stringify(input));
+  const empty = review([]);
+  assert.equal(empty.checklist.length, 19);
+  assert.deepEqual(empty.checklist.flatMap((r) => r.gates).sort(), records.map((r) => r.gate).sort());
+  const sandbox = review(records.filter((r) => r.gate !== 'settlement'));
+  const state = (id: string) => sandbox.checklist.find((row) => row.id === id)!;
+  assert.equal(state('P6-LEARNSTACK').state, 'awaiting independent verification');
+  assert.equal(state('P5-FINANCE').state, 'held');
+  assert.equal(state('P7-TEAM').blockedBy, 'sandbox');
+  const outOfOrder = review(records.map((r) => (r.gate === 'trial-readback' ? { ...r, observed: 200 } : r)));
+  assert.ok(
+    outOfOrder.reports.at(-1)?.exceptions.some((e) => e.gate === 'site-readback' && e.reason === 'out-of-order')
+  );
+  assert.ok(review(records.filter((r) => r.gate !== 'assurance-review')).reports.every((r) => r.state === 'held'));
+});

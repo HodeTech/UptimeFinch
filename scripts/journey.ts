@@ -1,6 +1,6 @@
 import { mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { serve } from '@hono/node-server';
+import { createAdaptorServer } from '@hono/node-server';
 import { createConfig } from '../src/config.ts';
 import { Database } from '../src/db/database.ts';
 import { createRuntime } from '../src/runtime.ts';
@@ -19,6 +19,9 @@ import { addConsentRoutes } from '../src/web/consent.ts';
 import { management } from '../src/journey/management.ts';
 import { utcNow } from '../src/services/registry.ts';
 
+// The staging bundle must never open TCP listeners on a shared host.
+declare const PRIVATE_JOURNEY: boolean;
+const isolated = typeof PRIVATE_JOURNEY !== 'undefined' && PRIVATE_JOURNEY;
 process.umask(0o077);
 const root = resolve('data/journey');
 const inbox = join(root, 'test-inbox');
@@ -98,11 +101,18 @@ if (action === 'sponsor') {
     operators = workforce(desk, portfolio(ops, desk));
   const reader = createPublicApp(runtime.stores.config, pages.directory, pages.consent, pages.readLocale);
   addConsentRoutes(reader, runtime.stores.config, pages.consent);
-  const endpoints = [
-    serve({ hostname: '127.0.0.1', port: 8899, fetch: reader.fetch }),
-    serve({ hostname: '127.0.0.1', port: 8897, fetch: customer.fetch }),
-    serve({ hostname: '127.0.0.1', port: 8898, fetch: operators.fetch }),
-  ];
+  const endpoints = (
+    [
+      [8899, 'reader', reader.fetch],
+      [8897, 'management', customer.fetch],
+      [8898, 'workforce', operators.fetch],
+    ] as const
+  ).map(([port, name, fetch]) => {
+    const server = createAdaptorServer({ fetch });
+    if (isolated) server.listen('/run/uptimefinch-journey/' + name + '.sock');
+    else server.listen(port, '127.0.0.1');
+    return server;
+  });
   let nextTick = 0;
   const worker = setInterval(() => {
     try {
@@ -127,14 +137,21 @@ if (action === 'sponsor') {
       console.error('Local journey job held. Reconcile pending work before retrying.');
     }
   }, 2000);
-  console.log('Open artifacts/journey-site/tr.html · http://localhost:8897/signup · http://127.0.0.1:8898/staff/login');
+  if (!isolated)
+    console.log(
+      'Open artifacts/journey-site/tr.html · http://localhost:8897/signup · http://127.0.0.1:8898/staff/login'
+    );
   function close() {
     clearInterval(worker);
-    for (const endpoint of endpoints) endpoint.close();
-    history.close();
-    platform.close();
-    runtime.delivery.close();
-    runtime.stores.close();
+    let pending = endpoints.length;
+    for (const endpoint of endpoints)
+      endpoint.close(() => {
+        if (--pending !== 0) return;
+        history.close();
+        platform.close();
+        runtime.delivery.close();
+        runtime.stores.close();
+      });
   }
   process.once('SIGINT', close);
   process.once('SIGTERM', close);

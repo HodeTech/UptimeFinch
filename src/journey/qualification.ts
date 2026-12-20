@@ -3,13 +3,31 @@ import { parseStrictJson } from '../lib/strict-json.ts';
 import { JOINT_CASES, EXTERNAL_OPENING_GATES } from '../services/release.ts';
 import { ensure } from './identity.ts';
 
-const cases = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => prefix + String(i + 1).padStart(2, '0'));
+const cases = (prefix: string, n: number) =>
+  Array.from({ length: n }, (_, i) => prefix + String(i + 1).padStart(2, '0'));
 const stages = [
   [
     'hosted',
     [
       ...cases('J', 14),
       ...cases('R', 12),
+      'owner-uat',
+      'quality-import',
+      'maintenance-triage',
+      'runtime-comparison',
+      'ownership-transfer',
+      'transport',
+      'remediation',
+      'custom-host',
+      'workspace-usability',
+      'incident-delivery',
+      'operational-support',
+      'migration-exit',
+      'staging-impact',
+      'deployment-reversal',
+      'independent-bulletin',
+      'assurance-review',
+      'duty-coverage',
       'region-cost',
       'isolation-restore',
       'identity-recovery',
@@ -23,10 +41,70 @@ const stages = [
   ],
   ['relavium', [...JOINT_CASES, 'scale-relavium', 'paired-revisions', 'relavium-opening', 'first-period']],
   ['learnstack', ['R13', 'scale-learnstack', 'classroom-approval', 'learnstack-opening', 'education-period', 'J15']],
-  ['sandbox', ['seller', 'terms-tax', 'provider', 'checkout', 'reconciliation', 'cancellation-rollback']],
+  [
+    'sandbox',
+    [
+      'seller',
+      'terms-tax',
+      'provider',
+      'price-revision',
+      'checkout',
+      'verified-callbacks',
+      'invoice-documents',
+      'renewal',
+      'settlement',
+      'refund-dispute',
+      'reconciliation',
+      'cancellation-rollback',
+      'provider-migration',
+    ],
+  ],
   ['team', ['pilot-authority', 'J16', 'unit-economics']],
-  ['availability', ['offer-launch', 'offer-team', 'offer-scale', 'localized-terms', 'site-readback']],
+  [
+    'availability',
+    [
+      'offer-launch',
+      'offer-team',
+      'offer-scale',
+      'localized-terms',
+      'support-capacity',
+      'trial-readback',
+      'site-readback',
+    ],
+  ],
 ] as const;
+// One owner for each evidence row. A checklist item can require several observations.
+// External settlement is exercised after the independent zero-charge pilots.
+const requirements: Record<string, readonly string[]> = {
+  'P1-UAT': ['owner-uat', 'quality-import', 'maintenance-triage'],
+  'P1-HOST': ['runtime-comparison', 'identity-recovery', 'J01', 'J02'],
+  'P2-PROOF': ['ownership-transfer', 'J03', 'J04', 'J05'],
+  'P3-TRANSPORT': ['transport', 'observers'],
+  'P3-REVIEW': ['remediation', 'J06', 'J07'],
+  'P4-CONTROL': ['custom-host', 'J08', 'J09'],
+  'P4-INCIDENT': ['incident-delivery', 'J10'],
+  'P4-USABILITY': ['workspace-usability', 'participant-en', 'participant-tr'],
+  'P5-OPS': ['operational-support', 'J11', 'J12', 'J13'],
+  'P5-FINANCE': ['invoice-documents', 'settlement', 'reconciliation'],
+  'P5-EXIT': ['migration-exit', 'J14'],
+  'P6-RUNTIME': [
+    'staging-impact',
+    'deployment-reversal',
+    'assurance-review',
+    'isolation-restore',
+    'region-cost',
+    'R02',
+    'R11',
+    'R12',
+  ],
+  'P6-CONTINUITY': ['independent-bulletin', 'duty-coverage', 'R01', 'R03', 'R04', 'R05', 'R06', 'R07', 'R09', 'R10'],
+  'P6-PRIVACY': ['privacy', 'account-sender', 'subscriber-sender', 'R08'],
+  'P6-RELAVIUM': stages[1][1],
+  'P6-LEARNSTACK': stages[2][1],
+  'P7-PROVIDER': stages[3][1].filter((g) => !['invoice-documents', 'settlement', 'reconciliation'].includes(g)),
+  'P7-TEAM': stages[4][1],
+  'P7-ROLLOUT': stages[5][1],
+};
 type Stage = (typeof stages)[number][0];
 type Source = 'hosted' | 'sandbox' | 'pilot';
 export interface Evidence {
@@ -103,12 +181,19 @@ export function assess(revision: string, now: number, input: string) {
       'learnstack-opening': ['R13', 'classroom-approval', 'scale-learnstack'],
       'education-period': ['learnstack-opening'],
       J15: ['R13', 'classroom-approval', 'scale-learnstack', 'learnstack-opening', 'education-period'],
-      checkout: ['seller', 'terms-tax', 'provider'],
-      reconciliation: ['checkout'],
+      checkout: ['seller', 'terms-tax', 'provider', 'price-revision'],
+      'verified-callbacks': ['checkout'],
+      'invoice-documents': ['checkout'],
+      renewal: ['verified-callbacks'],
+      settlement: ['verified-callbacks'],
+      'refund-dispute': ['settlement'],
+      reconciliation: ['invoice-documents', 'settlement', 'refund-dispute', 'renewal'],
+      'provider-migration': ['reconciliation', 'cancellation-rollback'],
       'cancellation-rollback': ['checkout'],
       J16: ['pilot-authority'],
       'unit-economics': ['J16'],
-      'site-readback': ['offer-launch', 'offer-team', 'offer-scale', 'localized-terms'],
+      'trial-readback': ['offer-launch', 'offer-team', 'offer-scale'],
+      'site-readback': ['trial-readback', 'localized-terms', 'support-capacity'],
     };
     const exceptions = gates.flatMap((gate) => {
       const row = rows.get(gate);
@@ -128,5 +213,26 @@ export function assess(revision: string, now: number, input: string) {
     prior = Math.max(prior, ...gates.map((g) => rows.get(g)?.observed ?? 0));
     return { stage, state: dependency ? 'held' : 'awaiting independent verification', blockedBy, exceptions };
   });
-  return { revision, reports, opening: 'held', liveMail: 'held', collection: 'held', external: EXTERNAL_OPENING_GATES };
+  const checklist = Object.entries(requirements).map(([id, gates]) => {
+    const report = reports.find((r) => r.stage === required.find((row) => row.gate === gates[0])?.stage);
+    ensure(report && gates.every((gate) => required.some((r) => r.gate === gate && r.stage === report.stage)));
+    const outstanding = report.exceptions.filter((e) => gates.includes(e.gate));
+    return {
+      id,
+      stage: report.stage,
+      gates,
+      outstanding,
+      blockedBy: report.blockedBy,
+      state: outstanding.length || report.blockedBy ? 'held' : 'awaiting independent verification',
+    };
+  });
+  return {
+    revision,
+    reports,
+    checklist,
+    opening: 'held',
+    liveMail: 'held',
+    collection: 'held',
+    external: EXTERNAL_OPENING_GATES,
+  };
 }

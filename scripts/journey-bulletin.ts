@@ -1,17 +1,16 @@
-import { serve } from '@hono/node-server';
+import { createAdaptorServer } from '@hono/node-server';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { atomicFile } from '../src/lib/atomic-file.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
 
+declare const PRIVATE_JOURNEY: boolean;
 process.umask(0o077);
 const dir = resolve('data/journey/customer/bulletin');
 const [action, id, ...rest] = process.argv.slice(2);
 if (!action) {
   const reader = new BulletinReader(join(dir, 'public'), Date.now);
-  serve({
-    hostname: '127.0.0.1',
-    port: 8900,
+  const server = createAdaptorServer({
     fetch(req) {
       const url = new URL(req.url);
       if (
@@ -26,7 +25,13 @@ if (!action) {
       return new Response(null, { status: 404 });
     },
   });
-  console.log('Independent fixture bulletin reader on loopback port 8900.');
+  if (typeof PRIVATE_JOURNEY !== 'undefined' && PRIVATE_JOURNEY) {
+    server.listen('/run/uptimefinch-journey/bulletin.sock');
+  } else {
+    server.listen(8900, '127.0.0.1');
+    console.log('Independent fixture bulletin reader on loopback port 8900.');
+  }
+  process.once('SIGTERM', () => server.close());
 } else {
   if (!id || !/^f-[a-f0-9]{32}$/u.test(id) || rest.length || !['enroll', 'withdraw'].includes(action))
     throw new Error('Specify enroll or withdraw and the fixture application id');

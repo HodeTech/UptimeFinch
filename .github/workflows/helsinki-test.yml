@@ -40,6 +40,9 @@ jobs:
           npm ci --ignore-scripts
           npm run qualify:local
           npm run compare:local
+          mkdir "$RUNNER_TEMP/journey"
+          bash infra/hetzner/package-journey.sh "$RUNNER_TEMP/journey"
+          bash infra/hetzner/rehearse-journey.sh "$RUNNER_TEMP/journey"
           npm run coverage
           npm run rehearse:education
           npm run onboarding:check -- --rehearse fixtures/onboarding/{relavium,learnstack}.json

@@ -2,6 +2,8 @@
 
 **Local synthetic candidate · 2026-12-20.** [ADR-12](../decisions/12-journey-candidate.md) · [Acceptance matrix](../roadmap/verification.md#commercial-journey-cases). Keep this on a private workstation. No real addresses, credentials, customer content or DNS changes.
 
+For a separately authorized shared test machine use the [private CX33 package and capacity procedure](shared-journey.md). Helsinki's existing preview routes remain unchanged.
+
 ## Prepare
 
 Run `npm ci --ignore-scripts` and `npm run journey` on Node 22. Open `artifacts/journey-site/tr.html` or `index.html` in a browser. The isolated build routes the three plan cards and calculator to `http://localhost:8897/signup`. The normal website keeps the walkthrough. This harness holds two separate registries and origins in one process. It cannot prove process isolation. State persists under the private ignored `data/journey`. Keep the keys, independent history and both stores together for reconciliation.
@@ -64,6 +66,8 @@ node website/build.mjs
 node --test website/check.mjs
 npm run --silent journey:evidence
 ```
+
+The `checklist` in the report maps required observations to the 19 [commercial acceptance rows](../roadmap/commercial-readiness.md#delivery-phases). Use the current template. An older register with missing observations stays held. For example, a missing settlement blocks P5-FINANCE and subsequent paid decisions while a completed sponsor review can proceed to independent verification. Technical readiness, observability, issuer policy, legal approvals, participant feedback, verified callbacks, settlements and reversals each require their own evidence. The offline report grants no authority.
 
 The evidence report exits 2 when a required observation is missing, expired, out of order or failed. Exit 1 means invalid input. For an offline review use `npm run --silent journey:evidence -- --template` and fill an untracked copy with opaque identifiers, source, distinct owner and reviewer, observed and expiry times in UTC milliseconds and outcome for each gate. Pass the path as the sole argument after `--`. Omit unavailable records. Keep the full commit ID unchanged. An exit of 0 still requires independent inspection and authority. The tool never admits traffic or issues a payment. J15 closes after both sponsored stages, ahead of sandbox and paid pilot review.
 

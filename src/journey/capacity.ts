@@ -1,0 +1,102 @@
+import { parseStrictJson } from '../lib/strict-json.ts';
+
+const interval = 300_000;
+const duration = 72 * 3600_000;
+const MiB = 1024 ** 2;
+const GiB = 1024 * MiB;
+const fields = ['at', 'uptime', 'available', 'total', 'free', 'volume', 'cpu', 'wait', 'steal'] as const;
+type Sample = Record<(typeof fields)[number], number>;
+
+function valid(s: Sample, now: number) {
+  return (
+    s &&
+    Object.keys(s).length === fields.length &&
+    fields.every((k) => Object.hasOwn(s, k) && Number.isSafeInteger(s[k]) && s[k] >= 0) &&
+    s.at > 0 &&
+    s.at <= now &&
+    s.total > 0 &&
+    s.volume > 0 &&
+    s.cpu > 0 &&
+    s.uptime > 0 &&
+    s.available <= s.total &&
+    s.free <= s.volume &&
+    s.wait + s.steal <= s.cpu
+  );
+}
+
+// Linux host counters only. Do not put account names, request data or process lists into samples.
+export function summarizeWindow(input: string, now: number, baseline: boolean) {
+  const rows = input.trim().split('\n');
+  if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw Error('invalid sample set');
+  let prev: Sample | undefined;
+  let first = 0,
+    available = Infinity,
+    free = Infinity,
+    peakWait = 0,
+    peakSteal = 0;
+  const holds = new Set<string>();
+  for (const line of rows) {
+    const s = parseStrictJson(line, 1024, 2) as Sample;
+    if (!valid(s, now)) throw Error('invalid counter');
+    if (!prev) first = s.at;
+    else {
+      const gap = s.at - prev.at;
+      const ticks = s.cpu - prev.cpu;
+      if (
+        gap <= 0 ||
+        ticks <= 0 ||
+        s.uptime <= prev.uptime ||
+        s.wait < prev.wait ||
+        s.steal < prev.steal ||
+        s.wait - prev.wait + s.steal - prev.steal > ticks ||
+        prev.volume !== s.volume ||
+        prev.total !== s.total ||
+        Math.abs(s.uptime - prev.uptime - gap) > 5000
+      )
+        throw Error('discontinuous counters');
+      if (gap > interval + 60_000) holds.add('sample-gap');
+      peakWait = Math.max(peakWait, (100 * (s.wait - prev.wait)) / ticks);
+      peakSteal = Math.max(peakSteal, (100 * (s.steal - prev.steal)) / ticks);
+    }
+    available = Math.min(available, s.available);
+    free = Math.min(free, s.free);
+    if (s.available < 2 * GiB + (baseline ? 512 * MiB : 0)) holds.add('memory');
+    if (s.free - (baseline ? 10 * GiB : 0) < s.volume / 5) holds.add('disk');
+    prev = s;
+  }
+  if (!prev) throw Error('missing counters');
+  if (prev.at - first < duration) holds.add('short-window');
+  return {
+    samples: rows.length,
+    first,
+    last: prev.at,
+    total: prev.total,
+    volume: prev.volume,
+    available,
+    free,
+    peakWait,
+    peakSteal,
+    holds: [...holds],
+  };
+}
+
+export function compareCapacity(before: string, during: string, now: number) {
+  const baseline = summarizeWindow(before, now, true);
+  const shared = summarizeWindow(during, now, false);
+  if (baseline.last >= shared.first || baseline.total !== shared.total || baseline.volume !== shared.volume)
+    throw Error('windows must be sequential on the same machine');
+  return {
+    baseline,
+    shared,
+    headroom: baseline.holds.length || shared.holds.length ? 'held' : 'awaiting operator review',
+    approval: 'held',
+    unverified: [
+      'host identity',
+      'neighbor latency and errors',
+      'restart and pressure history',
+      'disk quota',
+      'publication lag',
+      'restore',
+    ],
+  };
+}
