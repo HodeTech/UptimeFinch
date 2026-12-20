@@ -65,3 +65,11 @@ sudo -u test-uptimefinch /usr/bin/python3 -I /usr/local/libexec/test-deploy/rece
 ```
 
 Recheck the UptimeFinch reader and neighboring services. Keep `current -> ci/active` and the root-owned `baseline` link intact.
+
+## Latest hosted test
+
+**2026-12-20 · `da476e3`.** Both Hostinger authoritative nameservers returned `2.29.222.99` with a 300-second TTL for all three test hosts. The installed services bind only to `127.0.0.1` on 18790–18792. The public endpoints returned the expected 401 challenge without credentials. Authorized reads verified both languages, history, component detail, bulletin, JSON and the absence of staff, subscribe and observation routes on the standalone reader. Both commercial sign-in pages returned 200 after their separate Basic Auth challenges.
+
+Two distinct workforce operators signed in with MFA and approved the synthetic `helsinki-smoke` request. The management portal accepted a newly enrolled customer with MFA and showed the scoped workspace. The test denied a cross-origin write, approval by the requester and reuse of the workforce cookie on the management host. The [commercial runbook](helsinki-commercial.md) documents the shared SQLite permission setup.
+
+The dedicated `test-uptimefinch` receiver published the reader using the pinned SSH host key and preserved the operator baseline. The GitHub test environment holds the matching dedicated key. A manual GitHub dispatch remains pending until the workflow is present on the default branch. The Helsinki evidence covers synthetic data. Production publication, notifications and payments retain their own release gates.

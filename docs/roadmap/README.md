@@ -12,7 +12,7 @@
 | Customer portal, HodeTech back office and public appearance | **Implemented and tested locally.** Separate MFA sessions, independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
 | Sponsorship, capacity and paid lifecycle | **Implemented as a local fixture.** Zero-charge Scale agreements, quota checks, Team billing reconciliation, public export and import preview. | [Commercial test evidence](commercial-implementation.md#local-review-evidence) · [Rehearsal guide](../runbooks/local-commercial.md#rehearse-sponsorship-and-billing-state) |
 
-The Helsinki server has a password-protected synthetic reader from the earlier release. The UptimeFinch test hosts and commercial portals still need [activation and verification](../runbooks/helsinki-preview.md). The [production status release](verification.md) awaits its own evidence.
+The Helsinki server runs a password-protected reader and separate customer and workforce portals under `uptimefinch.com`. The [hosted test record](../runbooks/helsinki-preview.md#latest-hosted-test) covers the independent reader and synthetic customer placement. The [production status release](verification.md) awaits its own evidence.
 
 ## What still needs production evidence
 
