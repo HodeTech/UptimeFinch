@@ -51,8 +51,9 @@ test('workforce and customer portals rehearse private setup through separate ses
     { email: `one@${name}.example`, displayName: 'First local operator' },
     { email: `two@${name}.example`, displayName: 'Second local operator' },
   ] as const;
-  const [initiator, reviewer] = await platform.access.bootstrap(PLATFORM_SCOPE.orgId, accounts('platform'));
-  assert.ok(initiator && reviewer);
+  const [initiator, reviewer, custodian] = await platform.access.bootstrapLocalCustody(PLATFORM_SCOPE.orgId,
+    [...accounts('platform'), { email: 'three@platform.example', displayName: 'Custodian' }], true, () => {});
+  assert.ok(initiator && reviewer && custodian);
   async function login(access: StaffAccess, account: typeof initiator) {
     assert.ok(account);
     const challenge = await access.beginLogin(account.email, account.password);
@@ -67,6 +68,17 @@ test('workforce and customer portals rehearse private setup through separate ses
   const actor = auth(adminOrigin, 'uptimefinch-platform-local', author.token);
   const verifier = auth(adminOrigin, 'uptimefinch-platform-local', approver.token);
   const url = `${adminOrigin}/staff/setup/review-case`;
+  const helper = await login(platform.access, custodian);
+  const helperHeaders = auth(adminOrigin, 'uptimefinch-platform-local', helper.token);
+  platform.access.assignRecovery(initiator.id, [reviewer.id, custodian.id]);
+  const landing = await backOffice.request(`${adminOrigin}/staff?lang=tr`, { headers: helperHeaders });
+  assert.equal(landing.headers.get('location'), '/staff/custody/claim?lang=tr');
+  const claim = adminOrigin + landing.headers.get('location');
+  assert.match(await (await backOffice.request(claim, { headers: helperHeaders })).text(), /Kodumu al/u);
+  assert.equal((await backOffice.request(claim, { method: 'POST', headers: helperHeaders, body: new URLSearchParams({
+    csrf: helper.session.csrf, code: totpCode(custodian.totpSecret, now), subject: initiator.id,
+  }) })).status, 200);
+  assert.equal((await backOffice.request(url, { headers: helperHeaders })).status, 403);
   runtime.registry.addPlacementSlot('fixture-capacity');
   const reserved = structuredClone(manifest);
   reserved.page.hostname = config.serviceHost;

@@ -57,7 +57,8 @@ export class Retirement {
       ORDER BY r.requested_at,r.id LIMIT 30`, [scope.envId]);
   }
 
-  reviewDeletion(session: StaffSession, envId: string, requestId: string): void {
+  reviewDeletion(session: StaffSession, envId: string, requestId: string, purpose: string): void {
+    if (purpose !== 'erasure' && purpose !== 'retention') throw new AppError(422, 'invalid', 'select a review purpose');
     this.stores.registry.transaction(() => {
       const scope = this.privacyScope(session, envId);
       this.staff.requireFresh(session);
@@ -68,7 +69,7 @@ export class Retirement {
         if (!request) throw new AppError(404, 'missing', 'deletion request unavailable');
         this.audit.record({ scope: { ...scope, pageId: request.page_id }, actor: { type: 'staff', id: session.userId },
           action: 'retirement.deletion-reviewed', targetType: 'privacy-request', targetId: requestId,
-          outcome: 'allowed', detail: { purpose: 'deletion-review' } });
+          outcome: 'allowed', detail: { purpose } });
       });
     });
   }

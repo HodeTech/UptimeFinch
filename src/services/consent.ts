@@ -239,12 +239,12 @@ export class Consent {
       const epoch = current ? current.enrollment_epoch + (current.active === 1 ? 0 : 1) : 1;
       const withdrawal = this.withdrawalToken(proof.envId, proof.pageId, id, epoch);
       const digest = this.digest('manage', proof.envId, proof.pageId, managementToken);
-      db.run(`INSERT INTO subscriptions (id,page_id,address_digest,contact_cipher,generation,management_digest,active,enrollment_epoch,withdrawal_digest)
-        VALUES (?,?,?,?,?,?,1,?,?) ON CONFLICT(page_id,address_digest) DO UPDATE SET contact_cipher=excluded.contact_cipher,
+      db.run(`INSERT INTO subscriptions (id,page_id,address_digest,contact_cipher,generation,management_digest,active,enrollment_epoch,withdrawal_digest,visible_after_revision)
+        VALUES (?,?,?,?,?,?,1,?,?,(SELECT projection_revision FROM pages WHERE id=?)) ON CONFLICT(page_id,address_digest) DO UPDATE SET contact_cipher=excluded.contact_cipher,
         generation=excluded.generation,management_digest=excluded.management_digest,active=1,revoked_at=NULL,purge_at=NULL,
-        enrollment_epoch=excluded.enrollment_epoch,withdrawal_digest=excluded.withdrawal_digest`,
+        enrollment_epoch=excluded.enrollment_epoch,withdrawal_digest=excluded.withdrawal_digest,visible_after_revision=excluded.visible_after_revision`,
       [id, proof.pageId, row.address_digest, row.contact_cipher, generation, digest, epoch,
-        this.digest('withdrawal-lookup', proof.envId, proof.pageId, withdrawal)]);
+        this.digest('withdrawal-lookup', proof.envId, proof.pageId, withdrawal), proof.pageId]);
       db.run('UPDATE consent_generations SET revoked_at = ? WHERE subscription_id = ? AND revoked_at IS NULL', [now, id]);
       db.run('INSERT INTO consent_generations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL)', [
         id, generation, Number(options.pageWide), JSON.stringify(options.keys), Number(options.incidents), Number(options.maintenance),
@@ -395,7 +395,7 @@ export class Consent {
       const now = this.stores.config.clock();
       const generation = row.generation + 1;
       const token = this.managementToken(proof.envId, proof.pageId, row.id, generation);
-      if (db.run('UPDATE subscriptions SET generation=?,management_digest=? WHERE id=? AND generation=? AND active=1',
+      if (db.run('UPDATE subscriptions SET generation=?,management_digest=?,visible_after_revision=(SELECT projection_revision FROM pages WHERE id=subscriptions.page_id) WHERE id=? AND generation=? AND active=1',
         [generation, this.digest('manage', proof.envId, proof.pageId, token), row.id, row.generation]).changes !== 1) return undefined;
       db.run(`INSERT INTO consent_generations SELECT subscription_id,?,?,?,?,?,?,policy,binding_id,binding_generation,?,?,NULL
         FROM consent_generations WHERE subscription_id=? AND generation=?`,

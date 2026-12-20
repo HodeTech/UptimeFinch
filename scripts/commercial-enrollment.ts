@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { loadConfigFromEnv } from '../src/config.ts';
+import type { Database } from '../src/db/database.ts';
 import { safeDataPath, StoreManager } from '../src/db/stores.ts';
 import { isContractId } from '../src/domain/contracts.ts';
 import { atomicFile, fsyncDirectory } from '../src/lib/atomic-file.ts';
@@ -12,6 +13,12 @@ import { StaffAccess } from '../src/services/staff.ts';
 
 const [action, ...args] = process.argv.slice(2);
 
+
+function verifyStore(db: Database) {
+  if (db.get<{ quick_check: string }>('PRAGMA quick_check')?.quick_check !== 'ok' || db.get('PRAGMA foreign_key_check')) {
+    throw new Error('private store did not pass integrity checks');
+  }
+}
 
 async function enroll(access: StaffAccess, orgId: string, workforce: boolean, requireReady?: () => void): Promise<void> {
   const identity = (number: number) => ({
@@ -44,12 +51,22 @@ async function enroll(access: StaffAccess, orgId: string, workforce: boolean, re
   process.stdout.write(`Synthetic enrollment files saved in ${output}.\n`);
 }
 
-if (action === 'platform' && args.length === 0) {
+if ((action === 'platform' || action === 'verify-platform') && args.length === 0) {
   const platform = createPlatformRuntime();
   try {
     const db = platform.access.stores.registry;
-    db.run('INSERT OR IGNORE INTO organizations VALUES (?,?,?)', [PLATFORM_SCOPE.orgId, 'Platform operations', utcNow(platform.access.stores.config.clock)]);
-    await enroll(platform.access, PLATFORM_SCOPE.orgId, true);
+    verifyStore(db);
+    if (action === 'verify-platform') {
+      const admins = db.get<{ total: number }>(`SELECT COUNT(DISTINCT u.id) AS total FROM staff_users u
+        JOIN role_grants g ON g.user_id=u.id JOIN local_enrollment_batches b ON b.org_id=g.org_id
+        WHERE u.home_org_id=? AND g.org_id=u.home_org_id AND u.status='active' AND u.recovery_pending=0
+        AND g.role='org_admin' AND g.active=1 AND g.expires_at>? AND g.product_id IS NULL AND g.env_id IS NULL AND g.page_id IS NULL`,
+      [PLATFORM_SCOPE.orgId, utcNow(platform.access.stores.config.clock)]);
+      if (!admins || admins.total < 2) throw new Error('restore workforce quorum before upgrading');
+    } else {
+      db.run('INSERT OR IGNORE INTO organizations VALUES (?,?,?)', [PLATFORM_SCOPE.orgId, 'Platform operations', utcNow(platform.access.stores.config.clock)]);
+      await enroll(platform.access, PLATFORM_SCOPE.orgId, true);
+    }
   } finally { platform.close(); }
 } else if (action === 'bulletin' && args.length === 1 && isContractId(args[0])) {
   const config = loadConfigFromEnv();
@@ -83,6 +100,14 @@ if (action === 'platform' && args.length === 0) {
   try {
     if (action === 'capacity') {
       const registry = new Registry(stores, audit);
+      verifyStore(stores.registry);
+      for (const envId of stores.listActiveEnvironmentIds()) {
+        const environment = stores.getActiveEnvironmentInfo(envId);
+        if (!environment || registry.placementState(environment.orgId, envId) !== 'ready') {
+          throw new Error('an existing private workspace is unavailable');
+        }
+        verifyStore(stores.environment(envId));
+      }
       stores.registry.transaction(() => args.forEach((id) => registry.addPlacementSlot(id)));
       process.stdout.write('Synthetic capacity registered.\n');
     } else {
@@ -101,6 +126,6 @@ if (action === 'platform' && args.length === 0) {
     }
   } finally { stores.close(); }
 } else {
-  process.stderr.write('Usage: node --import tsx scripts/commercial-enrollment.ts platform | capacity SLOT [...] | customer ORGANIZATION | bulletin ENVIRONMENT\n');
+  process.stderr.write('Usage: node --import tsx scripts/commercial-enrollment.ts platform | verify-platform | capacity SLOT [...] | customer ORGANIZATION | bulletin ENVIRONMENT\n');
   process.exitCode = 1;
 }

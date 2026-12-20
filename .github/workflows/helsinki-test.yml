@@ -44,6 +44,7 @@ jobs:
           node website/build.mjs
           node --test website/check.mjs
           bash infra/hetzner/package-preview.sh "$RUNNER_TEMP/test.tar"
+          bash infra/hetzner/check-reader.sh "$RUNNER_TEMP/test.tar"
           mkdir "$RUNNER_TEMP/portals"
           bash infra/hetzner/package-commercial-test.sh "$RUNNER_TEMP/portals"
       - name: Check workflows, units and private portal installation
@@ -119,7 +120,10 @@ jobs:
         run: |
           set -euo pipefail
           for host in test-status.uptimefinch.com test-management.uptimefinch.com test-admin.uptimefinch.com; do
-            status=$(curl -q -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' "https://$host/")
+            status=$(curl -q -sS --max-time 15 --retry 2 -D "$RUNNER_TEMP/challenge" -o /dev/null -w '%{http_code}' "https://$host/")
+            if [[ "$host" == test-status.uptimefinch.com ]]; then
+              grep -Eiq '^X-UptimeFinch-Proxy: loopback-v1[[:space:]]*$' "$RUNNER_TEMP/challenge"
+            fi
             test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
           done
       - name: Publish using the dedicated test identity
@@ -145,7 +149,10 @@ jobs:
         run: |
           set -euo pipefail
           for host in test-status.uptimefinch.com test-management.uptimefinch.com test-admin.uptimefinch.com; do
-            status=$(curl -q -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' "https://$host/")
+            status=$(curl -q -sS --max-time 15 --retry 2 -D "$RUNNER_TEMP/challenge" -o /dev/null -w '%{http_code}' "https://$host/")
+            if [[ "$host" == test-status.uptimefinch.com ]]; then
+              grep -Eiq '^X-UptimeFinch-Proxy: loopback-v1[[:space:]]*$' "$RUNNER_TEMP/challenge"
+            fi
             test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
           done
           echo "Published $GITHUB_SHA to Helsinki test." >> "$GITHUB_STEP_SUMMARY"

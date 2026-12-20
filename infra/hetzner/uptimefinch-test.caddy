@@ -1,5 +1,6 @@
 test-status.uptimefinch.com {
 	header {
+		X-UptimeFinch-Proxy "loopback-v1"
 		Strict-Transport-Security "max-age=86400"
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"

@@ -24,6 +24,9 @@ const server = serve({
     const fallback = hosts.get(host);
     if (!fallback || !bindings.find(host)) return new Response(null, { status: 404 });
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+    // The synthetic reader also serves the receiver's direct loopback health check.
+    // Missing proxy metadata shares one local rate bucket. No writer routes exist here.
+    if (!request.headers.has('X-Real-IP')) request.headers.set('X-Real-IP', '127.0.0.1');
     const response = url.pathname === '/bulletin' ? bulletin.read(fallback) : await app.fetch(request, environment);
     if (!response) return new Response(null, { status: 404 });
     const headers = new Headers(response.headers);

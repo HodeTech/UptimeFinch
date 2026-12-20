@@ -265,13 +265,15 @@ test('staff browser journey uses a host-only cookie and guarded update requests'
   const saved = await f.staffApp.request(`${workspace}/submit`, { method: 'POST', headers: { ...headers, cookie },
     body: new URLSearchParams({ csrf: workspaceCsrf, decision: 'commit', version: '0', intent: 'draft-maintenance',
       body: JSON.stringify({ ...command, action: 'draft', report: 'draft-maintenance', stage: 'scheduled', next: null,
-        reason: 'maintenance', begins: '2026-12-01T11:00:00Z', ends: '2026-12-01T12:00:00Z' }) }) });
+        reason: 'maintenance', impact: 'degraded', until: '2026-12-01T10:30:00Z', begins: '2026-12-01T11:00:00Z', ends: '2026-12-01T12:00:00Z' }) }) });
   assert.equal(saved.status, 303);
   const confirmation = await f.staffApp.request(new URL(saved.headers.get('location')!, origin).toString(), { headers: { cookie } });
   assert.match(await confirmation.text(), /role="status">\s*<strong>Private draft saved<\/strong>/u);
   const loaded = await f.staffApp.request(`${workspace}?report=draft-maintenance&draft=1`, { headers: { cookie } });
   const loadedHtml = await loaded.text();
   assert.match(loadedHtml, /<details class="form-extras" open>/u);
+  assert.match(loadedHtml, /value="degraded" selected/u);
+  assert.match(loadedHtml, /name="until" value="2026-12-01T10:30:00Z"/u);
   assert.match(loadedHtml, /name="begins" value="2026-12-01T11:00:00Z"/u);
   assert.match(loadedHtml, /name="ends" value="2026-12-01T12:00:00Z"/u);
   const refused = await f.staffApp.request(`${origin}/v1/pages/${f.alpha.pageId}/updates?env=${f.alpha.envId}`, {
@@ -996,8 +998,13 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.equal(requests.status, 200);
   const requestId = /name="request" value="([^"]+)"/u.exec(await requests.text())?.[1];
   assert.ok(requestId);
-  assert.equal((await f.staffApp.request(privacyUrl, { method: 'POST', headers: headers(privacyLogin),
-    body: new URLSearchParams({ csrf: privacyLogin.session.csrf, request: requestId }) })).status, 303);
+  const retiredReview = (purpose: string) => f.staffApp.request(privacyUrl, { method: 'POST', headers: headers(privacyLogin),
+    body: new URLSearchParams({ csrf: privacyLogin.session.csrf, request: requestId, purpose }) });
+  assert.equal((await retiredReview('')).status, 422);
+  assert.equal((await retiredReview('other')).status, 422);
+  assert.equal((await retiredReview('erasure')).status, 303);
+  assert.ok(f.stores.environment(f.alpha.envId).get(
+    "SELECT 1 FROM audit_events WHERE action='retirement.deletion-reviewed' AND json_extract(detail_json,'$.purpose')='erasure'"));
   assert.equal(f.stores.environment(f.alpha.envId).get<{ reviewer_id: string }>('SELECT reviewer_id FROM privacy_requests')?.reviewer_id, privacy.id);
   assert.ok(f.archives.read(f.alpha.envId, archive.revision));
   cpSync(f.config.archiveDir, backup.config.archiveDir, { recursive: true });

@@ -34,7 +34,9 @@ workforce=uptimefinch-test-workforce
 units=("$manager.service" "$workforce.service")
 paths=("$env_root" "$data_dir" "$workforce_dir" "$caddy_file" "$tmpfile" "$app_root/current"
        "/etc/systemd/system/$manager.service" "/etc/systemd/system/$workforce.service")
+enrollment=platform
 if [[ -L "$app_root/current" ]]; then
+  enrollment=verify-platform
   for directory in "$data_dir" "$workforce_dir"; do
     registry=$directory/registry.sqlite
     [[ -d "$directory" && ! -L "$directory" && -f "$registry" && ! -L "$registry" && -s "$registry" ]] || {
@@ -87,13 +89,16 @@ check_service() {
   return 1
 }
 saved=0
+start_attempted=0
 rollback() {
   local status=$? file
   trap - EXIT
   set +e
   if (( saved )); then
-    systemctl stop "${units[@]}" || { echo "Rollback paused. Stop writers before restoring $backup." >&2; exit 1; }
-    systemctl disable "${units[@]}"
+    if (( start_attempted )); then
+      systemctl stop "${units[@]}" || { echo "Rollback paused. Stop writers before restoring $backup." >&2; exit 1; }
+      systemctl disable "${units[@]}"
+    fi
     for file in "${paths[@]}"; do
       if [[ -e "$file" || -L "$file" ]]; then
         mkdir -p "$backup/failed$(dirname "$file")"
@@ -183,12 +188,13 @@ run_enrollment() (
 )
 unset UPTIMEFINCH_SECRET UPTIMEFINCH_DATA_DIR UPTIMEFINCH_PLATFORM_SECRET
 run_enrollment "$manager" "$env_root/management.env" capacity test-a test-b test-c test-d test-e test-f
-run_enrollment "$workforce" "$env_root/workforce.env" platform
+run_enrollment "$workforce" "$env_root/workforce.env" "$enrollment"
 for unit in "${units[@]}"; do install -m 0644 "./$unit" "/etc/systemd/system/$unit"; done
 systemd-analyze verify "${units[@]/#//etc/systemd/system/}"
 ln -s "$release" "$app_root/.next-$$"
 mv -Tf "$app_root/.next-$$" "$app_root/current"
 systemctl daemon-reload
+start_attempted=1
 systemctl start "${units[@]}"
 check_service 18790 "$management_host" 'Staff sign-in'
 check_service 18791 "$workforce_host" 'Workforce sign-in'

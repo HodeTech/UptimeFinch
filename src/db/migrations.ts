@@ -901,4 +901,9 @@ CREATE TABLE delivery_feedback (
   { version: 18, name: 'audit_protection', sql: auditGuardSql },
   { version: 19, name: 'verification_and_delivery', sql: deliverySql },
   { version: 20, name: 'editorial_and_evidence', sql: evidenceSql },
+  {
+    version: 21, name: 'publication_consent_order',
+    sql: `ALTER TABLE subscriptions ADD COLUMN visible_after_revision INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE updates ADD COLUMN released_revision INTEGER;`,
+  },
 ];

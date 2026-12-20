@@ -44,6 +44,7 @@ interface ApprovedUpdate extends PublicUpdateRow {
   page_id: string;
   report_id: string;
   released_at: number;
+  released_revision: number | null;
   delivery_cursor: string | null;
   masked_at: string | null;
   created_at: string;
@@ -186,7 +187,9 @@ export class Delivery {
           const batch = db.all<Recipient>(`SELECT s.*,g.keys_json,g.page_wide,g.incidents,g.maintenance,g.lang,g.binding_id,g.binding_generation,g.verified_at
             FROM subscriptions s JOIN consent_generations g ON g.subscription_id=s.id AND g.generation=s.generation
             WHERE s.page_id=? AND s.id>? AND s.active=1 AND g.revoked_at IS NULL AND g.verified_at<=?
-            ORDER BY s.id LIMIT 100`, [update.page_id, update.delivery_cursor ?? '', publishedAt]);
+            AND CASE WHEN ? IS NULL THEN g.verified_at<? ELSE s.visible_after_revision<? END
+            ORDER BY s.id LIMIT 100`, [update.page_id, update.delivery_cursor ?? '', publishedAt,
+            update.released_revision, publishedAt, update.released_revision]);
           for (const recipient of batch) {
             const consentKeys = JSON.parse(recipient.keys_json) as string[];
             const matched = isMaintenance ? recipient.maintenance : recipient.incidents;

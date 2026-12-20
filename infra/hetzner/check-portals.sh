@@ -13,7 +13,11 @@ for file in uptimefinch-test uptimefinch-management-test uptimefinch-admin-test;
   touch "/etc/caddy/private/$file.users"
 done
 export PATH=/mock:$PATH
-for tool in ss systemd-analyze; do ln -s /bin/true "/mock/$tool"; done
+ln -s /bin/true /mock/ss
+cat > /mock/systemd-analyze <<'MOCK'
+#!/bin/bash
+[[ ! -f /reject-unit ]]
+MOCK
 cat > /mock/caddy <<'MOCK'
 #!/bin/bash
 if [[ -f /reject ]]; then unlink /reject; exit 1; fi
@@ -50,6 +54,7 @@ case "$op" in
     done;;
   stop)
     for unit in "$@"; do
+      [[ -e "/etc/systemd/system/$unit" && -f "/run/$unit.pid" ]] || exit 5
       if [[ -f "/run/$unit.pid" ]]; then
         kill "$(<"/run/$unit.pid")" || true
         unlink "/run/$unit.pid"
@@ -59,6 +64,10 @@ case "$op" in
 esac
 MOCK
 chmod +x /mock/{curl,caddy,systemctl,systemd-tmpfiles}
+touch /reject-unit
+if bash install-commercial-test.sh; then exit 1; fi
+[[ ! -e /etc/uptimefinch-helsinki && ! -e /var/lib/uptimefinch-helsinki && ! -e /run/uptimefinch-commercial-maintenance ]]
+unlink /reject-unit
 bash install-commercial-test.sh
 root=/etc/uptimefinch-helsinki
 current=/opt/relavium-previews/uptimefinch-commercial/current
@@ -88,6 +97,7 @@ next_candidate() {
 before=$(sha256sum "$root"/*.env)
 sed -i 's/test-management.uptimefinch.com/test-management.uptimefinch.relavium.ai/' "$root/management.env"
 next_candidate 1
+mv "$workforce/enrollment" /private-handoff
 mv "$workforce/registry.sqlite" /missing-registry
 if bash install-commercial-test.sh; then exit 1; fi
 [[ ! -e "$workforce/registry.sqlite" ]]
@@ -97,8 +107,23 @@ bash install-commercial-test.sh
 check_placement
 link=$(readlink "$current")
 next_candidate 2
+units=(uptimefinch-test-workforce.service uptimefinch-test-management.service)
+systemctl stop "${units[@]}"
+mv "$customer/environments/relavium-review.sqlite" /missing-environment
+if bash install-commercial-test.sh; then exit 1; fi
+[[ $(readlink "$current") == "$link" && ! -e "$customer/environments/relavium-review.sqlite" ]]
+mv /missing-environment "$customer/environments/relavium-review.sqlite"
+systemctl start "${units[@]}"
+for _ in {1..20}; do
+  if curl -q -fs -H 'Host: test-management.uptimefinch.com' http://127.0.0.1:18790/staff/login >/dev/null; then break; fi
+  sleep 1
+done
+check_placement
 touch /reject
 if bash install-commercial-test.sh; then exit 1; fi
 [[ $(readlink "$current") == "$link" && $(sha256sum "$root"/*.env) == "$before" ]]
+[[ ! -e /reject && ! -e /run/uptimefinch-commercial-maintenance && ! -e "$workforce/enrollment" ]]
+curl -q -fsS -H 'Host: test-management.uptimefinch.com' http://127.0.0.1:18790/staff/login | grep -q 'Staff sign-in'
+curl -q -fsS -H 'Host: test-admin.uptimefinch.com' http://127.0.0.1:18791/staff/login | grep -q 'Workforce sign-in'
 check_placement
 echo 'Verified isolated portal installation, placement, upgrade and rollback.'

@@ -290,7 +290,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const form = await readForm(c, 4_096);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     const env = c.req.param('env');
-    retirement.reviewDeletion(session, env, field(form, 'request'));
+    retirement.reviewDeletion(session, env, field(form, 'request'), field(form, 'purpose'));
     return c.redirect(`/staff/environments/${env}/retired-privacy`, 303);
   });
   function workspace(c: Context, session: StaffSession, env: string, pageId: string, submitted?: Record<string, unknown>, message?: string, conflict = false) {
@@ -307,7 +307,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const pending = db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM projection_requests WHERE page_id = ? AND status = 'pending'`, [pageId]);
     const timeline = mayDraft ? db.all<{
       report: string; revision: number; action: string; stage: string; keys_json: string; text: string; lang: 'en' | 'tr';
-      reason: string; next_at: string | null; created_at: string; source_revision: number | null; begins_at: string | null; ends_at: string | null;
+      impact: string | null; until_at: string | null; reason: string; next_at: string | null; created_at: string; source_revision: number | null; begins_at: string | null; ends_at: string | null;
     }>(`SELECT r.key AS report, u.* FROM updates u JOIN reports r ON u.report_id = r.id
       WHERE u.env_id = ? AND u.page_id = ? ORDER BY u.created_at DESC, u.rowid DESC LIMIT 50`, [env, pageId]) : [];
     const selected = timeline.find((entry) => entry.action === 'draft' && entry.report === c.req.query('report') &&
@@ -322,10 +322,10 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
           : 'The selected services may be interrupted during planned maintenance.' } : {};
     const draft = submitted ?? (selected ? {
       stage: selected.stage, report: selected.report, keys: JSON.parse(selected.keys_json) as string[], lang: selected.lang,
-      reason: selected.reason, text: selected.text, next: selected.next_at,
+      impact: selected.impact, until: selected.until_at, reason: selected.reason, text: selected.text, next: selected.next_at,
       sourceRevision: selected.source_revision, begins: selected.begins_at, ends: selected.ends_at,
     } : initial);
-    const showExtras = draft.begins || draft.ends || draft.sourceRevision != null ||
+    const showExtras = draft.impact || draft.until || draft.begins || draft.ends || draft.sourceRevision != null ||
       draft.stage === 'scheduled' || draft.action === 'correct' || draft.action === 'translate';
     const value = (key: string) => escapeHtml(typeof draft[key] === 'string' || typeof draft[key] === 'number' ? String(draft[key]) : '');
     const pick = (key: string, match: string) => draft[key] === match ? ' selected' : '';
@@ -391,9 +391,13 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="field"><label for="restore-reference">Approval ID</label><input id="restore-reference" name="approval"></div>
       <button name="action" value="request">Request review</button> <button name="action" value="approve">Second approval</button>
       <button name="action" value="apply">Release reviewed audience</button></form></section>` : '';
+    const uncertain = isAdministrator ? db.all<{ id: string; reason: string | null; updated_at: number }>(
+      "SELECT id,reason,updated_at FROM delivery_intents WHERE state='uncertain' AND page_id=? ORDER BY updated_at,id LIMIT 100", [pageId]) : [];
     const deliveryPanel = isAdministrator ? `<details class="card operation-group"><summary>Local mail control</summary><form method="post" action="${workspace}/delivery">
       ${hidden('csrf', session.csrf)}<div class="field"><label for="send-approval">Approval ID</label><input id="send-approval" name="approval"></div>
-      <div class="field"><label for="reconcile-intent">Uncertain intent ID</label><input id="reconcile-intent" name="intent"></div>
+      <div class="field"><label for="reconcile-intent">Uncertain deliveries on this page</label>
+      <select id="reconcile-intent" name="intent"><option value="">${uncertain.length ? 'Select a delivery' : 'No uncertain deliveries'}</option>
+      ${uncertain.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.id)} · ${escapeHtml(item.reason ?? 'uncertain')} · ${formatUtc(Math.floor(item.updated_at / 1000) * 1000)}</option>`).join('')}</select></div>
       <p><button name="action" value="hold">Hold sends</button> <button name="action" value="reconcile">Check local receipt</button></p>
       <p>If the receipt is permanently unavailable, two administrators can abandon this intent. It will never be retried.</p>
       <p><button name="action" value="request-abandon">Request abandonment</button>
@@ -473,7 +477,11 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <div class="grid"><div class="field"><label for="reason">Reason</label><select id="reason" name="reason">${EDITORIAL_REASONS.map((reason) => `<option value="${reason}"${pick('reason', reason)}>${reason.replace(/-/gu, ' ')}</option>`).join('')}</select></div>
       <div class="field"><label for="next">Next update in UTC</label><input id="next" name="next" value="${value('next')}" aria-describedby="utc-format">
       <small id="utc-format">YYYY-MM-DDTHH:MM:SSZ. Leave empty for resolved or scheduled reports.</small></div></div>
-      <details class="form-extras"${showExtras ? ' open' : ''}><summary>Maintenance times and source revision</summary>
+      <details class="form-extras"${showExtras ? ' open' : ''}><summary>Maintenance, reported impact and source revision</summary>
+      <div class="grid"><div class="field"><label for="impact">Reported impact</label><select id="impact" name="impact">
+      <option value="">No override</option>${['unknown','degraded','down'].map(state => `<option value="${state}"${pick('impact', state)}>${state}</option>`).join('')}</select></div>
+      <div class="field"><label for="until">Impact expires in UTC</label><input id="until" name="until" value="${value('until')}" aria-describedby="impact-format"></div></div>
+      <small id="impact-format">Use both fields for a temporary report of up to one hour. Keep the exact source values when translating.</small>
       <div class="grid"><div class="field"><label for="begins">Maintenance starts in UTC</label><input id="begins" name="begins" value="${value('begins')}" aria-describedby="maintenance-format"></div>
       <div class="field"><label for="ends">Maintenance ends in UTC</label><input id="ends" name="ends" value="${value('ends')}" aria-describedby="maintenance-format"></div></div>
       <small id="maintenance-format">YYYY-MM-DDTHH:MM:SSZ</small>
@@ -686,6 +694,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const form = await readForm(c, MAX_FORM);
     access.checkMutation(session, c.req.header('origin'), field(form, 'csrf'));
     const source = field(form, 'source');
+    const impact = field(form, 'impact');
+    const until = field(form, 'until');
     const begins = field(form, 'begins');
     const ends = field(form, 'ends');
     const action = field(form, 'action');
@@ -693,6 +703,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
     const command = {
       schema: '1.0', action, report: suppliedReference || (action === 'draft' || action === 'publish' ? `update-${randomBytes(16).toString('hex')}` : ''), stage: field(form, 'stage'),
       keys: form.getAll('keys'), lang: field(form, 'lang'), text: field(form, 'text'), notify: field(form, 'notify') === 'yes',
+      ...(impact || until ? { impact, until } : {}),
       reason: field(form, 'reason'), next: field(form, 'next') || null, ...(source ? { sourceRevision: Number(source) } : {}), ...(begins || ends ? { begins, ends } : {}),
     };
     try { validateEditorialCommandV1(command); }
@@ -719,6 +730,7 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       <section class="card notice${maintenance ? ' maintenance' : ''}"><h2 lang="${command.lang}">${escapeHtml(stageLabel(command.stage, command.lang))}</h2>
       <p>${escapeHtml(affected.join(', '))}</p><p lang="${command.lang}" class="notice-copy">${escapeHtml(command.text)}</p>
       ${command.beginsAt !== undefined && command.endsAt !== undefined ? `<p>Maintenance ${timeTag(formatUtc(command.beginsAt))} – ${timeTag(formatUtc(command.endsAt))}</p>` : ''}
+      ${command.impact && command.untilAt !== undefined ? `<p>Reported impact <strong>${escapeHtml(command.impact)}</strong> until ${timeTag(formatUtc(command.untilAt))}</p>` : ''}
       ${command.nextAt !== null ? `<p>Next update ${timeTag(formatUtc(command.nextAt))}</p>` : ''}
       <p>${command.notify ? 'Subscriber notice requested' : 'Subscriber notice disabled'}</p>
       <details><summary>Submission details</summary>

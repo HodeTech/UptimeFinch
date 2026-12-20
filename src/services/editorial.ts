@@ -113,6 +113,15 @@ function countEditorialAttempt(db: Database, pageId: string, actor: string, now:
   });
 }
 
+export function closeMaskedMaintenance(db: Database, pageId: string, at: string): void {
+  db.run(`UPDATE reports SET status='closed',closed_at=?,updated_at=?
+    WHERE page_id=? AND kind='maintenance' AND status='open' AND (
+      SELECT masked_at FROM updates WHERE report_id=reports.id AND public_visible=1 AND action<>'translate'
+      AND logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=reports.id AND action='publish' ORDER BY revision DESC LIMIT 1)
+      ORDER BY revision DESC LIMIT 1
+    ) IS NOT NULL`, [at, at, pageId]);
+}
+
 export class Editorial {
   constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService,
     private readonly files: SnapshotFiles) {}
@@ -140,12 +149,7 @@ export class Editorial {
           WHERE u.report_id=? AND u.public_visible=1
         ) UPDATE updates SET masked_at=COALESCE(masked_at,?) WHERE report_id=? AND revision IN descendants RETURNING revision`,
         [root, row.report_id, at, row.report_id]);
-        db.run(`UPDATE reports SET status='closed',closed_at=?,updated_at=?
-          WHERE id=? AND kind='maintenance' AND status='open' AND (
-            SELECT masked_at FROM updates WHERE report_id=reports.id AND public_visible=1 AND action<>'translate'
-            AND logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=reports.id AND action='publish' ORDER BY revision DESC LIMIT 1)
-            ORDER BY revision DESC LIMIT 1
-          ) IS NOT NULL`, [at, at, row.report_id]);
+        closeMaskedMaintenance(db, scope.pageId, at);
         db.run('UPDATE pages SET editorial_version=editorial_version+1 WHERE id=?', [scope.pageId]);
         requestProjection(this.stores, scope, 'privacy-mask');
         this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'editorial.mask', targetType: 'update',

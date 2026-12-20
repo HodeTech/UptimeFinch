@@ -5,11 +5,12 @@ import type { Database, SqlValue } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { envDatabasePath } from '../config.ts';
 import { ensureDirectory, safeDataPath } from '../db/stores.ts';
-import { DAY_MS, HOUR_MS, MINUTE_MS } from '../domain/time.ts';
+import { DAY_MS, HOUR_MS, MINUTE_MS, formatUtc } from '../domain/time.ts';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { AuditService } from './audit.ts';
+import { closeMaskedMaintenance } from './editorial.ts';
 import { SnapshotFiles } from './snapshots.ts';
 import { Suppression } from './suppression.ts';
 import { cleanNotices, LocalMailSink } from './mail.ts';
@@ -245,6 +246,8 @@ export class Archives {
       for (const trigger of triggers) db.exec(trigger.sql);
       const now = target.config.clock();
       const contactsHeld = db.run('UPDATE subscriptions SET active=0,contact_cipher=NULL,revoked_at=?,purge_at=? WHERE active=1 OR contact_cipher IS NOT NULL', [now, now]).changes;
+      // A post-checkpoint proof from the source must never name a new enrollment at the target.
+      db.run("UPDATE subscriptions SET address_digest='retired:'||id,management_digest=NULL,withdrawal_digest=NULL");
       db.run('UPDATE consent_generations SET revoked_at=? WHERE revoked_at IS NULL', [now]);
       db.run('DELETE FROM verification_challenges');
       db.run('DELETE FROM verification_cleanup');
@@ -315,7 +318,9 @@ export class Archives {
           `SELECT u.id,r.key,u.revision,u.masked_at,u.source_revision FROM updates u JOIN reports r ON r.id=u.report_id
             WHERE u.page_id=? AND u.public_visible=1 ORDER BY u.report_id,u.revision`, [scope.pageId]);
         const accepted = new Set<string>();
-        const masks = new Map<string, number[]>();
+        // A pristine restore has no older audience to revoke. Never copy a lifetime of historical
+        // masks into the reader's bounded file. Only the filtered first projection can lift its fence.
+        files.resetRestoredMasks(scope);
         for (const entry of entries) {
           const label = `${entry.key}:${entry.revision}`;
           if (entry.masked_at === null && approvedRevisions.has(label) &&
@@ -323,12 +328,9 @@ export class Archives {
             accepted.add(label);
           } else {
             db.run('UPDATE updates SET masked_at=COALESCE(masked_at,created_at) WHERE id=?', [entry.id]);
-            const list = masks.get(entry.key) ?? [];
-            list.push(entry.revision);
-            masks.set(entry.key, list);
           }
         }
-        for (const [key, revisions] of masks) files.maskRevisions(scope, key, revisions);
+        closeMaskedMaintenance(db, scope.pageId, formatUtc(Math.floor(now / 1000) * 1000));
         const gate = db.get<{ numeric_approval_version: number }>(`UPDATE pages SET numeric_public_approved=0,
           numeric_approval_version=numeric_approval_version+1 WHERE id=? RETURNING numeric_approval_version`, [scope.pageId]);
         if (!gate) throw new AppError(409, 'conflict', 'restored page unavailable');

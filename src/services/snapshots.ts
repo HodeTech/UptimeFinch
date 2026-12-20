@@ -74,6 +74,7 @@ interface Pointer {
   digest: string;
 }
 
+const MAX_MASK_BYTES = 128 * 1024;
 const MAX_ARTIFACT_BYTES = 6 * 1024 * 1024;
 
 export interface ReadStatus {
@@ -301,6 +302,14 @@ export class SnapshotFiles {
     atomicFile(path.join(directory, 'numeric-gate.json'), JSON.stringify({ version, approved }));
   }
 
+  resetRestoredMasks(scope: Pick<PageScope, 'envId' | 'pageId'>): void {
+    const directory = safeDataPath(this.directory, scope.envId, scope.pageId);
+    if (this.pointer(directory) || !fs.existsSync(path.join(directory, 'restore-hold'))) {
+      throw new AppError(409, 'conflict', 'expected an isolated restored page');
+    }
+    atomicFile(path.join(directory, 'masks.json'), '[]');
+  }
+
   maskRevision(scope: Pick<PageScope, 'envId' | 'pageId'>, key: string, revision: number): void {
     this.maskRevisions(scope, key, [revision]);
   }
@@ -314,13 +323,31 @@ export class SnapshotFiles {
     const masks = this.masks(directory);
     const seen = new Set(masks.filter(([existing]) => existing === key).map(([, version]) => version));
     for (const revision of new Set(revisions)) if (!seen.has(revision)) masks.push([key, revision]);
-    atomicFile(path.join(directory, 'masks.json'), JSON.stringify(masks));
+    let encoded = JSON.stringify(masks);
+    if (Buffer.byteLength(encoded) > MAX_MASK_BYTES) {
+      // All future projections exclude DB masks. Keep only revocations a current reader can see.
+      const pointer = this.pointer(directory);
+      const exposed = new Set<string>();
+      if (pointer) for (const locale of Object.values(this.artifact(directory, pointer).locales)) {
+        for (const { key } of locale.notices) {
+          exposed.add(`${key}:${locale.noticeRevisions?.[key]}`);
+          exposed.add(`${key}:${locale.translationRevisions?.[key]}`);
+        }
+        for (const item of locale.history?.updates ?? []) {
+          exposed.add(`${item.key}:${item.revision}`);
+          exposed.add(`${item.key}:${item.translationRevision}`);
+        }
+      }
+      encoded = JSON.stringify(masks.filter(([report, version]) => exposed.has(`${report}:${version}`)));
+      if (Buffer.byteLength(encoded) > MAX_MASK_BYTES) throw new Error('revision masks exceed size limit');
+    }
+    atomicFile(path.join(directory, 'masks.json'), encoded);
   }
 
   private masks(directory: string): [string, number][] {
     const file = path.join(directory, 'masks.json');
     try {
-      if (fs.statSync(file).size > 128 * 1024) throw new Error('revision masks exceed size limit');
+      if (fs.statSync(file).size > MAX_MASK_BYTES) throw new Error('revision masks exceed size limit');
       const entries = JSON.parse(fs.readFileSync(file, 'utf8')) as [string, number][];
       if (!Array.isArray(entries) || entries.some(([key, revision]) => !isContractId(key) || !Number.isSafeInteger(revision))) {
         throw new Error('invalid revision masks');
@@ -455,9 +482,9 @@ export class Projector {
         const released = [...(locales.en.history?.updates ?? [])];
         const currentNotices = locales.en.notices.map(({ key }) => ({ key, revision: locales.en.noticeRevisions![key]! }));
         for (const published of [...released, ...currentNotices]) {
-          db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1 AND released_at IS NULL
+          db.run(`UPDATE updates SET released_at=?,released_revision=? WHERE page_id=? AND revision=? AND public_visible=1 AND released_at IS NULL
             AND masked_at IS NULL AND report_id=(SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?)`,
-          [this.stores.config.clock(), scope.pageId, published.revision, scope.envId, scope.pageId, published.key]);
+          [this.stores.config.clock(), revision, scope.pageId, published.revision, scope.envId, scope.pageId, published.key]);
         }
         db.run('UPDATE pages SET last_published_revision = ? WHERE id = ?', [revision, scope.pageId]);
         db.run(`UPDATE projection_requests SET status = 'published', published_at = ?, published_revision = ?

@@ -65,15 +65,18 @@ export function createPlatformApp({ access, audit, placement }: ReturnType<typeo
       <button>${copy('Save for review', 'İncelemeye gönder')}</button></form></section>`;
   }
 
-  app.get('/', (c) => c.redirect('/staff', 303));
+  app.get('/', (c) => c.redirect('/staff' + language(c).suffix, 303));
   app.get('/staff', (c) => {
     const { copy, suffix, page } = language(c);
     let session: StaffSession;
     try { session = user(c); } catch (error) {
-      if (error instanceof AppError && error.status === 401) return c.redirect('/staff/login', 303);
+      if (error instanceof AppError && error.status === 401) return c.redirect('/staff/login' + suffix, 303);
       throw error;
     }
-    if (session.recoveryRequired) return c.redirect('/staff/rotate', 303);
+    if (session.recoveryRequired) return c.redirect('/staff/rotate' + suffix, 303);
+    if (!access.grants(session.userId).some(grant => grant.orgId === PLATFORM_SCOPE.orgId && grant.role === 'org_admin')) {
+      return c.redirect('/staff/custody/claim' + suffix, 303);
+    }
     access.requireGrant(session, PLATFORM_SCOPE, ['org_admin']);
     const requests = db.all<SetupRequest>(`SELECT id,org_id,product_id,env_id,requested_by,created_at,completed_at,placement_slot,reviewed_by,reviewed_at
       FROM platform_setup_requests ORDER BY completed_at IS NOT NULL,created_at DESC,id LIMIT 30`);

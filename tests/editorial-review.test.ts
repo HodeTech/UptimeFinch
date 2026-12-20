@@ -158,6 +158,7 @@ test('authorized masking removes corrections and translations from cached notice
   assert.equal(f.db.get<{ n: number }>("SELECT count(*) AS n FROM audit_events WHERE action='editorial.mask'")?.n, 1);
   const masks = JSON.parse(readFileSync(path.join(f.config.snapshotDir, f.envId, f.pageId, 'masks.json'), 'utf8')) as [string, number][];
   assert.deepEqual(masks.map(([, revision]) => revision).sort(), [1, 2, 3]);
+  f.snapshots.maskRevisions(f.scope, 'unpublished', Array.from({ length: 12_000 }, (_, n) => n + 1));
   assert.equal(f.view().status.expires, at(2));
   for (const url of ['/', '/?lang=tr', '/v1/status', '/v1/status?lang=tr', '/history', '/history?lang=tr']) {
     const response = await f.app.request(`http://relavium-review.localhost${url}`);
@@ -292,4 +293,26 @@ test('masking the current maintenance closes the schedule and prevents a future 
   f.setMinute(1);
   f.maintenance.run(f.envId);
   assert.equal(f.db.get("SELECT 1 FROM updates WHERE stage='active'"), undefined);
+});
+
+test('staff can preview and publish translated maintenance with the original impact and deadline', async (t) => {
+  const f = await fixture(t);
+  f.submit(0, schedule);
+  const post = (action: string, fields: Record<string, string>) => f.staffApp.request(
+    `${f.config.staffOrigin}/staff/pages/${f.envId}/${f.pageId}/${action}`, {
+      method: 'POST', headers: { origin: f.config.staffOrigin, cookie: `uptimefinch-local=${f.publisher.token}` },
+      body: new URLSearchParams({ csrf: f.publisher.session.csrf, version: '1', ...fields }),
+    });
+  const html = await (await post('preview', { action: 'translate', report: 'work', keys: 'gateway', source: '1',
+    text: 'Bakım planlandı.', lang: 'tr', stage: 'scheduled', reason: 'maintenance', begins: at(0), ends: at(5),
+    impact: 'degraded', until: at(4) })).text();
+  assert.match(html, /Reported impact <strong>degraded/u);
+  const body = /name="body" value="([^"]+)"/u.exec(html)?.[1]?.replaceAll('&quot;', '"');
+  assert.ok(body);
+  assert.equal((await post('submit', { body, intent: 'staff-translate', decision: 'commit' })).status, 303);
+  f.projector.publish(f.scope);
+  const translated = f.view('tr').status.notices[0]!;
+  assert.equal(translated.lang, 'tr');
+  assert.equal(translated.impact, 'degraded');
+  assert.equal(translated.until, at(4));
 });

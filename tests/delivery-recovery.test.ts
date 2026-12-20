@@ -248,14 +248,21 @@ test('missing or corrupt suppression storage holds sends, including after reopen
 
 test('restore requires a pristine target, a new audience, current suppression and reviewed handoff disposition', async (t) => {
   const f = fixture(t);
-  f.verify();
+  const previous = f.verify();
   await notice(f, true);
+  f.db.exec(`INSERT INTO reports (id,env_id,page_id,key,kind,status,current_stage,created_at,updated_at)
+    SELECT 'window',env_id,page_id,'window','maintenance','open','scheduled',created_at,updated_at FROM reports;
+    INSERT INTO updates (id,env_id,page_id,report_id,revision,logical_event_id,command_id,action,stage,keys_json,lang,text,notify,reason,author_id,created_at)
+    SELECT 'private-window',env_id,page_id,'window',1,'window','window','publish','scheduled','["entry"]','en','Work.',0,'maintenance','test',created_at
+    FROM reports WHERE id='window'`);
   f.delivery.plan(envId);
   const id = f.db.get<{ id: string }>('SELECT id FROM delivery_intents')!.id;
   f.delivery.dispatch(envId, (message) => {
     f.archives.capture(envId);
     return { state: 'submitted', receipt: f.mail.put(message) };
   });
+  assert.equal(f.consent.withdraw(previous), true);
+  const afterCheckpoint = f.verify();
   // A complaint after the checkpoint must survive reconciliation.
   feedback(f, event(id, 'post-checkpoint', 'complaint'));
   const target = restored(t, f);
@@ -291,7 +298,11 @@ test('restore requires a pristine target, a new audience, current suppression an
   out.controls.approve(second, approval, review);
   assert.throws(() => out.archives.reviewAudience(out.controls, first, f.scope, approval, keys, []));
   out.archives.reviewAudience(out.controls, first, f.scope, approval, keys, revisions);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'masks.json'), 'utf8')), [['entry-case', 2]]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'masks.json'), 'utf8')), []);
+  assert.ok(out.db.get("SELECT 1 FROM updates WHERE revision=2 AND masked_at IS NOT NULL"));
+  assert.ok(out.db.get("SELECT 1 FROM reports WHERE id='window' AND status='closed'"));
+  assert.equal(out.consent.status(afterCheckpoint), undefined);
+  assert.equal(out.db.get("SELECT 1 FROM subscriptions WHERE management_digest IS NOT NULL OR withdrawal_digest IS NOT NULL OR address_digest NOT LIKE 'retired:%'"), undefined);
   assert.equal(JSON.parse(fs.readFileSync(path.join(directory, 'numeric-gate.json'), 'utf8')).approved, false);
   assert.throws(() => out.snapshots.read(f.binding, 'en'), /fenced/u);
   out.projector.publish(f.scope);
@@ -343,13 +354,13 @@ test('a corrupt archive cannot remove mail and a stale head cannot authorize ret
 
 test('local mail quota counts unique verification and notice handoffs and preserves withdrawal', async (t) => {
   const f = fixture(t);
-  await notice(f);
   const registry = f.stores.registry;
   registry.run(`INSERT INTO commercial_agreements (org_id,id,catalog,plan,kind,state,period)
     VALUES ('review','account',?,'launch','paid-fixture','active','2026-12')`, [PLAN_CATALOG]);
   registry.run(`WITH RECURSIVE usage(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM usage WHERE n<?)
     INSERT INTO mail_reservations SELECT 'existing-'||n,'review','2026-12' FROM usage`, [PLANS.launch.email - 1]);
   const management = f.verify();
+  await notice(f);
   f.consent.enroll(f.binding, 'excess@example.test', choices, 'excess');
   assert.equal(f.copies().length, 0);
   assert.equal(f.delivery.plan(envId), 1);
@@ -365,6 +376,7 @@ test('notice planning paginates over 100 recipients without duplicate intents', 
   const f = fixture(t);
   for (let i = 0; i < 101; i++) f.verify(`recipient-${i}@example.test`);
   await notice(f);
+  f.verify('late@example.test'); // same clock instant, after the publication transaction
   assert.equal(f.delivery.plan(envId), 100);
   assert.equal(f.delivery.plan(envId), 1);
   assert.equal(f.delivery.plan(envId), 0);
@@ -481,4 +493,31 @@ test('an active notice remains eligible after 300 newer historical updates', asy
   assert.equal(f.delivery.plan(envId), 1);
   assert.equal(f.delivery.dispatch(envId), 1);
   assert.match(f.copies().find(m => m.kind === 'notice')!.text, /Entry is delayed/u);
+});
+
+test('post-checkpoint links cannot control a new enrollment on a restored page', async (t) => {
+  const f = fixture(t);
+  const first = f.verify();
+  f.archives.capture(envId);
+  f.consent.withdraw(first);
+  const later = f.verify();
+  const withdrawal = f.consent.withdrawalProof(later)!;
+  const out = restored(t, f);
+  f.archives.restore(envId, out.stores, f.config.clock());
+  out.stores.registry.run(`INSERT INTO host_bindings (id,env_id,page_id,hostname,generation,state,public_key,fallback_url,created_at)
+    VALUES (?,?,?,?,1,'active',?,?,?)`, [f.binding.id, envId, f.scope.pageId, f.binding.hostname,
+    f.binding.publicKey, f.binding.fallbackUrl, start]);
+  const { first: owner, approve } = await admins(out);
+  const change = out.archives.audienceChange(f.scope, ['entry'], []);
+  out.archives.reviewAudience(out.controls, owner, f.scope, approve(change), ['entry'], []);
+  out.projector.publish(f.scope);
+  f.archives.reconcileSuppression(envId, out.stores);
+  out.consent.enroll(f.binding, email, choices, 'new-network');
+  const [file] = fs.readdirSync(out.config.mailDir);
+  const copy = JSON.parse(fs.readFileSync(path.join(out.config.mailDir, file!), 'utf8')) as SinkMessage;
+  const token = out.consent.confirm(new URL(copy.verificationUrl!).searchParams.get('proof')!)!.management;
+  assert.notEqual(token, later);
+  assert.equal(out.consent.status(later), undefined);
+  assert.equal(out.consent.withdraw(withdrawal), false);
+  assert.ok(out.consent.status(token));
 });
