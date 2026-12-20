@@ -205,6 +205,11 @@ test('workforce and customer portals rehearse private setup through separate ses
     body: new URLSearchParams({ csrf: owner.session.csrf, transfer: content }) });
   assert.equal(preview.status, 200);
   assert.match(await preview.text(), /Matches an existing service key/u);
+  const previewTr = await customer.request(transferPath + '?lang=tr', { method: 'POST', headers: ownerHeaders,
+    body: new URLSearchParams({ csrf: owner.session.csrf, transfer: content }) });
+  assert.match(await previewTr.text(), /<html lang="tr">[\s\S]*Mevcut hizmet anahtarıyla eşleşiyor/u);
+  const plan = await customer.request(`${customerOrigin}/staff/organizations/${manifest.scope.orgId}/plan?lang=tr`, { headers: ownerHeaders });
+  assert.match(await plan.text(), /Paket ve kullanım[\s\S]*Kayıtlı bir ticari sözleşme yok/u);
   const presentation = setup.split('/setup?')[0] + '/presentation?lang=tr';
   const configure = (fields: Record<string, string>) => customer.request(presentation, { method: 'POST', headers: ownerHeaders,
     body: new URLSearchParams({ csrf: owner.session.csrf, ...fields }) });

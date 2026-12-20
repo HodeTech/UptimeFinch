@@ -54,7 +54,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
     const alternate = copy('tr', 'en');
     const switcher = `<p><a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a></p>`;
     const page = (title: string, content: string, session?: StaffSession) => staffHtml(title, switcher + content, session, lang);
-    return { copy, page, suffix };
+    return { copy, page, suffix, lang } as const;
   }
 
   function signInHtml(c: Context, email = '', error = '') {
@@ -222,5 +222,5 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
     return c.html(page(copy('Sign-in factors replaced', 'Giriş bilgileri yenilendi'), `<p>${copy('The two assigned custodians each need to claim their replacement code separately.', 'İki kurtarma sorumlusu da kendi yeni kodunu ayrı ayrı almalıdır.')}</p>
       <p><a href="/staff/login${suffix}">${copy('Sign in again', 'Tekrar giriş yap')}</a></p>`));
   });
-  return { user, staffHtml };
+  return { user, staffHtml, localized };
 }

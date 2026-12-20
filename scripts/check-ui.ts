@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
+import { CommercialAccounts } from '../src/services/commercial.ts';
 import { createConfig } from '../src/config.ts';
 import { DAY_MS, formatUtc, MINUTE_MS, parseUtc } from '../src/domain/time.ts';
 import { syntheticLearnStack } from '../src/integrations/learnstack.ts';
@@ -65,6 +66,7 @@ const [account, alternate] = await runtime.staff.bootstrap(relavium.orgId, [
   { email: 'preview-alternate@example.test', displayName: 'Preview alternate' },
 ]);
 assert.ok(account && alternate);
+new CommercialAccounts(runtime.stores, runtime.audit).sponsor(relavium.orgId, 'relavium', 'synthetic-finance', formatUtc(now + 90 * DAY_MS));
 runtime.staff.insertGrant(account.id, 'communications_owner', relavium, 'local-seed', 'local-seed', 'bootstrap', now + 60 * MINUTE_MS);
 const challenge = await runtime.staff.beginLogin(account.email, account.password);
 const signer = runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(account.totpSecret, now));
@@ -192,6 +194,8 @@ try {
     { key: 'appearance-en', url: `${staffOrigin}${workspace}/presentation`, heading: 'Page appearance', lang: 'en', marker: 'Brand' },
     { key: 'appearance-tr', url: `${staffOrigin}${workspace}/presentation?lang=tr`, heading: 'Sayfa görünümü', lang: 'tr', marker: 'Marka' },
     { key: 'transfer', url: `${staffOrigin}${workspace}/transfer`, heading: 'Public data transfer', lang: 'en', marker: 'Export visible content' },
+    { key: 'transfer-tr', url: `${staffOrigin}${workspace}/transfer?lang=tr`, heading: 'Herkese açık veri aktarımı', lang: 'tr', marker: 'Yayımlanmış içeriği dışa aktar' },
+    { key: 'plan-tr', url: `${staffOrigin}/staff/organizations/${relavium.orgId}/plan?lang=tr&compare=launch`, heading: 'Paket ve kullanım', lang: 'tr', marker: 'Limitleri karşılaştır' },
     { key: 'staff-login', url: `${staffOrigin}/staff/login`, heading: 'Staff sign-in', lang: 'en', marker: 'Continue to verification' },
     { key: 'staff-workspace', url: `${staffOrigin}${workspace}`, heading: 'Relavium service status', lang: 'en', marker: 'Prepare an update' },
   ];

@@ -203,13 +203,16 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
           const link = `/staff/pages/${escapeHtml(id)}/${escapeHtml(page.id)}`;
           const canConfigure = grants.some((grant) => ['org_admin', 'product_operator'].includes(grant.role) && covers(grant, pageScope(info, page.id)));
           return `<li><a href="${link}">${escapeHtml(copy(page.title_en, page.title_tr))}</a><span class="muted"> · ${escapeHtml(info.name)}</span>
-            ${canConfigure ? `<a class="muted" href="${link}/setup${suffix}">${copy('Integration setup', 'Entegrasyon kurulumu')}</a>` : ''}</li>`;
+            ${canConfigure ? `<a class="muted" href="${link}/setup${suffix}">${copy('Integration setup', 'Entegrasyon kurulumu')}</a>
+            · <a class="muted" href="${link}/presentation${suffix}">${copy('Page appearance', 'Sayfa görünümü')}</a>` : ''}
+            ${grants.some(grant => grant.role === 'org_admin' && covers(grant, pageScope(info, page.id))) ?
+              `· <a class="muted" href="${link}/transfer${suffix}">${copy('Public data transfer', 'Herkese açık veri aktarımı')}</a>` : ''}</li>`;
         });
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
       ? `<a class="button secondary" href="/staff/authority">${copy('Staff authority', 'Personel yetkileri')}</a>` : '';
     const planLinks = [...new Set(grants.filter(({ role, productId, envId, pageId }) => role === 'org_admin' && !productId && !envId && !pageId)
-      .map(({ orgId }) => orgId))].map((orgId) => `<li><a href="/staff/organizations/${escapeHtml(orgId)}/plan">${escapeHtml(orgId)} · ${copy('Plan and usage', 'Paket ve kullanım')}</a></li>`);
+      .map(({ orgId }) => orgId))].map((orgId) => `<li><a href="/staff/organizations/${escapeHtml(orgId)}/plan${suffix}">${escapeHtml(orgId)} · ${copy('Plan and usage', 'Paket ve kullanım')}</a></li>`);
     const retirementLinks = stores.listActiveEnvironmentIds().flatMap((envId) => {
       const info = stores.getActiveEnvironmentInfo(envId);
       if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
