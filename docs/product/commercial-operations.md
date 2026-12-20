@@ -43,6 +43,8 @@ Use one configuration model and validator behind UI, CLI and any future API. A p
 
 ## Workspace and platform console
 
+Use one branded public page per published status scope, one shared customer management portal and a separate HodeTech back office. The [portal boundaries](../architecture/commercial-portals.md#portal-responsibilities) define the proposed addresses, user journeys and trust boundaries.
+
 Every staff screen shows organization, product and environment at the point of action, plus the active or proposed revision when it matters. Present role-appropriate actions in context. Display missing approval and recovery options where an authorized operator can act. Use plain-language labels, predictable navigation, accessible feedback, keyboard operation and responsive EN/TR layouts. Keep user-facing status and operational errors understandable without exposing provider details. The public reader, subscriber links and staff surfaces have separate access policies.
 
 | Customer workspace section | Daily task and required interaction |
