@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { assess, register } from '../src/journey/qualification.ts';
+
+test('J15 J16 evidence is revision specific, independent and ordered. A comparison never opens a service', () => {
+  const rev = 'b'.repeat(40);
+  const records = register(rev).map((r) => ({
+    ...r,
+    owner: 'one',
+    reviewer: 'two',
+    reference: 'file-' + r.gate.toLowerCase(),
+    observed: 1000,
+    expires: 2000,
+    outcome: 'pass',
+  }));
+  const review = (rows: unknown[]) => assess(rev, 1500, JSON.stringify(rows));
+  const first = records[0]!;
+  for (const patch of [
+    { source: 'local' },
+    { owner: 'two' },
+    { revision: 'c'.repeat(40) },
+    { stage: 'team' },
+    { observed: 1501 },
+    { x: 1 },
+  ])
+    assert.throws(() => review([{ ...first, ...patch }]));
+  assert.throws(() => review([first, first]));
+  assert.equal(review([]).reports.length, 6);
+  for (const gate of ['H1', 'R13', 'J15', 'J16', 'checkout', 'offer-scale']) {
+    for (const patch of [{ expires: 1500 }, { outcome: 'fail' }]) {
+      const result = review(records.map((r) => (r.gate === gate ? { ...r, ...patch } : r)));
+      assert.equal(result.reports.at(-1)?.state, 'held');
+    }
+  }
+  const early = review(records.map((r) => (r.gate === 'R13' ? { ...r, observed: 500 } : r)));
+  assert.equal(early.reports[2]?.exceptions[0]?.reason, 'out-of-order');
+  assert.equal(early.reports[3]?.blockedBy, 'learnstack');
+  const result = review(records);
+  assert.ok(result.reports.every((r) => r.state === 'awaiting independent verification'));
+  assert.deepEqual([result.opening, result.liveMail, result.collection], ['held', 'held', 'held']);
+});

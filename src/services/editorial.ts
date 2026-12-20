@@ -124,7 +124,7 @@ export function closeMaskedMaintenance(db: Database, pageId: string, at: string)
 }
 
 export class Editorial {
-  constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly audit: AuditService,
+  constructor(private readonly stores: StoreManager, private readonly staff: Pick<StaffAccess, "requireFresh" | "requireGrant">, private readonly audit: AuditService,
     private readonly files: SnapshotFiles) {}
 
   mask(session: StaffSession, scope: PageScope, reportKey: string, revision: number, reason: string): void {

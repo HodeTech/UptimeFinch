@@ -102,6 +102,6 @@ export function createRuntime(config: AppConfig) {
     }
   }
 
-  return { stores, audit, staff, controls, registry, editorial, intake, evaluator, snapshots, projector, maintenance, mail, consent, numeric,
+  return { stores, audit, suppression, staff, controls, registry, editorial, intake, evaluator, snapshots, projector, maintenance, mail, consent, numeric,
     delivery, domains, archives, retirement, flushProjections };
 }

@@ -11,7 +11,9 @@ import type { Applications } from './applications.ts';
 import { failure, get, input, select, submit, view } from './view.ts';
 import { wizard } from './wizard.ts';
 
-export function management(apps: Applications) {
+import { mountWorkspace } from './workspace.ts';
+import type { Pages } from './pages.ts';
+export function management(apps: Applications, pages?: Pages) {
   const app = new Hono();
   const auth = apps.accounts;
   const config = auth.stores.config;
@@ -217,6 +219,7 @@ export function management(apps: Applications) {
     ensure(s.stage === 'ready', 403);
     return s;
   }
-  wizard(app, apps, ready, check);
+  wizard(app, apps, ready, check, pages);
+  if (pages) mountWorkspace(app, pages, ready, check);
   return app;
 }

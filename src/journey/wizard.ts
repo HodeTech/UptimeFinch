@@ -1,3 +1,5 @@
+import type { Pages } from './pages.ts';
+import type { Invitation } from './operations.ts';
 import type { Context, Hono } from 'hono';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
 import { PLANS } from '../services/commercial.ts';
@@ -6,7 +8,7 @@ import { readForm, readText } from '../web/http.ts';
 import { hidden } from '../web/staff-session.ts';
 import { ensure, plan, label, type Session } from './identity.ts';
 import { type Application, type Applications, service } from './applications.ts';
-import { get, input, select, submit, time, view, type View } from './view.ts';
+import { get, input, select, submit, view, type View } from './view.ts';
 
 export const fields = (a: Application) => hidden('id', a.id) + hidden('version', a.version);
 export function preview(m: ReturnType<typeof parseOnboardingManifest>, ui: View) {
@@ -136,18 +138,48 @@ export function wizard(
   app: Hono,
   apps: Applications,
   ready: (c: Context) => Session,
-  check: (s: Session, f: URLSearchParams) => void
+  check: (s: Session, f: URLSearchParams) => void,
+  pages?: Pages
 ) {
   app.get('/applications', (c) => {
     const s = ready(c);
-    const { page, t, form, link } = view(c, s.csrf);
+    const { page, t, form, link, time } = view(c, s.csrf);
     const list = apps.db.all<Application>('SELECT * FROM applications WHERE owner=? ORDER BY rowid DESC', [s.subject]);
+    const workspaces = pages
+      ? apps.db.all<{ id: string; domain: string }>(
+          `SELECT DISTINCT a.id,a.domain FROM memberships m
+      JOIN applications a ON m.id=a.id LEFT JOIN contracts c ON c.id=m.id WHERE m.subject=? AND a.state='ready'
+      AND COALESCE(c.state,'')<>'closed' ORDER BY a.domain`,
+          [s.subject]
+        )
+      : [];
+    const invitations = pages
+      ? apps.db.all<Invitation & { domain: string }>(
+          `SELECT r.*,a.domain FROM team_requests r JOIN applications a ON a.id=r.id
+      WHERE email=? AND r.state='pending' AND r.approver IS NOT NULL AND expires>?`,
+          [apps.accounts.account(s.subject).email, apps.now]
+        )
+      : [];
     return c.html(
       page(
         t('Your platforms', 'Platformlarınız'),
-        list
-          .map((a) => `<section>${link('/apply?id=' + a.id, a.domain || a.id)} · ${PLANS[a.plan].name}</section>`)
+        workspaces
+          .map(
+            (a) =>
+              `<section>${link('/workspace?id=' + a.id, a.domain, true)} ${list.some((r) => r.id === a.id) ? link('/apply?id=' + a.id, t('Application', 'Başvuru')) : ''}</section>`
+          )
           .join('') +
+          invitations
+            .filter((i) => pages!.ops.billing.active(i.id))
+            .map(
+              (i) =>
+                `<section><h2>${esc(i.domain)}</h2>${esc(i.role)} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
+            )
+            .join('') +
+          list
+            .filter((a) => !pages || a.state !== 'ready')
+            .map((a) => `<section>${link('/apply?id=' + a.id, a.domain || a.id)} · ${PLANS[a.plan].name}</section>`)
+            .join('') +
           (list.some((a) => !['ready', 'declined'].includes(a.state))
             ? ''
             : form(
@@ -209,9 +241,12 @@ export function wizard(
       page(
         titles[a.state],
         header +
+          (a.state === 'ready' && pages && pages.ops.billing.state(a.id).state !== 'closed'
+            ? link('/workspace?id=' + a.id, t('Open workspace', 'Çalışma alanını aç'), true)
+            : '') +
           `<section><strong>${esc(a.host)}</strong><p>${a.state === 'submitted' ? message : esc(a.reason)}</p>
       ${['submitted', 'changes'].includes(a.state) ? form('/apply', fields(a) + submit(t('Edit and replace this revision', 'Bu sürümü düzenle ve yenile'), 'edit')) : ''}
-      ${a.state === 'ready' ? t('Trial ends', 'Deneme bitişi') + ' · ' + time(apps.term(a.id).deadline, apps.accounts.account(a.owner).zone) : ''}</section>` +
+      ${a.state === 'ready' ? t('Trial ends', 'Deneme bitişi') + ' · ' + ui.time(apps.term(a.id).deadline, apps.accounts.account(a.owner).zone) : ''}</section>` +
           preview(parseOnboardingManifest(a.manifest), ui)
       )
     );

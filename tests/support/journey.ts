@@ -76,10 +76,13 @@ export function journey(t: TestContext) {
       { email: 'first@uf.test', displayName: 'First' },
       { email: 'second@uf.test', displayName: 'Second' },
     ]);
+    const tokens: string[] = [];
     async function session(i: number, roles: Capability[]) {
       const user = users[i]!;
       const ch = await platform.access.beginLogin(user.email, user.password);
-      const grant = platform.access.finishLogin(ch.challenge, ch.csrf, totpCode(user.totpSecret, now)).session;
+      const result = platform.access.finishLogin(ch.challenge, ch.csrf, totpCode(user.totpSecret, now));
+      tokens[i] = result.token;
+      const grant = result.session;
       advance(minute);
       platform.access.reverify(grant, totpCode(user.totpSecret, now));
       for (const role of roles)
@@ -87,6 +90,7 @@ export function journey(t: TestContext) {
       return grant;
     }
     return {
+      tokens,
       first: await session(0, ['review', 'trial', 'support']),
       second: await session(1, ['approve', 'trial', 'finance']),
     };

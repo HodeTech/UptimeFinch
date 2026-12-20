@@ -80,8 +80,9 @@ export class Delivery {
   private readonly feedbackKey: Buffer;
   private readonly snapshots: SnapshotFiles;
 
-  constructor(private readonly stores: StoreManager, private readonly consent: Consent, private readonly controls: Controls,
-    private readonly audit: AuditService, private readonly sink: LocalMailSink, private readonly suppression: Suppression) {
+  constructor(private readonly stores: StoreManager, private readonly consent: Consent, private readonly controls: Pick<Controls, 'execute'>,
+    private readonly audit: AuditService, private readonly sink: LocalMailSink, private readonly suppression: Suppression,
+    private readonly reserve = reserveMail) {
     this.bindingFiles = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
     this.feedbackKey = deriveKey(stores.config.secret, 'uptimefinch/local-mail-feedback');
     this.snapshots = new SnapshotFiles(stores.config.snapshotDir, stores.config.clock);
@@ -312,7 +313,7 @@ export class Delivery {
       db.run("UPDATE delivery_intents SET state='suppressed',reason='suppression',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
-    if (!reserveMail(this.stores, page.scope.orgId, row.id)) {
+    if (!this.reserve(this.stores, page.scope.orgId, row.id)) {
       db.run("UPDATE delivery_intents SET state='rejected',reason='monthly-mail-limit',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }

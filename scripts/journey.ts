@@ -10,6 +10,12 @@ import { atomicFile } from '../src/lib/atomic-file.ts';
 import { Identity, ensure } from '../src/journey/identity.ts';
 import { Applications } from '../src/journey/applications.ts';
 import { Desk, reviewChannel, workforce } from '../src/journey/review.ts';
+import { Pages } from '../src/journey/pages.ts';
+import { Operations } from '../src/journey/operations.ts';
+import { portfolio } from '../src/journey/portfolio.ts';
+import { activateFixtureBinding } from './fixture-binding.ts';
+import { createPublicApp } from '../src/web/public.ts';
+import { addConsentRoutes } from '../src/web/consent.ts';
 import { management } from '../src/journey/management.ts';
 import { utcNow } from '../src/services/registry.ts';
 
@@ -30,7 +36,7 @@ const runtime = createRuntime(
     dataDir: join(root, 'customer'),
     secret: privateKey('customer'),
     staffOrigin: 'http://localhost:8897',
-    port: 8897,
+    port: 8899,
   })
 );
 const history = new Database(join(root, 'custody.sqlite'), [], Date.now);
@@ -39,7 +45,13 @@ const accounts = new Identity(runtime.stores, (id, email, code, expires) =>
 );
 const apps = new Applications(accounts, runtime.registry, history);
 const [action, id, version, domain, party, lineage, result] = process.argv.slice(2);
-if (action === 'attest') {
+if (action === 'sponsor') {
+  ensure(id && version && domain && party && lineage && !result);
+  new Operations(apps).billing.sponsor(id, version, domain, party, Date.parse(lineage));
+  console.log('Recorded a zero-charge Scale fixture.');
+  runtime.stores.close();
+  history.close();
+} else if (action === 'attest') {
   ensure(id && domain && party && lineage && (result === 'pass' || result === 'failed' || result === 'pending'));
   apps.attest(id, Number(version), domain, party, lineage, result);
   console.log('Recorded synthetic evidence for the named revision.');
@@ -80,17 +92,33 @@ if (action === 'attest') {
     });
   }
   for (let i = 0; i < 10; i++) runtime.registry.addPlacementSlot('candidate-' + i);
-  const customer = management(apps),
-    operators = workforce(desk);
+  const ops = new Operations(apps);
+  const pages = new Pages(ops, runtime, (scope) => activateFixtureBinding(runtime.stores, scope));
+  const customer = management(apps, pages),
+    operators = workforce(desk, portfolio(ops, desk));
+  const reader = createPublicApp(runtime.stores.config, pages.directory, pages.consent, pages.readLocale);
+  addConsentRoutes(reader, runtime.stores.config, pages.consent);
   const endpoints = [
+    serve({ hostname: '127.0.0.1', port: 8899, fetch: reader.fetch }),
     serve({ hostname: '127.0.0.1', port: 8897, fetch: customer.fetch }),
     serve({ hostname: '127.0.0.1', port: 8898, fetch: operators.fetch }),
   ];
+  let nextTick = 0;
   const worker = setInterval(() => {
     try {
       desk.sync();
     } catch {
       console.error('Review queue sync held.');
+    }
+    try {
+      if (Date.now() >= nextTick) {
+        nextTick = Date.now() + 15000;
+        pages.tick();
+        ops.billing.reminders();
+        runtime.retirement.finishPending();
+      }
+    } catch {
+      console.error('Pending local projection, reminder or withdrawal.');
     }
     try {
       accounts.flush((id, to, kind) => atomicFile(join(inbox, id + '.json'), JSON.stringify({ to, kind })));

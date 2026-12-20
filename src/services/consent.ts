@@ -58,7 +58,8 @@ export class Consent {
   private readonly bindings: PublishedBindings;
 
   constructor(readonly stores: StoreManager, private readonly audit: AuditService, private readonly sink: LocalMailSink,
-    private readonly suppression: Pick<Suppression, 'allows'>) {
+    private readonly suppression: Pick<Suppression, 'allows'>, private readonly admit = admitNewSubscription,
+    private readonly reserve = reserveMail) {
     this.key = deriveKey(stores.config.secret, 'uptimefinch/consent-proof');
     this.bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
   }
@@ -134,7 +135,7 @@ export class Consent {
       registry.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
     });
     let holdNew = false;
-    try { admitNewSubscription(this.stores, target.scope.orgId); }
+    try { this.admit(this.stores, target.scope.orgId); }
     catch (error) {
       if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 503)) throw error;
       holdNew = true;
@@ -205,7 +206,7 @@ export class Consent {
             continue;
           }
           const page = pageFor(this.stores, envId, row.page_id);
-          if (!page || !reserveMail(this.stores, page.scope.orgId, row.id)) continue;
+          if (!page || !this.reserve(this.stores, page.scope.orgId, row.id)) continue;
           this.sink.put(message);
           db.run('UPDATE verification_challenges SET outbox_cipher=NULL WHERE id=?', [row.id]);
         } catch {
@@ -233,7 +234,7 @@ export class Consent {
       const options = this.assertPreferences(proof, JSON.parse(row.options_json) as Preferences);
       const current = db.get<SubscriptionRow>('SELECT * FROM subscriptions WHERE page_id = ? AND address_digest = ?',
         [proof.pageId, row.address_digest]);
-      if (current?.active !== 1) admitNewSubscription(this.stores, target.scope.orgId);
+      if (current?.active !== 1) this.admit(this.stores, target.scope.orgId);
       const id = current?.id ?? `subscriber-${randomUUID()}`;
       const generation = (current?.generation ?? 0) + 1;
       const managementToken = this.managementToken(proof.envId, proof.pageId, id, generation);

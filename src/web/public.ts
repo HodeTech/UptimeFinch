@@ -15,7 +15,7 @@ export interface BindingLookup {
   find(hostname: string): Binding | undefined;
 }
 
-export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'> & { trustedProxy?: boolean }, bindings: BindingLookup, consent?: Consent): Hono {
+export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'> & { trustedProxy?: boolean }, bindings: BindingLookup, consent?: Consent, pageLocale?: (binding: Binding) => 'en'|'tr'|undefined): Hono {
   const app = new Hono();
   const files = new SnapshotFiles(config.snapshotDir, config.clock);
   configureHttp(app);
@@ -65,7 +65,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     const binding = bind(c);
     if (!binding) return c.notFound();
     c.header('X-UptimeFinch-Binding', bindingIdentity(binding));
-    const requested = c.req.query('lang');
+    const requested = c.req.query('lang') ?? pageLocale?.(binding);
     const accepted = c.req.header('accept-language')?.split(',').map((value) => {
       const [language, quality] = value.trim().toLowerCase().split(';');
       return { code: language?.split('-')[0], weight: quality?.trim().startsWith('q=') ? Number(quality.trim().slice(2)) : 1 };

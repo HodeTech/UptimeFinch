@@ -1,0 +1,479 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { atomicFile } from '../lib/atomic-file.ts';
+import { ensureDirectory } from '../db/stores.ts';
+import { type Binding } from '../services/registry.ts';
+import { parseOnboardingManifest, preparePrivateEvidence } from '../integrations/onboarding.ts';
+import { submitPrivateEvidence } from '../integrations/private-evidence.ts';
+import { validateEditorialCommandV1 } from '../domain/contracts.ts';
+import { formatUtc, parseUtc } from '../domain/time.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import { AppError } from '../lib/errors.ts';
+import type { createRuntime } from '../runtime.ts';
+import { PublishedBindings } from '../services/bindings.ts';
+import { Consent } from '../services/consent.ts';
+import { Delivery } from '../services/delivery.ts';
+import { Editorial } from '../services/editorial.ts';
+import type { Change, Controls } from '../services/controls.ts';
+import type { StaffSession, StaffAccess } from '../services/staff.ts';
+import { Retirement } from '../services/retirement.ts';
+import { pageFor, requestProjection, type PageScope } from '../services/registry.ts';
+import { encodePublicTransfer, parsePublicTransfer } from '../services/public-transfer.ts';
+import { PLANS } from '../services/commercial.ts';
+import { localManifest } from './applications.ts';
+import { type Operations, type Role } from './operations.ts';
+import { ensure, label, minute, ref, type Session } from './identity.ts';
+
+export type Action = 'article' | 'appearance' | 'bind' | 'sender' | 'retire' | 'import' | 'reverse' | 'rotate';
+export interface Proposal {
+  request: string;
+  id: string;
+  author: string;
+  kind: Action;
+  payload: string;
+  version: number;
+  expires: number;
+  applied: number | null;
+}
+export interface Article {
+  report: string;
+  key: string;
+  stage: string;
+  en: string;
+  tr: string;
+  next: string | null;
+  begins?: string;
+  ends?: string;
+  source?: number;
+  notify: boolean;
+}
+function command(a: Article) {
+  const maintenance = !!a.begins;
+  return {
+    schema: '1.0',
+    report: a.report,
+    keys: [a.key],
+    lang: 'en',
+    text: a.en,
+    stage: a.stage,
+    next: a.next,
+    notify: a.notify,
+    reason: a.source ? 'correction' : maintenance ? 'maintenance' : a.stage === 'resolved' ? 'recovery' : 'progress',
+    action: a.source ? 'correct' : 'publish',
+    ...(a.source ? { sourceRevision: a.source } : {}),
+    ...(maintenance ? { begins: a.begins, ends: a.ends } : {}),
+  };
+}
+const rolesFor = (action: Action, approve: boolean): Role[] => {
+  if (action === 'article') return approve ? ['publisher'] : ['responder', 'publisher'];
+  if (!approve && ['appearance', 'rotate', 'import', 'reverse'].includes(action)) return ['owner', 'admin', 'operator'];
+  return ['owner', 'admin'];
+};
+export class Pages {
+  readonly directory;
+  readonly consent;
+  readonly sender;
+  get db() {
+    return this.ops.db;
+  }
+  constructor(
+    readonly ops: Operations,
+    readonly runtime: ReturnType<typeof createRuntime>,
+    private readonly activate: (scope: PageScope) => void
+  ) {
+    const { stores, audit, mail, suppression } = runtime;
+    this.directory = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
+    this.db
+      .exec(`CREATE TABLE IF NOT EXISTS page_proposals(request TEXT PRIMARY KEY,id TEXT,author TEXT,kind TEXT,payload TEXT,
+      version INTEGER,expires INTEGER,applied INTEGER);
+      CREATE INDEX IF NOT EXISTS page_pending ON page_proposals(id,applied,expires);
+      CREATE TABLE IF NOT EXISTS local_imports(id TEXT,digest TEXT,request TEXT,applied INTEGER,reversed INTEGER,PRIMARY KEY(id,digest));
+      CREATE TABLE IF NOT EXISTS receipt_checks(id TEXT PRIMARY KEY,at INTEGER,stored INTEGER,duplicates INTEGER);`);
+    const reserve = (_: typeof stores, org: string, key: string) => ops.reserveMail(org, key);
+    this.consent = new Consent(
+      stores,
+      audit,
+      mail,
+      suppression,
+      (_, orgId) => {
+        const origin = this.db.get<{ id: string; party: string }>("SELECT t.id,t.party FROM terms t WHERE 'org-'||t.id=?", [
+          orgId,
+        ]);
+        ensure(origin && ops.billing.active(origin.id), 409);
+        ensure(ops.usage(origin.id).subscribers < PLANS[ops.billing.state(origin.id).plan].subscribers, 409);
+      },
+      reserve
+    );
+    this.sender = new Delivery(stores, this.consent, runtime.controls, audit, mail, suppression, reserve);
+  }
+  private localeFile(pageId: string) {
+    return join(this.runtime.stores.config.publicBindingsDir, 'locale-' + pageId + '.txt');
+  }
+  readonly readLocale = (binding: Binding) => {
+    try {
+      const lang = readFileSync(this.localeFile(binding.pageId), 'utf8');
+      return lang === 'tr' || lang === 'en' ? lang : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  locale(id: string) {
+    const { db, scope } = this.target(id);
+    if (db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='journey_preferences'")) {
+      const choice = db.get<{ locale: string }>('SELECT locale FROM journey_preferences WHERE page_id=?', [scope.pageId]);
+      if (choice) return choice.locale;
+    }
+    return this.ops.apps.get(id).locale;
+  }
+  private publish(id: string, scope: PageScope) {
+    ensureDirectory(this.runtime.stores.config.publicBindingsDir);
+    atomicFile(this.localeFile(scope.pageId), this.locale(id));
+    this.runtime.projector.publish(scope);
+  }
+  target(id: string) {
+    const a = this.ops.apps.get(id);
+    ensure(a.state === 'ready' && a.page, 403);
+    const m = localManifest(parseOnboardingManifest(a.manifest));
+    const current = pageFor(this.runtime.stores, m.scope.envId, a.page);
+    ensure(current && current.scope.orgId === m.scope.orgId && current.scope.productId === m.scope.productId, 409);
+    const binding = this.directory.find(m.page.hostname);
+    ensure(!binding || (binding.pageId === a.page && binding.envId === m.scope.envId), 409);
+    return { ...current, m, binding, db: this.runtime.stores.environment(current.scope.envId) };
+  }
+  stats(id: string) {
+    const { db, scope } = this.target(id);
+    return {
+      subscribers: db.get<{ n: number }>('SELECT COUNT(*) n FROM subscriptions WHERE page_id=? AND active=1', [
+        scope.pageId,
+      ])!.n,
+      delivery: db.all<{ state: string; n: number }>(
+        'SELECT state,COUNT(*) n FROM delivery_intents WHERE page_id=? GROUP BY state',
+        [scope.pageId]
+      ),
+      sender: db.get<{ enabled: number }>('SELECT enabled FROM send_authority WHERE id=1')!.enabled,
+    };
+  }
+  private services(id: string, s: Session, proposal?: Proposal) {
+    const { scope } = this.target(id);
+    const { stores, audit, snapshots, mail, archives, suppression } = this.runtime;
+    const current = () => {
+      ensure(
+        s.stage === 'ready' &&
+          this.db.get("SELECT 1 FROM entry_sessions WHERE token=? AND stage='ready' AND subject=? AND expires>?", [
+            s.token,
+            s.subject,
+            this.ops.now,
+          ]),
+        403
+      );
+    };
+    const session: StaffSession = { id: s.token, userId: s.subject, csrf: s.csrf, recoveryRequired: false };
+    const access: Pick<StaffAccess, 'requireGrant' | 'requireFresh'> = {
+      requireFresh: () => {
+        current();
+        ensure(s.issued + 5 * minute > this.ops.now, 403);
+      },
+      requireGrant: (_, target, allowed) => {
+        current();
+        ensure(
+          target.orgId === scope.orgId &&
+            (!target.productId || target.productId === scope.productId) &&
+            (!target.envId || target.envId === scope.envId) &&
+            (!target.pageId || target.pageId === scope.pageId),
+          403
+        );
+        const roles = this.ops.grants(id, s.subject);
+        const role = allowed.find((r) =>
+          r === 'org_admin'
+            ? roles.includes('owner') || roles.includes('admin')
+            : r === 'communications_owner'
+              ? roles.includes('publisher')
+              : r === 'responder'
+                ? roles.includes('responder')
+                : r === 'privacy_reviewer' && roles.includes('privacy')
+        );
+        ensure(role, 403);
+        return { ...scope, id: id + '-' + role, role, userId: s.subject };
+      },
+    };
+    const controls: Pick<Controls, 'execute'> = {
+      execute: <T>(actor: StaffSession, key: string, change: Change, apply: (by: string) => T) => {
+        ensure(
+          proposal &&
+            key === proposal.request &&
+            actor.userId === s.subject &&
+            proposal.author !== s.subject &&
+            proposal.id === id &&
+            change.scope.envId === scope.envId &&
+            proposal.payload === JSON.stringify(change) &&
+            ((proposal.kind === 'sender' && change.action === 'delivery.restore') ||
+              (proposal.kind === 'retire' && change.action === 'environment.retire')),
+          403
+        );
+        return this.db.transaction(() => {
+          const at = formatUtc(Math.floor(this.ops.now / 1000) * 1000);
+          this.db.run(
+            `INSERT INTO control_approvals(id,action,target_type,target_id,scope_json,resource_version,payload_digest,
+          requested_by,approved_by,created_at,approved_at,expires_at,used_at,status,requester_grant_id,reviewer_grant_id)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'used',?,?)`,
+            [
+              key,
+              change.action,
+              change.targetType,
+              change.targetId,
+              JSON.stringify(change.scope),
+              change.version,
+              sha256Hex(JSON.stringify(change.payload)),
+              proposal.author,
+              s.subject,
+              formatUtc(Math.floor((proposal.expires - 15 * minute) / 1000) * 1000),
+              at,
+              formatUtc(Math.floor(proposal.expires / 1000) * 1000),
+              at,
+              id + '-' + proposal.author,
+              id + '-' + s.subject,
+            ]
+          );
+          return apply(proposal.author);
+        });
+      },
+    };
+    const delivery = new Delivery(stores, this.consent, controls, audit, mail, suppression);
+    const retirement = new Retirement(stores, access, controls, audit, this.consent, delivery, archives, mail);
+    return { session, access, delivery, retirement, editor: new Editorial(stores, access, audit, snapshots) };
+  }
+  verify(id: string, s: Session, report: string) {
+    const { session, editor } = this.services(id, s);
+    editor.verifyRecovery(session, this.target(id).scope, report, ref());
+  }
+  propose(id: string, s: Session, kind: Action, version: number, raw: string) {
+    this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article'].includes(kind));
+    const { m, scope, page, binding } = this.target(id);
+    ensure(page.editorial_version === version, 409);
+    const { session, retirement, delivery, access } = this.services(id, s);
+    access.requireFresh(session);
+    let payload = raw;
+    if (kind === 'article') {
+      const item: Article = JSON.parse(raw);
+      const body = command(item);
+      validateEditorialCommandV1(body);
+      validateEditorialCommandV1({ ...body, text: item.tr, lang: 'tr' });
+      ensure(
+        m.components.some((c) => c.key === item.key) &&
+          (!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender)),
+        409
+      );
+    } else if (kind === 'appearance') {
+      const { en, tr, brand, locale } = JSON.parse(raw);
+      ensure(locale === 'en' || locale === 'tr');
+      payload = JSON.stringify({ en: label(en), tr: label(tr), brand: label(brand, 64), locale });
+    } else if (kind === 'bind') {
+      ensure(this.ops.coverage(id) && !binding, 409);
+      payload = m.page.hostname;
+    } else if (kind === 'sender') {
+      ensure(binding && this.ops.coverage(id), 409);
+      payload = JSON.stringify(delivery.authorityChange({ ...m.scope }));
+    } else if (kind === 'retire') payload = JSON.stringify(retirement.change(session, scope.envId));
+    else if (kind === 'import') {
+      const data = parsePublicTransfer(raw);
+      const keys = m.components.map((c) => c.key);
+      ensure(
+        data.availableRevisions === data.updates.length &&
+          data.components.length === keys.length &&
+          data.components.every((c) => keys.includes(c.key)) &&
+          data.page === m.page.key &&
+          [m.page.hostname, this.ops.apps.get(id).host].includes(data.hostname),
+        409
+      );
+      for (const item of data.updates)
+        ensure(
+          parseUtc(item.published) <= this.ops.now &&
+            (!item.correctionOf ||
+              data.updates.some(
+                (prev) =>
+                  prev.key === item.key &&
+                  prev.revision === item.correctionOf &&
+                  prev.superseded &&
+                  prev.published <= item.published
+              ))
+        );
+      payload = JSON.stringify(data);
+    } else if (kind === 'reverse')
+      ensure(this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=? AND reversed IS NULL', [id, raw]), 409);
+    else if (kind === 'rotate') ensure(!binding, 409);
+    else ensure(false);
+    const request = ref();
+    this.db.run('INSERT INTO page_proposals VALUES(?,?,?,?,?,?,?,NULL)', [
+      request,
+      id,
+      s.subject,
+      kind,
+      payload,
+      version,
+      this.ops.now + 15 * minute,
+    ]);
+    this.ops.apps.accounts.event(s.subject, 'page.requested', request);
+    return request;
+  }
+  approve(id: string, s: Session, request: string) {
+    const p = this.db.get<Proposal>(
+      'SELECT * FROM page_proposals WHERE request=? AND id=? AND expires>? AND applied IS NULL',
+      [request, id, this.ops.now]
+    );
+    ensure(p && p.author !== s.subject, 403);
+    const grow = !['retire', 'article'].includes(p.kind);
+    this.ops.require(id, p.author, rolesFor(p.kind, false), grow);
+    this.ops.require(id, s.subject, rolesFor(p.kind, true), grow);
+    const { db, scope, m, binding, page } = this.target(id);
+    ensure(p.version === page.editorial_version, 409);
+    const { access, session, retirement, editor, delivery } = this.services(id, s, p);
+    access.requireFresh(session);
+    const envId = scope.envId;
+    if (p.kind === 'article') {
+      const item: Article = JSON.parse(p.payload);
+      ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
+      const body = command(item);
+      this.db.transaction(() =>
+        db.transaction(() => {
+          const first = editor.submit({ session, envId, pageId: scope.pageId, expected: p.version, intent: request, body });
+          editor.submit({
+            session,
+            envId,
+            pageId: scope.pageId,
+            expected: first.editorialVersion,
+            intent: request + '-tr',
+            body: { ...body, action: 'translate', lang: 'tr', text: item.tr, sourceRevision: first.revision, notify: false },
+          });
+        })
+      );
+    } else if (p.kind === 'appearance') {
+      const { en, tr, brand, locale } = JSON.parse(p.payload);
+      db.transaction(() => {
+        ensure(
+          db.run(
+            `UPDATE pages SET title_en=?,title_tr=?,brand_name=?,editorial_version=editorial_version+1
+          WHERE id=? AND editorial_version=?`,
+            [en, tr, brand, scope.pageId, p.version]
+          ).changes,
+          409
+        );
+        db.exec('CREATE TABLE IF NOT EXISTS journey_preferences(page_id TEXT PRIMARY KEY,locale TEXT)');
+        db.run('INSERT OR REPLACE INTO journey_preferences VALUES(?,?)', [scope.pageId, locale]);
+        requestProjection(this.runtime.stores, scope, 'appearance');
+      });
+    } else if (p.kind === 'bind') {
+      ensure(!binding && this.ops.coverage(id), 409);
+      for (const row of this.db.all<{ id: string }>(
+        "SELECT id FROM api_credentials WHERE purpose='fixture' AND active=1 AND env_id=?",
+        [envId]
+      ))
+        this.runtime.intake.revoke(row.id);
+      this.db.transaction(() => {
+        this.activate(scope);
+        this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
+        this.ops.apps.accounts.event(s.subject, 'page.bind', request);
+      });
+      this.publish(id, scope);
+      return;
+    } else if (p.kind === 'sender') {
+      ensure(binding && this.ops.coverage(id), 409);
+      delivery.enable(session, { ...m.scope }, request);
+    } else if (p.kind === 'retire') {
+      retirement.apply(session, envId, request);
+      this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'closed',?,NULL,?,?)", [
+        id,
+        this.ops.now,
+        this.ops.apps.get(id).plan,
+        request,
+      ]);
+    } else if (p.kind === 'import')
+      this.db.run('INSERT OR IGNORE INTO local_imports VALUES(?,?,?,?,NULL)', [
+        id,
+        sha256Hex(p.payload),
+        request,
+        this.ops.now,
+      ]);
+    else if (p.kind === 'reverse')
+      ensure(
+        this.db.run('UPDATE local_imports SET reversed=? WHERE id=? AND digest=? AND reversed IS NULL', [
+          this.ops.now,
+          id,
+          p.payload,
+        ]).changes,
+        409
+      );
+    else if (p.kind === 'rotate') {
+      ensure(!binding, 409);
+      const current = this.prepare(id, s.subject);
+      for (const [producer, key] of current.credentials) {
+        const grant = this.db.get<{ kind: 'runner' | 'exporter'; series_allowlist_json: string }>(
+          'SELECT kind,series_allowlist_json FROM api_credentials WHERE env_id=? AND id=?',
+          [envId, key]
+        )!;
+        this.runtime.intake.credential(scope, {
+          producer,
+          kind: grant.kind,
+          series: JSON.parse(grant.series_allowlist_json),
+          purpose: 'fixture',
+        });
+      }
+    }
+    this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
+    this.ops.apps.accounts.event(s.subject, 'page.' + p.kind, request);
+  }
+  prepare(id: string, actor: string) {
+    this.ops.require(id, actor, ['operator', 'owner', 'admin']);
+    const { m } = this.target(id);
+    return preparePrivateEvidence(this.runtime.registry, this.runtime.intake, this.runtime.audit, id, m);
+  }
+  async signal(id: string, actor: string) {
+    const setup = this.prepare(id, actor);
+    ensure(setup.registrations.length && setup.activeFrom + minute <= this.ops.now, 409);
+    const result = await submitPrivateEvidence(this.runtime.registry, this.runtime.intake, setup, setup.activeFrom);
+    this.db.run('INSERT OR REPLACE INTO receipt_checks VALUES(?,?,?,?)', [
+      id,
+      this.ops.now,
+      result.stored,
+      result.duplicateReceipts,
+    ]);
+  }
+  export(id: string, actor: string, lang: 'en' | 'tr') {
+    this.ops.require(id, actor, ['operator', 'owner', 'admin'], false);
+    const { binding } = this.target(id);
+    if (!binding) throw new AppError(409, 'conflict', 'Publish a local reader first');
+    return encodePublicTransfer(binding.hostname, this.runtime.snapshots.read(binding, lang));
+  }
+  tick() {
+    for (const row of this.db.all<{ id: string }>(
+      "SELECT a.id FROM applications a LEFT JOIN contracts c ON c.id=a.id WHERE a.state='ready' AND COALESCE(c.state,'')<>'closed'"
+    )) {
+      try {
+        const { scope, db, binding } = this.target(row.id);
+        this.runtime.maintenance.run(scope.envId);
+        const active = this.ops.billing.active(row.id);
+        if (active) this.runtime.evaluator.run(scope.envId);
+        if (!binding) {
+          if (
+            !this.db.get("SELECT 1 FROM page_proposals WHERE id=? AND kind='bind' AND applied IS NOT NULL", [row.id]) ||
+            !this.db.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [
+              scope.envId,
+              scope.pageId,
+            ])
+          )
+            continue;
+          this.publish(row.id, scope);
+        } else if (db.get("SELECT 1 FROM projection_requests WHERE status='pending' LIMIT 1")) this.publish(row.id, scope);
+        if (active) {
+          this.consent.flushVerification(scope.envId);
+          this.sender.plan(scope.envId);
+          this.sender.dispatch(scope.envId);
+        }
+      } catch {
+        if (this.ops.billing.state(row.id).state !== 'closed') this.ops.apps.accounts.event('scheduler', 'job.held', row.id);
+      }
+    }
+  }
+  suggestedNext() {
+    return formatUtc(Math.floor(this.ops.now / 1000) * 1000 + 30 * minute);
+  }
+}

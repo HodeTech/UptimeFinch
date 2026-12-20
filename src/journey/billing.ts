@@ -1,0 +1,393 @@
+import { DAY_MS } from '../domain/time.ts';
+import { PLAN_CATALOG, PLANS, type Plan } from '../services/commercial.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import { ensure, minute, ref, label } from './identity.ts';
+import type { Applications, Term } from './applications.ts';
+
+export interface Correction {
+  request: string;
+  id: string;
+  version: number;
+  before_ms: number;
+  after_ms: number;
+  actor: string;
+  reason: string;
+  expires: number;
+  applied: number | null;
+}
+interface Order {
+  invoice: string;
+  id: string;
+  catalog: string;
+  plan: Plan;
+  amount: number;
+  currency: string;
+  issued: number;
+  expires: number;
+  accepted: number | null;
+  status: 'quoted' | 'pending' | 'paid' | 'failed' | 'cancelled';
+  period_start: number;
+  period_end: number;
+  version: number;
+  refunded: number;
+  settlement: string | null;
+}
+export interface ProviderEvent {
+  event: string;
+  invoice: string;
+  merchant: 'fixture';
+  mode: 'test';
+  customer: string;
+  version: number;
+  currency: 'USD';
+  amount: number;
+  kind: 'settled' | 'failed' | 'refunded' | 'disputed' | 'cancelled';
+  transaction: string;
+}
+export interface CheckoutAdapter {
+  checkout(intent: Readonly<Order>): Promise<string>;
+  customerSession(customer: string): Promise<string>;
+  fetch(invoice: string): Promise<ProviderEvent>;
+  cancel(invoice: string, version: number): Promise<ProviderEvent>;
+  authenticate(body: Uint8Array, signature: string): ProviderEvent;
+  settlements(after: number): Promise<ProviderEvent[]>;
+}
+export type State = 'trial' | 'expired' | 'active' | 'grace' | 'ending' | 'closed' | 'sponsored';
+interface Agreement {
+  id: string;
+  state: State;
+  until: number;
+  grace: number | null;
+  plan: Plan;
+  source: string;
+}
+export const remaining = (t: Term, now: number) => Math.max(0, t.deadline - now);
+export const price = (plan: Plan) => PLANS[plan].monthlyCents;
+
+export class Billing {
+  readonly db;
+  constructor(
+    readonly apps: Applications,
+    private readonly fits: (id: string, plan: Plan) => boolean
+  ) {
+    this.db = apps.db;
+    this.db.exec(`CREATE TABLE IF NOT EXISTS term_changes(request TEXT PRIMARY KEY,id TEXT,version INTEGER,before_ms INTEGER,
+      after_ms INTEGER,actor TEXT,reason TEXT,expires INTEGER,applied INTEGER,approver TEXT);
+      CREATE TABLE IF NOT EXISTS contracts(id TEXT PRIMARY KEY,state TEXT,until INTEGER,grace INTEGER,plan TEXT,source TEXT);
+      CREATE TABLE IF NOT EXISTS orders(invoice TEXT PRIMARY KEY,id TEXT,catalog TEXT,plan TEXT,amount INTEGER,currency TEXT,
+        issued INTEGER,expires INTEGER,accepted INTEGER,status TEXT,period_start INTEGER,period_end INTEGER,version INTEGER,
+        refunded INTEGER,settlement TEXT UNIQUE);
+      CREATE INDEX IF NOT EXISTS customer_orders ON orders(id,issued);
+      CREATE UNIQUE INDEX IF NOT EXISTS open_checkout ON orders(id) WHERE status IN ('pending','failed');
+      CREATE TABLE IF NOT EXISTS provider_events(event TEXT PRIMARY KEY,invoice TEXT,digest TEXT,at INTEGER,result TEXT);
+      CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,invoice TEXT,id TEXT,at INTEGER,kind TEXT,
+        transaction_id TEXT UNIQUE,amount INTEGER,currency TEXT,version INTEGER);
+      CREATE INDEX IF NOT EXISTS journal_customer ON journal(id,seq);
+      CREATE TABLE IF NOT EXISTS sponsorships(id TEXT PRIMARY KEY,reference TEXT UNIQUE,owner TEXT,reviewer TEXT,starts INTEGER,until INTEGER);
+      CREATE TABLE IF NOT EXISTS discrepancies(digest TEXT PRIMARY KEY,at INTEGER,reason TEXT);`);
+  }
+  get now() {
+    return this.apps.now;
+  }
+  state(id: string): Agreement {
+    const t = this.apps.term(id);
+    const paid = this.db.get<Agreement>('SELECT * FROM contracts WHERE id=?', [id]);
+    if (
+      paid?.state === 'active' &&
+      this.now >= paid.until &&
+      this.db.get("SELECT 1 FROM orders WHERE id=? AND period_start=? AND status='failed'", [id, paid.until])
+    ) {
+      return { ...paid, grace: paid.until + 3 * DAY_MS, state: this.now < paid.until + 3 * DAY_MS ? 'grace' : 'expired' };
+    }
+    if (!paid)
+      return {
+        id,
+        state: t.start <= this.now && this.now < t.deadline ? 'trial' : 'expired',
+        until: t.deadline,
+        plan: this.apps.get(id).plan,
+        source: 'trial',
+        grace: null,
+      };
+    if (paid.state !== 'closed' && this.now >= (paid.grace ?? paid.until)) return { ...paid, state: 'expired' };
+    return paid;
+  }
+  active(id: string) {
+    return ['trial', 'active', 'sponsored', 'ending', 'grace'].includes(this.state(id).state);
+  }
+  propose(id: string, version: number, after: number, actor: string, reason: string) {
+    return this.db.transaction(() => {
+      const t = this.apps.term(id);
+      ensure(
+        this.state(id).state === 'trial' &&
+          t.version === version &&
+          Number.isSafeInteger(after) &&
+          after !== t.deadline &&
+          this.now < after &&
+          after <= t.hard_end,
+        409
+      );
+      const request = ref();
+      this.db.run('INSERT INTO term_changes VALUES(?,?,?,?,?,?,?,?,NULL,NULL)', [
+        request,
+        id,
+        version,
+        t.deadline,
+        after,
+        actor,
+        label(reason, 400),
+        this.now + 15 * minute,
+      ]);
+      this.apps.accounts.event(actor, 'term.proposed', request);
+      return request;
+    });
+  }
+  confirm(request: string, actor: string, eligible: (id: string) => boolean) {
+    this.db.transaction(() => {
+      const c = this.db.get<Correction>('SELECT * FROM term_changes WHERE request=?', [request]);
+      ensure(
+        c &&
+          !c.applied &&
+          c.actor !== actor &&
+          eligible(c.actor) &&
+          eligible(actor) &&
+          c.expires > this.now &&
+          this.state(c.id).state === 'trial' &&
+          c.after_ms > this.now,
+        403
+      );
+      ensure(
+        this.db.run(
+          `UPDATE terms SET deadline=?,version=version+1 WHERE id=? AND version=? AND deadline=?
+        AND hard_end>=? AND deadline>?`,
+          [c.after_ms, c.id, c.version, c.before_ms, c.after_ms, this.now]
+        ).changes,
+        409
+      );
+      this.db.run('UPDATE term_changes SET applied=?,approver=? WHERE request=?', [this.now, actor, request]);
+      this.apps.accounts.event(actor, 'term.approved', request);
+      this.apps.accounts.notify(request, this.apps.get(c.id).owner, 'trial-corrected');
+    });
+  }
+  reminders() {
+    const rows = this.db.all<Term>(
+      `SELECT t.* FROM terms t WHERE t.deadline>? AND t.deadline<=?
+      AND NOT EXISTS(SELECT 1 FROM contracts c WHERE c.id=t.id)`,
+      [this.now, this.now + 7 * DAY_MS]
+    );
+    for (const term of rows) {
+      const days = [1, 3, 7].find((d) => remaining(term, this.now) <= d * DAY_MS);
+      if (days) this.apps.accounts.notify(term.id + '-reminder-' + days, this.apps.get(term.id).owner, 'trial-' + days);
+    }
+  }
+  history(id: string) {
+    return this.db.all<Order>('SELECT * FROM orders WHERE id=? ORDER BY issued DESC,rowid DESC LIMIT 50', [id]);
+  }
+  order(id: string, invoice: string) {
+    const row = this.db.get<Order>('SELECT * FROM orders WHERE id=? AND invoice=?', [id, invoice]);
+    ensure(row, 403);
+    return row;
+  }
+  sponsor(id: string, reference: string, owner: string, reviewer: string, until: number) {
+    this.db.transaction(() => {
+      const current = this.state(id);
+      ensure(
+        current.source === 'trial' &&
+          current.plan === 'scale' &&
+          Number.isSafeInteger(until) &&
+          until > this.now &&
+          owner !== reviewer &&
+          [reference, owner, reviewer].every((v) => /^fixture-[a-z0-9-]{1,60}$/u.test(v)) &&
+          !this.db.get('SELECT 1 FROM orders WHERE id=? AND accepted IS NOT NULL', [id]),
+        409
+      );
+      this.db.run('INSERT INTO sponsorships VALUES(?,?,?,?,?,?)', [id, reference, owner, reviewer, this.now, until]);
+      this.db.run("INSERT INTO contracts VALUES(?,'sponsored',?,NULL,'scale',?)", [id, until, reference]);
+      this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [id]);
+      this.apps.accounts.event(reviewer, 'fixture.sponsored', reference);
+    });
+  }
+  private allowedOffer(id: string, plan: Plan) {
+    const current = this.state(id);
+    return (
+      !['sponsored', 'ending', 'closed'].includes(current.state) &&
+      this.fits(id, plan) &&
+      (plan === current.plan ||
+        (['expired', 'trial'].includes(current.state) &&
+          !this.db.get('SELECT 1 FROM reservations WHERE party=? AND id<>?', [this.apps.term(id).party, id])))
+    );
+  }
+  quote(id: string, actor: string, requested?: Plan) {
+    return this.db.transaction(() => {
+      const agreement = this.state(id);
+      const plan = requested ?? agreement.plan;
+      ensure(this.allowedOffer(id, plan), 409);
+      const current = this.db.get<Order>(
+        "SELECT * FROM orders WHERE id=? AND (status IN ('pending','failed') OR (status='quoted' AND expires>?)) ORDER BY rowid DESC LIMIT 1",
+        [id, this.now]
+      );
+      if (current) {
+        ensure(current.plan === plan, 409);
+        return current;
+      }
+      const invoice = ref();
+      const from = agreement.state === 'active' ? agreement.until : this.now;
+      this.db.run(`INSERT INTO orders VALUES(?,?,?,?,?,'USD',?,?,NULL,'quoted',?,?,0,0,NULL)`, [
+        invoice,
+        id,
+        PLAN_CATALOG,
+        plan,
+        price(plan),
+        this.now,
+        this.now + 15 * minute,
+        from,
+        from + 30 * DAY_MS,
+      ]);
+      this.apps.accounts.event(actor, 'quote.created', invoice);
+      return this.order(id, invoice);
+    });
+  }
+  accept(id: string, invoice: string, actor: string) {
+    this.db.transaction(() => {
+      const o = this.order(id, invoice);
+      if (o.accepted) return;
+      ensure(
+        this.allowedOffer(id, o.plan) &&
+          o.catalog === PLAN_CATALOG &&
+          o.status === 'quoted' &&
+          o.expires > this.now &&
+          o.amount === price(o.plan),
+        409
+      );
+      this.db.run("UPDATE orders SET accepted=?,status='pending' WHERE invoice=?", [this.now, invoice]);
+      this.apps.accounts.event(actor, 'checkout.accepted', invoice);
+    });
+  }
+  // Adapter boundary for verified normalized facts only. No callback or browser consumes provider data in this build.
+  reconcile(e: ProviderEvent) {
+    const digest = sha256Hex(
+      JSON.stringify([
+        e.event,
+        e.invoice,
+        e.merchant,
+        e.mode,
+        e.customer,
+        e.version,
+        e.currency,
+        e.amount,
+        e.kind,
+        e.transaction,
+      ])
+    );
+    return this.db.transaction(() => {
+      const hold = (reason: string) => {
+        this.db.run('INSERT OR IGNORE INTO discrepancies VALUES(?,?,?)', [digest, this.now, reason]);
+        return 'held';
+      };
+      const prior = this.db.get<{ digest: string; result: string }>(
+        'SELECT digest,result FROM provider_events WHERE event=?',
+        [e.event]
+      );
+      if (prior) return prior.digest === digest ? prior.result : hold('event-conflict');
+      const o = this.db.get<Order>('SELECT * FROM orders WHERE invoice=?', [e.invoice]);
+      if (
+        !o?.accepted ||
+        o.id !== e.customer ||
+        e.mode !== 'test' ||
+        e.merchant !== 'fixture' ||
+        e.currency !== o.currency ||
+        !Number.isSafeInteger(e.version) ||
+        !Number.isSafeInteger(e.amount) ||
+        e.amount <= 0 ||
+        !['settled', 'failed', 'disputed', 'refunded', 'cancelled'].includes(e.kind) ||
+        (e.kind !== 'refunded' && e.amount !== o.amount)
+      )
+        return hold('identity-or-amount');
+      const effect = this.db.get<{ invoice: string; kind: string; amount: number }>(
+        'SELECT * FROM journal WHERE transaction_id=?',
+        [e.transaction]
+      );
+      if (effect)
+        return effect.invoice === o.invoice && effect.kind === e.kind && effect.amount === e.amount
+          ? 'duplicate'
+          : hold('effect-conflict');
+      if (o.version + 1 !== e.version || (o.status === 'cancelled' && !['disputed', 'refunded'].includes(e.kind)))
+        return hold('reconcile-order');
+      const current = this.state(o.id);
+      if (
+        current.state === 'sponsored' ||
+        (['closed', 'ending'].includes(current.state) && !['disputed', 'refunded'].includes(e.kind))
+      )
+        return hold('term-closed');
+      let status: Order['status'] = o.status;
+      let refunded = o.refunded;
+      let settlement = o.settlement;
+      if (e.kind === 'settled') {
+        if (
+          settlement ||
+          !this.allowedOffer(o.id, o.plan) ||
+          o.period_start > Math.max(this.now, current.until) ||
+          o.period_end <= this.now
+        )
+          return hold('settlement');
+        settlement = e.transaction;
+        status = 'paid';
+        this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'active',?,NULL,?,?)", [
+          o.id,
+          o.period_end,
+          o.plan,
+          o.invoice,
+        ]);
+      } else if (e.kind === 'failed') {
+        if (settlement) return hold('late-failure');
+        status = 'failed';
+        if (current.source !== 'trial' && current.until === o.period_start && this.now >= current.until) {
+          this.db.run("UPDATE contracts SET state='grace',grace=until+? WHERE id=? AND state='active'", [3 * DAY_MS, o.id]);
+        }
+      } else if (e.kind === 'cancelled') {
+        if (settlement && current.source !== o.invoice) return hold('superseded-term');
+        status = 'cancelled';
+        if (settlement) this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE id=?", [o.id]);
+      } else {
+        if (!settlement) return hold('missing-settlement');
+        if (e.kind === 'refunded') refunded += e.amount;
+        if (refunded > o.amount) return hold('excess-refund');
+      }
+      this.db.run('INSERT INTO provider_events VALUES(?,?,?,?,?)', [e.event, e.invoice, digest, this.now, 'applied']);
+      this.db.run('INSERT INTO journal(invoice,id,at,kind,transaction_id,amount,currency,version) VALUES(?,?,?,?,?,?,?,?)', [
+        o.invoice,
+        o.id,
+        this.now,
+        e.kind,
+        e.transaction,
+        e.amount,
+        o.currency,
+        e.version,
+      ]);
+      this.db.run('UPDATE orders SET version=?,status=?,settlement=?,refunded=? WHERE invoice=?', [
+        e.version,
+        status,
+        settlement,
+        refunded,
+        o.invoice,
+      ]);
+      this.apps.accounts.event('fixture-provider', 'billing.' + e.kind, o.invoice);
+      this.apps.accounts.notify('invoice-' + o.invoice + '-' + e.version, this.apps.get(o.id).owner, 'billing-update');
+      return 'applied';
+    });
+  }
+  simulate(id: string, invoice: string, kind: 'settled' | 'failed' | 'cancelled', version: number) {
+    const o = this.order(id, invoice);
+    return this.reconcile({
+      customer: id,
+      invoice,
+      merchant: 'fixture',
+      mode: 'test',
+      version,
+      kind,
+      currency: 'USD',
+      amount: o.amount,
+      transaction: invoice + '-' + version + '-' + kind,
+      event: invoice + '-' + version + '-' + kind,
+    });
+  }
+}

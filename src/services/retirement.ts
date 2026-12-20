@@ -20,7 +20,7 @@ export class Retirement {
   private readonly bindings: PublishedBindings;
   private readonly bulletins: BulletinReader;
 
-  constructor(private readonly stores: StoreManager, private readonly staff: StaffAccess, private readonly controls: Controls,
+  constructor(private readonly stores: StoreManager, private readonly staff: Pick<StaffAccess, 'requireGrant' | 'requireFresh'>, private readonly controls: Pick<Controls, 'execute'>,
     private readonly audit: AuditService, private readonly consent: Consent, private readonly delivery: Delivery,
     private readonly archives: Archives, private readonly mail: LocalMailSink) {
     this.bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);

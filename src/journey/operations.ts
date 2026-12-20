@@ -1,0 +1,369 @@
+import { parseOnboardingManifest } from '../integrations/onboarding.ts';
+import type { Plan } from '../services/commercial.ts';
+import type { Applications } from './applications.ts';
+import { address, ensure, label, minute, ref } from './identity.ts';
+import { Billing } from './billing.ts';
+import { PLANS } from '../services/commercial.ts';
+import { DAY_MS } from '../domain/time.ts';
+
+export const roles = ['admin', 'operator', 'publisher', 'responder', 'billing', 'privacy', 'viewer'] as const;
+export type Role = (typeof roles)[number] | 'owner';
+export interface Invitation {
+  request: string;
+  id: string;
+  email: string;
+  role: Role;
+  issuer: string;
+  approver: string | null;
+  expires: number;
+  state: string;
+}
+export type Ticket = {
+  ticket: string;
+  id: string;
+  customer: string;
+  subject: string;
+  category: string;
+  priority: string;
+  lang: string;
+  state: string;
+  agent: string | null;
+  access_until: number;
+  changed: number;
+  version: number;
+};
+export type Reply = { at: number; author: string; body: string; internal: number };
+export class Operations {
+  readonly db;
+  readonly billing;
+  constructor(readonly apps: Applications) {
+    this.db = apps.db;
+    this.billing = new Billing(apps, (id, plan) => this.fits(id, plan));
+    apps.currentOffer = (id) =>
+      this.db.get<{ plan: Plan }>('SELECT plan FROM contracts WHERE id=?', [id])?.plan ?? apps.get(id).plan;
+    this.db.exec(`CREATE TABLE IF NOT EXISTS team_requests(request TEXT PRIMARY KEY,id TEXT,email TEXT,role TEXT,issuer TEXT,
+        approver TEXT,expires INTEGER,state TEXT);
+      CREATE INDEX IF NOT EXISTS pending_seats ON team_requests(id,state,expires);
+      CREATE TABLE IF NOT EXISTS removal_requests(request TEXT PRIMARY KEY,id TEXT,target TEXT,role TEXT,issuer TEXT,expires INTEGER);
+      CREATE TABLE IF NOT EXISTS cases(ticket TEXT PRIMARY KEY,id TEXT,customer TEXT,subject TEXT,category TEXT,priority TEXT,lang TEXT,
+        state TEXT,agent TEXT,access_until INTEGER,changed INTEGER,version INTEGER);
+      CREATE INDEX IF NOT EXISTS cases_owner ON cases(id,customer,changed);
+      CREATE TABLE IF NOT EXISTS conversations(seq INTEGER PRIMARY KEY,ticket TEXT,at INTEGER,author TEXT,body TEXT,internal INTEGER);
+      CREATE INDEX IF NOT EXISTS case_history ON conversations(ticket,seq);`);
+  }
+  get now() {
+    return this.apps.now;
+  }
+  grants(id: string, subject: string) {
+    const a = this.apps.get(id);
+    ensure(a.state === 'ready' && a.page && this.billing.state(id).state !== 'closed', 403);
+    const assigned = this.db
+      .all<{ role: Role }>('SELECT role FROM memberships WHERE id=? AND subject=?', [id, subject])
+      .map((r) => r.role);
+    ensure(assigned.length, 403);
+    return assigned;
+  }
+  require(id: string, actor: string, allowed: Role[], growth = true) {
+    const grants = this.grants(id, actor);
+    ensure(grants.some((role) => allowed.includes(role)) && (!growth || this.billing.active(id)), 403);
+  }
+  seats(id: string) {
+    const { party } = this.apps.term(id);
+    return this.db.get<{ n: number }>(
+      `SELECT COUNT(*) n FROM (
+      SELECT a.email FROM memberships m JOIN applicants a ON a.id=m.subject JOIN terms t ON t.id=m.id WHERE t.party=?
+      UNION SELECT r.email FROM team_requests r JOIN terms t ON r.id=t.id WHERE t.party=? AND r.state='pending' AND r.expires>?)`,
+      [party, party, this.now]
+    )!.n;
+  }
+  mailUsed(id: string) {
+    const party = this.apps.term(id).party;
+    const period = new Date(this.now).toISOString().slice(0, 7);
+    return this.db.get<{ n: number }>(
+      `SELECT COUNT(*) n FROM mail_reservations m JOIN terms t ON 'org-'||t.id=m.org_id
+      WHERE t.party=? AND m.period=?`,
+      [party, period]
+    )!.n;
+  }
+  reserveMail(org: string, key: string) {
+    return this.db.transaction(() => {
+      const row = this.db.get<{ id: string }>("SELECT id FROM terms WHERE 'org-'||id=?", [org]);
+      if (!row || !this.billing.active(row.id)) return false;
+      if (this.db.get('SELECT 1 FROM mail_reservations WHERE message_id=? AND org_id=?', [key, org])) return true;
+      if (this.mailUsed(row.id) >= PLANS[this.billing.state(row.id).plan].email) return false;
+      this.db.run('INSERT INTO mail_reservations VALUES(?,?,?)', [key, org, new Date(this.now).toISOString().slice(0, 7)]);
+      return true;
+    });
+  }
+  usage(id: string) {
+    const party = this.apps.term(id).party;
+    const rows = this.db.all<{ id: string; manifest: string; page: string | null }>(
+      'SELECT a.id,a.manifest,a.page FROM applications a JOIN reservations r ON a.id=r.id WHERE r.party=?',
+      [party]
+    );
+    const services = rows.map((a) => parseOnboardingManifest(a.manifest).components);
+    let subscribers = 0;
+    for (const row of rows) {
+      if (!row.page || this.billing.state(row.id).state === 'closed') continue;
+      subscribers += this.apps.accounts.stores
+        .environment('env-' + row.id)
+        .get<{ n: number }>('SELECT COUNT(*) n FROM subscriptions WHERE page_id=? AND active=1', [row.page])!.n;
+    }
+    return {
+      staff: this.seats(id),
+      pages: rows.length,
+      hostnames: rows.length,
+      components: Math.max(0, ...services.map((s) => s.length)),
+      checks: services.flat().filter((c) => c.source.kind === 'probe').length,
+      series: services.flat().filter((c) => c.source.kind === 'traffic').length,
+      subscribers,
+      email: this.mailUsed(id),
+    };
+  }
+  fits(id: string, plan: Plan) {
+    const use = this.usage(id);
+    return (Object.keys(use) as (keyof typeof use)[]).every((k) => use[k] <= PLANS[plan][k]);
+  }
+  private capacity(id: string) {
+    ensure(this.seats(id) <= PLANS[this.billing.state(id).plan].staff, 409);
+  }
+  roster(id: string) {
+    return this.db.all<{ subject: string; email: string; role: Role }>(
+      `SELECT m.subject,u.email,m.role FROM memberships m JOIN applicants u ON m.subject=u.id
+      WHERE m.id=? ORDER BY u.email,m.role`,
+      [id]
+    );
+  }
+  coverage(id: string) {
+    const list = this.roster(id);
+    return (
+      new Set(list.filter((m) => ['owner', 'admin'].includes(m.role)).map((m) => m.subject)).size >= 2 &&
+      list.filter((m) => m.role === 'publisher').length >= 2 &&
+      list.some((m) => m.role === 'responder')
+    );
+  }
+  invite(id: string, actor: string, email: string, role: string) {
+    return this.db.transaction(() => {
+      this.require(id, actor, ['owner', 'admin']);
+      const to = address(email);
+      ensure(
+        roles.some((r) => r === role) &&
+          to !== this.apps.accounts.account(actor).email &&
+          !this.roster(id).some((m) => m.email === to && m.role === role)
+      );
+      const a = this.apps.get(id);
+      const reservation = this.db.get<{ approver: string }>('SELECT approver FROM reservations WHERE id=?', [id]);
+      const bootstrap =
+        a.nominee === to &&
+        role === 'admin' &&
+        a.owner === actor &&
+        !this.db.get("SELECT 1 FROM team_requests WHERE id=? AND role='admin' AND state='accepted'", [id]);
+      const approved = bootstrap ? (reservation?.approver ?? null) : null;
+      const request = ref();
+      this.db.run("UPDATE team_requests SET state='replaced' WHERE id=? AND email=? AND role=? AND state='pending'", [
+        id,
+        to,
+        role,
+      ]);
+      this.db.run("INSERT INTO team_requests VALUES(?,?,?,?,?,?,?,'pending')", [
+        request,
+        id,
+        to,
+        role,
+        actor,
+        approved,
+        this.now + DAY_MS,
+      ]);
+      this.capacity(id);
+      this.apps.accounts.event(actor, 'seat.request', request);
+      return request;
+    });
+  }
+  pending(request: string) {
+    const r = this.db.get<Invitation>("SELECT * FROM team_requests WHERE request=? AND state='pending' AND expires>?", [
+      request,
+      this.now,
+    ]);
+    ensure(r, 409);
+    return r;
+  }
+  reviewSeat(request: string, actor: string, mode: 'approve' | 'cancel') {
+    this.db.transaction(() => {
+      const r = this.pending(request);
+      this.require(r.id, actor, ['owner', 'admin'], mode === 'approve');
+      if (mode === 'approve') {
+        ensure(!r.approver && actor !== r.issuer && this.apps.accounts.account(actor).email !== r.email, 403);
+        this.require(r.id, r.issuer, ['owner', 'admin']);
+        this.db.run('UPDATE team_requests SET approver=? WHERE request=?', [actor, request]);
+      } else this.db.run("UPDATE team_requests SET state='cancelled' WHERE request=?", [request]);
+      this.apps.accounts.event(actor, 'seat.' + mode, request);
+    });
+  }
+  // A separately witnessed staff decision can supply missing quorum in a small organization.
+  witness(request: string, reviewer: string, approver: string) {
+    const r = this.pending(request);
+    ensure(reviewer !== approver && !r.approver && r.issuer !== reviewer && r.issuer !== approver, 403);
+    this.require(r.id, r.issuer, ['owner', 'admin']);
+    this.db.run('UPDATE team_requests SET approver=? WHERE request=?', ['witness:' + reviewer + ':' + approver, request]);
+    this.apps.accounts.event(approver, 'seat.witness', request);
+  }
+  accept(request: string, subject: string) {
+    this.db.transaction(() => {
+      const r = this.pending(request),
+        a = this.apps.accounts.account(subject);
+      ensure(
+        a.factor && a.verified && a.email === r.email && r.approver && r.approver !== subject && r.issuer !== subject,
+        403
+      );
+      this.require(r.id, r.issuer, ['owner', 'admin']);
+      if (
+        !r.approver.startsWith('witness:') &&
+        r.approver !== this.db.get<{ approver: string }>('SELECT approver FROM reservations WHERE id=?', [r.id])?.approver
+      )
+        this.require(r.id, r.approver, ['owner', 'admin']);
+      this.capacity(r.id);
+      this.db.run('INSERT INTO memberships VALUES(?,?,?)', [r.id, subject, r.role]);
+      this.db.run("UPDATE team_requests SET state='accepted' WHERE request=?", [request]);
+      this.db.run('UPDATE applicants SET elevated=1 WHERE id=?', [subject]);
+      this.db.run('DELETE FROM recovery_keys WHERE subject=?', [subject]);
+      this.db.run('DELETE FROM entry_sessions WHERE subject=?', [subject]);
+      this.apps.accounts.event(subject, 'seat.accept', request);
+    });
+  }
+  remove(id: string, actor: string, target: string, role: string) {
+    this.require(id, actor, ['owner', 'admin'], false);
+    ensure(
+      actor !== target && role !== 'owner' && this.roster(id).some((m) => m.subject === target && m.role === role),
+      403
+    );
+    const code = ref();
+    this.db.run('INSERT INTO removal_requests VALUES(?,?,?,?,?,?)', [code, id, target, role, actor, this.now + 15 * minute]);
+    this.apps.accounts.event(actor, 'seat.removal-requested', code);
+    return code;
+  }
+  revoke(code: string, actor: string) {
+    this.db.transaction(() => {
+      const r = this.db.get<{ id: string; target: string; role: string; issuer: string }>(
+        'SELECT * FROM removal_requests WHERE request=? AND expires>?',
+        [code, this.now]
+      );
+      ensure(r && actor !== r.target && actor !== r.issuer, 403);
+      this.require(r.id, actor, ['admin', 'owner'], false);
+      this.require(r.id, r.issuer, ['admin', 'owner'], false);
+      const count = (role: string) => this.roster(r.id).filter((m) => m.role === role).length;
+      ensure(
+        this.db.run('DELETE FROM memberships WHERE id=? AND subject=? AND role=?', [r.id, r.target, r.role]).changes,
+        409
+      );
+      ensure(
+        (r.role !== 'admin' || count('admin') >= 1) &&
+          (r.role !== 'publisher' || count('publisher') >= 2) &&
+          (r.role !== 'responder' || count('responder') >= 1),
+        409
+      );
+      this.db.run("UPDATE team_requests SET state='cancelled' WHERE id=? AND (issuer=? OR approver=?) AND state='pending'", [
+        r.id,
+        r.target,
+        r.target,
+      ]);
+      this.db.run('DELETE FROM removal_requests WHERE id=? AND target=?', [r.id, r.target]);
+      this.db.run('DELETE FROM entry_sessions WHERE subject=?', [r.target]);
+      this.apps.accounts.event(actor, 'seat.revoked', code);
+    });
+  }
+  open(id: string, customer: string, subject: string, category: string, priority: string, lang: string, body: string) {
+    this.grants(id, customer);
+    ensure(
+      ['billing', 'service', 'access'].includes(category) &&
+        ['normal', 'urgent'].includes(priority) &&
+        ['en', 'tr'].includes(lang)
+    );
+    return this.db.transaction(() => {
+      const ticket = ref();
+      this.db.run("INSERT INTO cases VALUES(?,?,?,?,?,?,?,'open',NULL,0,?,1)", [
+        ticket,
+        id,
+        customer,
+        label(subject),
+        category,
+        priority,
+        lang,
+        this.now,
+      ]);
+      this.db.run('INSERT INTO conversations(ticket,at,author,body,internal) VALUES(?,?,?,?,0)', [
+        ticket,
+        this.now,
+        'customer',
+        label(body, 1500),
+      ]);
+      this.apps.accounts.event(customer, 'case.open', ticket);
+      return ticket;
+    });
+  }
+  ticket(ticket: string, actor: string, staff = false) {
+    const item = this.db.get<Ticket>('SELECT * FROM cases WHERE ticket=?', [ticket]);
+    ensure(item, 403);
+    if (staff) ensure(item.agent === actor && item.access_until > this.now, 403);
+    else {
+      ensure(item.customer === actor, 403);
+      this.grants(item.id, actor);
+    }
+    const messages = this.db.all<Reply>(
+      'SELECT at,author,body,internal FROM conversations WHERE ticket=? AND (internal=0 OR ?) ORDER BY seq',
+      [ticket, Number(staff)]
+    );
+    return { item, messages };
+  }
+  claim(ticket: string, agent: string) {
+    ensure(
+      this.db.run(
+        `UPDATE cases SET agent=?,access_until=?,version=version+1 WHERE ticket=? AND (agent=? OR access_until<=?)`,
+        [agent, this.now + 30 * minute, ticket, agent, this.now]
+      ).changes,
+      409
+    );
+    this.apps.accounts.event(agent, 'case.claim', ticket);
+  }
+  reply(ticket: string, version: number, actor: string, staff: boolean, kind: string, body: string) {
+    this.db.transaction(() => {
+      const { item } = this.ticket(ticket, actor, staff);
+      ensure(
+        item.version === version &&
+          (staff ? ['note', 'reply', 'escalate', 'resolve', 'close'] : ['reply', 'reopen']).includes(kind),
+        409
+      );
+      ensure(
+        ['closed', 'resolved'].includes(item.state)
+          ? ['reopen', 'close', 'note'].includes(kind)
+          : !['reopen', 'close'].includes(kind),
+        409
+      );
+      const internal = kind === 'note' || kind === 'escalate';
+      const state =
+        kind === 'note'
+          ? item.state
+          : kind === 'close'
+            ? 'closed'
+            : kind === 'resolve'
+              ? 'resolved'
+              : staff && !internal
+                ? 'waiting'
+                : 'open';
+      this.db.run('INSERT INTO conversations(ticket,at,author,body,internal) VALUES(?,?,?,?,?)', [
+        ticket,
+        this.now,
+        staff ? 'support' : 'customer',
+        label(body, 1500),
+        Number(internal),
+      ]);
+      this.db.run('UPDATE cases SET state=?,priority=?,changed=?,version=version+1 WHERE ticket=?', [
+        state,
+        kind === 'escalate' ? 'urgent' : item.priority,
+        internal ? item.changed : this.now,
+        ticket,
+      ]);
+      this.apps.accounts.event(actor, 'case.' + kind, ticket);
+      if (staff && !internal) this.apps.accounts.notify(ticket + '-' + version, item.customer, 'support-reply');
+    });
+  }
+}

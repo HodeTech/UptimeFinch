@@ -7,7 +7,7 @@ import { readForm } from '../web/http.ts';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
 import { type Applications } from './applications.ts';
 import { ensure, minute } from './identity.ts';
-import { failure, get, input, submit, time, view } from './view.ts';
+import { failure, get, input, submit, view } from './view.ts';
 import { comparison, preview } from './wizard.ts';
 
 export function reviewChannel(apps: Applications) {
@@ -257,18 +257,20 @@ export class Desk {
     close();
   }
 }
-export function workforce(desk: Desk) {
+import { navigation, type portfolio } from './portfolio.ts';
+export function workforce(desk: Desk, extension?: ReturnType<typeof portfolio>) {
   const app = new Hono();
   const { access } = desk;
   const { user } = mountStaffSession(app, access, 'UptimeFinch · Administration', 'finch-desk');
+  extension?.mount(app, user);
   app.onError((e, c) => failure(e, c, true));
   app.get('/', (c) => c.redirect(view(c).url('/staff/login'), 303));
   app.get('/staff', (c) => {
     const s = user(c),
-      { t, form, link, page, lang } = view(c, s.csrf, true);
-    if(s.recoveryRequired) return c.redirect(view(c).url('/staff/rotate'),303);
-    if(!access.grants(s.userId).some(g=>g.orgId===PLATFORM_SCOPE.orgId && g.role==='org_admin'))
-      return c.redirect(view(c).url('/staff/custody/claim'),303);
+      { t, form, link, page, lang, time } = view(c, s.csrf, true);
+    if (s.recoveryRequired) return c.redirect(view(c).url('/staff/rotate'), 303);
+    if (!access.grants(s.userId).some((g) => g.orgId === PLATFORM_SCOPE.orgId && g.role === 'org_admin'))
+      return c.redirect(view(c).url('/staff/custody/claim'), 303);
     access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
     desk.sync();
     const q = (c.req.query('q') ?? '').slice(0, 100).toLowerCase();
@@ -318,7 +320,7 @@ export function workforce(desk: Desk) {
     return c.html(
       page(
         t('Applications', 'Başvurular'),
-        `<nav>${link('/staff/custody/claim',t('Recovery assignments','Kurtarma görevleri'))}</nav><section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
+        `<nav>${extension ? navigation(desk, s, view(c, s.csrf, true)) : ''}${link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri'))}</nav><section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
       <p>${time(desk.now)}</p>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${more}</section>`
       )
     );

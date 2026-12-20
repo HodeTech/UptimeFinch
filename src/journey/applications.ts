@@ -162,6 +162,7 @@ export function setupLedger(db: Database, ledger: Database) {
 
 export class Applications {
   readonly db;
+  currentOffer?: (id: string) => Plan;
   constructor(
     readonly accounts: Identity,
     readonly registry: Registry,
@@ -362,13 +363,17 @@ export class Applications {
       return;
     if (this.db.get('SELECT 1 FROM reservations WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
     if (this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
-    const others = this.db.all<{ plan: Plan; manifest: string; owner: string }>(
-      `SELECT a.plan,a.manifest,a.owner FROM reservations r
+    const others = this.db.all<{ id: string; plan: Plan; manifest: string; owner: string }>(
+      `SELECT a.id,a.plan,a.manifest,a.owner FROM reservations r
       JOIN applications a ON a.id=r.id WHERE r.party=? AND a.id<>?`,
       [p.party, a.id]
     );
     const cap = PLANS[a.plan];
-    if (others.length >= cap.pages || others.some((o) => o.plan !== a.plan || o.owner !== a.owner)) return;
+    if (
+      others.length >= cap.pages ||
+      others.some((o) => (this.currentOffer?.(o.id) ?? o.plan) !== a.plan || o.owner !== a.owner)
+    )
+      return;
     const services = [m, ...others.map((o) => parseOnboardingManifest(o.manifest))].flatMap((o) => o.components);
     if (
       services.filter((c) => c.source.kind === 'probe').length > cap.checks ||

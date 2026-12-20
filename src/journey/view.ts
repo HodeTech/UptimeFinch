@@ -29,8 +29,8 @@ export const select = (name: string, title: string, items: Record<string, string
   `<label>${esc(title)}<select name="${name}">${Object.entries(items)
     .map(([key, value]) => `<option value="${esc(key)}" ${key === current ? 'selected' : ''}>${esc(value)}</option>`)
     .join('')}</select></label>`;
-export const time = (at: number, zone = 'UTC') =>
-  `<time datetime="${new Date(at).toISOString()}">${new Intl.DateTimeFormat('en-GB', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(at)} · ${esc(zone)}</time>`;
+const formatTime = (lang: string, at: number, zone = 'UTC') =>
+  `<time datetime="${new Date(at).toISOString()}">${new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(at)} · ${esc(zone)}</time>`;
 export const get = (form: URLSearchParams) => (key: string) => field(form, key);
 
 export function view(c: Context, csrf = '', staff = false) {
@@ -54,7 +54,7 @@ export function view(c: Context, csrf = '', staff = false) {
       ${csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : ''}</div></header>
       <main id="main" class="${narrow ? 'narrow' : ''}"><h1>${esc(title)}</h1>${content}<footer>${t('Use test data only. No real messages or charges.', 'Yalnızca test verisi kullanın. Gerçek gönderim veya tahsilat yapılmaz.')}</footer></main></body></html>`;
   };
-  return { t, lang, url, link, page, form };
+  return { t, lang, url, link, page, form, time: (at: number, zone?: string) => formatTime(lang, at, zone) };
 }
 export type View = ReturnType<typeof view>;
 export function failure(error: Error, c: Context, staff = false) {
