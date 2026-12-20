@@ -1,0 +1,34 @@
+[Unit]
+Description=StatusTide read-only synthetic preview
+After=network.target
+
+[Service]
+Slice=previews.slice
+DynamicUser=yes
+WorkingDirectory=/opt/relavium-previews/statustide/current
+ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=256 reader.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=48
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:18787
+InaccessiblePaths=-/srv -/etc/caddy -/etc/ssh -/var/lib/caddy -/opt/relavium-previews/portal
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

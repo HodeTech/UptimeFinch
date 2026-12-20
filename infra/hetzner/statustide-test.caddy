@@ -1,0 +1,78 @@
+test-status.statustide.relavium.ai {
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Cache-Control "private, no-store"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	basic_auth bcrypt "StatusTide Test" {
+		import /etc/caddy/private/statustide-test.users
+	}
+	reverse_proxy 127.0.0.1:18787 {
+		header_up Host relavium-review.localhost
+		header_up -Authorization
+		header_up -Cookie
+		header_down -Cache-Control
+		header_down -Referrer-Policy
+		header_down -X-Content-Type-Options
+		header_down -X-Robots-Tag
+	}
+}
+
+test-status.relavium.ai {
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Cache-Control "private, no-store"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	basic_auth bcrypt "Relavium Status Test" {
+		import /etc/caddy/private/status-test.users
+	}
+	reverse_proxy 127.0.0.1:18787 {
+		header_up Host relavium-review.localhost
+		header_up -Authorization
+		header_up -Cookie
+		header_down -Cache-Control
+		header_down -Referrer-Policy
+		header_down -X-Content-Type-Options
+		header_down -X-Robots-Tag
+	}
+}
+
+test-management.statustide.relavium.ai {
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Cache-Control "private, no-store"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	basic_auth bcrypt "StatusTide Management Test" {
+		import /etc/caddy/private/statustide-management-test.users
+	}
+	# Keep all paths unavailable until the service has its own reviewed deployment.
+	header Content-Type "text/plain; charset=utf-8"
+	respond "StatusTide Management · TEST · Servis henüz kurulmadı. / Service not deployed yet." 503
+}
+
+test-admin.statustide.relavium.ai {
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Cache-Control "private, no-store"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	basic_auth bcrypt "StatusTide Admin Test" {
+		import /etc/caddy/private/statustide-admin-test.users
+	}
+	# Keep all paths unavailable until the service has its own reviewed deployment.
+	header Content-Type "text/plain; charset=utf-8"
+	respond "StatusTide Admin · TEST · Servis henüz kurulmadı. / Service not deployed yet." 503
+}
+
+statustide.relavium.ai {
+	header Cache-Control "no-store"
+	header X-Robots-Tag "noindex, nofollow, noarchive"
+	header Referrer-Policy "no-referrer"
+	redir https://test-status.statustide.relavium.ai{uri} 302
+}

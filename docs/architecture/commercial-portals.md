@@ -2,6 +2,8 @@
 
 **Production design and local evidence · 2026-12-20.** StatusTide has three portal types. The public status page is branded per customer. Customer operators share one management entry point with separate organization workspaces. HodeTech uses a separate internal back office. All production addresses below describe the target design. [Commercial deployment](commercial-deployment.md) · [Management standard](../product/commercial-operations.md)
 
+For the password-protected Helsinki installation, see [test addresses and availability](../runbooks/helsinki-preview.md#test-addresses). Only the example reader is deployed. The two management hosts return 503 after authentication.
+
 ## Portal responsibilities
 
 | Address | Audience and daily work | Current implementation |

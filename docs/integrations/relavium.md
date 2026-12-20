@@ -10,6 +10,8 @@ Portal can continue with a simulator and local counters. Agree the readiness pre
 
 ## What the sources establish
 
+The [2026-12-20 hosting review](../reviews/relavium-hosting.md) confirmed that the website and Catalog share one Helsinki origin. Track their outcomes separately. A common interruption does not establish Portal or gateway impact. The maintenance checks leave the website marker and the five-target pilot scope unchanged.
+
 Checked the uncommitted `relavium-portal` planning tree on 2026-12-19. Initial SHA-256 prefixes for `product-decisions.md`, `docs/roadmap/tracking.md` and `docs/reference/operations.md` were `c05debade27a`, `faa49af281d0` and `c3bbd92a35ce`. Recheck before agreement. No endpoints or entitlements are evidenced.
 
 - Decisions 73–76 set the internal monthly gateway target and separate provider attribution, optional individually quoted enterprise terms and future validation. The [calculation proposal](../reference/measurement.md) preserves these boundaries. Decision 88 leaves the cleared catalog variable.

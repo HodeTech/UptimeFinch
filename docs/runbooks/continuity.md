@@ -6,7 +6,8 @@
 
 | Loss | What users and operators can still do | Verification and residual risk |
 | --- | --- | --- |
-| Primary Hetzner site | Both outside runners still check. Portal telemetry stops. Staff use independent sign-in to publish on main. Users see failed entry points and missing evidence separately. | Confirm unrelated products and both external reads. Shared upstream transit can affect both locations. |
+| [Shared Helsinki origin](../reviews/relavium-hosting.md) | The website and Catalog can fail together. Check each affected surface. Use independent staff access to publish confirmed impact. | Verify the status page from both outside locations. Check Portal telemetry separately. Leave silent series unknown at expiry. |
+| Wider product or identity outage | Both outside runners continue checking. Staff publish through independent sign-in. Readers see failed entry points and missing evidence separately. | Confirm unrelated products and both external reads. Shared upstream transit can affect both locations. |
 | Portal identity | Sign-in entry may still pass. Publish confirmed login impact using independent staff identity. BYOK remains outside the dependency. | Test actual device approval separately with approved fixtures. Shared staff issuer would fail this design. |
 | Parent DNS, bad certificate or shared CDN | Users use preannounced provider bulletin address. Publisher uses separate AWS access. A working control plane may record the same update. | Verify independently of original DNS, browser session and redirect. No automatic rescue for visitors unaware of fallback. |
 | Staff identity or status control plane | Last approved snapshots remain until expiry then explicitly uncertain. Use emergency publication. | A provider account suspension may also disable primary reads. |

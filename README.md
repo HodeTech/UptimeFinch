@@ -8,6 +8,7 @@ StatusTide is a shared service for checking product health and communicating inc
 
 - Working on Relavium? Read the [Portal handoff v0.2](docs/integrations/relavium.md) and [interface draft](docs/reference/contracts.md). Both teams can use fixtures independently.
 - Making the decision? Read the [owner brief](docs/reviews/owner.md), [comparisons](docs/research/selection.md) and [monthly arithmetic](docs/research/cost.md).
+- Testing on Helsinki CX33? Open the [protected reader](https://test-status.statustide.relavium.ai/?lang=tr) and see the [test addresses, management availability and update guide](docs/runbooks/helsinki-preview.md). The data is synthetic.
 - Preparing to build? Follow the [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md), [implementation plan](docs/roadmap/implementation-plan.md) and run `npm run check` after `npm install`.
 - Reviewing failure response? Start with [continuity](docs/runbooks/continuity.md) and [paper walkthroughs](docs/reviews/review.md).
 

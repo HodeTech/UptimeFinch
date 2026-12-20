@@ -57,3 +57,9 @@ HodeTech requested preparation of StatusTide for sale as a commercial product. R
 This direction authorizes product research and a commercial proposal. The price points, plan limits, commercial workspace design, budget and delivery sequencing remain proposals for review. Procurement, payment collection, production processing and opening retain separate owner approvals. The earlier pilot dispositions still describe their original scope. Follow the [commercial proposal](../product/commercialization.md) and [readiness roadmap](../roadmap/commercial-readiness.md).
 
 The [commercial cost review](../research/commercial-costs.md) estimates a broader hosted footprint above the pilot allowance in D02. Review a separately approved commercial budget and a qualified deployment before buying resources.
+
+## Private test environment · 2026-12-20
+
+The owner authorized installing the [Helsinki test reader](../runbooks/helsinki-preview.md) and the temporary `statustide.relavium.ai` A record with password-protected HTTPS. The intended brand domain is `statustide.com`. The production status decision and independent service requirements remain in force. This authorization covers synthetic preview use only.
+
+The follow-up instruction covers the [named test hosts](../runbooks/helsinki-preview.md#test-addresses) with separate passwords. The original address now redirects to `test-status.statustide.relavium.ai`. Customer management and platform administration remain unavailable behind their own 503 responses. Domain registration and production activation remain separate.

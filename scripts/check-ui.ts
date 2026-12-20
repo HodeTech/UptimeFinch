@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -19,8 +19,9 @@ import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 
 const preview = process.argv.includes('--serve');
+const exportReader = process.argv[2] === '--export-reader' && process.argv[3];
 const binary = process.env.STATUSTIDE_BROWSER;
-if (!preview && !binary) throw new Error('Set STATUSTIDE_BROWSER to a local Chromium-family binary.');
+if (!preview && !exportReader && !binary) throw new Error('Set STATUSTIDE_BROWSER to a local Chromium-family binary.');
 const dir = mkdtempSync(path.join(tmpdir(), 'statustide-ui-'));
 process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
 const snapshots = process.env.STATUSTIDE_UI_SCREENSHOTS;
@@ -100,6 +101,16 @@ try {
     custodian.provision(`${key}-bulletin.localhost`, 'preview-publisher', `${key === 'relavium' ? 'Relavium' : 'LearnStack'} independent bulletin`, main);
   }
 } finally { custodian.close(); }
+if (exportReader) {
+  // Export only disposable public artifacts. Never copy the application data root.
+  mkdirSync(exportReader, { mode: 0o700 });
+  cpSync(cfg.snapshotDir, path.join(exportReader, 'snapshots'), { recursive: true });
+  cpSync(cfg.publicBindingsDir, path.join(exportReader, 'public-bindings'), { recursive: true });
+  cpSync(path.join(cfg.bulletinDir, 'public'), path.join(exportReader, 'bulletins'), { recursive: true });
+  writeFileSync(path.join(exportReader, 'clock'), String(previewAt));
+  closeFixture();
+  process.exit();
+}
 handler = (request) => {
   const url = new URL(request.url);
   if (url.origin === staffOrigin) return staff.fetch(request);

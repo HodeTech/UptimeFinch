@@ -4,6 +4,8 @@
 
 ## Hosting topology
 
+Customers can share the StatusTide platform while their product servers remain independent of it. The [Helsinki CX33 review](../reviews/relavium-hosting.md) documents the installed private synthetic preview and a possible future product-side integration. Keep the hosted platform and its recovery paths available through loss of that origin.
+
 ```mermaid
 flowchart LR
     C[Customer services] -->|Async minute aggregates| I[Private intake]
