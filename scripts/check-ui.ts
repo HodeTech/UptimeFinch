@@ -18,6 +18,7 @@ import { addConsentRoutes } from '../src/web/consent.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
+import { waitForBrowser } from './ui-browser.ts';
 
 const preview = process.argv.includes('--serve');
 const exportReader = process.argv[2] === '--export-reader' && process.argv[3];
@@ -141,20 +142,7 @@ const processHandle = spawn(binary!, [
 ], { stdio: 'ignore' });
 let socket: WebSocket | undefined;
 try {
-  let port: string | undefined;
-  let startError: Error | undefined;
-  processHandle.once('error', (error) => { startError = error; });
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    if (startError) throw startError;
-    try { port = readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; }
-    catch { await wait(100); }
-    if (port) break;
-  }
-  assert.match(port ?? '', /^\d+$/u);
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5_000) })).json() as { type: string; webSocketDebuggerUrl: string }[];
-  const target = targets.find((entry) => entry.type === 'page');
-  assert.ok(target);
-  socket = new WebSocket(target.webSocketDebuggerUrl);
+  socket = new WebSocket(await waitForBrowser(processHandle, profile));
   const connected = socket;
   await new Promise<void>((resolve, reject) => {
     const deadline = setTimeout(() => reject(new Error('local browser connection deadline')), 5_000);
@@ -365,7 +353,7 @@ try {
   process.stdout.write('Independent staff sign-in completed with real form submissions and synthetic MFA.\n');
 } finally {
   socket?.close();
-  if (processHandle.exitCode === null && processHandle.pid) {
+  if (processHandle.exitCode === null && processHandle.signalCode === null && processHandle.pid) {
     await new Promise<void>((resolve) => {
       const force = setTimeout(() => processHandle.kill('SIGKILL'), 2_000);
       const deadline = setTimeout(resolve, 4_000);
