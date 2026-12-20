@@ -574,7 +574,17 @@ test('J10 affected services survive draft, language switch, review, publication 
   assert.match(html, /Etkilenen hizmetler/u);
   assert.match(html, /value="main" checked/u);
   assert.match(html, /value="search" checked/u);
-  assert.ok(html.includes('&amp;draft=' + url.searchParams.get('draft')));
+  const href = html.match(/<a lang="en" href="([^"]+)"/u)?.[1];
+  assert.ok(href);
+  const alternate = new URL(href.replaceAll('&amp;', '&'), url);
+  assert.equal(alternate.searchParams.get('draft'), url.searchParams.get('draft'));
+  const switched = await (await web.request(alternate.href, { headers })).text();
+  assert.match(switched, /Affected services/u);
+  assert.match(switched, /value="main" checked/u);
+  assert.match(switched, /value="search" checked/u);
+  assert.match(switched, /Search <small>search/u);
+  assert.match(switched, /Hizmetler inceleniyor<\/textarea>/u);
+  assert.match(switched, /Checking services<\/textarea>/u);
   body.set('action', 'article');
   assert.equal((await post()).status, 303);
   const p = pages.db.get<{ request: string; payload: string }>(
@@ -588,7 +598,7 @@ test('J10 affected services survive draft, language switch, review, publication 
   const preview = await web.request(headers.origin + '/workspace?id=' + id, {
     headers: { cookie: 'finch-account-local=' + admin.raw },
   });
-  assert.match(await preview.text(), /main, search/u);
+  assert.match(await preview.text(), /\(main\), Search \(search\)/u);
   pages.approve(id, admin, p.request);
   pages.tick();
   const binding = pages.target(id).binding!;
@@ -597,6 +607,8 @@ test('J10 affected services survive draft, language switch, review, publication 
     assert.deepEqual(entry?.keys, item.keys);
     assert.equal(entry?.text, item[lang]);
   }
+  const timeline = await (await web.request(url.href, { headers })).text();
+  assert.match(timeline, /Arama \(search\) · #1 · [^<]+ · Hizmetler inceleniyor<\/option>/u);
   const correction = { ...item, source: 1, en: 'Corrected', tr: 'Düzeltildi' };
   pages.approve(id, admin, pages.propose(id, responder, 'article', 2, JSON.stringify(correction)));
   pages.tick();
@@ -605,4 +617,83 @@ test('J10 affected services survive draft, language switch, review, publication 
     assert.deepEqual(amendment?.keys, item.keys);
     assert.equal(amendment?.text, correction[lang]);
   }
+});
+test('J10 empty selection returns to a recoverable draft and in-flight single-service decisions still work', async (t) => {
+  const { one, pages, apps, team } = await setup(t, true);
+  const { admin, responder } = await team();
+  const { id } = one;
+  const web = management(apps, pages);
+  const headers = { cookie: 'finch-account-local=' + responder.raw, origin: 'http://localhost:8787' };
+  const body = new URLSearchParams({
+    csrf: responder.csrf,
+    id,
+    action: 'article',
+    en: 'In progress',
+    tr: 'İnceleniyor',
+    stage: 'investigating',
+    report: 'new',
+    revision: '0',
+    next: pages.suggestedNext(),
+  });
+  const res = await web.request(headers.origin + '/workspace?lang=tr', { method: 'POST', headers, body });
+  assert.equal(res.status, 303);
+  const url = new URL(res.headers.get('location')!, headers.origin);
+  assert.equal(url.hash, '#services');
+  const page = await (await web.request(url.href, { headers })).text();
+  assert.match(page, /role="alert" id="service-help">Taslak kaydedildi/u);
+  assert.match(page, /İnceleniyor<\/textarea>/u);
+  assert.doesNotMatch(page, /name="key" value="[^"]+" checked/u);
+  assert.equal(pages.db.get("SELECT request FROM page_proposals WHERE kind='article' AND id=?", [id]), undefined);
+  const legacy = {
+    key: 'search',
+    en: 'In progress',
+    tr: 'İnceleniyor',
+    stage: 'investigating',
+    report: ref(),
+    next: pages.suggestedNext(),
+    notify: false,
+  };
+  const draft = pages.compose(id, responder.subject, { key: legacy.key, en: legacy.en, tr: legacy.tr }, false);
+  const previous = await (
+    await web.request(headers.origin + '/workspace?tab=incident&id=' + id + '&draft=' + draft, { headers })
+  ).text();
+  assert.match(previous, /value="search" checked/u);
+  assert.doesNotMatch(previous, /value="main" checked/u);
+  const request = ref();
+  pages.db.run("INSERT INTO page_proposals VALUES(?,?,?,'article',?,0,?,NULL)", [
+    request,
+    id,
+    responder.subject,
+    JSON.stringify({ ...legacy, audience: JSON.stringify([null, null]) }),
+    pages.ops.now + minute,
+  ]);
+  const review = await web.request(headers.origin + '/workspace?lang=tr&id=' + id, {
+    headers: { cookie: 'finch-account-local=' + admin.raw },
+  });
+  assert.equal(review.status, 200);
+  assert.match(await review.text(), /Arama \(search\)/u);
+  pages.approve(id, admin, request);
+  const env = pages.target(id);
+  assert.equal(
+    env.db.get<{ keys_json: string }>('SELECT keys_json FROM updates WHERE page_id=? AND revision=1', [env.scope.pageId])
+      ?.keys_json,
+    '["search"]'
+  );
+});
+test('J10 a full service set and two maximal quoted translations fit private draft recovery', async (t) => {
+  const { one, pages, team } = await setup(t);
+  const { responder } = await team();
+  const text = 'A "test". '.repeat(100);
+  const input = {
+    keys: Array.from({ length: 50 }, (_, i) => 's' + String(i).padStart(63, '0')),
+    en: text,
+    tr: text,
+    stage: 'investigating',
+    next: pages.suggestedNext(),
+    source: '1',
+    report: ref(),
+  };
+  pages.compose(one.id, responder.subject, input, false);
+  assert.deepEqual(JSON.parse(pages.drafts(one.id, responder.subject)[0]!.content), input);
+  assert.throws(() => pages.compose(one.id, responder.subject, { ...input, next: 'a'.repeat(17000) }, false));
 });

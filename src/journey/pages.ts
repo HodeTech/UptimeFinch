@@ -50,6 +50,18 @@ export interface Article {
   source?: number;
   notify: boolean;
 }
+export type Composition = Partial<
+  Record<'en' | 'tr' | 'report' | 'stage' | 'begins' | 'ends' | 'source' | 'next' | 'notify' | 'key', string>
+> & { keys?: string[] };
+
+// An in-flight decision can still have the single service recorded by an earlier editor.
+export function storedArticle(payload: string): Article {
+  const item: Article & { key?: string } = JSON.parse(payload);
+  if (item.keys === undefined && item.key) item.keys = [item.key];
+  ensure(Array.isArray(item.keys) && item.keys.length > 0, 409);
+  return item;
+}
+
 function command(a: Article) {
   const maintenance = !!a.begins;
   return {
@@ -303,7 +315,7 @@ export class Pages {
       [id, actor, Number(permit)]
     );
   }
-  compose(id: string, actor: string, content: Record<string, string>, template: boolean) {
+  compose(id: string, actor: string, content: Composition, template: boolean) {
     this.ops.require(id, actor, ['responder', 'publisher'], template);
     if (template) ensure(this.ops.billing.state(id).plan !== 'launch', 403);
     const text = { en: content.en ?? '', tr: content.tr ?? '' };
@@ -311,14 +323,16 @@ export class Pages {
     const draft = ref();
     this.db.transaction(() => {
       const data = template ? text : content;
-      ensure(JSON.stringify(data).length <= 6000);
+      // Allow 50 service IDs and both fully escaped texts while bounding private storage.
+      const encoded = JSON.stringify(data);
+      ensure(encoded.length <= 16 * 1024);
       this.db.run('INSERT INTO compositions VALUES(?,?,?,?,?,?)', [
         draft,
         id,
         actor,
         Number(template),
         this.ops.now,
-        JSON.stringify(data),
+        encoded,
       ]);
       this.db.run(
         `DELETE FROM compositions WHERE draft IN (SELECT draft FROM compositions WHERE id=? AND author=? AND template=?
@@ -538,7 +552,7 @@ export class Pages {
       return;
     }
     if (p.kind === 'article') {
-      const item: Article = JSON.parse(p.payload);
+      const item = storedArticle(p.payload);
       ensure(
         item.audience ===
           JSON.stringify([

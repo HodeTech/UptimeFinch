@@ -5,7 +5,7 @@ import { readForm } from '../web/http.ts';
 import { minute, address, ensure, plan, ref, type Session } from './identity.ts';
 import { PLANS } from '../services/commercial.ts';
 import { type Invitation, type Role, type Ticket, roles } from './operations.ts';
-import { type Pages, type Action, type Article, type Proposal } from './pages.ts';
+import { storedArticle, type Pages, type Action, type Article, type Composition, type Proposal } from './pages.ts';
 import { pagination, nextPage, view, type View, get, input, select, submit } from './view.ts';
 import { type State, type Billing } from './billing.ts';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
@@ -170,6 +170,11 @@ function settings(pages: Pages, id: string, ui: View, send: Send, admin: boolean
     ${admin && !pages.ops.roster(id).some((person) => person.role === 'admin') ? `<p class="notice">${t('Closing requires another administrator. Request an ownership and closure review through support if you are working alone.', 'Hesap kapatma için ikinci yönetici gerekir. Tek kişiyseniz destekten sahiplik ve kapatma incelemesi isteyin.')} ${ui.link('/workspace?id=' + id + '&tab=support', t('Contact support', 'Destek iste'))}</p>` : ''}
     ${admin ? `<section><details><summary>${changeLabel('retire', ui)}</summary><p>${t('Export first. After separate approval, access ends and bindings are retired. Published pages require a withdrawal bulletin.', 'Önce dışa aktarın. Ayrı onaydan sonra erişim ve yayın sona erer. Yayınlanmış sayfalar için kapanış bülteni gerekir.')}</p>${send('retire', changeLabel('retire', ui))}</details></section>` : ''}`;
 }
+function serviceList(manifest: ReturnType<Pages['presentation']>, ui: View) {
+  const labels = new Map(manifest.components.map((service) => [service.key, service.labels[ui.lang]]));
+  return (keys: string[]) => keys.map((key) => (labels.has(key) ? labels.get(key) + ' (' + key + ')' : key)).join(', ');
+}
+
 function compose(pages: Pages, id: string, ui: View, send: Send, responder: boolean, c: Context, actor: string) {
   const { t } = ui,
     { db, scope } = pages.target(id);
@@ -178,15 +183,22 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
   const path = '/workspace?id=' + id + '&tab=incident';
   const drafts = pages.drafts(id, actor);
   const selected = drafts.find((d) => d.draft === c.req.query('draft'));
-  const saved: Record<string, string> = selected ? JSON.parse(selected.content) : {};
-  const affected: string[] = saved.keys ? JSON.parse(saved.keys) : m.components.length === 1 ? [m.components[0]!.key] : [];
-  const choices = db.all<{ key: string; text: string }>(
-    `SELECT r.key,u.text FROM reports r JOIN updates u ON r.id=u.report_id
+  const saved: Composition = selected ? JSON.parse(selected.content) : {};
+  if (typeof saved.keys === 'string') saved.keys = JSON.parse(saved.keys);
+  const affected = saved.keys ?? (saved.key ? [saved.key] : m.components.length === 1 ? [m.components[0]!.key] : []);
+  const missing = selected && !affected.length && c.req.query('issue') === 'services';
+  const services = serviceList(m, ui);
+  const displayText = `COALESCE((SELECT translation.text FROM updates translation
+    WHERE translation.env_id=u.env_id AND translation.report_id=u.report_id AND translation.source_revision=u.revision
+    AND translation.action='translate' AND translation.lang=? AND translation.masked_at IS NULL
+    AND translation.public_visible=1 ORDER BY translation.revision DESC LIMIT 1),u.text) AS text`;
+  const choices = db.all<{ key: string; text: string; keys_json: string; revision: number; created_at: string }>(
+    `SELECT r.key,u.keys_json,u.revision,u.created_at,${displayText} FROM reports r JOIN updates u ON r.id=u.report_id
     WHERE r.page_id=? AND u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id
     AND v.action<>'translate' AND v.masked_at IS NULL AND v.public_visible=1 AND v.logical_event_id=(
     SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1))
     ORDER BY r.updated_at DESC,r.id`,
-    [scope.pageId]
+    [ui.lang, scope.pageId]
   );
   const list = db.all<{
     current: number;
@@ -197,12 +209,12 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
     stage: string;
     created_at: string;
   }>(
-    `SELECT r.key,u.keys_json,u.revision,u.text,u.stage,u.created_at,
+    `SELECT r.key,u.keys_json,u.revision,${displayText},u.stage,u.created_at,
       u.revision=(SELECT MAX(v.revision) FROM updates v WHERE v.report_id=r.id AND v.action<>'translate' AND v.public_visible=1
         AND v.logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=r.id AND action='publish' ORDER BY revision DESC LIMIT 1)) current
         FROM updates u
     JOIN reports r ON u.report_id=r.id WHERE u.page_id=? AND u.public_visible=1 AND u.masked_at IS NULL AND u.action<>'translate' ORDER BY u.rowid DESC LIMIT 26 OFFSET ?`,
-    [scope.pageId, offset]
+    [ui.lang, scope.pageId, offset]
   );
   const stats = pages.stats(id);
   return `<section><h2>${t('Incident or maintenance', 'Olay veya bakım')}</h2>
@@ -216,12 +228,21 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
         t('Update', 'Güncelleme'),
         Object.fromEntries([
           ['new', t('New report', 'Yeni kayıt')],
-          ...choices.map((row) => [row.key, row.text.slice(0, 48)]),
+          ...choices.map((row) => [
+            row.key,
+            services(JSON.parse(row.keys_json)) +
+              ' · #' +
+              row.revision +
+              ' · ' +
+              row.created_at +
+              ' · ' +
+              row.text.slice(0, 48),
+          ]),
         ]),
         saved.report
       ) +
-        `<fieldset><legend>${t('Affected services', 'Etkilenen hizmetler')}</legend>
-        <small>${t('Select one or more. For corrections keep the original services.', 'En az bir hizmet seçin. Düzeltmelerde ilk seçimi koruyun.')}</small>
+        `<fieldset id="services" tabindex="-1" aria-describedby="service-help"><legend>${t('Affected services', 'Etkilenen hizmetler')}</legend>
+        ${missing ? `<p class="notice" role="alert" id="service-help">${t('Draft saved. Choose at least one service before requesting approval.', 'Taslak kaydedildi. Onay istemeden önce en az bir hizmet seçin.')}</p>` : `<small id="service-help">${t('Select one or more. For corrections keep the original services.', 'En az bir hizmet seçin. Düzeltmelerde ilk seçimi koruyun.')}</small>`}
         ${m.components
           .map(
             (
@@ -257,7 +278,7 @@ function compose(pages: Pages, id: string, ui: View, send: Send, responder: bool
         .map(
           (
             row
-          ) => `<article>#${row.revision} · ${esc(row.stage)} · ${esc(row.created_at)}<p>${esc(JSON.parse(row.keys_json).join(', '))}</p><p>${esc(row.text)}</p>
+          ) => `<article>#${row.revision} · ${esc(row.stage)} · ${esc(row.created_at)}<p>${esc(services(JSON.parse(row.keys_json)))}</p><p>${esc(row.text)}</p>
         ${responder && row.current && ['monitoring', 'awaiting-verification'].includes(row.stage) ? send('verify', t('Verify recovery', 'Düzelmeyi doğrula'), hidden('report', row.key) + hidden('expected', row.revision)) : ''}</article>`
         )
         .join('')}</section>`;
@@ -413,19 +434,20 @@ function pending(
     [id, pages.ops.now, s.subject, Number(publisher), Number(admin), offset]
   );
   const current = pages.target(id).page.editorial_version;
+  const services = pendingRows.some((p) => p.kind === 'article') ? serviceList(pages.presentation(id), ui) : null;
   return (
     (pendingRows.length > 25 ? nextPage(ui, '/workspace?id=' + id + '&tab=home', offset) : '') +
     pendingRows
       .slice(0, 25)
       .map((p) => {
-        const item: Article | undefined = p.kind === 'article' ? JSON.parse(p.payload) : undefined;
+        const item = p.kind === 'article' ? storedArticle(p.payload) : undefined;
         const isImport = p.kind === 'import';
         const count = isImport ? JSON.parse(p.payload).updates.length : 0;
         return `<section><h2>${changeLabel(p.kind, ui)} · #${p.version}</h2><small>${ui.time(p.expires)}</small>
         ${
-          item
-            ? `<p>${esc(item.report)} · ${esc(item.keys.join(', '))} · ${esc(item.stage)}
-            ${item.source ? ' · #' + item.source : ''} ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div>`
+          item && services
+            ? `<p>${esc(services(item.keys))} · ${esc(item.stage)}
+            ${item.source ? ' · #' + item.source : ''} ${item.next ? esc(item.next) : ''} ${item.begins ? esc(item.begins) + ' → ' + esc(item.ends ?? '') : ''} · ${item.notify ? t('Page and test email', 'Sayfa ve test e-postası') : t('Page only', 'Yalnızca sayfa')}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div><details><summary>${t('Report reference','Olay referansı')}</summary>${esc(item.report)}</details>`
             : `${isImport ? count + ' ' + t('revisions', 'sürüm') : ''}<details><summary>${t('Review details', 'Ayrıntıları incele')}</summary><pre>${esc(p.payload)}</pre></details>`
         }
         ${p.version !== current ? t('Page changed. Review and submit a new revision.', 'Sayfa değişti. Kontrol edip yeni sürüm gönderin.') : p.export_ready ? (p.author === s.subject ? send('download', t('Download once', 'Bir kez indir'), hidden('request', p.request)) : t('Approved', 'Onaylandı')) : p.author === s.subject ? t('Waiting for another reviewer', 'Bağımsız onay bekleniyor') : send('approve', t('Approve this revision', 'Bu sürümü onayla'), hidden('request', p.request))}</section>`;
@@ -583,10 +605,17 @@ export function mountWorkspace(
         actor,
         {
           ...Object.fromEntries(['en', 'tr', 'report', 'stage', 'begins', 'ends', 'source', 'next'].map((k) => [k, f(k)])),
-          keys: JSON.stringify(form.getAll('key')),
+          keys: form.getAll('key'),
         },
         action === 'template'
       );
+    if (action === 'article' && !form.has('key')) {
+      const draft = copy();
+      return c.redirect(
+        ui.url('/workspace?id=' + id + '&tab=incident&draft=' + draft + '&issue=services') + '#services',
+        303
+      );
+    }
     if (
       action === 'save' ||
       action === 'template' ||

@@ -51,7 +51,7 @@ export function view(c: Context, csrf = '', staff = false) {
     `<form method="post" action="${esc(url(path))}" ${file ? 'enctype="multipart/form-data"' : ''}>${hidden('csrf', csrf)}${body}</form>`;
   const page = (title: string, content: string, narrow = false, switchLanguage = true) => {
     const alternate = new URLSearchParams({ lang: t('tr', 'en') });
-    for (const k of ['plan', 'id', 'step', 'tab', 'page', 'draft']) {
+    for (const k of ['plan', 'id', 'step', 'tab', 'page', 'draft', 'issue']) {
       const v = c.req.query(k);
       if (v && /^[a-z0-9-]+$/u.test(v)) alternate.set(k, v);
     }
