@@ -194,10 +194,18 @@ test('J07 failed last write starts no clock, custody divergence blocks repeat as
   apps.attest(a.id, a.version, a.domain, 'company', 'platform', 'pass');
   apps.approve(a.id, a.version, a.digest, apps.evidence(a)!, 'staff-one', 'staff-two');
   runtime.registry.addPlacementSlot('slot-a');
+  apps.db.run("UPDATE reservations SET party='other' WHERE id=?", [a.id]);
+  assert.throws(() => apps.place(a.id, 'staff-two'));
+  assert.ok(!apps.reserved(a.id));
+  apps.db.run("UPDATE reservations SET party='company' WHERE id=?", [a.id]);
   apps.db.exec("CREATE TRIGGER abort_term BEFORE INSERT ON terms BEGIN SELECT RAISE(ABORT,'hold'); END");
   assert.throws(() => apps.place(a.id, 'staff-two'), /hold/u);
   assert.ok(!apps.history.get('SELECT * FROM consumed'));
   apps.db.exec('DROP TRIGGER abort_term');
+  apps.db.run("UPDATE reservations SET lineage='other' WHERE id=?", [a.id]);
+  assert.throws(() => apps.place(a.id, 'staff-two'));
+  assert.ok(!apps.history.get('SELECT * FROM consumed'));
+  apps.db.run("UPDATE reservations SET lineage='platform' WHERE id=?", [a.id]);
   advance(60 * minute);
   apps.place(a.id, 'staff-two');
   assert.equal(apps.term(a.id).start, clock());

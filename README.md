@@ -22,7 +22,7 @@ HodeTech owns UptimeFinch. The recommended design keeps the page and publisher o
 
 ## Run the synthetic reference locally
 
-Use Node 22.13 or later in the Node 22 line. Start from an empty local data directory.
+Use Node 22.19 or later in the Node 22 line for development and the D1 comparison. The portable runtime alone supports 22.13+. Start from an empty local data directory.
 
 ```sh
 npm ci --ignore-scripts

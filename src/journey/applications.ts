@@ -2,7 +2,11 @@ import { AppError } from '../lib/errors.ts';
 import type { Database } from '../db/database.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { isContractId } from '../domain/contracts.ts';
-import { parseOnboardingManifest, provisionOnboardingPage, type OnboardingManifest } from '../integrations/onboarding.ts';
+import {
+  parseOnboardingManifest,
+  provisionOnboardingPage,
+  type OnboardingManifest,
+} from '../integrations/onboarding.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { PLAN_CATALOG, PLANS, type Plan } from '../services/commercial.ts';
 import { isReservedServiceHost, unpublishedFixturePage, type Registry } from '../services/registry.ts';
@@ -54,7 +58,9 @@ export function localManifest(m: OnboardingManifest) {
       scope: { ...m.scope, stage: 'local' },
       page: { ...m.page, hostname: id + '.localhost', fallbackUrl: 'http://' + id + '-bulletin.localhost:8900/' },
       components: m.components.map((c, i) =>
-        c.source.kind === 'probe' ? { ...c, source: { ...c.source, url: `https://source-${i}-${id}.localhost/health` } } : c
+        c.source.kind === 'probe'
+          ? { ...c, source: { ...c.source, url: `https://source-${i}-${id}.localhost/health` } }
+          : c
       ),
     })
   );
@@ -196,14 +202,17 @@ export class Applications {
   reconcile() {
     // A partially restored registry can lose both the reservation and its independent
     // receipt. An inner join alone would silently discard the surviving term.
-    ensure(!this.db.get(`SELECT 1 FROM terms t
+    ensure(
+      !this.db.get(`SELECT 1 FROM terms t
       LEFT JOIN reservations r ON r.id=t.id
       LEFT JOIN applications a ON a.id=t.id
       WHERE r.id IS NULL OR a.id IS NULL OR a.state IS NOT 'ready'
         OR r.lineage IS NOT t.lineage OR r.party IS NOT t.party
         OR r.version IS NOT a.version OR r.digest IS NOT a.digest
       UNION ALL SELECT 1 FROM applications a LEFT JOIN terms t ON t.id=a.id
-        WHERE a.state='ready' AND t.id IS NULL LIMIT 1`), 503);
+        WHERE a.state='ready' AND t.id IS NULL LIMIT 1`),
+      503
+    );
     for (const [local, external] of [
       ['SELECT domain,lineage FROM domain_history', 'SELECT domain,lineage FROM custody_store.anchors'],
       [
@@ -212,7 +221,8 @@ export class Applications {
       ],
     ] as const) {
       ensure(
-        !this.db.get(local + ' EXCEPT ' + external + ' LIMIT 1') && !this.db.get(external + ' EXCEPT ' + local + ' LIMIT 1'),
+        !this.db.get(local + ' EXCEPT ' + external + ' LIMIT 1') &&
+          !this.db.get(external + ' EXCEPT ' + local + ' LIMIT 1'),
         503
       );
     }
@@ -437,6 +447,21 @@ export class Applications {
       this.accounts.event(approver, 'placement.approved', id);
     });
   }
+  private placementProof(a: Application, party: string, lineage: string, actor: string) {
+    const proof = this.db.get<Proof>('SELECT * FROM proofs WHERE id=? AND version=?', [a.id, a.version]);
+    ensure(
+      proof &&
+        proof.party === party &&
+        proof.lineage === lineage &&
+        this.db.get(
+          `SELECT 1 FROM reservations r JOIN approvals p USING(id)
+        WHERE r.id=? AND r.party=? AND r.lineage=? AND r.version=? AND r.digest=?
+          AND r.approver=? AND r.reviewer<>r.approver AND p.proof=?`,
+          [a.id, party, lineage, a.version, a.digest, actor, fingerprint([proof, a.digest])]
+        ),
+      409
+    );
+  }
   place(id: string, actor: string) {
     const a = this.get(id);
     if (a.state === 'ready') {
@@ -449,6 +474,7 @@ export class Applications {
       [id]
     );
     ensure(r && r.version === a.version && r.digest === a.digest && !this.existingAgreement?.(r.party), 409);
+    this.placementProof(a, r.party, r.lineage, r.approver);
     const approval = this.db.get<{ proof: string }>('SELECT proof FROM approvals WHERE id=?', [id]);
     this.reconcile();
     ensure(
@@ -465,6 +491,7 @@ export class Applications {
       if (current.state === 'ready') return;
       ensure(current.state === 'placing' && current.digest === a.digest && this.accounts.account(a.owner).factor, 409);
       this.reconcile();
+      this.placementProof(current, r.party, r.lineage, r.approver);
       ensure(!this.existingAgreement?.(r.party), 409);
       const at = this.now;
       this.db.run('INSERT INTO custody_store.consumed VALUES(?,?,?,?,?)', [r.lineage, id, r.party, a.digest, at]);

@@ -23,7 +23,12 @@ const environment = [
   PRIMARY KEY (tenant,page,revision))`,
 ];
 const now = Date.UTC(2026, 11, 21);
-const receipt = 'SELECT started,deadline FROM terms WHERE tenant=? AND operation=?';
+const receipt = `SELECT started,deadline FROM terms
+  JOIN applications USING (tenant,operation)
+  JOIN members USING (tenant,operation)
+  JOIN audit USING (tenant,operation)
+  JOIN jobs USING (tenant,operation)
+  WHERE tenant=? AND operation=? AND lineage=? AND revision=1 AND state='ready'`;
 
 // Model a frozen, already verified organization, product lineage and application revision.
 // The rehearsal has no public binding, credentials, real accounts or external effects.
@@ -31,7 +36,16 @@ export async function initialize(s: Stores) {
   await s.migrate('registry', registry);
   await s.migrate('history', history);
   for (const tenant of tenants) {
-    await s.migrate(tenant, environment);
+    await s.migrate(tenant, [
+      environment[0]!.replace('tenant TEXT NOT NULL', `tenant TEXT NOT NULL CHECK (tenant='${tenant}')`),
+    ]);
+    const batch = s.db(tenant);
+    const other = tenant === 'north' ? 'south' : 'north';
+    await assert.rejects(batch([['SELECT * FROM editions']], other), /binding/u);
+    await assert.rejects(
+      batch([['INSERT INTO editions VALUES (?,?,?)', other, 'main', 1]], tenant),
+      /constraint|row-level/iu
+    );
     await s.db('registry')(
       [
         [
@@ -70,10 +84,17 @@ async function reserve(s: Stores, tenant: Tenant, operation: string, lineage: st
 async function activate(s: Stores, tenant: Tenant, at: number, fault?: 'placement' | 'commit' | 'response') {
   const operation = 'op-' + tenant;
   const lineage = 'product-' + tenant;
+  if (s.recovering) {
+    const [claims] = await s.db('history')(
+      [['SELECT started FROM claims WHERE tenant=? AND lineage=? AND operation=?', tenant, lineage, operation]],
+      tenant
+    );
+    assert.ok(claims?.[0]?.started != null, 'pending history requires reconciliation');
+  }
   const started = await reserve(s, tenant, operation, lineage);
   const reg = s.db('registry');
   if (started != null) {
-    const rows = (await reg([[receipt, tenant, operation]], tenant))[0]!;
+    const rows = (await reg([[receipt, tenant, operation, lineage]], tenant))[0]!;
     assert.equal(Number(rows[0]?.started), Number(started), 'restored term needs reconciliation');
     return rows[0]!;
   }
@@ -115,7 +136,7 @@ async function activate(s: Stores, tenant: Tenant, at: number, fault?: 'placemen
         operation,
       ],
       ...(fault === 'commit' ? [['INSERT INTO terms SELECT * FROM terms WHERE tenant=?', tenant] as Statement] : []),
-      [receipt, tenant, operation],
+      [receipt, tenant, operation, lineage],
     ],
     tenant
   );
@@ -174,6 +195,8 @@ async function lease(registryDb: Batch, tenant: Tenant) {
 
 export async function activationCases(s: Stores) {
   const reg = s.db('registry');
+  await s.migrate('restore', registry);
+  const restored: Stores = { ...s, recovering: true, db: (name) => s.db(name === 'registry' ? 'restore' : name) };
   await assert.rejects(activate(s, 'north', now, 'placement'), /unavailable/u);
   await assert.rejects(activate(s, 'north', now, 'commit'), /unique|duplicate/iu);
   await assert.rejects(activate(s, 'north', now + 60_000), /eligible/u);
@@ -182,7 +205,23 @@ export async function activationCases(s: Stores) {
   }
   for (const tenant of tenants) {
     if (tenant === 'south') {
+      await s.db('restore')(
+        [
+          [
+            'INSERT INTO applications VALUES (?,?,1,?,?,?,?)',
+            tenant,
+            'op-south',
+            'approved',
+            now + 60_000,
+            'reviewer',
+            'approver',
+          ],
+        ],
+        tenant
+      );
       await assert.rejects(activate(s, tenant, now + 1, 'response'), /lost response/u);
+      await assert.rejects(activate(restored, tenant, now + 2), /pending history/u);
+      assert.deepEqual(await s.db('restore')([['SELECT * FROM terms'], ['SELECT * FROM jobs']], tenant), [[], []]);
     }
     const receipts = await Promise.all(Array.from({ length: 8 }, (_, i) => activate(s, tenant, now + 1 + i)));
     const original = receipts[0]!;
@@ -198,13 +237,23 @@ export async function activationCases(s: Stores) {
     }
     await lease(reg, tenant);
   }
+  // Simulate an incomplete restore with the original term but without its job.
+  const restore = s.db('restore');
+  await restore(
+    [
+      ["UPDATE applications SET state='ready' WHERE tenant=?", 'south'],
+      ['INSERT INTO terms VALUES (?,?,?,?,?)', 'south', 'op-south', 'product-south', now + 1, now + 1 + trialMs],
+      ['INSERT INTO members VALUES (?,?)', 'south', 'op-south'],
+      ['INSERT INTO audit VALUES (?,?)', 'south', 'op-south'],
+    ],
+    'south'
+  );
+  await assert.rejects(activate(restored, 'south', now + 3), /reconciliation/u);
+  await restore([['INSERT INTO jobs (tenant,operation) VALUES (?,?)', 'south', 'op-south']], 'south');
+  assert.equal(Number((await activate(restored, 'south', now + 4)).started), now + 1);
   await assert.rejects(reserve(s, 'south', 'new-login', 'product-north'), /lineage held/u);
   // A restored, empty registry cannot award a trial already consumed in recovery history.
-  await s.migrate('restore', registry);
-  await assert.rejects(
-    activate({ ...s, db: (name) => s.db(name === 'registry' ? 'restore' : name) }, 'north', now + trialMs),
-    /reconciliation/u
-  );
+  await assert.rejects(activate(restored, 'north', now + trialMs), /reconciliation/u);
 }
 
 export async function publish(s: Stores, tenant: Tenant, revision: number) {
@@ -242,7 +291,7 @@ export async function recovery(s: Stores) {
   const count = await s.db('south')([[snapshot[0], 'south', 'main']], 'south');
   assert.deepEqual(
     count[0]?.map((row) => row.revision),
-    [1, 2, 3]
+    Array.from({ length: 22 }, (_, i) => i + 1)
   );
   return editions.length;
 }

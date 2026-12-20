@@ -22,16 +22,16 @@ for (const candidate of [edge, postgres]) {
     const firstSouthWriteMs = await publish(stores, 'south', 2);
     const steady: number[] = [];
     for (let i = 2; i <= 51; i++) steady.push(await publish(stores, 'north', i));
-    const replay = async () => {
-      const times = [];
-      for (let i = 0; i < 20; i++) {
-        times.push(
-          ...(await Promise.all(Array.from({ length: 8 }, (_, j) => publish(stores, 'north', 2 + i * 8 + j))))
-        );
-      }
-      return times;
-    };
-    const [burst, neighborMs] = await Promise.all([replay(), publish(stores, 'south', 3)]);
+    const burst: number[] = [],
+      neighbor: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const [batch, other] = await Promise.all([
+        Promise.all(Array.from({ length: 8 }, (_, j) => publish(stores, 'north', 2 + i * 8 + j))),
+        publish(stores, 'south', 3 + i),
+      ]);
+      burst.push(...batch);
+      neighbor.push(other);
+    }
     await stores.isolation();
     const checkpoint = performance.now();
     const restored = await recovery(stores);
@@ -42,7 +42,7 @@ for (const candidate of [edge, postgres]) {
       firstSouthWriteMs,
       steadyMs: sample(steady),
       replayMs: sample(burst),
-      neighborMs,
+      neighborMs: sample(neighbor),
       restored,
       recoveryCasesMs: performance.now() - checkpoint,
     });

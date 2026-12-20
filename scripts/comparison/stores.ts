@@ -11,7 +11,14 @@ type Name = (typeof databases)[number];
 export type Statement = [string, ...(string | number)[]];
 type Row = Record<string, unknown>;
 export type Batch = (sql: Statement[], scope?: string) => Promise<Row[][]>;
+function scoped(name: Name, run: Batch): Batch {
+  return async (sql, scope) => {
+    if (name === 'north' || name === 'south') assert.equal(scope, name, 'incorrect database binding');
+    return run(sql, scope);
+  };
+}
 export interface Stores {
+  recovering?: true;
   db: (name: Name) => Batch;
   // Schema changes only. Never supply fixture identities as schema input.
   migrate: (name: Name, statements: string[]) => Promise<void>;
@@ -57,7 +64,7 @@ export async function edge(): Promise<Stores> {
       return (await store.batch<Row>(queries)).map((r) => r.results);
     };
   return {
-    db,
+    db: (name) => scoped(name, db(name)),
     migrate: async (name, sql) => {
       await db(name)(sql.map((s) => [s]));
     },
@@ -70,32 +77,59 @@ export async function edge(): Promise<Stores> {
   };
 }
 
-function docker(...args: string[]) {
-  return execFileSync('docker', args, { encoding: 'utf8', timeout: 90_000 }).trim();
+// Reject remote daemons and pin the endpoint for launch, port lookup and cleanup.
+function localDocker(password: string) {
+  const socket =
+    process.env.DOCKER_HOST ||
+    execFileSync('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], {
+      encoding: 'utf8',
+    }).trim();
+  assert.ok(socket.startsWith('unix:///'), 'a local Docker socket is required');
+  const env: NodeJS.ProcessEnv = { ...process.env, POSTGRES_PASSWORD: password };
+  delete env.DOCKER_CONTEXT;
+  return (...args: string[]) =>
+    execFileSync('docker', ['--host', socket, ...args], { encoding: 'utf8', timeout: 90000, env }).trim();
 }
 
-// Only disposable, loopback-bound instances. Never consume an operator's DATABASE_URL.
 export async function postgres(): Promise<Stores> {
   const password = randomBytes(24).toString('hex');
-  const id = docker(
-    'run',
-    '--rm',
-    '-d',
-    '--publish',
-    '127.0.0.1::5432',
-    '--env',
-    'POSTGRES_PASSWORD=' + password,
-    'postgres:18.6'
-  );
+  const docker = localDocker(password);
+  const id = 'uptimefinch-compare-' + randomBytes(10).toString('hex');
+  const stop = () => {
+    docker('rm', '-f', id);
+  };
+  const interrupted = () => {
+    try {
+      stop();
+    } finally {
+      process.exit(1);
+    }
+  };
   const pools: Pool[] = [];
   const close = async () => {
     try {
       await Promise.all(pools.map((p) => p.end()));
     } finally {
-      docker('rm', '-f', id);
+      process.off('SIGTERM', interrupted);
+      process.off('SIGINT', interrupted);
+      stop();
     }
   };
+  process.once('SIGTERM', interrupted);
+  process.once('SIGINT', interrupted);
   try {
+    docker(
+      'run',
+      '--name',
+      id,
+      '--rm',
+      '-d',
+      '--publish',
+      '127.0.0.1::5432',
+      '--env',
+      'POSTGRES_PASSWORD',
+      'postgres:18.6'
+    );
     const config: PoolConfig = {
       host: '127.0.0.1',
       port: Number(docker('port', id, '5432/tcp').split(':')[1]),
@@ -169,7 +203,7 @@ export async function postgres(): Promise<Stores> {
       };
     const db = (name: Name) => run(writers.get(name)!);
     return {
-      db,
+      db: (name) => scoped(name, db(name)),
       close,
       migrate: async (name, sql) => {
         const owner = run(owners.get(name)!);
@@ -196,6 +230,9 @@ export async function postgres(): Promise<Stores> {
         await assert.rejects(batch([['INSERT INTO editions VALUES (?, ?, ?)', 'south', 'page', 1]], 'north'), {
           code: '42501',
         });
+        for (const scope of ['south', 'north']) {
+          assert.deepEqual(await db('registry')([['SELECT tenant FROM applications']], scope), [[{ tenant: scope }]]);
+        }
         for (const scope of ['south', '']) assert.deepEqual(await batch([['SELECT * FROM editions']], scope), [[]]);
         assert.deepEqual(
           await batch([["SELECT has_database_privilege(current_user, 'uf_south', 'connect') AS access"]]),
