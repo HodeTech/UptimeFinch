@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createConfig } from '../src/config.ts';
-import { parseOnboardingManifest } from '../src/integrations/onboarding.ts';
+import { MINUTE_MS } from '../src/domain/time.ts';
+import { parseOnboardingManifest, preparePrivateEvidence } from '../src/integrations/onboarding.ts';
+import { submitPrivateEvidence } from '../src/integrations/private-evidence.ts';
 import { randomToken, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { createPlatformRuntime, PLATFORM_SCOPE } from '../src/platform-runtime.ts';
 import { createRuntime } from '../src/runtime.ts';
@@ -18,7 +20,8 @@ import { createStaffApp } from '../src/web/staff.ts';
 
 test('workforce and customer portals rehearse private setup through separate sessions and review', async (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'statustide-commercial-portal-'));
-  const clock = () => Date.UTC(2026, 11, 1, 10);
+  let now = Date.UTC(2026, 11, 1, 10);
+  const clock = () => now;
   const config = createConfig({ dataDir, clock, secret: randomToken(), staffOrigin: 'http://management.statustide.localhost:8787' });
   const runtime = createRuntime(config);
   const platform = createPlatformRuntime(config, { STATUSTIDE_PLATFORM_SECRET: randomToken() });
@@ -76,6 +79,14 @@ test('workforce and customer portals rehearse private setup through separate ses
     '/staff/setup/review-case');
   assert.deepEqual(db.all<{ action: string }>("SELECT action FROM audit_events WHERE target_id='review-case' ORDER BY rowid").map(({ action }) => action),
     ['setup.request', 'setup.approve', 'setup.place']);
+  const evidence = preparePrivateEvidence(runtime.registry, runtime.intake, runtime.audit, 'review-case', manifest);
+  now = evidence.activeFrom + MINUTE_MS;
+  const firstSignal = await submitPrivateEvidence(runtime.registry, runtime.intake, evidence, evidence.activeFrom);
+  assert.equal(firstSignal.stored, evidence.registrations.length);
+  const replay = preparePrivateEvidence(runtime.registry, runtime.intake, runtime.audit, 'review-case', manifest);
+  assert.deepEqual(replay.credentials, evidence.credentials);
+  const secondSignal = await submitPrivateEvidence(runtime.registry, runtime.intake, replay, evidence.activeFrom);
+  assert.equal(secondSignal.duplicateReceipts, evidence.registrations.length);
   runtime.flushProjections();
   assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 404);
 
@@ -90,7 +101,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   assert.equal((await customer.request(setup, { headers: auth(customerOrigin, 'statustide-local', approver.token) })).status, 401);
   assert.equal((await backOffice.request(url, { headers: auth(adminOrigin, 'statustide-platform-local', owner.token) })).status, 401);
   const initial = await customer.request(setup, { headers: ownerHeaders });
-  assert.match(await initial.text(), /Entegrasyon kurulumu/u);
+  assert.match(await initial.text(), /Entegrasyon kurulumu[\s\S]*Son sentetik kayıt/u);
   const save = (data: string, revision: string) => customer.request(setup, { method: 'POST', headers: ownerHeaders,
     body: new URLSearchParams({ csrf: owner.session.csrf, manifest: data, revision }),
   });
@@ -129,6 +140,7 @@ test('workforce and customer portals rehearse private setup through separate ses
   finally { bulletin.close(); }
   runtime.domains.activate(owner.session, scope, binding.id, approval);
   assert.equal((await reader.request(`http://${manifest.page.hostname}/`)).status, 200);
+  await assert.rejects(submitPrivateEvidence(runtime.registry, runtime.intake, evidence, evidence.activeFrom), /never been published/u);
   const transferPath = setup.split('/setup?')[0] + '/transfer';
   const download = await customer.request(`${transferPath}/export?lang=tr`, { headers: ownerHeaders });
   assert.equal(download.status, 200);

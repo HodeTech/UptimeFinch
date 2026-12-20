@@ -6,6 +6,7 @@ import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import type { AuditService } from './audit.ts';
+import type { Registration } from './intake.ts';
 import { utcNow } from './registry.ts';
 
 export const PLAN_CATALOG = 'local-2026-12-20-v1';
@@ -130,6 +131,53 @@ export function admitHostname(stores: StoreManager, orgId: string, alreadyReserv
   }
 }
 
+export function admitStaffSeat(stores: StoreManager, orgId: string, userId: string): void {
+  const agreement = commercialAgreement(stores, orgId);
+  if (!agreement) return;
+  const current = stores.registry.get<{ members: number; existing: number }>(`SELECT COUNT(DISTINCT g.user_id) AS members,
+    COALESCE(MAX(g.user_id=?),0) AS existing FROM role_grants g JOIN staff_users u ON u.id=g.user_id
+    WHERE g.org_id=? AND g.active=1 AND g.expires_at>? AND u.status='active'`, [userId, orgId, utcNow(stores.config.clock)]);
+  if (current?.existing === 1) return;
+  if (!canGrow(stores, agreement) || (current?.members ?? 0) >= PLANS[agreement.plan].staff) {
+    throw new AppError(409, 'conflict', 'new staff access is outside the organization’s plan or current commercial state');
+  }
+}
+
+function evidenceInventory(stores: StoreManager, orgId: string) {
+  const checks = new Set<string>();
+  const series = new Set<string>();
+  const now = stores.config.clock();
+  try {
+    for (const id of activeStoreIds(stores, orgId)) {
+      if (!environmentStoreExists(stores.config, id)) throw new Error('workspace unavailable');
+      const rows = stores.environment(id).all<{ series: string; region: string; kind: string }>(
+        'SELECT DISTINCT series,region,kind FROM series_registrations WHERE to_slot IS NULL OR to_slot>?', [now]);
+      for (const row of rows) {
+        if (row.kind === 'probe') checks.add(`${id}:${row.series}`);
+        else series.add(`${id}:${row.series}:${row.region}`);
+      }
+    }
+  } catch {
+    throw new AppError(503, 'unavailable', 'evidence capacity could not be verified');
+  }
+  return { checks, series };
+}
+
+export function admitEvidenceSources(stores: StoreManager, orgId: string, envId: string, inputs: readonly Registration[]): void {
+  const agreement = commercialAgreement(stores, orgId);
+  if (!agreement) return;
+  const plan = PLANS[agreement.plan];
+  const { checks, series } = evidenceInventory(stores, orgId);
+  const priorSize = checks.size + series.size;
+  for (const input of inputs) {
+    if (input.kind === 'probe') checks.add(`${envId}:${input.series}`);
+    else series.add(`${envId}:${input.series}:${input.region}`);
+  }
+  if (checks.size + series.size > priorSize && (!canGrow(stores, agreement) || checks.size > plan.checks || series.size > plan.series)) {
+    throw new AppError(409, 'conflict', 'new evidence sources are outside the organization’s plan or current commercial state');
+  }
+}
+
 export class CommercialAccounts {
   constructor(private readonly stores: StoreManager, private readonly audit: AuditService) {}
 
@@ -237,8 +285,11 @@ export class CommercialAccounts {
       WHERE g.org_id=? AND g.active=1 AND g.expires_at>? AND u.status='active'`, [orgId, this.now])?.n ?? 0;
     let subscribers: number | undefined;
     try { subscribers = verifiedSubscriptions(this.stores, orgId); } catch { /* A partial count would hide the missing store. */ }
+    let evidence: ReturnType<typeof evidenceInventory> | undefined;
+    try { evidence = evidenceInventory(this.stores, orgId); } catch { /* Recover the store before comparing evidence limits. */ }
     return { agreement, plan, recurringCents: agreement.kind === 'sponsor' ? 0 : plan.monthlyCents,
-      growth: canGrow(this.stores, agreement), usage: { pages: hosts?.pages ?? 0, hostnames: hosts?.hostnames ?? 0, staff, subscribers } };
+      growth: canGrow(this.stores, agreement), usage: { pages: hosts?.pages ?? 0, hostnames: hosts?.hostnames ?? 0, staff, subscribers,
+        checks: evidence?.checks.size, series: evidence?.series.size } };
   }
 
   private record(orgId: string, id: string, action: string): void {

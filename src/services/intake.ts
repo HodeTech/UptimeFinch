@@ -8,6 +8,7 @@ import { DAY_MS, MINUTE_MS, isMinuteAligned, minuteStartOf } from '../domain/tim
 import { deriveKey, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
+import { admitEvidenceSources } from './commercial.ts';
 import { utcNow, type Scope } from './registry.ts';
 
 export const OBSERVATION_RETENTION_MS = 7 * DAY_MS;
@@ -127,7 +128,9 @@ export class Intake {
       throw new AppError(422, 'invalid', 'invalid registration set');
     }
     const db = this.stores.environment(scope.envId);
-    return db.transaction(() => {
+    return this.stores.registry.transaction(() => db.transaction(() => {
+      checkedScope(this.stores, scope);
+      admitEvidenceSources(this.stores, scope.orgId, scope.envId, inputs);
       for (const input of inputs) this.closePriorRegistration(db, scope.envId, input);
       return inputs.map((input) => {
         const { componentId, series, kind, region, producer, map, release, targetRevision, activeFrom } = input;
@@ -147,7 +150,7 @@ export class Intake {
           targetType: 'series', targetId: id, outcome: 'allowed' });
         return id;
       });
-    });
+    }));
   }
 
   private closePriorRegistration(db: Database, envId: string, input: Registration): void {
@@ -236,7 +239,8 @@ export class Intake {
     }
   }
 
-  async submit(principal: TokenPrincipal, intent: string | undefined, readBody: () => Promise<unknown>, origin?: string): Promise<{ id: string; state: 'stored' | 'duplicate' }> {
+  async submit(principal: TokenPrincipal, intent: string | undefined, readBody: () => Promise<unknown>, origin?: string,
+    beforeCommit?: () => void): Promise<{ id: string; state: 'stored' | 'duplicate' }> {
     let auditScope: Scope | undefined;
     try {
       const credential = this.currentCredential(principal, origin);
@@ -254,6 +258,7 @@ export class Intake {
             !(JSON.parse(active.series_allowlist_json) as string[]).includes(event.series)) {
           throw new AppError(403, 'scope', 'observation outside workload grant');
         }
+        beforeCommit?.();
         return db.transaction(() => {
           const received = this.stores.config.clock();
           if (received >= principal.expires) throw new AppError(401, 'auth', 'workload grant expired');

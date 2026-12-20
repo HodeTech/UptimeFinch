@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createConfig } from '../src/config.ts';
-import { randomToken } from '../src/lib/crypto.ts';
+import { randomToken, totpCode } from '../src/lib/crypto.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { PublishedBindings } from '../src/services/bindings.ts';
 import { CommercialAccounts, parseLocalBillingEvent, type LocalBillingEvent } from '../src/services/commercial.ts';
@@ -24,7 +24,10 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   });
   runtime.registry.seedPage(page('synthetic-relavium', 'relavium'));
   runtime.registry.seedPage(page('synthetic-learnstack', 'learnstack'));
-  const paidScope = runtime.registry.seedPage(page('synthetic-buyer', 'buyer'));
+  const buyerPage = page('synthetic-buyer', 'buyer');
+  const paidScope = runtime.registry.seedPage({ ...buyerPage, items: [...buyerPage.items,
+    ...Array.from({ length: 4 }, (_, index) => ({ key: `check-${index}`, kind: 'measured' as const,
+      labels: { en: `Check ${index}`, tr: `Kontrol ${index}` } }))] });
   runtime.registry.addPlacementSlot('second-buyer-slot');
   runtime.projector.publish(paidScope);
   const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
@@ -84,6 +87,26 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   assert.equal(contracts.summary('synthetic-buyer')?.usage.pages, 2);
   assert.equal(contracts.summary('synthetic-buyer')?.plan.pages, 1);
   assert.throws(() => contracts.reconcileFixture('synthetic-buyer', { ...active, id: 'fixture-old-conflict', state: 'grace' }), /same version/u);
+  const checks = runtime.stores.environment(paidScope.envId).all<{ id: string; key: string }>('SELECT id,key FROM components WHERE kind=? ORDER BY key', ['measured']);
+  const registrations = checks.map(({ id: componentId, key }) => ({ componentId, series: key, kind: 'probe' as const, region: 'a' as const,
+    producer: 'fixture-runner', map: 'fixture-map', release: 'fixture-release', targetRevision: 'fixture-target', activeFrom: now + 60_000 }));
+  assert.throws(() => runtime.intake.registerSet(paidScope, registrations), /evidence sources are outside/u);
+  const permitted = registrations.slice(0, 3);
+  runtime.intake.registerSet(paidScope, permitted);
+  runtime.intake.registerSet(paidScope, [{ ...permitted[0]!, region: 'b', producer: 'fixture-runner-b' }]);
+  assert.equal(contracts.summary('synthetic-buyer')?.usage.checks, 3);
+  const [admin, approver] = await runtime.staff.bootstrapOrganization(paidScope.orgId, [
+    { email: 'buyer-admin@example.test', displayName: 'Buyer administrator' },
+    { email: 'buyer-reviewer@example.test', displayName: 'Buyer reviewer' },
+  ]);
+  assert.ok(admin && approver);
+  const challenge = await runtime.staff.beginLogin(admin.email, admin.password);
+  const login = runtime.staff.finishLogin(challenge.challenge, challenge.csrf, totpCode(admin.totpSecret, now - 30_000));
+  runtime.staff.reverify(login.session, totpCode(admin.totpSecret, now));
+  const third = await runtime.staff.invite(login.session, paidScope.orgId, 'buyer-three@example.test', 'Buyer responder');
+  const fourth = await runtime.staff.invite(login.session, paidScope.orgId, 'buyer-four@example.test', 'Buyer operator');
+  runtime.staff.insertGrant(third.id, 'responder', paidScope, admin.id, approver.id, 'fixture-seat', now + 60_000);
+  assert.throws(() => runtime.staff.insertGrant(fourth.id, 'product_operator', paidScope, admin.id, approver.id, 'fixture-seat', now + 60_000), /new staff access is outside/u);
   assert.throws(() => runtime.registry.provisionPage('buyer-excess', page('synthetic-buyer', 'buyer-excess'), '0'.repeat(64)), /outside its plan/u);
   assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...downgrade, id: 'fixture-close', version: 7, state: 'closed' }), 'applied');
   assert.equal(contracts.reconcileFixture('synthetic-buyer', { ...downgrade, id: 'fixture-delayed-active', version: 8 }), 'obsolete');

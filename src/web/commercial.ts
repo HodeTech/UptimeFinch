@@ -31,6 +31,7 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
     const lines = [
       { label: 'Allocated pages', metric: 'pages' }, { label: 'Allocated hostnames', metric: 'hostnames' },
       { label: 'Active staff', metric: 'staff' }, { label: 'Verified subscriptions', metric: 'subscribers' },
+      { label: 'Registered HTTP check series', metric: 'checks' }, { label: 'Registered aggregate scopes', metric: 'series' },
     ] as const;
     const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(recurringCents / 100);
     const previousPeriod = agreement.kind === 'paid-fixture' && agreement.period < utcNow(config.clock).slice(0, 7);

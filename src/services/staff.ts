@@ -7,6 +7,7 @@ import {
   randomToken, safeEqualText, totpStep, verifyPassword,
 } from '../lib/crypto.ts';
 import type { AuditService } from './audit.ts';
+import { admitStaffSeat } from './commercial.ts';
 import { covers, pageFor, type Scope } from './registry.ts';
 
 export const ROLES = ['org_admin', 'product_operator', 'responder', 'communications_owner', 'privacy_reviewer'] as const;
@@ -353,13 +354,16 @@ export class StaffAccess {
       throw new AppError(422, 'invalid', 'invalid grant target');
     }
     const id = `grant-${randomUUID()}`;
-    this.db.run(`INSERT INTO role_grants (id,user_id,role,org_id,product_id,env_id,page_id,expires_at,
+    return this.db.transaction(() => {
+      admitStaffSeat(this.stores, scope.orgId, userId);
+      this.db.run(`INSERT INTO role_grants (id,user_id,role,org_id,product_id,env_id,page_id,expires_at,
       granted_by,approved_by,approval_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, userId, role, scope.orgId, scope.productId ?? null, scope.envId ?? null, scope.pageId ?? null,
       formatUtc(expiresAt), by, reviewer, approvalId, formatUtc(this.now)]);
-    this.db.run('UPDATE staff_users SET authority_version = authority_version + 1 WHERE id = ?', [userId]);
-    this.revokeSessions(userId);
-    return id;
+      this.db.run('UPDATE staff_users SET authority_version = authority_version + 1 WHERE id = ?', [userId]);
+      this.revokeSessions(userId);
+      return id;
+    });
   }
 
   revokeSessions(userId: string): void {
