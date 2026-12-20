@@ -201,7 +201,15 @@ test('J07 failed last write starts no clock, custody divergence blocks repeat as
   advance(60 * minute);
   apps.place(a.id, 'staff-two');
   assert.equal(apps.term(a.id).start, clock());
+  apps.db.run("UPDATE reservations SET party='other' WHERE id=?", [a.id]);
+  assert.throws(() => apps.place(a.id, 'staff-two'));
+  apps.db.run("UPDATE reservations SET party='company' WHERE id=?", [a.id]);
+  apps.reconcile();
   apps.history.run('DELETE FROM consumed');
+  assert.throws(() => apps.reconcile());
+  apps.db.run('DELETE FROM reservations WHERE id=?', [a.id]);
+  assert.throws(() => apps.reconcile());
+  apps.db.run('DELETE FROM terms WHERE id=?', [a.id]);
   assert.throws(() => apps.reconcile());
 });
 test('J06 a revoked intake grant sends a delayed pre-placement request back for review', async (t) => {

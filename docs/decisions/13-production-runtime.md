@@ -42,6 +42,12 @@ Keep all authoritative activation effects in one PostgreSQL database transaction
 - **One deployment per customer or many microservices.** Both add credentials, upgrades, network failure modes and recovery work. Demand evidence for a dedicated placement or separately scaled function. Kubernetes and a service mesh require an operating need and a named team to maintain them.
 - **Specialized infrastructure.** Start with bounded HTTP caching, relational indexes, precomputed rollups, searchable structured logs and PostgreSQL jobs. Consider Redis for a measured shared hot path, RabbitMQ or Kafka for required throughput or replay semantics, Elasticsearch for search limits, and TimescaleDB or ClickHouse for sustained analytical pressure. First establish the bottleneck, price the alternative and show a material improvement on the same workload. Keep the existing HTTP/JSON contracts unless a demonstrated consumer need warrants GraphQL.
 
+## First implementation scope · 2026-12-21
+
+The owner requested implementation on `development`. Use a disposable comparison before committing hosted data or selecting a writer. [Local qualification](../runbooks/production-comparison.md) exercises both candidates with synthetic records. The journey retains the SQLite adapter and checks restored terms against their reservation and application, including on an activation retry. A missing pair or inconsistent identity holds reconciliation.
+
+The design review preserved the [trial invariant](11-customer-applications-and-trials.md), the independent history requirement and the separate [P5 and P7 decisions](../roadmap/commercial-readiness.md#p5--customer-portfolio-and-billing-operations). The comparison models the transfer of authority after proof and approval. It cannot supply those approvals or the regional results. Revisit permanent conversion after hosted measurement.
+
 ## Acceptance and reversal
 
 The platform lead presents the same workload, fault cases, storage guarantees and fully loaded monthly cost for both candidates. Reliability reviews restore and continuity. Security and privacy review identity, data isolation, provider processing and recovery. The product owner records the approved budget, residual risks and selected runtime in a dated decision linked from [P1](../roadmap/commercial-readiness.md#p1--website-and-verified-accounts). A single control-plane host shares a failure domain with its local database. Obtain explicit acceptance of the measured interruption or qualify standby capacity.

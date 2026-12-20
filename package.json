@@ -26,7 +26,8 @@
     "qualify:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/qualify-local.ts",
     "check:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts",
     "preview:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --serve",
-    "rehearse:education": "node scripts/rehearse-education.mjs"
+    "rehearse:education": "node scripts/rehearse-education.mjs",
+    "compare:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/compare.ts"
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",
@@ -36,8 +37,12 @@
   "devDependencies": {
     "@bcoe/v8-coverage": "1.0.2",
     "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
     "esbuild": "0.28.2",
+    "kysely": "0.29.10",
+    "miniflare": "5.20261216.0",
     "oxlint": "1.98.0",
+    "pg": "8.23.1",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "v8-to-istanbul": "9.3.0"

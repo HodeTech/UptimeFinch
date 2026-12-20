@@ -194,6 +194,16 @@ export class Applications {
   }
   // A restored registry and custody store must agree in both directions.
   reconcile() {
+    // A partially restored registry can lose both the reservation and its independent
+    // receipt. An inner join alone would silently discard the surviving term.
+    ensure(!this.db.get(`SELECT 1 FROM terms t
+      LEFT JOIN reservations r ON r.id=t.id
+      LEFT JOIN applications a ON a.id=t.id
+      WHERE r.id IS NULL OR a.id IS NULL OR a.state IS NOT 'ready'
+        OR r.lineage IS NOT t.lineage OR r.party IS NOT t.party
+        OR r.version IS NOT a.version OR r.digest IS NOT a.digest
+      UNION ALL SELECT 1 FROM applications a LEFT JOIN terms t ON t.id=a.id
+        WHERE a.state='ready' AND t.id IS NULL LIMIT 1`), 503);
     for (const [local, external] of [
       ['SELECT domain,lineage FROM domain_history', 'SELECT domain,lineage FROM custody_store.anchors'],
       [
@@ -429,7 +439,10 @@ export class Applications {
   }
   place(id: string, actor: string) {
     const a = this.get(id);
-    if (a.state === 'ready') return;
+    if (a.state === 'ready') {
+      this.reconcile();
+      return;
+    }
     ensure(a.state === 'placing' && this.validate(a, a).digest === a.digest, 409);
     const r = this.db.get<Proof & { digest: string; approver: string; at: number }>(
       'SELECT * FROM reservations WHERE id=?',

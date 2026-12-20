@@ -4,6 +4,9 @@
 
 | Package | Version | Role | License | Notes |
 | --- | --- | --- | --- | --- |
+| [pg](https://www.npmjs.com/package/pg) and @types/pg | 8.23.1 each | Disposable PostgreSQL comparison and declarations | MIT | Development only |
+| [Kysely](https://www.npmjs.com/package/kysely) | 0.29.10 | Compile two typed queries for comparison with direct SQL | MIT | Development only |
+| [Miniflare](https://www.npmjs.com/package/miniflare) | 5.20261216.0 | Disposable D1 simulator using workerd | MIT | Development only. Requires Node 22.19+ on the 22 line and the matching workerd platform package (Apache-2.0). |
 | [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) | 2.0.4 | Local QR matrix for enrollment in the isolated candidate | MIT | No remote request or transitive runtime dependency |
 | [hono](https://www.npmjs.com/package/hono) | 5.0.3 | HTTP routing on the Workers-compatible adapter | MIT | No fork; routing only, no mutable authority |
 | [@hono/node-server](https://www.npmjs.com/package/@hono/node-server) | 2.1.13 | Node HTTP adapter for local reference serving | MIT | Local reference only |
