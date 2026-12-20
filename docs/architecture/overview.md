@@ -4,6 +4,8 @@
 
 For the hosted commercial candidate, use the [deployment and hosting plan](commercial-deployment.md) and [commercial cost review](../research/commercial-costs.md).
 
+[ADR-13](../decisions/13-production-runtime.md) proposes a portable writer for comparison with the edge design below. The [production design](production.md) retains independent public reading and emergency publication across both options.
+
 ## Context
 
 ```mermaid

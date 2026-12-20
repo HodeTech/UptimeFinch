@@ -14,6 +14,28 @@
 
 Use UTC clocks. For percentiles apply M1 nearest rank. At small counts show individual times. Hypotheses presuppose assigned coverage. If staffing gaps remain, disclose operating hours and hold the public pilot pending an acceptable escalation plan.
 
+## Production performance budgets
+
+**Proposed · 2026-12-21.** Use these additional targets for the [A1 comparison and A4 qualification](../roadmap/production-architecture.md). They apply to the intended production paths. Contractual commitments require a separate review. Preserve the service hypotheses above.
+
+| Surface | Budget | Measurement |
+| --- | --- | --- |
+| Public reader | Time to first byte p95 < 200 ms | External HTTPS request start to first response byte for a correct, current representation. Separate regions, warm and cold connections and CDN hits and misses. |
+| Portal reads | p95 < 250 ms | Ingress to complete response for ordinary list and detail calls, by endpoint, with representative authorized data and bounded pages. Measure customer and workforce paths separately. |
+| Portal writes | p95 < 500 ms | Ingress to durable receipt for ordinary commands. Show queue completion, provider latency, exports and end-to-end publication separately. |
+| Website and portals | Mobile and desktop p75 LCP ≤ 2.5 s, INP ≤ 200 ms and CLS ≤ 0.1 | Follow the [experience measures](../product/commercial-experience.md#quality-measures-and-release-evidence) for eligible samples. Include the public reader where applicable. Keep lab results separate from field samples. Report missing interactions as unmeasured. |
+
+LCP measures when the largest visible content appears, INP measures responsiveness to interaction and CLS measures layout shifts. [Web Vitals guidance](https://web.dev/articles/vitals) checked 2026-12-21. Record the transfer budget for the 50-component reader and the separately measured optional assets. Retain the [usability and accessibility criteria](../product/commercial-experience.md#quality-measures-and-release-evidence).
+
+### Comparison method
+
+The [two-sponsor workload](../research/commercial-costs.md#pooled-workload) assumes six targets at two locations and ten aggregate streams every minute. This yields `6 × 2 + 10 = 22` expected observations per minute, 31,680 per day, 950,400 per 30 days and 11,563,200 per 365 days. The annual figure uses 365 days directly. These are logical observations before retries, storage overhead, rollups or retention. Model 200,000 public reads per 30 days separately from the incident peaks below.
+
+1. Freeze build, schema, dataset, retention, regions, runtime size, pool and worker limits, feature flags and test duration before comparing candidates. Record which provider services and caches are included. Measure both sponsors plus the [larger commercial scenarios](../research/commercial-costs.md#pooled-workload).
+2. Run steady load, the burst cases below, cold start, customer A replay during customer B publication, backup, DNS or issuer loss and scoped recovery. Capture attempted and completed counts, timeout and error rates, p50, p95, p99, scheduling delay, recovery time and resource peaks per scenario. Preserve failed and incorrect responses as misses. Report overload behavior separately. A fast incorrect response always fails correctness.
+3. Compare quota headroom, data location, private host and provider costs, backup and standby, domain and sender charges, support, on-call time and cost per tenant. Show both allocated and incremental staging cost. Keep the original pilot allowance and commercial budget separate. Averages cannot override [isolation or continuity holds](commercial-assurance.md#hold-criteria).
+4. Record the build, per-region sample sizes, limiting resource, corrective action and retest in a [release record](../templates/release.md). A small or missing sample remains unverified. The [local reader measurements](../roadmap/journey-evidence.md#verification-on-the-local-machine) exclude external network and hosting effects.
+
 ## Capacity and alarms
 
 Plan to the [cost workloads](../research/cost.md). Qualify a 10× normal intake burst for five minutes, complete reordering of a closed slot, 20 concurrent probe starts per runner and at least 120 public requests/s sustained during a simulated wave with short 1,200/s bursts. These are external trial loads. The local reference measured paced and queued in-process reads, durable intake receipts and modeled costs. See [local evidence](../roadmap/implementation-evidence.md#step-7--qualification-accessibility-and-opening). Capture tail latency, queue depths, database busy time, memory, location misses and cost deltas. Include cold caches.

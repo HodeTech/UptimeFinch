@@ -28,6 +28,8 @@ Use the [v0.2 mapping](../integrations/relavium.md) with the latest Portal regis
 
 ## Commercial journey cases
 
+Use [A1–A5 traceability](production-architecture.md#commercial-traceability) to locate planned work against each commercial outcome. Apply the [operating budgets](../architecture/operations.md#production-performance-budgets) to the actual hosted build, preserving the separate J15 and J16 decisions.
+
 **Acceptance scenarios · 2026-12-20.** See [local results, controls and evidence limits](journey-evidence.md). The [delivery phases](commercial-readiness.md#delivery-phases) reference these IDs. Preserve the original pilot requirements above. A design walkthrough, a local automated test and observed hosted acceptance are different evidence. Record candidate, environment, actor, locale, initial state, exact action, expected and observed result, side effects, unrelated control and rollback for each case. No J case is closed by the [prototype](../product/portal-preview.html).
 
 | ID · phase | Required demonstration | Failure control |

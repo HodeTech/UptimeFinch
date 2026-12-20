@@ -2,7 +2,7 @@
 
 **For the implementation and review agents · 2026-12-19.** How do the 25 planned rows become reviewable software without pretending external gates have passed? Build a portable reference service described in [ADR-05](../decisions/05-portable-reference-runtime.md), [ADR-06](../decisions/06-independent-staff-identity.md) and [ADR-07](../decisions/07-public-numeric-approval.md), verify each locally implementable acceptance scenario with deterministic and integration tests, and label every local result separately from live operational evidence. The [task register](tasks.md) remains the authoritative row list and [verification](verification.md) the release matrix.
 
-**Status · 2026-12-20.** All eight local steps are complete. Use the [evidence register](implementation-evidence.md) for results and the [commercial checklist](commercial-readiness.md#delivery-phases) for new development.
+**Status · 2026-12-20.** All eight local steps are complete. Use the [evidence register](implementation-evidence.md) for results and the [commercial checklist](commercial-readiness.md#delivery-phases) for remaining acceptance. [A1–A5](production-architecture.md) plans the production engineering work separately.
 
 ## Scope and authority
 

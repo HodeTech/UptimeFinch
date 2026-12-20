@@ -2,6 +2,8 @@
 
 **For the platform owner · Evidence checked 2026-12-19.** Which dependencies carry risk? Choose the smallest managed control plane that passes the acceptance drills. Vendor facts link below. All choices and performance thresholds remain proposals. See [prices and allowances](../research/cost.md).
 
+For the 2026-12-21 production comparison see [the proposed choices and triggers](../decisions/13-production-runtime.md) and [production design](production.md). The options below retain their original date and scope.
+
 ## Runtime and page
 
 Evaluate TypeScript on Workers with [Hono's Workers adapter](https://hono.dev/docs/getting-started/cloudflare-workers) for routing. Compare native handlers against dependency size, streaming behavior and test portability. Use semantic server-rendered HTML with optional progressive refresh for visitors. [React's Web Streams renderer](https://react.dev/reference/react-dom/server/renderToReadableStream) and [Vite builds](https://vite.dev/guide/) are candidates for the richer staff UI. Defer browser complexity until editing and localization warrant it. Pin compatible versions and record licenses, compatibility date, build inputs and rollback readers at validation. No specific version or production benchmark approved.

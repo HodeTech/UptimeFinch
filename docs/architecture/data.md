@@ -40,6 +40,8 @@ Each update belongs to exactly one report or maintenance record. Store impacted 
 
 ## Keys and writes
 
+The [proposed PostgreSQL boundaries](production.md#postgresql-and-tenant-boundaries) preserve these units of work. [Trial activation](production.md#activation-and-recovery) keeps its authoritative commit in management and reconciles independent recovery evidence.
+
 Use immutable opaque IDs and monotonically increasing integer versions. Include organization, product and environment in every relation and access check, plus page for page-owned records. A public key is a separate stable alias unique per page. Never reuse retired keys. An active hostname is globally unique after canonicalization. An actor can have multiple independent role grants with page restrictions and expiry.
 
 | Unit of work | Atomic boundary and recovery |

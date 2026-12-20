@@ -1,6 +1,8 @@
 # UptimeFinch roadmap
 
-**2026-12-20 · PR #1 merged and Helsinki test deployment complete.** The [verified release](../reviews/helsinki-uat-2026-12-20.md) runs `ec6216f` on all three test services. Start [user acceptance testing](../runbooks/helsinki-uat.md) with synthetic accounts. Production and paid release decisions remain open.
+**2026-12-21 · Production architecture planned.** [A1–A5](production-architecture.md) is the next engineering sequence. All five phases are planned. The [runtime proposal](../decisions/13-production-runtime.md) still needs qualification and approval.
+
+**Private test baseline · 2026-12-20.** The [verified release](../reviews/helsinki-uat-2026-12-20.md) runs `ec6216f` on all three test services. Start [user acceptance testing](../runbooks/helsinki-uat.md) with synthetic accounts. Production and paid release decisions remain open.
 
 ## Current delivery checklist
 
@@ -13,7 +15,19 @@
 
 The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
 
-**Next is hosted qualification.** Record [owner UAT](../runbooks/helsinki-uat.md), verify the PR coverage import, qualify a separate dynamic environment and close the remaining customer and operator acceptance cases. Keep live pilot, payment and public availability decisions separate. See [the single implementation checklist](commercial-readiness.md#delivery-phases) for owners, dependencies, completed baselines and exit conditions.
+**Open acceptance work.** Record [owner UAT](../runbooks/helsinki-uat.md), verify the PR coverage import, qualify a separate dynamic environment and close the remaining customer and operator acceptance cases. Keep live pilot, payment and public availability decisions separate. See [the single implementation checklist](commercial-readiness.md#delivery-phases) for owners, dependencies, completed baselines and exit conditions.
+
+## Production engineering phases
+
+Use [the phase plan](production-architecture.md) to decide what to implement next and [the traceability table](production-architecture.md#commercial-traceability) to see which P1–P7 items it supports. Count commercial outcomes once. The original pilot estimates below cover earlier work.
+
+| Phase | Next result | Status |
+| --- | --- | --- |
+| [A1 · Foundation](production-architecture.md#a1-foundation) | Compare the two runtimes on the same workload, then qualify data isolation, activation, jobs and migration. | Planned |
+| [A2 · Identity and security](production-architecture.md#a2-identity-and-security) | Qualify independent access, recovery, permissions and privacy controls. | Planned |
+| [A3 · Application and experience](production-architecture.md#a3-application-and-experience) | Consolidate portal components and business rules. Verify customer and workforce journeys. | Planned |
+| [A4 · Production infrastructure](production-architecture.md#a4-production-infrastructure) | Prove delivery, continuity, performance, observation and recovery on isolated infrastructure. | Planned |
+| [A5 · Commercial qualification](production-architecture.md#a5-commercial-qualification) | Decide sponsored pilots in order, then a paid Team pilot and wider access separately. | Planned |
 
 ## Commercial phases
 
@@ -46,6 +60,7 @@ The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P
 | --- | --- |
 | How do I test this release and report a finding? | [Helsinki UAT](../runbooks/helsinki-uat.md) · [Deployment evidence](../reviews/helsinki-uat-2026-12-20.md) |
 | How can I run the signup and workspace changes and see the review record? | [Local journey runbook](../runbooks/journey.md) · [Candidate evidence](journey-evidence.md) |
+| Why these technology choices and what would change them? | [ADR-13](../decisions/13-production-runtime.md) · [Target design](../architecture/production.md) · [Measurement plan](../architecture/operations.md#production-performance-budgets) |
 | What commercial work is planned and how is it accepted? | [commercial-readiness.md](commercial-readiness.md) |
 | What changed in the five commercial implementation steps and how can I run it? | [commercial-implementation.md](commercial-implementation.md) · [local commercial runbook](../runbooks/local-commercial.md) |
 | What did the original tasks cover and what was observed locally? | [tasks.md](tasks.md) · [implementation-evidence.md](implementation-evidence.md) |
