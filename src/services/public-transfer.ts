@@ -18,20 +18,27 @@ function fields(value: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 export function encodePublicTransfer(hostname: string, view: ReadStatus): string {
+  const updates = view.history.updates.slice(0, MAX_HISTORY).map(({ key, revision, keys, lang, published, text, stage, superseded, correctionOf, begins, ends }) =>
+    ({ key, revision, keys, lang, published, text, stage, superseded, correctionOf, begins: begins ?? null, ends: ends ?? null }));
   const result = { format: 'statustide-public-v1', hostname, page: view.status.page, language: view.status.lang,
     components: view.status.components.map(({ key, label }) => ({ key, label })),
-    updates: view.history.updates.slice(0, MAX_HISTORY).map(({ key, revision, keys, lang, published, text, stage, superseded, correctionOf, begins, ends }) =>
-      ({ key, revision, keys, lang, published, text, stage, superseded, correctionOf, begins: begins ?? null, ends: ends ?? null })) };
-  const json = JSON.stringify(result);
-  if (Buffer.byteLength(json) > MAX_PUBLIC_TRANSFER_BYTES) throw new AppError(413, 'size', 'public transfer exceeds the local size limit');
-  return json;
+    availableRevisions: view.history.updates.length, updates: [] as typeof updates };
+  let remaining = MAX_PUBLIC_TRANSFER_BYTES - Buffer.byteLength(JSON.stringify(result));
+  for (const update of updates) {
+    const bytes = Buffer.byteLength(JSON.stringify(update)) + 1;
+    if (bytes > remaining) break;
+    result.updates.push(update);
+    remaining -= bytes;
+  }
+  return JSON.stringify(result);
 }
 
 export function parsePublicTransfer(raw: string) {
-  const value = fields(parseStrictJson(raw, MAX_PUBLIC_TRANSFER_BYTES), ['format', 'hostname', 'page', 'language', 'components', 'updates']);
+  const value = fields(parseStrictJson(raw, MAX_PUBLIC_TRANSFER_BYTES), ['format', 'hostname', 'page', 'language', 'components', 'availableRevisions', 'updates']);
   if (value.format !== 'statustide-public-v1' || typeof value.hostname !== 'string' || !isContractId(value.page) ||
       (value.language !== 'en' && value.language !== 'tr') || !Array.isArray(value.components) || value.components.length > 50 ||
-      !Array.isArray(value.updates) || value.updates.length > MAX_HISTORY) invalid();
+      !Array.isArray(value.updates) || value.updates.length > MAX_HISTORY || typeof value.availableRevisions !== 'number' ||
+      !Number.isSafeInteger(value.availableRevisions) || value.availableRevisions < value.updates.length || value.availableRevisions > 300) invalid();
   let hostname: string;
   try { hostname = canonicalizeHostname(value.hostname); } catch { invalid(); }
   const components = value.components.map((item: unknown) => {
@@ -60,5 +67,5 @@ export function parsePublicTransfer(raw: string) {
     revisions.add(identity);
     return { key, revision, keys: affected as string[], lang, published, text, stage, superseded, correctionOf, begins, ends };
   });
-  return { hostname, page: value.page, language: value.language, components, updates };
+  return { hostname, page: value.page, language: value.language, components, updates, availableRevisions: value.availableRevisions };
 }

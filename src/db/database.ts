@@ -25,12 +25,15 @@ export class Database {
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     }
     this.raw = new DatabaseSync(filePath);
-    this.raw.exec('PRAGMA foreign_keys = ON;');
-    this.raw.exec('PRAGMA busy_timeout = 5000;');
-    if (filePath !== ':memory:') {
-      this.raw.exec('PRAGMA journal_mode = WAL;');
+    try {
+      this.raw.exec('PRAGMA foreign_keys = ON;');
+      this.raw.exec('PRAGMA busy_timeout = 5000;');
+      if (filePath !== ':memory:') this.raw.exec('PRAGMA journal_mode = WAL;');
+      runMigrations(this, migrations, clock);
+    } catch (error) {
+      this.raw.close();
+      throw error;
     }
-    runMigrations(this, migrations, clock);
   }
 
   exec(sql: string): void {

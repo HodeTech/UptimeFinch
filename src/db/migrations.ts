@@ -349,6 +349,12 @@ CREATE TABLE commercial_billing_events (
     name: 'commercial_billing_version_lookup',
     sql: 'CREATE INDEX commercial_billing_versions ON commercial_billing_events(agreement_id,source_version);',
   },
+  {
+    version: 17,
+    name: 'independent_billing_and_plan_periods',
+    sql: `ALTER TABLE commercial_agreements ADD COLUMN plan_period TEXT;
+      UPDATE commercial_agreements SET plan_period=period;`,
+  },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

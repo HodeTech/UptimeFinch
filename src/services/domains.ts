@@ -27,6 +27,7 @@ interface HostRow {
   proof_verified_at: string | null;
   cert_expires_at: string | null;
   fallback_url: string | null;
+  activated_at: string | null;
 }
 
 export interface SyntheticProof {
@@ -146,6 +147,7 @@ export class Domains {
         throw new AppError(412, 'version', 'host proof changed');
       }
       this.requireRoutingOwnership(row);
+      if (!row.activated_at) admitHostname(this.stores, scope.orgId, true);
       if (this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND binding_id=?', [scope.envId, row.id])) {
         const fallback = row.fallback_url ? new URL(row.fallback_url) : undefined;
         const bulletins = new BulletinReader(path.join(this.stores.config.bulletinDir, 'public'), this.stores.config.clock);

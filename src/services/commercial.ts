@@ -27,6 +27,7 @@ interface Agreement {
   kind: 'sponsor' | 'paid-fixture';
   state: PaidState | 'pending';
   period: string;
+  plan_period: string | null;
   beneficiary: string | null;
   funding_owner: string | null;
   review_at: string | null;
@@ -86,9 +87,13 @@ function activeStoreIds(stores: StoreManager, orgId: string): string[] {
 function verifiedSubscriptions(stores: StoreManager, orgId: string): number {
   return activeStoreIds(stores, orgId).reduce((count, envId) => {
     if (!environmentStoreExists(stores.config, envId)) throw new AppError(503, 'unavailable', 'subscription capacity could not be verified');
-    const db = stores.environment(envId);
-    return count + (db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM subscriptions s JOIN consent_generations c
-      ON c.subscription_id=s.id AND c.generation=s.generation WHERE s.active=1 AND c.revoked_at IS NULL`)?.n ?? 0);
+    try {
+      const db = stores.environment(envId);
+      return count + (db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM subscriptions s JOIN consent_generations c
+        ON c.subscription_id=s.id AND c.generation=s.generation WHERE s.active=1 AND c.revoked_at IS NULL`)?.n ?? 0);
+    } catch {
+      throw new AppError(503, 'unavailable', 'subscription capacity could not be verified');
+    }
   }, 0);
 }
 
@@ -115,12 +120,12 @@ export function admitInitialPage(stores: StoreManager, orgId: string, componentC
   }
 }
 
-export function admitHostname(stores: StoreManager, orgId: string): void {
+export function admitHostname(stores: StoreManager, orgId: string, alreadyReserved = false): void {
   const agreement = commercialAgreement(stores, orgId);
   if (!agreement) return;
   const hosts = stores.registry.get<{ n: number }>(`SELECT COUNT(*) AS n FROM host_bindings h
     JOIN environments e ON e.id=h.env_id JOIN products p ON p.id=e.product_id WHERE p.org_id=? AND h.state<>'retired'`, [orgId])?.n ?? 0;
-  if (!canGrow(stores, agreement) || hosts >= PLANS[agreement.plan].hostnames) {
+  if (!canGrow(stores, agreement) || hosts + (alreadyReserved ? 0 : 1) > PLANS[agreement.plan].hostnames) {
     throw new AppError(409, 'conflict', 'new hostnames are outside the organization’s plan or current commercial state');
   }
 }
@@ -202,17 +207,19 @@ export class CommercialAccounts {
         event.period < agreement.period || agreement.state === 'closed' ? 'obsolete' : 'applied';
       if (disposition === 'applied') {
         if (event.period > this.now.slice(0, 7)) throw new AppError(409, 'conflict', 'billing period is not effective yet');
-        if (agreement.state === 'pending' && event.plan !== 'team') {
+        if (agreement.state === 'pending' && event.state === 'active' && event.plan !== 'team') {
           throw new AppError(409, 'conflict', 'first fixture activation requires the Team offer');
         }
-        if (agreement.plan !== event.plan && (event.period === agreement.period || event.state !== 'active')) {
+        if (event.state === 'active' && agreement.plan !== event.plan && event.period <= (agreement.plan_period ?? agreement.period)) {
           throw new AppError(409, 'conflict', 'a plan change requires a newly effective period and active state');
         }
       }
       this.db.run('INSERT INTO commercial_billing_events VALUES (?,?,?,?,?,?)', [event.id, event.agreement, digest, event.version, disposition, this.now]);
       if (disposition === 'applied') {
-        this.db.run('UPDATE commercial_agreements SET state=?,plan=?,period=?,source_version=?,source_digest=? WHERE org_id=?',
-          [event.state, event.plan, event.period, event.version, digest, orgId]);
+        const inForce = event.state === 'active';
+        this.db.run('UPDATE commercial_agreements SET state=?,plan=?,period=?,plan_period=?,source_version=?,source_digest=? WHERE org_id=?',
+          [event.state, inForce ? event.plan : agreement.plan, event.period, inForce ? event.period : (agreement.plan_period ?? agreement.period),
+            event.version, digest, orgId]);
         this.record(orgId, agreement.id, 'commercial.fixture-reconciled');
       }
       return disposition;

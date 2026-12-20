@@ -8,6 +8,7 @@ import { Archives } from '../src/services/archive.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
 import { JOINT_CASES, localCandidate, rehearseOpening } from '../src/services/release.ts';
 import { outsideReadback } from '../src/services/domains.ts';
+import { encodePublicTransfer, MAX_PUBLIC_TRANSFER_BYTES, parsePublicTransfer } from '../src/services/public-transfer.ts';
 import { createConfig } from '../src/config.ts';
 import { parseUtc } from '../src/domain/time.ts';
 import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
@@ -131,6 +132,29 @@ test('staff sign-in requires second factor, approved origin and a live scope', a
   assert.throws(() => f.staff.requireGrant(session.session, f.beta, ['communications_owner']), AppError);
   f.controls.revokeGrant(p.requester.session, grant, p.publisher.id);
   assert.throws(() => f.staff.authenticate(session.token), AppError);
+});
+
+test('large public transfers remain downloadable with explicit bounded history and exact labels', (t) => {
+  const f = fixture(t);
+  f.projector.publish(f.alpha);
+  const binding = f.bindings.find('alpha.localhost');
+  assert.ok(binding);
+  const view = f.snapshots.read(binding, 'en');
+  view.status.components = Array.from({ length: 50 }, (_, index) => ({
+    key: `comp-${String(index).padStart(2, '0')}-${'x'.repeat(56)}`, label: `Latency < ${index + 1}s`, state: 'unknown', last: null,
+  }));
+  const keys = view.status.components.map(({ key }) => key);
+  view.history.updates = Array.from({ length: 100 }, (_, index) => ({ key: `fixture-update-${index}`, revision: 1, correctionOf: null,
+    superseded: false, stage: 'scheduled', keys, text: '界'.repeat(1000), lang: 'en', published: '2026-12-01T10:00:00Z',
+    begins: '2026-12-01T11:00:00Z', ends: '2026-12-01T12:00:00Z',
+  }));
+  const json = encodePublicTransfer(binding.hostname, view);
+  assert.ok(Buffer.byteLength(json) <= MAX_PUBLIC_TRANSFER_BYTES);
+  const result = parsePublicTransfer(json);
+  assert.equal(result.availableRevisions, 100);
+  assert.ok(result.updates.length > 0 && result.updates.length < result.availableRevisions);
+  assert.equal(result.components[0]?.label, 'Latency < 1s');
+  assert.deepEqual(result.updates[0], view.history.updates[0]);
 });
 
 test('recovery consumes two independent factors and limits the session until all factors rotate', async (t) => {

@@ -8,7 +8,7 @@ import { encodePublicTransfer, MAX_PUBLIC_TRANSFER_BYTES, parsePublicTransfer } 
 import { pageFor, utcNow } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
 import type { StaffAccess } from '../services/staff.ts';
-import { escapeHtml, timeTag } from './html.ts';
+import { escapeHtml, stageLabel, timeTag } from './html.ts';
 import { readForm } from './http.ts';
 import { field, hidden, type mountStaffSession } from './staff-session.ts';
 
@@ -112,7 +112,13 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
       → ${escapeHtml(scope.orgId)} / ${escapeHtml(scope.envId)}</p>
       <ul class="rows">${transfer.components.map(({ key, label }) => `<li><strong lang="${transfer.language}">${escapeHtml(label)}</strong>
       · ${escapeHtml(key)} · ${existing.has(key) ? 'Matches an existing service key' : 'New service key'}</li>`).join('')}</ul>
-      <p>${transfer.updates.length} public update revisions available for review.</p>
+      <p>${transfer.updates.length} of ${transfer.availableRevisions} retained public update revisions are included.</p>
+      ${transfer.updates.length ? `<details><summary>Review public updates</summary><ol class="rows">${transfer.updates.map((item) => `<li>
+        <strong>${escapeHtml(item.key)} · Revision ${item.revision} · ${escapeHtml(stageLabel(item.stage, 'en'))}</strong>
+        <p>${timeTag(item.published)}${item.superseded ? ' · Superseded' : ''}${item.correctionOf !== null ? ` · Correction of ${item.correctionOf}` : ''}</p>
+        <p>${escapeHtml(item.keys.join(', '))}</p>
+        <p class="notice-copy" lang="${item.lang}">${escapeHtml(item.text)}</p>
+        ${typeof item.begins === 'string' && typeof item.ends === 'string' ? `<p>${timeTag(item.begins)} – ${timeTag(item.ends)}</p>` : ''}</li>`).join('')}</ol></details>` : ''}
       <p><a href="${origin}/transfer">Return to public data transfer</a></p></section>`, session));
   });
 }
