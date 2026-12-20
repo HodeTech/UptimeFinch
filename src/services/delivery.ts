@@ -216,11 +216,8 @@ export class Delivery {
     });
   }
 
-  dispatch(envId: string, send: (message: SinkMessage) => SendResult = (message) => ({
-    state: 'submitted', receipt: this.sink.put(message),
-  }), limit = 20): number {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('invalid dispatch batch');
-    if (!this.stores.getActiveEnvironmentInfo(envId)) return 0;
+  expireHandoffs(envId: string): void {
+    if (!this.stores.getActiveEnvironmentInfo(envId)) return;
     const db = this.stores.environment(envId);
     const now = this.stores.config.clock();
     db.transaction(() => {
@@ -232,6 +229,15 @@ export class Delivery {
       }
       db.run(`UPDATE delivery_intents SET state='expired',reason='time-limit',updated_at=? WHERE state='pending' AND expires_at<=?`, [now, now]);
     });
+  }
+
+  dispatch(envId: string, send: (message: SinkMessage) => SendResult = (message) => ({
+    state: 'submitted', receipt: this.sink.put(message),
+  }), limit = 20): number {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('invalid dispatch batch');
+    if (!this.stores.getActiveEnvironmentInfo(envId)) return 0;
+    const db = this.stores.environment(envId);
+    this.expireHandoffs(envId);
     let processed = 0;
     for (let index = 0; index < limit; index += 1) {
       let claimed: { row: LedgerRow; message: SinkMessage } | 'skipped' | undefined;

@@ -371,3 +371,178 @@ test('J08 J14 billing-only recovery after expiry respects witness withdrawal and
   assert.ok(ops.grants(id, admin.subject).includes('billing'));
   assert.throws(() => ops.invite(id, owner.subject, address, 'viewer'));
 });
+test('J13 one scoped organization payment covers two Team pages and holds changes outside the reviewed offer', async (t) => {
+  const { apps, ops, activate, runtime, submit, billing, advance } = await setup(t);
+  const a = await activate('first.test', 'team');
+  const party = apps.term(a.id).party;
+  const add = (name: string) => {
+    const next = submit(a.owner, name);
+    apps.attest(next.id, next.version, name, party, next.id, 'pass');
+    return next;
+  };
+  const b = add('second.test');
+  runtime.registry.addPlacementSlot('second-slot');
+  apps.approve(b.id, b.version, b.digest, apps.evidence(b)!, 'worker-a', 'worker-b');
+  apps.place(b.id, 'worker-b');
+  assert.equal(ops.usage(a.id).pages, 2);
+  assert.throws(() => billing.quote(a.id, a.owner));
+  for (const id of [a.id, b.id]) ops.db.run("INSERT INTO memberships VALUES(?,?,'billing')", [id, a.owner]);
+  advance(12 * DAY_MS);
+  const o = billing.quote(a.id, a.owner);
+  assert.throws(() => billing.quote(b.id, a.owner));
+  billing.accept(a.id, o.invoice, a.owner);
+  assert.throws(() => billing.cancelRenewal(a.id, o.invoice, 0, a.owner));
+  assert.equal(billing.simulate(a.id, o.invoice, 'settled', 1), 'applied');
+  assert.equal(billing.state(b.id).source, o.invoice);
+  assert.equal(billing.state(b.id).until, billing.state(a.id).until);
+  assert.ok(!apps.evidence(add('third.test')));
+  ops.reserveMail('org-' + a.id, ref());
+  const renewal = billing.quote(b.id, a.owner);
+  billing.accept(b.id, renewal.invoice, a.owner);
+  assert.throws(() => billing.cancelRenewal(a.id, o.invoice, 1, a.owner));
+  assert.equal(billing.simulate(b.id, renewal.invoice, 'settled', 1), 'applied');
+  advance(20 * DAY_MS);
+  assert.equal(ops.usage(b.id).email, 1);
+  advance(10 * DAY_MS);
+  assert.equal(ops.usage(b.id).email, 0);
+});
+test('J08 stale invitations return to customer approval when customer quorum becomes available', async (t) => {
+  const { ops, register, one } = await setup(t);
+  const b = await register('admin-b@one.test'),
+    c = await register('third-c@one.test');
+  const invite = ops.invite(one.id, one.owner, 'admin-b@one.test', 'admin');
+  const another = ops.invite(one.id, one.owner, 'third-c@one.test', 'responder');
+  ops.verifyWitness = () => true;
+  for (const key of [invite, another]) ops.witness(key, 'a', 'b');
+  ops.accept(invite, b.owner);
+  assert.equal(ops.pending(another).approver, null);
+  ops.reviewSeat(another, b.owner, 'approve');
+  ops.accept(another, c.owner);
+  assert.ok(ops.grants(one.id, c.owner).includes('responder'));
+});
+test('J10 long edits retain private text across step-up and templates exclude stale dates and notification recipients', async (t) => {
+  const { one, team, pages, apps, advance, activate } = await setup(t);
+  const { responder, admin } = await team();
+  const web = management(apps, pages);
+  const headers = { cookie: 'finch-account-local=' + responder.raw, origin: 'http://localhost:8787' };
+  const body = new URLSearchParams({
+    csrf: responder.csrf,
+    id: one.id,
+    action: 'article',
+    en: 'Investigating',
+    tr: 'İnceleniyor',
+    key: 'main',
+    stage: 'investigating',
+    report: 'new',
+    revision: '0',
+    next: pages.suggestedNext(),
+  });
+  advance(6 * minute);
+  const res = await web.request('http://localhost:8787/workspace', { method: 'POST', headers, body });
+  assert.equal(res.status, 303);
+  const page = await web.request(new URL(res.headers.get('location')!, headers.origin).href, { headers });
+  const html = await page.text();
+  assert.match(html, /İnceleniyor<\/textarea>/u);
+  assert.match(html, /name="fresh"/u);
+  assert.equal(pages.drafts(one.id, admin.subject).length, 0);
+  assert.throws(() => pages.compose(one.id, responder.subject, { en: 'one' }, true));
+  const other = await activate('other.test', 'team');
+  pages.db.run("INSERT INTO memberships VALUES(?,?,'publisher')", [other.id, other.owner]);
+  pages.compose(other.id, other.owner, { tr: 'Hazır', next: 'stale', notify: 'yes' }, true);
+  assert.deepEqual(JSON.parse(pages.drafts(other.id, other.owner)[0]!.content), { en: '', tr: 'Hazır' });
+});
+test('J09 interrupted approval receipt recovers from environment evidence and cannot repeat the change', async (t) => {
+  const { pages, team, one } = await setup(t);
+  const { owner, admin } = await team();
+  const appearance = pages.propose(
+    one.id,
+    owner,
+    'appearance',
+    0,
+    JSON.stringify({ brand: 'Acme', en: 'Today', tr: 'Bugün', locale: 'tr' })
+  );
+  pages.db.exec(
+    "CREATE TEMP TRIGGER stop_receipt BEFORE UPDATE OF applied ON page_proposals BEGIN SELECT RAISE(ABORT,'fixture'); END;"
+  );
+  assert.throws(() => pages.approve(one.id, admin, appearance));
+  pages.db.exec('DROP TRIGGER stop_receipt');
+  assert.equal(pages.target(one.id).page.editorial_version, 1);
+  pages.tick();
+  assert.ok(pages.db.get('SELECT 1 FROM page_proposals WHERE request=? AND applied IS NOT NULL', [appearance]));
+  assert.throws(() => pages.approve(one.id, admin, appearance));
+  assert.equal(pages.target(one.id).page.editorial_version, 1);
+});
+test('J14 closed scope retains only deletion review and accepts confirmed financial void', async (t) => {
+  const { pages, team, one, ops, billing, clock } = await setup(t);
+  const { owner, admin, responder } = await team();
+  const id = one.id;
+  const { db, scope } = pages.target(id);
+  const key = ref();
+  db.run('INSERT INTO privacy_requests VALUES(?,?,?,1,?,NULL,NULL)', [key, scope.pageId, ref(), clock()]);
+  ops.db.run("INSERT INTO memberships VALUES(?,?,'privacy')", [id, responder.subject]);
+  const order = billing.quote(id, one.owner);
+  billing.accept(id, order.invoice, one.owner);
+  pages.approve(id, admin, pages.propose(id, owner, 'retire', 0, ''));
+  assert.equal(ops.seats(id), 0);
+  assert.equal(ops.usage(id).pages, 0);
+  assert.throws(() => ops.grants(id, responder.subject));
+  assert.throws(() => pages.privacyQueue(id, admin));
+  assert.equal(pages.privacyQueue(id, responder).length, 1);
+  pages.reviewPrivacy(id, responder, key, 'erasure');
+  assert.throws(() => pages.reviewPrivacy(id, responder, key, 'erasure'));
+  assert.equal(billing.simulate(id, order.invoice, 'settled', 1), 'held');
+  assert.equal(billing.simulate(id, order.invoice, 'cancelled', 1), 'applied');
+  assert.equal(billing.state(id).state, 'closed');
+  assert.ok(!ops.apps.existingAgreement?.(ops.apps.term(id).party));
+});
+test('J09 two independent dynamic readers retain separate reviewed service names, locale and headlines', async (t) => {
+  const { pages, runtime, team, one, activate, session, advance } = await setup(t);
+  const second = await activate('additional.test');
+  const { owner, admin } = await team();
+  const other = await session(second);
+  for (const [actor, role] of [
+    [admin.subject, 'admin'],
+    [admin.subject, 'publisher'],
+    [other.subject, 'publisher'],
+    [other.subject, 'responder'],
+  ])
+    pages.db.run('INSERT INTO memberships VALUES(?,?,?)', [second.id, actor!, role!]);
+  const reader = createPublicApp(runtime.stores.config, pages.directory, pages.consent, pages.readLocale);
+  for (const [id, user, title] of [
+    [one.id, owner, 'Garden'],
+    [second.id, other, 'Forest'],
+  ] as const) {
+    const m = pages.presentation(id);
+    const payload = () => JSON.stringify({ brand: title, locale: 'en', ...m.page.titles, document: JSON.stringify(m) });
+    m.components[0]!.labels.en = title + ' search';
+    m.page.titles.en = title + ' status';
+    const p = pages.propose(id, user, 'appearance', 0, payload());
+    m.components[0]!.key = 'replacement';
+    assert.throws(() => pages.propose(id, user, 'appearance', 0, payload()));
+    pages.approve(id, admin, p);
+    pages.approve(id, admin, pages.propose(id, user, 'bind', 1, ''));
+  }
+  advance(minute);
+  pages.tick();
+  for (const [id, self, otherName] of [
+    [one.id, 'Garden', 'Forest'],
+    [second.id, 'Forest', 'Garden'],
+  ] as const) {
+    const html = await (await reader.request('http://' + pages.target(id).m.page.hostname + '/')).text();
+    assert.ok(html.includes(self + ' search') && html.includes(self + ' status'));
+    assert.ok(!html.includes(otherName));
+  }
+});
+test('J09 delayed first binding does not publish after entitlement expires', async (t) => {
+  const { pages, runtime, team, one, advance } = await setup(t);
+  const { owner, admin } = await team();
+  const p = pages.propose(one.id, owner, 'bind', 0, '');
+  const publish = t.mock.method(runtime.projector, 'publish', () => {
+    throw new Error('fixture interruption');
+  });
+  assert.throws(() => pages.approve(one.id, admin, p));
+  publish.mock.restore();
+  advance(16 * DAY_MS);
+  pages.tick();
+  assert.ok(!pages.target(one.id).binding);
+});

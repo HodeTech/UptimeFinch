@@ -74,14 +74,14 @@ export class Operations {
     const { party } = this.apps.term(id);
     return this.db.get<{ n: number }>(
       `SELECT COUNT(*) n FROM (
-      SELECT a.email FROM memberships m JOIN applicants a ON a.id=m.subject JOIN terms t ON t.id=m.id WHERE t.party=?
+      SELECT a.email FROM memberships m JOIN applicants a ON a.id=m.subject JOIN terms t ON t.id=m.id WHERE t.party=? AND NOT EXISTS(SELECT 1 FROM contracts c WHERE c.id=m.id AND c.state='closed')
       UNION SELECT r.email FROM team_requests r JOIN terms t ON r.id=t.id WHERE t.party=? AND r.state='pending' AND r.expires>?)`,
       [party, party, this.now]
     )!.n;
   }
   mailUsed(id: string) {
     const party = this.apps.term(id).party;
-    const period = new Date(this.now).toISOString().slice(0, 7);
+    const period = this.billing.usagePeriod(id);
     return this.db.get<{ n: number }>(
       `SELECT COUNT(*) n FROM mail_reservations m JOIN terms t ON 'org-'||t.id=m.org_id
       WHERE t.party=? AND m.period=?`,
@@ -94,16 +94,18 @@ export class Operations {
       if (!row || !this.billing.active(row.id)) return false;
       if (this.db.get('SELECT 1 FROM mail_reservations WHERE message_id=? AND org_id=?', [key, org])) return true;
       if (this.mailUsed(row.id) >= PLANS[this.billing.state(row.id).plan].email) return false;
-      this.db.run('INSERT INTO mail_reservations VALUES(?,?,?)', [key, org, new Date(this.now).toISOString().slice(0, 7)]);
+      this.db.run('INSERT INTO mail_reservations VALUES(?,?,?)', [key, org, this.billing.usagePeriod(row.id)]);
       return true;
     });
   }
   usage(id: string) {
     const party = this.apps.term(id).party;
-    const rows = this.db.all<{ id: string; manifest: string; page: string | null }>(
-      'SELECT a.id,a.manifest,a.page FROM applications a JOIN reservations r ON a.id=r.id WHERE r.party=?',
-      [party]
-    );
+    const rows = this.db
+      .all<{ id: string; manifest: string; page: string | null }>(
+        'SELECT a.id,a.manifest,a.page FROM applications a JOIN reservations r ON a.id=r.id WHERE r.party=?',
+        [party]
+      )
+      .filter((row) => !this.apps.retired?.(row.id));
     const services = rows.map((a) => parseOnboardingManifest(a.manifest).components);
     let subscribers = 0;
     for (const row of rows) {
@@ -174,6 +176,19 @@ export class Operations {
       return request;
     });
   }
+  reconcileWitnesses(scope?: string) {
+    if (!this.verifyWitness) return;
+    for (const r of this.db.all<Invitation>(
+      `SELECT * FROM team_requests WHERE state='pending' AND approver LIKE 'witness:%'
+      AND expires>? AND (? IS NULL OR id=?)`,
+      [this.now, scope ?? null, scope ?? null]
+    )) {
+      const [, first, second] = r.approver!.split(':');
+      if (first && second && this.needsWitness(r) && this.verifyWitness(r.request, first, second)) continue;
+      this.db.run("UPDATE team_requests SET approver=NULL WHERE request=? AND state='pending'", [r.request]);
+      this.apps.accounts.event('scheduler', 'seat.needs-review', r.request);
+    }
+  }
   pending(request: string) {
     const r = this.db.get<Invitation>("SELECT * FROM team_requests WHERE request=? AND state='pending' AND expires>?", [
       request,
@@ -230,6 +245,7 @@ export class Operations {
       this.db.run('DELETE FROM recovery_keys WHERE subject=?', [subject]);
       this.db.run('DELETE FROM entry_sessions WHERE subject=?', [subject]);
       this.apps.accounts.event(subject, 'seat.accept', request);
+      if (r.role === 'admin') this.reconcileWitnesses(r.id);
     });
   }
   remove(id: string, actor: string, target: string, role: string) {

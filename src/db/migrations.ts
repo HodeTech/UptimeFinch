@@ -908,4 +908,6 @@ CREATE TABLE delivery_feedback (
   },
   { version: 22, name: 'page_locale', sql: `CREATE TABLE IF NOT EXISTS journey_preferences(
       page_id TEXT PRIMARY KEY REFERENCES pages(id), locale TEXT NOT NULL CHECK(locale IN ('en','tr')));` },
+  { version: 23, name: 'reviewed_page_effects', sql: `CREATE TABLE journey_effects (
+      request TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES pages(id), reviewer TEXT NOT NULL, applied INTEGER NOT NULL);` },
 ];

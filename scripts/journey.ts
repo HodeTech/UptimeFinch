@@ -113,6 +113,7 @@ if (action === 'sponsor') {
     try {
       if (Date.now() >= nextTick) {
         nextTick = Date.now() + 15000;
+        ops.reconcileWitnesses();
         pages.tick();
         ops.billing.reminders();
         runtime.retirement.finishPending();

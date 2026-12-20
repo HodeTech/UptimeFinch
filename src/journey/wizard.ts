@@ -155,6 +155,13 @@ export function wizard(
           [s.subject]
         )
       : [];
+    const privacy = pages
+      ? apps.db.all<{ id: string; domain: string }>(
+          "SELECT a.id,a.domain FROM applications a JOIN memberships m ON a.id=m.id WHERE m.subject=? AND m.role='privacy'",
+          [s.subject]
+        )
+      : [];
+    pages?.ops.reconcileWitnesses();
     const invitations = pages
       ? apps.db.all<Invitation & { domain: string }>(
           `SELECT r.*,a.domain FROM team_requests r JOIN applications a ON a.id=r.id
@@ -165,12 +172,17 @@ export function wizard(
     return c.html(
       page(
         t('Your platforms', 'Platformlarınız'),
-        workspaces
+        privacy
           .map(
-            (a) =>
-              `<section>${link('/workspace?id=' + a.id, a.domain, true)} ${list.some((r) => r.id === a.id) ? link('/apply?id=' + a.id, t('Application', 'Başvuru')) : ''}</section>`
+            (a) => `<p>${link('/privacy?id=' + a.id, t('Deletion reviews', 'Silme incelemeleri') + ' · ' + a.domain)}</p>`
           )
           .join('') +
+          workspaces
+            .map(
+              (a) =>
+                `<section>${link('/workspace?id=' + a.id, a.domain, true)} ${list.some((r) => r.id === a.id) ? link('/apply?id=' + a.id, t('Application', 'Başvuru')) : ''}</section>`
+            )
+            .join('') +
           invitations
             .filter(
               (i) =>

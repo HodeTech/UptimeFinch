@@ -24,7 +24,8 @@ import { localManifest } from './applications.ts';
 import { type Operations, type Role } from './operations.ts';
 import { ensure, label, minute, ref, type Session } from './identity.ts';
 
-export type Action = 'export' | 'article' | 'appearance' | 'bind' | 'sender' | 'retire' | 'import' | 'reverse' | 'rotate';
+export type Action =
+  'abandon' | 'export' | 'article' | 'appearance' | 'bind' | 'sender' | 'retire' | 'import' | 'reverse' | 'rotate';
 export interface Proposal {
   export_ready?: string;
   request: string;
@@ -90,10 +91,14 @@ export class Pages {
       .exec(`CREATE TABLE IF NOT EXISTS page_proposals(request TEXT PRIMARY KEY,id TEXT,author TEXT,kind TEXT,payload TEXT,
       version INTEGER,expires INTEGER,applied INTEGER);
       CREATE INDEX IF NOT EXISTS page_pending ON page_proposals(id,applied,expires);
+      CREATE TABLE IF NOT EXISTS compositions(draft TEXT PRIMARY KEY,id TEXT,author TEXT,template INTEGER,created INTEGER,content TEXT);
+      CREATE INDEX IF NOT EXISTS composition_owner ON compositions(id,author,template,created);
       CREATE TABLE IF NOT EXISTS export_reviews(request TEXT PRIMARY KEY,approver TEXT);
       CREATE TABLE IF NOT EXISTS local_imports(id TEXT,digest TEXT,request TEXT,applied INTEGER,reversed INTEGER,PRIMARY KEY(id,digest));
       CREATE TABLE IF NOT EXISTS receipt_checks(id TEXT PRIMARY KEY,at INTEGER,stored INTEGER,duplicates INTEGER);`);
     ops.onRevocation = (id, target) => {
+      this.reconcileEffects(id);
+      this.db.run('DELETE FROM compositions WHERE id=? AND author=?', [id, target]);
       this.db.run(
         `UPDATE page_proposals SET expires=0 WHERE id=? AND applied IS NULL AND
         (author=? OR request IN (SELECT request FROM export_reviews WHERE approver=?))`,
@@ -155,12 +160,31 @@ export class Pages {
     ensure(!binding || (binding.pageId === a.page && binding.envId === m.scope.envId), 409);
     return { ...current, m, binding, db: this.runtime.stores.environment(current.scope.envId) };
   }
+  presentation(id: string) {
+    const { db, scope, page } = this.target(id);
+    const manifest = parseOnboardingManifest(this.ops.apps.get(id).manifest);
+    const labels = db.all<{ public_key: string; label_en: string; label_tr: string }>(
+      'SELECT public_key,label_en,label_tr FROM page_items WHERE page_id=? AND active=1',
+      [scope.pageId]
+    );
+    manifest.page.titles = { en: page.title_en, tr: page.title_tr };
+    for (const item of manifest.components) {
+      const actual = labels.find((l) => l.public_key === item.key);
+      ensure(actual, 409);
+      item.labels = { en: actual.label_en, tr: actual.label_tr };
+    }
+    return manifest;
+  }
   stats(id: string) {
     const { db, scope } = this.target(id);
     return {
       subscribers: db.get<{ n: number }>('SELECT COUNT(*) n FROM subscriptions WHERE page_id=? AND active=1', [
         scope.pageId,
       ])!.n,
+      uncertain: db.all<{ id: string }>(
+        "SELECT id FROM delivery_intents WHERE page_id=? AND state='uncertain' ORDER BY updated_at,id LIMIT 25",
+        [scope.pageId]
+      ),
       delivery: db.all<{ state: string; n: number }>(
         'SELECT state,COUNT(*) n FROM delivery_intents WHERE page_id=? GROUP BY state',
         [scope.pageId]
@@ -221,7 +245,8 @@ export class Pages {
             proposal.id === id &&
             change.scope.envId === scope.envId &&
             proposal.payload === JSON.stringify(change) &&
-            ((proposal.kind === 'sender' && change.action === 'delivery.restore') ||
+            ((proposal.kind === 'abandon' && change.action === 'delivery.abandon') ||
+              (proposal.kind === 'sender' && change.action === 'delivery.restore') ||
               (proposal.kind === 'retire' && change.action === 'environment.retire')),
           403
         );
@@ -254,6 +279,7 @@ export class Pages {
             const plan = this.ops.billing.state(id).plan;
             this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'closed',?,NULL,?,?)", [id, this.ops.now, plan, key]);
             this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, key]);
+            this.db.run('DELETE FROM compositions WHERE id=?', [id]);
             this.db.run("UPDATE team_requests SET state='cancelled' WHERE id=? AND state='pending'", [id]);
             this.ops.apps.accounts.event(s.subject, 'page.retire', key);
           }
@@ -269,8 +295,54 @@ export class Pages {
     const { session, editor } = this.services(id, s);
     editor.verifyRecovery(session, this.target(id).scope, report, ref(), expected);
   }
+  drafts(id: string, actor: string) {
+    this.ops.require(id, actor, ['responder', 'publisher'], false);
+    const permit = this.ops.billing.state(id).plan !== 'launch';
+    return this.db.all<{ draft: string; template: number; created: number; content: string }>(
+      'SELECT draft,template,created,content FROM compositions WHERE id=? AND author=? AND (template=0 OR ?) ORDER BY created DESC,rowid DESC',
+      [id, actor, Number(permit)]
+    );
+  }
+  compose(id: string, actor: string, content: Record<string, string>, template: boolean) {
+    this.ops.require(id, actor, ['responder', 'publisher'], template);
+    if (template) ensure(this.ops.billing.state(id).plan !== 'launch', 403);
+    const text = { en: content.en ?? '', tr: content.tr ?? '' };
+    ensure(text.en.length <= 1000 && text.tr.length <= 1000 && (text.en.trim() || text.tr.trim()));
+    const draft = ref();
+    this.db.transaction(() => {
+      const data = template ? text : content;
+      ensure(JSON.stringify(data).length <= 6000);
+      this.db.run('INSERT INTO compositions VALUES(?,?,?,?,?,?)', [
+        draft,
+        id,
+        actor,
+        Number(template),
+        this.ops.now,
+        JSON.stringify(data),
+      ]);
+      this.db.run(
+        `DELETE FROM compositions WHERE draft IN (SELECT draft FROM compositions WHERE id=? AND author=? AND template=?
+        ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET 10)`,
+        [id, actor, Number(template)]
+      );
+    });
+    return draft;
+  }
+  private inventory(env: string) {
+    const entries = this.db.all<{
+      producer: string;
+      generation: number;
+      kind: 'runner' | 'exporter';
+      series_allowlist_json: string;
+    }>(
+      "SELECT producer,generation,kind,series_allowlist_json FROM api_credentials WHERE env_id=? AND active=1 AND purpose='fixture' ORDER BY producer",
+      [env]
+    );
+    ensure(entries.length, 409);
+    return entries;
+  }
   propose(id: string, s: Session, kind: Action, version: number, raw: string) {
-    this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article', 'export'].includes(kind));
+    this.ops.require(id, s.subject, rolesFor(kind, false), !['retire', 'article', 'export', 'abandon'].includes(kind));
     const { m, scope, page, binding } = this.target(id);
     ensure(page.editorial_version === version, 409);
     const { session, retirement, delivery, access } = this.services(id, s);
@@ -295,9 +367,23 @@ export class Pages {
       });
     } else if (kind === 'export') payload = this.exportScope(id, raw).identity;
     else if (kind === 'appearance') {
-      const { en, tr, brand, locale } = JSON.parse(raw);
+      const { en, tr, brand, locale, document } = JSON.parse(raw);
+      let items;
+      if (document) {
+        const update = parseOnboardingManifest(document);
+        const expected = this.presentation(id);
+        items = update.components.map((c) => ({ key: c.key, en: label(c.labels.en), tr: label(c.labels.tr) }));
+        expected.page.titles = update.page.titles;
+        expected.components.forEach((c, i) => {
+          const item = update.components[i];
+          ensure(item);
+          c.labels = item.labels;
+        });
+        ensure(JSON.stringify(expected) === JSON.stringify(update), 409);
+        ensure(en === update.page.titles.en && tr === update.page.titles.tr, 409);
+      }
       ensure(locale === 'en' || locale === 'tr');
-      payload = JSON.stringify({ en: label(en), tr: label(tr), brand: label(brand, 64), locale });
+      payload = JSON.stringify({ en: label(en), tr: label(tr), brand: label(brand, 64), locale, items });
     } else if (kind === 'bind') {
       ensure(this.ops.coverage(id) && !binding, 409);
       payload = m.page.hostname;
@@ -332,7 +418,10 @@ export class Pages {
       ensure(!this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=?', [id, sha256Hex(payload)]), 409);
     } else if (kind === 'reverse')
       ensure(this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=? AND reversed IS NULL', [id, raw]), 409);
-    else if (kind === 'rotate') ensure(!binding, 409);
+    else if (kind === 'rotate') {
+      ensure(!binding, 409);
+      payload = JSON.stringify(this.inventory(scope.envId));
+    } else if (kind === 'abandon') payload = JSON.stringify(delivery.abandonChange(m.scope, raw));
     else ensure(false);
     const request = ref();
     this.db.run('INSERT INTO page_proposals VALUES(?,?,?,?,?,?,?,NULL)', [
@@ -347,13 +436,84 @@ export class Pages {
     this.ops.apps.accounts.event(s.subject, 'page.requested', request);
     return request;
   }
+  reconcileEffects(id: string) {
+    const a = this.ops.apps.get(id);
+    if (!a.page || this.ops.apps.retired?.(id)) return;
+    const env = this.runtime.stores.environment('env-' + id);
+    for (const pending of this.db.all<{ request: string; kind: string }>(
+      "SELECT request,kind FROM page_proposals WHERE id=? AND applied IS NULL AND kind IN ('article','appearance') AND expires>0",
+      [id]
+    )) {
+      const receipt = env.get<{ applied: number; reviewer: string }>(
+        'SELECT reviewer,applied FROM journey_effects WHERE page_id=? AND request=?',
+        [a.page, pending.request]
+      );
+      if (receipt)
+        this.db.transaction(() => {
+          if (
+            this.db.run('UPDATE page_proposals SET applied=? WHERE request=? AND applied IS NULL', [
+              receipt.applied,
+              pending.request,
+            ]).changes
+          )
+            this.ops.apps.accounts.event(receipt.reviewer, 'page.' + pending.kind, pending.request);
+        });
+    }
+  }
+  private privacyStore(id: string, s: Session) {
+    ensure(
+      this.db.get(
+        "SELECT 1 FROM memberships m JOIN entry_sessions s ON s.subject=m.subject WHERE m.id=? AND m.subject=? AND m.role='privacy' AND s.token=? AND s.stage='ready' AND s.expires>?",
+        [id, s.subject, s.token, this.ops.now]
+      ),
+      403
+    );
+    const a = this.ops.apps.get(id);
+    ensure(a.page && a.state === 'ready', 403);
+    const scope = { orgId: 'org-' + id, productId: 'product-' + id, envId: 'env-' + id, pageId: a.page };
+    const db = this.runtime.stores.environment(scope.envId);
+    ensure(db.get('SELECT 1 FROM pages WHERE id=? AND env_id=?', [a.page, scope.envId]), 403);
+    return { scope, db };
+  }
+  privacyQueue(id: string, s: Session) {
+    const { db, scope } = this.privacyStore(id, s);
+    return db.all<{ id: string; requested_at: number }>(
+      'SELECT id,requested_at FROM privacy_requests WHERE page_id=? AND reviewed_at IS NULL ORDER BY requested_at,id LIMIT 25',
+      [scope.pageId]
+    );
+  }
+  reviewPrivacy(id: string, s: Session, request: string, purpose: string) {
+    this.db.transaction(() => {
+      const { db, scope } = this.privacyStore(id, s);
+      ensure(s.issued + 5 * minute > this.ops.now && ['erasure', 'retention'].includes(purpose), 403);
+      db.transaction(() => {
+        ensure(
+          db.run(
+            'UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND page_id=? AND reviewed_at IS NULL',
+            [this.ops.now, s.subject, request, scope.pageId]
+          ).changes,
+          409
+        );
+        this.runtime.audit.record({
+          scope,
+          actor: { type: 'staff', id: s.subject },
+          action: 'privacy.deletion-reviewed',
+          targetType: 'privacy-request',
+          targetId: request,
+          outcome: 'allowed',
+          detail: { purpose },
+        });
+      }, false);
+    });
+  }
   approve(id: string, s: Session, request: string) {
+    this.reconcileEffects(id);
     const p = this.db.get<Proposal>(
       'SELECT * FROM page_proposals WHERE request=? AND id=? AND expires>? AND applied IS NULL',
       [request, id, this.ops.now]
     );
     ensure(p && p.author !== s.subject, 403);
-    const grow = !['retire', 'article', 'export'].includes(p.kind);
+    const grow = !['retire', 'article', 'export', 'abandon'].includes(p.kind);
     this.ops.require(id, p.author, rolesFor(p.kind, false), grow);
     this.ops.require(id, s.subject, rolesFor(p.kind, true), grow);
     const { db, scope, m, binding, page } = this.target(id);
@@ -361,6 +521,8 @@ export class Pages {
     const { access, session, retirement, editor, delivery } = this.services(id, s, p);
     access.requireFresh(session);
     const envId = scope.envId;
+    const record = () =>
+      db.run('INSERT INTO journey_effects VALUES(?,?,?,?)', [request, scope.pageId, s.subject, this.ops.now]);
     if (p.kind === 'export') {
       ensure(this.exportScope(id, p.payload).identity === p.payload, 409);
       this.db.transaction(() => {
@@ -392,10 +554,13 @@ export class Pages {
             intent: request + '-tr',
             body: { ...body, action: 'translate', lang: 'tr', text: item.tr, sourceRevision: first.revision, notify: false },
           });
+          record();
         })
       );
+      this.reconcileEffects(id);
+      return;
     } else if (p.kind === 'appearance') {
-      const { en, tr, brand, locale } = JSON.parse(p.payload);
+      const { en, tr, brand, locale, items } = JSON.parse(p.payload);
       db.transaction(() => {
         ensure(
           db.run(
@@ -407,16 +572,30 @@ export class Pages {
         );
 
         db.run('INSERT OR REPLACE INTO journey_preferences VALUES(?,?)', [scope.pageId, locale]);
+        if (items)
+          for (const item of items)
+            ensure(
+              db.run('UPDATE page_items SET label_en=?,label_tr=? WHERE public_key=? AND page_id=? AND active=1', [
+                item.en,
+                item.tr,
+                item.key,
+                scope.pageId,
+              ]).changes,
+              409
+            );
         requestProjection(this.runtime.stores, scope, 'appearance');
+        record();
       });
+      this.reconcileEffects(id);
+      return;
     } else if (p.kind === 'bind') {
       ensure(!binding && this.ops.coverage(id), 409);
-      for (const row of this.db.all<{ id: string }>(
-        "SELECT id FROM api_credentials WHERE purpose='fixture' AND active=1 AND env_id=?",
-        [envId]
-      ))
-        this.runtime.intake.revoke(row.id);
       this.db.transaction(() => {
+        for (const row of this.db.all<{ id: string }>(
+          "SELECT id FROM api_credentials WHERE purpose='fixture' AND active=1 AND env_id=?",
+          [envId]
+        ))
+          this.runtime.intake.revoke(row.id);
         this.activate(scope);
         this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
         this.ops.apps.accounts.event(s.subject, 'page.bind', request);
@@ -426,6 +605,8 @@ export class Pages {
     } else if (p.kind === 'sender') {
       ensure(binding && this.ops.coverage(id), 409);
       delivery.enable(session, { ...m.scope }, request);
+    } else if (p.kind === 'abandon') {
+      delivery.abandon(session, m.scope, JSON.parse(p.payload).targetId, request);
     } else if (p.kind === 'retire') {
       retirement.apply(session, envId, request);
       return;
@@ -450,19 +631,20 @@ export class Pages {
       );
     else if (p.kind === 'rotate') {
       ensure(!binding, 409);
-      const current = this.prepare(id, s.subject);
-      for (const [producer, key] of current.credentials) {
-        const grant = this.db.get<{ kind: 'runner' | 'exporter'; series_allowlist_json: string }>(
-          'SELECT kind,series_allowlist_json FROM api_credentials WHERE env_id=? AND id=?',
-          [envId, key]
-        )!;
-        this.runtime.intake.credential(scope, {
-          producer,
-          kind: grant.kind,
-          series: JSON.parse(grant.series_allowlist_json),
-          purpose: 'fixture',
-        });
-      }
+      this.db.transaction(() => {
+        const entries = this.inventory(scope.envId);
+        ensure(p.payload === JSON.stringify(entries), 409);
+        for (const grant of entries)
+          this.runtime.intake.credential(scope, {
+            producer: grant.producer,
+            kind: grant.kind,
+            series: JSON.parse(grant.series_allowlist_json),
+            purpose: 'fixture',
+          });
+        this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
+        this.ops.apps.accounts.event(s.subject, 'page.rotate', request);
+      });
+      return;
     }
     this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
     this.ops.apps.accounts.event(s.subject, 'page.' + p.kind, request);
@@ -525,6 +707,7 @@ export class Pages {
       try {
         const envId = 'env-' + row.id;
         try {
+          this.sender.expireHandoffs(envId);
           this.consent.flushVerification(envId);
         } catch {
           this.ops.apps.accounts.event('scheduler', 'verification.held', row.id);
@@ -536,10 +719,12 @@ export class Pages {
             this.ops.apps.accounts.event('scheduler', 'archive.held', row.id);
           }
         const { scope, db, binding } = this.target(row.id);
+        this.reconcileEffects(row.id);
         this.runtime.maintenance.run(scope.envId);
         const active = this.ops.billing.active(row.id);
         if (active) this.runtime.evaluator.run(scope.envId);
         if (!binding) {
+          if (!active || !this.ops.coverage(row.id)) continue;
           if (
             !this.db.get("SELECT 1 FROM page_proposals WHERE id=? AND kind='bind' AND applied IS NOT NULL", [row.id]) ||
             !this.db.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [

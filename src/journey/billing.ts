@@ -71,9 +71,23 @@ export class Billing {
     private readonly fits: (id: string, plan: Plan) => boolean
   ) {
     this.db = apps.db;
+    apps.retired = (id) => !!this.db.get("SELECT 1 FROM contracts WHERE id=? AND state='closed'", [id]);
     apps.existingAgreement = (party) =>
-      !!this.db.get('SELECT 1 FROM contracts c JOIN terms t ON c.id=t.id WHERE t.party=?', [party]);
+      !!this.db.get(
+        `SELECT 1 FROM terms t LEFT JOIN contracts c ON c.id=t.id
+        WHERE t.party=? AND (c.state<>'closed' OR EXISTS(SELECT 1 FROM orders o WHERE o.id=t.id AND o.status IN ('pending','failed')))`,
+        [party]
+      );
     apps.accounts.noticeCurrent = (id, kind) => {
+      if (kind === 'billing-update') {
+        const [, key, subject] = id.split(':');
+        return !!(
+          key &&
+          subject &&
+          !apps.retired?.(key) &&
+          this.db.get("SELECT 1 FROM memberships WHERE id=? AND subject=? AND role='billing'", [key, subject])
+        );
+      }
       if (!/^trial-[137]$/u.test(kind)) return true;
       const reference = id.split('-reminder-')[0]!;
       if (this.state(reference).state !== 'trial') return false;
@@ -92,6 +106,7 @@ export class Billing {
       CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,invoice TEXT,id TEXT,at INTEGER,kind TEXT,
         transaction_id TEXT UNIQUE,amount INTEGER,currency TEXT,version INTEGER);
       CREATE INDEX IF NOT EXISTS journal_customer ON journal(id,seq);
+      CREATE TABLE IF NOT EXISTS checkout_scope(invoice TEXT PRIMARY KEY,accounts TEXT,actor TEXT);
       CREATE TABLE IF NOT EXISTS sponsorships(id TEXT PRIMARY KEY,reference TEXT UNIQUE,owner TEXT,reviewer TEXT,starts INTEGER,until INTEGER);
       CREATE TABLE IF NOT EXISTS discrepancies(digest TEXT PRIMARY KEY,at INTEGER,reason TEXT);`);
   }
@@ -185,8 +200,69 @@ export class Billing {
       if (days) this.apps.accounts.notify(term.id + '-reminder-' + days, this.apps.get(term.id).owner, 'trial-' + days);
     }
   }
-  history(id: string) {
-    return this.db.all<Order>('SELECT * FROM orders WHERE id=? ORDER BY issued DESC,rowid DESC LIMIT 50', [id]);
+  usagePeriod(id: string) {
+    const term = this.state(id);
+    if (term.source === 'trial') return 'trial';
+    const grant = this.db.get<{ starts: number }>('SELECT starts FROM sponsorships WHERE id=? AND reference=?', [
+      id,
+      term.source,
+    ]);
+    const length = 30 * DAY_MS;
+    const start = grant
+      ? grant.starts + Math.floor((this.now - grant.starts) / length) * length
+      : term.until - Math.max(1, Math.ceil((term.until - this.now) / length)) * length;
+    return 'period-' + start;
+  }
+  scope(id: string) {
+    const party = this.apps.term(id).party;
+    return this.db
+      .all<{ id: string }>(
+        `SELECT r.id FROM reservations r LEFT JOIN contracts c ON c.id=r.id
+      WHERE r.party=? AND COALESCE(c.state,'')<>'closed' ORDER BY r.id`,
+        [party]
+      )
+      .map((s) => s.id);
+  }
+  private scoped(id: string, actor: string) {
+    const ids = this.scope(id);
+    ensure(ids.includes(id) && ids.every((key) => this.apps.get(key).state === 'ready'), 409);
+    if (ids.length > 1)
+      ensure(
+        ids.every((key) =>
+          this.db.get("SELECT 1 FROM memberships WHERE id=? AND subject=? AND role='billing'", [key, actor])
+        ),
+        403
+      );
+    return ids;
+  }
+  events(invoice: string) {
+    return this.db.all<{ kind: string; amount: number; at: number }>(
+      'SELECT kind,amount,at FROM journal WHERE invoice=? ORDER BY seq DESC LIMIT 25',
+      [invoice]
+    );
+  }
+  history(id: string, offset = 0) {
+    return this.db.all<Order>('SELECT * FROM orders WHERE id=? ORDER BY issued DESC,rowid DESC LIMIT 26 OFFSET ?', [
+      id,
+      offset,
+    ]);
+  }
+  unsettled(id: string) {
+    return this.db.get<Order>("SELECT * FROM orders WHERE id=? AND status IN ('pending','failed')", [id]);
+  }
+  cancellable(id: string) {
+    const agreement = this.state(id);
+    if (agreement.state !== 'active' || this.scope(id).some((key) => this.unsettled(key))) return;
+    return this.db.get<Order>("SELECT * FROM orders WHERE id=? AND invoice=? AND status='paid'", [id, agreement.source]);
+  }
+  cancelRenewal(id: string, invoice: string, version: number, actor: string) {
+    this.db.transaction(() => {
+      this.scoped(id, actor);
+      const order = this.cancellable(id);
+      ensure(order && order.invoice === invoice && order.version === version, 409);
+      ensure(this.simulate(id, invoice, 'cancelled', version + 1) === 'applied', 409);
+      this.apps.accounts.event(actor, 'renewal.cancel', invoice);
+    });
   }
   order(id: string, invoice: string) {
     const row = this.db.get<Order>('SELECT * FROM orders WHERE id=? AND invoice=?', [id, invoice]);
@@ -217,15 +293,26 @@ export class Billing {
     return (
       !['sponsored', 'ending', 'closed'].includes(current.state) &&
       this.fits(id, plan) &&
-      (plan === current.plan ||
-        (['expired', 'trial'].includes(current.state) &&
-          !this.db.get('SELECT 1 FROM reservations WHERE party=? AND id<>?', [this.apps.term(id).party, id])))
+      (plan === current.plan || (['expired', 'trial'].includes(current.state) && this.scope(id).length === 1))
     );
   }
   quote(id: string, actor: string, requested?: Plan) {
     return this.db.transaction(() => {
       const agreement = this.state(id);
+      const ids = this.scoped(id, actor);
       const plan = requested ?? agreement.plan;
+      for (const key of ids) {
+        if (key === id) continue;
+        const other = this.state(key);
+        ensure(
+          !this.unsettled(key) &&
+            !this.db.get("SELECT 1 FROM orders WHERE id=? AND status='quoted' AND expires>?", [key, this.now]) &&
+            other.plan === agreement.plan &&
+            other.state !== 'sponsored' &&
+            other.source === agreement.source,
+          409
+        );
+      }
       ensure(this.allowedOffer(id, plan), 409);
       const current = this.db.get<Order>(
         "SELECT * FROM orders WHERE id=? AND (status IN ('pending','failed') OR (status='quoted' AND expires>?)) ORDER BY rowid DESC LIMIT 1",
@@ -248,6 +335,7 @@ export class Billing {
         from,
         from + 30 * DAY_MS,
       ]);
+      this.db.run('INSERT INTO checkout_scope VALUES(?,?,?)', [invoice, JSON.stringify(ids), actor]);
       this.apps.accounts.event(actor, 'quote.created', invoice);
       return this.order(id, invoice);
     });
@@ -256,6 +344,15 @@ export class Billing {
     this.db.transaction(() => {
       const o = this.order(id, invoice);
       if (o.accepted) return;
+      const ids = this.scoped(id, actor);
+      ensure(
+        this.db.get('SELECT 1 FROM checkout_scope WHERE invoice=? AND accounts=? AND actor=?', [
+          invoice,
+          JSON.stringify(ids),
+          actor,
+        ]),
+        409
+      );
       ensure(
         this.allowedOffer(id, o.plan) &&
           o.catalog === PLAN_CATALOG &&
@@ -330,13 +427,30 @@ export class Billing {
       const current = this.state(o.id);
       if (
         current.state === 'sponsored' ||
-        (['closed', 'ending'].includes(current.state) && !['disputed', 'refunded'].includes(e.kind))
+        (['closed', 'ending'].includes(current.state) &&
+          !['disputed', 'refunded'].includes(e.kind) &&
+          !(e.kind === 'cancelled' && !o.settlement))
       )
         return hold('term-closed');
       let status: Order['status'] = o.status;
       let refunded = o.refunded;
       let settlement = o.settlement;
       if (e.kind === 'settled') {
+        const scope = this.db.get<{ actor: string; accounts: string }>('SELECT * FROM checkout_scope WHERE invoice=?', [
+          o.invoice,
+        ]);
+        const ids = this.scope(o.id);
+        if (
+          !scope ||
+          scope.accounts !== JSON.stringify(ids) ||
+          (ids.length > 1 &&
+            ids.some(
+              (key) =>
+                !this.db.get("SELECT 1 FROM memberships WHERE id=? AND subject=? AND role='billing'", [key, scope.actor]) ||
+                this.state(key).source !== current.source
+            ))
+        )
+          return hold('scope-changed');
         if (
           settlement ||
           !this.allowedOffer(o.id, o.plan) ||
@@ -346,27 +460,30 @@ export class Billing {
           return hold('settlement');
         settlement = e.transaction;
         status = 'paid';
-        this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'active',?,NULL,?,?)", [
-          o.id,
-          o.period_end,
-          o.plan,
-          o.invoice,
-        ]);
+        for (const key of ids)
+          this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'active',?,NULL,?,?)", [
+            key,
+            o.period_end,
+            o.plan,
+            o.invoice,
+          ]);
       } else if (e.kind === 'failed') {
         if (settlement) return hold('late-failure');
         status = 'failed';
         if (current.source !== 'trial' && current.until === o.period_start) {
-          this.db.run("UPDATE contracts SET grace=until+? WHERE id=? AND state='active'", [3 * DAY_MS, o.id]);
+          this.db.run("UPDATE contracts SET grace=until+? WHERE source=? AND state='active'", [3 * DAY_MS, current.source]);
         }
       } else if (e.kind === 'cancelled') {
-        if (settlement && this.db.get("SELECT 1 FROM orders WHERE id=? AND status IN ('pending','failed')", [o.id]))
-          return hold('pending-successor');
+        if (settlement && this.scope(o.id).some((key) => this.unsettled(key))) return hold('pending-successor');
         if (settlement && current.source !== o.invoice) return hold('superseded-term');
         status = 'cancelled';
         if (!settlement && current.until === o.period_start)
-          this.db.run("UPDATE contracts SET grace=NULL WHERE id=? AND state='active'", [o.id]);
-        if (settlement) this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [o.id]);
-        if (settlement) this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE id=?", [o.id]);
+          this.db.run("UPDATE contracts SET grace=NULL WHERE source=? AND state='active'", [current.source]);
+        if (settlement)
+          for (const key of this.scope(o.id))
+            this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [key]);
+        if (settlement)
+          this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE source=? AND state<>'closed'", [o.invoice]);
       } else {
         if (!settlement) return hold('missing-settlement');
         if (e.kind === 'refunded') refunded += e.amount;
@@ -391,7 +508,15 @@ export class Billing {
         o.invoice,
       ]);
       this.apps.accounts.event('fixture-provider', 'billing.' + e.kind, o.invoice);
-      this.apps.accounts.notify('invoice-' + o.invoice + '-' + e.version, this.apps.get(o.id).owner, 'billing-update');
+      for (const row of this.db.all<{ subject: string }>("SELECT subject FROM memberships WHERE id=? AND role='billing'", [
+        o.id,
+      ])) {
+        this.apps.accounts.notify(
+          'invoice-' + o.invoice + '-' + e.version + ':' + o.id + ':' + row.subject,
+          row.subject,
+          'billing-update'
+        );
+      }
       return 'applied';
     });
   }

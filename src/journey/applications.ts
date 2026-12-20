@@ -162,6 +162,7 @@ export function setupLedger(db: Database, ledger: Database) {
 
 export class Applications {
   readonly db;
+  retired?: (id: string) => boolean;
   existingAgreement?: (party: string) => boolean;
   currentOffer?: (id: string) => Plan;
   constructor(
@@ -365,11 +366,13 @@ export class Applications {
     if (this.db.get('SELECT 1 FROM reservations WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
     if (this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
     if (this.existingAgreement?.(p.party)) return;
-    const others = this.db.all<{ id: string; plan: Plan; manifest: string; owner: string }>(
-      `SELECT a.id,a.plan,a.manifest,a.owner FROM reservations r
+    const others = this.db
+      .all<{ id: string; plan: Plan; manifest: string; owner: string }>(
+        `SELECT a.id,a.plan,a.manifest,a.owner FROM reservations r
       JOIN applications a ON a.id=r.id WHERE r.party=? AND a.id<>?`,
-      [p.party, a.id]
-    );
+        [p.party, a.id]
+      )
+      .filter((row) => !this.retired?.(row.id));
     const cap = PLANS[a.plan];
     if (
       others.length >= cap.pages ||

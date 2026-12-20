@@ -85,7 +85,7 @@ function finances(ops: Operations, id: string, ui: View, send: Send) {
   const orders = ops.billing.history(id),
     { t } = ui;
   return (
-    invoices(orders, ui) +
+    invoices(orders, ui, ops.billing) +
     orders
       .filter((o) => ['pending', 'failed'].includes(o.status))
       .map((o) =>
@@ -296,6 +296,15 @@ export function portfolio(ops: Operations, desk: Desk) {
             c.req.query('filter') ?? 'all',
             c.req.query('after') ?? ''
           );
+        if (tab === 'finance') {
+          const issues = ops.db.all<{ at: number; reason: string; digest: string }>(
+            `SELECT d.* FROM discrepancies d LEFT JOIN provider_events p ON p.digest=d.digest WHERE p.result IS NULL OR p.result='held' ORDER BY d.at DESC LIMIT 25`
+          );
+          if (issues.length)
+            html =
+              `<details><summary>${t('Reconciliation holds', 'Bekleyen mutabakatlar')}</summary>${issues.map((i) => `<article>${ui.time(i.at)} · ${esc(i.reason)} · ${esc(i.digest.slice(0, 12))}</article>`).join('')}</details>` +
+              html;
+        }
         if (more) html += nextPage(ui, '/office?tab=' + tab, offset);
         return c.html(
           page(
