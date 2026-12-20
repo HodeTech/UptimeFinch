@@ -17,12 +17,14 @@ app_root=/opt/relavium-previews/uptimefinch-commercial
 data_dir=/var/lib/uptimefinch-helsinki
 workforce_dir=/var/lib/uptimefinch-helsinki-workforce
 caddy_file=/etc/caddy/relavium-sites/uptimefinch-test.caddy
-management_host=test-management.uptimefinch.relavium.ai
-workforce_host=test-admin.uptimefinch.relavium.ai
+management_host=test-management.uptimefinch.com
+workforce_host=test-admin.uptimefinch.com
+reader_host=test-status.uptimefinch.com
 backup=$env_root/caddy-reader-only.caddy
 release=$app_root/releases/$revision
 units=(uptimefinch-test-management.service uptimefinch-test-workforce.service)
-test -f "$caddy_file"
+systemctl is-active --quiet uptimefinch-preview.service
+test -r /etc/caddy/private/uptimefinch-test.users
 test -r /etc/caddy/private/uptimefinch-management-test.users
 test -r /etc/caddy/private/uptimefinch-admin-test.users
 if test -L "$app_root/current"; then
@@ -81,17 +83,32 @@ run_enrollment() (
 for unit in "${units[@]}"; do install -m 0644 "./$unit" "/etc/systemd/system/$unit"; done
 systemd-analyze verify "${units[@]/#//etc/systemd/system/}"
 systemctl daemon-reload
-if ! test -e "$backup"; then install -m 0600 "$caddy_file" "$backup"; fi
+rollback_file=$(mktemp "$env_root/caddy-before-install.XXXXXXXX")
+had_proxy=0
+if test -f "$caddy_file"; then
+  had_proxy=1
+  install -m 0600 "$caddy_file" "$rollback_file"
+  if ! test -e "$backup"; then install -m 0600 "$caddy_file" "$backup"; fi
+fi
 changed_proxy=0
+started=()
+for unit in "${units[@]}"; do
+  if ! systemctl is-active --quiet "$unit"; then started+=("$unit"); fi
+done
 rollback() {
   local status=$?
   if (( status != 0 )); then
     if (( changed_proxy )); then
-      install -m 0644 "$backup" "$caddy_file"
+      if (( had_proxy )); then
+        install -m 0644 "$rollback_file" "$caddy_file"
+      else
+        rm -f "$caddy_file"
+      fi
       caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
     fi
-    systemctl stop "${units[@]}"
+    if (( ${#started[@]} )); then systemctl stop "${started[@]}"; fi
   fi
+  rm -f "$rollback_file"
 }
 trap rollback EXIT
 systemctl start "${units[@]}"
@@ -113,10 +130,15 @@ changed_proxy=1
 install -m 0644 ./uptimefinch-test.caddy "$caddy_file"
 caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy
-for host in "$management_host" "$workforce_host"; do
-  result=$(curl -q -sS --max-time 8 --resolve "$host:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$host/staff/login")
+for host in "$reader_host" "$management_host" "$workforce_host"; do
+  for _ in {1..30}; do
+    result=$(curl -q -s --max-time 3 --resolve "$host:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$host/" || :)
+    if test "$result" = 401; then break; fi
+    sleep 2
+  done
   test "$result" = 401
 done
 systemctl enable "${units[@]}"
 trap - EXIT
+rm -f "$rollback_file"
 printf 'Activated private commercial test revision %s\n' "$revision"

@@ -68,7 +68,7 @@ jobs:
     timeout-minutes: 8
     environment:
       name: helsinki-test
-      url: https://test-status.uptimefinch.relavium.ai/
+      url: https://test-status.uptimefinch.com/
     concurrency:
       group: helsinki-test
       cancel-in-progress: false
@@ -92,7 +92,7 @@ jobs:
       - name: Confirm the renamed test hosts are protected
         run: |
           set -euo pipefail
-          for host in test-status.uptimefinch.relavium.ai test-status.relavium.ai test-management.uptimefinch.relavium.ai test-admin.uptimefinch.relavium.ai; do
+          for host in test-status.uptimefinch.com test-management.uptimefinch.com test-admin.uptimefinch.com; do
             status=$(curl -q -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' "https://$host/")
             test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
           done
@@ -118,7 +118,7 @@ jobs:
       - name: Check the public HTTPS challenges without credentials
         run: |
           set -euo pipefail
-          for host in test-status.uptimefinch.relavium.ai test-status.relavium.ai test-management.uptimefinch.relavium.ai test-admin.uptimefinch.relavium.ai; do
+          for host in test-status.uptimefinch.com test-management.uptimefinch.com test-admin.uptimefinch.com; do
             status=$(curl -q -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code}' "https://$host/")
             test "$status" = 401 || { echo "::error::Unexpected $host HTTP $status"; exit 1; }
           done

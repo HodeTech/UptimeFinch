@@ -66,4 +66,4 @@ The follow-up covered separate test hostnames and passwords. The independent rea
 
 ## Product name · 2026-12-20
 
-The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. Test DNS and infrastructure require [hosted activation and readback](../runbooks/helsinki-preview.md). Control of the proposed production domain `uptimefinch.com` has yet to be verified.
+The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. The owner registered `uptimefinch.com` and authorized the three password-protected [Helsinki test hostnames](../runbooks/helsinki-preview.md). Production activation remains separate.

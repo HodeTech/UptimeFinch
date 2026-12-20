@@ -1,4 +1,4 @@
-test-status.uptimefinch.relavium.ai {
+test-status.uptimefinch.com {
 	header {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
@@ -8,7 +8,7 @@ test-status.uptimefinch.relavium.ai {
 	basic_auth bcrypt "UptimeFinch Test" {
 		import /etc/caddy/private/uptimefinch-test.users
 	}
-	reverse_proxy 127.0.0.1:18787 {
+	reverse_proxy 127.0.0.1:18792 {
 		header_up Host relavium-review.localhost
 		header_up -Authorization
 		header_up -Cookie
@@ -19,28 +19,7 @@ test-status.uptimefinch.relavium.ai {
 	}
 }
 
-test-status.relavium.ai {
-	header {
-		X-Robots-Tag "noindex, nofollow, noarchive"
-		Cache-Control "private, no-store"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
-	}
-	basic_auth bcrypt "Relavium Status Test" {
-		import /etc/caddy/private/status-test.users
-	}
-	reverse_proxy 127.0.0.1:18787 {
-		header_up Host relavium-review.localhost
-		header_up -Authorization
-		header_up -Cookie
-		header_down -Cache-Control
-		header_down -Referrer-Policy
-		header_down -X-Content-Type-Options
-		header_down -X-Robots-Tag
-	}
-}
-
-test-management.uptimefinch.relavium.ai {
+test-management.uptimefinch.com {
 	header {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
@@ -56,7 +35,7 @@ test-management.uptimefinch.relavium.ai {
 	}
 }
 
-test-admin.uptimefinch.relavium.ai {
+test-admin.uptimefinch.com {
 	header {
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"

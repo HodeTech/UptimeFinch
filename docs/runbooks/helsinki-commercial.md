@@ -1,13 +1,13 @@
 # Operate the Helsinki commercial test portals
 
-The commercial test portals await activation on the Helsinki test server. Use synthetic organizations, actors, addresses and observations. Complete the [reader and hostname cutover](helsinki-preview.md#prepare-the-brand-cutover) first and verify the two authenticated reservations. The reader has its own release and service.
+Use synthetic organizations, actors, addresses and observations on the commercial test portals. Complete the reader and hostname preparation in the [Helsinki runbook](helsinki-preview.md#prepare-the-brand-cutover) before installing the portals. The reader has its own release and service.
 
 ## Entry points and checks
 
 | Portal | HTTPS address | Runtime |
 | --- | --- | --- |
-| Customer management | `https://test-management.uptimefinch.relavium.ai/staff/login` | `uptimefinch-test-management.service` on loopback port 18790 |
-| HodeTech back office | `https://test-admin.uptimefinch.relavium.ai/staff/login` | `uptimefinch-test-workforce.service` on loopback port 18791 |
+| Customer management | `https://test-management.uptimefinch.com/staff/login` | `uptimefinch-test-management.service` on loopback port 18790 |
+| HodeTech back office | `https://test-admin.uptimefinch.com/staff/login` | `uptimefinch-test-workforce.service` on loopback port 18791 |
 
 Each host requires its own Basic Auth password before showing the application sign-in page. Staff sign-in then requires the portal's synthetic account, password and authenticator. The application cookie is secure and host-only. Caddy removes proxy authorization before forwarding and preserves application cookies. The writer, workforce state and reader use separate datastores or release roots. The test writer and workforce share the approved placement registry and private environment directories. The workforce identity registry is private to its own Unix account. [Portal boundaries](../architecture/commercial-portals.md)
 
@@ -36,4 +36,4 @@ The test endpoints exercise private customer placement. Verified customer custom
 
 ## Reverse an activation
 
-Use the preserved `/etc/uptimefinch-helsinki/caddy-reader-only.caddy` copy to restore the test-host responses. Validate the complete Caddy configuration and reload it. Stop the two synthetic portal units if their loopback routes should be withdrawn. Keep the separate reader running. Preserve the fixture state and credentials for recovery. For a different build, review the private registry and schema compatibility before changing the release pointer.
+If an earlier protected configuration exists, use the preserved `/etc/uptimefinch-helsinki/caddy-reader-only.caddy` copy. On a first activation, move only `/etc/caddy/relavium-sites/uptimefinch-test.caddy` outside the Caddy import directory to withdraw the three hostnames. Validate the complete Caddy configuration and reload it. Stop the two synthetic portal units if their loopback routes should be withdrawn. Preserve fixture state and credentials for recovery.

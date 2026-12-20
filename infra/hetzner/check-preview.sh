@@ -8,7 +8,7 @@ case "$mode" in
   *) echo 'Usage: check-preview.sh [reader-only|commercial]' >&2; exit 2 ;;
 esac
 dir=${RELAVIUM_PREVIEW_CREDENTIALS:-"$HOME/.config/relavium-test"}
-base=https://test-status.uptimefinch.relavium.ai
+base=https://test-status.uptimefinch.com
 login=${UPTIMEFINCH_PREVIEW_NETRC:-"$dir/uptimefinch.netrc"}
 test -r "$login" || { echo 'Missing private preview login' >&2; exit 1; }
 tmp=$(mktemp -d)
@@ -40,15 +40,8 @@ done
 for path in /staff/login /subscribe /v1/observations; do
   check 404 "$path" --netrc-file "$login"
 done
-# Same synthetic Relavium fixture with separate authentication.
-base=https://test-status.relavium.ai
-check 401 /
-check 200 '/?lang=tr' --netrc-file "$dir/status.netrc"
-check 200 /v1/status --netrc-file "$dir/status.netrc"
-check 404 /staff/login --netrc-file "$dir/status.netrc"
-
 for app in management admin; do
-  base="https://test-$app.uptimefinch.relavium.ai"
+  base="https://test-$app.uptimefinch.com"
   check 401 /staff/login
   case "$mode" in
     reader-only) check 503 /staff/login --netrc-file "$dir/uptimefinch-$app.netrc" ;;

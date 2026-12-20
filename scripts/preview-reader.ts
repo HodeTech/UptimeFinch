@@ -17,7 +17,7 @@ const hosts = new Map([
 ]);
 
 const server = serve({
-  hostname: '127.0.0.1', port: 18787,
+  hostname: '127.0.0.1', port: 18792,
   async fetch(request) {
     const url = new URL(request.url);
     const host = url.hostname;
