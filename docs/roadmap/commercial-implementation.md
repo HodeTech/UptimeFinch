@@ -26,7 +26,7 @@ Each step starts with a tested implementation commit and two independent review 
 
 ## Local review evidence
 
-The [PR 1 review](../reviews/pr-1-remediation.md) records the later UptimeFinch candidate. The five deliveries below are historical.
+The [PR 1 review](../reviews/pr-1-remediation.md#qualification) records the later UptimeFinch candidate `2036978` with 155 tests and 15 browser views at two widths. The five deliveries below are historical.
 
 All five steps ran two review rounds with fresh agents using the session model. The commits below include the implementation, first-round fixes and second-round fixes in order.
 

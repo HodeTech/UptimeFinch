@@ -1,6 +1,6 @@
 # Roadmap to a commercial UptimeFinch release
 
-**Status snapshot · 2026-12-20.** The [PR 1 record](../reviews/pr-1-remediation.md#qualification) identifies the latest locally tested candidate. Start at the [roadmap overview](README.md). This file owns the release checklist. The [commercial evidence record](commercial-implementation.md#local-review-evidence) tracks five reviewed local deliveries. Hosted and paid acceptance remain open. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
+**Status snapshot · 2026-12-20.** Local candidate `2036978` passed the [PR 1 qualification](../reviews/pr-1-remediation.md#qualification). Start at the [roadmap overview](README.md). This file owns the release checklist. The [commercial evidence record](commercial-implementation.md#local-review-evidence) tracks five reviewed local deliveries. Hosted and paid acceptance remain open. The initial commercial milestone is an assisted, paid **Team** design-partner release after the two sponsored pilots. [Owner direction](../reviews/owner.md#commercial-product-direction--2026-12-20) · [Proposed offer](../product/commercialization.md)
 
 ## Work packages
 

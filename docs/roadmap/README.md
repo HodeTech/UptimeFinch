@@ -1,5 +1,7 @@
 # UptimeFinch roadmap
 
+**Local candidate `2036978` · 2026-12-20.** 155 tests, seven local H cases and 15 browser views at two widths passed. **Merge and deployment remain held** for the [PR 1 checks](../reviews/pr-1-remediation.md#outstanding-acceptance).
+
 **Start here · 2026-12-20.** The local reference implementation is complete for all 25 original pilot tasks. Five commercial implementation steps have added local placement, separate portals, scoped setup, plan controls and public presentation. The next hosted milestone is [Commercial Phase 1 qualification](commercial-readiness.md#phase-1--shared-platform-foundation). [Commercial implementation and evidence](commercial-implementation.md)
 
 ## What is done

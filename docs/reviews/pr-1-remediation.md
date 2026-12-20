@@ -30,6 +30,23 @@
 
 ## Qualification
 
+**Observed on clean development revision `20369783fa6f05ccadc2cd85eba6dfbae1a88073` with Node 22.23.1 on 2026-12-20.** The corrective implementation starts at `fa158f1`. The first independent review produced `7a4b39d`. The second produced `6936b3c`, followed by the rollback check in `1f15654` and bilingual commercial views in `1c2ace6`. The tested commit includes the runbooks. This evidence entry is a later documentation update.
+
+| Reproduction | Observed local result |
+| --- | --- |
+| `npm run qualify:local` including `npm run check` and `npm run rehearse:observe` | Type check and lint passed. 155 tests passed. Seven local H cases passed. Six observed rows and two private cases. Synthetic opening and rollback verified with sends held. All joint H cases remain unverified. |
+| Node test runner with `--experimental-test-coverage --test-coverage-include='src/**/*.ts'` and the normal test arguments | 155 passed with zero skipped or pending. Line 95.43%, branch 82.55%, function 94.94% for the loaded matching sources. Line coverage was 70.69% for the staff workspace, 72.39% for commercial web routes, 82.30% for staff sessions and 97.07% for archives. |
+| `npm run rehearse:education` and `npm run seed -- education` in fresh storage | Four selected tests passed. All eleven enrollment and custody files and four SQLite stores had mode 0600. Reseeding a nonempty directory failed as expected. |
+| `npm run onboarding:check -- --rehearse fixtures/onboarding/{relavium,learnstack}.json` | Two pages, 22 stored observations, 22 duplicate receipts and zero sends. |
+| `npm run check:ui` with local Brave | 15 views at 320 and 1280 CSS pixels, 30 checks of width, keyboard skip link, landmarks and accessible names. Also exercised a history filter, maintenance preview, draft reload, signup, verification and separate MFA sign-in. |
+| `node website/build.mjs` and `node --test website/check.mjs` | Seven website checks passed. No website content changed during remediation. |
+| [Reader package](../../infra/hetzner/package-preview.sh), [loopback check](../../infra/hetzner/check-reader.sh) and [portal package](../../infra/hetzner/package-commercial-test.sh) | Ten reader files and five portal executables. The packaged reader answered direct loopback HTML and proxied JSON. |
+| [Portal installer rehearsal](../../infra/hetzner/check-portals.sh) in network-disabled Debian with Node 22.23.1 | Real Linux users, files, socket, SQLite stores and application processes. Exercised failure before first start, retry, placement, missing registries, origin repair, upgrade after credential handoff, unavailable customer store, failed proxy activation, previous link and configuration restoration, login and placement after rollback. Service control, external TLS and proxy validation were simulated in this exercise. |
+| ShellCheck, actionlint, Caddy 2.10.2 and systemd-analyze | Static checks passed. Ubuntu 24.04 unit verification used an executable placeholder for the host-only Node path. A separate offline Caddy exercise with internal certificates returned 401 and HSTS on all three names and the expected reader proxy marker. Public certificates and DNS were outside this exercise. |
+| [Local commercial guide](../runbooks/local-commercial.md) | Separate loopback sign-in pages and three manifests verified. Exercised placement directly over the local socket, enrolled all three organizations, recorded two no-charge Scale sponsors, then applied and replayed a Team test event. The portal tests separately checked human approval roles. |
+
+The in-process reader replay sampled 360 paced requests over three seconds across 100 synthetic addresses. Steady p95 was 0.68 ms on this workstation. The OS cache was uncontrolled. Network, TLS, real client latency and host capacity remain unmeasured.
+
 The [workflow](../../.github/workflows/helsinki-test.yml) runs local qualification, rehearsals, browser checks, package checks, static validators and an isolated installer exercise. A pull request has no deployment step with credentials. Manual dispatch publishes only the reader. The commercial portals require separate operator installation and [hosted readback](../runbooks/helsinki-preview.md#verify-after-a-change).
 
 ## Outstanding acceptance
