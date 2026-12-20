@@ -18,6 +18,7 @@ import { addConsentRoutes } from '../src/web/consent.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
+import { checkJourneyUi } from './check-journey-ui.ts';
 import { waitForBrowser } from './ui-browser.ts';
 
 const preview = process.argv.includes('--serve');
@@ -369,6 +370,7 @@ try {
   await keyStroke('Enter', 'Enter', 13, '\r');
   await expectHeading('Status pages');
   process.stdout.write('Independent staff sign-in completed with real form submissions and synthetic MFA.\n');
+  await checkJourneyUi(dir, staffOrigin, now, { call, evaluate, expectBrowserState, route: (fetch) => { handler = fetch; } });
 } finally {
   socket?.close();
   if (processHandle.exitCode === null && processHandle.signalCode === null && processHandle.pid) {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { journey } from './support/journey.ts';
 import { minute } from '../src/journey/identity.ts';
-import { trialMs } from '../src/journey/applications.ts';
+import { trialMs, service } from '../src/journey/applications.ts';
 import { totpCode, randomToken } from '../src/lib/crypto.ts';
 import { parseOnboardingManifest } from '../src/integrations/onboarding.ts';
 import { parseStrictJson } from '../src/lib/strict-json.ts';
@@ -263,4 +263,67 @@ test('J05 restores an acknowledged inbox and frees assignments when intake grant
   desk.sync();
   assert.ok(desk.db.get('SELECT 1 FROM inbox WHERE assigned IS NULL AND id=?', [a.id]));
   await assert.rejects(auth.enter('operator1@finch.test', randomToken(), 'a', profile('operator1@finch.test')));
+});
+
+test('J03 wizard validation retains only current editable fields without changing the saved draft', async (t) => {
+  const { apps, register, auth, web } = journey(t);
+  const email = 'portal@sample.test';
+  const { owner, token } = await register(email);
+  const id = apps.create(owner);
+  const origin = 'http://localhost:8787';
+  const csrf = auth.session(token).csrf;
+  const post = (step: number, values: Record<string, string>) =>
+    web.request(origin + '/apply?lang=tr', {
+      method: 'POST',
+      body: new URLSearchParams({
+        id,
+        version: String(apps.get(id).version),
+        step: String(step),
+        csrf,
+        action: 'next',
+        ...values,
+      }),
+      headers: { origin, cookie: 'finch-account-local=' + token },
+    });
+  const platform = { name: 'Bir & İki', domain: 'sample.test', locale: 'tr' };
+  const initial = apps.get(id);
+  const retry = await post(1, { ...platform, host: 'status.invalid.test', password: 'unrelated-value' });
+  assert.equal(retry.status, 422);
+  assert.equal(retry.headers.get('cache-control'), 'no-store');
+  const html = await retry.text();
+  assert.match(html, /Taslak değişmedi/);
+  assert.match(html, /value="Bir &amp; İki"/);
+  assert.match(html, /value="status.invalid.test"/);
+  assert.doesNotMatch(html, /unrelated-value/);
+  assert.deepEqual(apps.get(id), initial);
+  assert.equal((await post(1, platform)).status, 303);
+  const stale = await post(1, { ...platform, version: '1', name: 'stale entry' });
+  assert.equal(stale.status, 409);
+  assert.doesNotMatch(await stale.text(), /stale entry/);
+  const services = { en0: 'Search', tr0: 'Arama', kind0: 'probe' };
+  const serviceRetry = await post(2, { ...services, en0: '<invalid>' });
+  assert.equal(serviceRetry.status, 422);
+  const form = await serviceRetry.text();
+  assert.match(form, /value="&lt;invalid&gt;"/);
+  assert.match(form, /value="probe" selected/);
+  assert.equal(apps.get(id).version, 2);
+  assert.equal((await post(2, services)).status, 303);
+  const titles = { en: 'Our status', tr: 'Durumumuz', nominee: email };
+  const teamRetry = await post(3, titles);
+  assert.equal(teamRetry.status, 422);
+  assert.match(await teamRetry.text(), /value="Durumumuz"/);
+  assert.equal(apps.get(id).version, 3);
+  assert.equal((await post(3, { ...titles, nominee: '' })).status, 303);
+  assert.equal(apps.get(id).step, 4);
+
+  const saved = apps.get(id);
+  const manifest = parseOnboardingManifest(saved.manifest);
+  manifest.components.push({ ...service('api', 'API', 'API', 'traffic', ''), dependsOn: ['main'] });
+  apps.save(owner, id, saved.version, { ...saved, manifest: JSON.stringify(manifest) }, 4);
+  const imported = { ...services, en1: 'API', tr1: 'API', kind1: 'probe' };
+  assert.equal((await post(2, imported)).status, 303);
+  const revised = apps.get(id);
+  assert.deepEqual(parseOnboardingManifest(revised.manifest).components[1]?.dependsOn, ['main']);
+  assert.equal((await post(2, { ...imported, kind1: 'manual' })).status, 422);
+  assert.deepEqual(apps.get(id), revised);
 });
