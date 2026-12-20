@@ -1,3 +1,4 @@
+import { activateFixtureBinding } from '../scripts/fixture-binding.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,7 +45,7 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
   assert.equal(neighbor.slotId, 'slot-a');
   runtime.flushProjections();
   assert.equal((await read(first.page.hostname)).status, 404, 'workspace creation keeps its hostname private');
-  runtime.registry.activateFixtureBinding(neighbor.scope);
+  activateFixtureBinding(runtime.stores, neighbor.scope);
   runtime.projector.publish(neighbor.scope);
   const before = await (await read(first.page.hostname)).text();
   assert.match(before, /unknown/u);
@@ -82,7 +83,7 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
   assert.deepEqual(events.map((event) => [event.action, event.org_id]), [
     ['provision.reserve', second.scope.orgId], ['provision.ready', second.scope.orgId],
   ]);
-  runtime.registry.activateFixtureBinding(recovered.scope);
+  activateFixtureBinding(runtime.stores, recovered.scope);
   runtime.projector.publish(recovered.scope);
   const response = await read(second.page.hostname);
   assert.equal(response.status, 200);
@@ -91,6 +92,8 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
     second.components.map(({ key, labels }) => [key, labels.tr, 'unknown']));
   assert.equal(await (await read(first.page.hostname)).text(), before);
   assert.notEqual(store.path, runtime.stores.environment(first.scope.envId).path);
+  assert.throws(() => bindings.publish(retained), /unowned/u);
+  bindings.withdraw(first.page.hostname);
   bindings.publish(retained);
   assert.throws(() => runtime.projector.publish(neighbor.scope), /no active binding/u);
   assert.equal(bindings.find(first.page.hostname)?.id, retained.id);

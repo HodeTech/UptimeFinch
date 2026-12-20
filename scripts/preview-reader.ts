@@ -9,7 +9,7 @@ const previewAt = Number(readFileSync('fixture/clock', 'utf8'));
 if (!Number.isSafeInteger(previewAt) || previewAt <= 0) throw new Error('Invalid preview clock');
 const clock = () => previewAt;
 const bindings = new PublishedBindings('fixture/public-bindings', clock);
-const app = createPublicApp({ snapshotDir: 'fixture/snapshots', clock }, bindings);
+const app = createPublicApp({ snapshotDir: 'fixture/snapshots', trustedProxy: true, clock }, bindings);
 const bulletin = new BulletinReader('fixture/bulletins', clock);
 const hosts = new Map([
   ['relavium-review.localhost', 'relavium-bulletin.localhost'],
@@ -18,13 +18,13 @@ const hosts = new Map([
 
 const server = serve({
   hostname: '127.0.0.1', port: 18792,
-  async fetch(request) {
+  async fetch(request, environment) {
     const url = new URL(request.url);
     const host = url.hostname;
     const fallback = hosts.get(host);
     if (!fallback || !bindings.find(host)) return new Response(null, { status: 404 });
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
-    const response = url.pathname === '/bulletin' ? bulletin.read(fallback) : await app.fetch(request);
+    const response = url.pathname === '/bulletin' ? bulletin.read(fallback) : await app.fetch(request, environment);
     if (!response) return new Response(null, { status: 404 });
     const headers = new Headers(response.headers);
     headers.set('Cache-Control', 'private, no-store');

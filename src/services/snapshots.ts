@@ -54,6 +54,7 @@ interface LocalizedSnapshot {
   notices: PublicStatusNotice[];
   history?: PageHistory;
   noticeRevisions?: Record<string, number>;
+  translationRevisions?: Record<string, number>;
 }
 
 interface Snapshot {
@@ -91,13 +92,32 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   const items = scoped.items.map((item) => ({ ...item, visibleUntil: Math.min(item.visibleUntil ?? Infinity, withdrawals.get(item.key) ?? Infinity) }));
   const visible = items.filter((item) => now < item.visibleUntil);
   const visibleKeys = new Set(visible.map((item) => item.key));
-  const deadlines = scoped.notices.flatMap((notice) => [
+  const notices = scoped.notices.flatMap((notice) => {
+    const revision = scoped.noticeRevisions?.[notice.key];
+    if (masks.some(([key, masked]) => key === notice.key && (revision === undefined || revision === masked || scoped.translationRevisions?.[key] === masked))) return [];
+    const keys = notice.keys.filter((key) => visibleKeys.has(key));
+    if (keys.length !== notice.keys.length || keys.length === 0) return [];
+    const item = { ...notice, keys };
+    if (item.until !== undefined && parseUtc(item.until) <= now) {
+      delete item.until;
+      delete item.impact;
+    }
+    if (item.begins && item.ends && (item.stage === 'scheduled' || item.stage === 'active')) {
+      if (now >= parseUtc(item.ends)) item.stage = 'awaiting-verification';
+      else if (item.stage === 'scheduled' && now >= parseUtc(item.begins)) {
+        item.stage = 'active';
+        item.next = item.ends;
+      }
+    }
+    return [item];
+  });
+  const deadlines = notices.flatMap((notice) => [
     ...(notice.until === undefined ? [] : [parseUtc(notice.until)]),
     ...(notice.next === undefined ? [] : [parseUtc(notice.next)]),
     ...(notice.begins === undefined ? [] : [parseUtc(notice.begins)]),
     ...(notice.ends === undefined ? [] : [parseUtc(notice.ends)]),
   ]);
-  for (const item of items) {
+  for (const item of visible) {
     if (Number.isFinite(item.visibleUntil)) deadlines.push(item.visibleUntil);
     if (!item.inheritedFailure && item.evidenceAt !== null && item.inheritedEvidenceAt !== null &&
         item.inheritedEvidenceAt > item.evidenceAt) deadlines.push(item.evidenceAt + EVIDENCE_TTL_MS);
@@ -108,25 +128,6 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
   const projection = evaluateSnapshot({
     generatedAt: snapshot.generatedAt, watermarkAt: snapshot.watermarkAt,
     evidence: visible, overrideDeadlines: deadlines, now,
-  });
-  const notices = scoped.notices.flatMap((notice) => {
-    const revision = scoped.noticeRevisions?.[notice.key];
-    if (masks.some(([key, masked]) => key === notice.key && (revision === undefined || revision === masked))) return [];
-    const keys = notice.keys.filter((key) => visibleKeys.has(key));
-    if (keys.length !== notice.keys.length || keys.length === 0) return [];
-    const item = { ...notice, keys };
-    if (item.until !== undefined && parseUtc(item.until) <= now) {
-      delete item.until;
-      delete item.impact;
-    }
-    if (item.begins && item.ends && (item.stage === 'scheduled' || item.stage === 'active')) {
-      if (now >= parseUtc(item.ends)) item.stage = 'awaiting-verification';
-      else if (now >= parseUtc(item.begins)) {
-        item.stage = 'active';
-        item.next = item.ends;
-      }
-    }
-    return [item];
   });
   const freshItems = projection.items;
   const status = validatePublicStatusV1({
@@ -158,11 +159,11 @@ function viewOf(snapshot: Snapshot, binding: Binding, locale: Locale, now: numbe
     history: {
       windows: (history?.windows ?? []).filter((item) => visibleKeys.has(item.componentKey) && item.period >= oldestDay.slice(0, item.period.length)).map((item) => {
         if (allowNumbers) return item;
-        const { availability: _availability, coverage: _coverage, success: _success, expected: _expected, unknown: _unknown, ...qualitative } = item;
+        const { degraded: _degraded, validVotes: _votes, insufficientTraffic: _traffic, availability: _availability, coverage: _coverage, success: _success, expected: _expected, unknown: _unknown, ...qualitative } = item;
         return qualitative;
       }),
       updates: (history?.updates ?? []).filter((item) => item.keys.every((key) => visibleKeys.has(key)) &&
-        parseUtc(item.published) >= historyCutoff && !masks.some(([key, revision]) => key === item.key && revision === item.revision)),
+        parseUtc(item.published) >= historyCutoff && !masks.some(([key, revision]) => key === item.key && (revision === item.revision || revision === item.translationRevision))),
     },
   };
 }
@@ -227,11 +228,21 @@ export class SnapshotFiles {
       for (const locale of ['en', 'tr'] as const) viewOf(stored, binding, locale, this.clock());
     }
     atomicFile(path.join(directory, 'current.json'), JSON.stringify(pointer));
+    // One previous version remains for readers that just acquired the old pointer.
+    for (const name of fs.readdirSync(directory)) {
+      const match = /^revision-(\d+)-[a-f0-9]{64}\.json$/u.exec(name);
+      if (match && Number(match[1]) < pointer.revision - 1) fs.rmSync(path.join(directory, name), { force: true });
+    }
+  }
+
+  clearRestoreFence(binding: Binding) {
+    fs.rmSync(path.join(this.directoryFor(binding), 'restore-hold'), { force: true });
   }
 
   read(binding: Binding, locale: Locale): ReadStatus {
     const now = this.clock();
     const directory = this.directoryFor(binding);
+    if (fs.statSync(path.join(directory, 'restore-hold'), { throwIfNoEntry: false })) throw new Error('restored audience is fenced');
     const pointer = this.pointer(directory);
     if (!pointer) throw new Error('no projection for host generation');
     const key = JSON.stringify([binding.hostname, binding.id, binding.generation, locale, pointer.revision, pointer.digest]);
@@ -278,11 +289,18 @@ export class SnapshotFiles {
   }
 
   maskRevision(scope: Pick<PageScope, 'envId' | 'pageId'>, key: string, revision: number): void {
-    if (!isContractId(key) || !Number.isSafeInteger(revision) || revision < 1) throw new RangeError('invalid public revision');
+    this.maskRevisions(scope, key, [revision]);
+  }
+
+  maskRevisions(scope: Pick<PageScope, 'envId' | 'pageId'>, key: string, revisions: readonly number[]): void {
+    if (!isContractId(key) || revisions.some(revision => !Number.isSafeInteger(revision) || revision < 1)) {
+      throw new RangeError('invalid public revision');
+    }
     const directory = safeDataPath(this.directory, scope.envId, scope.pageId);
     ensureDirectory(directory);
     const masks = this.masks(directory);
-    if (!masks.some(([existing, version]) => existing === key && version === revision)) masks.push([key, revision]);
+    const seen = new Set(masks.filter(([existing]) => existing === key).map(([, version]) => version));
+    for (const revision of new Set(revisions)) if (!seen.has(revision)) masks.push([key, revision]);
     atomicFile(path.join(directory, 'masks.json'), JSON.stringify(masks));
   }
 
@@ -349,6 +367,8 @@ export class Projector {
       const [first, ...aliases] = bindings;
       if (!first) throw new AppError(409, 'conflict', 'no active binding');
       return db.transaction(() => {
+        const restore = db.get<{ reviewed_at: number | null }>('SELECT reviewed_at FROM restore_public_holds WHERE page_id=?', [scope.pageId]);
+        if (restore?.reviewed_at === null) throw new AppError(409, 'conflict', 'restored audience is fenced');
         const current = db.get<{ projection_revision: number }>('SELECT projection_revision FROM pages WHERE id = ?', [scope.pageId]);
         const revision = Math.max(current?.projection_revision ?? 0, this.files.currentRevision(first)) + 1;
         db.run('UPDATE pages SET projection_revision = ? WHERE id = ?', [revision, scope.pageId]);
@@ -357,7 +377,6 @@ export class Projector {
           FROM page_items p JOIN components c ON c.id = p.component_id AND c.env_id = p.env_id
           LEFT JOIN component_display d ON d.component_id = c.id
           WHERE p.env_id = ? AND p.page_id = ? AND p.active = 1 AND c.active = 1
-          AND NOT EXISTS(SELECT 1 FROM restore_public_holds h WHERE h.page_id=p.page_id AND h.reviewed_at IS NULL)
           ORDER BY p.sort_order, p.public_key`,
         [scope.envId, scope.pageId]);
         const watermark = db.get<{ watermark: number | null }>('SELECT MAX(watermark) AS watermark FROM component_display');
@@ -382,6 +401,11 @@ export class Projector {
             return keys.length ? [{ label: lang === 'en' ? group.label_en : group.label_tr, keys }] : [];
           }),
           history: publicHistory(db, target.page, lang, generatedAt),
+          translationRevisions: Object.fromEntries([...currentReports.values()].flatMap((item) => {
+            const translation = updates.find(u => u.report_key === item.report_key && !u.masked_at && u.action === 'translate' &&
+              u.lang === lang && u.source_revision === item.revision);
+            return translation ? [[item.report_key, translation.revision]] : [];
+          })),
           noticeRevisions: Object.fromEntries([...currentReports.values()].map((item) => [item.report_key, item.revision])),
           items: activeItems.map((item) => ({
             key: item.public_key, label: lang === 'en' ? item.label_en : item.label_tr, state: item.state ?? 'unknown',
@@ -395,7 +419,7 @@ export class Projector {
             const keys = JSON.parse(canonical.keys_json) as string[];
             if (keys.length === 0 || keys.some((key) => !visibleKeys.has(key))) return [];
             const translation = updates.find((update) => update.report_key === canonical.report_key &&
-              update.action === 'translate' && update.lang === lang && update.source_revision === canonical.revision);
+              !update.masked_at && update.action === 'translate' && update.lang === lang && update.source_revision === canonical.revision);
             const copy = translation ?? canonical;
             return [{
               key: canonical.report_key, keys, stage: canonical.stage, lang: copy.lang, text: copy.text,
@@ -412,6 +436,7 @@ export class Projector {
           numericVersion: target.page.numeric_approval_version, locales,
         });
         for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
+        if (restore) this.files.clearRestoreFence(first);
         for (const published of locales.en.history?.updates ?? []) {
           db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1
             AND masked_at IS NULL AND report_id=(SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?)`,

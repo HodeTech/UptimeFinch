@@ -28,6 +28,7 @@ interface HostRow {
   cert_expires_at: string | null;
   fallback_url: string | null;
   activated_at: string | null;
+  zone_controlled: number;
 }
 
 export interface SyntheticProof {
@@ -141,15 +142,14 @@ export class Domains {
     const change = this.change(scope, id, 'activate');
     this.controls.execute(session, approval, change, () => {
       const row = this.row(scope, id);
-      if (row.state !== 'prepared' || !row.cert_expires_at || parseUtc(row.cert_expires_at) <= this.now ||
+      if (row.state !== 'prepared' || !row.zone_controlled || !row.cert_expires_at || parseUtc(row.cert_expires_at) <= this.now ||
           !row.proof_verified_at || this.now >= parseUtc(row.proof_verified_at) + this.stores.config.hostReproveMs ||
           JSON.stringify(this.change(scope, id, 'activate').payload) !== JSON.stringify(change.payload)) {
         throw new AppError(412, 'version', 'host proof changed');
       }
       this.requireRoutingOwnership(row);
       if (!row.activated_at) admitHostname(this.stores, scope.orgId, true);
-      if (this.registry.get(`SELECT 1 FROM local_provisioning p WHERE p.env_id=? AND NOT EXISTS
-        (SELECT 1 FROM host_bindings h WHERE h.env_id=p.env_id AND h.activated_at IS NOT NULL)`, [scope.envId])) {
+      if (this.registry.get(`SELECT 1 FROM local_provisioning WHERE env_id=?`, [scope.envId])) {
         const fallback = row.fallback_url ? new URL(row.fallback_url) : undefined;
         const bulletins = new BulletinReader(path.join(this.stores.config.bulletinDir, 'public'), this.stores.config.clock);
         const copy = fallback && fallback.pathname === '/' ? bulletins.copy(fallback.hostname) : undefined;

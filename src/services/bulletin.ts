@@ -1,3 +1,4 @@
+import { hostnameFile } from './bindings.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -29,9 +30,12 @@ function safeHost(name: string) {
 }
 
 function safeMain(value: string, host: string): string {
+  if (typeof value !== 'string' || value.length > 1024 || /[\p{Cc}\p{Cf}]/u.test(value) || !URL.canParse(value)) {
+    throw new AppError(422, 'invalid', 'invalid main address');
+  }
   const url = new URL(value);
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname.endsWith('.localhost') || url.hostname === host ||
-      url.username || url.password || url.search || url.hash) throw new AppError(422, 'invalid', 'a distinct synthetic main address is required');
+      url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new AppError(422, 'invalid', 'a distinct synthetic main address is required');
   return url.href;
 }
 
@@ -40,7 +44,7 @@ export class BulletinReader {
 
   copy(hostname: string): BulletinCopy | undefined {
     try {
-      const file = safeDataPath(this.publicDir, `${safeHost(hostname)}.json`);
+      const file = safeDataPath(this.publicDir, hostnameFile(safeHost(hostname)));
       if (fs.statSync(file).size > 8_192) return undefined;
       const copy = JSON.parse(fs.readFileSync(file, 'utf8')) as BulletinCopy;
       if (!Number.isSafeInteger(copy.version) || copy.version < 1 || typeof copy.title !== 'string' ||
@@ -88,7 +92,7 @@ export class BulletinPublisher {
   provision(hostname: string, publisher: string, title: string, mainUrl: string, stageCustody?: (token: string) => void): string {
     const host = safeHost(hostname);
     const main = safeMain(mainUrl, host);
-    if (!isContractId(publisher) || !title.trim() || title.length > 240) throw new AppError(422, 'invalid', 'invalid bulletin setup');
+    if (!isContractId(publisher) || typeof title !== 'string' || !title.trim() || /[\p{Cc}\p{Cf}]/u.test(title) || title.length > 240) throw new AppError(422, 'invalid', 'invalid bulletin setup');
     return this.custody.transaction(() => {
       if (this.custody.get('SELECT hostname FROM custody WHERE hostname=?', [host]) || this.reader.copy(host)) {
         throw new AppError(409, 'conflict', 'bulletin already assigned');
@@ -106,7 +110,8 @@ export class BulletinPublisher {
   publish(input: { hostname: string; publisher: string; token: string; expected: number; text: string; lang: 'en' | 'tr'; nextCheck: number; withdraw?: true },
     stageReplacement?: (replacement: { token: string; version: number }) => void) {
     const host = safeHost(input.hostname);
-    if (!input.text.trim() || input.text.length > 1_000 || /[<>]|(?:https?|javascript|data):/iu.test(input.text) ||
+    if ((input.withdraw !== undefined && input.withdraw !== true) || !Number.isSafeInteger(input.nextCheck) ||
+        typeof input.text !== 'string' || /[\p{Cc}\p{Cf}]/u.test(input.text.replace(/[\t\n\r]/gu, '')) || !input.text.trim() || input.text.length > 1_000 || /[<>]|\/\/|\b(?:https?|javascript|data|ftp|mailto):/iu.test(input.text) ||
         !['en','tr'].includes(input.lang)) throw new AppError(422, 'invalid', 'bulletin requires bounded plain wording');
     return this.custody.transaction(() => {
       const credential = this.custody.get<{ publisher: string; digest: string; version: number }>(
@@ -127,7 +132,7 @@ export class BulletinPublisher {
       this.custody.run('INSERT INTO publication_log VALUES (?,?,?,?,?,?,?)',
         [`bulletin-${randomUUID()}`, host, input.publisher, 'independent-local', updated, old.version, version]);
       ensureDirectory(path.join(this.directory, 'previous'));
-      atomicFile(safeDataPath(this.directory, 'previous', `${host}-${old.version}.json`), JSON.stringify(old));
+      atomicFile(safeDataPath(this.directory, 'previous', `${sha256Hex(host)}-${old.version}.json`), JSON.stringify(old));
       this.write(host, { ...old, text: input.text, lang: input.lang, version, updated, nextCheck: formatUtc(input.nextCheck), withdrawn: input.withdraw });
       return { token, version };
     });
@@ -152,7 +157,7 @@ export class BulletinPublisher {
 
   private write(hostname: string, copy: BulletinCopy): void {
     ensureDirectory(this.publicDir);
-    atomicFile(safeDataPath(this.publicDir, `${hostname}.json`), JSON.stringify(copy));
+    atomicFile(safeDataPath(this.publicDir, hostnameFile(hostname)), JSON.stringify(copy));
   }
 
   close() { this.custody.close(); }

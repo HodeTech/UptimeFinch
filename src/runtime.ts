@@ -5,6 +5,7 @@ import { Controls } from './services/controls.ts';
 import { Archives } from './services/archive.ts';
 import { Delivery } from './services/delivery.ts';
 import { Domains } from './services/domains.ts';
+import { Suppression } from './services/suppression.ts';
 import { Consent } from './services/consent.ts';
 import { MaintenanceClock } from './services/history.ts';
 import { LocalMailSink } from './services/mail.ts';
@@ -30,30 +31,51 @@ export function createRuntime(config: AppConfig) {
   const projector = new Projector(stores, snapshots);
   const maintenance = new MaintenanceClock(stores, audit);
   const mail = new LocalMailSink(config.mailDir);
-  const consent = new Consent(stores, audit, mail);
+  const suppression = new Suppression(stores);
+  const consent = new Consent(stores, audit, mail, suppression);
   const numeric = new NumericApproval(stores, controls, snapshots, audit);
-  const delivery = new Delivery(stores, consent, controls, audit, mail);
+  const delivery = new Delivery(stores, consent, controls, audit, mail, suppression);
   const domains = new Domains(stores, staff, controls, audit, projector);
   const archives = new Archives(stores);
   const retirement = new Retirement(stores, staff, controls, audit, consent, delivery, archives, mail);
 
+  let nextCleanup = 0;
+  let nextRetention = 0;
+  const failures = new Map<string, number>();
+  function failure(envId: string, id: string, action: string) {
+    const key = `${envId}:${id}`;
+    if (config.clock() < (failures.get(key) ?? 0)) return;
+    failures.set(key, config.clock() + 60_000);
+    audit.record({ scope: envId ? { envId } : {}, actor: { type: 'system', id }, action,
+      targetType: envId ? 'environment' : 'registry', targetId: envId || 'registry', outcome: 'denied' }, 'registry');
+  }
   function flushProjections(): void {
-    retirement.finishPending();
+    const now = config.clock();
+    if (now >= nextCleanup) {
+      nextCleanup = now + 60_000;
+      try { retirement.finishPending(); } catch { failure('', 'retirement', 'cleanup.unavailable'); }
+    }
+    const retention = now >= nextRetention;
+    if (retention) {
+      nextRetention = now + 3_600_000;
+      try { audit.retain(); } catch { failure('', 'retention', 'retention.unavailable'); }
+    }
     for (const envId of stores.listActiveEnvironmentIds()) {
       try {
         const environment = stores.getEnvironmentInfo(envId);
         if (!environment) continue;
         const db = stores.environment(envId);
+        if (retention) {
+          try { archives.maintain(envId); } catch { failure(envId, 'archive', 'archive.maintenance-failed'); }
+        }
         try { consent.flushVerification(envId); } catch { /* Local verification remains pending when its sink is unavailable. */ }
         try { maintenance.run(envId); }
         catch {
-          audit.record({ scope: { envId }, actor: { type: 'system', id: 'maintenance' }, action: 'maintenance.environment-failed',
-            targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+          failure(envId, 'maintenance', 'maintenance.environment-failed');
         }
         try { evaluator.run(envId); }
         catch {
-          audit.record({ scope: { envId }, actor: { type: 'system', id: 'evaluator' }, action: 'evaluation.environment-failed',
-            targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+          failure(envId, 'evaluator', 'evaluation.environment-failed');
         }
         const activePages = stores.registry.all<{ page_id: string }>(`SELECT DISTINCT page_id FROM host_bindings
           WHERE env_id=? AND state='active'`, [envId]).map(({ page_id }) => page_id);
@@ -72,12 +94,10 @@ export function createRuntime(config: AppConfig) {
           delivery.plan(envId);
           delivery.dispatch(envId);
         } catch {
-          audit.record({ scope: { envId }, actor: { type: 'system', id: 'delivery' }, action: 'delivery.environment-failed',
-            targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+          failure(envId, 'delivery', 'delivery.environment-failed');
         }
       } catch {
-        audit.record({ scope: { envId }, actor: { type: 'system', id: 'projector' }, action: 'projection.environment-failed',
-          targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
+        failure(envId, 'projector', 'projection.environment-failed');
       }
     }
   }

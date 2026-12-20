@@ -15,19 +15,34 @@ export interface Migration {
 export class Database {
   readonly path: string;
   readonly raw: DatabaseSync;
+  private closed = false;
   private transactionDepth = 0;
   private savepointCounter = 0;
 
   constructor(filePath: string, migrations: readonly Migration[], clock: Clock) {
     this.path = filePath;
+    let existing = false;
     if (filePath !== ':memory:') {
       const directory = path.dirname(filePath);
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const info = fs.lstatSync(filePath, { throwIfNoEntry: false });
+      existing = !!info;
+      if (info) {
+        if (!info.isFile() || info.size < 100) throw new Error('invalid existing SQLite file');
+        if (info.mode & 0o077) fs.chmodSync(filePath, 0o600);
+      } else {
+        fs.closeSync(fs.openSync(filePath, 'wx', 0o600));
+      }
     }
     this.raw = new DatabaseSync(filePath);
     try {
+      this.raw.function('uptimefinch_now', () => Math.floor(clock() / 1000));
       this.raw.exec('PRAGMA foreign_keys = ON;');
       this.raw.exec('PRAGMA busy_timeout = 5000;');
+      if (existing && migrations.length) {
+        const version = this.get<{ name: string }>('SELECT name FROM schema_migrations WHERE version=1');
+        if (version?.name !== migrations[0]?.name) throw new Error('unexpected SQLite schema');
+      }
       if (filePath !== ':memory:') this.raw.exec('PRAGMA journal_mode = WAL;');
       runMigrations(this, migrations, clock);
     } catch (error) {
@@ -55,12 +70,18 @@ export class Database {
   }
 
   transaction<T>(fn: () => T, waitForWriter = true): T {
+    if (fn.constructor.name === 'AsyncFunction') throw new TypeError('transactions must be synchronous');
+    const execute = () => {
+      const result = fn();
+      if (result && typeof (result as { then?: unknown }).then === 'function') throw new TypeError('transactions must be synchronous');
+      return result;
+    };
     if (this.transactionDepth > 0) {
       const savepoint = `sp_${++this.savepointCounter}`;
       this.raw.exec(`SAVEPOINT ${savepoint}`);
       this.transactionDepth += 1;
       try {
-        const result = fn();
+        const result = execute();
         this.raw.exec(`RELEASE ${savepoint}`);
         return result;
       } catch (error) {
@@ -76,7 +97,7 @@ export class Database {
     finally { if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;'); }
     this.transactionDepth = 1;
     try {
-      const result = fn();
+      const result = execute();
       this.raw.exec('COMMIT');
       return result;
     } catch (error) {
@@ -92,7 +113,9 @@ export class Database {
   }
 
   close(): void {
+    if (this.closed) return;
     this.raw.close();
+    this.closed = true;
   }
 }
 

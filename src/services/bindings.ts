@@ -7,6 +7,11 @@ import { atomicFile, fsyncDirectory } from '../lib/atomic-file.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { localFallback, type Binding } from './registry.ts';
 
+export function hostnameFile(input: string): string {
+  const hostname = canonicalizeHostname(input);
+  return `${hostname.length <= 250 ? hostname : sha256Hex(hostname)}.json`;
+}
+
 export function bindingIdentity(binding: Binding): string {
   const identity = [binding.hostname, binding.envId, binding.pageId, binding.id, binding.generation];
   if (binding.trial) identity.push(binding.trial);
@@ -18,7 +23,7 @@ export class PublishedBindings {
   constructor(private readonly directory: string, private readonly clock: () => number) {}
 
   private file(hostname: string) {
-    return safeDataPath(this.directory, `${canonicalizeHostname(hostname)}.json`);
+    return safeDataPath(this.directory, hostnameFile(hostname));
   }
 
   publish(binding: Binding, expires?: string): void {
@@ -27,6 +32,11 @@ export class PublishedBindings {
         (binding.trial !== undefined && !isContractId(binding.trial))) {
       throw new Error('invalid public binding');
     }
+    if (binding.hostname !== canonicalizeHostname(binding.hostname) || this.environmentClosed(binding.envId) ||
+        !this.owns(binding.hostname, binding)) throw new Error('unowned public binding');
+    const existing = this.read(binding.hostname);
+    if (existing && (existing.pageId !== binding.pageId || existing.publicKey !== binding.publicKey ||
+        existing.fallbackUrl !== localFallback(binding.fallbackUrl))) throw new Error('public audience changed');
     if (expires !== undefined) parseUtc(expires);
     ensureDirectory(this.directory);
     const file = this.file(binding.hostname);

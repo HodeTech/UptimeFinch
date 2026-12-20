@@ -11,7 +11,7 @@ import { Registry, utcNow } from '../src/services/registry.ts';
 import { StaffAccess } from '../src/services/staff.ts';
 
 const [action, ...args] = process.argv.slice(2);
-const config = loadConfigFromEnv();
+
 
 async function enroll(access: StaffAccess, orgId: string, workforce: boolean, requireReady?: () => void): Promise<void> {
   const identity = (number: number) => ({
@@ -45,13 +45,14 @@ async function enroll(access: StaffAccess, orgId: string, workforce: boolean, re
 }
 
 if (action === 'platform' && args.length === 0) {
-  const platform = createPlatformRuntime(config);
+  const platform = createPlatformRuntime();
   try {
     const db = platform.access.stores.registry;
-    db.run('INSERT OR IGNORE INTO organizations VALUES (?,?,?)', [PLATFORM_SCOPE.orgId, 'Platform operations', utcNow(config.clock)]);
+    db.run('INSERT OR IGNORE INTO organizations VALUES (?,?,?)', [PLATFORM_SCOPE.orgId, 'Platform operations', utcNow(platform.access.stores.config.clock)]);
     await enroll(platform.access, PLATFORM_SCOPE.orgId, true);
   } finally { platform.close(); }
 } else if (action === 'bulletin' && args.length === 1 && isContractId(args[0])) {
+  const config = loadConfigFromEnv();
   const stores = new StoreManager(config);
   try {
     const envId = args[0]!;
@@ -76,6 +77,7 @@ if (action === 'platform' && args.length === 0) {
   } finally { stores.close(); }
 } else if ((action === 'capacity' && args.length && args.every(isContractId)) ||
            (action === 'customer' && args.length === 1 && isContractId(args[0]) && args[0] !== PLATFORM_SCOPE.orgId)) {
+  const config = loadConfigFromEnv();
   const stores = new StoreManager(config);
   const audit = new AuditService(stores, config.clock);
   try {

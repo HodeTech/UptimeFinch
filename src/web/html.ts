@@ -249,8 +249,8 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
   const copy = COPY[lang];
   const notices = noticesHtml(read, now);
   const headline = { operational: copy.steady, degraded: copy.partial, down: copy.outage, unknown: copy.aged }[status.state];
-  const unknownDescription = status.components.every((item) => item.last === null) ? copy.waiting
-    : status.stale ? copy.stale : copy.incomplete;
+  const unknownDescription = status.stale ? copy.stale
+    : status.components.every((item) => item.last === null) ? copy.waiting : copy.incomplete;
   const context = { operational: '', degraded: `<p><a href="#affected-services">${copy.disrupted}</a></p>`,
     down: `<p>${copy.unavailable}</p>`, unknown: `<p>${unknownDescription}</p>` }[status.state];
   const affected = (component: typeof status.components[number]) => component.state === 'down' || component.state === 'degraded';
@@ -302,7 +302,6 @@ export function publicHtml(read: ReadStatus, now: number, enrollment = false): s
       <section class="health-banner" data-state="${status.state}" aria-labelledby="page-status">
       <div><h2 id="page-status" class="status" data-state="${status.state}">${headline}</h2>${context}</div>
       <dl class="health-meta"><dt>${copy.fresh}</dt><dd>${timeTag(status.generated, lang)}</dd></dl></section>
-      ${status.stale && status.state !== 'unknown' ? `<p class="measurement-note">${copy.stale}</p>` : ''}
       ${noticeSection(copy.notices, 'updates', notices.incidents)}
       <section class="section-gap" aria-labelledby="services"><div class="row"><h2 id="services">${copy.operations}</h2>
       ${daily.size ? `<details class="history-key"><summary>${copy.historyKey}</summary>${historyLegend(lang, partialHistory)}</details>` : ''}</div>
@@ -352,7 +351,7 @@ export function historyHtml(read: ReadStatus, input: {
     ${status.components.map((item) => `<option value="${escapeHtml(item.key)}"${item.key === filter ? ' selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select></div>`;
   const filters = `<div class="card history-tools">
     ${reportKey ? '' : `<nav class="segment" aria-label="${copy.historyFilter}">${tabs}</nav>`}
-    ${input.zoneError ? `<p class="alert" id="zone-error" role="alert">${copy.zoneError}</p>` : ''}
+    ${input.zoneError ? `<p class="alert" id="zone-error" tabindex="-1" autofocus>${copy.zoneError}</p>` : ''}
     <form class="filters" method="get" action="${base}"><input type="hidden" name="lang" value="${lang}">
       ${view === 'all' ? '' : `<input type="hidden" name="view" value="${view}">`}${serviceField}
       <div class="field"><label for="zone">${copy.zone}</label><input id="zone" name="zone" value="${escapeHtml(zone)}" list="timezones" maxlength="64"${input.zoneError ? ' aria-invalid="true" aria-describedby="zone-error"' : ''}>
@@ -376,6 +375,9 @@ export function historyHtml(read: ReadStatus, input: {
       ${item.amendedAt ? `<p>${timeTag(item.amendedAt, lang, zone)}</p>` : ''}
       ${item.expected !== undefined ? `<p>${copy.known} ${item.expected - (item.unknown ?? 0)} / ${item.expected}</p>` : ''}
       ${item.availability ? `<p>${copy.availability} ${escapeHtml(item.availability)}</p>` : ''}${item.coverage ? `<p>${copy.coverage} ${escapeHtml(item.coverage)}</p>` : ''}
+      ${item.degraded !== undefined ? `<p>${lang === 'tr' ? 'Kısıtlı hizmet süresi (dk)' : 'Degraded minutes'} ${item.degraded}</p>` : ''}
+      ${item.validVotes ? `<p>${lang === 'tr' ? 'Geçerli ölçüm oranı' : 'Valid probe votes'} ${escapeHtml(item.validVotes)}</p>` : ''}
+      ${item.insufficientTraffic ? `<p>${lang === 'tr' ? 'Yetersiz trafik' : 'Insufficient traffic'}</p>` : ''}
       ${item.success ? `<p>${copy.success} ${escapeHtml(item.success)}</p>` : ''}</li>`).join('')}</ul>`
       : `<p class="empty">${windows.length ? copy.noPage : copy.noHistory}</p>`}</section>`;
   const pager = page > 1 || hasOlder ? `<nav class="pager" aria-label="${copy.sequence}">

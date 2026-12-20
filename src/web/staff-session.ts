@@ -33,7 +33,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, label = 'Uptim
   const sessionCookie = config.cookieSecure ? `__Host-${cookieName}` : `${cookieName}-local`;
   const challengeCookie = `${sessionCookie}-mfa`;
   const cookieSettings = { path: '/', httpOnly: true, sameSite: 'Strict' as const, secure: config.cookieSecure };
-  configureHttp(app);
+  configureHttp(app, config.staffOrigin);
   app.use('*', async (c, next) => {
     if ((c.req.header('host') ?? new URL(c.req.url).host).toLowerCase() !== origin.host) return c.notFound();
     await next();

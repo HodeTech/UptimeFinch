@@ -33,6 +33,7 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
     const compare = target === 'launch' || target === 'team' || target === 'scale' ? PLANS[target] : undefined;
     const lines = [
       { label: 'Allocated pages', metric: 'pages' }, { label: 'Allocated hostnames', metric: 'hostnames' },
+      { label: 'Local email reservations this month (UTC)', metric: 'email' },
       { label: 'Active staff', metric: 'staff' }, { label: 'Verified subscriptions', metric: 'subscribers' },
       { label: 'Registered HTTP check series', metric: 'checks' }, { label: 'Registered aggregate scopes', metric: 'series' },
     ] as const;
@@ -133,7 +134,7 @@ export function mountCommercialView(app: Hono, access: StaffAccess, { user, staf
     try { transfer = parsePublicTransfer(field(form, 'transfer')); }
     catch (error) {
       if (!(error instanceof AppError)) throw error;
-      return c.html(staffHtml('Check the transfer file', `<p role="alert">${escapeHtml(error.message)}</p>
+      return c.html(staffHtml('Check the transfer file', `<p tabindex="-1" autofocus class="alert">${escapeHtml(error.message)}</p>
         <p><a href="${origin}/transfer">Return to public data transfer</a></p>`, session), 422);
     }
     transferTarget(c);

@@ -22,7 +22,7 @@
     "qualify:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/qualify-local.ts",
     "check:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts",
     "preview:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --serve",
-    "rehearse:education": "node --disable-warning=ExperimentalWarning --import tsx --test --test-name-pattern='education traffic|LearnStack partial loss|retirement withdraws' tests/learnstack.test.ts tests/publication.test.ts"
+    "rehearse:education": "node scripts/rehearse-education.mjs"
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",

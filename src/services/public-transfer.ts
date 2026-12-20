@@ -43,7 +43,7 @@ export function parsePublicTransfer(raw: string) {
   try { hostname = canonicalizeHostname(value.hostname); } catch { invalid(); }
   const components = value.components.map((item: unknown) => {
     const { key, label } = fields(item, ['key', 'label']);
-    if (!isContractId(key) || typeof label !== 'string' || label.length < 1 || label.length > 240) invalid();
+    if (!isContractId(key) || typeof label !== 'string' || !label.trim() || /[\p{Cc}\p{Cf}]/u.test(label) || label.length > 240) invalid();
     return { key, label };
   });
   const keys = new Set(components.map(({ key }) => key));
@@ -55,7 +55,8 @@ export function parsePublicTransfer(raw: string) {
     if (!isContractId(key) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1 ||
         !Array.isArray(affected) || !affected.length || affected.length > 50 || new Set(affected).size !== affected.length ||
         affected.some((entry) => !isContractId(entry) || !keys.has(entry)) || (lang !== 'en' && lang !== 'tr') ||
-        typeof published !== 'string' || typeof text !== 'string' || !text.length || text.length > 1000 || /[<>]|(?:https?|javascript|data):/iu.test(text) ||
+        typeof published !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 1000 ||
+        /[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t]/gu, '')) || /[<>]|\/\/|\b(?:https?|javascript|data|ftp|mailto):/iu.test(text) ||
         typeof stage !== 'string' || !EDITORIAL_STAGES.includes(stage as EditorialStage) || typeof superseded !== 'boolean' ||
         (correctionOf !== null && (typeof correctionOf !== 'number' || !Number.isSafeInteger(correctionOf) || correctionOf < 1 || correctionOf >= revision))) invalid();
     try {

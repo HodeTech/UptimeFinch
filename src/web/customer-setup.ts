@@ -4,6 +4,7 @@ import { parseOnboardingManifest, type OnboardingManifest } from '../integration
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { covers, pageFor, utcNow, type PageScope } from '../services/registry.ts';
+import { AuditService } from '../services/audit.ts';
 import type { StaffAccess } from '../services/staff.ts';
 import { escapeHtml, timeTag } from './html.ts';
 import { readForm } from './http.ts';
@@ -14,6 +15,7 @@ interface Draft { revision: number; digest: string; manifest_json: string; updat
 export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staffHtml }: ReturnType<typeof mountStaffSession>): void {
   const { stores } = access;
   const db = stores.registry;
+  const audit = new AuditService(stores, stores.config.clock);
 
   function target(c: Context) {
     const session = user(c);
@@ -59,12 +61,12 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
       <h2>${copy('Integration manifest', 'Entegrasyon manifesti')}</h2>
       <p>${copy('Save a private draft to compare it with the current page. Changes require a separate review.',
       'Mevcut sayfayla karşılaştırmak için özel taslağı kaydedin. Değişiklikler ayrı inceleme gerektirir.')}</p>
-      ${issue ? `<p id="manifest-issue" class="alert" role="alert">${escapeHtml(issue)}</p>` : ''}
+      ${issue ? `<p id="manifest-issue" class="alert" tabindex="-1" autofocus>${escapeHtml(issue)}</p>` : ''}
       ${draft ? `<p role="status">${copy('Saved draft', 'Kaydedilen taslak')} ${draft.revision} · ${timeTag(draft.updated_at, lang)}</p>` : ''}
       ${conflict ? `<details open><summary>${copy('Current saved version', 'Güncel kaydedilmiş sürüm')}</summary><pre>${escapeHtml(draft.manifest_json)}</pre></details>` : ''}
       <form id="manifest-form" method="post" action="${path}/setup?lang=${lang}">${hidden('csrf', session.csrf)}${hidden('revision', revision)}
       <div class="field"><label for="manifest">${copy('Manifest JSON', 'Manifest JSON')}</label>
-      <textarea id="manifest" name="manifest" rows="10" spellcheck="false"${issue ? ' aria-describedby="manifest-issue"' : ''} required>${escapeHtml(input)}</textarea></div>
+      <textarea id="manifest" name="manifest" rows="10" spellcheck="false"${issue ? ' aria-invalid="true" aria-describedby="manifest-issue"' : ''} required>${escapeHtml(input)}</textarea></div>
       ${conflict ? `${hidden('replaceRevision', draft.revision)}<p><label><input type="checkbox" name="confirmed" value="yes" required>
         ${copy('I reviewed the saved version', 'Kaydedilen sürümü inceledim')}</label></p>
         <button name="replace" value="yes">${copy('Replace saved version', 'Kaydedilen sürümü değiştir')}</button>
@@ -132,6 +134,8 @@ export function mountCustomerSetup(app: Hono, access: StaffAccess, { user, staff
       db.run(`INSERT INTO customer_manifest_drafts VALUES (?,?,?,?,?,?) ON CONFLICT(env_id,page_id) DO UPDATE
         SET revision=excluded.revision,digest=excluded.digest,manifest_json=excluded.manifest_json,updated_at=excluded.updated_at`,
       [scope.envId, scope.pageId, (latest?.revision ?? 0) + 1, digest, input, utcNow(stores.config.clock)]);
+      audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'setup.draft',
+        targetType: 'manifest', targetId: scope.pageId, outcome: 'allowed' }, 'registry');
       return true;
     });
     if (!updated) return render(c, page, saved(scope), input, { revision, status: 409,

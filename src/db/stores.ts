@@ -38,9 +38,8 @@ export class StoreManager {
 
   environment(envId: string): Database {
     const existing = this.envStores.get(envId);
+    if (!this.getEnvironmentInfo(envId)) throw new MissingEnvironmentError(envId);
     if (existing) return existing;
-    const info = this.getEnvironmentInfo(envId);
-    if (!info) throw new MissingEnvironmentError(envId);
     const filePath = envDatabasePath(this.config, envId);
     if (!fs.existsSync(filePath) && this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND ready_at IS NOT NULL', [envId])) {
       throw new MissingEnvironmentError(envId);
@@ -55,7 +54,7 @@ export class StoreManager {
     const existing = this.envStores.get(envId);
     if (existing) return existing.all<T>(query, params);
     const db = new DatabaseSync(envDatabasePath(this.config, envId), { readOnly: true });
-    try { return db.prepare(query).all(...params) as T[]; }
+    try { db.exec('PRAGMA busy_timeout=5000'); return db.prepare(query).all(...params) as T[]; }
     finally { db.close(); }
   }
 

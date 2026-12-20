@@ -302,8 +302,10 @@ export class CommercialAccounts {
     try { subscribers = verifiedSubscriptions(this.stores, orgId); } catch { /* A partial count would hide the missing store. */ }
     let evidence: SourceReservation[] | undefined;
     try { evidence = evidenceReservations(this.stores, orgId, this.stores.config.clock()); } catch { /* Recover the store before comparing evidence limits. */ }
+    const email = this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM mail_reservations WHERE org_id=? AND period=?',
+      [orgId, this.now.slice(0, 7)])!.n;
     return { agreement, plan, recurringCents: agreement.kind === 'sponsor' ? 0 : plan.monthlyCents,
-      growth: canGrow(this.stores, agreement), usage: { pages: hosts?.pages ?? 0, hostnames: hosts?.hostnames ?? 0, staff, subscribers,
+      growth: canGrow(this.stores, agreement), usage: { email, pages: hosts?.pages ?? 0, hostnames: hosts?.hostnames ?? 0, staff, subscribers,
         checks: evidence && new Set(evidence.filter(({ kind }) => kind === 'probe').map(({ key }) => key)).size,
         series: evidence && new Set(evidence.filter(({ kind }) => kind === 'traffic').map(({ key }) => key)).size } };
   }

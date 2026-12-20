@@ -7,6 +7,7 @@
 | [hono](https://www.npmjs.com/package/hono) | 5.0.3 | HTTP routing on the Workers-compatible adapter | MIT | No fork; routing only, no mutable authority |
 | [@hono/node-server](https://www.npmjs.com/package/@hono/node-server) | 2.1.13 | Node HTTP adapter for local reference serving | MIT | Local reference only |
 | [typescript](https://www.npmjs.com/package/typescript) | 7.1.2 | Type checking and compiler | Apache-2.0 | Development only; `noEmit`; platform-specific optional packages |
+| [esbuild](https://www.npmjs.com/package/esbuild) | 0.28.2 | Bundle the Linux reader and private test services | MIT | Direct development dependency with platform-specific binaries |
 | [tsx](https://www.npmjs.com/package/tsx) | 4.23.16 | TypeScript execution for local server/tests | MIT | Development only; pulls `esbuild` 0.28.2 with platform-specific optional binary and install script |
 | [@types/node](https://www.npmjs.com/package/@types/node) | 22.20.8 | Node 22 type definitions | MIT | Development only; matches the Node 22 engine line |
 | [oxlint](https://www.npmjs.com/package/oxlint) | 1.98.0 | Fast lint checks | MIT | Development only; platform-specific optional binary |
@@ -14,7 +15,7 @@
 ## Runtime and lockfile policy
 
 - Target Node 22 (`>=22.13.0 <23`). The reference uses the built-in `node:sqlite` module, which is marked experimental on Node 22 and requires suppressing only the `ExperimentalWarning` in scripts. If Node 22 is upgraded or `node:sqlite` changes incompatibly, replace it behind the database wrapper with a vetted pinned SQLite driver; never silently change storage behavior.
-- `package-lock.json` pins integrity hashes for every package. Install with `npm ci` in clean verification. Review new dependencies, install scripts and platform binaries before adding them.
+- `package-lock.json` pins integrity hashes for every package. Install with `npm ci --ignore-scripts` in clean verification. Review new dependencies, install scripts and platform binaries before adding them.
 - Purpose-scoped application keys are derived with HKDF labels from one operator-supplied local master secret for this synthetic harness; production must use separate managed keys per purpose, environment and rotation interval. Never commit `.env` or a real secret.
 - Browser checks may add pinned Playwright and axe development dependencies in a later step; record version, license, browser cache requirements and removal path here when added.
 - No Gatus, OpenStatus, Uptime Kuma or other reference code or assets are imported. Gatus remains a qualification candidate only after separate license and runtime review.

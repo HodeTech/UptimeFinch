@@ -7,7 +7,7 @@ import type { Consent } from '../services/consent.ts';
 import { bindingIdentity } from '../services/bindings.ts';
 import type { Binding } from '../services/registry.ts';
 import { SnapshotFiles } from '../services/snapshots.ts';
-import { configureHttp } from './http.ts';
+import { clientNetwork, configureHttp } from './http.ts';
 import { documentHtml, escapeHtml, historyHtml, publicHeader, publicHtml, type HistoryView } from './html.ts';
 import { submitEnrollment, subscriptionHtml } from './consent.ts';
 
@@ -15,10 +15,29 @@ export interface BindingLookup {
   find(hostname: string): Binding | undefined;
 }
 
-export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>, bindings: BindingLookup, consent?: Consent): Hono {
+export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'> & { trustedProxy?: boolean }, bindings: BindingLookup, consent?: Consent): Hono {
   const app = new Hono();
   const files = new SnapshotFiles(config.snapshotDir, config.clock);
   configureHttp(app);
+  const clients = new Map<string, number[]>();
+  app.use('*', async (c, next) => {
+    const host = hostnameFromHostHeader(c.req.header('host') ?? new URL(c.req.url).host);
+    if (!host || !['GET', 'HEAD'].includes(c.req.method)) return next();
+    const key = `${host}/${clientNetwork(c, config)}`;
+    // Use elapsed wall time even when a synthetic snapshot has a frozen evidence clock.
+    const now = Date.now();
+    const times = (clients.get(key) ?? []).filter(at => now - at < 60_000);
+    const wait = Math.max((times.at(-30) ?? 0) + 10_000, (times.at(-120) ?? 0) + 60_000) - now;
+    if (wait > 0) {
+      c.header('Retry-After', String(Math.ceil(wait / 1000)));
+      return c.req.path.startsWith('/v1/') ? c.json({ error: 'throttled' }, 429)
+        : c.text(c.req.query('lang') === 'tr' ? 'Lütfen biraz sonra tekrar deneyin.' : 'Please try again shortly.', 429);
+    }
+    clients.delete(key);
+    if (clients.size >= 10_000) clients.delete(clients.keys().next().value!);
+    clients.set(key, [...times, now]);
+    return next();
+  });
   app.get('/', (c) => respond(c, false));
   app.get('/v1/status', (c) => respond(c, true));
   app.get('/history', (c) => respond(c, false));
@@ -59,7 +78,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
         const requested = c.req.query('component');
         const selected = read.status.components.find((item) => item.key === requested)?.key;
         return c.html(subscriptionHtml(read.title, lang, read.status.components, {
-          selected, unavailableSelection: !!requested && selected === undefined, fallback: binding.fallbackUrl, brand: read.brand,
+          selection: new URL(c.req.url).searchParams, selected, unavailableSelection: !!requested && selected === undefined, fallback: binding.fallbackUrl, brand: read.brand,
         }));
       }
       const component = c.req.param('key');

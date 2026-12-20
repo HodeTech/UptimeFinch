@@ -3,6 +3,9 @@ import { canonicalizeHostname } from '../domain/domains.ts';
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
+import type { AuditService } from './audit.ts';
+import type { StaffAccess } from './staff.ts';
+import { isReservedServiceHost, pageFor } from './registry.ts';
 import type { Binding } from './registry.ts';
 import { bindingIdentity, PublishedBindings } from './bindings.ts';
 import { outsideReadback } from './domains.ts';
@@ -30,9 +33,9 @@ export interface CandidateInput {
 }
 
 export function localCandidate(input: CandidateInput) {
-  if (!/^[a-f0-9]{7,64}$/u.test(input.revision) || !isContractId(input.fixture) || !isContractId(input.map) ||
+  if (input.method !== 'M1' || !/^[a-f0-9]{7,64}$/u.test(input.revision) || !isContractId(input.fixture) || !isContractId(input.map) ||
       new Set(input.evidence.map((row) => row.case)).size !== input.evidence.length ||
-      input.evidence.some((row) => !JOINT_CASES.includes(row.case) || !row.source.trim())) {
+      input.evidence.some((row) => typeof row.passed !== 'boolean' || !JOINT_CASES.includes(row.case) || !row.source.trim())) {
     throw new AppError(422, 'invalid', 'candidate evidence must identify unique scoped fixtures');
   }
   const cases = JOINT_CASES.map((caseId) => {
@@ -52,6 +55,9 @@ export type LocalCandidate = ReturnType<typeof localCandidate>;
 
 export async function rehearseOpening(input: {
   candidate: LocalCandidate;
+  staff: StaffAccess;
+  audit: AuditService;
+  sessionToken: string;
   authority: { mode: 'local-synthetic'; candidateId: string; expectedHost: string; authorizedBy: string };
   bindings: PublishedBindings;
   next: Binding;
@@ -60,13 +66,34 @@ export async function rehearseOpening(input: {
   sendsHeld: () => boolean;
 }) {
   const { candidate, authority, next, bindings } = input;
+  const stores = input.staff.stores;
+  const verified = localCandidate({ ...candidate, evidence: candidate.cases.map(row => ({
+    case: row.case, source: row.source ?? 'missing', passed: row.local === 'passed',
+  })) });
   const fallback = new URL(next.fallbackUrl);
-  if (authority.mode !== 'local-synthetic' || authority.candidateId !== candidate.id || authority.expectedHost !== next.hostname ||
+  if (!verified.localReady || verified.id !== candidate.id || authority.mode !== 'local-synthetic' || authority.candidateId !== candidate.id || authority.expectedHost !== next.hostname ||
       !isContractId(authority.authorizedBy) || !candidate.localReady || !next.hostname.endsWith('.localhost') ||
       canonicalizeHostname(next.hostname) !== next.hostname || next.hostname.endsWith('-bulletin.localhost') ||
       !fallback.hostname.endsWith('-bulletin.localhost') || fallback.pathname !== '/' || !input.sendsHeld()) {
     throw new AppError(403, 'scope', 'local opening authorization and a complete synthetic candidate are required');
   }
+  function authorize() {
+    const current = pageFor(stores, next.envId, next.pageId);
+    const actor = input.staff.authenticate(input.sessionToken, false);
+    const row = stores.registry.get(`SELECT 1 FROM host_bindings WHERE state='active' AND id=? AND env_id=? AND page_id=?
+      AND generation=? AND hostname=? AND public_key=? AND fallback_url=? AND proof_verified_at IS NULL`,
+    [next.id, next.envId, next.pageId, next.generation, next.hostname, next.publicKey, next.fallbackUrl]);
+    if (!current || !row || isReservedServiceHost(stores, next.hostname) || next.expiresAt || next.trial ||
+        actor.userId !== authority.authorizedBy || !bindings.owns(next.hostname, next) ||
+        !stores.environment(next.envId).get('SELECT 1 FROM send_authority WHERE id=1 AND enabled=0')) {
+      throw new AppError(403, 'scope', 'current synthetic opening authority is required');
+    }
+    input.staff.requireGrant(actor, current.scope, ['communications_owner']);
+    return current.scope;
+  }
+  const scope = authorize();
+  const record = (outcome: 'allowed' | 'denied') => input.audit.record({ scope, action: 'opening.rehearse',
+    actor: { type: 'staff', id: authority.authorizedBy }, targetType: 'candidate', targetId: verified.id, outcome }, 'registry');
   if (bindings.trialFor(next.hostname)) throw new AppError(409, 'conflict', 'a rehearsal already owns this host');
   const previous = bindings.find(next.hostname);
   if (previous && (previous.envId !== next.envId || previous.pageId !== next.pageId)) {
@@ -81,6 +108,8 @@ export async function rehearseOpening(input: {
     if (!ownsTrial() || !bindings.find(next.hostname) || reads.some((row) => row.main !== 'fresh' || row.fallback !== 'readable') || !input.sendsHeld()) {
       throw new AppError(409, 'conflict', 'opening readback or held send state failed');
     }
+    authorize();
+    record('allowed');
     bindings.publish({ ...trial, trial: undefined }, trial.expiresAt ?? undefined);
     return { opened: true as const, reads, sendsHeld: true, externalOpening: 'held' as const };
   } catch (error) {
@@ -88,6 +117,7 @@ export async function rehearseOpening(input: {
       if (previous) bindings.publish(previous, previous.expiresAt ?? undefined);
       else bindings.withdraw(next.hostname);
     }
+    record('denied');
     throw error;
   }
 }

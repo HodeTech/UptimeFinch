@@ -1,9 +1,11 @@
 import path from 'node:path';
+import { canonicalizeHostname, isLoopbackOrigin } from './domain/domains.ts';
 
 export type Clock = () => number;
 
 export interface AppConfig {
   bindHost: string;
+  trustedProxy: boolean;
   port: number;
   dataDir: string;
   registryDbPath: string;
@@ -38,6 +40,7 @@ export const DEFAULT_HOST_REPROVE_MS = 90 * 24 * 60 * 60_000;
 
 export interface ConfigOverrides {
   bindHost?: string;
+  trustedProxy?: boolean;
   port?: number;
   dataDir?: string;
   bulletinDir?: string;
@@ -49,10 +52,27 @@ export interface ConfigOverrides {
   cookieSecure?: boolean;
 }
 
+function configuredPath(value: string): string {
+  if (!value.trim()) throw new Error('empty storage path');
+  return path.resolve(value);
+}
+
+function proxySetting(value: string | undefined) {
+  if (value === undefined || value === '0') return false;
+  if (value !== '1') throw new Error('invalid trusted proxy setting');
+  return true;
+}
+
+/** Only pass the configured service host or a resolved, active binding. */
+export function publicOrigin(config: Pick<AppConfig, 'port' | 'trustedProxy'>, hostname: string): string {
+  const host = canonicalizeHostname(hostname);
+  return config.trustedProxy ? 'https://' + host : new URL('http://' + host + ':' + config.port).origin;
+}
+
 export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
-  const dataDir = path.resolve(overrides.dataDir ?? './data');
+  const dataDir = configuredPath(overrides.dataDir ?? './data');
   const staffOrigin = overrides.staffOrigin ?? 'http://localhost:8787';
-  const platformHostname = overrides.platformHostname ?? 'admin.uptimefinch.localhost';
+  const platformHostname = overrides.platformHostname ?? '127.0.0.1';
   const secret = overrides.secret;
   if (!secret || secret.length < 16) {
     throw new Error('UPTIMEFINCH_SECRET must be at least 16 characters');
@@ -69,8 +89,7 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
   if (parsedOrigin.origin !== staffOrigin || !['http:', 'https:'].includes(parsedOrigin.protocol)) {
     throw new Error('UPTIMEFINCH_STAFF_ORIGIN must be an HTTP origin');
   }
-  const loopbackHttp = parsedOrigin.protocol === 'http:' && (parsedOrigin.hostname === 'localhost' ||
-    parsedOrigin.hostname === '127.0.0.1' || parsedOrigin.hostname.endsWith('.localhost'));
+  const loopbackHttp = isLoopbackOrigin(staffOrigin);
   if (!loopbackHttp && parsedOrigin.protocol !== 'https:') throw new Error('staff origin requires HTTPS');
   if (overrides.cookieSecure === false && !loopbackHttp) throw new Error('insecure staff cookie requires loopback');
   const bindHost = overrides.bindHost ?? '127.0.0.1';
@@ -80,6 +99,7 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
   const cookieSecure = overrides.cookieSecure ?? !loopbackHttp;
   return {
     bindHost,
+    trustedProxy: overrides.trustedProxy ?? false,
     port,
     dataDir,
     registryDbPath: path.join(dataDir, 'registry.sqlite'),
@@ -88,8 +108,8 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
     archiveDir: path.join(dataDir, 'archive'),
     mailDir: path.join(dataDir, 'mail'),
     suppressionDbPath: path.join(dataDir, 'suppression.sqlite'),
-    bulletinDir: path.resolve(overrides.bulletinDir ?? path.join(dataDir, 'bulletin')),
-    serviceHost: overrides.serviceHost ?? 'status-service.localhost',
+    bulletinDir: configuredPath(overrides.bulletinDir ?? path.join(dataDir, 'bulletin')),
+    serviceHost: canonicalizeHostname(overrides.serviceHost ?? 'status-service.localhost'),
     staffOrigin,
     platformHostname,
     secret,
@@ -109,7 +129,8 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
 export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return createConfig({
     bindHost: env.UPTIMEFINCH_BIND_HOST,
-    port: env.UPTIMEFINCH_PORT ? Number(env.UPTIMEFINCH_PORT) : undefined,
+    trustedProxy: proxySetting(env.UPTIMEFINCH_TRUSTED_PROXY),
+    port: env.UPTIMEFINCH_PORT !== undefined ? Number(env.UPTIMEFINCH_PORT) : undefined,
     dataDir: env.UPTIMEFINCH_DATA_DIR,
     bulletinDir: env.UPTIMEFINCH_BULLETIN_DIR,
     serviceHost: env.UPTIMEFINCH_SERVICE_HOST,
@@ -127,12 +148,12 @@ export function envDatabasePath(config: AppConfig, envId: string): string {
 }
 
 export function loadReaderConfig(env: NodeJS.ProcessEnv = process.env) {
-  const dataDir = path.resolve(env.UPTIMEFINCH_DATA_DIR ?? './data');
+  const dataDir = configuredPath(env.UPTIMEFINCH_DATA_DIR ?? './data');
   const bindHost = env.UPTIMEFINCH_BIND_HOST ?? '127.0.0.1';
-  const port = env.UPTIMEFINCH_PORT ? Number(env.UPTIMEFINCH_PORT) : 8787;
+  const port = env.UPTIMEFINCH_PORT !== undefined ? Number(env.UPTIMEFINCH_PORT) : 8787;
   if (bindHost !== '127.0.0.1' && bindHost !== '::1') throw new Error('reference runtime binds only to loopback');
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('invalid listen port');
-  return { bindHost, port, snapshotDir: path.join(dataDir, 'snapshots'),
+  return { bindHost, port, trustedProxy: proxySetting(env.UPTIMEFINCH_TRUSTED_PROXY), snapshotDir: path.join(dataDir, 'snapshots'),
     publicBindingsDir: path.join(dataDir, 'public-bindings'),
-    bulletinDir: path.resolve(env.UPTIMEFINCH_BULLETIN_DIR ?? path.join(dataDir, 'bulletin')), clock: Date.now };
+    bulletinDir: configuredPath(env.UPTIMEFINCH_BULLETIN_DIR ?? path.join(dataDir, 'bulletin')), clock: Date.now };
 }

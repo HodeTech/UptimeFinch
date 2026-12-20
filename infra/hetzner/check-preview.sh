@@ -2,12 +2,12 @@
 # Run on the operator workstation. Do not enable shell tracing or follow redirects.
 set -eu
 umask 077
-mode=${1:-reader-only}
+mode=${1:-commercial}
 case "$mode" in
   reader-only|commercial) ;;
   *) echo 'Usage: check-preview.sh [reader-only|commercial]' >&2; exit 2 ;;
 esac
-dir=${RELAVIUM_PREVIEW_CREDENTIALS:-"$HOME/.config/relavium-test"}
+dir=${UPTIMEFINCH_PREVIEW_CREDENTIALS:-"$HOME/.config/uptimefinch-test"}
 base=https://test-status.uptimefinch.com
 login=${UPTIMEFINCH_PREVIEW_NETRC:-"$dir/uptimefinch.netrc"}
 test -r "$login" || { echo 'Missing private preview login' >&2; exit 1; }
@@ -46,5 +46,6 @@ for app in management admin; do
   case "$mode" in
     reader-only) check 503 /staff/login --netrc-file "$dir/uptimefinch-$app.netrc" ;;
     commercial) check 200 /staff/login --netrc-file "$dir/uptimefinch-$app.netrc" ;;
+    *) exit 2 ;;
   esac
 done

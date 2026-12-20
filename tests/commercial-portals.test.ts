@@ -74,10 +74,18 @@ test('workforce and customer portals rehearse private setup through separate ses
   }) });
   assert.equal(rejected.status, 422);
   assert.equal(db.get('SELECT id FROM platform_setup_requests'), undefined);
+  const expired = await backOffice.request(`${adminOrigin}/staff/setup?lang=tr`, { method: 'POST', headers: { origin: adminOrigin },
+    body: new URLSearchParams({ reference: 'draft-case', manifest: '<draft>', password: 'never-render', csrf: 'never-render' }) });
+  assert.equal(expired.status, 401);
+  const expiredHtml = await expired.text();
+  assert.match(expiredHtml, /Tekrar giriş yapın[\s\S]*&lt;draft&gt;/u);
+  assert.doesNotMatch(expiredHtml, /never-render/u);
   const saved = await backOffice.request(`${adminOrigin}/staff/setup`, { method: 'POST', headers: actor, body: new URLSearchParams({
     csrf: author.session.csrf, reference: 'review-case', manifest: file,
   }) });
   assert.equal(saved.status, 303);
+  const reviewTr = await backOffice.request(`${url}?lang=tr`, { headers: verifier });
+  assert.match(await reviewTr.text(), /Onayla ve çalışma alanını hazırla/u);
   const details = await backOffice.request(url, { headers: verifier });
   assert.equal(details.headers.get('cache-control'), 'no-store');
   assert.match(await details.text(), /Approve and prepare workspace/u);
@@ -230,6 +238,21 @@ test('workforce and customer portals rehearse private setup through separate ses
   const orphan = await configure({ action: 'group', group: group.key, en: 'Attempted label', tr: 'Denenen grup', keys: manifest.components[0]!.key, version: '2' });
   assert.equal(orphan.status, 412);
   assert.match(await orphan.text(), /Kaydedilmemiş grubunuz[\s\S]*Attempted label[\s\S]*Denenen grup/u);
+  runtime.domains.suspend(owner.session, scope, binding.id);
+  now += 86_400_000;
+  const oneAgain = await login(runtime.staff, account);
+  const twoAgain = await login(runtime.staff, other);
+  runtime.staff.reverify(oneAgain.session, totpCode(account.totpSecret, now));
+  runtime.staff.reverify(twoAgain.session, totpCode(other.totpSecret, now));
+  const renewed = runtime.domains.renewChallenge(oneAgain.session, scope, binding.id);
+  runtime.domains.prove(oneAgain.session, scope, binding.id, { a: renewed.challenge, b: renewed.challenge });
+  runtime.domains.prepare(oneAgain.session, scope, binding.id, { zoneControlled: true, hostname: manifest.page.hostname,
+    expiresAt: '2026-12-04T00:00:00Z' });
+  const reopen = runtime.domains.change(scope, binding.id, 'activate');
+  const renewal = runtime.controls.request(oneAgain.session, reopen);
+  runtime.controls.approve(twoAgain.session, renewal, reopen);
+  assert.throws(() => runtime.domains.activate(oneAgain.session, scope, binding.id, renewal), /independent bulletin/u);
+  assert.equal((await reader.request(statusOrigin)).status, 404);
 });
 
 test('initial customer custody rolls back failed file staging and supports two independent recovery codes', async (t) => {

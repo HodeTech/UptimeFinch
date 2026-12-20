@@ -61,11 +61,15 @@ export class Retirement {
     this.stores.registry.transaction(() => {
       const scope = this.privacyScope(session, envId);
       this.staff.requireFresh(session);
-      const request = this.stores.environment(envId).get<{ page_id: string }>(`UPDATE privacy_requests SET reviewed_at=?,reviewer_id=?
+      const environment = this.stores.environment(envId);
+      environment.transaction(() => {
+        const request = environment.get<{ page_id: string }>(`UPDATE privacy_requests SET reviewed_at=?,reviewer_id=?
         WHERE id=? AND reviewed_at IS NULL RETURNING page_id`, [this.stores.config.clock(), session.userId, requestId]);
-      if (!request) throw new AppError(404, 'missing', 'deletion request unavailable');
-      this.audit.record({ scope: { ...scope, pageId: request.page_id }, actor: { type: 'staff', id: session.userId },
-        action: 'retirement.deletion-reviewed', targetType: 'privacy-request', targetId: requestId, outcome: 'allowed' }, 'registry');
+        if (!request) throw new AppError(404, 'missing', 'deletion request unavailable');
+        this.audit.record({ scope: { ...scope, pageId: request.page_id }, actor: { type: 'staff', id: session.userId },
+          action: 'retirement.deletion-reviewed', targetType: 'privacy-request', targetId: requestId,
+          outcome: 'allowed', detail: { purpose: 'deletion-review' } });
+      });
     });
   }
 

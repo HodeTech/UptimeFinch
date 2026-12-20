@@ -2,6 +2,14 @@
 # Run from a tested checkout. Export only the read-only fixture into a fresh tree.
 set -euo pipefail
 umask 077
+revision=$(git rev-parse --verify HEAD)
+require_clean() {
+  local changes current
+  changes=$(git status --porcelain --untracked-files=all)
+  current=$(git rev-parse --verify HEAD)
+  [[ -z "$changes" && "$current" == "$revision" ]] || { echo 'Package a clean committed revision only.' >&2; exit 1; }
+}
+require_clean
 archive=${1:?Provide a new .tar path}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -9,6 +17,7 @@ node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --ex
 node_modules/.bin/esbuild scripts/preview-reader.ts --bundle --format=esm --platform=node \
   --target=node22 --outfile="$stage/reader.mjs"
 node --check "$stage/reader.mjs"
+require_clean
 python3 -B - "$stage" "$archive" <<'PY'
 import json
 from pathlib import Path

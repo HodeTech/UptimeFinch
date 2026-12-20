@@ -9,7 +9,7 @@ Write English Markdown with relative links, descriptive headings, kebab-case top
 The local portable reference implementation requires Node 22.13 or later.
 
 ```sh
-npm install
+npm ci --ignore-scripts
 npm run typecheck
 npm run lint
 npm test

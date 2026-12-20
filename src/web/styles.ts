@@ -28,7 +28,7 @@ footer { border-top: 1px solid var(--line); }
 }
 .navlinks a, .locale a, .segment a { color: var(--muted); text-decoration: none; }
 .navlinks a:hover, .locale a:hover, .segment a:hover { color: var(--primary); background: var(--quiet); }
-.navlinks a[aria-current="page"], .locale a[aria-current="page"], .segment a[aria-current="page"] { color: #1d513e; background: #e6eee5; }
+.navlinks a[aria-current="page"], .locale a[aria-current="page"], .segment a[aria-current="page"] { color: #1d513e; background: #e6eee5; box-shadow: inset 0 -3px var(--primary); }
 .footer-links { justify-content: flex-start; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; min-inline-size: 0; overflow-wrap: anywhere; text-decoration: none; font-weight: 700; color: var(--ink); letter-spacing: -.02em; }
 .masthead .brand { max-inline-size: 16rem; }
@@ -138,7 +138,7 @@ time { white-space: normal; font-variant-numeric: tabular-nums; }
 .day-strip > .up { background-color: #16886a; }
 .day-strip > .impaired { background-color: #ae700f; }
 .day-strip > .outage { background-color: #bd3848; }
-.day-strip > .no-data { background-color: #d7e0e2; outline: 1px solid #81959a; outline-offset: -1px; }
+.day-strip > .no-data { background-color: #d7e0e2; outline: 1px solid #536b71; outline-offset: -1px; }
 .day-strip > .partial-day { background-image: repeating-linear-gradient(135deg, transparent 0 4px, #ffffffa6 4px 6px); }
 .history-narrow { display: none; }
 .day-legend { gap: .35rem; }
@@ -170,7 +170,7 @@ button, .button {
   background: var(--primary); color: #fff; font: inherit; font-weight: 680; cursor: pointer; text-decoration: none;
 }
 button:hover, .button:hover { color: #fff; background: #0d4f45; }
-.button.secondary, button.secondary { color: #19574f; background: #fff; border-color: #a8c6c3; }
+.button.secondary, button.secondary { color: #19574f; background: #fff; border-color: #688780; }
 .button.secondary:hover, button.secondary:hover { background: #eaf3f1; }
 .inline { display: inline; }
 .alert { border-radius: 10px; border-inline-start: 3px solid #a72d40; background: #fceef1; color: #781c2c; padding: .7rem .9rem; }

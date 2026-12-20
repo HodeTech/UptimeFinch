@@ -187,6 +187,11 @@ try {
     { key: 'service', url: `${statusOrigin}/components/gateway?lang=tr&zone=Europe%2FIstanbul`, heading: 'Yönetilen ağ geçidi hazırlığı', lang: 'tr', marker: 'Bu hizmeti takip et' },
     { key: 'history', url: `${statusOrigin}/history?lang=tr`, heading: 'Geçmiş', lang: 'tr', marker: 'Olay ve bakım geçmişi' },
     { key: 'subscribe', url: `${statusOrigin}/subscribe?lang=tr&component=family-a`, heading: 'E-posta güncellemeleri', lang: 'tr', marker: 'Sentetik e-posta adresi' },
+    { key: 'setup-en', url: `${staffOrigin}${workspace}/setup`, heading: 'Integration setup', lang: 'en', marker: 'Integration manifest' },
+    { key: 'setup-tr', url: `${staffOrigin}${workspace}/setup?lang=tr`, heading: 'Entegrasyon kurulumu', lang: 'tr', marker: 'Entegrasyon manifesti' },
+    { key: 'appearance-en', url: `${staffOrigin}${workspace}/presentation`, heading: 'Page appearance', lang: 'en', marker: 'Brand' },
+    { key: 'appearance-tr', url: `${staffOrigin}${workspace}/presentation?lang=tr`, heading: 'Sayfa görünümü', lang: 'tr', marker: 'Marka' },
+    { key: 'transfer', url: `${staffOrigin}${workspace}/transfer`, heading: 'Public data transfer', lang: 'en', marker: 'Export visible content' },
     { key: 'staff-login', url: `${staffOrigin}/staff/login`, heading: 'Staff sign-in', lang: 'en', marker: 'Continue to verification' },
     { key: 'staff-workspace', url: `${staffOrigin}${workspace}`, heading: 'Relavium service status', lang: 'en', marker: 'Prepare an update' },
   ];
@@ -339,7 +344,10 @@ try {
   await evaluate('document.querySelector("#password").focus()');
   await call('Input.insertText', { text: 'incorrect-fixture-password' });
   await keyStroke('Enter', 'Enter', 13, '\r');
-  await expectBrowserState('document.querySelector("[role=alert]")?.textContent', 'Check your staff email and password.');
+  await expectBrowserState('document.querySelector("#auth-error")?.textContent', 'Check your staff email and password.');
+  assert.equal(await evaluate('document.activeElement?.id'), 'auth-error');
+  assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-describedby")'), 'auth-error');
+  assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-invalid")'), 'true');
   assert.equal(await evaluate('document.querySelector("#email").value'), alternate.email);
   assert.equal(await evaluate('document.querySelector("#password").value'), '');
   await evaluate('document.querySelector("#password").focus()');

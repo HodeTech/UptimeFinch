@@ -1,3 +1,4 @@
+import { activateFixtureBinding } from '../scripts/fixture-binding.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +30,7 @@ async function rehearse(manifests: readonly OnboardingManifest[]) {
         const request = `rehearsal-${index + 1}`;
         const placement = provisionOnboardingPage(runtime.registry, request, manifest);
         assert.deepEqual(provisionOnboardingPage(runtime.registry, request, manifest), placement);
-        runtime.registry.activateFixtureBinding(placement.scope);
+        activateFixtureBinding(runtime.stores, placement.scope);
         return registerOnboardingFixture(runtime.registry, runtime.intake, manifest, placement.scope, start);
       });
       const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));

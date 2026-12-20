@@ -36,9 +36,35 @@ jobs:
       - name: Verify the reference implementation and build the synthetic reader
         run: |
           set -euo pipefail
-          npm ci
-          npm run check
+          npm ci --ignore-scripts
+          npm run qualify:local
+          npm run rehearse:education
+          npm run onboarding:check -- --rehearse fixtures/onboarding/{relavium,learnstack}.json
+          UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:ui
+          node website/build.mjs
+          node --test website/check.mjs
           bash infra/hetzner/package-preview.sh "$RUNNER_TEMP/test.tar"
+          mkdir "$RUNNER_TEMP/portals"
+          bash infra/hetzner/package-commercial-test.sh "$RUNNER_TEMP/portals"
+      - name: Check workflows, units and private portal installation
+        run: |
+          set -euo pipefail
+          shellcheck infra/hetzner/*.sh
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          for unit in infra/hetzner/*.service; do
+            # Runner has the pinned Node executable at a different path.
+            sed "s|^ExecStart=/opt/relavium-previews/node-v22.23.1/bin/node |ExecStart=$(command -v node) |" "$unit" > "$RUNNER_TEMP/$(basename "$unit")"
+          done
+          systemd-analyze verify --man=no "$RUNNER_TEMP"/*.service
+          docker run --rm --network none --hostname catalog-prod-01 \
+            -v "$RUNNER_TEMP/portals:/package:ro" -v "$PWD/infra/hetzner/check-portals.sh:/check.sh:ro" \
+            node:22.23.1-bookworm bash /check.sh
+          docker run --rm --network none --entrypoint sh -v "$PWD/infra/hetzner/uptimefinch-test.caddy:/etc/caddy/Caddyfile:ro" caddy:2.10.2 -ec '
+            mkdir -p /etc/caddy/private
+            for name in uptimefinch-test uptimefinch-management-test uptimefinch-admin-test; do
+              echo "demo $(caddy hash-password --plaintext synthetic)" > "/etc/caddy/private/$name.users"
+            done
+            caddy validate --config /etc/caddy/Caddyfile'
       - name: Record exact release bytes
         id: bundle
         run: |

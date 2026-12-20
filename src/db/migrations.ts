@@ -1,3 +1,6 @@
+import { evidenceSql } from './evidence-migrations.ts';
+import { identitySql, auditGuardSql } from './identity-migrations.ts';
+import { deliverySql, suppressionRegistrySql } from './delivery-migrations.ts';
 import type { Migration } from './database.ts';
 
 const AUDIT_TABLE = `
@@ -366,6 +369,8 @@ CREATE TABLE commercial_billing_events (
       );
       CREATE INDEX local_fixture_receipts_page ON local_fixture_receipts(env_id,page_id,received);`,
   },
+  { version: 19, name: 'staff_identity_and_custody', sql: identitySql },
+  { version: 20, name: 'suppression_and_mail_quota', sql: suppressionRegistrySql },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
@@ -893,4 +898,7 @@ CREATE TABLE delivery_feedback (
     name: 'delivery_enrollment_epoch',
     sql: `ALTER TABLE delivery_intents ADD COLUMN enrollment_epoch INTEGER NOT NULL DEFAULT 1;`,
   },
+  { version: 18, name: 'audit_protection', sql: auditGuardSql },
+  { version: 19, name: 'verification_and_delivery', sql: deliverySql },
+  { version: 20, name: 'editorial_and_evidence', sql: evidenceSql },
 ];

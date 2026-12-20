@@ -7,7 +7,7 @@ import { formatUtc } from '../domain/time.ts';
 import { AppError } from '../lib/errors.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import type { AuditService } from './audit.ts';
-import { PublishedBindings } from './bindings.ts';
+import { hostnameFile, PublishedBindings } from './bindings.ts';
 import { admitInitialPage } from './commercial.ts';
 
 export interface Scope {
@@ -158,7 +158,7 @@ export class Registry {
   }
 
   /** Offline initialization of owned synthetic data. Domain qualification uses a separate lifecycle. */
-  seedPage(input: SyntheticPage): PageScope {
+  seedPage(input: SyntheticPage, afterSeed?: (scope: PageScope) => void): PageScope {
     const page = this.normalize(input);
     const { orgId, productId, envId } = page;
     const db = this.stores.registry;
@@ -168,8 +168,11 @@ export class Registry {
       this.requireUnreservedHosts(page);
       this.registerScope(page, at);
       if (!this.stores.getActiveEnvironmentInfo(envId)) throw new AppError(409, 'conflict', 'environment unavailable');
-      this.initializePage(scope, page, at);
-      this.insertBinding(`binding-${randomUUID()}`, scope, page, at, 'active');
+      this.stores.environment(envId).transaction(() => {
+        this.initializePage(scope, page, at);
+        this.insertBinding(`binding-${randomUUID()}`, scope, page, at, 'active');
+        afterSeed?.(scope);
+      });
     });
     return scope;
   }
@@ -229,7 +232,7 @@ export class Registry {
       const bindingId = `binding-${randomUUID()}`;
       const fallback = new URL(page.fallbackUrl);
       if (!this.published.owns(page.hostname, { envId, id: bindingId, generation: 1 }) ||
-          statSync(safeDataPath(this.stores.config.bulletinDir, 'public', `${fallback.hostname}.json`), { throwIfNoEntry: false })) {
+          statSync(safeDataPath(this.stores.config.bulletinDir, 'public', hostnameFile(fallback.hostname)), { throwIfNoEntry: false })) {
         throw new AppError(409, 'conflict', 'independent hostname already assigned');
       }
       this.registerScope(page, at);
@@ -263,23 +266,6 @@ export class Registry {
       this.recordProvisioning(scope, requestId, 'provision.ready', operation.slot_id);
     });
     return { scope, slotId: operation.slot_id };
-  }
-
-  /** Offline readback rehearsal only. Browser activation uses Domains and its proof workflow. */
-  activateFixtureBinding(scope: PageScope): void {
-    const db = this.stores.registry;
-    db.transaction(() => {
-      const page = pageFor(this.stores, scope.envId, scope.pageId);
-      const binding = db.get<{ id: string; hostname: string; generation: number }>(`SELECT h.id,h.hostname,h.generation
-        FROM host_bindings h JOIN local_provisioning p ON h.id=p.binding_id AND h.env_id=p.env_id
-        WHERE p.env_id=? AND h.page_id=? AND p.ready_at IS NOT NULL AND h.state='reserved' AND h.proof_token_hash IS NULL`,
-      [scope.envId, scope.pageId]);
-      if (!page || page.scope.orgId !== scope.orgId || page.scope.productId !== scope.productId ||
-          !binding || this.published.environmentClosed(scope.envId) || !this.published.owns(binding.hostname, { envId: scope.envId, ...binding })) {
-        throw new AppError(409, 'conflict', 'no pending fixture binding');
-      }
-      db.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [utcNow(this.stores.config.clock), binding.id]);
-    });
   }
 
   private recordProvisioning(scope: PageScope, requestId: string, action: string, slotId: string): void {

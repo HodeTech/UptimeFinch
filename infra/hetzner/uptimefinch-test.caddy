@@ -1,5 +1,6 @@
 test-status.uptimefinch.com {
 	header {
+		Strict-Transport-Security "max-age=86400"
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
@@ -10,6 +11,8 @@ test-status.uptimefinch.com {
 	}
 	reverse_proxy 127.0.0.1:18792 {
 		header_up Host relavium-review.localhost
+		header_up X-Real-IP {http.request.remote.host}
+		header_up -X-UptimeFinch-Writer
 		header_up -Authorization
 		header_up -Cookie
 		header_down -Cache-Control
@@ -21,6 +24,7 @@ test-status.uptimefinch.com {
 
 test-management.uptimefinch.com {
 	header {
+		Strict-Transport-Security "max-age=86400"
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
@@ -30,6 +34,8 @@ test-management.uptimefinch.com {
 		import /etc/caddy/private/uptimefinch-management-test.users
 	}
 	reverse_proxy 127.0.0.1:18790 {
+		header_up X-Real-IP {http.request.remote.host}
+		header_up -X-UptimeFinch-Writer
 		header_up -Authorization
 		header_down -Cache-Control
 	}
@@ -37,6 +43,7 @@ test-management.uptimefinch.com {
 
 test-admin.uptimefinch.com {
 	header {
+		Strict-Transport-Security "max-age=86400"
 		X-Robots-Tag "noindex, nofollow, noarchive"
 		Cache-Control "private, no-store"
 		X-Content-Type-Options "nosniff"
@@ -46,6 +53,8 @@ test-admin.uptimefinch.com {
 		import /etc/caddy/private/uptimefinch-admin-test.users
 	}
 	reverse_proxy 127.0.0.1:18791 {
+		header_up X-Real-IP {http.request.remote.host}
+		header_up -X-UptimeFinch-Writer
 		header_up -Authorization
 		header_down -Cache-Control
 	}

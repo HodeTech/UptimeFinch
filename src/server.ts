@@ -1,3 +1,4 @@
+import { servePlacement } from './services/placement.ts';
 import path from 'node:path';
 import { serve } from '@hono/node-server';
 import { loadConfigFromEnv, loadReaderConfig } from './config.ts';
@@ -16,6 +17,8 @@ const publicOnly = bulletinOnly || process.argv.includes('--reader');
 const writerConfig = publicOnly ? undefined : loadConfigFromEnv();
 const config = writerConfig ?? loadReaderConfig();
 const runtime = writerConfig && createRuntime(writerConfig);
+const socket = process.env.UPTIMEFINCH_PLACEMENT_SOCKET;
+const placement = runtime && socket ? servePlacement(socket, runtime.registry) : undefined;
 const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
 const publicApp = createPublicApp(config, bindings, runtime?.consent);
 const staffApp = runtime && createStaffApp(runtime.stores, runtime.staff, runtime.editorial, runtime.controls, runtime.evaluator,
@@ -52,6 +55,7 @@ const server = serve({
   process.stdout.write(`UptimeFinch local ${publicOnly ? 'reader' : 'reference'} listening on ${address.address}:${address.port}.\n`);
 });
 function shutdown() {
+  placement?.close();
   if (jobs) clearInterval(jobs);
   server.close(() => {
     runtime?.delivery.close();
