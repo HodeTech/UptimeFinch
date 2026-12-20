@@ -79,6 +79,7 @@ export class Retirement {
   change(session: StaffSession, envId: string): Change {
     const { scope, hosts, retiredAt } = this.inspect(session, envId);
     if (retiredAt !== null) throw new AppError(409, 'conflict', 'environment already retired');
+    if (!this.stores.getActiveEnvironmentInfo(envId)) throw new AppError(409, 'conflict', 'environment setup is pending');
     const pages = this.stores.environment(envId).all<{ id: string }>('SELECT id FROM pages ORDER BY id');
     return { action: 'environment.retire', targetType: 'environment', targetId: envId, scope, version: 'local-v1',
       payload: [JSON.stringify(pages.map(({ id }) => id)), JSON.stringify(hosts)] };

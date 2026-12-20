@@ -55,9 +55,11 @@ export function createRuntime(config: AppConfig) {
           audit.record({ scope: { envId }, actor: { type: 'system', id: 'evaluator' }, action: 'evaluation.environment-failed',
             targetType: 'environment', targetId: envId, outcome: 'denied' }, 'registry');
         }
-        const pending = db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
-          WHERE env_id = ? AND status = 'pending' GROUP BY page_id
-          ORDER BY MAX(attempts), MIN(requested_at), page_id LIMIT 20`, [envId]);
+        const activePages = stores.registry.all<{ page_id: string }>(`SELECT DISTINCT page_id FROM host_bindings
+          WHERE env_id=? AND state='active'`, [envId]).map(({ page_id }) => page_id);
+        const pending = activePages.length ? db.all<{ page_id: string }>(`SELECT page_id FROM projection_requests
+          WHERE env_id=? AND status='pending' AND page_id IN (${activePages.map(() => '?').join(',')})
+          GROUP BY page_id ORDER BY MAX(attempts), MIN(requested_at), page_id LIMIT 20`, [envId, ...activePages]) : [];
         for (const item of pending) {
           try {
             projector.publish(pageScope(environment, item.page_id));

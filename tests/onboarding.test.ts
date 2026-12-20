@@ -41,6 +41,7 @@ test('onboarding rejects ambiguous input, unsafe endpoints and inconsistent evid
   assert.throws(() => loadOnboardingManifest(input), /duplicate JSON key/u);
   verify({ ...relavium, version: '2.0' }, /unsupported onboarding version/u);
   verify({ ...relavium, apiToken: 'synthetic-placeholder' }, /unknown field/u);
+  verify({ ...relavium, page: { ...relavium.page, fallbackUrl: `${relavium.page.fallbackUrl}status` } }, /separate bulletin host/u);
 
   const staged = valid();
   staged.scope.stage = 'staging';

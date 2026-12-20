@@ -47,6 +47,10 @@ export class StoreManager {
   }
 
   getEnvironmentInfo(envId: string): EnvironmentInfo | undefined {
+    return this.environmentInfo(envId, false);
+  }
+
+  private environmentInfo(envId: string, activeOnly: boolean): EnvironmentInfo | undefined {
     const row = this.registry.get<{
       id: string;
       product_id: string;
@@ -56,7 +60,8 @@ export class StoreManager {
     }>(
       `SELECT e.id, e.product_id, p.org_id, e.name, e.is_production
        FROM environments e JOIN products p ON p.id = e.product_id
-       WHERE e.id = ?`,
+       WHERE e.id = ? ${activeOnly ? `AND NOT EXISTS (SELECT 1 FROM environment_retirements WHERE env_id=e.id)
+       AND NOT EXISTS (SELECT 1 FROM local_provisioning WHERE env_id=e.id AND ready_at IS NULL)` : ''}`,
       [envId],
     );
     if (!row) return undefined;
@@ -76,9 +81,7 @@ export class StoreManager {
   }
 
   getActiveEnvironmentInfo(envId: string): EnvironmentInfo | undefined {
-    if (this.registry.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId])) return undefined;
-    if (this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND ready_at IS NULL', [envId])) return undefined;
-    return this.getEnvironmentInfo(envId);
+    return this.environmentInfo(envId, true);
   }
 
   listActiveEnvironmentIds(): string[] {

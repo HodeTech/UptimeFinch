@@ -140,11 +140,16 @@ export class Domains {
           JSON.stringify(this.change(scope, id, 'activate').payload) !== JSON.stringify(change.payload)) {
         throw new AppError(412, 'version', 'host proof changed');
       }
+      if (!this.directory.owns(row.hostname, { envId: scope.envId, id: row.id, generation: row.generation })) {
+        throw new AppError(409, 'conflict', 'published host ownership changed');
+      }
       try {
         this.registry.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [formatUtc(this.now), id]);
         this.projector.publish(scope);
       } catch (error) {
-        this.directory.withdraw(row.hostname);
+        if (this.directory.owns(row.hostname, { envId: scope.envId, id: row.id, generation: row.generation })) {
+          this.directory.withdraw(row.hostname);
+        }
         throw error;
       }
     });

@@ -25,7 +25,8 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
     runtime.stores.close();
     rmSync(dataDir, { recursive: true, force: true });
   });
-  const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
+  const bindings = new PublishedBindings(config.publicBindingsDir, config.clock);
+  const reader = createPublicApp(config, bindings);
   const read = (hostname: string) => reader.request(`http://${hostname}/v1/status?lang=tr`);
   const place = (manifest: typeof first) => provisionOnboardingPage(runtime.registry, 'first-setup', manifest);
   assert.throws(() => place(first), /no local placement capacity/u);
@@ -33,15 +34,24 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
   runtime.registry.addPlacementSlot('slot-a');
   runtime.registry.addPlacementSlot('slot-b');
   runtime.registry.addPlacementSlot('slot-b');
+  const retained = { envId: 'prior-env', pageId: 'prior-page', id: 'prior-binding', generation: 3,
+    publicKey: first.page.key, hostname: first.page.hostname, fallbackUrl: first.page.fallbackUrl };
+  bindings.publish(retained);
+  assert.throws(() => place(first), /independent hostname already assigned/u);
+  assert.equal(bindings.find(first.page.hostname)?.id, retained.id);
+  bindings.withdraw(first.page.hostname);
   const neighbor = place(first);
   assert.equal(neighbor.slotId, 'slot-a');
+  runtime.flushProjections();
+  assert.equal((await read(first.page.hostname)).status, 404, 'workspace creation keeps its hostname private');
+  runtime.registry.activateFixtureBinding(neighbor.scope);
   runtime.projector.publish(neighbor.scope);
   const before = await (await read(first.page.hostname)).text();
   assert.match(before, /unknown/u);
 
   const db = runtime.stores.registry;
-  db.exec(`CREATE TRIGGER fixture_interrupt BEFORE UPDATE OF state ON host_bindings
-    WHEN OLD.state='reserved' BEGIN SELECT RAISE(ABORT, 'fixture interruption'); END;`);
+  db.exec(`CREATE TRIGGER fixture_interrupt BEFORE UPDATE OF ready_at ON local_provisioning
+    BEGIN SELECT RAISE(ABORT, 'fixture interruption'); END;`);
   assert.throws(() => place(second), /fixture interruption/u);
   const envId = second.scope.envId;
   assert.ok(runtime.stores.getEnvironmentInfo(envId));
@@ -72,6 +82,7 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
   assert.deepEqual(events.map((event) => [event.action, event.org_id]), [
     ['provision.reserve', second.scope.orgId], ['provision.ready', second.scope.orgId],
   ]);
+  runtime.registry.activateFixtureBinding(recovered.scope);
   runtime.projector.publish(recovered.scope);
   const response = await read(second.page.hostname);
   assert.equal(response.status, 200);

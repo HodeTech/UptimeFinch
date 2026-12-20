@@ -131,7 +131,7 @@ function readManifest(value: unknown): OnboardingManifest {
   const hostname = host(page.hostname, 'page.hostname', stage);
   const fallback = endpoint(page.fallbackUrl, 'page.fallbackUrl', stage);
   if (fallback.hostname === hostname || (stage === 'local' &&
-      (hostname.endsWith('-bulletin.localhost') || !fallback.hostname.endsWith('-bulletin.localhost')))) {
+      (hostname.endsWith('-bulletin.localhost') || !fallback.hostname.endsWith('-bulletin.localhost') || fallback.pathname !== '/'))) {
     invalid('page.fallbackUrl', 'expected a separate bulletin host');
   }
   const ownerInput = fields(input.owners, 'owners', OWNER_ROLES);
@@ -237,8 +237,7 @@ function syntheticPage(manifest: OnboardingManifest, port: number): SyntheticPag
 }
 
 export function provisionOnboardingPage(registry: Registry, requestId: string, manifest: OnboardingManifest) {
-  const validated = parseOnboardingManifest(JSON.stringify(manifest));
-  return registry.provisionPage(requestId, syntheticPage(validated, registry.stores.config.port), sha256Hex(JSON.stringify(validated)));
+  return registry.provisionPage(requestId, syntheticPage(manifest, registry.stores.config.port), sha256Hex(JSON.stringify(manifest)));
 }
 
 function requireFutureStart(registry: Registry, activeFrom: number): void {
@@ -250,6 +249,7 @@ function requireFutureStart(registry: Registry, activeFrom: number): void {
 /** Bootstrap an isolated synthetic page using the same registry and intake as the runtime. */
 export function seedOnboardingFixture(registry: Registry, intake: Intake, manifest: OnboardingManifest, activeFrom: number, port = 8787) {
   requireFutureStart(registry, activeFrom);
+  plannedRegistrations(manifest);
   const scope = registry.seedPage(syntheticPage(manifest, port));
   return registerOnboardingFixture(registry, intake, manifest, scope, activeFrom);
 }

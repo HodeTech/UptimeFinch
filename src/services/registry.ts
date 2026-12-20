@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { environmentStoreExists, type StoreManager, type EnvironmentInfo } from '../db/stores.ts';
+import { statSync } from 'node:fs';
+import { environmentStoreExists, safeDataPath, type StoreManager, type EnvironmentInfo } from '../db/stores.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { formatUtc } from '../domain/time.ts';
 import { AppError } from '../lib/errors.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import type { AuditService } from './audit.ts';
+import { PublishedBindings } from './bindings.ts';
 
 export interface Scope {
   orgId: string;
@@ -130,7 +132,11 @@ interface ProvisioningRow {
 }
 
 export class Registry {
-  constructor(readonly stores: StoreManager, private readonly audit: AuditService) {}
+  private readonly published: PublishedBindings;
+
+  constructor(readonly stores: StoreManager, private readonly audit: AuditService) {
+    this.published = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
+  }
 
   /** Offline initialization of owned synthetic data. Domain qualification uses a separate lifecycle. */
   seedPage(input: SyntheticPage): PageScope {
@@ -185,6 +191,11 @@ export class Registry {
       if (!slot) throw new AppError(503, 'unavailable', 'no local placement capacity');
       const pageId = `page-${randomUUID()}`;
       const bindingId = `binding-${randomUUID()}`;
+      const fallback = new URL(page.fallbackUrl);
+      if (!this.published.owns(page.hostname, { envId, id: bindingId, generation: 1 }) ||
+          statSync(safeDataPath(this.stores.config.bulletinDir, 'public', `${fallback.hostname}.json`), { throwIfNoEntry: false })) {
+        throw new AppError(409, 'conflict', 'independent hostname already assigned');
+      }
       this.registerScope(page, at);
       const scope = { orgId, productId, envId, pageId };
       this.insertBinding(bindingId, scope, page, at, 'reserved');
@@ -195,19 +206,38 @@ export class Registry {
     });
 
     const scope = { orgId, productId, envId, pageId: operation.page_id };
-    if (!operation.ready_at) db.transaction(() => {
+    if (operation.ready_at) return { scope, slotId: operation.slot_id };
+    this.initializePage(scope, page, at);
+    db.transaction(() => {
       const current = db.get<{ ready_at: string | null }>('SELECT ready_at FROM local_provisioning WHERE env_id=?', [envId]);
       if (db.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId])) {
         throw new AppError(409, 'conflict', 'environment retired during provisioning');
       }
       if (current?.ready_at) return;
-      this.initializePage(scope, page, at);
-      if (db.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=? AND state='reserved'",
-        [at, operation.binding_id]).changes !== 1) throw new AppError(409, 'conflict', 'hostname reservation changed');
+      if (!db.get("SELECT id FROM host_bindings WHERE id=? AND state='reserved'", [operation.binding_id])) {
+        throw new AppError(409, 'conflict', 'hostname reservation changed');
+      }
       db.run('UPDATE local_provisioning SET ready_at=? WHERE env_id=?', [at, envId]);
       this.recordProvisioning(scope, requestId, 'provision.ready', operation.slot_id);
     });
     return { scope, slotId: operation.slot_id };
+  }
+
+  /** Offline readback rehearsal only. Browser activation uses Domains and its proof workflow. */
+  activateFixtureBinding(scope: PageScope): void {
+    const db = this.stores.registry;
+    db.transaction(() => {
+      const page = pageFor(this.stores, scope.envId, scope.pageId);
+      const binding = db.get<{ id: string; hostname: string; generation: number }>(`SELECT h.id,h.hostname,h.generation
+        FROM host_bindings h JOIN local_provisioning p ON h.id=p.binding_id AND h.env_id=p.env_id
+        WHERE p.env_id=? AND h.page_id=? AND p.ready_at IS NOT NULL AND h.state='reserved' AND h.proof_token_hash IS NULL`,
+      [scope.envId, scope.pageId]);
+      if (!page || page.scope.orgId !== scope.orgId || page.scope.productId !== scope.productId ||
+          !binding || !this.published.owns(binding.hostname, { envId: scope.envId, ...binding })) {
+        throw new AppError(409, 'conflict', 'no pending fixture binding');
+      }
+      db.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [utcNow(this.stores.config.clock), binding.id]);
+    });
   }
 
   private recordProvisioning(scope: PageScope, requestId: string, action: string, slotId: string): void {

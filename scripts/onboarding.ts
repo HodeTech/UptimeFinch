@@ -29,6 +29,7 @@ async function rehearse(manifests: readonly OnboardingManifest[]) {
         const request = `rehearsal-${index + 1}`;
         const placement = provisionOnboardingPage(runtime.registry, request, manifest);
         assert.deepEqual(provisionOnboardingPage(runtime.registry, request, manifest), placement);
+        runtime.registry.activateFixtureBinding(placement.scope);
         return registerOnboardingFixture(runtime.registry, runtime.intake, manifest, placement.scope, start);
       });
       const reader = createPublicApp(config, new PublishedBindings(config.publicBindingsDir, config.clock));
