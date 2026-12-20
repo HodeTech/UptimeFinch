@@ -4,7 +4,7 @@ import { PLANS } from '../services/commercial.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import { readForm, readText } from '../web/http.ts';
 import { hidden } from '../web/staff-session.ts';
-import { ensure, label, type Session } from './identity.ts';
+import { ensure, plan, label, type Session } from './identity.ts';
 import { type Application, type Applications, service } from './applications.ts';
 import { get, input, select, submit, time, view, type View } from './view.ts';
 
@@ -122,7 +122,7 @@ function steps(a: Application, ui: View, step: number) {
   const primary = step === 4 ? t('Submit for review', 'İncelemeye gönder') : t('Save and continue', 'Kaydet ve devam et');
   return (
     nav +
-    `<div class="grid"><section><h2>${titles[step - 1]}</h2>${form('/apply', fields(a) + hidden('step', step) + body + `<p>${submit(primary, step === 4 ? 'submit' : 'next')}</p>`)}
+    `<div class="grid"><section><h2>${titles[step - 1]}</h2>${form('/apply', fields(a) + hidden('step', step) + (step === 2 ? '<button hidden>Enter</button>' : '') + body + `<p>${submit(primary, step === 4 ? 'submit' : 'next')}</p>`)}
     ${
       a.domain
         ? `<details><summary>${t('Import or download JSON', 'JSON yükle veya indir')}</summary><p>${link('/template?id=' + a.id, t('Download scoped v1 template', 'Başvurunuza özel v1 şablonunu indirin'))}</p>
@@ -147,7 +147,18 @@ export function wizard(
         t('Your platforms', 'Platformlarınız'),
         list
           .map((a) => `<section>${link('/apply?id=' + a.id, a.domain || a.id)} · ${PLANS[a.plan].name}</section>`)
-          .join('') + form('/new', submit(t('Set up a platform', 'Platform kur'))),
+          .join('') +
+          (list.some((a) => !['ready', 'declined'].includes(a.state))
+            ? ''
+            : form(
+                '/new',
+                select(
+                  'plan',
+                  t('Plan for the new platform', 'Yeni platformun paketi'),
+                  { launch: 'Launch', team: 'Team', scale: 'Scale' },
+                  apps.accounts.intent(s) ?? apps.accounts.account(s.subject).plan
+                ) + submit(t('Set up a platform', 'Platform kur'))
+              )),
         true
       )
     );
@@ -156,7 +167,9 @@ export function wizard(
     const f = await readForm(c, 1024),
       s = ready(c);
     check(s, f);
-    return c.redirect(view(c).url('/apply?id=' + apps.create(s.subject)), 303);
+    const p = get(f)('plan');
+    ensure(plan(p));
+    return c.redirect(view(c).url('/apply?id=' + apps.create(s.subject, p)), 303);
   });
   app.get('/template', (c) => {
     const a = apps.get(c.req.query('id') ?? '', ready(c).subject);
@@ -259,7 +272,12 @@ export function wizard(
           m.components = [service('main', name, name, 'manual', '')];
         }
         m.page.productName = name;
-        a.domain = f('domain').trim();
+        const domain = f('domain').trim().toLowerCase().replace(/\.$/u, '');
+        if (domain !== a.domain)
+          for (const component of m.components) {
+            if (component.source.kind === 'probe') component.source.url = 'https://' + domain + '/health';
+          }
+        a.domain = domain;
         a.host = f('host').trim() || 'status.' + a.domain;
         a.locale = f('locale');
       } else if (step === 2) {

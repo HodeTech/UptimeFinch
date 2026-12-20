@@ -78,6 +78,8 @@ export class Identity {
       CREATE TABLE IF NOT EXISTS entry_sessions(token TEXT PRIMARY KEY,subject TEXT REFERENCES applicants(id) ON DELETE CASCADE,
         stage TEXT,csrf TEXT,expires INTEGER,issued INTEGER,pending TEXT);
       CREATE INDEX IF NOT EXISTS entry_owner ON entry_sessions(subject);
+      CREATE TABLE IF NOT EXISTS plan_intent(token TEXT PRIMARY KEY REFERENCES entry_sessions(token) ON DELETE CASCADE,plan TEXT);
+      CREATE TABLE IF NOT EXISTS account_retry(id TEXT PRIMARY KEY,attempts INTEGER,due INTEGER);
       CREATE TABLE IF NOT EXISTS challenges(subject TEXT PRIMARY KEY REFERENCES applicants(id) ON DELETE CASCADE,
         digest TEXT,issued INTEGER,attempts INTEGER);
       CREATE TABLE IF NOT EXISTS recovery_keys(subject TEXT REFERENCES applicants(id) ON DELETE CASCADE, digest TEXT PRIMARY KEY);
@@ -97,6 +99,29 @@ export class Identity {
     ensure(row, 401);
     return row;
   }
+  flush(deliver: (id: string, email: string, kind: string) => void) {
+    const rows = this.db.all<{ id: string; subject: string; kind: string; attempts: number }>(
+      `SELECT m.*,COALESCE(r.attempts,0) attempts FROM account_mail m
+      LEFT JOIN account_retry r USING(id) WHERE sent IS NULL AND COALESCE(r.due,0)<=? AND COALESCE(r.attempts,0)<6 ORDER BY at LIMIT 25`,
+      [this.now]
+    );
+    for (const row of rows) {
+      try {
+        deliver(row.id, this.account(row.subject).email, row.kind);
+        this.db.run('UPDATE account_mail SET sent=? WHERE id=?', [this.now, row.id]);
+      } catch {
+        this.db.run('INSERT OR REPLACE INTO account_retry VALUES(?,?,?)', [
+          row.id,
+          row.attempts + 1,
+          this.now + minute * 2 ** row.attempts,
+        ]);
+        this.event('account-sink', 'delivery.held', row.id);
+      }
+    }
+  }
+  intent(s: Session) {
+    return this.db.get<{ plan: Plan }>('SELECT plan FROM plan_intent WHERE token=?', [s.token])?.plan;
+  }
   private budget(name: string, max: number) {
     const key = hmacSha256Hex(this.key, 'entry:' + name);
     this.db.run('DELETE FROM entry_budget WHERE until_ms<=?', [this.now]);
@@ -108,7 +133,9 @@ export class Identity {
     ensure(count && count.count <= max, 429);
   }
   private rotate(id: string, stage: Stage, prior?: Session) {
+    const intent = prior && this.intent(prior);
     if (prior) this.logout(prior);
+    if (stage === 'enroll') this.db.run("DELETE FROM entry_sessions WHERE subject=? AND stage='enroll'", [id]);
     const token = randomToken();
     this.db.run('INSERT INTO entry_sessions VALUES(?,?,?,?,?,?,?)', [
       sha256Hex(token),
@@ -119,6 +146,7 @@ export class Identity {
       this.now,
       stage === 'enroll' ? encryptText(this.key, 'setup:' + id, generateTotpSecret()) : null,
     ]);
+    if (intent) this.db.run('INSERT INTO plan_intent VALUES(?,?)', [sha256Hex(token), intent]);
     return token;
   }
   session(token: string) {
@@ -143,8 +171,12 @@ export class Identity {
       const valid = current
         ? await verifyPassword(password, current.password)
         : await hashPassword(password).then(() => false);
-      ensure(current && valid && this.account(current.id).password === current.password, 401);
-      return this.rotate(current.id, current.factor ? 'login' : current.verified ? 'enroll' : 'email');
+      ensure(current && valid, 401);
+      return this.db.transaction(() => {
+        const fresh = this.account(current.id);
+        ensure(fresh.password === current.password, 401);
+        return this.rotate(fresh.id, fresh.factor ? 'login' : fresh.verified ? 'enroll' : 'email');
+      });
     }
     ensure(plan(profile.plan) && profile.catalog === PLAN_CATALOG && profile.zone.length < 80);
     new Intl.DateTimeFormat('en', { timeZone: profile.zone });
@@ -163,6 +195,7 @@ export class Identity {
   }
   send(s: Session) {
     ensure(s.stage === 'email' && !this.account(s.subject).verified, 403);
+    ensure(!this.db.get('SELECT 1 FROM challenges WHERE subject=? AND issued>?', [s.subject, this.now - minute]), 429);
     this.budget('send:' + s.subject, 5);
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const at = this.now;
@@ -172,6 +205,7 @@ export class Identity {
       [s.subject, hmacSha256Hex(this.key, 'mail:' + s.subject + ':' + code), at, at - minute]
     );
     ensure(wrote.changes, 429);
+    this.db.run('UPDATE entry_sessions SET expires=? WHERE token=?', [at + 10 * minute, s.token]);
     try {
       this.deliver(s.subject, this.account(s.subject).email, code, at + 10 * minute);
     } catch {
@@ -182,7 +216,13 @@ export class Identity {
     return true;
   }
   setup(s: Session) {
-    ensure(s.stage === 'enroll' && s.pending && s.expires > this.now, 403);
+    ensure(
+      s.stage === 'enroll' &&
+        s.pending &&
+        s.expires > this.now &&
+        this.db.get('SELECT 1 FROM entry_sessions WHERE token=?', [s.token]),
+      403
+    );
     return decryptText(this.key, 'setup:' + s.subject, s.pending);
   }
   prove(s: Session, input: string, network: string, recover = false): { token: string; codes: string[] } {
@@ -207,8 +247,9 @@ export class Identity {
       return this.db.transaction(() => {
         this.db.run('DELETE FROM challenges WHERE subject=?', [a.id]);
         this.db.run('UPDATE applicants SET verified=1 WHERE id=?', [a.id]);
-        this.db.run('DELETE FROM entry_sessions WHERE subject=?', [a.id]);
-        return { token: this.rotate(a.id, 'enroll'), codes: [] };
+        const token = this.rotate(a.id, 'enroll', s);
+        this.db.run("DELETE FROM entry_sessions WHERE subject=? AND stage='email'", [a.id]);
+        return { token, codes: [] };
       });
     }
     ensure(a.verified && (s.stage === 'login' || s.stage === 'enroll'), 403);
@@ -233,7 +274,7 @@ export class Identity {
       ensure(step !== null && step > a.last_step, 403);
       const codes: string[] = [];
       if (enrolling) {
-        this.db.run('DELETE FROM entry_sessions WHERE subject=?', [a.id]);
+        this.db.run('DELETE FROM entry_sessions WHERE subject=? AND token<>?', [a.id, s.token]);
         for (let i = 0; i < 6; i++) {
           const recovery = randomToken(12);
           this.db.run('INSERT INTO recovery_keys VALUES(?,?)', [a.id, sha256Hex(a.id + recovery)]);

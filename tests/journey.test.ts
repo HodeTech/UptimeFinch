@@ -84,10 +84,10 @@ test('J03 strict upload, valid boundary, stale edits and unauthorized scopes pre
   const source = parseOnboardingManifest(raw);
   const invalid = [
     raw + ' ',
-    raw.replace('"owners":{', '"owners":{"\\u0064omain":"alias",'),
-    raw.replace('"staging"', '"local"'),
-    raw.replace('"staging"', '"production"'),
-    raw.replace(a.id, 'other'),
+    raw.trim().replace('"owners":{', '"owners":{"\\u0064omain":"alias",'),
+    raw.trim().replace('"staging"', '"local"'),
+    raw.trim().replace('"staging"', '"production"'),
+    raw.trim().replace(a.id, 'other'),
     raw.trim().replace('1.0', '2.0'),
     JSON.stringify({
       ...source,
@@ -142,7 +142,7 @@ test('J04–07 reviewed submission, corrections, delayed queue, exhausted placem
   assert.throws(() => desk.act(first, b.id, b.version, 'approve', '', proof));
   desk.db.run("UPDATE capabilities SET expires=0 WHERE role='review'");
   assert.throws(() => desk.act(second, b.id, b.version, 'approve', '', proof));
-  desk.db.run("UPDATE capabilities SET expires=? WHERE role='review'", [clock() + minute]);
+  desk.db.run("UPDATE capabilities SET expires=? WHERE role='review'", [clock() + 5 * minute]);
   assert.throws(() => desk.act(second, b.id, b.version, 'approve', '', proof), /capacity/u);
   assert.equal(apps.get(b.id).state, 'placing');
   assert.throws(() => apps.term(b.id));
@@ -164,4 +164,59 @@ test('J04–07 reviewed submission, corrections, delayed queue, exhausted placem
   apps.attest(next.id, next.version, next.domain, 'party', 'second', 'pass');
   assert.ok(apps.evidence(next));
   assert.equal(apps.db.all("SELECT * FROM host_bindings WHERE state='active'").length, 0);
+});
+
+test('J02 interrupted setup supersedes the old key and isolates held account notices', async (t) => {
+  const { auth, mail, profile, clock } = journey(t);
+  const email = 'repeat@uf.test',
+    pw = randomToken();
+  const initial = (await auth.enter(email, pw, 'a', profile(email)))!;
+  const first = auth.session(auth.prove(auth.session(initial), mail.get(email)!, 'a').token);
+  const code = totpCode(auth.setup(first), clock());
+  const next = auth.session((await auth.enter(email, pw, 'a'))!);
+  assert.throws(() => auth.setup(first));
+  assert.throws(() => auth.prove(first, code, 'a'));
+  auth.prove(next, totpCode(auth.setup(next), clock()), 'a');
+  const done: string[] = [];
+  auth.notify('held', first.subject, 'test');
+  auth.notify('ok', first.subject, 'test');
+  auth.flush((id) => {
+    if (id === 'held') throw new Error();
+    done.push(id);
+  });
+  auth.flush((id) => done.push(id));
+  assert.deepEqual(done, ['ok']);
+});
+test('J07 failed last write starts no clock, custody divergence blocks repeat assignments', async (t) => {
+  const { apps, runtime, register, submit, advance, clock } = journey(t);
+  const { owner } = await register('retry@uf.test');
+  const a = submit(owner, 'retry.test');
+  apps.attest(a.id, a.version, a.domain, 'company', 'platform', 'pass');
+  apps.approve(a.id, a.version, a.digest, apps.evidence(a)!, 'staff-one', 'staff-two');
+  runtime.registry.addPlacementSlot('slot-a');
+  apps.db.exec("CREATE TRIGGER abort_term BEFORE INSERT ON terms BEGIN SELECT RAISE(ABORT,'hold'); END");
+  assert.throws(() => apps.place(a.id, 'staff-two'), /hold/u);
+  assert.ok(!apps.history.get('SELECT * FROM consumed'));
+  apps.db.exec('DROP TRIGGER abort_term');
+  advance(60 * minute);
+  apps.place(a.id, 'staff-two');
+  assert.equal(apps.term(a.id).start, clock());
+  apps.history.run('DELETE FROM consumed');
+  assert.throws(() => apps.reconcile());
+});
+test('J06 a revoked intake grant sends a delayed pre-placement request back for review', async (t) => {
+  const { apps, register, submit, workforce, desk, runtime } = journey(t);
+  const { first, second } = await workforce();
+  const a = submit((await register('hold@uf.test')).owner, 'hold.test');
+  apps.attest(a.id, a.version, a.domain, 'company', 'platform', 'pass');
+  const proof = apps.evidence(a)!;
+  desk.sync();
+  desk.act(first, a.id, a.version, 'claim', '', '');
+  desk.act(first, a.id, a.version, 'recommend', '', proof);
+  assert.throws(() => desk.act(second, a.id, a.version, 'approve', '', proof), /capacity/u);
+  desk.db.run("DELETE FROM capabilities WHERE role='review'");
+  runtime.registry.addPlacementSlot('slot-a');
+  desk.act(second, a.id, a.version, 'retry', '', '');
+  assert.equal(apps.get(a.id).state, 'submitted');
+  assert.equal(apps.reserved(a.id), false);
 });

@@ -50,7 +50,7 @@ export function view(c: Context, csrf = '', staff = false) {
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>${esc(title)} · UptimeFinch</title><style>${styles}</style></head><body>
       <a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a><header><b>UptimeFinch ${staff ? t('· Administration', '· Yönetim ekibi') : ''}</b>
-      <div class="row"><small>${t('Private test', 'Özel test')}</small><a lang="${t('tr', 'en')}" href="?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>
+      <div class="row"><small>${t('Private test', 'Özel test')}</small><a lang="${t('tr', 'en')}" href="${c.req.method === 'POST' ? (staff ? '/staff' : '/resume') : ''}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>
       ${csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : ''}</div></header>
       <main id="main" class="${narrow ? 'narrow' : ''}"><h1>${esc(title)}</h1>${content}<footer>${t('Use test data only. No real messages or charges.', 'Yalnızca test verisi kullanın. Gerçek gönderim veya tahsilat yapılmaz.')}</footer></main></body></html>`;
   };

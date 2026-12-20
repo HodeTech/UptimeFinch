@@ -1,3 +1,4 @@
+import { AppError } from '../lib/errors.ts';
 import type { Database } from '../db/database.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { isContractId } from '../domain/contracts.ts';
@@ -167,6 +168,7 @@ export class Applications {
   ) {
     this.db = accounts.db;
     setupLedger(this.db, history);
+    this.db.run('ATTACH DATABASE ? AS custody_store', [history.path]);
     this.db.exec(`CREATE TABLE IF NOT EXISTS applications(
       id TEXT PRIMARY KEY,owner TEXT REFERENCES applicants(id),version INTEGER DEFAULT 1,state TEXT DEFAULT 'draft',
       plan TEXT,domain TEXT DEFAULT '',host TEXT DEFAULT '',locale TEXT DEFAULT 'en',nominee TEXT DEFAULT '',
@@ -180,7 +182,36 @@ export class Applications {
         reviewer TEXT,approver TEXT,at INTEGER);
       CREATE TABLE IF NOT EXISTS terms(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,start INTEGER,deadline INTEGER,
         hard_end INTEGER,version INTEGER, CHECK(hard_end=start+1296000000 AND deadline>start AND deadline<=hard_end));
+      CREATE TABLE IF NOT EXISTS domain_history(domain TEXT PRIMARY KEY, lineage TEXT);
       CREATE TABLE IF NOT EXISTS memberships(id TEXT,subject TEXT,role TEXT,PRIMARY KEY(id,subject,role));`);
+    this.reconcile();
+  }
+  // A restored registry and custody store must agree in both directions.
+  reconcile() {
+    for (const [local, external] of [
+      ['SELECT domain,lineage FROM domain_history', 'SELECT domain,lineage FROM custody_store.anchors'],
+      [
+        'SELECT t.lineage,t.id,t.party,r.digest,t.start FROM terms t JOIN reservations r USING(id)',
+        'SELECT lineage,id,party,digest,started FROM custody_store.consumed',
+      ],
+    ] as const) {
+      ensure(
+        !this.db.get(local + ' EXCEPT ' + external + ' LIMIT 1') && !this.db.get(external + ' EXCEPT ' + local + ' LIMIT 1'),
+        503
+      );
+    }
+  }
+  reserved(id: string) {
+    return !!this.db.get('SELECT 1 FROM local_provisioning WHERE request_id=?', [id]);
+  }
+  reopen(id: string, version: number, actor: string) {
+    this.db.transaction(() => {
+      const a = this.get(id, undefined, version);
+      ensure(a.state === 'placing' && !this.reserved(id), 409);
+      this.db.run('DELETE FROM reservations WHERE id=?', [id]);
+      this.db.run("UPDATE applications SET state='submitted' WHERE id=?", [id]);
+      this.accounts.event(actor, 'approval.reopened', id);
+    });
   }
   get now() {
     return this.accounts.now;
@@ -191,7 +222,7 @@ export class Applications {
     ensure(version === undefined || row.version === version, 409);
     return row;
   }
-  create(owner: string) {
+  create(owner: string, requested?: Plan) {
     const user = this.accounts.account(owner);
     ensure(user.verified && user.factor && user.catalog === PLAN_CATALOG, 403);
     return this.db.transaction(() => {
@@ -204,14 +235,19 @@ export class Applications {
       this.db.run('INSERT INTO applications(id,owner,plan,manifest) VALUES(?,?,?,?)', [
         id,
         owner,
-        user.plan,
+        requested ?? user.plan,
         JSON.stringify(template(id, user.company)),
       ]);
       return id;
     });
   }
   validate(app: Application, data: Candidate) {
-    const result = normalize(app, data);
+    let result;
+    try {
+      result = normalize(app, data);
+    } catch {
+      throw new AppError(422, 'invalid', 'Invalid application settings');
+    }
     ensure(result.nominee !== this.accounts.account(app.owner).email);
     ensure(
       !isReservedServiceHost(this.registry.stores, result.host) &&
@@ -266,20 +302,25 @@ export class Applications {
   ) {
     const a = this.get(id, undefined, version);
     ensure(a.domain === domain && a.state === 'submitted' && isContractId(party) && isContractId(lineage));
-    this.history.run('INSERT OR IGNORE INTO anchors VALUES(?,?)', [domain, lineage]);
-    ensure(this.history.get('SELECT 1 FROM anchors WHERE domain=? AND lineage=?', [domain, lineage]), 409);
-    this.db.run('INSERT OR REPLACE INTO proofs VALUES(?,?,?,?,?,?,?)', [
-      id,
-      version,
-      party,
-      lineage,
-      this.now + 1440 * minute,
-      observer,
-      this.now,
-    ]);
-    this.accounts.event('fixture-custodian', 'proof.recorded', id);
+    this.db.transaction(() => {
+      this.reconcile();
+      this.db.run('INSERT OR IGNORE INTO custody_store.anchors VALUES(?,?)', [domain, lineage]);
+      this.db.run('INSERT OR IGNORE INTO domain_history VALUES(?,?)', [domain, lineage]);
+      ensure(this.db.get('SELECT 1 FROM custody_store.anchors WHERE domain=? AND lineage=?', [domain, lineage]), 409);
+      this.db.run('INSERT OR REPLACE INTO proofs VALUES(?,?,?,?,?,?,?)', [
+        id,
+        version,
+        party,
+        lineage,
+        this.now + 1440 * minute,
+        observer,
+        this.now,
+      ]);
+      this.accounts.event('fixture-custodian', 'proof.recorded', id);
+    });
   }
   evidence(a: Application) {
+    this.reconcile();
     const p = this.db.get<Proof>('SELECT * FROM proofs WHERE id=? AND version=?', [a.id, a.version]);
     if (
       !p ||
@@ -293,6 +334,7 @@ export class Applications {
       (p.observer !== 'pass' || p.checked + 10 * minute <= this.now)
     )
       return;
+    if (this.db.get('SELECT 1 FROM reservations WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
     if (this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id<>?', [p.lineage, a.id])) return;
     const others = this.db.all<{ plan: Plan; manifest: string; owner: string }>(
       `SELECT a.plan,a.manifest,a.owner FROM reservations r
@@ -352,8 +394,17 @@ export class Applications {
     const a = this.get(id);
     if (a.state === 'ready') return;
     ensure(a.state === 'placing' && this.validate(a, a).digest === a.digest, 409);
-    const r = this.db.get<Proof & { digest: string }>('SELECT * FROM reservations WHERE id=?', [id]);
+    const r = this.db.get<Proof & { digest: string; approver: string; at: number }>(
+      'SELECT * FROM reservations WHERE id=?',
+      [id]
+    );
     ensure(r && r.version === a.version && r.digest === a.digest, 409);
+    this.reconcile();
+    ensure(
+      this.accounts.account(a.owner).factor &&
+        (this.reserved(id) || (r.approver === actor && r.at + 15 * minute > this.now && this.evidence(a))),
+      409
+    );
     const m = localManifest(parseOnboardingManifest(a.manifest));
     const { scope } = provisionOnboardingPage(this.registry, id, m);
     ensure(unpublishedFixturePage(this.registry.stores, scope.envId) === scope.pageId, 503);
@@ -361,18 +412,9 @@ export class Applications {
       const current = this.get(id);
       if (current.state === 'ready') return;
       ensure(current.state === 'placing' && current.digest === a.digest && this.accounts.account(a.owner).factor, 409);
-      this.history.run('INSERT OR IGNORE INTO consumed VALUES(?,?,?,?,?)', [r.lineage, id, r.party, a.digest, this.now]);
-      const at = this.history.get<{ started: number }>('SELECT started FROM consumed WHERE lineage=?', [r.lineage])!.started;
-      ensure(at <= this.now, 409);
-      ensure(
-        this.history.get('SELECT 1 FROM consumed WHERE lineage=? AND id=? AND party=? AND digest=?', [
-          r.lineage,
-          id,
-          r.party,
-          a.digest,
-        ]),
-        409
-      );
+      this.reconcile();
+      const at = this.now;
+      this.db.run('INSERT INTO custody_store.consumed VALUES(?,?,?,?,?)', [r.lineage, id, r.party, a.digest, at]);
       this.db.run('INSERT INTO terms VALUES(?,?,?,?,?,?,1)', [id, r.party, r.lineage, at, at + trialMs, at + trialMs]);
       this.db.run("INSERT INTO memberships VALUES(?,?,'owner')", [id, a.owner]);
       this.db.run("UPDATE applications SET state='ready',page=? WHERE id=?", [scope.pageId, id]);

@@ -89,15 +89,11 @@ if (action === 'attest') {
   const worker = setInterval(() => {
     try {
       desk.sync();
-      for (const item of apps.db.all<{ id: string; subject: string; kind: string }>(
-        'SELECT * FROM account_mail WHERE sent IS NULL ORDER BY at LIMIT 25'
-      )) {
-        atomicFile(
-          join(inbox, item.id + '.json'),
-          JSON.stringify({ to: accounts.account(item.subject).email, kind: item.kind })
-        );
-        apps.db.run('UPDATE account_mail SET sent=? WHERE id=?', [Date.now(), item.id]);
-      }
+    } catch {
+      console.error('Review queue sync held.');
+    }
+    try {
+      accounts.flush((id, to, kind) => atomicFile(join(inbox, id + '.json'), JSON.stringify({ to, kind })));
     } catch {
       console.error('Local journey job held. Reconcile pending work before retrying.');
     }

@@ -5,7 +5,7 @@ import { PLANS, PLAN_CATALOG } from '../services/commercial.ts';
 import { clientNetwork, configureHttp, readForm } from '../web/http.ts';
 import { hidden } from '../web/staff-session.ts';
 import { escapeHtml as esc } from '../web/html.ts';
-import { safeEqualText } from '../lib/crypto.ts';
+import { randomToken, sha256Hex, safeEqualText } from '../lib/crypto.ts';
 import { ensure, plan, type Session } from './identity.ts';
 import type { Applications } from './applications.ts';
 import { failure, get, input, select, submit, view } from './view.ts';
@@ -108,7 +108,7 @@ export function management(apps: Applications) {
     return c.html(
       page(
         t('Welcome back', 'Tekrar hoş geldiniz'),
-        `<section>${form('/signin', credentials(c) + submit(t('Continue', 'Devam et')))}</section>${link('/signup', t('Create account', 'Hesap aç'))}`,
+        `<section>${form('/signin', hidden('plan', c.req.query('plan') ?? '') + credentials(c) + submit(t('Continue', 'Devam et')))}</section>${link('/signup', t('Create account', 'Hesap aç'))}`,
         true
       )
     );
@@ -127,7 +127,8 @@ export function management(apps: Applications) {
         ? { name: f('name'), company: f('company'), email: f('email'), plan: p, catalog: f('catalog'), zone: f('zone') }
         : undefined
     );
-    if (token) rotate(c, token);
+    rotate(c, token ?? randomToken());
+    if (token && !signup && plan(p)) auth.db.run('INSERT INTO plan_intent VALUES(?,?)', [sha256Hex(token), p]);
     if (signup)
       return c.html(
         page(
@@ -160,7 +161,10 @@ export function management(apps: Applications) {
         : t('Set up two-step verification', 'İki adımlı doğrulama');
     let help = '';
     if (email) {
-      const issued = auth.db.get<{ issued: number }>('SELECT issued FROM challenges WHERE subject=?', [a.id])?.issued;
+      const issued = auth.db.get<{ issued: number }>(
+        'SELECT issued FROM challenges WHERE subject=? AND attempts<5 AND issued>?',
+        [a.id, auth.now - 600000]
+      )?.issued;
       const wait = issued ? Math.max(0, Math.ceil((issued + 60000 - auth.now) / 1000)) : 0;
       help = `<p>${esc(a.email[0] + '•••@' + a.email.split('@')[1])} · ${issued ? t('Code valid for 10 minutes', 'Kod 10 dakika geçerli') : t('Delivery held. Retry.', 'Gönderim bekliyor. Tekrar deneyin.')}</p>
         ${form('/prove', submit(t('Resend', 'Tekrar gönder') + (wait ? ' · ' + wait + ' s' : ''), 'resend', true))}${link('/signup?plan=' + a.plan, t('Use another email', 'Başka e-posta kullan'))}`;
@@ -179,6 +183,7 @@ export function management(apps: Applications) {
       page(
         title,
         `<section>${help}${form('/prove', input('code', t('Six-digit code', 'Altı haneli kod'), '', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required') + submit(t('Verify', 'Doğrula'), 'verify'))}
+      ${s.stage === 'login' && a.elevated ? `<p>${t('Lost your device? Contact the designated test custodian for independently witnessed recovery.', 'Cihazınızı kaybettiyseniz bağımsız doğrulama için yetkili test sorumlusuna başvurun.')}</p>` : ''}
       ${s.stage === 'login' && !a.elevated ? `<details><summary>${t('Lost your device?', 'Cihazınıza erişemiyor musunuz?')}</summary>${form('/prove', input('recovery', t('Recovery code', 'Kurtarma kodu')) + submit(t('Replace factor', 'Doğrulamayı yenile'), 'recover'))}</details>` : ''}</section>`,
         true
       )

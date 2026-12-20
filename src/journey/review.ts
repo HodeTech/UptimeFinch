@@ -48,6 +48,8 @@ export function reviewChannel(apps: Applications) {
         locale: a.locale,
       };
     },
+    reserved: apps.reserved.bind(apps),
+    reopen: apps.reopen.bind(apps),
     respond: apps.respond.bind(apps),
     approve: apps.approve.bind(apps),
     place: apps.place.bind(apps),
@@ -75,6 +77,7 @@ export class Desk {
     this.db.exec(`CREATE TABLE IF NOT EXISTS capabilities(subject TEXT,role TEXT,expires INTEGER,PRIMARY KEY(subject,role));
       CREATE TABLE IF NOT EXISTS inbox(id TEXT,version INTEGER,digest TEXT,at INTEGER,assigned TEXT,reviewed INTEGER,
         proof TEXT,grant_id TEXT,approved TEXT,closed INTEGER,PRIMARY KEY(id,version));
+      CREATE TABLE IF NOT EXISTS task_search(id TEXT,version INTEGER,keywords TEXT,PRIMARY KEY(id,version));
       CREATE INDEX IF NOT EXISTS oldest ON inbox(closed,at,id);`);
   }
   get now() {
@@ -83,6 +86,12 @@ export class Desk {
   sync() {
     for (const row of this.channel.pending()) {
       this.db.transaction(() => {
+        const summary = this.channel.summary(row.id);
+        this.db.run('INSERT OR REPLACE INTO task_search VALUES(?,?,?)', [
+          row.id,
+          row.version,
+          [row.id, summary.plan, summary.company, summary.domain].join(' ').toLowerCase(),
+        ]);
         this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version<?', [this.now, row.id, row.version]);
         this.db.run('INSERT OR IGNORE INTO inbox(id,version,digest,at) VALUES(?,?,?,?)', [
           row.id,
@@ -124,6 +133,25 @@ export class Desk {
     if (current.state === 'placing') {
       this.allow(s, 'approve', true);
       ensure(action === 'retry' && !mine, 403);
+      if (
+        !this.channel.reserved(id) &&
+        (task.approved !== actor ||
+          !task.proof ||
+          task.proof !== current.proof ||
+          !task.reviewed ||
+          task.reviewed + 15 * minute <= this.now ||
+          !task.grant_id ||
+          !task.assigned ||
+          !this.has(task.assigned, 'review') ||
+          !this.access.matchesGrant(task.assigned, task.grant_id, PLATFORM_SCOPE, 'org_admin'))
+      ) {
+        this.channel.reopen(id, version, actor);
+        this.db.run(
+          'UPDATE inbox SET assigned=NULL,reviewed=NULL,proof=NULL,grant_id=NULL,approved=NULL WHERE id=? AND version=?',
+          [id, version]
+        );
+        return;
+      }
       this.channel.place(id, actor);
       close();
       return;
@@ -188,9 +216,23 @@ export function workforce(desk: Desk) {
     access.requireGrant(s, PLATFORM_SCOPE, ['org_admin']);
     desk.sync();
     const q = (c.req.query('q') ?? '').slice(0, 100).toLowerCase();
-    const rows = desk.db.all<Task>('SELECT * FROM inbox WHERE closed IS NULL ORDER BY at,id LIMIT 100');
+    const cursor = Number(c.req.query('at') ?? 0);
+    const after = c.req.query('after') ?? '';
+    ensure(Number.isSafeInteger(cursor) && cursor >= 0);
+    const rows = desk.db.all<Task>(
+      `SELECT i.* FROM inbox i JOIN task_search s USING(id,version)
+      WHERE closed IS NULL AND (at,id)>(?,?) AND instr(s.keywords,?)>0 AND
+      ((? AND (assigned IS NULL OR assigned=?)) OR (? AND reviewed IS NOT NULL AND assigned<>?))
+      ORDER BY at,id LIMIT 26`,
+      [cursor, after, q, Number(desk.has(s.userId, 'review')), s.userId, Number(desk.has(s.userId, 'approve')), s.userId]
+    );
+    const last = rows[24];
+    const more =
+      rows.length > 25 && last
+        ? link('/staff?at=' + last.at + '&after=' + last.id + '&q=' + encodeURIComponent(q), t('Next page', 'Sonraki sayfa'))
+        : '';
     const cards: string[] = [];
-    for (const r of rows) {
+    for (const r of rows.slice(0, 25)) {
       const a = desk.channel.summary(r.id);
       if (a.version !== r.version || !['submitted', 'placing'].includes(a.state)) {
         desk.db.run('UPDATE inbox SET closed=? WHERE id=? AND version=?', [desk.now, r.id, r.version]);
@@ -221,7 +263,7 @@ export function workforce(desk: Desk) {
       page(
         t('Applications', 'Başvurular'),
         `<section><form method="get">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}</form>
-      <p>${time(desk.now)}</p>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}</section>`
+      <p>${time(desk.now)}</p>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${more}</section>`
       )
     );
   });
@@ -272,7 +314,7 @@ export function workforce(desk: Desk) {
       <p>${current.nomination ? t('Second administrator nominated.', 'İkinci yönetici adayı var.') : t('No second administrator yet.', 'İkinci yönetici henüz yok.')}</p>
       ${comparison(current.prior ?? current.manifest, current.manifest, ui)}${preview(m, ui)}
       <p>${t('Private only. No DNS, sending or charge.', 'Yalnızca özel erişim. DNS, gönderim veya tahsilat yok.')}</p>
-      ${current.proof || current.state === 'placing' ? form('/decision', keys + action) : ''}</section>
+      ${(current.state === 'placing' ? !mine : current.proof) ? form('/decision', keys + action) : ''}</section>
       ${
         mine && current.state === 'submitted'
           ? `<section>${form(
