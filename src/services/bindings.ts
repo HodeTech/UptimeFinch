@@ -48,7 +48,7 @@ export class PublishedBindings {
     const record = this.read(hostname);
     if (record?.expiresAt && parseUtc(record.expiresAt) <= this.clock()) return undefined;
     try {
-      if (record && fs.statSync(this.environmentFence(record.envId), { throwIfNoEntry: false })) return undefined;
+      if (record && this.environmentClosed(record.envId)) return undefined;
     } catch { return undefined; }
     return record;
   }
@@ -61,6 +61,10 @@ export class PublishedBindings {
 
   private environmentFence(envId: string) {
     return safeDataPath(this.directory, `retired-${envId}`);
+  }
+
+  environmentClosed(envId: string): boolean {
+    return fs.statSync(this.environmentFence(envId), { throwIfNoEntry: false }) !== undefined;
   }
 
   closeEnvironment(envId: string): void {

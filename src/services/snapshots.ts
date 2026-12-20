@@ -328,6 +328,7 @@ export class Projector {
       if (!target || target.scope.orgId !== scope.orgId || target.scope.productId !== scope.productId) {
         throw new AppError(403, 'scope', 'projection scope mismatch');
       }
+      if (this.directory.environmentClosed(scope.envId)) throw new AppError(409, 'conflict', 'publication is fenced');
       const bindings = this.stores.registry.all<BindingRow & { proof_verified_at: string | null }>(`SELECT id, env_id, page_id, hostname, generation, public_key, fallback_url, cert_expires_at, proof_verified_at
         FROM host_bindings WHERE env_id = ? AND page_id = ? AND state = 'active' AND public_key IS NOT NULL`,
       [scope.envId, scope.pageId]).map((row) => {
@@ -335,7 +336,7 @@ export class Projector {
         if (!row.proof_verified_at) return binding;
         const proofDeadline = parseUtc(row.proof_verified_at) + this.stores.config.hostReproveMs;
         return { ...binding, expiresAt: formatUtc(Math.min(proofDeadline, row.cert_expires_at ? parseUtc(row.cert_expires_at) : Infinity)) };
-      });
+      }).filter((binding) => this.directory.owns(binding.hostname, binding));
       const [first, ...aliases] = bindings;
       if (!first) throw new AppError(409, 'conflict', 'no active binding');
       return db.transaction(() => {
@@ -390,12 +391,12 @@ export class Projector {
           }).sort((a, b) => b.published.localeCompare(a.published) || a.key.localeCompare(b.key)),
         });
         const locales = { en: localized('en'), tr: localized('tr') };
-        for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
         this.files.publish([first, ...aliases], {
           bindings: bindings.map(({ id, generation }) => ({ id, generation })),
           pageKey: target.page.key, revision, generatedAt, watermarkAt: watermark?.watermark ?? null,
           numericVersion: target.page.numeric_approval_version, locales,
         });
+        for (const binding of bindings) this.directory.publish(binding, binding.expiresAt ?? undefined);
         for (const published of locales.en.history?.updates ?? []) {
           db.run(`UPDATE updates SET released_at=COALESCE(released_at,?) WHERE page_id=? AND revision=? AND public_visible=1
             AND masked_at IS NULL AND report_id=(SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?)`,

@@ -91,4 +91,14 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
     second.components.map(({ key, labels }) => [key, labels.tr, 'unknown']));
   assert.equal(await (await read(first.page.hostname)).text(), before);
   assert.notEqual(store.path, runtime.stores.environment(first.scope.envId).path);
+  bindings.publish(retained);
+  assert.throws(() => runtime.projector.publish(neighbor.scope), /no active binding/u);
+  assert.equal(bindings.find(first.page.hostname)?.id, retained.id);
+  bindings.closeEnvironment('retired-fixture');
+  assert.throws(() => place({ ...second, scope: { ...second.scope, envId: 'retired-fixture' } }), /public retirement fence/u);
+  runtime.delivery.close();
+  runtime.stores.close();
+  rmSync(store.path);
+  runtime = createRuntime(config);
+  assert.throws(() => place(second), /review its recovery record/u);
 });

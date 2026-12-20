@@ -41,6 +41,9 @@ export class StoreManager {
     const info = this.getEnvironmentInfo(envId);
     if (!info) throw new MissingEnvironmentError(envId);
     const filePath = envDatabasePath(this.config, envId);
+    if (!fs.existsSync(filePath) && this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND ready_at IS NOT NULL', [envId])) {
+      throw new MissingEnvironmentError(envId);
+    }
     const db = new Database(filePath, ENVIRONMENT_MIGRATIONS, this.config.clock);
     this.envStores.set(envId, db);
     return db;

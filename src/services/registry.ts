@@ -172,6 +172,7 @@ export class Registry {
     const at = utcNow(this.stores.config.clock);
     const digest = sha256Hex(JSON.stringify([page, manifestDigest]));
     const operation = db.transaction(() => {
+      if (this.published.environmentClosed(envId)) throw new AppError(409, 'conflict', 'environment has a public retirement fence');
       const row = db.get<ProvisioningRow>(`SELECT p.*,h.page_id FROM local_provisioning p
         JOIN host_bindings h ON h.id=p.binding_id AND h.env_id=p.env_id WHERE p.env_id=?`, [envId]);
       const occupied = this.stores.getEnvironmentInfo(envId);
@@ -206,11 +207,16 @@ export class Registry {
     });
 
     const scope = { orgId, productId, envId, pageId: operation.page_id };
-    if (operation.ready_at) return { scope, slotId: operation.slot_id };
+    if (operation.ready_at) {
+      if (!environmentStoreExists(this.stores.config, envId) || !pageFor(this.stores, envId, scope.pageId)) {
+        throw new AppError(503, 'unavailable', 'placed workspace is unavailable; review its recovery record');
+      }
+      return { scope, slotId: operation.slot_id };
+    }
     this.initializePage(scope, page, at);
     db.transaction(() => {
       const current = db.get<{ ready_at: string | null }>('SELECT ready_at FROM local_provisioning WHERE env_id=?', [envId]);
-      if (db.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId])) {
+      if (db.get('SELECT 1 FROM environment_retirements WHERE env_id=?', [envId]) || this.published.environmentClosed(envId)) {
         throw new AppError(409, 'conflict', 'environment retired during provisioning');
       }
       if (current?.ready_at) return;
@@ -233,7 +239,7 @@ export class Registry {
         WHERE p.env_id=? AND h.page_id=? AND p.ready_at IS NOT NULL AND h.state='reserved' AND h.proof_token_hash IS NULL`,
       [scope.envId, scope.pageId]);
       if (!page || page.scope.orgId !== scope.orgId || page.scope.productId !== scope.productId ||
-          !binding || !this.published.owns(binding.hostname, { envId: scope.envId, ...binding })) {
+          !binding || this.published.environmentClosed(scope.envId) || !this.published.owns(binding.hostname, { envId: scope.envId, ...binding })) {
         throw new AppError(409, 'conflict', 'no pending fixture binding');
       }
       db.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [utcNow(this.stores.config.clock), binding.id]);

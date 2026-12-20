@@ -140,9 +140,7 @@ export class Domains {
           JSON.stringify(this.change(scope, id, 'activate').payload) !== JSON.stringify(change.payload)) {
         throw new AppError(412, 'version', 'host proof changed');
       }
-      if (!this.directory.owns(row.hostname, { envId: scope.envId, id: row.id, generation: row.generation })) {
-        throw new AppError(409, 'conflict', 'published host ownership changed');
-      }
+      this.requireRoutingOwnership(row);
       try {
         this.registry.run("UPDATE host_bindings SET state='active',activated_at=? WHERE id=?", [formatUtc(this.now), id]);
         this.projector.publish(scope);
@@ -161,6 +159,7 @@ export class Domains {
       this.staff.requireGrant(session, scope, ['org_admin']);
       const row = this.row(scope, id);
       if (row.state !== 'active') throw new AppError(409, 'conflict', 'only an active host can be suspended');
+      this.requireRoutingOwnership(row);
       this.directory.withdraw(row.hostname);
       this.registry.run("UPDATE host_bindings SET state='suspended' WHERE id=?", [id]);
       this.record(session, scope, id, 'suspend');
@@ -174,9 +173,16 @@ export class Domains {
       if (row.state !== 'suspended' || JSON.stringify(this.change(scope, id, 'retire').payload) !== JSON.stringify(change.payload)) {
         throw new AppError(412, 'version', 'withdraw host before retirement');
       }
+      this.requireRoutingOwnership(row);
       this.directory.withdraw(row.hostname);
       this.registry.run("UPDATE host_bindings SET state='retired',retired_at=?,proof_token_hash=NULL WHERE id=?", [formatUtc(this.now), id]);
     });
+  }
+
+  private requireRoutingOwnership(row: HostRow): void {
+    if (!this.directory.owns(row.hostname, { envId: row.env_id, id: row.id, generation: row.generation })) {
+      throw new AppError(409, 'conflict', 'published host ownership changed');
+    }
   }
 
   private record(session: StaffSession, scope: PageScope, id: string, action: string): void {
