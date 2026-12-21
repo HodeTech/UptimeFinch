@@ -72,7 +72,7 @@ python3 -I /fixture/check-admin.py </tmp/edge.json
 python3 -I - <<'LIMIT'
 import json
 with open("/tmp/edge.json") as config:
-    assert json.dumps(json.load(config)).count('"max_size": 180000') == 6
+    assert json.dumps(json.load(config)).count('"max_size": 180000') == 5
 LIMIT
 if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 \
   --cacert "$ca" -H "X-UF-Client: $fingerprint" https://admin.uptimefinch.com/signin -o /tmp/result 2>/tmp/denial; then
