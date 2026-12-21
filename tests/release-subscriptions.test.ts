@@ -751,3 +751,67 @@ test('sender continuity and post-checkpoint accounting hold handoff without bloc
     assert.equal(db.all('SELECT * FROM removal').length, 0);
   }
 });
+test('maintenance-only audience waits for reviewed copy and a translation cannot create another dispatch', async (t) => {
+  const env = await setup(t);
+  const { store, db } = env;
+  const { alias, binding } = identity(store, 'a');
+  assert.equal(
+    (
+      await form(env, '/p/' + alias + '/requests', {
+        binding: String(binding),
+        email: address,
+        mode: 'all',
+        maintenance: 'on',
+        locale: 'tr',
+        policy: '1',
+      })
+    ).status,
+    303
+  );
+  assert.equal(await env.pump(), 'submitted');
+  const landing = await openLink(env, mailLink(env.sent.at(-1)!));
+  assert.equal((await form(env, '/confirm', { csrf: landing.csrf }, landing.token)).status, 303);
+  await publish(env);
+  assert.equal(fanout(store), 0);
+  const opening = await publish(env, 'a', { kind: 'maintenance', text_en: 'Maintenance window' });
+  assert.equal(fanout(store), 1);
+  db.run(`UPDATE notices SET stale='["tr"]' WHERE id=2`);
+  assert.equal(await env.pump(), 'translation');
+  assert.equal(usage(store, 'a.example.com', 'launch').accepted, 1);
+  const correction: Record<string, string> = {
+    ...opening,
+    notice: '2',
+    version: '3',
+    operation: randomToken(18),
+    action: 'correct',
+    text_tr: 'Planlı bakım',
+  };
+  delete correction.notify;
+  assert.equal((await env.owner.post('/manage', correction)).status, 303);
+  assert.equal(await env.pump(), 'idle');
+  assert.ok(publishOne(store, env.dir));
+  assert.equal(fanout(store), 0);
+  env.advance(minute);
+  assert.equal(await env.pump(), 'submitted');
+  assert.match(env.sent.at(-1)!.text, /Planlı bakım/u);
+  assert.equal(await env.pump(), 'idle');
+  assert.equal(db.all('SELECT * FROM delivery_intent WHERE seq IS NOT NULL').length, 1);
+});
+test('a journaled cancellation prevents a definitively refused notice retry without spending another unit', async (t) => {
+  const env = await setup(t);
+  const { store, journal } = env;
+  await enroll(env);
+  await publish(env);
+  assert.equal(fanout(store), 1);
+  const lease = claim(store)!;
+  const mail = start(store, journal, lease, () => false);
+  assert.ok(typeof mail !== 'string');
+  assert.equal(finish(store, lease.id, lease.token, { result: 'temporary' }, 1), 'pending');
+  const browser = await openLink(env, mailLink(env.sent[0]!, 'unsubscribe'));
+  assert.equal((await form(env, '/unsubscribe', { csrf: browser.csrf }, browser.token)).status, 303);
+  env.advance(2 * minute);
+  assert.equal(await env.pump(), 'idle');
+  const counts = usage(store, lease.domain, 'launch');
+  assert.equal(counts.accepted, 1);
+  assert.equal(counts.reserved, 0);
+});
