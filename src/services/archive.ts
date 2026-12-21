@@ -359,7 +359,7 @@ export class Archives {
         const dir=this.directory(env_id);
         fs.rmSync(path.join(dir,'latest.json'),{force:true});
         for(const name of fs.readdirSync(dir)){
-          if(/^archive-[0-9]+\.enc$/u.test(name))fs.rmSync(path.join(dir,name),{force:true});
+          if(/^archive-\d+\.enc$/u.test(name))fs.rmSync(path.join(dir,name),{force:true});
         }
       }
       const db = this.source.environment(env_id);

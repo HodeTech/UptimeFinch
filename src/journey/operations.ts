@@ -112,7 +112,7 @@ export class Operations {
         AND NOT EXISTS (SELECT 1 FROM journey_audit j WHERE j.actor=applicants.id AND j.at>?)`, [now - DAY_MS, quarter, quarter]);
       // The owner foreign key remains usable for custody checks. Remove credentials and contacts
       // only when no other application, privacy duty or live workspace still needs them.
-      this.db.run(`UPDATE applicants SET name='',company='',email=NULL,password=NULL,factor=NULL,zone='UTC'
+      this.db.run(`UPDATE applicants SET (name,company,email,password,factor,zone)=('','',NULL,NULL,NULL,'UTC')
         WHERE email IS NOT NULL AND id IN (SELECT a.owner FROM applications a JOIN contracts c USING(id)
           WHERE c.state='closed' AND c.until<=?)
         AND NOT EXISTS (SELECT 1 FROM applications a LEFT JOIN contracts c USING(id)

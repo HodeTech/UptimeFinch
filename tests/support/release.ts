@@ -20,9 +20,13 @@ export function release(t: TestContext) {
     {
       staff,
       customers: ['owner', 'other', 'customer'].flatMap((name) =>
-        ['example.com', 'example.org', 'example.net', 'second.example.org'].map((domain) => ({
-          access:
-            name === (domain === 'second.example.org' ? 'other' : 'owner') ? ('owner' as const) : ('member' as const),
+        Object.entries({
+          'example.com': 'owner',
+          'example.org': 'owner',
+          'example.net': 'owner',
+          'second.example.org': 'other',
+        }).map(([domain, designated]) => ({
+          access: name === designated ? ('owner' as const) : ('member' as const),
           customer: 'company',
           platform: domain,
           email: name + '@one.test',

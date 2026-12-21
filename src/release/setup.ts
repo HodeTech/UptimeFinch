@@ -87,6 +87,7 @@ function start(
     fields = hidden('id', id) + hidden('version', version);
   const error = correction?.error;
   const isImport = correction?.fields.get('action') === 'import';
+  const retryAction = isImport ? 'import' : 'preview';
   const draft = isImport ? correction.fields.get('document')?.slice(0, 32768) : undefined;
   const invited = ownedScope(store, user.email);
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
@@ -123,7 +124,7 @@ function start(
       user,
       false,
       correction
-        ? translateDraft(c, user, '/setup', isImport ? 'import' : 'preview', correction.fields, [
+        ? translateDraft(c, user, '/setup', retryAction, correction.fields, [
             'id',
             'version',
             'document',

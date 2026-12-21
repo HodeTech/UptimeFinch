@@ -49,3 +49,9 @@ The follow-up distinguishes member-only invitations from ownership, fences DNS r
 | Mail and retention | Up to eight tries within 23 hours, earlier expiry for verification, then operator reconciliation. Event retention 365 days. | Approve retention and verify provider handling on the selected host. |
 | Multi-region reader and sustained capacity | Separate process on one host with shared power, disk and network. Synthetic timings do not establish end-to-end objectives. | Require shared-host review, load and continuity evidence before admitting a product. |
 | Managed storage and billing | ADR 14 scopes SQLite to the bounded single writer. ADR 13 remains the comparative target. No live collection or automated probes. | Obtain owner disposition, restore evidence and commercial provider approval separately. |
+
+## Verification after the two reviews
+
+At a657c47, 260 unit tests, 13 website checks, 16 browser accessibility scans and all local qualification steps passed. The three plans were exercised in both portal languages. The public browser flow checked five translations. The two onboarding fixtures recorded 22 entries and 22 duplicate receipts with no sends. Mapped lines were 23,278 of 25,117 in 101 source files. Clean builds produced identical 60-file archives on this workstation. The packaged writer, reader, edge, restore, activation and isolated journey checks passed. The six external stages stayed held. The GitHub annotations prompted a final readability change and an explicit assertion that retirement clears the stored credential.
+
+Use the actual [PR checks](https://github.com/HodeTech/UptimeFinch/pull/2/checks) for the last commit. Recheck hosted quality and the separate 19-item evidence checklist before considering release. Build success alone cannot authorize opening.

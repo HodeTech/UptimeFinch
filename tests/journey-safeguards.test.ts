@@ -295,6 +295,7 @@ test('Journey retention removes old private data and preserves eligibility and a
   assert.throws(() => apps.get(id));
   assert.throws(() => apps.accounts.account(draft.owner));
   assert.ok(!apps.accounts.account(one.owner).factor);
+  assert.ok(apps.db.get('SELECT 1 FROM applicants WHERE id=? AND email IS NULL AND password IS NULL AND factor IS NULL', [one.owner]));
   assert.equal(apps.accounts.account(active.owner).email, active.email);
   for (const table of [
     'team_requests',
