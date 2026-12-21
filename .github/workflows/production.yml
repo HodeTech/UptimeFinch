@@ -148,11 +148,18 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
             -- "uf-deploy@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/production.tar"
-      - name: Read back all public entry points
-        run: |
-          set -euo pipefail
           for path in uptimefinch.com/ management.uptimefinch.com/signin admin.uptimefinch.com/signin; do
-            curl -qfsS --max-time 15 --retry 2 "https://$path" -o "$RUNNER_TEMP/page"
-            grep -q UptimeFinch "$RUNNER_TEMP/page"
+            status=$(curl -qfsS --max-time 15 --retry 2 "https://$path" -D "$dir/headers" -o "$dir/page" -w '%{http_code}')
+            [[ $status == 200 ]]
+            if [[ $path == uptimefinch.com/ ]]; then
+              grep -Fq "name=\"release\" content=\"$GITHUB_SHA\"" "$dir/page"
+            else
+              grep -Eiq "^X-UptimeFinch-Revision: ${GITHUB_SHA}[[:space:]]*$" "$dir/headers"
+              grep -q '/access?' "$dir/page"
+            fi
           done
-          echo "Activated $GITHUB_SHA on the CX33. Check maintenance status before opening." >> "$GITHUB_STEP_SUMMARY"
+          ssh -F /dev/null -T -p "$DEPLOY_PORT" -i "$dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
+            -- "uf-deploy@$DEPLOY_HOST" "confirm $GITHUB_SHA $DIGEST" < /dev/null
+          echo "Verified $GITHUB_SHA externally. Any operator hold remains active." >> "$GITHUB_STEP_SUMMARY"

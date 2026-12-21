@@ -20,7 +20,15 @@ docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosu
   node:22.23.1-bookworm-slim node /verify.mjs /bundle
 printf '["status.example.com"]\n' > "$tmp/approved.json"
 python3 -I infra/release/admit.py "$tmp/approved.json" > "$tmp/approved.caddy"
-docker run --rm --network none --entrypoint sh \
+docker run --rm --network none --entrypoint cat "${CADDY_IMAGE:-caddy:2.10.2}" /usr/bin/caddy > "$tmp/caddy"
+chmod 0755 "$tmp/caddy"
+chmod 0755 "$tmp/bundle"
+docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /var/lib \
+  -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \
   -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
-  -v "$PWD/infra/release/uptimefinch.caddy:/etc/caddy/Caddyfile:ro" \
-  "${CADDY_IMAGE:-caddy:2.10.2}" -ec 'caddy validate --config /etc/caddy/Caddyfile'
+  -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
+  -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm bash /check.sh
+docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
+  --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
+  -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
+  node:22.23.1-bookworm bash /fixture/check-activation.sh

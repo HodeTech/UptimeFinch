@@ -82,7 +82,9 @@ export class Telemetry {
     };
     this.lag.reset();
   }
+  private lastError = 0;
   private finish(trace: Trace, name: string, start: number, status: number | string) {
+    if (status === 'idle') return;
     const seconds = (performance.now() - start) / 1000;
     const row = this.rows.get(name) ?? { count: 0, total: 0, hits: buckets.map(() => 0), errors: 0, rejections: 0 };
     this.rows.set(name, row);
@@ -93,14 +95,17 @@ export class Telemetry {
     });
     const error =
       typeof status === 'number' ? status >= 500 : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
-    if (error) row.errors++;
+    if (error) {
+      row.errors++;
+      this.lastError = Date.now() / 1000;
+    }
     const warning = typeof status === 'number' ? status >= 400 : ['queued', 'canceled'].includes(status);
     if (warning && !error) row.rejections++;
     if (error || warning || seconds > 1) {
       this.recent.unshift(`${new Date().toISOString()} ${name} ${status} · ${trace.id}`);
       this.recent.length = Math.min(this.recent.length, 30);
     }
-    if (status !== 'idle' && (!name.startsWith('reader_') || error || warning || seconds > 1 || row.count % 100 === 1))
+    if (!name.startsWith('reader_') || error || warning || seconds > 1 || row.count % 100 === 1)
       this.output(
         JSON.stringify({
           at: new Date().toISOString(),
@@ -172,7 +177,7 @@ export class Telemetry {
     };
   }
   metrics() {
-    const lines = ['# TYPE uptimefinch_duration_seconds histogram'];
+    const lines = ['uptimefinch_last_error_seconds ' + this.lastError, '# TYPE uptimefinch_duration_seconds histogram'];
     for (const [name, r] of this.rows) {
       const labels = `operation="${name}"`;
       buckets.forEach((b, i) =>

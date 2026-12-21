@@ -9,7 +9,14 @@ if (!/^[0-9a-f]{40}$/.test(rev)) throw Error('Invalid Git revision');
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true });
 cpSync('artifacts/release-site', root + '/site', { recursive: true });
+const landing = root + '/site/index.html';
+writeFileSync(
+  landing,
+  readFileSync(landing, 'utf8').replace('</head>', `<meta name="release" content="${rev}"></head>`)
+);
 writeFileSync(root + '/REVISION', rev + '\n');
+const { schemaFingerprint } = await import('../src/release/core.ts');
+writeFileSync(root + '/SCHEMA', schemaFingerprint + '\n');
 const { portalFiles } = await import('../src/web/portal-assets.ts');
 writeFileSync(root + '/portal-assets.json', JSON.stringify(portalFiles()));
 for (const name of ['writer', 'reader']) {

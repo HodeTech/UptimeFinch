@@ -24,7 +24,7 @@ install -d -m 0755 /var/lib/uf-deploy /var/lib/uf-deploy/.ssh "$lib" "$etc" "$et
 install -d -m 0700 /var/backups/uptimefinch
 install -d -m 2750 -o uf-writer -g uf-public /var/lib/uf-public
 install -m 0755 "$1" /opt/uptimefinch/node
-for file in admit.py archive.py snapshot.py gate.sh backup.sh metrics.sh; do install -m 0755 "$here/$file" "$lib/$file"; done
+for file in admit.py archive.py snapshot.py recover.py gate.sh backup.sh metrics.sh; do install -m 0755 "$here/$file" "$lib/$file"; done
 install -m 0755 "$here/activate.sh" /usr/local/sbin/uf-activate
 install -m 0644 "$here/uptimefinch.caddy" "$etc/uptimefinch.caddy"
 install -m 0644 "$here"/*.service "$here"/*.timer /etc/systemd/system/

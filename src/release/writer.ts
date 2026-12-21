@@ -1,5 +1,5 @@
-import { accessSync, constants } from 'node:fs';
-import { bind, hosts, metrics, monitor, shared, shutdown, config, held } from './runtime.ts';
+import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
+import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals } from './app.ts';
 import { publishOne, refreshOne } from './publication.ts';
@@ -12,7 +12,14 @@ const { staff, secret, from, mailKey } = config('production.json') as Settings &
 check(typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com'));
 check(staff.some((s) => s.roles.includes('operations')) && staff.some((s) => s.roles.includes('review')));
 accessSync(shared, constants.W_OK | constants.X_OK);
-const store = new Store(state + '/platform.sqlite', { staff, secret, from, hosts });
+const database = state + '/platform.sqlite';
+const controls = readdirSync(process.env.UF_CONTROL!);
+const file = lstatSync(database, { throwIfNoEntry: false });
+check(
+  file?.isFile() ||
+    (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
+);
+const store = new Store(database, { staff, secret, from, hosts });
 const db = store.db;
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
@@ -23,20 +30,30 @@ await bind('portals', async (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
   if (!surface) return new Response(null, { status: 404 });
   if (req.method === 'POST' && held())
-    return new Response('Maintenance · UptimeFinch', {
-      status: 503,
-      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
-    });
+    return metrics.observe(
+      surface + '_paused_write',
+      async () =>
+        new Response('Maintenance · UptimeFinch', {
+          status: 503,
+          headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+        })
+    );
   return metrics.route(surface, apps[surface], req);
 });
-let failures = 0;
+let failures = 0,
+  stopping = false;
+const active = new Set<Promise<string>>();
 function schedule(name: string, delay: number, fn: () => string | Promise<string>) {
   async function run() {
-    if (!held()) {
-      const result = await metrics.task(name, fn);
+    if (stopping) return;
+    if (!held() || ((name === 'publish' || name === 'dns') && recovering())) {
+      const pending = metrics.task(name, fn);
+      active.add(pending);
+      const result = await pending;
+      active.delete(pending);
       if (result === 'failed') failures++;
     }
-    setTimeout(() => void run(), delay).unref();
+    if (!stopping) setTimeout(() => void run(), delay).unref();
   }
   setTimeout(() => void run(), delay).unref();
 }
@@ -53,4 +70,10 @@ const sample = () =>
 sample();
 setInterval(sample, 15000).unref();
 await monitor(() => !!db.get('SELECT 1'));
-shutdown(() => db.close());
+shutdown(
+  () => db.close(),
+  () => {
+    stopping = true;
+    return Promise.allSettled(active);
+  }
+);

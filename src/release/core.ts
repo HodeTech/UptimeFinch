@@ -84,7 +84,7 @@ CREATE TABLE budget(bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER);
 CREATE INDEX budget_expiry ON budget(expires);
 CREATE TABLE events(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,entity TEXT,at INTEGER);
 CREATE INDEX event_history ON events(entity,seq);
-CREATE TABLE letters(id TEXT PRIMARY KEY,kind TEXT,trace TEXT,recipient TEXT,reference TEXT,payload TEXT,state TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,due INTEGER,expires INTEGER);
+CREATE TABLE letters(id TEXT PRIMARY KEY,kind TEXT,recipient TEXT,reference TEXT,payload TEXT,state TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,due INTEGER,expires INTEGER);
 CREATE INDEX letters_due ON letters(state,due);
 CREATE INDEX letters_expiry ON letters(expires);
 CREATE INDEX letters_ref ON letters(reference);
@@ -95,6 +95,12 @@ CREATE INDEX contact_closed ON contacts(opened DESC,id DESC,role,topic,assignee,
 CREATE INDEX contact_retention ON contacts(closed) WHERE closed IS NOT NULL;
 `,
 };
+const migrationsForRelease = [
+  initial,
+  commercial,
+  { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
+];
+export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 export class Store {
   readonly db: Database;
   constructor(
@@ -121,7 +127,7 @@ export class Store {
           s.roles.every((r) => duties.includes(r))
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
-    this.db = new Database(file, [initial, commercial, ...migrations], clock);
+    this.db = new Database(file, [...migrationsForRelease, ...migrations], clock);
     this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
     const stamp = this.hash('store', 'release');
     this.db.exec('CREATE TABLE IF NOT EXISTS authority(id INTEGER PRIMARY KEY CHECK(id=1),stamp TEXT NOT NULL)');

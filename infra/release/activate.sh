@@ -1,12 +1,13 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $EUID == 0 && $# == 0 ]]
 IFS= read -r -t 15 -n 120 command
-[[ $command =~ ^publish\ ([0-9a-f]{40})\ ([0-9a-f]{64})$ ]]
-rev=${BASH_REMATCH[1]}
-digest=${BASH_REMATCH[2]}
+[[ $command =~ ^(publish|confirm)\ ([0-9a-f]{40})\ ([0-9a-f]{64})$ ]]
+mode=${BASH_REMATCH[1]}
+rev=${BASH_REMATCH[2]}
+digest=${BASH_REMATCH[3]}
 exec 9>/run/uf-activate.lock
 flock -n 9
 base=/opt/uptimefinch
@@ -15,6 +16,13 @@ hold=/etc/uptimefinch/control/hold
 dest=$base/releases/$rev
 prior=$(readlink "$base/current" || true)
 [[ -z $prior || $prior =~ ^/opt/uptimefinch/releases/[0-9a-f]{40}$ ]]
+pending=/etc/uptimefinch/control/deploying
+if [[ $mode == confirm ]]; then
+  [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
+  rm "$pending"
+  echo "External readback confirmed. Any operator hold is preserved."
+  exit 0
+fi
 cd "$base"
 scratch=$(mktemp -d "$base/incoming.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
@@ -36,7 +44,7 @@ python3 -I "$root/admit.py" /etc/uptimefinch/hosts.json > "$scratch/hosts"
 cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
 caddy validate --config /etc/caddy/Caddyfile
 switch_release() {
-  ln -s "$1" "$scratch/link"
+  ln -sfn "$1" "$scratch/link"
   mv -Tf "$scratch/link" "$base/current"
 }
 healthy() {
@@ -48,21 +56,31 @@ healthy() {
 }
 paused=0
 if [[ -e $hold || -z $prior ]]; then paused=1; fi
-touch "$hold"
+if [[ ! -s /var/lib/uf-writer/platform.sqlite ]]; then
+  [[ -z $prior && ! -e /etc/uptimefinch/control/enrolled && -f /etc/uptimefinch/control/initialize && -f $hold ]] || {
+    echo "Missing production database. Restore before attempting activation." >&2
+    exit 1
+  }
+fi
+printf 'pending\n' >"$pending"
 rollback() {
-  trap - ERR
+  trap - ERR INT TERM HUP
+  if (( BASH_SUBSHELL > 0 )); then exit 1; fi
   set +e
+  touch "$hold"
   systemctl stop uf-writer uf-reader
   if [[ -n $prior ]]; then
-    switch_release "$prior"
-    systemctl start uf-reader uf-writer
+    switch_release "$prior" || exit 1
+    systemctl reset-failed uf-reader uf-writer
+    systemctl start uf-reader
+    if cmp -s "$prior/SCHEMA" "$dest/SCHEMA"; then systemctl start uf-writer; fi
   else
     rm -f "$base/current"
   fi
   echo 'Activation failed. Writes remain paused. Check schema compatibility before opening.' >&2
   exit 1
 }
-trap rollback ERR
+trap rollback ERR INT TERM HUP
 systemctl stop uf-writer
 if [[ -f /var/lib/uf-writer/platform.sqlite ]]; then
   python3 -I "$root/snapshot.py" "/var/backups/uptimefinch/pre-$(date -u +%Y%m%dT%H%M%SZ)-$rev.sqlite"
@@ -75,10 +93,13 @@ for ((i=0;i<30;i++)); do
   sleep 1
 done
 healthy "$rev"
+touch /etc/uptimefinch/control/enrolled
+rm -f /etc/uptimefinch/control/initialize
 for address in uptimefinch.com/ management.uptimefinch.com/signin admin.uptimefinch.com/signin; do
   host=${address%%/*}
-  curl -qfsS --max-time 12 --resolve "$host:443:127.0.0.1" "https://$address" -o /dev/null
+  status=$(curl -qfsS --max-time 12 --resolve "$host:443:127.0.0.1" "https://$address" -o /dev/null -w '%{http_code}')
+  [[ $status == 200 ]]
 done
-trap - ERR
-if [[ $paused == 0 ]]; then rm "$hold"; fi
+trap - ERR INT TERM HUP
+printf '%s %s\n' "$rev" "$digest" > "$pending"
 printf 'Activated %s, maintenance=%s\n' "$rev" "$paused"

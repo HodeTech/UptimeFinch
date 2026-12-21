@@ -43,7 +43,10 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
   assert.equal((await view(agent.token)).status, 403);
   const report = await (await view(op.token)).text();
   assert.match(report, /mail_unconfirmed/u);
+  await monitor.task('mail', () => 'idle');
+  assert.equal(monitor.dashboard().rows.find((x) => x.name === 'mail')?.count, 1);
   const metrics = monitor.metrics();
+  assert.match(metrics, /uptimefinch_last_error_seconds [1-9]/u);
   assert.match(metrics, /uptimefinch_mail_unconfirmed 1/u);
   assert.match(metrics, /uptimefinch_errors_total\{operation="publication"\} 1/u);
   for (const value of [email, message, '192.0.2.1', op.token, op.csrf, store.config.secret])

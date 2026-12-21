@@ -1,4 +1,7 @@
 (uf_guard) {
+	handle_errors {
+		respond "Service unavailable" {err.status_code}
+	}
 	header {
 		Strict-Transport-Security "max-age=86400"
 		X-Content-Type-Options "nosniff"

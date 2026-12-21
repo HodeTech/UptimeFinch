@@ -10,7 +10,7 @@ if not isinstance(hosts, list) or len(hosts) > 500 or len(set(hosts)) != len(hos
     raise ValueError("Invalid host list")
 for host in hosts:
     if not (isinstance(host, str) and len(host) <= 238 and
-            re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63}", host)
+            re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}(?:[a-z]{2,63}|xn--[a-z0-9-]{1,58}[a-z0-9])", host)
             and not host.endswith(".uptimefinch.com")):
         raise ValueError("Use an approved lowercase customer hostname only")
 if hosts:

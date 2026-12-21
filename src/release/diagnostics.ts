@@ -8,6 +8,7 @@ export function gauges(store: Store) {
   const counts = db.get<Record<string, number>>(
     `SELECT
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
+   (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
    (SELECT count(*) FROM pages WHERE dirty=1) AS publication_backlog,
    (SELECT count(*) FROM pages p JOIN platforms a ON a.domain=p.domain WHERE state='active' AND a.until>? AND verified<=?) AS dns_stale,

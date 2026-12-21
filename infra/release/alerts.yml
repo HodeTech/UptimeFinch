@@ -10,7 +10,7 @@ groups:
         for: 1m
         labels: {severity: critical}
       - alert: UptimeFinchDelivery
-        expr: uptimefinch_writer_mail_lag_seconds > 60 or delta(uptimefinch_writer_mail_unconfirmed[5m]) > 0
+        expr: uptimefinch_writer_mail_retrying > 0 or uptimefinch_writer_mail_lag_seconds > 60 or delta(uptimefinch_writer_mail_unconfirmed[5m]) > 0
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchStalePublication
@@ -18,7 +18,7 @@ groups:
         for: 2m
         labels: {severity: critical}
       - alert: UptimeFinchApplicationErrors
-        expr: sum(increase({__name__=~"uptimefinch_(writer|reader)_errors_total"}[5m])) > 0
+        expr: time() - max({__name__=~"uptimefinch_(writer|reader)_last_error_seconds"}) < 300
         labels: {severity: warning}
       - alert: UptimeFinchReaderSlow
         expr: histogram_quantile(0.95, sum by (le) (rate(uptimefinch_reader_duration_seconds_bucket{operation="reader_home_read"}[5m]))) > 0.25
