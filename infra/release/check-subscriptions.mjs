@@ -138,8 +138,11 @@ if (process.argv.includes('--stopped')) {
     }
     const clean = () => !db.prepare('SELECT dirty FROM pages WHERE id=?').get(page).dirty;
     await untilReady(clean);
-    let status = await http(site,'/');
-    for(let n=0;n<40&&!status.html.includes('subscribe.uptimefinch.com');n++){await wait(100);status=await http(site,'/');}
+    let status = await http(site, '/');
+    for (let n = 0; n < 40 && !status.html.includes('subscribe.uptimefinch.com'); n++) {
+      await wait(100);
+      status = await http(site, '/');
+    }
     assert.equal(status.status, 200);
     assert.ok(!status.cookie);
     const link = status.html.match(/href="https:\/\/subscribe\.uptimefinch\.com([^"]+)"/u)[1].replaceAll('&amp;', '&');
@@ -163,7 +166,7 @@ if (process.argv.includes('--stopped')) {
     assert.equal(submit.status, 303);
     await untilReady(() => messages.length === 2 * index + 1);
     const confirmation = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
-    if(index)writeFileSync('/tmp/old-confirm',confirmation.pathname+confirmation.search,{mode:0o600});
+
     const landing = await http(subscriber, confirmation.pathname + confirmation.search);
     assert.equal(landing.status, 303);
     assert.match(landing.headers['referrer-policy'], /no-referrer/u);
@@ -217,9 +220,32 @@ if (process.argv.includes('--stopped')) {
     assert.equal(db.prepare('SELECT count(*) n FROM publication_receipt WHERE page=?').get(page).n, 2);
     assert.equal(db.prepare('SELECT count(*) n FROM destination').get().n, index + 1);
   }
+  // Preserve a live challenge across checkpoint creation. A GET proves it was
+  // valid before quarantine and leaves it unconsumed.
+  const { alias, binding } = db.prepare("SELECT alias,binding FROM page_identity WHERE page='public1'").get();
+  assert.equal(
+    (
+      await http(subscriber, '/p/' + alias + '/requests', {
+        binding,
+        email: 'reader@example.invalid',
+        mode: 'all',
+        locale: 'en',
+        incident: 'on',
+        policy: '1',
+      })
+    ).status,
+    303
+  );
+  for (let i = 0; i < 100 && messages.length < 6; i++) await wait(75);
+  assert.equal(messages.length, 6);
+  const fresh = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
+  writeFileSync('/tmp/old-confirm', fresh.pathname + fresh.search, { mode: 0o600 });
+  const old = await http(subscriber, fresh.pathname + fresh.search);
+  assert.equal(old.status, 303);
+  assert.equal((await http(subscriber, old.headers.location, null, old.cookie)).status, 200);
   gateway.close();
   console.log(
-    'Packaged TLS scanner, two tenants, scoped enrollment, two notices, one correction and five accepted units passed.'
+    'Packaged TLS scanner, two tenants, scoped enrollment, two notices, one correction and a pending verification (six accepted units) passed.'
   );
 }
 db.close();

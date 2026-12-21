@@ -105,7 +105,7 @@ assert.equal(await vote(actors[0], 'accounting', proposal), 303);
 assert.equal(await vote(actors[0], 'accounting', proposal), 409);
 assert.equal(await vote(actors[1], 'accounting', proposal), 303);
 assert.equal(control().accounting, 0);
-assert.equal(one('SELECT count(*) n FROM usage_entry WHERE accepted IS NOT NULL').n, 6);
+assert.equal(one('SELECT count(*) n FROM usage_entry WHERE accepted IS NOT NULL').n, 7);
 assert.equal((await send(subscriber, path)).status, 503);
 assert.equal(await vote(actors[0], 'erased', deletion().receipt), 403);
 for (const actor of actors)

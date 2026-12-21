@@ -124,6 +124,18 @@ export function restoreUnits(
     );
     const db = store.db;
     if (existing) {
+      if (!db.get('SELECT 1 FROM usage_entry WHERE intent=?', [intent])) {
+        check(
+          db.get("SELECT 1 FROM delivery_intent WHERE id=? AND state='abandoned' AND reason='adjusted'", [intent]),
+          409
+        );
+        db.run('INSERT INTO usage_entry(intent,domain,period,reserved) VALUES(?,?,?,?)', [
+          intent,
+          domain,
+          period(started),
+          started,
+        ]);
+      }
       check(
         db.run('UPDATE usage_entry SET period=?,accepted=?,receipt=? WHERE intent=? AND accepted IS NULL', [
           period(accepted),

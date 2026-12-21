@@ -673,6 +673,9 @@ test('publish and correct errors preserve editable translations, selections and 
   assert.equal(review.status, 200);
   const preview = await review.text();
   assert.equal(get(preview, 'version'), '3');
+  assert.match(preview, /Select the services again/u);
+  assert.doesNotMatch(preview, /name="affected" value="API" checked/u);
+  assert.match(preview, /value="" selected[^>]*>Choose a current service/u);
   assert.notEqual(get(preview, 'operation'), get(conflict, 'operation'));
   assert.match(preview, /Current version[\s\S]*Taslak[\s\S]*Your draft[\s\S]*Karşılaştır/u);
   assert.match(preview, /name="action" value="publish"/u);

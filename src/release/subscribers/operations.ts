@@ -239,6 +239,16 @@ export function decisions(admin: Hono, store: Store) {
             purpose === 'backup-erasure',
           403
         );
+        const registry = store.registry;
+        check(registry, 503);
+        registry.current();
+        check(
+          registry.db.get(
+            "SELECT 1 FROM revocation JOIN withdrawal_scope USING(generation) WHERE receipt=? AND action='deletion' AND domain=? AND page=?",
+            [item, pending.domain, pending.page]
+          ),
+          403
+        );
         const proposal = item + '.' + sha256Hex(JSON.stringify([pending.domain, pending.page, purpose, evidence]));
         if (vote(store, user, action, proposal, pending.domain)) {
           check(
@@ -319,7 +329,11 @@ export function decisions(admin: Hono, store: Store) {
         registry.db.transaction(() => {
           const { state, latest } = continuity(store, registry);
           check(state.handoff === latest, 409);
-          if (vote(store, user, action, item)) db.run('UPDATE sender_control SET paused=NULL');
+          const snapshot = item.startsWith('rotation-') ? evidenceDigest(f) : null;
+          if (vote(store, user, action, snapshot ? item + '.' + snapshot : item)) {
+            if (snapshot) store.event(user.id, 'rotation_checkpoint', snapshot);
+            db.run('UPDATE sender_control SET paused=NULL');
+          }
         });
       }
     });
@@ -438,7 +452,7 @@ export function controls(c: Context, store: Store, user: Actor) {
     audit += `<a href="${esc(url(c, '/diagnostics?history=' + (after + 25)))}">${tr('Earlier exceptions', 'Önceki istisnalar')}</a>`;
   return `<section><h2>${tr('Subscriber decisions', 'Abone işlemleri')}</h2><p>${tr('Sign in within five minutes. Two operators must independently approve permanent cancellation and then separately restore sending. Unresolved usage remains reserved.', 'Son beş dakika içinde giriş yapın. İki operatör kalıcı iptali ve ardından gönderimin yeniden açılmasını ayrı ayrı onaylamalıdır. Belirsiz kullanım kotadan ayrılır.')}</p>
  ${pending.map((x) => stamp(x.started) + action(x.id, 'abandon', tr('Cancel permanently without resend', 'Tekrar göndermeden kalıcı olarak iptal et'))).join('')}
- ${gap ? tr('Reconcile post-checkpoint usage offline before restoring sending.', 'Gönderimi açmadan önce yedek sonrasındaki kullanımı çevrimdışı doğrulayın.') : paused && !pending.length ? action(paused, 'resume', tr('Restore sending', 'Gönderimi yeniden aç')) : ''}
+ ${gap ? tr('Reconcile post-checkpoint usage offline before restoring sending.', 'Gönderimi açmadan önce yedek sonrasındaki kullanımı çevrimdışı doğrulayın.') : paused && !pending.length ? action(paused, 'resume', tr('Restore sending', 'Gönderimi yeniden aç'), paused.startsWith('rotation-') ? tr('Verified post-rotation checkpoint', 'Değişiklik sonrası doğrulanan yedek') + evidence : '') : ''}
  ${adjustments.map((x) => stamp(x.started) + action(x.id, 'adjust', tr('Confirm documented non-acceptance and release reservation', 'Belgelenmiş reddi onayla ve kotayı serbest bırak'))).join('')}
  ${privacy.map((x) => stamp(x.at) + ' · ' + esc(x.domain) + ' · ' + esc(x.page) + action(x.receipt, 'erased', tr('Confirm backup erasure with another reviewer', 'Yedek silme işlemini ikinci inceleyen ile doğrula'), `<label><input type="checkbox" required name="purpose" value="backup-erasure">${tr('Purpose · backup erasure', 'Amaç · yedek silme')}</label>` + evidence)).join('')}${audit}</section>`;
 }

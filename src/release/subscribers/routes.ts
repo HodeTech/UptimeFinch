@@ -133,6 +133,9 @@ function confirmLanding(store: Store, journal: Journal, digest: string) {
   return nonce;
 }
 function nextSteps(c: Context, l: Language, store?: Store) {
+  if (!store && aliasParameter(c)) {
+    return `<a href="/p/${c.req.query('page')}/status?lang=${l}" rel="noreferrer">${copy(l).back}</a>`;
+  }
   if (store)
     try {
       const alias = c.req.param('page') ?? c.req.query('page') ?? '';
@@ -236,6 +239,16 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
   function open() {
     check(!held() && available(store), 503);
   }
+  app.get('/p/:page/status', (c) => {
+    const alias = c.req.param('page');
+    const scope = store.db.get<{ binding: number }>('SELECT binding FROM page_identity WHERE alias=?', [alias]);
+    check(scope, 404);
+    const info = resolve(store, alias, String(scope.binding));
+    return c.redirect(
+      'https://' + info.r.host + '/?lang=' + language(c, info.settings.languages, info.settings.primary),
+      303
+    );
+  });
   app.get('/p/:page/subscribe', (c) => {
     open();
     const info = resolve(store, c.req.param('page'), c.req.query('binding') ?? '');

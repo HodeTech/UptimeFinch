@@ -572,6 +572,12 @@ function manageDraft(
       action === 'correct' ? messages(store, r.id).find((n) => String(n.id) === field(f, 'notice')) : undefined;
     const claim = identity(store, r.id).alias;
     if (comparing) {
+      if (action === 'publish') {
+        const previous = [field(f, 'service'), ...f.getAll('affected')].filter(Boolean);
+        current += `<p role="alert">${tr('Select the services again and check their latest status. Previous selection', 'Hizmetleri tekrar seçin ve güncel durumlarını kontrol edin. Önceki seçim')} · ${previous.map((x) => esc(x)).join(' · ')}</p>`;
+        f.delete('service');
+        f.delete('affected');
+      }
       const item = prior ?? messages(store, r.id)[0];
       if (item)
         current += `<section><h3>${esc(item.service)} · ${updateNames(c)[item.kind]} · ${date(item.edited)}</h3>${Object.entries(

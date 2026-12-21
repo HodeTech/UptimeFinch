@@ -1035,6 +1035,10 @@ test('post-checkpoint acceptance of an existing reservation is reviewed and neve
   journal.db.run("UPDATE handoffs SET outcome='accepted',accepted=?,receipt=? WHERE token=?", [at, receipt, job.token]);
   db.run("UPDATE delivery_intent SET state='uncertain' WHERE id=?", [job.id]);
   reconcile(store, journal);
+  const during = { ...event(env, mail, 'complaint'), message: 'after', acceptedAt: at };
+  assert.equal(feedback(store, journal, during), 'matched');
+  assert.ok(journal.blocked(mail.target));
+  assert.equal(usage(store, job.domain, 'launch').reserved, 1);
   const plan = inspect(store, journal);
   assert.equal(plan.rows.length, 1);
   assert.equal(plan.state.accounting, 1);
@@ -1118,4 +1122,95 @@ test('selected DE FR ES copy is the only update text in the envelope', async (t)
     assert.ok(env.sent.at(-1)!.text.includes(expected));
     assert.ok(!env.sent.at(-1)!.text.includes('Web delay'));
   }
+});
+test('a superseded witness still protects a recent checkpoint after an idle quarter', async (t) => {
+  const env = await setup(t),
+    { store, db, journal } = env;
+  journal.suppress(sha256Hex('A'), 'hard', 'a', store.now);
+  reconcile(store, journal);
+  env.advance(91 * day);
+  cleanSubscriptions(store, journal);
+  const marker = db.get<{ witness: string }>('SELECT witness FROM sender_control')!.witness;
+  journal.suppress(sha256Hex('B'), 'hard', 'b', store.now);
+  reconcile(store, journal);
+  env.advance(minute);
+  cleanSubscriptions(store, journal);
+  db.run("UPDATE sender_control SET witness=?,paused='restored'", [marker]);
+  assert.equal(reconcile(store, journal), true);
+  db.run("UPDATE sender_control SET suppression_scope='changed'");
+  assert.throws(() => reconcile(store, journal));
+});
+test('quarantine replay preserves the same expiry for the encrypted body and feedback', async (t) => {
+  const env = await setup(t),
+    { store, journal, db } = env;
+  await enroll(env);
+  const unknown = { ...event(env, env.sent[0]!), target: 'missing' };
+  assert.equal(feedback(store, journal, unknown), 'quarantined');
+  env.advance(day);
+  assert.equal(feedback(store, journal, unknown), 'quarantined');
+  env.advance(29 * day + minute);
+  cleanSubscriptions(store, journal);
+  assert.equal(db.get('SELECT 1 FROM feedback'), undefined);
+  assert.equal(db.get('SELECT 1 FROM unmatched'), undefined);
+  assert.equal(feedback(store, journal, unknown), 'quarantined');
+});
+test('acceptance after an adjusted reservation restores one missing unit', async (t) => {
+  const env = await setup(t),
+    { store, journal, db } = env;
+  await requestLink(env);
+  const lease = claim(store)!;
+  assert.equal(typeof start(store, journal, lease, () => false), 'object');
+  db.run("UPDATE delivery_intent SET state='abandoned',reason='adjusted',canceled=? WHERE id=?", [store.now, lease.id]);
+  db.run('DELETE FROM usage_entry WHERE intent=?', [lease.id]);
+  journal.db.run("UPDATE handoffs SET outcome='accepted',accepted=?,receipt=?", [
+    store.now,
+    sha256Hex('adjusted-test'),
+  ]);
+  reconcile(store, journal);
+  const plan = inspect(store, journal);
+  assert.equal(plan.rows.length, 1);
+  db.transaction(() => restoreUnits(store, plan, sha256Hex('evidence'), ''));
+  assert.equal(usage(store, lease.domain, 'launch').accepted, 1);
+  reconcile(store, journal);
+  assert.equal(inspect(store, journal).state.accounting, 0);
+});
+test('two people rotate an idle sender, then verify a checkpoint before resuming', async (t) => {
+  const env = await setup(t),
+    { store, journal, db } = env;
+  journal.suppress(target(store, address), 'hard', 'msg', store.now);
+  reconcile(store, journal);
+  store.config.subscribers!.account = 'new';
+  const telemetry = new Telemetry('test', () => {});
+  t.after(() => telemetry.close());
+  const { admin } = portals(store, telemetry);
+  env.staff[0]!.roles.push('operations');
+  const a = await env.signIn('admin', env.staff[0]!.email),
+    b = await env.signIn('admin', env.staff[1]!.email);
+  const vote = (actor: typeof a, action: string, item: string, evidence = sha256Hex(action)) =>
+    admin.request('https://admin.uptimefinch.com/sender', {
+      method: 'POST',
+      headers: { cookie: actor.token, origin: 'https://admin.uptimefinch.com' },
+      body: new URLSearchParams({ csrf: actor.csrf, action, item, evidence }),
+    });
+  const { digest } = inspect(store, journal);
+  for (const actor of [a, b]) assert.equal((await vote(actor, 'rotate', digest)).status, 303);
+  assert.equal(available(store), false);
+  const pause = db.get<{ paused: string }>('SELECT paused FROM sender_control')!.paused;
+  assert.equal((await vote(a, 'resume', pause, '')).status, 403);
+  for (const actor of [a, b]) assert.equal((await vote(actor, 'resume', pause)).status, 303);
+  assert.ok(available(store));
+  assert.ok(journal.blocked(target(store, address)));
+});
+test('narrowing remains possible during sender drift, wider grants stay pending', async (t) => {
+  const env = await setup(t);
+  const m = await enroll(env);
+  env.store.config.subscribers!.account = 'new-sender';
+  const fields = { csrf: m.csrf, policy: '1', version: '1', mode: 'all', locale: 'tr', incident: 'on' };
+  const reduced = await form(env, '/preferences', fields, m.manage);
+  assert.equal(reduced.status, 303);
+  assert.match(reduced.headers.get('location')!, /^\/updated/u);
+  const wider = await form(env, '/preferences', { ...fields, version: '2', maintenance: 'on' }, m.manage);
+  assert.equal(wider.status, 303);
+  assert.match(wider.headers.get('location')!, /^\/paused/u);
+  assert.equal(env.db.get('SELECT 1 FROM challenge'), undefined);
 });

@@ -165,6 +165,11 @@ chmod 0644 /tmp/uf-ca
 subscriber_test() {
  setpriv --reuid=1201 --regid=1301 --groups=1303 node --disable-warning=ExperimentalWarning /fixture/check-subscriptions.mjs "$@"
 }
+# When the independent socket is absent, the writer can still serve removal.
+mv /run/uf-withdrawal/removal.sock /run/uf-withdrawal/hidden.sock
+fetch subscribe.uptimefinch.com /subscriber.css
+fetch subscribe.uptimefinch.com /removed
+mv /run/uf-withdrawal/hidden.sock /run/uf-withdrawal/removal.sock
 subscriber_test
 # A platform hold hides only the optional CTA, without publishing any pending changes.
 touch /tmp/controls/hold

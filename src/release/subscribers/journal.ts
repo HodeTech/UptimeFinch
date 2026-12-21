@@ -34,9 +34,10 @@ CREATE TABLE registration(generation TEXT PRIMARY KEY,domain TEXT,page TEXT,reti
 CREATE INDEX retirement ON registration(retired);
 INSERT INTO registration(generation) SELECT DISTINCT generation FROM capability;
 CREATE INDEX unmapped_registration ON registration(generation) WHERE page IS NULL AND retired IS NULL;
-CREATE TABLE withdrawal_scope(generation TEXT PRIMARY KEY,domain TEXT NOT NULL);
+CREATE TABLE suppression_namespace(id INTEGER PRIMARY KEY CHECK(id=1),scope TEXT NOT NULL);
+CREATE TABLE withdrawal_scope(generation TEXT PRIMARY KEY,domain TEXT NOT NULL,page TEXT NOT NULL);
 CREATE TRIGGER scope_withdrawal AFTER INSERT ON revocation BEGIN
- INSERT OR IGNORE INTO withdrawal_scope SELECT generation,domain FROM registration WHERE generation=NEW.generation AND domain IS NOT NULL;
+ INSERT OR IGNORE INTO withdrawal_scope SELECT generation,domain,page FROM registration WHERE generation=NEW.generation AND domain IS NOT NULL;
 END;
 CREATE TABLE progress_time(token TEXT PRIMARY KEY REFERENCES progress(token) ON DELETE CASCADE,at INTEGER);
 CREATE INDEX progress_expiry ON progress_time(at);
@@ -237,6 +238,7 @@ export function senderMatches(store: Store) {
   return !state?.accounting && (!store.config.subscribers || !state?.sender || state.sender === senderIdentity(store));
 }
 type Control = {
+  suppression_scope: string;
   anchor: string;
   cursor: number;
   witness: string | null;
@@ -249,6 +251,7 @@ export function continuity(store: Store, journal: Journal) {
   journal.current();
   const state = store.db.get<Control>('SELECT * FROM sender_control WHERE id=1');
   check(state && state.anchor === store.hash('subscriber-journal', journal.anchor), 503);
+  check(journal.db.get('SELECT 1 FROM suppression_namespace WHERE scope=?', [state.suppression_scope]), 503);
   if (state.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
   const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;
   check(state.cursor === head, 503);
@@ -268,6 +271,9 @@ export function available(store: Store) {
 }
 export function witness(store: Store, journal: Journal) {
   const last = journal.db.get<{ token: string }>('SELECT token FROM progress ORDER BY rowid DESC LIMIT 1');
+  const prior = store.db.get<{ witness: string | null }>('SELECT witness FROM sender_control')?.witness;
+  if (prior && last && prior !== last.token)
+    journal.db.run('UPDATE progress_time SET at=? WHERE token=?', [store.now, prior]);
   if (last) store.db.run('UPDATE sender_control SET witness=? WHERE witness IS NOT ?', [last.token, last.token]);
 }
 // The checkpoint may include the start but precede the outcome of any outstanding handoff.
@@ -275,8 +281,8 @@ export function settledReservations(store: Store, journal: Journal) {
   const tokens: string[] = [];
   for (const row of store.db.raw
     .prepare(
-      `SELECT d.token FROM usage_entry u JOIN delivery_intent d ON d.id=u.intent
-   WHERE u.accepted IS NULL AND d.state IN ('abandoned','uncertain') ORDER BY d.id`
+      `SELECT d.token FROM delivery_intent d LEFT JOIN usage_entry u ON d.id=u.intent
+   WHERE d.accepted IS NULL AND u.accepted IS NULL AND d.state IN ('abandoned','uncertain') ORDER BY d.id`
     )
     .iterate()) {
     const token = String(row.token);
@@ -296,6 +302,11 @@ export function reconcile(store: Store, journal: Journal) {
     );
     if (!state) db.run('INSERT INTO sender_control(id,anchor) VALUES(1,?)', [anchor]);
     else check(state.anchor === anchor, 503);
+    const namespace = db.get<{ suppression_scope: string }>(
+      'SELECT suppression_scope FROM sender_control'
+    )!.suppression_scope;
+    journal.db.run('INSERT OR IGNORE INTO suppression_namespace VALUES(1,?)', [namespace]);
+    check(journal.db.get('SELECT 1 FROM suppression_namespace WHERE scope=?', [namespace]), 503);
     if (state?.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
     if (store.config.subscribers)
       db.run('UPDATE sender_control SET sender=? WHERE sender IS NULL', [senderIdentity(store)]);
@@ -316,8 +327,8 @@ export function reconcile(store: Store, journal: Journal) {
           generation,
         ]);
         journal.db.run(
-          'INSERT OR IGNORE INTO withdrawal_scope SELECT generation,? FROM revocation WHERE generation=?',
-          [scope.domain, generation]
+          'INSERT OR IGNORE INTO withdrawal_scope SELECT generation,?,? FROM revocation WHERE generation=?',
+          [scope.domain, scope.page, generation]
         );
       } else journal.db.run('UPDATE registration SET retired=? WHERE generation=?', [store.now, generation]);
     }
@@ -344,9 +355,15 @@ export function reconcile(store: Store, journal: Journal) {
 }
 // Journal changes (including removal capabilities and pacing) commit first. The
 // independent process never takes a platform lock. No provider I/O in either transaction.
-export function guarded<T>(store: Store, journal: Journal, fn: () => T, evidence = false) {
+export function guarded<T>(
+  store: Store,
+  journal: Journal,
+  fn: () => T,
+  purpose: 'send' | 'evidence' | 'preferences' = 'send'
+) {
   const complete = reconcile(store, journal);
-  check(evidence || (complete && senderMatches(store)), 503);
+  const evidence = purpose === 'evidence';
+  check(evidence || (complete && (purpose === 'preferences' || senderMatches(store))), 503);
   return store.db.transaction(() =>
     journal.db.transaction(() => {
       journal.current();

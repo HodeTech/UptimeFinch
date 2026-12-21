@@ -236,8 +236,8 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
     store,
     journal,
     () => {
-      const existing = db.get<{ matched: number }>(
-        'SELECT matched FROM feedback WHERE account=? AND region=? AND event=?',
+      const existing = db.get<{ matched: number; received: number }>(
+        'SELECT matched,received FROM feedback WHERE account=? AND region=? AND event=?',
         key
       );
       if (existing?.matched) return 'duplicate';
@@ -270,20 +270,24 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
         'restored-feedback',
         JSON.stringify([event.intent, event.attempt, identity, event.target, receipt, event.acceptedAt])
       );
+      const recorded = journal.db.get<{ outcome: string | null; receipt: string | null; accepted: number | null }>(
+        'SELECT outcome,receipt,accepted FROM handoffs WHERE token=? AND intent=? AND sender=? AND target=? AND started>=?',
+        [event.attempt, event.intent, identity, event.target, now - 90 * day]
+      );
+      const recordedMatch =
+        recorded?.outcome === 'accepted' && recorded.receipt === receipt && recorded.accepted === event.acceptedAt;
       const matched =
         !!db.get('SELECT 1 FROM feedback_match WHERE digest IN (?,?)', [match, restored]) ||
-        (!!job && accept(store, job, event.message, event.acceptedAt)) ||
-        !!journal.db.get(
-          'SELECT 1 FROM handoffs WHERE token=? AND intent=? AND sender=? AND target=? AND receipt=? AND accepted=? AND started>=?',
-          [event.attempt, event.intent, identity, event.target, receipt, event.acceptedAt, now - 90 * day]
-        );
+        recordedMatch ||
+        (!recorded?.outcome && !!job && accept(store, job, event.message, event.acceptedAt));
+      const awaitingReview = recordedMatch && !job?.accepted;
       db.run('INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?)', [
         event.account,
         event.region,
         event.event,
         event.kind,
         event.at,
-        now,
+        existing?.received ?? now,
         matched ? event.intent : null,
         Number(matched),
       ]);
@@ -296,22 +300,23 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
         return 'quarantined';
       }
       db.run('DELETE FROM unmatched WHERE account=? AND region=? AND event=?', key);
-      if (event.kind === 'delivered')
+      if (!awaitingReview && event.kind === 'delivered')
         db.run(
           `UPDATE delivery_intent SET delivered=coalesce(delivered,?),state=CASE WHEN state='submitted' THEN 'confirmed' ELSE state END WHERE id=?`,
           [event.at, event.intent]
         );
       if (['complaint', 'hard', 'soft'].includes(event.kind)) {
         journal.suppress(event.target, event.kind, event.message, event.at);
-        db.run(
-          `UPDATE delivery_intent SET state=CASE WHEN state='abandoned' THEN state ELSE 'failed' END,
+        if (!awaitingReview)
+          db.run(
+            `UPDATE delivery_intent SET state=CASE WHEN state='abandoned' THEN state ELSE 'failed' END,
       reason=CASE WHEN reason='complaint' THEN reason ELSE ? END WHERE id=?`,
-          [event.kind, event.intent]
-        );
+            [event.kind, event.intent]
+          );
       }
       return 'matched';
     },
-    true
+    'evidence'
   );
 }
 const cleanupCursor = new WeakMap<Store, number>();

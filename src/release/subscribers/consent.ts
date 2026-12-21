@@ -269,44 +269,49 @@ export function managed(store: Store, digest: string) {
   return { row, info, latest, c: JSON.parse(latest.choices) as Choices };
 }
 export function change(store: Store, journal: Journal, digest: string, f: URLSearchParams) {
-  return guarded(store, journal, () => {
-    const { row, info, latest, c } = managed(store, digest);
-    check(field(f, 'version') === String(latest.version), 409);
-    const next = choices(info, f);
-    const expands =
-      (!c.all && (next.all || next.keys.some((x) => !c.keys.includes(x)))) ||
-      (!c.incident && next.incident) ||
-      (!c.maintenance && next.maintenance);
-    const { sealed } = store.db.get<{ sealed: string }>('SELECT * FROM destination WHERE generation=?', [
-      row.generation,
-    ])!;
-    const address = store.open('destination/' + row.generation, sealed);
-    function invalidate() {
-      const prior = store.db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [
-        row.page,
-        row.lookup,
-      ]);
-      if (prior) cancel(store, 'challenge', prior.id, 'preferences');
-    }
-    if (expands) {
-      const reduced: Choices = {
-        ...next,
-        locale: c.locale,
-        all: c.all && next.all,
-        keys: next.all ? c.keys : next.keys.filter((x) => c.all || c.keys.includes(x)),
-        incident: c.incident && next.incident,
-        maintenance: c.maintenance && next.maintenance,
-      };
-      if (JSON.stringify(c) !== JSON.stringify(reduced)) {
-        invalidate();
-        revision(store, info, row.generation, reduced, store.now);
+  return guarded(
+    store,
+    journal,
+    () => {
+      const { row, info, latest, c } = managed(store, digest);
+      check(field(f, 'version') === String(latest.version), 409);
+      const next = choices(info, f);
+      const expands =
+        (!c.all && (next.all || next.keys.some((x) => !c.keys.includes(x)))) ||
+        (!c.incident && next.incident) ||
+        (!c.maintenance && next.maintenance);
+      const { sealed } = store.db.get<{ sealed: string }>('SELECT * FROM destination WHERE generation=?', [
+        row.generation,
+      ])!;
+      const address = store.open('destination/' + row.generation, sealed);
+      function invalidate() {
+        const prior = store.db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [
+          row.page,
+          row.lookup,
+        ]);
+        if (prior) cancel(store, 'challenge', prior.id, 'preferences');
       }
-      if (!available(store)) return 'paused';
-      reserveChallenge(store, journal, info, address, next, row.generation);
-      return 'check';
-    }
-    invalidate();
-    revision(store, info, row.generation, next, store.now);
-    return 'updated';
-  });
+      if (expands) {
+        const reduced: Choices = {
+          ...next,
+          locale: c.locale,
+          all: c.all && next.all,
+          keys: next.all ? c.keys : next.keys.filter((x) => c.all || c.keys.includes(x)),
+          incident: c.incident && next.incident,
+          maintenance: c.maintenance && next.maintenance,
+        };
+        if (JSON.stringify(c) !== JSON.stringify(reduced)) {
+          invalidate();
+          revision(store, info, row.generation, reduced, store.now);
+        }
+        if (!available(store)) return 'paused';
+        reserveChallenge(store, journal, info, address, next, row.generation);
+        return 'check';
+      }
+      invalidate();
+      revision(store, info, row.generation, next, store.now);
+      return 'updated';
+    },
+    'preferences'
+  );
 }

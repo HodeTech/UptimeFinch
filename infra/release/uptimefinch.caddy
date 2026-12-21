@@ -71,7 +71,10 @@ subscribe.uptimefinch.com {
 	header X-Robots-Tag "noindex, nofollow"
 	@removal path /unsubscribe /deletion /removed /subscriber.css
 	handle @removal {
-		reverse_proxy unix//run/uf-withdrawal/removal.sock {
+		reverse_proxy unix//run/uf-withdrawal/removal.sock unix//run/uf-writer/subscriptions.sock {
+			lb_policy first
+			lb_try_duration 2s
+			fail_duration 3s
 			import uf_writer_headers
 			header_up -X-UF-Client
 		}
