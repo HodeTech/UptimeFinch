@@ -304,3 +304,5 @@ footer nav { justify-content: center }
  .home .landscape { background:linear-gradient(#fdf3e1 80%,var(--body)); }
  .home .landscape img { height:100%; width:auto; max-width:100%; margin-left:auto; object-position:80% center; mask-image:linear-gradient(90deg,transparent,black 35%) }
 }
+
+form fieldset {min-width:0; margin:0; padding:0; border:none;}

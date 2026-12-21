@@ -25,3 +25,5 @@ Start S1. Record implementation commit, reviews, checks and any external prerequ
 ## S1 working record
 
 Implemented an allowlisted production site build, six compact scenes, real contact intake, scoped inbox with audit, encrypted queue and provider adapter. Portal email challenges bind to a browser and portal. Customers enroll an authenticator. Admin factors and duties require separate operator provisioning. The guide is searchable in both languages. Baseline checks passed on 208 application tests, 13 website checks and 48 local site layouts in Brave. The release service runner and private configuration are S3 work. No mail was sent.
+
+S1 implementation 93b133e. Round one reviewed identity and contact independently. Corrected native form origin handling, expired sessions, localization during verification, inquiry links across sign-in, ownership, resubmission after closure, notification duty changes, disabled offline forms and indexed pagination. Checks passed on 211 tests, 13 site checks and Brave at 375 px using isolated request interception. No provider traffic. Next run a fresh second round.

@@ -47,6 +47,7 @@ test('Every plan has matching draft and capacity options in both languages', () 
       assert.ok(preview.includes(`<h2>${plan.name}</h2>`));
       assert.doesNotMatch(preview, /<(form|input|textarea)\b/i);
       assert.ok(html.includes(`<span>$${plan.price}${plan.startingAt ? '+' : ''}</span>`));
+      assert.match(read(contact), /fieldset disabled/u);
       assert.ok(read(contact).includes(`<option value="${plan.id}">${plan.name}</option>`));
     }
     const inputs = [...html.matchAll(/<input required type="number" name="(\w+)"[^>]*data-caps="([\d,]+)"/g)];

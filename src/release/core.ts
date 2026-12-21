@@ -69,7 +69,7 @@ const initial: Migration = {
   name: 'finch-release',
   sql: `
 CREATE TABLE principals(id TEXT PRIMARY KEY, portal TEXT NOT NULL,email TEXT NOT NULL,factor TEXT NOT NULL,counter INTEGER NOT NULL,UNIQUE(portal,email));
-CREATE TABLE challenges(digest TEXT PRIMARY KEY,portal TEXT,email TEXT,plan TEXT,proof TEXT,expires INTEGER,attempts INTEGER DEFAULT 0,enrollment TEXT);
+CREATE TABLE challenges(digest TEXT PRIMARY KEY,portal TEXT,email TEXT,plan TEXT,ticket TEXT,proof TEXT,expires INTEGER,attempts INTEGER DEFAULT 0,enrollment TEXT);
 CREATE INDEX challenge_expiry ON challenges(expires);
 CREATE TABLE sessions(digest TEXT PRIMARY KEY,principal TEXT REFERENCES principals,csrf TEXT,issued INTEGER,expires INTEGER,plan TEXT);
 CREATE INDEX session_expiry ON sessions(expires);
@@ -79,9 +79,12 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,entity TEXT,a
 CREATE INDEX event_history ON events(entity,seq);
 CREATE TABLE letters(id TEXT PRIMARY KEY,kind TEXT,recipient TEXT,reference TEXT,payload TEXT,state TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,due INTEGER,expires INTEGER);
 CREATE INDEX letters_due ON letters(state,due);
+CREATE INDEX letters_expiry ON letters(expires);
 CREATE INDEX letters_ref ON letters(reference);
-CREATE TABLE contacts(id TEXT PRIMARY KEY,topic TEXT,role TEXT,plan TEXT,body TEXT,opened INTEGER,assignee TEXT,state TEXT,updated INTEGER,closed INTEGER,version INTEGER DEFAULT 1);
-CREATE INDEX contact_view ON contacts(role,state,opened DESC);
+CREATE TABLE contacts(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,topic TEXT,role TEXT,plan TEXT,body TEXT,opened INTEGER,assignee TEXT,state TEXT,updated INTEGER,closed INTEGER,version INTEGER DEFAULT 1);
+CREATE UNIQUE INDEX active_contact ON contacts(fingerprint) WHERE closed IS NULL;
+CREATE INDEX contact_open ON contacts(opened DESC,id DESC,role,topic,assignee,state) WHERE closed IS NULL;
+CREATE INDEX contact_closed ON contacts(opened DESC,id DESC,role,topic,assignee,state,closed) WHERE closed IS NOT NULL;
 CREATE INDEX contact_retention ON contacts(closed);
 `,
 };
@@ -235,7 +238,10 @@ export function page(c: Context, surface: Surface, title: string, content: strin
         : '';
   const params = new URLSearchParams(c.req.method === 'GET' ? new URL(c.req.url).search : '');
   params.set('lang', tr ? 'en' : 'tr');
-  const alternate = (c.req.method === 'GET' ? c.req.path : '/') + '?' + params;
+  const alternate =
+    (c.req.method === 'GET' ? c.req.path : ['/access', '/verify'].includes(c.req.path) ? '/verify' : '/') +
+    '?' +
+    params;
   const nav = user
     ? link(c, '/', translate('Overview', 'Genel bakış')) +
       (surface === 'admin' ? '' : link(c, '/help', translate('Guide', 'Rehber'))) +
@@ -253,6 +259,7 @@ export function protect(app: Hono, surface: Surface) {
   app.onError((e, c) => {
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
+    const signIn = surface !== 'site' && (code === 401 || code === 403);
     const message =
       code === 429
         ? tr('Too many requests. Please wait before trying again.', 'Çok fazla istek. Lütfen bekleyip tekrar deneyin.')
@@ -274,8 +281,17 @@ export function protect(app: Hono, surface: Surface) {
         `<p role="alert">${message}</p>` +
           link(
             c,
-            surface === 'site' ? (lang(c) === 'tr' ? '/iletisim.html' : '/contact.html') : '/',
-            tr('Return', 'Geri dön'),
+            surface === 'site'
+              ? lang(c) === 'tr'
+                ? '/iletisim.html'
+                : '/contact.html'
+              : signIn
+                ? '/signin' +
+                  (surface === 'admin' && c.req.path === '/inbox' && /^[\w-]{24}$/u.test(c.req.query('id') ?? '')
+                    ? '?ticket=' + c.req.query('id')
+                    : '')
+                : '/',
+            signIn ? tr('Sign in', 'Giriş yap') : tr('Return', 'Geri dön'),
             true
           )
       ),
@@ -284,7 +300,7 @@ export function protect(app: Hono, surface: Surface) {
   });
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
-    c.header('Referrer-Policy', 'no-referrer');
+    c.header('Referrer-Policy', 'strict-origin');
     c.header(
       'Content-Security-Policy',
       "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"

@@ -33,7 +33,12 @@ export function release(t: TestContext) {
       })
     );
   }
-  async function signIn(surface: 'management' | 'admin', email: string, plan = surface === 'management' ? 'team' : '') {
+  async function signIn(
+    surface: 'management' | 'admin',
+    email: string,
+    plan = surface === 'management' ? 'team' : '',
+    previousKey?: string
+  ) {
     const enter = await request(surface, '/access', { email, plan });
     assert.equal(enter.status, 200);
     const bound = enter.headers.get('set-cookie')!.split(';')[0]!;
@@ -52,7 +57,7 @@ export function release(t: TestContext) {
     const key =
       surface === 'admin'
         ? store.person(email)!.factor
-        : (await challenge.text()).match(/<code>([A-Z2-7]+)<\/code>/u)![1]!;
+        : (previousKey ?? (await challenge.text()).match(/<code>([A-Z2-7]+)<\/code>/u)![1]!);
     const answer = await request(surface, '/verify', { code: totpCode(key, now) }, bound);
     assert.equal(answer.status, 303);
     const token = answer.headers

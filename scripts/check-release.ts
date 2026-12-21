@@ -1,0 +1,122 @@
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+import { portals } from '../src/release/app.ts';
+import { Store, origins, type Surface } from '../src/release/core.ts';
+import { randomToken, generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
+import { deliver } from '../src/release/mail.ts';
+
+const staff = {
+  email: 'alice@example.test',
+  name: 'Alice',
+  factor: generateTotpSecret(),
+  roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
+};
+const store = new Store(':memory:', {
+  secret: randomToken(),
+  from: 'sender@example.test',
+  staff: [{ ...staff, roles: [...staff.roles] }],
+});
+const apps = portals(store);
+const browser = await chromium.launch({
+  executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
+  headless: true,
+  args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(4500);
+  const bad: number[] = [];
+  let destination = '';
+  await page.route('**/*', async (route) => {
+    const req = route.request(),
+      u = new URL(req.url());
+    const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
+    if (!surface) return route.abort();
+    if (
+      surface === 'site' &&
+      /^\/(contact\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname)
+    ) {
+      return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
+    }
+    const res = await apps[surface].request(u.href, {
+      method: req.method(),
+      headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
+      body: req.postData(),
+    });
+    if (res.status >= 400) bad.push(res.status);
+    const headers = Object.fromEntries(res.headers);
+    const cookie = res.headers.getSetCookie().at(-1);
+    if (cookie) headers['set-cookie'] = cookie;
+    // Browser request interception applies only to the initial URL in a redirect chain.
+    if (res.status === 303) {
+      const location = new URL(headers.location!, u);
+      assert.equal(location.origin, u.origin);
+      destination = location.href;
+      delete headers.location;
+      return route.fulfill({ status: 200, headers, contentType: 'text/html', body: '<html></html>' });
+    }
+    return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+  });
+  async function layout() {
+    await page.evaluate('document.fonts.ready');
+    assert.ok(
+      await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+      new URL(page.url()).pathname
+    );
+  }
+  async function submit(path: string) {
+    await Promise.all([
+      page.waitForNavigation(),
+      page
+        .locator('form[action^="' + path + '"] button')
+        .first()
+        .click(),
+    ]);
+    if (destination) {
+      const next = destination;
+      destination = '';
+      await page.goto(next);
+    }
+    assert.deepEqual(bad, []);
+    await layout();
+  }
+  await page.goto(origins.site + '/contact.html');
+  await page.fill('[name=email]', 'customer@example.test');
+  await page.fill('[name=message]', 'A question about prices');
+  await page.selectOption('[name=subject]', 'plans');
+  await submit('/contact');
+  assert.equal(await page.innerText('h1'), 'Message received');
+  for (const portal of ['management', 'admin'] as const) {
+    const admin = portal === 'admin';
+    await page.goto(origins[portal] + (admin ? '/signin' : '/signup'));
+    if (!admin) {
+      await layout();
+      await page.click('a[href^="/signup?plan=team"]');
+    }
+    await page.fill('[name=email]', admin ? staff.email : 'customer@example.test');
+    await submit('/access');
+    await page.click('[hreflang=tr]');
+    await page.waitForURL('**/verify?lang=tr');
+    let code = '';
+    while (!code) {
+      const result = await deliver(store, async (_, payload) => {
+        const mail = JSON.parse(payload);
+        if (/^\d{8}\n/u.test(mail.text)) code = mail.text.slice(0, 8);
+        return 'accepted';
+      });
+      assert.notEqual(result, 'idle');
+    }
+    await page.fill('[name=code]', code);
+    await submit('/verify');
+    const key = admin ? staff.factor : await page.locator('code').textContent();
+    await page.fill('[name=code]', totpCode(key!, store.now));
+    await submit('/verify');
+    await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
+    await layout();
+    await submit('/logout');
+  }
+  console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
+} finally {
+  await browser.close();
+  store.db.close();
+}

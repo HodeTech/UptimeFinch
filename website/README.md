@@ -1,6 +1,6 @@
 # UptimeFinch website
 
-The default build is a stand-alone bilingual product preview. The default site has no link to a tenant, operator identity, subscription system, status API or payment flow. The four demo states are a fictional sequence on 12 June 2026 UTC. The email preview is local. Only a visitor choosing to open their own mail app initiates a contact draft.
+The default build is a stand-alone bilingual product preview. The default site has no link to a tenant, operator identity, subscription system, status API or payment flow. The four demo states are a fictional sequence on 12 June 2026 UTC. The email preview is local. The preview contact form is disabled.
 
 For the [local journey candidate](../docs/runbooks/journey.md), `npm run journey` builds a separate `artifacts/journey-site` and starts loopback services. Open `tr.html` or `index.html` there. The plan links and calculator use a fixed local management destination, with plan and locale only. Do not deploy this directory.
 
@@ -33,14 +33,14 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 | pricing.html | fiyatlar.html | Proposed monthly offers, capacity check and comparison |
 | setup-{plan}.html | kurulum-{plan}.html | Read-only walkthrough for launch, team or scale, preserving plan and locale without scripts |
 | faq.html | sss.html | Searchable answers by topic |
-| contact.html | iletisim.html | Local email draft with a copy option |
+| contact.html | iletisim.html | Topic-based, text-only inquiry |
 | brand.html | marka.html | Downloadable artwork and visual guidance |
 
 Update the commercial proposal and `offers.mjs` together when changing prices or limits. The calculator checks the smallest matching set of limits. It excludes taxes, support agreements and custom work. Team is the guided pilot proposal. Published drafts are for discussion only.
 
 The home action, cards and plan finder lead to plan-specific setup previews. Above Scale the finder routes to a custom quote. All three plans use the single 15-day duration in `offers.mjs`. Pilot contact remains available. This build collects no account details. Switch the plan actions to the [management signup route](../docs/product/customer-journey.md#site-and-signup) only with a qualified destination. The preview is the rollback destination.
 
-The contact page accepts only known plan identifiers from the query string. Drafts are prepared locally, with no intake endpoint, analytics or local storage. Long messages have a manual copy fallback. Delivery and a support response require an email sent by the visitor.
+The contact page accepts only known plan identifiers from the query string. Build with `node website/build.mjs --release` for the hosted site in `artifacts/release-site`. Route POST /contact and /ui resources to the release service on the same origin. This is the only variant with an active contact form and hosted management links. Keep the strict-origin policy for native form submissions.
 
 ## Visual direction
 

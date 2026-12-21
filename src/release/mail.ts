@@ -1,3 +1,4 @@
+import { notifyStaff } from './contact.ts';
 import type { Duty, Store } from './core.ts';
 import { minute } from './core.ts';
 interface Letter {
@@ -21,7 +22,7 @@ export function resend(key: string): Delivery {
     });
     if (response.ok) {
       const receipt = (await response.json()) as { id?: string };
-      return receipt.id ? 'accepted' : 'retry';
+      return typeof receipt.id === 'string' && receipt.id.trim() ? 'accepted' : 'retry';
     }
     await response.body?.cancel();
     return response.status === 429 || response.status >= 500 ? 'retry' : 'held';
@@ -56,9 +57,12 @@ export async function deliver(store: Store, send: Delivery) {
   }
   const delay = minute * 2 ** job.attempts;
   if (state === 'retry') state = job.attempts < 8 && store.now + delay < job.expires ? 'queued' : 'held';
-  db.run(
-    "UPDATE letters SET state=?,due=?,payload=CASE WHEN ?='queued' THEN payload ELSE NULL END WHERE id=? AND attempts=?",
-    [state, store.now + delay, state, job.id, job.attempts]
-  );
+  db.transaction(() => {
+    db.run(
+      "UPDATE letters SET state=?,due=?,payload=CASE WHEN ?='queued' THEN payload ELSE NULL END WHERE id=? AND attempts=?",
+      [state, store.now + delay, state, job.id, job.attempts]
+    );
+    if (state === 'canceled' && job.kind === 'contact' && ticket) notifyStaff(store, job.reference);
+  });
   return state;
 }

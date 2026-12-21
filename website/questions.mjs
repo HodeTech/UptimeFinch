@@ -2,12 +2,12 @@ import { trialDays } from './offers.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
 
-function questions(t, local) {
+function questions(t, local, release) {
   return [
     [t('Getting started', 'Başlangıç'), [
       ['access', t('How do I get access?', 'Nasıl erişim alabilirim?'),
         local ? t('Choose a plan on the pricing page and use a fictional .test address to create your account. Existing users can sign in from the top of the page.', 'Fiyatlar sayfasında bir paket seçin ve .test uzantılı örnek bir e-posta adresiyle hesap oluşturun. Hesabınız varsa sayfanın üstünden giriş yapabilirsiniz.') :
-        t('Choose a plan and verify your email in the Management Portal. Set up your authenticator, then follow the setup guide.', 'Paketinizi seçin ve Yönetim Panelinde e-postanızı doğrulayın. Kimlik doğrulayıcıyı kurduktan sonra sihirbazı izleyin.')],
+        !release ? t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.') : t('Choose a plan and verify your email in the Management Portal. Set up your authenticator, then follow the setup guide.', 'Paketinizi seçin ve Yönetim Panelinde e-postanızı doğrulayın. Kimlik doğrulayıcıyı kurduktan sonra sihirbazı izleyin.')],
       ['languages',t('Which languages can visitors use?', 'Ziyaretçiler hangi dilleri kullanabilir?'),t('Every plan includes English, Turkish, German, French and Spanish. Select the ones you need and enter an update in each selected language.', 'Her pakette Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca bulunur. İhtiyacınız olan dilleri seçin ve duyurunuzu her dilde yazın.')],
       ['domain', t('Can I use my own domain?', 'Kendi alan adımı kullanabilir miyim?'),
         local ? t('Use a fictional domain such as example.test. The local preview does not change your DNS or publish on the internet.', 'example.test gibi örnek bir alan adı kullanın. Yerel önizleme DNS ayarlarınızı değiştirmez ve internette yayın yapmaz.') :
@@ -57,7 +57,7 @@ function row([key, question, answer]) {
 }
 
 export function faq(t, urls) {
-  const items = questions(t, urls.local).flatMap(([, entries]) => entries);
+  const items = questions(t, urls.local, urls.release).flatMap(([, entries]) => entries);
   const featured = ['availability','gap','bars','scope','trial','access'];
   return `<section id="faq" class="wrap faq" aria-labelledby="faq-title">
     <div><h2 id="faq-title">${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
@@ -67,7 +67,7 @@ export function faq(t, urls) {
 }
 
 export function faqPage(t, urls) {
-  const sections = questions(t, urls.local);
+  const sections = questions(t, urls.local, urls.release);
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
       t('From your first service check to the last email of an incident.', 'İlk hizmet kontrolünden çözüm bildirimine kadar merak edilenler.'))}

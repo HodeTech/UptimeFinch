@@ -84,3 +84,58 @@ test('customer verification, origin, scope, logout and staff directory changes',
   assert.equal((await request('admin', '/access', { email: 'missing@one.test' })).status, 200);
   assert.equal(store.db.get("SELECT 1 FROM letters WHERE state='queued'"), undefined);
 });
+
+test('eligible ownership, duty rotation and a fresh ticket after closure', async (t) => {
+  const { request, store, signIn, staff } = release(t);
+  const a = await signIn('admin', 'alice@one.test'),
+    b = await signIn('admin', 'bo@two.test');
+  await request('site', '/contact', message);
+  const id = store.db.get<{ id: string }>('SELECT id FROM contacts')!.id;
+  const act = (action: string, version: string, actor = a) => actor.post('/inbox', { id, action, version });
+  assert.equal((await act('claim', '1')).status, 303);
+  staff[1]!.roles.push('sales');
+  assert.equal((await act('claim', '2', b)).status, 403);
+  assert.equal((await act('waiting', '2')).status, 303);
+  assert.match(await (await a.get('/inbox?id=' + id)).text(), /Resume/u);
+  staff[0]!.roles = ['review'];
+  assert.equal(await deliver(store, async () => 'held'), 'canceled');
+  assert.equal(
+    await deliver(store, async (_, body) => {
+      assert.deepEqual(JSON.parse(body).to, ['bo@two.test']);
+      return 'accepted';
+    }),
+    'accepted'
+  );
+  assert.equal((await act('claim', '3', b)).status, 303);
+  assert.equal((await act('closed', '4', b)).status, 303);
+  assert.equal((await request('site', '/contact', message)).status, 201);
+  assert.equal(store.db.all('SELECT id FROM contacts').length, 2);
+  assert.equal((await act('working', '5', b)).status, 409);
+});
+test('returning customer uses existing factor and a new sign-in replaces the earlier session', async (t) => {
+  const { signIn, advance } = release(t);
+  const first = await signIn('management', 'customer@one.test');
+  advance(minute);
+  const next = await signIn('management', 'customer@one.test', '', first.key);
+  assert.equal((await first.get('/')).status, 401);
+  assert.equal((await next.get('/')).status, 200);
+  assert.equal(first.principal, next.principal);
+});
+test('mail adapter distinguishes provider acceptance, uncertain delivery and rejection', async (t) => {
+  const { resend } = await import('../src/release/mail.ts');
+  const send = resend('placeholder');
+  for (const [status, receipt, state] of [
+    [200, { id: 'receipt' }, 'accepted'],
+    [200, { id: 1 }, 'retry'],
+    [429, {}, 'retry'],
+    [503, {}, 'retry'],
+    [403, {}, 'held'],
+  ] as const) {
+    const fake = t.mock.method(globalThis, 'fetch', async (_url: unknown, opts: RequestInit) => {
+      assert.equal(new Headers(opts.headers).get('Idempotency-Key'), 'uf-same');
+      return Response.json(receipt, { status });
+    });
+    assert.equal(await send('same', '{}'), state);
+    fake.mock.restore();
+  }
+});

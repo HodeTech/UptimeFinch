@@ -101,9 +101,11 @@ export function contactPage(t, urls) {
         <p>${t('A rough count of status pages, services and subscribers is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve abone sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
         <a class="more" href="${urls.faq}">${t('Browse common questions', 'Sık sorulan sorulara göz atın')}</a>
       </section>
-      <form method="post" action="/contact?lang=${t('en','tr')}" class="letter" id="compose" aria-labelledby="letter-title">
+      <form ${urls.release?`method="post" action="/contact?lang=${t('en','tr')}"`:''} class="letter" id="compose" aria-labelledby="letter-title">
         <h2 id="letter-title">${t('Send a message', 'Mesaj gönder')}</h2>
-        <label>${t('Your email address','E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        ${urls.release?'':`<p>${t('Online contact is available on the published site.', 'İletişim formu yayındaki sitede kullanılabilir.')}</p>`}
+        <fieldset ${urls.release?'':'disabled'}>
+        <label>${t('Your email address' ,'E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
         <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
           ${select('subject', t('Topic','Konu'), subjects)}
@@ -113,7 +115,7 @@ export function contactPage(t, urls) {
         <textarea required rows="5" id="message" name="message" minlength="10" maxlength="3000" aria-describedby="advice" placeholder="${t('What would you like to discuss?', 'Neyi görüşmek istersiniz?')}"></textarea>
         <p id="advice">${t('Keep passwords, subscriber lists and personal customer data out of your message.', 'Parolaları, abone listelerini ve müşteri bilgilerini mesaja eklemeyin.')}</p>
         <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
-        <p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
+        </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
     </div>
   </main>`;

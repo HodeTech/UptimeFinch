@@ -1,3 +1,4 @@
+import { randomToken } from '../lib/crypto.ts';
 import type { Hono } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import {
@@ -6,7 +7,6 @@ import {
   button,
   check,
   clean,
-  day,
   email,
   field,
   form,
@@ -38,6 +38,7 @@ const states = {
 } as const;
 type Ticket = {
   id: string;
+  fingerprint: string;
   topic: keyof typeof topics;
   role: Duty;
   plan: string;
@@ -49,6 +50,26 @@ type Ticket = {
   version: number;
   state: keyof typeof states;
 };
+export function notifyStaff(store: Store, id: string) {
+  const row = store.db.get<Ticket>('SELECT role,topic FROM contacts WHERE id=? AND closed IS NULL', [id]);
+  if (!row) return;
+  for (const staff of store.config.staff.filter((s) => s.roles.includes(row.role))) {
+    if (
+      store.db.get("SELECT 1 FROM letters WHERE reference=? AND recipient=? AND state IN ('queued','accepted')", [
+        id,
+        store.hash('recipient', staff.email),
+      ])
+    )
+      continue;
+    store.enqueue(
+      'contact',
+      staff.email,
+      id,
+      'UptimeFinch · ' + topics[row.topic][1],
+      `New inquiry · ${topics[row.topic][1]}\n${origins.admin}/inbox?id=${id}`
+    );
+  }
+}
 export function receive(site: Hono, store: Store) {
   site.post('/contact', async (c) => {
     store.limit('contact-ip', ip(c), 5);
@@ -63,28 +84,21 @@ export function receive(site: Hono, store: Store) {
     const [role] = topics[topic];
     store.limit('contact-mail', to, 4, 60 * minute);
     store.limit('contact-all', '', 120, 60 * minute);
-    const id = store
-      .hash('inquiry', JSON.stringify([to, topic, offer, message, Math.floor(store.now / day)]))
-      .slice(0, 24);
-    store.db.transaction(() => {
+    const fingerprint = store.hash('inquiry', JSON.stringify([to, topic, offer, message]));
+    const id = store.db.transaction(() => {
+      const active = store.db.get<{ id: string }>('SELECT id FROM contacts WHERE fingerprint=? AND closed IS NULL', [
+        fingerprint,
+      ]);
+      if (active) return active.id;
+      const id = randomToken(18);
       const payload = store.seal('contact/' + id, JSON.stringify({ to, message }));
-      if (
-        !store.db.run(
-          "INSERT OR IGNORE INTO contacts(id,topic,role,plan,body,opened,state,updated) VALUES(?,?,?,?,?,?,'new',?)",
-          [id, topic, role, offer, payload, store.now, store.now]
-        ).changes
-      )
-        return;
+      store.db.run(
+        "INSERT INTO contacts(id,fingerprint,topic,role,plan,body,opened,state,updated) VALUES(?,?,?,?,?,?,?,'new',?)",
+        [id, fingerprint, topic, role, offer, payload, store.now, store.now]
+      );
       store.event('visitor', 'contact', id);
-      for (const staff of store.config.staff.filter((s) => s.roles.includes(role))) {
-        store.enqueue(
-          'contact',
-          staff.email,
-          id,
-          'UptimeFinch · ' + topics[topic][1],
-          `New inquiry · ${topics[topic][1]}\n${origins.admin}/inbox?id=${id}`
-        );
-      }
+      notifyStaff(store, id);
+      return id;
     });
     const tr = t(c);
     return c.html(
@@ -111,6 +125,7 @@ function age(ms: number, tr: boolean) {
 }
 export function inbox(app: Hono, store: Store) {
   const { db } = store;
+  const available = (r: Ticket) => !r.assignee || !store.person(r.assignee)?.roles.includes(r.role);
   function ticket(id: string, roles: Duty[]) {
     const row = db.get<Ticket>('SELECT * FROM contacts WHERE id=?', [id]);
     check(row && roles.includes(row.role), 403);
@@ -121,7 +136,8 @@ export function inbox(app: Hono, store: Store) {
       tr = t(c),
       index = lang(c) === 'en' ? 0 : 1;
     const label = (r: Ticket) => topics[r.topic][index + 1]!;
-    const owner = (r: Ticket) => esc(store.person(r.assignee ?? '')?.name ?? tr('Unassigned', 'Atanmadı'));
+    const owner = (r: Ticket) =>
+      esc((!available(r) ? store.person(r.assignee ?? '')?.name : undefined) ?? tr('Unassigned', 'Atanmadı'));
     const state = (r: Ticket) => states[r.state][index];
     const stamp = (r: Ticket) =>
       `<small>${new Date(r.opened).toISOString().slice(0, 16).replace('T', ' ')} UTC · ${tr('Elapsed', 'Geçen süre')} ${age((r.closed ?? store.now) - r.opened, index === 1)}</small>`;
@@ -141,10 +157,28 @@ export function inbox(app: Hono, store: Store) {
       const choices = assigned
         ? r.state === 'closed'
           ? button(tr('Reopen', 'Yeniden aç'), 'working')
-          : button(tr('Await reply', 'Yanıt bekle'), 'waiting', true) +
+          : (r.state === 'waiting'
+              ? button(tr('Resume', 'Devam et'), 'working', true)
+              : button(tr('Await reply', 'Yanıt bekle'), 'waiting', true)) +
             button(tr('Close', 'Kapat'), 'closed') +
             button(tr('Release', 'Atamayı kaldır'), 'release', true)
-        : button(tr('Assign to me', 'Üstlen'), 'claim');
+        : available(r)
+          ? button(tr('Assign to me', 'Üstlen'), 'claim')
+          : '';
+      const labels: Record<string, string> = {
+        queued: 'Kuyrukta',
+        held: 'Bekletildi',
+        expired: 'Süresi doldu',
+        accepted: 'Sağlayıcı kabul etti',
+        canceled: 'İptal',
+        claim: 'Üstlendi',
+        working: 'İşlemde',
+        release: 'Atama kaldırıldı',
+        closed: 'Kapandı',
+        contact: 'Başvuru',
+        waiting: 'Yanıt bekleniyor',
+      };
+      const describe = (s: string) => esc(index ? (labels[s] ?? s) : s);
       return c.html(
         page(
           c,
@@ -152,19 +186,26 @@ export function inbox(app: Hono, store: Store) {
           label(r),
           link(c, '/inbox', tr('All inquiries', 'Tüm mesajlar')) +
             `<section>${stamp(r)}<p>${esc(to)} · ${esc(r.plan)}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox', hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
- <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => esc(x.state) + ' ' + x.n).join(' · ')}</p>${log.map((e) => `<p>${esc(store.person(e.name)?.name ?? '—')} · ${esc(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`).join('')}</section>`,
+ <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${log.map((e) => `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`).join('')}</section>`,
           user
         )
       );
     }
     const closed = c.req.query('closed') === '1',
-      offset = Number(c.req.query('offset') ?? 0);
-    check(Number.isSafeInteger(offset) && offset >= 0 && offset < 100000);
+      cursor = c.req.query('before') ?? c.req.query('after'),
+      back = !!c.req.query('after');
+    check(!cursor || /^\d{13}\.[\w-]{24}$/u.test(cursor));
+    const order = back ? 'ASC' : 'DESC';
     const rows = db.all<Ticket>(
-      `SELECT * FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ORDER BY opened DESC,id LIMIT 26 OFFSET ?`,
-      [...user.roles, offset]
+      `SELECT id,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${cursor ? ' AND (opened,id) ' + (back ? '>' : '<') + ' (?,?)' : ''} ORDER BY opened ${order},id ${order} LIMIT 26`,
+      [...user.roles, ...(cursor ? [Number(cursor.slice(0, 13)), cursor.slice(14)] : [])]
     );
+    const more = rows.length > 25;
+    if (more) rows.pop();
+    if (back) rows.reverse();
     const base = '/inbox?closed=' + Number(closed);
+    const jump = (r: Ticket, direction: string, label: string) =>
+      link(c, base + '&' + direction + '=' + r.opened + '.' + r.id, label);
     return c.html(
       page(
         c,
@@ -178,8 +219,8 @@ export function inbox(app: Hono, store: Store) {
                 `<section class="record"><div>${link(c, '/inbox?id=' + r.id, label(r) + ' · ' + r.id.slice(-6))}<p>${stamp(r)}</p></div><span>${owner(r)} · ${state(r)}</span></section>`
             )
             .join('') || `<p>${tr('No inquiries in this view.', 'Bu görünümde mesaj yok.')}</p>`) +
-          (offset ? link(c, base + '&offset=' + (offset - 25), tr('Previous', 'Önceki')) : '') +
-          (rows.length > 25 ? link(c, base + '&offset=' + (offset + 25), tr('Next', 'Sonraki')) : ''),
+          (rows.length && (back ? more : cursor) ? jump(rows[0]!, 'after', tr('Previous', 'Önceki')) : '') +
+          (rows.length && (back ? cursor : more) ? jump(rows.at(-1)!, 'before', tr('Next', 'Sonraki')) : ''),
         user
       )
     );
@@ -194,7 +235,9 @@ export function inbox(app: Hono, store: Store) {
       check(String(r.version) === field(f, 'version'), 409);
       const claim = action === 'claim',
         release = action === 'release';
-      check(claim || r.assignee === user.email, 403);
+      check(claim ? available(r) : r.assignee === user.email, 403);
+      if (r.state === 'closed' && action === 'working')
+        check(!db.get('SELECT 1 FROM contacts WHERE fingerprint=? AND closed IS NULL', [r.fingerprint]), 409);
       check(claim || release || ['waiting', 'working', 'closed'].includes(action));
       check(r.state !== 'closed' || action === 'working' || claim, 409);
       const target = claim ? (r.state === 'closed' ? 'closed' : 'working') : release ? 'new' : action;

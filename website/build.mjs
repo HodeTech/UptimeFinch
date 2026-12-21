@@ -136,6 +136,7 @@ function render(tr, page) {
   const urls = links(tr);
   const plan = plans.find(({ id }) => id === page);
   urls.local = journey;
+  urls.release = release;
   if (accounts) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
