@@ -70,7 +70,8 @@ try {
    WHERE (e.seq<=i.visible AND (r.seq IS NULL)=(k.seq IS NULL)) OR (k.seq IS NOT NULL AND (e.seq>i.visible OR k.reason<>'superseded'))`,
     `SELECT 1 FROM removal WHERE action NOT IN ('unsubscribe','one-click','deletion') OR at<=0 OR applied<=0
    OR (reviewed IS NULL)<>(reviewer IS NULL) OR (page IS NULL)<>(domain IS NULL)
-   OR (page IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pages WHERE id=removal.page))
+   OR (page IS NOT NULL AND (length(page) NOT BETWEEN 1 AND 128 OR length(domain) NOT BETWEEN 3 AND 238 OR domain GLOB '*[^a-z0-9.-]*'))
+   OR EXISTS(SELECT 1 FROM enrollment m WHERE m.generation=removal.generation AND m.page IS NOT removal.page)
    OR (evidence IS NOT NULL AND (purpose IS NOT 'backup-erasure' OR length(evidence)<>64 OR reviewed IS NULL))`,
     `SELECT 1 FROM sender_vote WHERE action IS NULL OR action NOT IN ('accounting','rotate','erased','adjust','abandon','resume') OR item IS NULL OR identity IS NULL
     OR NOT EXISTS(SELECT 1 FROM principals WHERE id=sender_vote.principal AND portal='admin') OR length(credential) IS NOT 64 OR at IS NULL OR at<=0`,
@@ -137,7 +138,7 @@ try {
   }
   for (const row of db
     .prepare(
-      "SELECT d.sender,d.providerId,u.receipt FROM delivery_intent d JOIN usage_entry u ON u.intent=d.id WHERE d.accepted IS NOT NULL AND d.reason IS NOT 'restore'"
+      'SELECT d.sender,d.providerId,u.receipt FROM delivery_intent d JOIN usage_entry u ON u.intent=d.id WHERE d.accepted IS NOT NULL AND NOT EXISTS(SELECT 1 FROM restored_usage a WHERE a.intent=d.id)'
     )
     .iterate()) {
     check(row.providerId && row.receipt === sha256Hex(JSON.stringify([row.sender, row.providerId])));

@@ -166,6 +166,16 @@ subscriber_test() {
  setpriv --reuid=1201 --regid=1301 --groups=1303 node --disable-warning=ExperimentalWarning /fixture/check-subscriptions.mjs "$@"
 }
 subscriber_test
+# A platform hold hides only the optional CTA, without publishing any pending changes.
+touch /tmp/controls/hold
+for ((i=0;i<50;i++)); do
+  fetch status.example.com /
+  if ! grep -q 'subscribe.uptimefinch.com' /tmp/result; then break; fi
+  sleep .1
+done
+grep -q 'Controlled' /tmp/result
+if grep -q 'subscribe.uptimefinch.com' /tmp/result; then exit 1; fi
+rm /tmp/controls/hold
 # Exercise the online copy with the real writer, then repeat after WAL shutdown.
 mkdir -m 0700 /tmp/db-copy
 (

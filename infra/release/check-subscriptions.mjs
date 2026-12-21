@@ -138,7 +138,8 @@ if (process.argv.includes('--stopped')) {
     }
     const clean = () => !db.prepare('SELECT dirty FROM pages WHERE id=?').get(page).dirty;
     await untilReady(clean);
-    const status = await http(site, '/');
+    let status = await http(site,'/');
+    for(let n=0;n<40&&!status.html.includes('subscribe.uptimefinch.com');n++){await wait(100);status=await http(site,'/');}
     assert.equal(status.status, 200);
     assert.ok(!status.cookie);
     const link = status.html.match(/href="https:\/\/subscribe\.uptimefinch\.com([^"]+)"/u)[1].replaceAll('&amp;', '&');

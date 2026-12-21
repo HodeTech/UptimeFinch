@@ -117,6 +117,45 @@ assert.equal((await send(subscriber, readFileSync('/tmp/old-confirm', 'utf8'))).
 assert.equal((await send(subscriber, proof('preferences'))).status, 410);
 assert.equal((await send(subscriber, path)).status, 404);
 assert.equal(one("SELECT 1 FROM delivery_intent WHERE state IN ('pending','leased','submitting')"), undefined);
+const later = one('SELECT * FROM usage_entry WHERE receipt IS NOT NULL ORDER BY rowid DESC LIMIT 1');
+const timestamp = String(Date.now());
+const complaint = JSON.stringify({
+  account: 'sandbox',
+  region: 'eu',
+  event: key(),
+  intent: later.intent,
+  attempt: 'h'.repeat(43),
+  target: 'f'.repeat(64),
+  message: 'later',
+  kind: 'complaint',
+  acceptedAt: later.accepted,
+  at: Number(timestamp),
+});
+await new Promise((resolve, reject) => {
+  const req = request(
+    {
+      socketPath: '/run/uf-writer/subscriptions.sock',
+      method: 'POST',
+      path: '/events',
+      headers: {
+        host: 'subscribe.uptimefinch.com',
+        'content-type': 'application/json',
+        'x-event-time': timestamp,
+        'x-event-signature': createHmac('sha256', cfg.subscribers.callback)
+          .update(timestamp + '.' + complaint)
+          .digest('hex'),
+      },
+    },
+    (res) => {
+      assert.equal(res.statusCode, 200);
+      res.resume();
+      res.on('end', resolve);
+    }
+  );
+  req.on('error', reject);
+  req.end(complaint);
+});
+assert.ok(one("SELECT 1 FROM feedback WHERE matched=1 AND kind='complaint'"));
 db.close();
 console.log(
   'Approved runtime, preserved withdrawal, scoped deletion, checkpoint usage and separate dual resume passed.'

@@ -26,7 +26,7 @@ import { identity, services } from '../src/release/identity.ts';
 import { refreshOne, publishOne } from '../src/release/publication.ts';
 import { day } from '../src/release/core.ts';
 import { target } from '../src/release/subscribers/consent.ts';
-import { inspect } from '../src/release/subscribers/recovery.ts';
+import { restoreUnits, inspect } from '../src/release/subscribers/recovery.ts';
 import { available, Journal } from '../src/release/subscribers/journal.ts';
 import { subscribe, origin } from '../src/release/subscribers/routes.ts';
 import { runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
@@ -1022,4 +1022,100 @@ test('a gap requires a verifiable handoff chain and a proposal bound to journal 
   journal.db.run('DELETE FROM handoffs');
   assert.throws(() => inspect(store, journal));
   assert.equal(available(store), false);
+});
+test('post-checkpoint acceptance of an existing reservation is reviewed and never resent', async (t) => {
+  const env = await setup(t),
+    { db, journal, store } = env;
+  await requestLink(env);
+  const job = claim(store)!;
+  const mail = start(store, journal, job, () => false);
+  if (typeof mail === 'string') throw Error(mail);
+  const at = store.now,
+    receipt = sha256Hex(JSON.stringify(['sandbox/eu/updates@alerts.uptimefinch.com', 'after']));
+  journal.db.run("UPDATE handoffs SET outcome='accepted',accepted=?,receipt=? WHERE token=?", [at, receipt, job.token]);
+  db.run("UPDATE delivery_intent SET state='uncertain' WHERE id=?", [job.id]);
+  reconcile(store, journal);
+  const plan = inspect(store, journal);
+  assert.equal(plan.rows.length, 1);
+  assert.equal(plan.state.accounting, 1);
+  db.transaction(() => restoreUnits(store, plan, sha256Hex('test'), ''));
+  assert.equal(usage(store, job.domain, 'launch').accepted, 1);
+  assert.equal(await env.pump(), 'idle');
+  const late = { ...event(env, mail, 'complaint'), message: 'after', acceptedAt: at };
+  assert.equal(feedback(store, journal, late), 'matched');
+  assert.ok(journal.blocked(mail.target));
+});
+test('late complaint on pinned sender remains blocked after configuration drift is corrected', async (t) => {
+  const env = await setup(t),
+    { store, journal } = env;
+  await enroll(env);
+  const config = store.config.subscribers!,
+    previous = config.from;
+  config.from = 'other@alerts.uptimefinch.com';
+  const complaint = event(env, env.sent[0]!, 'complaint');
+  assert.equal(feedback(store, journal, complaint), 'matched');
+  config.from = previous;
+  await publish(env);
+  fanout(store);
+  assert.equal(await env.pump(), 'suppressed');
+});
+test('temporary outcomes back off with bounded jitter and exhaust after four retries', async (t) => {
+  const env = await setup(t),
+    { store, db, journal } = env;
+  await requestLink(env);
+  for (const delay of [1, 5, 20, 60, 0]) {
+    const job = claim(store)!;
+    assert.equal(typeof start(store, journal, job, () => false), 'object');
+    assert.equal(finish(store, job.id, job.token, { result: 'temporary' }, 1), delay ? 'pending' : 'failed');
+    assert.equal(usage(store, job.domain, 'launch').reserved, 0);
+    if (delay) {
+      const due = db.get<{ due: number }>('SELECT due FROM delivery_intent WHERE id=?', [job.id])!.due;
+      assert.equal(due - store.now, delay * minute * 1.2);
+      env.advance(due - store.now);
+    }
+  }
+  assert.equal(await env.pump(), 'idle');
+});
+test('callback content, window, quarantine and known-message replay', async (t) => {
+  const env = await setup(t),
+    { store, db } = env;
+  await enroll(env);
+  const e = event(env, env.sent[0]!);
+  const send = (raw: string, extra: Record<string, string> = {}, at = store.now) =>
+    env.app.request(origin + '/events', {
+      method: 'POST',
+      body: raw,
+      headers: {
+        'content-type': 'application/json',
+        'x-event-time': String(at),
+        'x-event-signature': hmacSha256Hex(store.config.subscribers!.callback, at + '.' + raw),
+        ...extra,
+      },
+    });
+  const raw = JSON.stringify(e);
+  assert.equal((await send(raw, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await send(raw, { 'content-encoding': 'gzip' })).status, 415);
+  assert.equal((await send('x'.repeat(8200))).status, 413);
+  assert.equal((await send(raw, {}, store.now - 5 * minute)).status, 403);
+  const bad = JSON.stringify({ ...e, target: 'missing' });
+  assert.equal((await send(bad)).status, 202);
+  assert.equal((await send(bad)).status, 202);
+  assert.equal((await send(raw)).status, 409);
+  for (let i = 0; i < 2; i++) assert.equal((await send(JSON.stringify({ ...e, event: randomToken() }))).status, 200);
+  assert.equal(db.all('SELECT * FROM usage_entry').length, 1);
+});
+test('selected DE FR ES copy is the only update text in the envelope', async (t) => {
+  for (const [locale, expected] of [
+    ['de', 'Langsam'],
+    ['fr', 'Lent'],
+    ['es', 'Lento'],
+  ] as const) {
+    const env = await setup(t);
+    await enroll(env, 'a', { locale });
+    await publish(env);
+    fanout(env.store);
+    assert.equal(await env.pump(), 'submitted');
+    assert.ok(env.sent.at(-1)!.text.includes(expected));
+    assert.ok(!env.sent.at(-1)!.text.includes('Web delay'));
+  }
 });

@@ -32,11 +32,17 @@ const hardening = {
 CREATE INDEX landing_digest ON landing(digest,action,expires);
 CREATE TABLE registration(generation TEXT PRIMARY KEY,domain TEXT,page TEXT,retired INTEGER);
 CREATE INDEX retirement ON registration(retired);
+INSERT INTO registration(generation) SELECT DISTINCT generation FROM capability;
+CREATE INDEX unmapped_registration ON registration(generation) WHERE page IS NULL AND retired IS NULL;
+CREATE TABLE withdrawal_scope(generation TEXT PRIMARY KEY,domain TEXT NOT NULL);
+CREATE TRIGGER scope_withdrawal AFTER INSERT ON revocation BEGIN
+ INSERT OR IGNORE INTO withdrawal_scope SELECT generation,domain FROM registration WHERE generation=NEW.generation AND domain IS NOT NULL;
+END;
 CREATE TABLE progress_time(token TEXT PRIMARY KEY REFERENCES progress(token) ON DELETE CASCADE,at INTEGER);
 CREATE INDEX progress_expiry ON progress_time(at);
 INSERT INTO progress_time SELECT token,uptimefinch_now()*1000 FROM progress;
 CREATE TRIGGER date_progress AFTER INSERT ON progress BEGIN INSERT INTO progress_time VALUES(NEW.token,uptimefinch_now()*1000); END;
-CREATE TABLE handoffs(token TEXT PRIMARY KEY,previous TEXT,intent TEXT,domain TEXT,sender TEXT,started INTEGER,outcome TEXT,receipt TEXT,accepted INTEGER);
+CREATE TABLE handoffs(token TEXT PRIMARY KEY,previous TEXT,intent TEXT,domain TEXT,sender TEXT,started INTEGER,outcome TEXT,receipt TEXT,accepted INTEGER,target TEXT NOT NULL);
 CREATE UNIQUE INDEX handoff_order ON handoffs(previous);
 CREATE UNIQUE INDEX handoff_origin ON handoffs((1)) WHERE previous IS NULL;
 CREATE INDEX handoff_expiry ON handoffs(started);
@@ -45,6 +51,7 @@ CREATE INDEX review_suppression ON suppression(at);
 CREATE INDEX review_withdrawal ON revocation(at);
 `,
 };
+export const journalFingerprint = sha256Hex(JSON.stringify([schema, hardening]));
 export type Removal = 'unsubscribe' | 'deletion' | 'one-click';
 export function proof(store: Store, action: Removal | 'preferences' | 'confirm', id: string) {
   return store.hash('subscriber/' + action, id);
@@ -195,9 +202,10 @@ function apply(store: Store, journal: Journal, item: Withdrawal) {
     cancel(store, 'generation', item.generation, 'withdrawal');
   }
   const scope =
-    journal.db.get<{ domain: string; page: string }>('SELECT domain,page FROM registration WHERE generation=?', [
-      item.generation,
-    ]) ??
+    journal.db.get<{ domain: string; page: string }>(
+      'SELECT domain,page FROM registration WHERE generation=? AND page IS NOT NULL',
+      [item.generation]
+    ) ??
     db.get<{ domain: string; page: string }>(
       'SELECT p.domain,m.page FROM enrollment m JOIN pages p ON p.id=m.page WHERE m.generation=?',
       [item.generation]
@@ -262,6 +270,21 @@ export function witness(store: Store, journal: Journal) {
   const last = journal.db.get<{ token: string }>('SELECT token FROM progress ORDER BY rowid DESC LIMIT 1');
   if (last) store.db.run('UPDATE sender_control SET witness=? WHERE witness IS NOT ?', [last.token, last.token]);
 }
+// The checkpoint may include the start but precede the outcome of any outstanding handoff.
+export function settledReservations(store: Store, journal: Journal) {
+  const tokens: string[] = [];
+  for (const row of store.db.raw
+    .prepare(
+      `SELECT d.token FROM usage_entry u JOIN delivery_intent d ON d.id=u.intent
+   WHERE u.accepted IS NULL AND d.state IN ('abandoned','uncertain') ORDER BY d.id`
+    )
+    .iterate()) {
+    const token = String(row.token);
+    if (journal.db.get('SELECT 1 FROM handoffs WHERE token=? AND outcome IS NOT NULL', [token])) tokens.push(token);
+    if (tokens.length === 100) break;
+  }
+  return tokens;
+}
 // A revocation commits independently before reconciliation. One bounded batch per turn.
 export function reconcile(store: Store, journal: Journal) {
   const complete = journal.db.transaction(() => {
@@ -276,9 +299,31 @@ export function reconcile(store: Store, journal: Journal) {
     if (state?.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
     if (store.config.subscribers)
       db.run('UPDATE sender_control SET sender=? WHERE sender IS NULL', [senderIdentity(store)]);
+    // v1 capabilities had no scope. Recover it while the original platform rows exist.
+    const legacy = journal.db.all<{ generation: string }>(
+      'SELECT generation FROM registration WHERE page IS NULL AND retired IS NULL LIMIT 100'
+    );
+    for (const { generation } of legacy) {
+      const scope = db.get<{ domain: string; page: string; withdrawn: number | null }>(
+        'SELECT p.domain,m.page,m.withdrawn FROM enrollment m JOIN pages p ON p.id=m.page WHERE m.generation=?',
+        [generation]
+      );
+      if (scope) {
+        journal.db.run('UPDATE registration SET domain=?,page=?,retired=? WHERE generation=?', [
+          scope.domain,
+          scope.page,
+          scope.withdrawn,
+          generation,
+        ]);
+        journal.db.run(
+          'INSERT OR IGNORE INTO withdrawal_scope SELECT generation,? FROM revocation WHERE generation=?',
+          [scope.domain, generation]
+        );
+      } else journal.db.run('UPDATE registration SET retired=? WHERE generation=?', [store.now, generation]);
+    }
     // A newer handoff outside this checkpoint requires offline accounting.
     const latest = journal.db.get<{ token: string }>('SELECT token FROM last_handoff')?.token;
-    if ((state?.handoff ?? undefined) !== latest)
+    if ((state?.handoff ?? undefined) !== latest || settledReservations(store, journal).length)
       db.run("UPDATE sender_control SET accounting=1,paused=coalesce(paused,'gap-'||lower(hex(randomblob(16))))");
     const cursor = state?.cursor ?? 0;
     const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;

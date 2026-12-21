@@ -17,6 +17,8 @@ writeFileSync(
   readFileSync(landing, 'utf8').replace('</head>', `<meta name="release" content="${rev}"></head>`)
 );
 writeFileSync(root + '/REVISION', rev + '\n');
+const { journalFingerprint } = await import('../src/release/subscribers/journal.ts');
+writeFileSync(root + '/JOURNAL', journalFingerprint + '\n');
 const { schemaFingerprint } = await import('../src/release/core.ts');
 writeFileSync(root + '/SCHEMA', schemaFingerprint + '\n');
 const { portalFiles } = await import('../src/web/portal-assets.ts');

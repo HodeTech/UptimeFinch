@@ -191,16 +191,16 @@ function evidenceDigest(f: URLSearchParams) {
   check(/^[a-f0-9]{64}$/u.test(evidence), 403);
   return evidence;
 }
-function restricted(store: Store, offset: number) {
+function restricted(store: Store, user: Actor, offset: number) {
   const j = store.registry;
   if (!j) return [];
   j.current();
   const cutoff = store.now - 90 * day;
   return j.db
     .all<{ kind: string; reference: string; at: number }>(
-      `SELECT 'suppression' kind,target reference,at FROM suppression WHERE at<=?
- UNION ALL SELECT 'withdrawal',receipt,at FROM revocation WHERE at<=? ORDER BY at,reference LIMIT 26 OFFSET ?`,
-      [cutoff, cutoff, offset]
+      `SELECT 'suppression' kind,target reference,at FROM suppression WHERE ? AND at<=?
+ UNION ALL SELECT 'withdrawal',receipt,at FROM revocation JOIN withdrawal_scope USING(generation) WHERE domain IN (SELECT value FROM json_each(?)) AND at<=? ORDER BY at,reference LIMIT 26 OFFSET ?`,
+      [Number(user.roles.includes('suppression')), cutoff, JSON.stringify(privacyScopes(store, user)), cutoff, offset]
     )
     .map((row) => {
       const reference = store.hash('restricted/' + row.kind, row.reference);
@@ -239,7 +239,7 @@ export function decisions(admin: Hono, store: Store) {
             purpose === 'backup-erasure',
           403
         );
-        const proposal = sha256Hex(JSON.stringify([item, pending.domain, pending.page, purpose, evidence]));
+        const proposal = item + '.' + sha256Hex(JSON.stringify([pending.domain, pending.page, purpose, evidence]));
         if (vote(store, user, action, proposal, pending.domain)) {
           check(
             db.run(
@@ -254,10 +254,10 @@ export function decisions(admin: Hono, store: Store) {
       }
       if (action === 'retain') {
         const evidence = evidenceDigest(f);
-        check(privacyScopes(store, user).length, 403);
+        check(privacyScopes(store, user).length || user.roles.includes('suppression'), 403);
         const offset = Number(field(f, 'offset'));
         check(Number.isSafeInteger(offset) && offset >= 0);
-        const due = restricted(store, offset).find((row) => row.reference === item && !row.reviewed);
+        const due = restricted(store, user, offset).find((row) => row.reference === item && !row.reviewed);
         check(due, 409);
         db.run("INSERT OR REPLACE INTO restricted_review VALUES(?,?,?,?,'retain-protection',?)", [
           due.kind,
@@ -277,7 +277,7 @@ export function decisions(admin: Hono, store: Store) {
         j.db.transaction(() => {
           const plan = inspect(store, j);
           check(plan.digest === item, 409);
-          const key = sha256Hex(JSON.stringify([item, evidence, resolution]));
+          const key = item + '.' + sha256Hex(JSON.stringify([evidence, resolution]));
           if (vote(store, user, action, key)) {
             if (action === 'rotate') rebind(store, plan);
             else restoreUnits(store, plan, evidence, resolution);
@@ -286,6 +286,7 @@ export function decisions(admin: Hono, store: Store) {
         });
         return;
       }
+      check(!db.get('SELECT 1 FROM sender_control WHERE accounting=1'), 409);
       if (action === 'adjust') {
         check(
           db.get(
@@ -350,7 +351,7 @@ export function controls(c: Context, store: Store, user: Actor) {
       c,
       '/sender',
       hidden('item', item) +
-        `<code>${esc(item)}</code> ${votes.some((x) => x.item === item && x.action === key) ? tr('Second operator required', 'İkinci operatör gerekli') : ''}` +
+        `<code>${esc(item)}</code> ${votes.some((x) => (x.item === item || x.item.startsWith(item + '.')) && x.action === key) ? tr('Second operator required', 'İkinci operatör gerekli') : ''}` +
         fields +
         button(label, key, true),
       user
@@ -392,8 +393,8 @@ export function controls(c: Context, store: Store, user: Actor) {
             evidence
           );
       }
-      if (privacyScopes(store, user).length) {
-        const due = restricted(store, offset);
+      if (privacyScopes(store, user).length || user.roles.includes('suppression')) {
+        const due = restricted(store, user, offset);
         audit += due
           .slice(0, 25)
           .filter((x) => !x.reviewed)

@@ -21,7 +21,16 @@ export const origins = {
   admin: 'https://admin.uptimefinch.com',
 };
 export type Surface = keyof typeof origins;
-export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations', 'privacy'] as const;
+export const duties = [
+  'sales',
+  'support',
+  'integrations',
+  'review',
+  'promotions',
+  'operations',
+  'privacy',
+  'suppression',
+] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
   const [local, domain] = email(address).split('@');

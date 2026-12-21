@@ -157,7 +157,9 @@ function message(store: Store, job: Intent, info: PageInfo) {
     '?proof=' +
     proof(store, action, generation) +
     '&lang=' +
-    locale;
+    locale +
+    '&page=' +
+    info.scope.alias;
   if (job.challenge) {
     const pending = db.get<Challenge>('SELECT * FROM challenge WHERE id=? AND page=? AND binding=? AND expires>?', [
       job.challenge,
@@ -174,7 +176,13 @@ function message(store: Store, job: Intent, info: PageInfo) {
     stage = copy(locale).confirm;
     lines = [
       copy(locale).purpose,
-      origin + '/confirm?proof=' + proof(store, 'confirm', pending.id) + '&lang=' + locale,
+      origin +
+        '/confirm?proof=' +
+        proof(store, 'confirm', pending.id) +
+        '&lang=' +
+        locale +
+        '&page=' +
+        info.scope.alias,
       copy(locale).expiry,
       base,
     ];
@@ -304,8 +312,8 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
       return withhold(store, job, 'rate', 1000);
     if (!reserve(store, job, info.contract.plan)) return withhold(store, job, 'capacity', minute);
     journal.db.run(
-      'INSERT INTO handoffs(token,previous,intent,domain,sender,started) VALUES(?,(SELECT token FROM last_handoff),?,?,?,?)',
-      [job.token, job.id, job.domain, senderIdentity(store), now]
+      'INSERT INTO handoffs(token,previous,intent,domain,sender,started,target) VALUES(?,(SELECT token FROM last_handoff),?,?,?,?,?)',
+      [job.token, job.id, job.domain, senderIdentity(store), now, mail.target]
     );
     journal.db.run('INSERT OR REPLACE INTO last_handoff VALUES(1,?)', [job.token]);
     db.run('UPDATE sender_control SET handoff=?', [job.token]);

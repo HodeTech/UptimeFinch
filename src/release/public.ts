@@ -434,7 +434,7 @@ function budget(rate: number, burst: number, capacity: number) {
   };
 }
 type Rendered = { html: string; tag: string };
-type Projection = { snapshot: Snapshot; views: Map<Language, Rendered> };
+type Projection = { snapshot: Snapshot; views: Map<string, Rendered> };
 function orderedNotice(s: Snapshot, n: Notice, i: number) {
   return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
 }
@@ -507,7 +507,7 @@ function snapshots(directory: string) {
       entry = readFile(path, 'utf8').then((text) => {
         const snapshot = JSON.parse(text) as Snapshot;
         if (!validSnapshot(snapshot, host)) throw new Error('Invalid snapshot');
-        return { snapshot, views: new Map<Language, Rendered>() };
+        return { snapshot, views: new Map<string, Rendered>() };
       });
       cache.set(key, entry);
       entry.catch(() => cache.delete(key));
@@ -534,7 +534,7 @@ function admittedHost(raw: string, hosts?: readonly string[]) {
     return;
   return host;
 }
-export function reader(directory: string, clock = Date.now, hosts?: readonly string[]) {
+export function reader(directory: string, clock = Date.now, hosts?: readonly string[], subscriberReady = () => true) {
   const app = new Hono();
   const load = snapshots(directory),
     clients = budget(5, 35, 8000),
@@ -572,14 +572,16 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       const { snapshot: s, views } = await load(host);
       language = locales.find((code) => code === requested && s.languages.includes(code)) ?? s.primary;
       if (s.expires > clock()) {
-        let view = views.get(language);
+        const subscribe = !!s.subscribe && subscriberReady();
+        const viewKey = language + Number(subscribe);
+        let view = views.get(viewKey);
         if (!view) {
-          const html = renderSnapshot(s, language);
+          const html = renderSnapshot({ ...s, subscribe }, language);
           const hash = createHash('sha256')
             .update(JSON.stringify([host, s.binding, s.version, s.expires, language, html]))
             .digest('base64url');
           view = { html, tag: '"' + hash + '"' };
-          views.set(language, view);
+          views.set(viewKey, view);
         }
         c.header('ETag', view.tag);
         c.header('Cache-Control', 'private, no-cache, must-revalidate');

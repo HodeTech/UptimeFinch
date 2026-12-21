@@ -3,7 +3,7 @@ import { gateway } from './subscribers/gateway.ts';
 import { fanout, runDelivery } from './subscribers/worker.ts';
 import { cleanSubscriptions } from './subscribers/ledger.ts';
 import { origin } from './subscribers/routes.ts';
-import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
+import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, readdirSync } from 'node:fs';
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
@@ -49,7 +49,13 @@ function connectRegistry() {
     registryReady = false;
     metrics.observe('subscriber_hold', () => new Response(null, { status: 503 }));
   }
-  const current = available(store);
+  const current = registryReady && available(store);
+  const marker = shared + '/.subscriber-ready';
+  if (current) {
+    const now = new Date();
+    if (!lstatSync(marker, { throwIfNoEntry: false })) writeFileSync(marker, '', { flag: 'wx', mode: 0o640 });
+    else utimesSync(marker, now, now);
+  } else rmSync(marker, { force: true });
   if (lastAvailable !== current) {
     db.run("UPDATE pages SET dirty=1,retry=0 WHERE state='active'");
     lastAvailable = current;

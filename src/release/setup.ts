@@ -139,7 +139,7 @@ function start(
   s: Setup,
   id: string,
   version: string,
-  correction?: { status?: 429 | 409; error?: string; fields: URLSearchParams; key?: string }
+  correction?: { current?: Setup; status?: 429 | 409; error?: string; fields: URLSearchParams; key?: string }
 ) {
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
@@ -191,6 +191,11 @@ function start(
       'management',
       tr('Set up a status page', 'Durum sayfasını kurun'),
       (error ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong></p>` : '') +
+        (correction?.current
+          ? `<h2>${tr('Current application', 'Güncel başvuru')}</h2>` +
+            details(c, correction.current) +
+            `<h2>${tr('Your draft', 'Taslağınız')}</h2>`
+          : '') +
         `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + hidden('plan', s.plan) + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import') + changeLanguage('import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
@@ -498,8 +503,22 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     check(user.scope, 403);
     if (id) {
       c.set('editingPage', true);
-      const { r, role } = getPage(store, id, user, version);
+      const { r, role, settings } = getPage(store, id, user);
       check(role === 'owner' && r.state !== 'active', 403);
+      if (String(r.version) !== version) {
+        const fields = new URLSearchParams(f);
+        if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+        fields.set('version', String(r.version));
+        return start(c, user, setupDraft(c, fields, user), id, String(r.version), {
+          fields,
+          current: settings,
+          status: 409,
+          error: tr(
+            'The application has changed. Compare the current version with your draft and preview again before submitting.',
+            'Başvuru değişti. Taslağınızı güncel sürümle karşılaştırın ve göndermeden önce tekrar önizleyin.'
+          ),
+        });
+      }
     }
     try {
       store.limit('setup', user.id, 60);

@@ -655,6 +655,9 @@ test('publish and correct errors preserve editable translations, selections and 
   const fixed = { ...draft, text_tr: 'Taslak' };
   assert.equal((await owner.post('/manage', { ...fixed, notify: 'on' })).status, 422);
   assert.equal((await owner.post('/manage', fixed)).status, 303);
+  const reused = await owner.post('/manage', { ...fixed, text_en: 'Second draft' });
+  assert.equal(reused.status, 409);
+  assert.match(await reused.text(), /name="review" value="publish"/u);
   const stale = await owner.post('/manage', { ...fixed, operation: 's'.repeat(24) });
   assert.equal(stale.status, 409);
   const conflict = await stale.text();
@@ -783,4 +786,20 @@ test('an active platform controls setup defaults and the overview separates appr
   });
   assert.equal(limited.status, 429);
   assert.match(await limited.text(), /name="title" value="Draft after limit"/u);
+});
+test('a stale application keeps the proposed JSON and requires a new preview', async (t) => {
+  const { owner, apply, db } = await workspace(t);
+  const id = await apply();
+  await apply(setup.host, owner, id, '1');
+  const reply = await owner.post('/setup', {
+    id,
+    version: '1',
+    document: JSON.stringify({ ...setup, title: 'Preserved draft' }),
+    action: 'import',
+  });
+  assert.equal(reply.status, 409);
+  const html = await reply.text();
+  assert.match(html, /Current application[\s\S]*Preserved draft/u);
+  assert.equal(get(html, 'version'), '2');
+  assert.equal(db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [id])!.version, 2);
 });

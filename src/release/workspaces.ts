@@ -168,6 +168,11 @@ function updateForm(
   if (n) fields += hidden('notice', n.id);
   else {
     const affected = f?.getAll('affected') ?? [];
+    const missing = affected.filter((x) => !s.services.includes(x));
+    if (missing.length)
+      fields +=
+        `<p role="alert">${tr('These service names changed. Review your selection.', 'Bu hizmet adları değişti. Seçiminizi gözden geçirin.')} ${missing.map((x) => esc(x)).join(' · ')}</p>` +
+        (draft?.stale ? missing.map((x) => hidden('affected', x)).join('') : '');
     fields +=
       '<div class="pair">' +
       servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, k])), draft) +
@@ -549,7 +554,7 @@ function manageDraft(
         ),
       ]
     : feedback(c, action, status, key);
-  const draft = { fields: f, issue, stale: key === 'version' };
+  const draft = { fields: f, issue, stale: key === 'version' || key === 'operation' };
   let current = '';
   if (comparing) {
     if (action !== 'settings') {

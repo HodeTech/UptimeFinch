@@ -96,17 +96,24 @@ function edit(store: Store, digest: string, csrf: string, l: Language, input?: U
     if (c.maintenance) f.set('maintenance', 'on');
   }
   const links = (['unsubscribe', 'deletion'] as const)
-    .map((x) => `<a href="/${x}?proof=${proof(store, x, row.generation)}&amp;lang=${l}">${w[x]}</a>`)
+    .map(
+      (x) =>
+        `<a href="/${x}?proof=${proof(store, x, row.generation)}&amp;lang=${l}&amp;page=${info.scope.alias}">${w[x]}</a>`
+    )
     .join('');
   return screen(
     l,
     w.preferences,
     `${confirmed ? `<p role="status">${w.confirmed}</p>` : ''}${summary(info, c, l)}<p>${w.wider}</p>
- <form method="post" action="${path('preferences', l)}">${hidden('csrf', csrf)}${hidden('version', latest.version)}${fields(info, l, f, true, !!input)}</form>
+ <form method="post" action="${path('preferences', l)}&amp;page=${info.scope.alias}">${hidden('csrf', csrf)}${hidden('version', latest.version)}${fields(info, l, f, true, !!input)}</form>
  <footer>${links}</footer>`,
     info.settings.title,
     localeNav(info, l, '/preferences?') + back(info, l)
   );
+}
+function aliasParameter(c: Context, html = false) {
+  const alias = c.req.query('page') ?? '';
+  return /^p[a-f0-9]{32}$/u.test(alias) ? (html ? '&amp;' : '&') + 'page=' + alias : '';
 }
 function landing(c: Context, journal: Journal, action: Action, validate: (digest: string) => void) {
   const raw = c.req.query('proof');
@@ -115,7 +122,7 @@ function landing(c: Context, journal: Journal, action: Action, validate: (digest
     const digest = sha256Hex(raw);
     validate(digest);
     issue(c, action, saveLanding(journal, action, digest));
-    return c.redirect(path(action, language(c)), 303);
+    return c.redirect(path(action, language(c)) + aliasParameter(c), 303);
   }
 }
 function confirmLanding(store: Store, journal: Journal, digest: string) {
@@ -199,7 +206,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
         screen(
           l,
           w[action],
-          `<p>${w.stop}</p><form method="post" action="${path(action, l)}">${hidden('csrf', csrf)}<button>${w[action]}</button></form>`
+          `<p>${w.stop}</p><form method="post" action="${path(action, l)}${aliasParameter(c, true)}">${hidden('csrf', csrf)}<button>${w[action]}</button></form>`
         )
       );
     });
@@ -219,7 +226,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
         receipt = j.revoke(action, digest);
       }
       if (store && !held()) applyRemoval(store, j, receipt);
-      return oneClick ? c.body(null, 204) : c.redirect(path('removed', language(c)), 303);
+      return oneClick ? c.body(null, 204) : c.redirect(path('removed', language(c)) + aliasParameter(c), 303);
     });
   }
   return app;
@@ -270,7 +277,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
       screen(
         l,
         w.confirm,
-        `<p>${w.purpose}</p>${summary(info, v, l)}<p>${w.terms}</p><form method="post" action="${path('confirm', l)}">${hidden('csrf', csrf)}<button>${w.confirm}</button></form>`,
+        `<p>${w.purpose}</p>${summary(info, v, l)}<p>${w.terms}</p><form method="post" action="${path('confirm', l)}&amp;page=${info.scope.alias}">${hidden('csrf', csrf)}<button>${w.confirm}</button></form>`,
         info.settings.title,
         localeNav(info, l, '/confirm?') + back(info, l)
       )
@@ -284,7 +291,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     check(safeEqualText(field(f, 'csrf'), csrf), 403);
     const nonce = confirmLanding(store, journal, digest);
     issue(c, 'preferences', nonce);
-    return c.redirect(path('preferences', language(c)) + '&confirmed=1', 303);
+    return c.redirect(path('preferences', language(c)) + '&confirmed=1' + aliasParameter(c), 303);
   });
   app.get('/preferences', (c) => {
     check(!held(), 503);

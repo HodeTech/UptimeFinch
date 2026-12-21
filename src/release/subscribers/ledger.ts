@@ -214,11 +214,13 @@ export interface Feedback {
 }
 export function feedback(store: Store, journal: Journal, event: Feedback) {
   const s = store.config.subscribers!;
+  const sender = store.db.get<{ sender: string }>('SELECT sender FROM sender_control')?.sender ?? senderIdentity(store);
+  const [account, region] = sender.split('/');
   check(
     event &&
       Object.keys(event).length === 10 &&
-      event.account === s.account &&
-      event.region === s.region &&
+      ((event.account === s.account && event.region === s.region) ||
+        (event.account === account && event.region === region)) &&
       [event.event, event.intent, event.attempt, event.target, event.message].every(opaque) &&
       ['accepted', 'delivered', 'complaint', 'hard', 'soft'].includes(event.kind) &&
       Number.isSafeInteger(event.at) &&
@@ -247,25 +249,34 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
         check(row && store.open('quarantine/' + tag, row.body) === canonical, 409);
         db.run('DELETE FROM feedback WHERE account=? AND region=? AND event=?', key);
       }
+      const identity = event.account === account && event.region === region ? sender : senderIdentity(store);
       const job = db.get<Intent>('SELECT * FROM delivery_intent WHERE id=? AND token=? AND sender=? AND target=?', [
         event.intent,
         event.attempt,
-        senderIdentity(store),
+        identity,
         event.target,
       ]);
-      const matched = job
-        ? accept(store, job, event.message, event.acceptedAt)
-        : !!db.get('SELECT 1 FROM feedback_match WHERE digest=?', [
-            correlation(
-              store,
-              event.intent,
-              event.attempt,
-              senderIdentity(store),
-              event.target,
-              event.message,
-              event.acceptedAt
-            ),
-          ]);
+      const match = correlation(
+        store,
+        event.intent,
+        event.attempt,
+        identity,
+        event.target,
+        event.message,
+        event.acceptedAt
+      );
+      const receipt = sha256Hex(JSON.stringify([identity, event.message]));
+      const restored = store.hash(
+        'restored-feedback',
+        JSON.stringify([event.intent, event.attempt, identity, event.target, receipt, event.acceptedAt])
+      );
+      const matched =
+        !!db.get('SELECT 1 FROM feedback_match WHERE digest IN (?,?)', [match, restored]) ||
+        (!!job && accept(store, job, event.message, event.acceptedAt)) ||
+        !!journal.db.get(
+          'SELECT 1 FROM handoffs WHERE token=? AND intent=? AND sender=? AND target=? AND receipt=? AND accepted=? AND started>=?',
+          [event.attempt, event.intent, identity, event.target, receipt, event.acceptedAt, now - 90 * day]
+        );
       db.run('INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?)', [
         event.account,
         event.region,
@@ -326,10 +337,12 @@ export function cleanSubscriptions(store: Store, journal: Journal) {
     db.run('DELETE FROM challenge WHERE expires<=?', [now]);
     db.run('DELETE FROM subscriber_limit WHERE at<=?', [now - day]);
     db.run('DELETE FROM sender_vote WHERE at<=?', [now - 5 * minute]);
-    db.run('DELETE FROM preference WHERE generation IN (SELECT generation FROM enrollment WHERE withdrawn<=?)', [
-      now - 90 * day,
-    ]);
-    db.run('DELETE FROM enrollment WHERE withdrawn<=?', [now - 90 * day]);
+    if (!journal.db.get('SELECT 1 FROM registration WHERE page IS NULL AND retired IS NULL')) {
+      db.run('DELETE FROM preference WHERE generation IN (SELECT generation FROM enrollment WHERE withdrawn<=?)', [
+        now - 90 * day,
+      ]);
+      db.run('DELETE FROM enrollment WHERE withdrawn<=?', [now - 90 * day]);
+    }
     db.run(
       "DELETE FROM delivery_intent WHERE expires<? AND state NOT IN ('leased','uncertain','submitting') AND (state<>'abandoned' OR accepted IS NOT NULL OR (reason='adjusted' AND started<?))",
       [now - 30 * day, now - 90 * day]
@@ -346,7 +359,7 @@ export function cleanSubscriptions(store: Store, journal: Journal) {
   const { state } = continuity(store, journal);
   journal.db.transaction(() => {
     const registrations = journal.db.all<{ generation: string }>(
-      'SELECT generation FROM registration WHERE retired IS NULL AND rowid>? ORDER BY rowid LIMIT 500',
+      'SELECT generation FROM registration WHERE page IS NOT NULL AND retired IS NULL AND rowid>? ORDER BY rowid LIMIT 500',
       [cleanupCursor.get(store) ?? 0]
     );
     for (const { generation } of registrations)

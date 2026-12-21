@@ -151,7 +151,7 @@ send
 confirm
 prior=/opt/uptimefinch/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 mkdir "$prior"
-cp /opt/uptimefinch/current/{SCHEMA,withdrawal.mjs} "$prior/"
+cp /opt/uptimefinch/current/{SCHEMA,JOURNAL,withdrawal.mjs} "$prior/"
 ln -sfn "$prior" /opt/uptimefinch/current
 rm "$control/hold"
 touch /tmp/fail
@@ -163,6 +163,10 @@ if send; then echo 'Incorrect approval after failure' >&2; exit 1; fi
 grep -qx 'start uf-withdrawal' /tmp/services
 copies=(/var/backups/uptimefinch/pre-*/platform.sqlite)
 [[ ${#copies[@]} == 2 && $(stat -c '%u:%a' "${copies[0]}") == 0:600 ]]
+rm "$prior/JOURNAL"
+: >/tmp/services
+if send; then echo 'Incompatible journal accepted' >&2; exit 1; fi
+[[ ! -s /tmp/services && $(readlink /opt/uptimefinch/current) == "$prior" ]]
 printf 'incompatible\n' > "$prior/SCHEMA"
 rm "$prior/withdrawal.mjs"
 printf '%s %s\n' "${prior##*/}" "$digest" >"$control/deploying"

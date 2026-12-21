@@ -181,10 +181,12 @@ install -d -o 1201 -g 1301 -m 0700 "$STATE_DIRECTORY"
 install -o 1201 -g 1301 -m 0600 /recovery/database "$STATE_DIRECTORY/platform.sqlite"
 setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I - <<'PY'
 import sqlite3
+import time
 db = sqlite3.connect('/var/lib/uf-journal/revocations.sqlite')
+db.create_function('uptimefinch_now', 0, lambda: int(time.time()))
 with db:
     db.execute("""INSERT INTO handoffs SELECT ?,token,?,'example.net','sandbox/eu/updates@alerts.uptimefinch.com',
-        unixepoch()*1000,'accepted',?,unixepoch()*1000 FROM last_handoff""", ('h'*43,'i'*43,'e'*64))
+        unixepoch()*1000,'accepted',?,unixepoch()*1000,? FROM last_handoff""", ('h'*43,'i'*43,__import__('hashlib').sha256(b'["sandbox/eu/updates@alerts.uptimefinch.com","later"]').hexdigest(),'f'*64))
     db.execute('UPDATE last_handoff SET token=?',('h'*43,))
 db.close()
 PY

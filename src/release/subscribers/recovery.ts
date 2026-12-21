@@ -1,11 +1,12 @@
 import { sha256Hex } from '../../lib/crypto.ts';
 import { check, day, minute, type Store } from '../core.ts';
-import { continuity, senderIdentity, type Journal } from './journal.ts';
+import { settledReservations, continuity, senderIdentity, type Journal } from './journal.ts';
 import { period } from './ledger.ts';
 
 interface Handoff {
   token: string;
   previous: string | null;
+  target: string;
   intent: string;
   domain: string;
   sender: string;
@@ -20,13 +21,29 @@ export function inspect(store: Store, journal: Journal) {
   const rows: Handoff[] = [];
   let token = state.handoff;
   // Follow a contiguous chain. A missing, forked or reversed history stays held.
+  const settled = state.accounting ? settledReservations(store, journal) : [];
   if (state.accounting) {
     check(state.paused && state.sender && state.sender === configured && latest, 409);
-    while (token !== latest && rows.length < 100) {
+    for (const t of settled) {
+      const row = journal.db.get<Handoff>('SELECT * FROM handoffs WHERE token=?', [t]);
+      check(
+        row &&
+          row.sender === state.sender &&
+          store.db.get('SELECT 1 FROM delivery_intent WHERE id=? AND domain=? AND token=?', [
+            row.intent,
+            row.domain,
+            t,
+          ]),
+        409
+      );
+      rows.push(row);
+    }
+    while (!settled.length && token !== latest && rows.length < 100) {
       const row = journal.db.get<Handoff>('SELECT * FROM handoffs WHERE previous IS ?', [token]);
       check(
         row &&
           row.sender === state.sender &&
+          /^[0-9a-f]{64}$/u.test(row.target) &&
           row.token !== token &&
           row.started <= store.now + minute &&
           row.started >= store.now - 90 * day &&
@@ -42,7 +59,7 @@ export function inspect(store: Store, journal: Journal) {
   }
   const units = rows.map((row) => store.db.get('SELECT * FROM usage_entry WHERE intent=?', [row.intent]) ?? null);
   const digest = sha256Hex(JSON.stringify({ state, configured, latest, rows, units }));
-  return { state, configured, latest, rows, digest, token };
+  return { state, configured, latest, rows, digest, token, settled };
 }
 export function rebind(store: Store, inspection: ReturnType<typeof inspect>) {
   const { state, configured, latest } = inspection;
@@ -56,7 +73,7 @@ export function rebind(store: Store, inspection: ReturnType<typeof inspect>) {
       `SELECT 1 FROM delivery_intent WHERE state IN ('leased','submitting','pending','held','uncertain') OR started>=?`,
       [store.now - 90 * day]
     ) &&
-      !store.db.get('SELECT 1 FROM usage_entry WHERE accepted IS NULL') &&
+      !store.db.get('SELECT 1 FROM usage_entry WHERE accepted IS NULL OR accepted>=?', [store.now - 90 * day]) &&
       !store.db.get('SELECT 1 FROM feedback_match') &&
       !store.db.get('SELECT 1 FROM unmatched'),
     409
@@ -84,8 +101,16 @@ export function restoreUnits(
       }
     }
     const { intent, domain, started, accepted, receipt } = row;
+    const existing = inspection.settled.includes(row.token);
     if (row.outcome !== 'accepted') {
       check(['temporary', 'refused'].includes(row.outcome) && accepted === null && receipt === null, 409);
+      if (existing) {
+        store.db.run('DELETE FROM usage_entry WHERE intent=? AND accepted IS NULL', [intent]);
+        store.db.run("UPDATE delivery_intent SET state='withheld',reason='restore',canceled=? WHERE id=?", [
+          store.now,
+          intent,
+        ]);
+      }
       continue;
     }
     check(
@@ -98,6 +123,18 @@ export function restoreUnits(
       409
     );
     const db = store.db;
+    if (existing) {
+      check(
+        db.run('UPDATE usage_entry SET period=?,accepted=?,receipt=? WHERE intent=? AND accepted IS NULL', [
+          period(accepted),
+          accepted,
+          receipt,
+          intent,
+        ]).changes,
+        409
+      );
+      db.run("UPDATE delivery_intent SET state='withheld',reason='restore' WHERE id=?", [intent]);
+    }
     db.run('INSERT INTO usage_entry VALUES(?,?,?,?,?,?) ON CONFLICT(intent) DO NOTHING', [
       intent,
       domain,
@@ -116,6 +153,10 @@ export function restoreUnits(
       ]),
       409
     );
+    db.run('INSERT OR IGNORE INTO feedback_match VALUES(?,?)', [
+      store.hash('restored-feedback', JSON.stringify([intent, row.token, row.sender, row.target, receipt, accepted])),
+      store.now,
+    ]);
     db.run('INSERT OR IGNORE INTO restored_usage VALUES(?,?,?)', [intent, evidence, store.now]);
     db.run(
       "UPDATE delivery_intent SET state='abandoned',reason='restore',canceled=?,accepted=?,started=?,sender=?,token=? WHERE id=? AND state='withheld' AND reason='restore'",
@@ -132,6 +173,8 @@ export function restoreUnits(
   }
   store.db.run("UPDATE sender_control SET handoff=?,accounting=?,paused='review-'||lower(hex(randomblob(16)))", [
     token,
-    Number(token !== latest),
+    Number(
+      token !== latest || (inspection.settled.length === 100 && settledReservations(store, store.registry!).length > 0)
+    ),
   ]);
 }

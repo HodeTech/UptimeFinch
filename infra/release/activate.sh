@@ -46,6 +46,12 @@ else
   chmod 755 "$scratch/bundle"
   mv -T "$scratch/bundle" "$dest"
 fi
+# Never start an irreversible journal upgrade with an incompatible fallback.
+# Initial adoption from a reader/writer-only release has no previous journal.
+if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$dest/JOURNAL"; then
+  echo 'Incompatible withdrawal journal. Keep the prior service running and prepare a compatible transition.' >&2
+  exit 1
+fi
 for item in production.json hosts.json; do
   [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
 done
