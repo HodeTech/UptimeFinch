@@ -22,20 +22,9 @@ The UptimeFinch test reader selects the `relavium-review.localhost` fixture and 
 4. Start the reader on loopback port 18792 and check it with `Host: relavium-review.localhost`. The commercial installer in the [portal runbook](helsinki-commercial.md) enables the three dedicated Caddy hosts after the loopback checks, validates the full configuration and verifies a TLS authentication challenge for each hostname.
 5. Run the external readback below. If it fails, restore or withdraw the UptimeFinch snippet and validate the full Caddy configuration before reloading it. Production hosts require separate activation.
 
-## Publish to Helsinki test
+## Retired publishing route
 
-[Helsinki test · UptimeFinch reader](../../.github/workflows/helsinki-test.yml) publishes only on maintainer dispatch from the current `development` HEAD. The workflow file must also be present on the default branch, `Master`. Land it there through normal review before the first dispatch. Pull requests validate and package without deployment credentials. Update the `helsinki-test` environment for the renamed receiver using its existing `TEST_DEPLOY_HOST`, `TEST_KNOWN_HOSTS` and `TEST_DEPLOY_KEY` settings. [GitHub dispatch requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
-
-Install the reviewed Caddy snippet before dispatch. Check for `X-UptimeFinch-Proxy: loopback-v1` on the reader's 401. Caddy replaces `X-Real-IP` with the network peer. Only the synthetic reader accepts the receiver's direct loopback request without this header, in a single rate bucket. A trusted-proxy writer rejects missing client metadata. The host-owned `/opt/relavium-previews` and Caddy import paths remain shared infrastructure names. Do not rename sibling services during a product upgrade.
-
-As `cemililik`, start the [Actions workflow](https://github.com/HodeTech/UptimeFinch/actions/workflows/helsinki-test.yml) on `development` or use the CLI.
-
-```sh
-gh workflow run helsinki-test.yml --repo HodeTech/UptimeFinch --ref development
-gh run list --repo HodeTech/UptimeFinch --workflow helsinki-test.yml --event workflow_dispatch --limit 3
-```
-
-The workflow verifies the exact branch head and bundle digest, checks HTTPS authentication, transfers the bundle to the restricted receiver, and repeats anonymous HTTPS checks. The receiver restarts only `uptimefinch-preview.service`. Keep operator credentials and Basic Auth passwords out of Actions. The artifact expires after seven days. The reader package has the synthetic snapshot, bindings, bulletin and clock.
+The manual preview dispatch has been retired. This document preserves past operating context. Current releases follow the [production runbook](cx33-production.md).
 
 ## Rehearse the package locally
 
@@ -71,6 +60,8 @@ Recheck the UptimeFinch reader and neighboring services. Keep `current -> ci/act
 
 ## Latest hosted test
 
-**Current candidate awaiting hosted verification.** The historical run on 2026-12-20 used `da476e3`, outside the reviewed branch ancestry. It exercised the earlier synthetic reader and portals, including MFA and test placement. Its SQLite arrangement differs from the [current design](../decisions/10-private-placement-channel.md). It supplies no release evidence for this revision. No current host state is inferred from that record.
+**Verified 2026-12-20.** [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) merged. [Dispatch 50635533632](https://github.com/HodeTech/UptimeFinch/actions/runs/50635533632) and the operator portal installation activated `ec6216f`. The [release record](../reviews/helsinki-uat-2026-12-20.md) lists artifact checksums, the receiver version, prior release, rollback scope and HTTPS results. Start the [owner acceptance checklist](helsinki-uat.md).
 
-Before accepting a candidate, record the full clean revision, bundle digest, pinned receiver version, three authoritative DNS answers and protected TLS challenges. Repeat the language and route checks, both MFA flows, independent setup approval, scoped customer login, denied self-approval, wrong-origin and exchanged-cookie checks. Verify placement succeeds after restart. Record rollback and neighbor service readback without copying private values. See [review results](../reviews/pr-1-remediation.md).
+The previous `da476e3` deployment used a shared SQLite access arrangement. Keep its matching recovery set intact until the rollback window closes. The [private placement channel](../decisions/10-private-placement-channel.md) now separates portal stores. Do not switch a portal executable alone across that migration.
+
+For each subsequent candidate, record the full revision, digests, receiver version, authoritative DNS answers and protected TLS challenges. Repeat reader checks, both MFA flows, independent approval, scoped customer login and placement after restart. Verify denial of self-approval, wrong-origin writes and cross-portal sessions in the scoped acceptance environment. Record rollback and neighboring service readback without copying private values.

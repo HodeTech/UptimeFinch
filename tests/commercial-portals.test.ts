@@ -86,6 +86,9 @@ test('workforce and customer portals rehearse private setup through separate ses
     csrf: author.session.csrf, reference: 'reserved-host', manifest: JSON.stringify(reserved),
   }) });
   assert.equal(rejected.status, 422);
+  const restored = await rejected.text();
+  assert.match(restored, /reserved-host/u);
+  assert.doesNotMatch(restored, /href="\?lang=tr"/u);
   assert.equal(db.get('SELECT id FROM platform_setup_requests'), undefined);
   const expired = await backOffice.request(`${adminOrigin}/staff/setup?lang=tr`, { method: 'POST', headers: { origin: adminOrigin },
     body: new URLSearchParams({ reference: 'draft-case', manifest: '<draft>', password: 'never-render', csrf: 'never-render' }) });

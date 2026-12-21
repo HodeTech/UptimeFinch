@@ -11,7 +11,7 @@ import { JOINT_CASES, localCandidate, rehearseOpening } from '../src/services/re
 import { outsideReadback } from '../src/services/domains.ts';
 import { encodePublicTransfer, MAX_PUBLIC_TRANSFER_BYTES, parsePublicTransfer } from '../src/services/public-transfer.ts';
 import { createConfig } from '../src/config.ts';
-import { parseUtc } from '../src/domain/time.ts';
+import { DAY_MS, parseUtc } from '../src/domain/time.ts';
 import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
 import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
@@ -984,6 +984,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   const service = createIngestApp(f.config, f.intake);
   addConsentRoutes(service, f.config, f.consent);
   const serviceOrigin = `http://${f.config.serviceHost}:8787`;
+  f.archives.retainRetired();
   const unsubscribe = await service.request(`${serviceOrigin}/consent/unsubscribe?proof=${encodeURIComponent(removal)}`, {
     method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
   });
@@ -1020,4 +1021,49 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   const rebound = f.domains.reserve(challenge.session, f.beta, 'alpha.localhost');
   assert.equal(rebound.generation, 2);
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
+  f.move(91 * DAY_MS);
+  f.flushProjections();
+  assert.equal(f.archives.read(f.alpha.envId),undefined);
+  assert.equal(f.archives.read(f.alpha.envId,archive.revision),undefined);
+  assert.equal(readFileSync(path.join(f.config.archiveDir,f.alpha.envId,'retired'),'utf8'),'retired\n');
+  const retired = f.stores.environment(f.alpha.envId);
+  assert.equal(retired.get('SELECT 1 FROM privacy_requests'), undefined);
+  assert.equal(retired.get('SELECT 1 FROM consent_generations'), undefined);
+  assert.equal(retired.get('SELECT 1 FROM subscriptions WHERE withdrawal_digest IS NOT NULL OR management_digest IS NOT NULL'), undefined);
+  assert.ok(retired.get("SELECT 1 FROM delivery_intents WHERE state='uncertain'"));
+});
+
+test('correction planning preserves uncertain recipients and requires a confirmed prior handoff before dispatch', async (t) => {
+  const f = fixture(t);
+  const p = await authorizePublisher(f);
+  const { envId, pageId } = f.alpha;
+  for (const address of ['first@example.test', 'second@example.test']) subscriber(f, address, ['entry']);
+  const body = { schema: '1.0', action: 'publish', report: 'entry-case', keys: ['entry'], stage: 'investigating',
+    lang: 'en', text: 'Entry is delayed.', notify: true, reason: 'confirmed-impact', next: '2026-12-01T10:30:00Z' };
+  const context = { session: p.publisherLogin.session, envId, pageId };
+  f.editorial.submit({ ...context, expected: 0, intent: 'opening', body });
+  f.projector.publish(f.alpha);
+  assert.equal(f.delivery.plan(envId), 2);
+  await sendAuthority(f, p);
+  let handedOff = '', priorRecipient = '';
+  f.delivery.dispatch(envId, (message) => {
+    handedOff = message.id;
+    priorRecipient = message.to;
+    f.mail.put(message);
+    return { state: 'uncertain' };
+  });
+  f.editorial.submit({ ...context, expected: 1, intent: 'correction',
+    body: { ...body, action: 'correct', keys: ['billing'], sourceRevision: 1, reason: 'correction', text: 'Only billing is delayed.' } });
+  f.projector.publish(f.alpha);
+  assert.equal(f.delivery.plan(envId), 2);
+  assert.equal(f.delivery.plan(envId), 0);
+  assert.equal(f.delivery.dispatch(envId), 0);
+  assert.ok(f.delivery.reconcile(envId, handedOff));
+  await sendAuthority(f, p);
+  const recipients: string[] = [];
+  f.delivery.dispatch(envId, (message) => {
+    recipients.push(message.to);
+    return { state: 'submitted', receipt: f.mail.put(message) };
+  });
+  assert.deepEqual(recipients, [priorRecipient]);
 });

@@ -1,6 +1,6 @@
 # UptimeFinch PR 1 · Remediation record
 
-**2026-12-20 · Merge and hosted rollout held.** The supplied review covers `7ac9044` on `development`. The website commit is separate from the original review. This record distinguishes changes in the local candidate from decisions that require a hosted check. The original 108 tests are a historical baseline.
+**2026-12-20 · PR #1 merged and private test deployment complete.** The supplied review covers `7ac9044` on `development`. The website joined the PR after the supplied review. This record distinguishes changes in the local candidate from decisions that require a hosted check. The original 108 tests are a historical baseline.
 
 ## Critical and high-priority items
 
@@ -30,6 +30,10 @@
 
 ## Qualification
 
+**Final PR head `ec6216f`.** [CI](https://github.com/HodeTech/UptimeFinch/actions/runs/50634109943) and [SonarCloud](https://github.com/HodeTech/UptimeFinch/runs/156239707014) passed. The [merge](https://github.com/HodeTech/UptimeFinch/pull/1) preserved the tested tree. The [Helsinki release record](helsinki-uat-2026-12-20.md) covers 160 passing tests, seven local H cases, the reader and both portals. The earlier measurements below retain their original revision.
+
+### Earlier qualification
+
 **Observed on clean development revision `20369783fa6f05ccadc2cd85eba6dfbae1a88073` with Node 22.23.1 on 2026-12-20.** The corrective implementation starts at `fa158f1`. The first independent review produced `7a4b39d`. The second produced `6936b3c`, followed by the rollback check in `1f15654` and bilingual commercial views in `1c2ace6`. The tested commit includes the runbooks. This evidence entry is a later documentation update.
 
 | Reproduction | Observed local result |
@@ -47,18 +51,18 @@
 
 The in-process reader replay sampled 360 paced requests over three seconds across 100 synthetic addresses. Steady p95 was 0.68 ms on this workstation. The OS cache was uncontrolled. Network, TLS, real client latency and host capacity remain unmeasured.
 
-The [workflow](../../.github/workflows/helsinki-test.yml) runs local qualification, rehearsals, browser checks, package checks, static validators and an isolated installer exercise. A pull request has no deployment step with credentials. Manual dispatch publishes only the reader. The commercial portals require separate operator installation and [hosted readback](../runbooks/helsinki-preview.md#verify-after-a-change).
+The historical PR #1 workflow ran local qualification, rehearsals, browser checks, package checks, static validators and an isolated installer exercise. A pull request has no deployment step with credentials. The original reader dispatch has been retired. The commercial portals require separate operator installation and [hosted readback](../runbooks/helsinki-preview.md#verify-after-a-change).
 
 ## CI and SonarCloud follow-up
 
 The original PR check reported Security E and Reliability D against `7ac9044` under the historical project key `HodeTech_StatusTide`. At `9a32958` the new Chrome check also stopped before loading a page. [Browser startup](../../scripts/ui-browser.ts) now waits for a complete port line and the first page within a bounded startup window, reporting process failure separately. The PR workflow passed at `eba4f6a`. Its SonarCloud analysis still reported seven security findings and eight reliability defects.
 
-The follow-up builds redirects from the authorized workspace, confines the reader export to a fixed subdirectory of the private packaging stage, limits HTTP links to local previews and uses the system ZIP executable with a fixed environment. [Identifier ordering](../../src/domain/identifiers.ts) preserves serialized keys and signatures across locales. Recheck the [portal redirects](../../tests/commercial-portals.test.ts), [origins](../../tests/delivery-recovery.test.ts), [identifier order](../../tests/contracts.test.ts) and [browser startup](../../tests/ui-browser.test.ts) on each proposed revision. Roll back a failed package by retaining the last verified release and keeping deployment on hold.
+The follow-up builds redirects from the authorized workspace, confines the reader export to a fixed subdirectory of the private packaging stage, limits HTTP links to local previews and uses the system ZIP executable with a fixed environment. [Identifier ordering](../../src/domain/identifiers.ts) preserves serialized keys and signatures across locales. Recheck the [portal redirects](../../tests/commercial-portals.test.ts), [origins](../../tests/delivery-recovery.test.ts), [identifier order](../../tests/contracts.test.ts) and [browser startup](../../tests/ui-browser.test.ts) on each proposed revision. All seven security and eight reliability defects cleared. No gate settings changed. Track the remaining 258 maintainability findings and coverage reporting separately from acceptance.
 
 ## Outstanding acceptance
 
-1. Require fresh successful SonarCloud and CI results on the actual proposed head. Preserve the historical project binding, thresholds and exclusions.
-2. Rehearse the exact approved package in Helsinki. Record receiver provenance, DNS, TLS, service confinement, browser sign-in, independent approval, customer placement and rollback. A synthetic run against an earlier build cannot satisfy that gate.
+1. Complete [owner UAT](../runbooks/helsinki-uat.md) on the deployed revision, including a new request and independent approval. Record any corrections and verify them on the next candidate.
+2. Repeat hosted isolation and recovery exercises under representative load. The [test release](helsinki-uat-2026-12-20.md#acceptance-and-recovery) includes a protected recovery point and isolated rollback rehearsals.
 3. The local fixture uses private handoff files and SQLite audit guards. Production still needs independent identity and recovery authority, external audit retention, provider feedback, qualified proxy identity, capacity and joint release evidence. Two mutually dependent operators losing access together require independent recovery. Keep the workspace closed if ownership or quorum cannot be established.
 4. Some advanced staff operations and the editorial workspace still use English. Complete bilingual review, representative assistive-technology trials and comprehension checks before claiming full accessibility or language coverage. The browser checks exercise selected journeys. They provide no coverage percentage or proof of every concurrency interleaving.
 

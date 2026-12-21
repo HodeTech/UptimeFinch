@@ -1,20 +1,62 @@
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { livePages,sample } from './release.mjs';
+import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { icon } from './icons.mjs';
 import { example } from './example.mjs';
 import { identity } from './identity.mjs';
 import { why, contactPage, closing } from './pages.mjs';
+import { plans } from './offers.mjs';
+import { setupPreview } from './setup.mjs';
 import { pricing } from './pricing.mjs';
 import { faq, faqPage } from './questions.mjs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
-mkdirSync('dist', { recursive: true });
-for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `dist/${file}`, { recursive: true });
+const journey = process.argv.includes('--journey');
+const release = process.argv.includes('--release');
+if (release && journey) throw new Error('Choose one destination');
+const accounts = journey || release;
+const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
+const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
+const destination = release ? '../artifacts/release-site' : previewDestination;
+rmSync(destination, { recursive: true, force: true });
+mkdirSync(destination, { recursive: true });
+const approvedAssets=[
+  "assets/alpine-finch.webp",
+  "assets/brand/guide.txt",
+  "assets/brand/uptimefinch-en.jpg",
+  "assets/brand/uptimefinch-logo-full.svg",
+  "assets/brand/uptimefinch-logo-ink.svg",
+  "assets/brand/uptimefinch-logo-light.svg",
+  "assets/brand/uptimefinch-logo.png",
+  "assets/brand/uptimefinch-symbol-full.svg",
+  "assets/brand/uptimefinch-symbol-ink.svg",
+  "assets/brand/uptimefinch-symbol-light.svg",
+  "assets/brand/uptimefinch-symbol.png",
+  "assets/brand/uptimefinch-tr.jpg",
+  "assets/finch-seasons.webp",
+  "assets/fonts/dm-sans-latin-ext-normal.woff2",
+  "assets/fonts/dm-sans-latin-normal.woff2",
+  "assets/fonts/dm-sans-license.txt",
+  "assets/fonts/newsreader-latin-ext-italic.woff2",
+  "assets/fonts/newsreader-latin-ext-normal.woff2",
+  "assets/fonts/newsreader-latin-italic.woff2",
+  "assets/fonts/newsreader-latin-normal.woff2",
+  "assets/fonts/newsreader-license.txt",
+  "assets/in-flight.webp",
+  "assets/valley.webp"
+];
+for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js']) {
+  if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
+  const copy=`${destination}/${file}`;
+  cpSync(file,copy);
+  chmodSync(copy,0o644);
+  utimesSync(copy,946684800,946684800);
+}
 
-rmSync('dist/assets/uptimefinch-brand.zip', { force: true });
-execFileSync('/usr/bin/zip', ['-q', '-X', '-r', '../dist/assets/uptimefinch-brand.zip', 'brand', 'fonts'], {
-  cwd: 'assets', env: { LC_ALL: 'C' },
+rmSync(`${destination}/assets/uptimefinch-brand.zip`, { force: true });
+execFileSync('/usr/bin/zip', ['-q','-X','-0','uptimefinch-brand.zip', ...approvedAssets.filter(path=>/^assets\/(?:brand|fonts)\//u.test(path)).map(path=>path.slice(7)).sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)))], {
+  cwd: destination+'/assets', env: { LC_ALL: 'C',TZ:'UTC' },
 });
 
 const links = tr => ({
@@ -23,10 +65,15 @@ const links = tr => ({
   pricing: tr ? 'fiyatlar.html' : 'pricing.html',
   faq: tr ? 'sss.html' : 'faq.html',
   contact: tr ? 'iletisim.html' : 'contact.html',
+  ...Object.fromEntries(plans.map(({ id }) => [id, (tr ? 'kurulum-' : 'setup-') + id + '.html'])),
   brand: tr ? 'marka.html' : 'brand.html',
 });
 
-function header(t, tr, page) {
+function destinationFor(tr,page,selected) {
+  const file=links(tr)[page];
+  return selected ? file.replace('.html','-'+selected+'.html') : file;
+}
+function header(t, tr, page,selected) {
   const urls = links(tr);
   const root = page === 'home' ? '' : urls.home;
   const nav = [
@@ -35,22 +82,24 @@ function header(t, tr, page) {
     ['pricing', t('Pricing', 'Fiyatlar')],
     ['faq', t('FAQ', 'SSS')],
   ];
+  const contactCurrent = page==='contact' ? ' aria-current="page"' : '';
   return `<a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a>
-  <header class="mast wrap">
-    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></a>
+  <header class="mast wrap${accounts?' with-account':''}">
+    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${accounts ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
       ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
-      <a class="narrow" href="${links(tr).brand}">${t('Brand kit', 'Marka kiti')}</a>
-      <a class="narrow" href="${urls.contact}">${t('Get in touch','İletişim')}</a>
+      <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
+      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${t('Get in touch','İletişim')}</a>
     </nav>
     <div class="actions">
       <details class="language">
         <summary aria-label="${t('Language, English', 'Dil, Türkçe')}">${icon('globe')}${tr ? 'TR' : 'EN'}${icon('chevron')}</summary>
         <div class="options">
-          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${links(turkish)[page]}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
+          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
-      <a class="button compact" href="${urls.contact}">${t('Get in touch','Bize ulaşın')}</a>
+      ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
+        `<a class="button compact" href="${urls.contact}"${contactCurrent}>${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
   </header>`;
@@ -107,25 +156,33 @@ function landing(t, urls) {
       <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
       <div class="hero-actions">
         <a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
-        <a class="button outline" href="#how">${t('How it works','Nasıl çalışır?')}</a>
+        <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${example(t)}
-    ${tour(t, urls)}
-    ${faq(t, urls)}
+    ${release?sample(t):example(t)+tour(t,urls)+faq(t,urls)}
     ${closing(t, urls)}
   </main>`;
 }
 
 const renderers = { home: landing, why, pricing, faq: faqPage, contact: contactPage, brand: identity };
 
-function render(tr, page) {
+function render(tr, page,selected) {
   const t = (en, turkish) => tr ? turkish : en;
   const lang = t('en','tr');
   const urls = links(tr);
-  const [title, description] = {
-    home: [t('Independent status pages and incident updates', 'Bağımsız durum sayfaları ve olay duyuruları'),
-      t('Communicate service disruptions with independent status pages, daily history and service-specific updates.', 'Bağımsız durum sayfası, günlük hizmet geçmişi ve hizmete özel bildirimlerle müşterilerinizi bilgilendirin.')],
+  const plan = plans.find(({ id }) => id === page);
+  urls.local = journey;
+  urls.release = release;
+  urls.selected = selected;
+  if(release)urls.defaultTopic='general';
+  urls.invite = id=>destinationFor(tr,'contact',id);
+  if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
+  const [title, description] = plan ? [
+    t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
+    t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
+  ] : {
+    home: [t('Status pages and incident updates', 'Durum sayfaları ve olay duyuruları'),
+      t('Publish service updates on your own domain.', 'Kendi alan adınızda hizmet duyuruları yayımlayın.')],
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
       t('See how a service-specific update helps customers decide what to do during an incident.', 'Bir aksaklık sırasında hizmete özel bir duyurunun müşterilerinize nasıl yardımcı olduğunu görün.')],
     pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
@@ -138,6 +195,7 @@ function render(tr, page) {
       t('Download the UptimeFinch logo and explore the visual identity.', 'UptimeFinch logosunu indirin ve görsel kimliği inceleyin.')],
   }[page];
   const interior = !['home', 'brand'].includes(page);
+  const canonical = page === 'home' && !tr ? '' : urls[page];
   return `<!doctype html>
 <html lang="${lang}" id="top">
 <head>
@@ -145,11 +203,11 @@ function render(tr, page) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
-  <meta name="theme-color" content="#fff6e8">
-  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#fffaef">
+  ${release?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
-  <meta property="og:image" content="assets/brand/uptimefinch-${lang}.jpg">
+  <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">
   <link rel="alternate" hreflang="en" href="${links(false)[page]}">
   <link rel="alternate" hreflang="tr" href="${links(true)[page]}">
   <link rel="icon" href="assets/brand/uptimefinch-symbol-full.svg" type="image/svg+xml">
@@ -161,8 +219,8 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
-  ${header(t,tr,page)}
-  ${renderers[page](t, urls)}
+  ${header(t,tr,page,selected)}
+  ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
     <span>© 2026 HodeTech</span>
@@ -180,6 +238,14 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 
 for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
-    writeFileSync(`dist/${file}`, render(tr, page));
+    if (release && plans.some(plan => plan.id === page)) continue;
+    const html = render(tr, page);
+    if (release && /\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
+    writeFileSync(`${destination}/${file}`, html);
+    if (release && page==='contact') {
+      for (const {id} of plans) {
+        writeFileSync(`${destination}/${destinationFor(tr,page,id)}`,render(tr,page,id));
+      }
+    }
   }
 }

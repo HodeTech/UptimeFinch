@@ -1,0 +1,277 @@
+import axe from 'axe-core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { publishOne } from '../src/release/publication.ts';
+import { reader } from '../src/release/public.ts';
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+import { portals } from '../src/release/app.ts';
+import { Store, origins, type Surface } from '../src/release/core.ts';
+import { randomToken, generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
+import { deliver } from '../src/release/mail.ts';
+
+const staff = {
+  email: 'alice@example.test',
+  name: 'Alice',
+  factor: generateTotpSecret(),
+  roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
+};
+const second = { ...staff, email: 'bob@example.test', factor: generateTotpSecret(), name: 'Bob' };
+const store = new Store(':memory:', {
+  hosts: ['status.example.com'],
+  prove: async () => true,
+  secret: randomToken(),
+  from: 'sender@example.test',
+  staff: [staff, second].map((p) => ({ ...p, roles: [...p.roles] })),
+  customers: [
+    { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
+  ],
+});
+const dir = mkdtempSync(tmpdir() + '/uf-ui-');
+const status = reader(dir, store.clock, store.config.hosts);
+const apps = portals(store);
+const browser = await chromium.launch({
+  executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
+  headless: true,
+  args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(4500);
+  const bad: (number | string)[] = [];
+  let destination = '';
+  await page.route('**/*', async (route) => {
+    const req = route.request(),
+      u = new URL(req.url());
+    const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
+    if (u.origin === 'https://status.example.com') {
+      const response = await status.request(u.href);
+      if (!response.ok) bad.push(response.status);
+      return route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    }
+    if (!surface) {
+      bad.push(u.origin);
+      return route.abort();
+    }
+    if (
+      surface === 'site' &&
+      /^\/(contact(?:-team)?\.html|pricing\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(
+        u.pathname
+      )
+    ) {
+      return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
+    }
+    const res = await apps[surface].request(u.href, {
+      method: req.method(),
+      headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
+      body: req.postData(),
+    });
+    if (res.status >= 400) bad.push(res.status);
+    const headers = Object.fromEntries(res.headers);
+    const cookies = res.headers.getSetCookie();
+    if (cookies.length) headers['set-cookie'] = cookies.join('\n');
+    // Browser request interception applies only to the initial URL in a redirect chain.
+    if (res.status === 303) {
+      const location = new URL(headers.location!, u);
+      assert.equal(location.origin, u.origin);
+      destination = location.href;
+      delete headers.location;
+      return route.fulfill({ status: 200, headers, contentType: 'text/html', body: '<html></html>' });
+    }
+    return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+  });
+  const layout = async () => {
+    await page.evaluate('document.fonts.ready');
+    assert.ok(
+      await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),
+      new URL(page.url()).pathname +
+        ' ' +
+        new URL(page.url()).searchParams.get('tab') +
+        ' ' +
+        (await page.evaluate(
+          "JSON.stringify([...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+1).slice(0,6).map(x=>[x.tagName,x.className,x.getBoundingClientRect().right]))"
+        ))
+    );
+  };
+  let scans = 0;
+  const accessibility = async () => {
+    await page.evaluate(axe.source);
+    const violations = await page.evaluate(async () => {
+      const api = (globalThis as unknown as { axe: typeof axe }).axe;
+      const result = await api.run({
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      });
+      return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)]);
+    });
+    assert.deepEqual(violations, [], new URL(page.url()).pathname + ' ' + JSON.stringify(violations));
+    scans++;
+  };
+  const submit = async (path: string, action = '') => {
+    await Promise.all([
+      page.waitForNavigation(),
+      page
+        .locator('form[action^="' + path + '"] button' + (action ? '[value="' + action + '"]' : ''))
+        .first()
+        .click(),
+    ]);
+    if (destination) {
+      const next = destination;
+      destination = '';
+      await page.goto(next);
+    }
+    assert.deepEqual(bad, []);
+    await layout();
+  };
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setScriptExecutionDisabled', { value: true });
+  await page.goto(origins.site + '/pricing.html');
+  await page.click('a[href="contact-team.html"]');
+  await page.waitForURL('**/contact-team.html');
+  assert.equal(await page.inputValue('[name=plan]'), 'team');
+  assert.equal(await page.inputValue('[name=subject]'), 'plans');
+  await client.send('Emulation.setScriptExecutionDisabled', { value: false });
+  await client.detach();
+  await page.goto(origins.site + '/contact.html');
+  await page.fill('[name=email]', 'customer@example.test');
+  await page.fill('[name=message]', 'A question about prices');
+  await page.selectOption('[name=subject]', 'plans');
+  await submit('/contact');
+  assert.equal(await page.innerText('h1'), 'Message received');
+  for (const person of [undefined, staff, second]) {
+    const admin = !!person,
+      portal = admin ? 'admin' : 'management';
+    await page.goto(origins[portal] + (admin ? '/signin' : '/signup'));
+    if (!admin) {
+      await layout();
+      await page.click('a[href^="/signup?plan=team"]');
+    }
+    await page.fill('[name=email]', admin ? person.email : 'customer@example.test');
+    await submit('/access');
+    await page.click('[hreflang=tr]');
+    await page.waitForURL('**/verify?lang=tr');
+    let code = '';
+    while (!code) {
+      const result = await deliver(store, async (_, payload) => {
+        const mail = JSON.parse(payload);
+        if (/^\d{8}\n/u.test(mail.text)) code = mail.text.slice(0, 8);
+        return 'accepted';
+      });
+      assert.notEqual(result, 'idle');
+    }
+    await page.fill('[name=code]', code);
+    await submit('/verify');
+    const key = admin ? person.factor : await page.locator('code').textContent();
+    assert.match(key ?? '', /^[A-Z2-7]{32}$/u);
+    await page.fill('[name=code]', totpCode(key!, store.now));
+    await submit('/verify');
+    await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
+    await layout();
+    await accessibility();
+    if (!admin) {
+      await page.goto(origins.management + '/setup?lang=tr');
+      await layout();
+      await page.locator('details summary').first().click();
+      const json = await page.locator('details pre').first().innerText();
+      await page.setInputFiles('#upload', {
+        name: 'setup.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(json),
+      });
+      await page.locator('#contents:valid').waitFor();
+      assert.deepEqual(JSON.parse(await page.inputValue('#contents')), JSON.parse(json));
+      await submit('/setup', 'import');
+      for (const target of ['en', 'tr']) {
+        await submit('/setup?lang=' + target, 'import');
+        assert.equal(await page.getAttribute('html', 'lang'), target);
+        assert.deepEqual(JSON.parse(await page.locator('main [name=document]').inputValue()), JSON.parse(json));
+      }
+      await submit('/setup', 'edit');
+      await page.fill('[name=title]', 'Acme');
+      await page.fill('[name=host]', 'status.example.com');
+      await page.check('[name=show_de]');
+      await submit('/setup', 'preview');
+      await submit('/setup', 'submit');
+      assert.match(await page.innerText('h1'), /İncelemede/u);
+    } else {
+      await page.goto(origins.admin + '/reviews?lang=tr');
+      await page.click('a[href^="/reviews?id="]');
+      await submit('/reviews', 'approve');
+      if (person === staff) {
+        await submit('/logout');
+        continue;
+      }
+      for (const route of ['/customers', '/promotions']) {
+        await page.goto(origins.admin + route + '?lang=tr');
+        if (route === '/promotions') await page.locator('summary').first().click();
+        await layout();
+      }
+      await submit('/logout');
+      await page.goto(origins.management + '/?lang=tr');
+      await page.click('a[href^="/page?id="]');
+      await page.fill('[name=text_tr]', 'Bakım');
+      await page.fill('[name=text_de]', 'Wartung');
+      await submit('/manage', 'publish');
+      await page.locator('section:has(button[value=correct]) summary').first().click();
+      const correction = page.locator('form:has(button[value=correct])');
+      await correction.locator('summary').click();
+      await correction.locator('[name=text_es]').fill('Mantenimiento');
+      await correction.locator('[name=text_en]').fill('Maintenance window');
+      await correction.locator('[name=text_fr]').fill('Entretien');
+      await submit('/manage', 'correct');
+      for (const tab of ['design', 'team', 'term']) {
+        await page.click('a[href*="tab=' + tab + '"]');
+        await page.waitForURL((u) => u.searchParams.get('tab') === tab);
+        await page.waitForLoadState('load');
+        if (tab === 'design') {
+          for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
+          await submit('/manage', 'settings');
+        }
+        await layout();
+      }
+      await submit('/logout');
+      assert.ok(publishOne(store, dir));
+      await page.goto('https://status.example.com/?lang=es');
+      await layout();
+      assert.match(await page.innerText('article'), /Mantenimiento/u);
+      await accessibility();
+      for (const [locale, label] of Object.entries({
+        de: 'Wartung',
+        en: 'Maintenance window',
+        fr: 'Entretien',
+        tr: 'Bakım',
+      })) {
+        await page.click('a[lang=' + locale + ']');
+        assert.equal(await page.getAttribute('html', 'lang'), locale);
+        assert.ok((await page.innerText('article')).includes(label));
+        await accessibility();
+        await layout();
+      }
+    }
+  }
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of [
+      origins.site + '/contact.html',
+      origins.management + '/signup',
+      origins.admin + '/signin',
+      'https://status.example.com/',
+    ]) {
+      await page.goto(path);
+      await layout();
+      await accessibility();
+      await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate('document.activeElement.matches(\'a[href="#main"]\')'));
+    }
+  }
+  assert.deepEqual(bad, []);
+  console.log(scans + ' accessibility scans passed.');
+  console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
+} finally {
+  await browser.close();
+  store.db.close();
+  rmSync(dir, { recursive: true, force: true });
+}

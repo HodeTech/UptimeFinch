@@ -2,6 +2,8 @@
 
 **For administrators and reviewers.** Who can act during an outage? Bind every action to an active scoped grant. A product login never confers status authority. See [domain lifecycle](../integrations/onboarding.md) and [operating controls](../architecture/operations.md).
 
+The [commercial matrix](../product/portal-workspaces.md) adds applicant, billing and separate workforce controls. Before approval the applicant can only view, correct and resubmit their own proposal. The [initial membership procedure](../product/portal-workspaces.md#first-owner-and-seat-management) precedes ordinary privilege changes. The local invitation rehearsal below remains specific to synthetic staff.
+
 ## Permission matrix
 
 A blank capability is denied. Combine only by explicit membership. All production actions leave scoped audit evidence.

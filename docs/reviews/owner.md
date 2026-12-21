@@ -64,6 +64,26 @@ The owner authorized installing the Helsinki reader and temporary DNS with passw
 
 **Historical setup.** The follow-up covered separate test hostnames and passwords. The independent reader was reachable and customer management and workforce administration were reserved behind authenticated 503 responses. The [Helsinki runbook](../runbooks/helsinki-preview.md) records the historical setup and required candidate readback. See [PR 1](pr-1-remediation.md#outstanding-acceptance) before any release.
 
+**Current scope.** After merging PR #1, the owner authorized deployment to the existing Helsinki test environment for user acceptance testing. [All three test services](helsinki-uat-2026-12-20.md) were upgraded with synthetic data. [UAT](../runbooks/helsinki-uat.md) remains with the owner. The decision leaves production DNS, publication, billing and delivery gates unchanged.
+
 ## Product name · 2026-12-20
 
 The owner selected **UptimeFinch** for the product, repository and local checkout. The application uses the new environment prefix, browser session names, service headers and format identifiers. The owner confirmed there are no archives or existing records to migrate, so the renamed build starts with fresh test data and accounts. The owner registered `uptimefinch.com` and authorized the three password-protected [Helsinki test hostnames](../runbooks/helsinki-preview.md). Production activation remains separate.
+
+## Customer journey and trials
+
+**Owner direction · 2026-12-20.** Design the journey from plan selection to management signup, verified email, authenticator QR enrollment, guided or validated JSON setup, automatic workforce review and role-scoped operation. Before approval customers may correct only their own application. Include role-controlled customer, payment, trial, license, support, language and incident workflows. Every plan offers a single trial of at most 15 days per customer and platform, including across email changes. The owner will supply payment provider details later.
+
+The [journey](../product/customer-journey.md), [decision proposal](../decisions/11-customer-applications-and-trials.md) and [delivery sequence](../roadmap/commercial-readiness.md#delivery-phases) distinguish that direction from proposed implementation details such as starting the clock at usable workspace readiness and correcting dates inside the original cap. The existing no-charge sponsorships remain separate. This design does not open live registration, processing, service checks, publication or payments.
+
+**Implementation delegation · 2026-12-20.** The owner requested execution of P1–P7 and other open roadmap work on `development`, delegated engineering decisions and requested two independent review rounds per delivery before PR review. [ADR-12](../decisions/12-journey-candidate.md) records the isolated implementation. [Evidence and outstanding gates](../roadmap/journey-evidence.md) distinguish the implemented candidate from deployed services and externally witnessed approvals. No seller, hosted opening, charge, provider, actual personal-data processing or owner UAT outcome is inferred.
+
+## Production architecture planning
+
+**Owner direction · 2026-12-21.** Prioritize performance, security, maintainability and efficient use of infrastructure. Justify each new dependency against UptimeFinch’s workload, recovery needs and operating cost. Document the analysis and organize the work into development phases. This request is limited to documentation.
+
+[ADR-13](../decisions/13-production-runtime.md) proposes the technical direction. [A1–A5](../roadmap/production-architecture.md) maps the work to [P1–P7](../roadmap/commercial-readiness.md#delivery-phases). The engineering preference for a portable writer, managed identity and a typed query layer remains subject to comparison and acceptance. No release, purchase, migration or execution decision was made by this request.
+
+## Production engineering implementation
+
+**Owner direction · 2026-12-21.** The follow-up request authorizes A1–A5 implementation on `development` with delegated engineering choices and two fresh review rounds per step. The owner asked whether the existing CX33 can cover test workloads. The [staging plan](../runbooks/shared-journey.md) makes reuse conditional on host eligibility, measured headroom and co-tenant impact. No additional machine was purchased. No change to hosted services, provider selection, production data, live sends, charging or public release follows from the [local results](../roadmap/production-evidence.md).

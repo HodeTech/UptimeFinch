@@ -1,15 +1,27 @@
+import { trialDays } from './offers.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
 
-function questions(t) {
+function accessAnswer(t, local, release) {
+  if (local) return t('Choose a plan on the pricing page and use a fictional .test address to create your account. Existing users can sign in from the top of the page.', 'Fiyatlar sayfasında bir paket seçin ve .test uzantılı örnek bir e-posta adresiyle hesap oluşturun. Hesabınız varsa sayfanın üstünden giriş yapabilirsiniz.');
+  if (!release) return t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.');
+  return t('Choose a plan and verify your email in the Management Portal. Set up your authenticator, then follow the setup guide.', 'Paketinizi seçin ve Yönetim Panelinde e-postanızı doğrulayın. Kimlik doğrulayıcıyı kurduktan sonra sihirbazı izleyin.');
+}
+
+function questions(t, local, release) {
   return [
     [t('Getting started', 'Başlangıç'), [
       ['access', t('How do I get access?', 'Nasıl erişim alabilirim?'),
-        t('UptimeFinch is in private testing. Contact HodeTech with the services you run and the number of people who publish updates. We’ll discuss a suitable pilot.', 'UptimeFinch kapalı test aşamasında. Yönettiğiniz hizmetleri ve duyuru yayımlayacak ekip üyesi sayısını HodeTech’e yazın. Uygun bir pilot çalışmayı birlikte değerlendirelim.')],
+        accessAnswer(t, local, release)],
+      ['languages',t('Which languages can visitors use?', 'Ziyaretçiler hangi dilleri kullanabilir?'),t('Every plan includes English, Turkish, German, French and Spanish. Select the ones you need and enter an update in each selected language.', 'Her pakette Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca bulunur. İhtiyacınız olan dilleri seçin ve duyurunuzu her dilde yazın.')],
       ['domain', t('Can I use my own domain?', 'Kendi alan adımı kullanabilir miyim?'),
+        local ? t('Use a fictional domain such as example.test. The local preview does not change your DNS or publish on the internet.', 'example.test gibi örnek bir alan adı kullanın. Yerel önizleme DNS ayarlarınızı değiştirmez ve internette yayın yapmaz.') :
         t('Each proposed plan includes a custom address such as status.example.com. The setup process verifies domain ownership and HTTPS before customers are directed there.', 'Her paket için status.example.com gibi özel bir adres öngörülüyor. Kullanıcılar yönlendirilmeden önce alan adı sahipliği ve HTTPS erişimi doğrulanır.')],
       ['setup', t('What do I need to integrate?', 'Entegrasyon için ne gerekiyor?'),
         t('Start with a list of services that customers recognize. For each one, decide whether your team will publish manually, check an HTTP endpoint or provide aggregated measurements.', 'Müşterilerin tanıdığı hizmetleri listeleyin. Her hizmet için elle duyuru yayımlama, HTTP kontrolü veya toplu ölçüm gönderme yöntemlerinden birini belirleyin.')],
+      ['review', t('What happens after I submit my setup?', 'Kurulumu gönderdikten sonra ne olacak?'),
+        local ? t('Follow the review or edit your application in the Management Portal. Notifications go to the private test inbox. This test sends no real email.', 'Başvurunuzu Yönetim Panelinden takip edebilir veya düzenleyebilirsiniz. Bildirimler özel test kutusuna gider. Gerçek e-posta gönderilmez.') :
+        t('Our team will check ownership and your service settings. During review you can track and edit your application. We’ll email you when the workspace is ready or a correction is needed. Publishing on your domain requires separate DNS and HTTPS checks.', 'Ekibimiz sahiplik ve hizmet ayarlarınızı kontrol edecek. İnceleme sırasında başvurunuzu takip edip düzeltebileceksiniz. Çalışma alanınız hazır olduğunda veya düzeltme gerektiğinde e-posta göndereceğiz. Kendi alan adınızda yayın için ayrıca DNS ve HTTPS kontrolleri gerekir.')],
       ['migration', t('Can I move an existing status page?', 'Mevcut durum sayfamı taşıyabilir miyim?'),
         t('We can assess your current provider, public history and subscription consent with you. Send approximate volumes first. Subscriber lists and credentials should stay out of the initial request.', 'Mevcut sağlayıcınızı, duyuru geçmişini ve abonelik izinlerini birlikte değerlendirebiliriz. İlk görüşme için yaklaşık sayılar yeterli. Abone listelerini ve giriş bilgilerini göndermeyin.')],
     ]],
@@ -35,9 +47,10 @@ function questions(t) {
       ['plan', t('How do I choose a plan?', 'Hangi paketi seçmeliyim?'),
         t('Use the plan finder to check page, team, subscription and email limits. Open the advanced options for domains, services and integrations. Contact us if you need custom capacity.', 'Paket seçimi aracında sayfa, ekip, abonelik ve e-posta sınırlarını kontrol edin. Alan adları, hizmetler ve entegrasyonlar için ek seçenekleri açın. Özel kapasite için bize yazın.')],
       ['trial', t('Is a trial available?', 'Deneme süresi var mı?'),
-        t('We’re planning a 14-day trial by invitation. Contact us to discuss eligibility. There is no automatic paid conversion.', 'Davetle 14 günlük deneme planlıyoruz. Katılım koşullarını görüşmek için bize yazın. Ücretli pakete geçiş otomatik gerçekleşmez.')],
+        local ? t(`Choose Launch, Team or Scale for a ${trialDays}-day trial. The trial starts once your approved workspace is ready. Changing your email or plan does not restart it for the same customer and platform. No automatic payment.`, `Launch, Team ve Scale paketlerinde ${trialDays} gün ücretsiz deneme hakkınız var. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. E-posta veya paket değiştirmek aynı müşteriye aynı platform için yeni bir deneme hakkı vermez. Otomatik ödeme alınmaz.`) :
+        t(`Every plan includes one ${trialDays}-day trial per platform starting at approval. No automatic charge.`,`Tüm paketlerde platform başına onayla başlayan tek seferlik ${trialDays} gün deneme vardır. Otomatik ödeme alınmaz.`)],
       ['terms', t('Are the prices final?', 'Fiyatlar kesinleşti mi?'),
-        t('These are proposed monthly prices in USD per organization before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Kuruluş başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
+        t('These are proposed monthly prices in USD per platform domain before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Platform alan adı başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
       ['volume', t('How is email volume counted?', 'E-posta adedi nasıl hesaplanıyor?'),
         t('One update accepted for delivery to 50 addresses counts as 50 emails. Verified subscriptions are counted separately across your pages.', '50 adres için gönderimi kabul edilen bir duyuru 50 e-posta sayılır. Doğrulanmış abonelikler sayfalarınızın tamamında ayrıca sayılır.')],
     ]],
@@ -49,8 +62,8 @@ function row([key, question, answer]) {
 }
 
 export function faq(t, urls) {
-  const items = questions(t).flatMap(([, entries]) => entries);
-  const featured = ['availability','gap','bars','scope','access'];
+  const items = questions(t, urls.local, urls.release).flatMap(([, entries]) => entries);
+  const featured = ['availability','gap','bars','scope','trial','access'];
   return `<section id="faq" class="wrap faq" aria-labelledby="faq-title">
     <div><h2 id="faq-title">${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
     <a class="more" href="${urls.faq}">${t('View all questions', 'Tüm sorular')}</a></div>
@@ -59,7 +72,7 @@ export function faq(t, urls) {
 }
 
 export function faqPage(t, urls) {
-  const sections = questions(t);
+  const sections = questions(t, urls.local, urls.release);
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
       t('From your first service check to the last email of an incident.', 'İlk hizmet kontrolünden çözüm bildirimine kadar merak edilenler.'))}

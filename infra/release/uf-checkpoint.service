@@ -1,0 +1,23 @@
+[Unit]
+Description=Create the UptimeFinch database checkpoint for upload
+
+[Service]
+Type=oneshot
+User=uf-writer
+Group=uf-backup
+ExecStart=/usr/local/lib/uptimefinch/checkpoint.sh
+TimeoutStartSec=10min
+StateDirectory=uf-checkpoint
+StateDirectoryMode=0750
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ReadWritePaths=/var/lib/uf-writer
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LimitCORE=0
+Nice=10
+IOSchedulingClass=idle

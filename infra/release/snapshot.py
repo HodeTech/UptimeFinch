@@ -1,0 +1,50 @@
+#!/usr/bin/python3
+"""Consistent, read-only SQLite source. Use an empty private destination."""
+from contextlib import closing
+import os
+import pathlib
+import sqlite3
+import sys
+
+# Caller creates a private directory. Neither the database nor its filename is configurable.
+directory = os.stat(".")
+if len(sys.argv) != 1 or directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
+    raise SystemExit("Expected a private owner-only working directory and no arguments")
+if os.path.lexists("platform.sqlite"):
+    raise FileExistsError("Destination already exists")
+
+
+def copy_and_verify(source, dest):
+    source.backup(dest, pages=512, sleep=0.1)
+    dest.execute("PRAGMA trusted_schema=OFF")
+    if dest.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+        raise ValueError("Snapshot must be self-contained")
+    baseline = dest.execute("SELECT name FROM schema_migrations WHERE version=1").fetchall()
+    authority = dest.execute("SELECT id,length(stamp) FROM authority").fetchall()
+    if baseline != [("finch-release",)] or authority != [(1,64)]:
+        raise ValueError("Unrecognized production authority")
+    required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
+    required.update({"challenges","budget","members","notices","promotions"})
+    tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "recovery_hold" in tables or not required.issubset(tables):
+        raise ValueError("Missing production tables or recovery hold")
+    if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("Snapshot integrity check failed")
+    if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise ValueError("Snapshot references failed")
+
+
+# Publish only after closing the validated copy. A failed or interrupted attempt
+# must never appear under the name used by restic and recovery.
+source = pathlib.Path("/var/lib/uf-writer/platform.sqlite")
+if source.is_symlink() or not source.is_file():
+    raise ValueError("Expected a regular database")
+partial = pathlib.Path(".partial.sqlite")
+partial.touch(mode=0o600, exist_ok=False)
+try:
+    with closing(sqlite3.connect("file:/var/lib/uf-writer/platform.sqlite?mode=ro", uri=True, timeout=5)) as original, \
+            closing(sqlite3.connect(partial)) as output:
+        copy_and_verify(original, output)
+    os.link(partial, "platform.sqlite")
+finally:
+    partial.unlink()

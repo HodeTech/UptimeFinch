@@ -231,6 +231,9 @@ test('strict JSON parser rejects duplicate keys and oversize bodies', () => {
     () => parseStrictJson('{"a":1,"a":2}', 5),
     (error: unknown) => error instanceof Error && 'code' in error && (error as { code: string }).code === 'size',
   );
+  assert.throws(() => parseStrictJson(String.raw`[{"a":0,"\u0061":1}]`, 1024), /duplicate JSON key/u);
+  assert.throws(() => parseStrictJson('{"a":"missing end}', 1024), /unterminated string/u);
+  assert.deepEqual(parseStrictJson('[{"a":1},{"a":2}]', 1024, 2), [{ a: 1 }, { a: 2 }]);
   assert.deepEqual(parseStrictJson('{"a":"\\"quoted\\"","b":[{"c":1}]}', 1024), {
     a: '"quoted"',
     b: [{ c: 1 }],

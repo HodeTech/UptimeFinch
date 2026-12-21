@@ -1,0 +1,42 @@
+[Unit]
+Description=UptimeFinch public snapshot reader
+After=network-online.target
+Wants=network-online.target
+StartLimitBurst=4
+StartLimitIntervalSec=60
+
+[Service]
+User=uf-reader
+Group=uf-proxy
+SupplementaryGroups=uf-public
+WorkingDirectory=/opt/uptimefinch/current
+ExecStart=/opt/uptimefinch/node --enable-source-maps --disable-warning=ExperimentalWarning --max-old-space-size=256 /opt/uptimefinch/current/reader.mjs
+LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
+InaccessiblePaths=-/var/lib/uf-writer -/etc/uptimefinch/production.json
+ReadOnlyPaths=/var/lib/uf-public
+Environment=UF_PUBLIC=/var/lib/uf-public
+RuntimeDirectory=uf-reader
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+LimitCORE=0
+UMask=0077
+MemoryMax=512M
+CPUQuota=75%
+TasksMax=80
+
+[Install]
+WantedBy=multi-user.target

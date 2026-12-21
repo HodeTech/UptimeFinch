@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { publicOrigin } from '../config.ts';
 import type { Suppression } from './suppression.ts';
+import type { Database } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { compareIdentifiers } from '../domain/identifiers.ts';
 import { isContractId } from '../domain/contracts.ts';
@@ -10,7 +11,7 @@ import { AppError } from '../lib/errors.ts';
 import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import { admitNewSubscription } from './commercial.ts';
-import { cleanNotices, reserveMail, syntheticAddress, type LocalMailSink, type SinkMessage } from './mail.ts';
+import { addressIdentity, cleanNotices, reserveMail, syntheticAddress, type LocalMailSink, type SinkMessage } from './mail.ts';
 import { pageFor, type Binding } from './registry.ts';
 
 const POLICY = 'consent-local-v1';
@@ -53,12 +54,43 @@ interface Proof {
   token: string;
 }
 
+// Retain only opaque references while consent evidence or unresolved delivery rows still need a parent.
+const unlinkContact = `UPDATE subscriptions SET address_digest='retired:'||id,contact_cipher=NULL,
+  management_digest=NULL,withdrawal_digest=NULL,purge_at=NULL WHERE active=0`;
+
+/** Called in the same environment transaction as the review audit. A later enrollment is independent. */
+export function reviewDeletionRequest(db: Database, request: string, page: string | null, reviewer: string, purpose: string, now: number) {
+  const row = db.get<{ page_id: string; subscription_id: string; generation: number }>(
+    `UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND (? IS NULL OR page_id=?) AND reviewed_at IS NULL
+      RETURNING page_id,subscription_id,generation`, [now, reviewer, request, page, page]);
+  if (row && purpose === 'erasure') {
+    const target = [row.page_id, row.subscription_id, row.generation];
+    if (db.get('SELECT 1 FROM subscriptions WHERE page_id=? AND id=? AND generation=? AND active=1', target))
+      throw new AppError(409, 'conflict', 'deletion has not completed');
+    db.run(`${unlinkContact} AND page_id=? AND id=? AND generation=?`, target);
+  }
+  return row;
+}
+
+export function retainConsent(db: Database, now: number) {
+  const cutoff = now - 90 * DAY_MS;
+  db.run(`${unlinkContact} AND purge_at<=?`, [now]);
+  db.run('DELETE FROM challenge_attempts WHERE at<=?', [now - DAY_MS]);
+  db.run(`DELETE FROM consent_generations WHERE revoked_at<=? AND NOT EXISTS (SELECT 1 FROM subscriptions s
+    WHERE s.id=subscription_id AND s.active=1 AND s.generation=consent_generations.generation)`, [cutoff]);
+  db.run('DELETE FROM privacy_requests WHERE COALESCE(reviewed_at,requested_at)<=?', [cutoff]);
+  db.run(`DELETE FROM subscriptions WHERE active=0 AND revoked_at<=? AND purge_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM consent_generations g WHERE g.subscription_id=subscriptions.id)
+    AND NOT EXISTS (SELECT 1 FROM delivery_intents i WHERE i.subscription_id=subscriptions.id)`, [cutoff]);
+}
+
 export class Consent {
   private readonly key: Buffer;
   private readonly bindings: PublishedBindings;
 
   constructor(readonly stores: StoreManager, private readonly audit: AuditService, private readonly sink: LocalMailSink,
-    private readonly suppression: Pick<Suppression, 'allows'>) {
+    private readonly suppression: Pick<Suppression, 'allows'>, private readonly admit = admitNewSubscription,
+    private readonly reserve: (stores: StoreManager, orgId: string, id: string, existing: boolean) => boolean = reserveMail) {
     this.key = deriveKey(stores.config.secret, 'uptimefinch/consent-proof');
     this.bindings = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
   }
@@ -122,7 +154,7 @@ export class Consent {
     const { envId, pageId } = binding;
     const options = this.assertPreferences(binding, preferences);
     const db = this.stores.environment(envId);
-    const addressDigest = this.digest('address', envId, pageId, email);
+    const addressDigest = this.digest('address', envId, pageId, addressIdentity(email));
     const now = this.stores.config.clock();
     const networkDigest = hmacSha256Hex(this.key, JSON.stringify(['consent-network', envId, pageId, network]));
     this.stores.registry.transaction(() => {
@@ -134,7 +166,7 @@ export class Consent {
       registry.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
     });
     let holdNew = false;
-    try { admitNewSubscription(this.stores, target.scope.orgId); }
+    try { this.admit(this.stores, target.scope.orgId); }
     catch (error) {
       if (!(error instanceof AppError) || (error.status !== 409 && error.status !== 503)) throw error;
       holdNew = true;
@@ -205,7 +237,9 @@ export class Consent {
             continue;
           }
           const page = pageFor(this.stores, envId, row.page_id);
-          if (!page || !reserveMail(this.stores, page.scope.orgId, row.id)) continue;
+          const existingSubscriber = !!db.get('SELECT 1 FROM subscriptions WHERE page_id=? AND address_digest=? AND active=1',
+            [row.page_id, row.address_digest]);
+          if (!page || !this.reserve(this.stores, page.scope.orgId, row.id, existingSubscriber)) continue;
           this.sink.put(message);
           db.run('UPDATE verification_challenges SET outbox_cipher=NULL WHERE id=?', [row.id]);
         } catch {
@@ -233,7 +267,7 @@ export class Consent {
       const options = this.assertPreferences(proof, JSON.parse(row.options_json) as Preferences);
       const current = db.get<SubscriptionRow>('SELECT * FROM subscriptions WHERE page_id = ? AND address_digest = ?',
         [proof.pageId, row.address_digest]);
-      if (current?.active !== 1) admitNewSubscription(this.stores, target.scope.orgId);
+      if (current?.active !== 1) this.admit(this.stores, target.scope.orgId);
       const id = current?.id ?? `subscriber-${randomUUID()}`;
       const generation = (current?.generation ?? 0) + 1;
       const managementToken = this.managementToken(proof.envId, proof.pageId, id, generation);
@@ -442,9 +476,10 @@ export class Consent {
         if (row.active) {
           this.recordRemoval(proof.envId, proof.pageId, row.id, row.generation, at);
           db.run(`UPDATE subscriptions SET active=0,revoked_at=?,purge_at=?,contact_cipher=NULL
-            WHERE id=? AND generation=? AND active=1`, [at, at, row.id, row.generation]);
+            WHERE id=? AND generation=? AND active=1`, [at, remove ? at : at + 90 * DAY_MS, row.id, row.generation]);
           db.run('UPDATE consent_generations SET revoked_at=? WHERE subscription_id=? AND generation=?', [at, row.id, row.generation]);
-          db.run(`UPDATE delivery_intents SET state='cancelled',reason='withdrawal',updated_at=?
+          db.run(`UPDATE delivery_intents SET state='cancelled',updated_at=?,
+            reason=CASE WHEN reason='release-refusal' THEN reason ELSE 'withdrawal' END
             WHERE subscription_id=? AND generation=? AND state='pending'`, [at, row.id, row.generation]);
           this.audit.record({ scope: { envId: proof.envId, pageId: proof.pageId }, actor: { type: 'subscriber', id: row.id },
             action: 'consent.withdrawn', targetType: 'subscription', targetId: row.id, outcome: 'allowed', detail: { generation: row.generation } });
@@ -457,6 +492,7 @@ export class Consent {
             WHERE subscription_id=? AND state<>'dispatching'`, [row.id]);
         }
         if (remove) {
+          db.run('UPDATE subscriptions SET purge_at=? WHERE id=? AND generation=? AND purge_at>?',[at,row.id,row.generation,at]);
           const requestId = `erasure-${randomUUID()}`;
           if (db.run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
             [requestId, proof.pageId, row.id, row.generation, at]).changes) {

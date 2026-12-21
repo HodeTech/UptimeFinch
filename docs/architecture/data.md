@@ -40,6 +40,8 @@ Each update belongs to exactly one report or maintenance record. Store impacted 
 
 ## Keys and writes
 
+The [proposed PostgreSQL boundaries](production.md#postgresql-and-tenant-boundaries) preserve these units of work. [Trial activation](production.md#activation-and-recovery) keeps its authoritative commit in management and reconciles independent recovery evidence.
+
 Use immutable opaque IDs and monotonically increasing integer versions. Include organization, product and environment in every relation and access check, plus page for page-owned records. A public key is a separate stable alias unique per page. Never reuse retired keys. An active hostname is globally unique after canonicalization. An actor can have multiple independent role grants with page restrictions and expiry.
 
 | Unit of work | Atomic boundary and recovery |
@@ -62,6 +64,8 @@ One store per product environment eases export, isolation and restore but increa
 | Day aggregates, approved public reports, maintenance and correction versions | 400 days, public rolling 90 days. Review archival or removal on retirement. Count actual partial days explicitly. |
 | Private case and operational audit | Case evidence 90 days after close. Restricted actor, decision, grant and access records 400 days, with personal fields minimized. |
 | Pending verification, contact and consent | Challenge 24 hours. Remove expired pending rows within seven days. Active encrypted address until withdrawal. Block immediately, purge live address within seven days. Retain minimized proof 90 days subject to review. |
+| Applicant and trial records | Keep enrollment challenges separate from subscriber verification. Minimize drafts and raw proof after adjudication. Protect [eligibility records](../decisions/11-customer-applications-and-trials.md#identify-the-platform-once) across closure and restore. Require privacy-approved retention and erasure windows before real collection. |
+| Billing and support | Separate financial history, restricted diagnostic references and private case notes from public projections. Agree retention by seller, record type and market before live processing. Restrict access after closure. [Billing lifecycle](../product/billing-lifecycle.md) |
 | Delivery records, suppression and backups | Delivery metadata 30 days. Keep restricted keyed suppression markers only as needed for complaints and opt-out, review every 90 days. Seven daily archive sets plus hourly changes since last checkpoint. Provider recovery may retain deleted data up to 30 days. |
 
 Approval depends on privacy review of lawful basis, geography, provider retention, deletion windows and any required preservation. Do not restore deleted contacts from archives. Keep a separate restricted removal log beyond the recovery horizon and reconcile before reactivation. If current consent cannot be reconstructed after loss, require new verification. [Restore plan](../runbooks/continuity.md) verifies this.

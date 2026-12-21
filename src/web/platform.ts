@@ -29,15 +29,15 @@ interface SetupRequest {
 export function createPlatformApp({ access, audit, placement }: ReturnType<typeof createPlatformRuntime>): Hono {
   const db = access.stores.registry;
   const app = new Hono();
-  const { user, staffHtml } = mountStaffSession(app, access, 'UptimeFinch back office', 'uptimefinch-platform');
+  const { user, staffHtml } = mountStaffSession(app, access, 'uptimefinch-platform');
 
   function language(c: Context) {
     const lang = c.req.query('lang') === 'tr' ? 'tr' : 'en';
     const copy = (en: string, tr: string) => lang === 'tr' ? tr : en;
     const suffix = copy('', '?lang=tr');
     const alternate = copy('tr', 'en');
-    const switcher = `<p><a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a></p>`;
-    const page = (title: string, content: string, session: StaffSession) => staffHtml(title, switcher + content, session, lang);
+    const switcher = c.req.method === 'GET' ? `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>` : '';
+    const page = (title: string, content: string, session: StaffSession) => staffHtml(title, content, session, lang, switcher);
     return { copy, lang, suffix, page };
   }
 

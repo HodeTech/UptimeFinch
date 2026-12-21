@@ -1,7 +1,7 @@
 import { icon } from './icons.mjs';
 import { plans } from './offers.mjs';
 
-const address = 'info@hodetech.io';
+
 
 export function intro(title, text, extra = '') {
   return `<div class="page-intro">
@@ -71,9 +71,9 @@ export function why(t, urls) {
   </main>`;
 }
 
-function select(id, label, options) {
+function select(id, label, options,selected) {
   return `<label>${label}<span class="select">
-    <select id="${id}">${options.map(([key, text]) => `<option value="${key}">${text}</option>`).join('')}</select>${icon('chevron')}
+    <select id="${id}" name="${id}">${options.map(([key, text]) => `<option value="${key}"${key===selected?" selected":""}>${text}</option>`).join('')}</select>${icon('chevron')}
   </span></label>`;
 }
 
@@ -96,33 +96,28 @@ export function contactPage(t, urls) {
     <div class="wrap correspondence inset">
       <section class="mailbox">
         <h2>${t('Contact the team', 'Doğrudan iletişim')}</h2>
-        <div class="recipient">
-          <a href="mailto:${address}?subject=UptimeFinch">${address}</a>
-          <button type="button" class="js" aria-label="${t('Copy email address','E-posta adresini kopyala')}" data-copy="${address}">${icon('copy')}</button>
-        </div>
-        <div class="feedback" role="status"></div>
+        <p>${t('Choose a topic so your request reaches the right team. We will reply to the address you provide.', 'Talebinizin doğru ekibe ulaşması için konuyu seçin. Yanıtımızı yazdığınız adrese göndereceğiz.')}</p>
         <h3>${t('What helps us reply?', 'Neleri paylaşabilirsiniz?')}</h3>
         <p>${t('A rough count of status pages, services and subscribers is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve abone sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
         <a class="more" href="${urls.faq}">${t('Browse common questions', 'Sık sorulan sorulara göz atın')}</a>
       </section>
-      <form class="letter js" id="compose" aria-labelledby="letter-title">
-        <h2 id="letter-title">${t('Prepare an email', 'E-posta hazırlayın')}</h2>
-        <span class="contact-target">${t('To','Alıcı')} · ${address}</span>
+      <form ${urls.release?`method="post" action="/contact?lang=${t('en','tr')}"`:''} class="letter" id="compose" aria-labelledby="letter-title">
+        <h2 id="letter-title">${t('Send a message', 'Mesaj gönder')}</h2>
+        ${urls.release?'':`<p>${t('Preview only. This form cannot send messages.', 'Önizleme. Bu formdan mesaj gönderilemez.')}</p>`}
+        <fieldset ${urls.release?'':'disabled'}>
+        <label>${t('Your email address' ,'E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+[.].+" required></label>
+        <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
-          ${select('subject', t('Topic','Konu'), subjects)}
-          ${select('plan', t('Plan', 'Paket'), choices)}
+          ${select('subject', t('Topic','Konu'), subjects,urls.selected?'plans':urls.defaultTopic)}
+          ${select('plan', t('Plan', 'Paket'), choices,urls.selected)}
         </div>
         <label for="message">${t('Your message', 'Mesajınız')}</label>
-        <textarea required rows="5" id="message" maxlength="650" aria-describedby="advice" placeholder="${t('What would you like to discuss?', 'Neyi görüşmek istersiniz?')}"></textarea>
+        <textarea required rows="5" id="message" name="message" minlength="10" maxlength="3000" aria-describedby="advice" placeholder="${t('What would you like to discuss?', 'Neyi görüşmek istersiniz?')}"></textarea>
         <p id="advice">${t('Keep passwords, subscriber lists and personal customer data out of your message.', 'Parolaları, abone listelerini ve müşteri bilgilerini mesaja eklemeyin.')}</p>
-        <div class="letter-actions">
-          <button class="button" type="submit">${icon('mail')}${t('Open email app', 'E-posta uygulamasını aç')}</button>
-          <button type="button" class="plain" id="copy-message">${icon('copy')}${t('Copy message', 'Mesajı kopyala')}</button>
-        </div>
-        <p>${t('The draft stays in this browser until you open it in your email app. Review and send it there.', 'Taslağı e-posta uygulamanızda açana kadar içerik tarayıcınızda kalır. Mesajı uygulamanızda kontrol edip gönderin.')}</p>
-        <p role="status" id="mail-result"></p>
-        <textarea id="manual" readonly hidden rows="6" aria-label="${t('Email to copy', 'Kopyalanacak e-posta')}"></textarea>
+        <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
+        </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
+      <section class="mailbox" id="privacy"><h2>${t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. Published service names and updates are public. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your pilot agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Yayımlanan hizmet adları ve duyurular herkese açıktır. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını pilot sözleşmeniz belirler.')}</p></section>
     </div>
   </main>`;
 }

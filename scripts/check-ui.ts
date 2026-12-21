@@ -18,6 +18,7 @@ import { addConsentRoutes } from '../src/web/consent.ts';
 import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
+import { checkJourneyUi } from './check-journey-ui.ts';
 import { waitForBrowser } from './ui-browser.ts';
 
 const preview = process.argv.includes('--serve');
@@ -152,6 +153,7 @@ try {
     connected.addEventListener('open', () => { clearTimeout(deadline); resolve(); }, { once: true });
     connected.addEventListener('error', () => { clearTimeout(deadline); reject(new Error('local browser session failed')); }, { once: true });
   });
+  class PageNavigating extends Error {}
   let sequence = 0;
   const responses = new Map<number, (result: unknown, error?: unknown) => void>();
   connected.addEventListener('message', (event) => {
@@ -165,7 +167,10 @@ try {
     const timer = setTimeout(() => { responses.delete(id); reject(new Error(`Browser deadline: ${method}`)); }, 5_000);
     responses.set(id, (result, error) => {
       clearTimeout(timer);
-      if (error) reject(new Error(`Browser command failed: ${method}`));
+      if (method === 'Runtime.evaluate' && error && typeof error === 'object' && 'message' in error &&
+          /execution context was destroyed|cannot find context|inspected target navigated/iu.test(String(error.message))) {
+        reject(new PageNavigating('Page changed during evaluation'));
+      } else if (error) reject(new Error(`Browser command failed: ${method}`));
       else resolve(result as T);
     });
     connected.send(JSON.stringify({ id, method, params }));
@@ -198,7 +203,8 @@ try {
       let state: { heading: string; lang: string; width: number; scroll: number; scripts: number; selected: string[] } | undefined;
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const { result } = await call<{ result: { value: typeof state } }>('Runtime.evaluate', {
-          expression: '({heading:document.querySelector("h1")?.textContent,lang:document.documentElement.lang,width:innerWidth,scroll:document.documentElement.scrollWidth,scripts:document.scripts.length,selected:[...document.querySelectorAll("[name=keys]:checked")].map(input=>input.value)})',
+          awaitPromise: true,
+          expression: 'document.readyState==="complete" && document.fonts.ready.then(()=>({heading:document.querySelector("h1")?.textContent,lang:document.documentElement.lang,width:innerWidth,scroll:document.documentElement.scrollWidth,scripts:document.scripts.length,selected:[...document.querySelectorAll("[name=keys]:checked")].map(input=>input.value)}))',
           returnByValue: true,
         });
         if (result.value?.heading === view.heading && result.value.lang === view.lang) { state = result.value; break; }
@@ -208,6 +214,21 @@ try {
       assert.equal(state.width, width, view.url);
       assert.ok(state.scroll <= state.width, view.url);
       assert.equal(state.scripts, 0, view.url);
+      if (view.url.startsWith(staffOrigin)) {
+        const { result } = await call<{ result: { value: boolean } }>('Runtime.evaluate', {
+          expression: `(async () => {
+            const logo = document.querySelector('.signature img');
+            await logo.decode();
+            await document.fonts.ready;
+            return logo.naturalWidth > 0 && logo.currentSrc.endsWith(innerWidth < 624 ? '/symbol.svg' : '/logo.svg')
+              && document.documentElement.scrollWidth <= innerWidth
+              && getComputedStyle(document.body).fontFamily.includes('DM Sans')
+              && [...document.fonts].some(f => f.family.includes('DM Sans') && f.status === 'loaded');
+          })()`,
+          returnByValue: true, awaitPromise: true,
+        });
+        assert.equal(result.value, true, view.url);
+      }
       const { nodes } = await call<{ nodes: { role?: { value?: string }; name?: { value?: string } }[] }>('Accessibility.getFullAXTree');
       assert.ok(nodes.some((node) => node.role?.value === 'main'), view.url);
       assert.ok(nodes.some((node) => node.role?.value === 'heading' && node.name?.value === view.heading), view.url);
@@ -240,7 +261,12 @@ try {
   const evaluate = async (expression: string) => (await call<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true })).result.value;
   async function expectBrowserState(expression: string, expected: unknown) {
     for (let attempt = 0; attempt < 35; attempt += 1) {
-      if (await evaluate(expression) === expected) return;
+      // Retry only the read while a navigation replaces the previous document.
+      try {
+        if (await evaluate(expression) === expected) return;
+      } catch (error) {
+        if (!(error instanceof PageNavigating)) throw error;
+      }
       await wait(75);
     }
     assert.equal(await evaluate(expression), expected, expression);
@@ -340,7 +366,8 @@ try {
   await call('Input.insertText', { text: 'incorrect-fixture-password' });
   await keyStroke('Enter', 'Enter', 13, '\r');
   await expectBrowserState('document.querySelector("#auth-error")?.textContent', 'Check your staff email and password.');
-  assert.equal(await evaluate('document.activeElement?.id'), 'auth-error');
+  // Chromium can expose the alert text before applying native autofocus.
+  await expectBrowserState('document.activeElement?.id', 'auth-error');
   assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-describedby")'), 'auth-error');
   assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-invalid")'), 'true');
   assert.equal(await evaluate('document.querySelector("#email").value'), alternate.email);
@@ -354,6 +381,7 @@ try {
   await keyStroke('Enter', 'Enter', 13, '\r');
   await expectHeading('Status pages');
   process.stdout.write('Independent staff sign-in completed with real form submissions and synthetic MFA.\n');
+  await checkJourneyUi(dir, staffOrigin, now, { call, evaluate, expectBrowserState, enter: () => keyStroke('Enter', 'Enter', 13, '\r'), route: (fetch) => { handler = fetch; } });
 } finally {
   socket?.close();
   if (processHandle.exitCode === null && processHandle.signalCode === null && processHandle.pid) {

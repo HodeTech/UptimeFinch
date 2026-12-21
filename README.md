@@ -2,13 +2,21 @@
 
 UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
-**Local reference implementation · 2026-12-19.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) tracks production acceptance separately.
+**CX33 production candidate · 2026-12-21.** [Implementation and review log](docs/roadmap/master-release.md) · [How to deploy and onboard Relavium](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). The release build contains the hosted website, management and staff portals, mail worker and a separate public status reader. Production promotion requires the reviewed Master merge and host preparation.
+
+**Local reference implementation.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) covers 25 pilot tasks. The [verification matrix](docs/roadmap/verification.md) tracks production acceptance.
+
+**Production engineering · 2026-12-21.** Review [A1–A5 implementation and remaining work](docs/roadmap/production-evidence.md), the [database comparison](docs/runbooks/production-comparison.md) and the [private staging procedure](docs/runbooks/shared-journey.md). The hosted runtime decision remains open.
+
+**New local customer journey.** Run `npm run journey` on Node 22 with the locked dependencies. Start with [account verification and setup](docs/runbooks/journey.md), then test [workspace, billing and closure](docs/runbooks/journey.md#run-customer-and-workforce-operations). Use disposable data. [Evidence and remaining gates](docs/roadmap/journey-evidence.md).
+
+**Customer journey design.** [Explore the offline prototype](docs/product/portal-preview.html) · [Signup to activation](docs/product/customer-journey.md) · [Customer and workforce portals](docs/product/portal-workspaces.md) · [Seven delivery phases](docs/roadmap/commercial-readiness.md#delivery-phases). The private UAT deployment still uses operator-created accounts.
 
 ## Start here
 
 - Working on Relavium? Read the [Portal handoff v0.2](docs/integrations/relavium.md) and [interface draft](docs/reference/contracts.md). Both teams can use fixtures independently.
 - Making the decision? Read the [owner brief](docs/reviews/owner.md), [comparisons](docs/research/selection.md) and [monthly arithmetic](docs/research/cost.md).
-- Testing on Helsinki CX33? See the [test addresses, availability and cutover guide](docs/runbooks/helsinki-preview.md). The data is synthetic.
+- Running the release locally? Use `npm run build:production` and `bash infra/release/verify.sh` with Docker. The archived [Helsinki baseline](docs/reviews/helsinki-uat-2026-12-20.md) covers the earlier installation.
 - Preparing to build? Follow the [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md), [implementation plan](docs/roadmap/implementation-plan.md) and run `npm run check` after `npm ci --ignore-scripts`.
 - Reviewing failure response? Start with [continuity](docs/runbooks/continuity.md) and [paper walkthroughs](docs/reviews/review.md).
 
@@ -16,7 +24,7 @@ HodeTech owns UptimeFinch. The recommended design keeps the page and publisher o
 
 ## Run the synthetic reference locally
 
-Use Node 22.13 or later in the Node 22 line. Start from an empty local data directory.
+Use Node 22.19 or later in the Node 22 line for development and the D1 comparison. The portable runtime alone supports 22.13+. Start from an empty local data directory.
 
 ```sh
 npm ci --ignore-scripts

@@ -13,6 +13,8 @@ Hetzner lists shared CPU on both sizes. Bursts can use spare compute on the phys
 
 ## Shared CX33 for staging
 
+**2026-12-21 follow-up.** The [private journey rehearsal](../runbooks/shared-journey.md#measure-before-admission) uses two smaller units within the original reference budget below. Together they allow 640 MiB of memory. Apply the full 10 GiB disk reservation, measure the two 72-hour windows and account for other workloads separately. This budget covers the synthetic journey with SQLite. Size any PostgreSQL service and its backup load separately before admission.
+
 Use a VM shared by non-production workloads. A live product origin can host a separately authorized private reader preview with sanitized synthetic snapshots. Run the full staging stack on the shared test VM. Ship the candidate from CI and keep browser runs and heavy builds outside the shared host.
 
 1. Run the reference service as a dedicated unprivileged OS identity with its own data directory, loopback port, staging credentials and private tunnel or gateway. Preserve the test host and origin when forwarding traffic. Keep private state, credentials and backups out of the public reader and away from other app accounts. Use synthetic data and a delivery sink. [Reference runtime](../decisions/05-portable-reference-runtime.md)

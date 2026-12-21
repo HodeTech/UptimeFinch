@@ -27,7 +27,8 @@
       const valid = inputs.every(input => input.validity.valid && Number.isSafeInteger(input.valueAsNumber));
       const match = tiers.findIndex((_, i) =>
         inputs.every((input, j) => input.valueAsNumber <= limits[j][i]));
-      const index = valid ? (match < 0 ? tiers.length : match) : tiers.length + 1;
+      const suggested = match < 0 ? tiers.length : match;
+      const index = valid ? suggested : tiers.length + 1;
       choices.forEach((item,i) => { item.hidden = index !== i; });
       reason.hidden = !valid || index === 0;
       if (!reason.hidden) {
@@ -37,7 +38,12 @@
         reason.textContent = t(`Above the ${lower} limit · ${labels}`, `${lower} sınırını aşan değerler · ${labels}`);
       }
       link.hidden = !valid;
-      link.href = link.dataset.contact + '?plan=' + (tiers[index]?.id ?? 'custom');
+      if (valid) {
+        const tier = tiers[index];
+        link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
+        const setup = link.dataset.journey !== undefined ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele');
+        link.textContent = tier ? setup : t('Request a quote', 'Teklif iste');
+      }
     }
 
     form.addEventListener('input', estimate);
@@ -72,77 +78,14 @@
         sections[i].hidden = !visible;
       });
       clear.hidden = !category && !search.value;
+      const noun = total === 1 ? 'question' : 'questions';
       count.textContent = total
-        ? t(`${total} question${total===1?'':'s'}`, `${total} soru`)
+        ? t(`${total} ${noun}`, `${total} soru`)
         : t('No matching questions. Try another term or topic.', 'Eşleşen soru yok. Farklı bir kelime veya konu deneyin.');
     }
     const choose = switcher(container.querySelector('.pills'), index => { category = index; filter(); });
     search.addEventListener('input', filter);
     clear.addEventListener('click', () => { search.value = ''; choose(0); search.focus(); });
-  }
-
-  function compose(form) {
-    const subject = form.querySelector('#subject');
-    const plan = form.querySelector('#plan');
-    const message = form.querySelector('#message');
-    const result = form.querySelector('#mail-result');
-    const manual = form.querySelector('#manual');
-    const address = document.querySelector('.recipient a').textContent;
-    const requested = new URLSearchParams(location.search).get('plan');
-    if (requested && [...plan.options].some(option => option.value === requested)) {
-      plan.value = requested;
-      subject.value = 'plans';
-    }
-
-    function update() {
-      message.setCustomValidity(message.value.trim() ? '' : t('Please write a message.', 'Lütfen bir mesaj yazın.'));
-      result.textContent = '';
-      manual.hidden = true;
-      manual.value = '';
-      for (const link of document.querySelectorAll('.options a')) {
-        const next = new URL(link.href);
-        next.search = plan.value ? '?plan=' + plan.value : '';
-        link.href = next.href;
-      }
-    }
-    form.addEventListener('input', update);
-    update();
-
-    function draft() {
-      const title = ['UptimeFinch', subject.selectedOptions[0].textContent];
-      if (plan.value) title.push(plan.selectedOptions[0].textContent);
-      const headline = title.join(' · ');
-      const body = message.value.trim().replaceAll('\n','\r\n').toWellFormed();
-      return {
-        text: [headline, body].join('\n\n'),
-        url: `mailto:${address}?subject=${encodeURIComponent(headline)}&body=${encodeURIComponent(body)}`,
-      };
-    }
-    function showManual(text) {
-      manual.hidden = false;
-      manual.value = text;
-      manual.focus();
-      manual.select();
-      result.textContent = t('Copy the draft below into an email to ', 'Aşağıdaki taslağı kopyalayıp bu adrese gönderin · ') + address;
-    }
-
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      const {url, text} = draft();
-      if (url.length > 1900) return showManual(text);
-      result.textContent = t('If your email app didn’t open, copy the message and send it to ', 'E-posta uygulamanız açılmadıysa mesajı kopyalayıp bu adrese gönderin · ') + address;
-      location.href = url;
-    });
-    form.querySelector('#copy-message').addEventListener('click', async () => {
-      if (!form.reportValidity()) return;
-      const {text} = draft();
-      try {
-        await navigator.clipboard.writeText(text);
-        result.textContent = t('Message copied. Send it to ', 'Mesaj kopyalandı. Alıcı adresi · ') + address;
-      } catch {
-        showManual(text);
-      }
-    });
   }
 
   const stories = document.querySelector('.stories');
@@ -157,5 +100,24 @@
   const questions = document.querySelector('.answers');
   if (questions) searchable(questions);
   const contact = document.querySelector('#compose');
-  if (contact) compose(contact);
+  if (contact) {
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('plan');
+    const select = contact.querySelector('#plan');
+    if (requested && [...select.options].some(option => option.value === requested)) {
+      select.value = requested;
+      contact.querySelector('#subject').value = 'plans';
+    }
+    const topic = contact.querySelector('#subject');
+    if ([...topic.options].some(option => option.value === params.get('topic'))) topic.value = params.get('topic');
+    const preserveChoices = () => {
+      document.querySelectorAll('.language a').forEach(link => {
+        const url = new URL(link.href);
+        url.search = new URLSearchParams({plan: select.value, topic: topic.value});
+        link.href = url.href;
+      });
+    };
+    contact.addEventListener('change', preserveChoices);
+    preserveChoices();
+  }
 })();

@@ -1,0 +1,571 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { release } from './support/release.ts';
+import { day, minute } from '../src/release/core.ts';
+import { locales, reader } from '../src/release/public.ts';
+import { getPage, publishOne, refreshOne, validate } from '../src/release/publication.ts';
+import { gauges } from '../src/release/diagnostics.ts';
+import { deliver } from '../src/release/mail.ts';
+const setup = {
+  version: 1,
+  title: 'Acme',
+  plan: 'team',
+  color: 'forest',
+  primary: 'en',
+  services: ['API', 'Web'],
+  languages: ['en', 'tr'],
+  host: 'status.example.com',
+};
+function get(text: string, key: string) {
+  const value = new RegExp('name="' + key + '" value="([^"]*)"', 'u').exec(text)?.[1];
+  assert.ok(value !== undefined, key);
+  return value;
+}
+async function workspace(t: TestContext) {
+  const env = release(t),
+    { store, signIn } = env,
+    { db } = store;
+  const owner = await signIn('management', 'owner@one.test'),
+    reviewer = await signIn('admin', 'alice@one.test'),
+    operator = await signIn('admin', 'bo@two.test');
+  store.config.hosts = [
+    setup.host,
+    'status.second.example.org',
+    'status.example.org',
+    'other.example.com',
+    'status.example.net',
+  ];
+  store.config.prove = async () => true;
+  async function apply(host = setup.host, actor = owner, id = '', version = '0') {
+    const document = JSON.stringify({ ...setup, host });
+    const result = await actor.post('/setup', { action: 'import', document, id, version });
+    assert.equal(result.status, 200);
+    const stamp = get(await result.text(), 'stamp');
+    const response = await actor.post('/setup', { action: 'submit', document, id, version, stamp });
+    assert.equal(response.status, 303);
+    return new URL(response.headers.get('location')!, 'https://example.com').searchParams.get('id')!;
+  }
+  const approve = async (id: string, version = '1') => {
+    const fields = { action: 'approve', id, version };
+    const first = await reviewer.post('/reviews', fields);
+    if (first.status !== 303) return first;
+    assert.equal(getPage(store, id).r.state, 'submitted');
+    return operator.post('/reviews', fields);
+  };
+  const activate = async (host = setup.host, actor = owner) => {
+    const id = await apply(host, actor);
+    assert.equal((await approve(id)).status, 303);
+    return id;
+  };
+  return { ...env, owner, reviewer, operator, db, apply, approve, activate };
+}
+test('strict setup, independent review, revalidation and platform terms survive changes of account', async (t) => {
+  const { owner, reviewer, apply, approve, db, store, signIn } = await workspace(t);
+  for (const plan of ['launch', 'team', 'scale'])
+    assert.deepEqual(validate({ ...setup, languages: locales, plan }).settings.languages, locales);
+  for (const input of [
+    { services: ['API', 'api'] },
+    { host: 'other.uptimefinch.com' },
+    { host: 'example.com' },
+    { host: 'localhost' },
+    { primary: 'fr' },
+    { languages: ['en', 'en'] },
+    { services: [null] },
+    { color: '<b>' },
+    { bad: 1 },
+  ]) {
+    assert.throws(() => validate({ ...setup, ...input }));
+  }
+  assert.equal(
+    (
+      await owner.post('/setup', {
+        action: 'import',
+        document: '{"host":"status.example.com","host":"status.example.org"}',
+      })
+    ).status,
+    422
+  );
+  const fields = { ...setup, version: '0', services: 'API', languages: '', show_en: 'on', action: 'preview' };
+  assert.equal((await owner.post('/setup', fields)).status, 200);
+  const id = await apply();
+  assert.equal((await owner.post('/manage', { id, version: '1', action: 'publish' })).status, 403);
+  assert.equal(
+    (await reviewer.post('/reviews', { id, version: '1', action: 'changes', reason: 'Please check the name' })).status,
+    303
+  );
+  assert.match(await (await owner.get('/page?id=' + id)).text(), /check the name/u);
+  await apply(setup.host, owner, id, '2');
+  assert.equal((await approve(id)).status, 409);
+  store.config.prove = async () => false;
+  assert.equal((await approve(id, '3')).status, 422);
+  store.config.prove = async () => true;
+  assert.equal((await approve(id, '3')).status, 303);
+  assert.equal(await deliver(store, async () => 'accepted'), 'canceled');
+  assert.equal(
+    await deliver(store, async (_, body) => {
+      assert.match(body, /owner@one.test/u);
+      return 'accepted';
+    }),
+    'accepted'
+  );
+  const customer = await signIn('management', 'other@one.test');
+  assert.equal((await customer.get('/page?id=' + id)).status, 403);
+  const blocked = await customer.post('/setup', {
+    action: 'import',
+    document: JSON.stringify({ ...setup, host: 'other.example.com' }),
+  });
+  assert.equal(blocked.status, 422);
+  assert.match(await blocked.text(), /domain in your invitation/u);
+  assert.equal(db.all('SELECT 1 FROM platforms').length, 1);
+  assert.equal(getPage(store, id).contract?.trialEnd, store.now + 15 * day);
+});
+test('review captures one trial instant and a damaged setup cannot block withdrawal', async (t) => {
+  const { activate, store } = await workspace(t);
+  let instant = store.now;
+  Object.defineProperty(store, 'clock', { value: () => ++instant });
+  const id = await activate();
+  assert.equal(
+    store.db.get<{ duration: number }>(
+      'SELECT trialEnd-started AS duration FROM platforms JOIN trial_history USING(domain)'
+    )?.duration,
+    15 * day
+  );
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.ok(publishOne(store, dir));
+  const file = dir + '/' + setup.host + '.json';
+  assert.ok(readFileSync(file, 'utf8'));
+  store.db.run("UPDATE pages SET settings='{' WHERE id=?", [id]);
+  instant += 11 * minute;
+  store.config.prove = async () => false;
+  assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.ok(publishOne(store, dir));
+  assert.throws(() => readFileSync(file), { code: 'ENOENT' });
+});
+test('a recoverable setup error keeps the existing page, draft and correction field on language change', async (t) => {
+  const { apply, owner } = await workspace(t);
+  const id = await apply();
+  const fields = {
+    id,
+    version: '1',
+    action: 'preview',
+    plan: 'team',
+    host: setup.host,
+    title: 'Retained draft',
+    services: 'API\nAPI',
+    show_en: 'on',
+    primary: 'en',
+    color: 'forest',
+  };
+  const result = await owner.post('/setup?lang=tr', fields);
+  assert.equal(result.status, 422);
+  const text = await result.text();
+  assert.match(text, /farklı hizmet adları/u);
+  assert.match(text, /name="services" aria-invalid="true" aria-describedby="setup-error"/u);
+  const form = text.split('action="/setup?lang=en">')[1]!.split('</form>')[0]!;
+  assert.equal(get(form, 'id'), id);
+  assert.equal(get(form, 'title'), fields.title);
+  assert.equal(get(form, 'version'), '1');
+  assert.equal(get(form, 'services'), fields.services);
+});
+test('member registration cannot reserve the namespace and concurrent publication cannot erase DNS withdrawal', async (t) => {
+  const { activate, store, owner, signIn, advance } = await workspace(t);
+  const member = await signIn('management', 'customer@one.test');
+  assert.equal((await member.get('/setup')).status, 403);
+  assert.equal((await member.post('/setup', { action: 'import', document: JSON.stringify(setup) })).status, 403);
+  const id = await activate();
+  advance(11 * minute);
+  store.config.prove = async () => {
+    const written = await owner.post('/manage', {
+      id,
+      version: '2',
+      action: 'publish',
+      kind: 'notice',
+      service: 'API',
+      text_en: 'Message',
+      text_tr: 'Duyuru',
+    });
+    assert.equal(written.status, 303);
+    return false;
+  };
+  assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.equal(getPage(store, id).r.verified, 0);
+});
+test('concurrent correction during DNS validation invalidates the old decision', async (t) => {
+  const { apply, approve, owner, store } = await workspace(t);
+  const id = await apply();
+  store.config.prove = async () => {
+    await apply(setup.host, owner, id, '1');
+    return true;
+  };
+  assert.equal((await approve(id)).status, 409);
+  assert.equal(getPage(store, id).r.state, 'submitted');
+});
+test('permission checks, complete visible languages, atomic publication and independent reader expiry', async (t) => {
+  const { activate, owner, signIn, store, advance } = await workspace(t);
+  const id = await activate(),
+    other = await signIn('management', 'other@one.test');
+  const post = (version: string, action: string, fields: Record<string, string> = {}) =>
+    owner.post('/manage', { id, version, action, ...fields });
+  const item = {
+    kind: 'incident',
+    service: 'API',
+    text_en: 'Impact <b>here</b>',
+    text_tr: 'Etkilenenler',
+    text_fr: 'Interruption',
+  };
+  assert.equal((await post('2', 'publish', { ...item, text_tr: '' })).status, 422);
+  assert.equal((await post('2', 'publish', item)).status, 303);
+  assert.equal((await post('2', 'publish', item)).status, 409);
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.ok(publishOne(store, dir));
+  const read = reader(dir, store.clock);
+  const url = 'https://' + setup.host + '/';
+  const snapshot = readFileSync(dir + '/' + setup.host + '.json', 'utf8');
+  assert.doesNotMatch(snapshot, /Interruption|owner|example\.test|proof|domain/u);
+  for (const query of ['de', 'unknown', '']) {
+    const response = await (await read.request(url + '?lang=' + query)).text();
+    assert.match(response, /<html lang="en">/u);
+    assert.match(response, /&lt;b&gt;here/u);
+  }
+  const file = dir + '/' + setup.host + '.json';
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(snapshot), languages: ['en', 'unknown'] }));
+  assert.equal((await read.request(url)).status, 503);
+  const partial = JSON.parse(snapshot);
+  const reversed = { ...partial, items: [partial.items[0], { ...partial.items[0], id: 2 }] };
+  writeFileSync(file, JSON.stringify(reversed));
+  assert.equal((await read.request(url)).status, 503);
+  delete partial.items[0].translations.tr;
+  writeFileSync(file, JSON.stringify(partial));
+  assert.equal((await read.request(url)).status, 503);
+  writeFileSync(file, snapshot);
+  assert.equal((await read.request('https://other.example.com/')).status, 404);
+  const changes = {
+    ...setup,
+    services: 'API\nWeb',
+    languages: '',
+    version: '3',
+    show_tr: 'on',
+    show_en: 'on',
+    show_de: 'on',
+    show_fr: 'on',
+    show_es: 'on',
+  };
+  assert.equal((await post('3', 'settings', changes)).status, 422);
+  assert.equal(
+    (await post('3', 'correct', { ...item, notice: '1', text_de: 'Störung', text_es: 'Interrupción' })).status,
+    303
+  );
+  assert.equal((await post('4', 'settings', { ...changes, version: '4' })).status, 303);
+  assert.equal((await post('5', 'member', { email: 'other@one.test', role: 'viewer' })).status, 303);
+  assert.equal((await other.post('/manage', { id, version: '6', action: 'publish', ...item })).status, 403);
+  assert.equal((await other.get('/page?id=' + id + '&tab=term')).status, 403);
+  assert.equal((await post('6', 'remove', { principal: other.principal })).status, 303);
+  assert.equal((await other.get('/page?id=' + id)).status, 403);
+  assert.ok(publishOne(store, dir));
+  const rendered = {
+    en: 'Impact &lt;b&gt;here&lt;/b&gt;',
+    tr: item.text_tr,
+    de: 'Störung',
+    fr: item.text_fr,
+    es: 'Interrupción',
+  };
+  for (const l of locales) {
+    const text = await (await read.request(url + '?lang=' + l)).text();
+    assert.ok(text.includes('<html lang="' + l + '">'));
+    assert.ok(text.includes('<p>' + rendered[l] + '</p>'));
+    assert.doesNotMatch(text, /undefined|<b>here/u);
+  }
+  advance(day / 2);
+  assert.equal(await refreshOne(store), 'verified');
+  assert.ok(publishOne(store, dir));
+  store.config.prove = async () => false;
+  advance(day);
+  assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.equal((await read.request(url)).status, 503);
+});
+const offer = {
+  action: 'issue',
+  label: 'Launch',
+  kind: 'days',
+  amount: '30',
+  plan: 'team',
+  recipient: 'owner@one.test',
+  starts: '2026-12-20T00:00',
+  ends: '2027-01-31T00:00',
+  uses: '1',
+  people: '1',
+  per: '1',
+};
+async function campaigns(t: TestContext) {
+  const w = await workspace(t),
+    { owner, operator, activate } = w;
+  const id = await activate();
+  async function issue(fields: Record<string, string> = {}) {
+    const operation = get(await (await operator.get('/promotions')).text(), 'operation');
+    const res = await operator.post('/promotions', { ...offer, ...fields, operation });
+    assert.equal(res.status, 201);
+    return (await res.text()).match(/<code>(UF-[\w-]+)<\/code>/u)![1]!;
+  }
+  const preview = (code: string, key = id, who = owner) =>
+    who.post('/redeem', { action: 'preview', code, id: key, version: '2' });
+  async function confirm(code: string, key = id, who = owner) {
+    const res = await preview(code, key, who);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    return () =>
+      who.post('/redeem', {
+        action: 'apply',
+        promotion: get(html, 'promotion'),
+        stamp: get(html, 'stamp'),
+        at: get(html, 'at'),
+        version: '2',
+        id: key,
+      });
+  }
+  return { ...w, id, issue, preview, confirm };
+}
+test('role, recipient, limits, revocation, freshness, quote and grant constraints', async (t) => {
+  const { reviewer, operator, owner, issue, preview, confirm, db, id, store, advance } = await campaigns(t);
+  assert.equal((await reviewer.get('/promotions')).status, 403);
+  assert.equal((await reviewer.post('/promotions', offer)).status, 403);
+  for (const fields of [
+    { amount: '366' },
+    { kind: 'percent', amount: '101' },
+    { people: '2' },
+    { ends: offer.starts },
+    { per: '0' },
+  ])
+    assert.equal((await operator.post('/promotions', { ...offer, ...fields })).status, 422);
+  const wrong = await issue({ recipient: 'other@one.test' });
+  assert.equal((await preview(wrong)).status, 422);
+  assert.equal((await preview(await issue({ plan: 'scale' }))).status, 422);
+  const p = await issue();
+  const confirmP = await confirm(p);
+  const promotion = db.get<{ id: string }>('SELECT id FROM promotions WHERE digest=?', [store.hash('code', p)])!.id;
+  assert.equal((await operator.post('/promotions', { action: 'revoke', id: promotion })).status, 303);
+  assert.equal((await confirmP()).status, 422);
+  const expire = await confirm(await issue({ ends: '2026-12-21T00:01' }));
+  advance(minute);
+  assert.equal((await expire()).status, 422);
+  const percent = await issue({ kind: 'percent', amount: '25' });
+  assert.doesNotMatch(JSON.stringify(db.all('SELECT * FROM promotions')), new RegExp(percent, 'u'));
+  const apply = await confirm(percent);
+  assert.equal((await apply()).status, 303);
+  assert.match(await (await owner.get('/page?id=' + id + '&tab=term')).text(), /44\.25/u);
+  assert.equal(getPage(store, id).contract?.until, getPage(store, id).contract?.trialEnd);
+  advance(10 * minute);
+  assert.equal((await operator.post('/promotions', offer)).status, 401);
+});
+test('one winner for competing grants and retries, separate service credit from trial', async (t) => {
+  const { activate, confirm, issue, db, id, store } = await campaigns(t);
+  const second = await activate('status.example.org');
+  const code = await issue();
+  const a = await confirm(code),
+    b = await confirm(code, second);
+  const results = await Promise.all([a(), a(), b()]);
+  assert.equal(results.filter((r) => r.status === 303).length, 1);
+  assert.equal(db.all('SELECT * FROM grants').length, 1);
+  const winner = db.get<{ domain: string }>('SELECT domain FROM grants')!.domain;
+  for (const key of [id, second]) {
+    const term = getPage(store, key).contract!;
+    assert.equal(term.until - term.trialEnd, term.domain === winner ? 30 * day : 0);
+  }
+});
+test('distinct verified accounts and per-person budgets are enforced separately', async (t) => {
+  const { signIn, activate, issue, confirm, preview } = await campaigns(t);
+  const other = await signIn('management', 'other@one.test');
+  const second = await activate('status.second.example.org', other);
+  const third = await activate('status.example.net');
+  const code = await issue({ recipient: '', uses: '2', people: '1', per: '2' });
+  assert.equal((await (await confirm(code))()).status, 303);
+  assert.equal((await preview(code, second, other)).status, 422);
+  assert.equal((await (await confirm(code, third))()).status, 303);
+});
+test('resubmitting a promotion form never issues another code', async (t) => {
+  const { operator, db } = await workspace(t);
+  const operation = get(await (await operator.get('/promotions')).text(), 'operation');
+  const apply = () => operator.post('/promotions', { ...offer, operation });
+  const responses = await Promise.all([apply(), apply()]);
+  assert.deepEqual(responses.map((r) => r.status).sort(), [201, 409]);
+  assert.equal(db.all('select id from promotions').length, 1);
+});
+test('free days start on confirmation after expiry', async (t) => {
+  const { issue, id, signIn, advance, confirm, db, owner } = await campaigns(t);
+  const code = await issue({ amount: '1' });
+  advance(16 * day);
+  const user = await signIn('management', 'owner@one.test', '', owner.key);
+  const apply = await confirm(code, id, user);
+  advance(4 * minute);
+  assert.equal((await apply()).status, 303);
+  assert.equal(db.get<{ ms: number }>('SELECT until-at ms FROM grants')!.ms, day);
+});
+test('changing an approved host stops publication and stale drafts need review', async (t) => {
+  const { activate, owner, store } = await workspace(t);
+  const id = await activate(),
+    url = '/page?id=' + id;
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.match(await (await owner.get(url)).text(), /Publication queued/u);
+  const item = {
+    id,
+    version: '2',
+    action: 'publish',
+    service: 'Web',
+    kind: 'incident',
+    text_en: 'First',
+    text_tr: 'İlk',
+    text_es: 'Uno',
+  };
+  assert.equal((await owner.post('/manage', item)).status, 303);
+  assert.equal(
+    (await owner.post('/manage', { ...item, version: '3', action: 'correct', notice: '1', text_en: 'Second' })).status,
+    303
+  );
+  assert.ok(publishOne(store, dir));
+  const readerApp = reader(dir, store.clock, store.config.hosts);
+  assert.equal(
+    (await readerApp.request('https://status.example.com', { headers: { host: 'STATUS.EXAMPLE.COM:443' } })).status,
+    200
+  );
+  assert.match(await (await owner.get(url)).text(), /Uno/u);
+  store.config.hosts!.splice(0, 1);
+  store.db.run('UPDATE pages SET verified=0,dirty=1 WHERE id=?', [id]);
+  assert.equal(await refreshOne(store), 'idle');
+  assert.ok(publishOne(store, dir));
+  assert.equal(gauges(store).dns_stale, 0);
+  assert.equal((await readerApp.request('https://status.example.com')).status, 404);
+  assert.equal((await owner.post('/manage', { ...item, version: '4' })).status, 403);
+  assert.doesNotMatch(await (await owner.get(url + '&tab=design')).text(), /Publish changes/u);
+  assert.throws(() => validate({ ...setup, services: ['A\ud800'] }));
+  assert.throws(() => validate({ ...setup, services: ['Web  App', 'Web App'] }));
+});
+test('per-account cap still leaves capacity for a different principal', async (t) => {
+  const { signIn, activate, issue, confirm, preview } = await campaigns(t);
+  const other = await signIn('management', 'other@one.test');
+  const second = await activate('status.second.example.org', other);
+  const third = await activate('status.example.net');
+  const code = await issue({ recipient: '', uses: '2', people: '2', per: '1' });
+  assert.equal((await (await confirm(code))()).status, 303);
+  assert.equal((await preview(code, third)).status, 422);
+  assert.equal((await (await confirm(code, second, other))()).status, 303);
+});
+
+test('withdrawn sites back off without blocking renewal of another domain', async (t) => {
+  const { activate, advance, store } = await workspace(t);
+  const first = await activate(),
+    second = await activate('status.example.org');
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  while (publishOne(store, dir)) {}
+  store.config.prove = async (_domain, host) => host !== setup.host;
+  advance(day / 3);
+  const results = [];
+  for (let i = 0; i < 3; i++) {
+    results.push(await refreshOne(store));
+    publishOne(store, dir);
+  }
+  assert.deepEqual(results.sort(), ['idle', 'unconfirmed', 'verified']);
+  assert.equal(getPage(store, first).r.verified, 0);
+  assert.equal(getPage(store, second).r.verified, store.now);
+});
+test('additional pages show the existing plan and a preview cannot outlive fresh sign-in', async (t) => {
+  const { owner, issue, preview, advance } = await campaigns(t);
+  const apply = await owner.post('/setup', {
+    action: 'import',
+    document: JSON.stringify({ ...setup, plan: 'launch', host: 'other.example.com' }),
+  });
+  assert.equal(apply.status, 422);
+  assert.match(await apply.text(), /existing domain plan · Team/u);
+  const code = await issue();
+  advance(9 * minute);
+  const quote = await preview(code);
+  assert.match(await quote.text(), /00:10:00 UTC/u);
+});
+
+test('one current decision per independent reviewer, shared domain proof, durable customer-platform consumption', async (t) => {
+  const { apply, activate, operator, reviewer, db, store, advance } = await workspace(t);
+  const id = await apply(),
+    vote = { id, version: '1', action: 'approve' };
+  assert.equal((await reviewer.post('/reviews', vote)).status, 303);
+  assert.equal((await reviewer.post('/reviews', vote)).status, 409);
+  assert.equal(db.all('SELECT * FROM trial_history').length, 0);
+  assert.equal((await operator.post('/reviews', vote)).status, 303);
+  const second = await activate('other.example.com');
+  assert.equal(getPage(store, second).r.proof, getPage(store, id).r.proof);
+  assert.equal(db.all('SELECT * FROM trial_history').length, 1);
+  const next = await apply('status.example.org');
+  const alias = store.config.customers!.find((x) => x.email === 'owner@one.test' && x.domain === 'example.org')!;
+  alias.platform = 'example.com';
+  const other = { ...vote, id: next };
+  assert.equal((await reviewer.post('/reviews', other)).status, 303);
+  assert.equal((await operator.post('/reviews', other)).status, 409);
+  assert.equal(getPage(store, next).r.state, 'submitted');
+  advance(10 * minute);
+  assert.equal((await operator.post('/reviews', other)).status, 401);
+});
+
+test('one damaged projection cannot starve another and fresh validators respect expiry, removal and reader budgets', async (t) => {
+  const { activate, store, db, advance } = await workspace(t);
+  const a = await activate(),
+    b = await activate('status.example.org');
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  db.run("UPDATE pages SET settings='broken',updated=0 WHERE id=?", [a]);
+  assert.throws(() => publishOne(store, dir));
+  assert.equal(gauges(store).publication_retrying, 1);
+  assert.ok(publishOne(store, dir));
+  assert.equal(getPage(store, b).r.dirty, 0);
+  const app = reader(dir, store.clock, store.config.hosts);
+  const url = 'https://status.example.org/';
+  const first = await app.request(url);
+  const tag = first.headers.get('etag');
+  assert.ok(tag);
+  assert.equal((await app.request(url, { headers: { 'if-none-match': tag } })).status, 304);
+  assert.equal((await app.request('https://status.example.com/')).status, 503);
+  assert.equal((await app.request(url + 'missing')).headers.get('cache-control'), 'no-store');
+  const burst = await Promise.all(Array.from({ length: 45 }, () => app.request(url)));
+  assert.ok(burst.some((resp) => resp.status === 429));
+  advance(day);
+  const expired = await app.request(url, { headers: { 'x-real-ip': '192.0.2.4', 'if-none-match': tag } });
+  assert.equal(expired.status, 503);
+  assert.equal(expired.headers.get('x-status-state'), 'unknown');
+  assert.equal(expired.headers.get('cache-control'), 'no-store');
+  rmSync(dir + '/status.example.org.json');
+  assert.equal((await app.request(url, { headers: { 'x-real-ip': '192.0.2.4' } })).status, 503);
+});
+
+test('private translations survive a correction but cannot go live without confirmation', async (t) => {
+  const { activate, owner } = await workspace(t);
+  const id = await activate();
+  const message = {
+    id,
+    action: 'publish',
+    service: 'API',
+    kind: 'notice',
+    text_tr: 'Merhaba',
+    text_en: 'Hi',
+    text_de: 'Hallo',
+  };
+  const post = (version: string, fields: Record<string, string>) => owner.post('/manage', { id, version, ...fields });
+  assert.equal((await post('2', message)).status, 303);
+  const change = { ...message, action: 'correct', notice: '1', text_en: 'Hello' };
+  assert.equal((await post('3', change)).status, 303);
+  const enable = {
+    ...setup,
+    id,
+    version: '4',
+    action: 'settings',
+    languages: '',
+    services: 'API\nWeb',
+    show_de: 'on',
+    show_tr: 'on',
+    show_en: 'on',
+  };
+  assert.equal((await post('4', enable)).status, 422);
+  assert.equal((await post('4', { ...change, confirm_de: 'on' })).status, 303);
+  assert.equal((await post('5', { ...enable, version: '5' })).status, 303);
+});

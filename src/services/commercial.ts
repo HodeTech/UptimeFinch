@@ -10,13 +10,9 @@ import type { Registration } from './intake.ts';
 import { utcNow } from './registry.ts';
 
 export const PLAN_CATALOG = 'local-2026-12-20-v1';
-export const PLANS = {
-  launch: { name: 'Launch', monthlyCents: 1900, pages: 1, hostnames: 1, components: 15, staff: 3, checks: 3, series: 5, subscribers: 250, email: 1500 },
-  team: { name: 'Team', monthlyCents: 5900, pages: 3, hostnames: 3, components: 35, staff: 10, checks: 8, series: 15, subscribers: 2000, email: 10000 },
-  scale: { name: 'Scale', monthlyCents: 19900, pages: 10, hostnames: 10, components: 50, staff: 25, checks: 25, series: 40, subscribers: 10000, email: 60000 },
-} as const;
+import { PLANS, type Plan } from '../domain/plans.ts';
+export { PLANS, type Plan };
 
-export type Plan = keyof typeof PLANS;
 type PaidState = 'active' | 'grace' | 'ending' | 'closed';
 const PAID_STATES: readonly PaidState[] = ['active', 'grace', 'ending', 'closed'];
 
@@ -73,7 +69,9 @@ export function commercialAgreement(stores: StoreManager, orgId: string): Agreem
 }
 
 function canGrow(stores: StoreManager, agreement: Agreement): boolean {
-  if (agreement.kind === 'sponsor') return agreement.state === 'active';
+  if (agreement.kind === 'sponsor') {
+    return agreement.state === 'active' && !!agreement.review_at && parseUtc(agreement.review_at) > stores.config.clock();
+  }
   const period = utcNow(stores.config.clock).slice(0, 7);
   return agreement.state === 'active' && agreement.period === period;
 }

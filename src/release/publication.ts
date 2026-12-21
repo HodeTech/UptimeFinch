@@ -1,0 +1,248 @@
+import { AppError } from '../lib/errors.ts';
+import { Resolver } from 'node:dns/promises';
+import { renameSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { parse } from 'tldts';
+import { PLANS, type Plan } from '../domain/plans.ts';
+import { canonicalizeHostname } from '../domain/domains.ts';
+import { check, clean, day, field, plan, type Store, type Actor } from './core.ts';
+import { colors, languages, locales, type Notice, type Setup, type Snapshot, type Language } from './public.ts';
+
+export interface PageRecord {
+  id: string;
+  version: number;
+  domain: string;
+  owner: string;
+  host: string;
+  settings: string;
+  state: 'submitted' | 'changes' | 'active';
+  reason: string;
+  proof: string;
+  updated: number;
+  verified: number;
+  checked: number;
+  dirty: number;
+}
+export interface Contract {
+  domain: string;
+  owner: string;
+  plan: Plan;
+  trialEnd: number;
+  until: number;
+}
+export const oneLine = (raw: string, max = 64) => {
+  check(typeof raw === 'string' && !/[\r\n\u2028\u2029]/u.test(raw));
+  return clean(raw, max).replace(/\s+/gu, ' ');
+};
+function valid(value: unknown, key: string): asserts value {
+  if (!value) throw new AppError(422, 'invalid', 'Invalid setting', { detail: { key } });
+}
+const setupKeys = ['color', 'host', 'languages', 'plan', 'primary', 'services', 'title', 'version'] as const;
+export function validate(v: unknown) {
+  const raw = v as Setup;
+  check(
+    raw &&
+      typeof raw === 'object' &&
+      Object.keys(raw).length === setupKeys.length &&
+      setupKeys.every((key) => Object.hasOwn(raw, key)) &&
+      raw.version === 1
+  );
+  const title = oneLine(raw.title),
+    offer = plan(oneLine(raw.plan));
+  let host = '';
+  try {
+    host = canonicalizeHostname(raw.host);
+  } catch {
+    valid(false, 'host');
+  }
+  const info = parse(host, { allowPrivateDomains: true });
+  valid(
+    info.isIcann && info.subdomain && info.domain && info.domain !== 'uptimefinch.com' && host.length <= 238,
+    'host'
+  );
+  valid(
+    Array.isArray(raw.services) && raw.services.length > 0 && raw.services.length <= PLANS[offer].components,
+    'services'
+  );
+  const services = raw.services.map((n) => oneLine(n, 64));
+  valid(new Set(services.map((s) => s.toLowerCase())).size === services.length, 'services');
+  const list = raw.languages;
+  valid(
+    Array.isArray(list) &&
+      list.length > 0 &&
+      list.every((k) => typeof k === 'string' && Object.hasOwn(languages, k)) &&
+      new Set(list).size === list.length &&
+      list.includes(raw.primary),
+    'languages'
+  );
+  check(typeof raw.color === 'string' && Object.hasOwn(colors, raw.color));
+  const settings: Setup = {
+    version: 1,
+    title,
+    plan: offer,
+    host,
+    services,
+    languages: list,
+    primary: raw.primary,
+    color: raw.color,
+  };
+  return { settings, domain: info.domain };
+}
+export function fromFields(f: URLSearchParams) {
+  return validate({
+    version: 1,
+    title: field(f, 'title'),
+    host: field(f, 'host'),
+    plan: field(f, 'plan'),
+    services: field(f, 'services')
+      .split(/\r?\n/u)
+      .filter((s) => s.trim()),
+    languages: locales.filter((l) => field(f, 'show_' + l) === 'on'),
+    primary: field(f, 'primary'),
+    color: field(f, 'color'),
+  });
+}
+function pageRole(store: Store, r: PageRecord, user?: Actor) {
+  if (!user) return 'reviewer';
+  if (user.id === r.owner) return 'owner';
+  return store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])?.role;
+}
+export function getPage(store: Store, id: string, user?: Actor, version?: string) {
+  const r = store.db.get<PageRecord>('SELECT * FROM pages WHERE id=?', [id]);
+  check(r, 404);
+  const role = pageRole(store, r, user);
+  check(role, 403);
+  if (version !== undefined) check(String(r.version) === version, 409);
+  const settings = JSON.parse(r.settings) as Setup;
+  const contract =
+    r.state === 'active'
+      ? store.db.get<Contract>('SELECT * FROM platforms WHERE domain=? AND owner=?', [r.domain, r.owner])
+      : undefined;
+  return { r, role, settings, contract };
+}
+export function messages(store: Store, id: string): Notice[] {
+  // Keep the last 30 messages and the most recent state of every service even after a long quiet period.
+  return store.db
+    .all<Omit<Notice, 'translations' | 'stale'> & { translations: string; stale: string }>(
+      `SELECT id,service,kind,translations,stale,at,edited FROM notices WHERE id IN (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30) UNION SELECT max(id) FROM notices WHERE page=? AND kind<>'notice' GROUP BY service) ORDER BY id DESC`,
+      [id, id]
+    )
+    .map((r) => ({ ...r, stale: JSON.parse(r.stale), translations: JSON.parse(r.translations) }));
+}
+export function touch(store: Store, id: string, actor: Actor, action: string) {
+  store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
+  store.event(actor.id, action, id);
+}
+export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
+  !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
+export function publishOne(store: Store, dir: string) {
+  const row = store.db.get<PageRecord>(
+    "SELECT * FROM pages WHERE dirty=1 AND state='active' AND retry<=? ORDER BY updated,id LIMIT 1",
+    [store.now]
+  );
+  if (!row) return false;
+  try {
+    return project(store, dir, row);
+  } catch (error) {
+    store.db.run('UPDATE pages SET retry=? WHERE id=? AND version=?', [store.now + 60000, row.id, row.version]);
+    store.event('writer', 'projection_failed', row.id);
+    throw error;
+  }
+}
+function project(store: Store, dir: string, row: PageRecord) {
+  check(canonicalizeHostname(row.host) === row.host, 503);
+  const contract = store.db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [
+    row.owner,
+    row.domain,
+  ]);
+  if (!authorized(store, row) || !contract || contract.until <= store.now) {
+    rmSync(dir + '/' + row.host + '.json', { force: true });
+    store.db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
+    return true;
+  }
+  const { settings: s } = getPage(store, row.id);
+  const items = messages(store, row.id).map(({ stale: _private, ...n }) => ({
+    ...n,
+    translations: Object.fromEntries(
+      s.languages.map((l) => {
+        check(n.translations[l], 503);
+        return [l, n.translations[l]];
+      })
+    ),
+  }));
+  const payload: Snapshot = {
+    title: s.title,
+    host: s.host,
+    primary: s.primary,
+    color: s.color,
+    languages: s.languages,
+    services: s.services,
+    items,
+    expires: Math.min(contract.until, row.verified + day),
+    version: row.version,
+  };
+  const path = dir + '/' + row.host + '.json',
+    temp = path + '.tmp';
+  try {
+    writeFileSync(temp, JSON.stringify(payload), { mode: 0o600, flag: 'wx', flush: true });
+    chmodSync(temp, 0o640);
+    renameSync(temp, path);
+    store.db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=?', [row.id, row.version]);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  return true;
+}
+export const recordName = (domain: string) => '_uptimefinch.' + domain;
+export async function verifyDomain(store: Store, r: PageRecord) {
+  return (await probe(store, r)) === true;
+}
+async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
+  if (!store.config.hosts?.includes(r.host)) return false;
+  if (store.config.prove) return store.config.prove(r.domain, r.host, r.proof);
+  const resolver = new Resolver({ timeout: 2000, tries: 2 });
+  try {
+    const [tokens, edges] = await Promise.all([
+      resolver.resolveTxt(recordName(r.domain)),
+      resolver.resolveCname(r.host),
+    ]);
+    return (
+      tokens.some((x) => x.join('') === r.proof) &&
+      edges.length === 1 &&
+      edges[0]!.toLowerCase() === 'edge.uptimefinch.com'
+    );
+  } catch (e) {
+    return ['ENOTFOUND', 'ENODATA'].includes((e as NodeJS.ErrnoException).code ?? '') ? false : null;
+  }
+}
+export async function refreshOne(store: Store) {
+  const r = store.db.get<PageRecord>(
+    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
+    [JSON.stringify(store.config.hosts ?? []), store.now, store.now - 10 * 60000, store.now - 5 * 60000]
+  );
+  if (!r) return 'idle';
+  const valid = await probe(store, r);
+  const allowed = !!store.config.hosts?.includes(r.host);
+  // Editorial revisions do not change DNS identity. A newer ownership decision must still win.
+  const now = store.now;
+  const result = store.db.run(
+    `UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
+      WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?`,
+    [
+      now,
+      Number(valid === true && allowed),
+      now,
+      Number(valid === null && allowed),
+      r.id,
+      r.owner,
+      r.host,
+      r.domain,
+      r.proof,
+      r.checked,
+      r.verified,
+    ]
+  );
+  if (!result.changes) return 'idle';
+  return valid && allowed ? 'verified' : 'unconfirmed';
+}
+export const allTranslations = (langs: Language[], ns: Notice[]) =>
+  langs.every((l) => ns.every((n) => n.translations[l] && !n.stale?.includes(l)));

@@ -1,0 +1,180 @@
+name: UptimeFinch · production
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full 40-character SHA of the reviewed development merge on Master
+        required: true
+        type: string
+  pull_request:
+    branches: [Master]
+  push:
+    branches: [Master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Validate and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      name: ${{ steps.bundle.outputs.name }}
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.1'
+          package-manager-cache: false
+      - name: Verify application and isolated regression suites
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run qualify:local
+          npm run compare:local
+          mkdir "$RUNNER_TEMP/journey"
+          bash infra/hetzner/package-journey.sh "$RUNNER_TEMP/journey"
+          bash infra/hetzner/rehearse-journey.sh "$RUNNER_TEMP/journey"
+          npm run coverage
+          npm run rehearse:education
+          npm run onboarding:check -- --rehearse fixtures/onboarding/{relavium,learnstack}.json
+          UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:ui
+          node website/build.mjs
+          node --test website/check.mjs
+          UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:release
+      - name: Keep the mapped LCOV report for pull request verification
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: typescript-coverage
+          path: artifacts/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify workflow and Linux units
+        run: |
+          set -euo pipefail
+          shellcheck infra/release/*.sh infra/hetzner/*.sh
+          curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' -o "$RUNNER_TEMP/lint.tgz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+          mkdir -p "$RUNNER_TEMP/units"
+          for unit in infra/release/*.service infra/release/*.timer infra/hetzner/uptimefinch-journey*.service; do
+            sed -e "s|^ExecStart=/opt/uptimefinch/node |ExecStart=$(command -v node) |" \
+                -e "s|^ExecStart=/opt/relavium-previews/[^ ]* |ExecStart=$(command -v node) |" \
+                -e 's|^ExecStart=/usr/local/lib/uptimefinch/.*.sh|ExecStart=/bin/true|' "$unit" > "$RUNNER_TEMP/units/$(basename "$unit")"
+          done
+          systemd-analyze verify --man=no "$RUNNER_TEMP"/units/*
+      - name: Import LCOV into the configured SonarQube Cloud project
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.repository == 'HodeTech/UptimeFinch' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'development' &&
+          vars.SONAR_CI_ENABLED == 'true'
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.working.directory=artifacts/sonar
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+      - name: Build, verify and seal the production archive
+        id: bundle
+        run: |
+          set -euo pipefail
+          npm run build:production
+          bash infra/release/verify.sh
+          echo "name=release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum artifacts/production.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/Master'
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: artifacts/production.tar
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.approved_sha == github.sha &&
+      github.actor == 'cemililik' && github.triggering_actor == 'cemililik' &&
+      github.repository == 'HodeTech/UptimeFinch' &&
+      github.ref == 'refs/heads/Master' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://uptimefinch.com
+    concurrency:
+      group: uptimefinch-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: ${{ runner.temp }}/release
+      - name: Verify archive and merged development PR at current Master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          cd "$RUNNER_TEMP/release"
+          printf '%s  production.tar\n' "$DIGEST" | sha256sum --check -
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.merged_at and .merge_commit_sha == env.GITHUB_SHA and .head.ref == "development" and .head.repo.full_name == env.GITHUB_REPOSITORY and .base.ref == "Master") | .number')
+          [[ "$pr" =~ ^[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/Master" --jq .object.sha)" == "$GITHUB_SHA" ]]
+      - name: Send approved package using pinned server identity
+        env:
+          DEPLOY_HOST: ${{ vars.PRODUCTION_DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.PRODUCTION_DEPLOY_PORT }}
+          KNOWN_HOSTS: ${{ vars.PRODUCTION_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.PRODUCTION_DEPLOY_KEY }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?}" "${DEPLOY_PORT:?}" "${KNOWN_HOSTS:?}" "${DEPLOY_KEY:?}"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          unset DEPLOY_KEY
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -F /dev/null -T -p "$DEPLOY_PORT" -i "$dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
+            -- "uf-deploy@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/production.tar"
+          for path in uptimefinch.com/ management.uptimefinch.com/signin; do
+            status=$(curl -qfsS --max-time 15 --retry 2 "https://$path" -D "$dir/headers" -o "$dir/page" -w '%{http_code}')
+            [[ $status == 200 ]]
+            if [[ $path == uptimefinch.com/ ]]; then
+              grep -Fq "name=\"release\" content=\"$GITHUB_SHA\"" "$dir/page"
+            else
+              grep -Eiq "^X-UptimeFinch-Revision: ${GITHUB_SHA}[[:space:]]*$" "$dir/headers"
+              grep -q '/access?' "$dir/page"
+            fi
+          done
+          if curl -qsS --http1.1 --max-time 15 --tlsv1.3 https://admin.uptimefinch.com/signin -o "$dir/admin" 2>"$dir/denied"; then exit 1; fi
+          grep -qi 'certificate required' "$dir/denied"
+          ssh -F /dev/null -T -p "$DEPLOY_PORT" -i "$dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
+            -- "uf-deploy@$DEPLOY_HOST" "confirm $GITHUB_SHA $DIGEST" < /dev/null
+          echo "Verified $GITHUB_SHA externally. Any operator hold remains active." >> "$GITHUB_STEP_SUMMARY"

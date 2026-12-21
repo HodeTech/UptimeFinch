@@ -371,6 +371,10 @@ CREATE TABLE commercial_billing_events (
   },
   { version: 19, name: 'staff_identity_and_custody', sql: identitySql },
   { version: 20, name: 'suppression_and_mail_quota', sql: suppressionRegistrySql },
+  { version: 21, name: 'pending_mail_leases', sql: `CREATE TABLE pending_mail_leases(
+    message_id TEXT PRIMARY KEY REFERENCES mail_reservations(message_id) ON DELETE CASCADE,
+    env_id TEXT NOT NULL, prior_attempts INTEGER NOT NULL);
+    CREATE INDEX pending_leases_by_environment ON pending_mail_leases(env_id);` },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [
@@ -906,4 +910,8 @@ CREATE TABLE delivery_feedback (
     sql: `ALTER TABLE subscriptions ADD COLUMN visible_after_revision INTEGER NOT NULL DEFAULT 0;
           ALTER TABLE updates ADD COLUMN released_revision INTEGER;`,
   },
+  { version: 22, name: 'page_locale', sql: `CREATE TABLE IF NOT EXISTS journey_preferences(
+      page_id TEXT PRIMARY KEY REFERENCES pages(id), locale TEXT NOT NULL CHECK(locale IN ('en','tr')));` },
+  { version: 23, name: 'reviewed_page_effects', sql: `CREATE TABLE journey_effects (
+      request TEXT PRIMARY KEY, page_id TEXT NOT NULL REFERENCES pages(id), reviewer TEXT NOT NULL, applied INTEGER NOT NULL);` },
 ];

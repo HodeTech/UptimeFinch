@@ -119,5 +119,10 @@ test('sponsor and billing fixtures preserve isolated entitlements, consent and p
   runtime.consent.withdraw(withdrawal);
   assert.equal(contracts.summary('synthetic-buyer')?.usage.subscribers, 0);
   assert.equal((await reader.request('http://buyer.localhost/v1/status')).status, 200);
+  now = Date.parse(review);
+  assert.equal(contracts.summary('synthetic-learnstack')?.growth, false);
+  assert.equal(contracts.summary('synthetic-relavium')?.growth, true);
+  contracts.reviewSponsorship('synthetic-learnstack', review, '2027-08-01T00:00:00Z');
+  assert.equal(contracts.summary('synthetic-learnstack')?.growth, true);
   assert.throws(() => parseLocalBillingEvent('{"id":"fixture-one","id":"fixture-two"}'), /duplicate JSON key/u);
 });

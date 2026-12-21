@@ -6,7 +6,7 @@ Write English Markdown with relative links, descriptive headings, kebab-case top
 
 ## Reference implementation
 
-The local portable reference implementation requires Node 22.13 or later.
+Use Node 22.19 or later in the Node 22 line for development with the D1 emulator. CI uses 22.23.1. The local portable reference runtime requires Node 22.13 or later.
 
 ```sh
 npm ci --ignore-scripts

@@ -30,6 +30,14 @@ export function encodePublicTransfer(hostname: string, view: ReadStatus): string
     result.updates.push(update);
     remaining -= bytes;
   }
+  // A size boundary can cut through a correction chain. Export only self-contained chains.
+  const included = new Set<string>();
+  for (const update of [...result.updates].sort((a, b) => a.revision - b.revision)) {
+    if (update.correctionOf === null || included.has(`${update.key}:${update.correctionOf}`)) {
+      included.add(`${update.key}:${update.revision}`);
+    }
+  }
+  result.updates = result.updates.filter((item) => included.has(`${item.key}:${item.revision}`));
   return JSON.stringify(result);
 }
 
@@ -38,7 +46,7 @@ export function parsePublicTransfer(raw: string) {
   if (value.format !== 'uptimefinch-public-v1' || typeof value.hostname !== 'string' || !isContractId(value.page) ||
       (value.language !== 'en' && value.language !== 'tr') || !Array.isArray(value.components) || value.components.length > 50 ||
       !Array.isArray(value.updates) || value.updates.length > MAX_HISTORY || typeof value.availableRevisions !== 'number' ||
-      !Number.isSafeInteger(value.availableRevisions) || value.availableRevisions < value.updates.length || value.availableRevisions > 300) invalid();
+      !Number.isSafeInteger(value.availableRevisions) || value.availableRevisions < value.updates.length) invalid();
   let hostname: string;
   try { hostname = canonicalizeHostname(value.hostname); } catch { invalid(); }
   const components = value.components.map((item: unknown) => {

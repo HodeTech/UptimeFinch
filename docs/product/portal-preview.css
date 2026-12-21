@@ -1,0 +1,57 @@
+body { background: #f3f5f0; --pad: 4vw; font-size: .97rem }
+.guide { background: var(--ink); color: white; font-size: .88rem }
+.guide .wrap, .actions, .item, .choices, .heading { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem }
+.guide .wrap { padding-block: .75rem }
+.guide span { color: #d0dfdb }
+.guide label { margin-left: auto }
+.guide button { color: white; text-decoration: underline; text-underline-offset: .25em; min-height: 2.75rem }
+select { font: inherit; color: var(--ink); border: 1px solid #899d90; padding: .6rem; background: white; border-radius: .55rem; max-width: 100%; min-height: 2.75rem }
+.frame { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); min-height: 39rem; margin-top: clamp(1rem,4vw,3.5rem); background: #fffefa; border-radius: 1.35rem; box-shadow: 0 1rem 4rem #283d3510; border: 1px solid var(--line) }
+aside { display: flex; flex-direction: column; padding: 2rem 1.2rem; background: #f9faf5; border-radius: 1.35rem 0 0 1.35rem; border-right: 1px solid var(--line) }
+aside img { margin-left: .4rem }
+#portal { margin: 1rem .4rem 2rem; color: var(--pine); font-weight: 600 }
+nav { display: grid; gap: .3rem }
+nav button { padding: .8rem; text-align: left; border-radius: .6rem }
+nav button[aria-current] { font-weight: 680; color: var(--pine); background: var(--mist) }
+nav button:hover, .choice:hover { background: #ecf1eb }
+.identity { margin-top: auto; padding: 1rem .4rem 0; font-weight: 640 }
+small { display: block; color: var(--muted); font-size: .88rem; font-weight: 440 }
+main { padding: clamp(1.3rem,4.3vw,4rem); overflow-wrap: anywhere }
+h1 { font-size: clamp(2.45rem,4.2vw,3.6rem); text-wrap: balance }
+h1:focus { outline: none }
+.heading { justify-content: space-between; margin-bottom: 1.25rem }
+.overline { margin: 0; font-size: .78rem }
+h2 { font: 670 1.15rem/1.35 'DM Sans',sans-serif; letter-spacing: -.02em }
+main p { max-width: 62ch; margin: .65rem 0; color: #40574d; line-height: 1.6 }
+.block { border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.95rem,2vw,1.5rem); margin-top: 1.35rem }
+.item { justify-content: space-between; padding-block: .95rem; border-bottom: 1px solid var(--line) }
+.item:last-child { border-bottom: 0; padding-bottom: 0 }
+.tag { background: var(--mist); color: #174a3a; font-weight: 620; border-radius: 1rem; padding: .3rem .75rem; font-size: .86rem }
+.hold { background: #fce8c8; color: #7c3e0d }
+.hint { padding: 1rem 1.25rem; background: #eaf2ec; border-radius: .85rem; margin: 1.25rem 0; color: #1d493d }
+.view-note { margin-top: 1rem }
+.actions, .choices { margin-top: 1.5rem }
+.choice { flex: 1 1 10rem; border: 1px solid #acbeb3; border-radius: .8rem; text-align: left; padding: 1rem }
+.choice strong { display: block; font-size: 1.24rem; margin-bottom: .3rem }
+.choice[aria-pressed=true] { background: #edf5ee; border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine) }
+.actions .button { font-size: .96rem; padding-inline: 1.2rem; min-height: 2.85rem }
+footer.wrap { background: transparent; color: var(--muted); margin-block: 1.4rem; font-size: .88rem }
+@media (max-width: 54rem) {
+  .frame { grid-template-columns: minmax(0,1fr); min-height: 0 }
+  aside { padding: 1.2rem; border-radius: 1.35rem 1.35rem 0 0; border: 0; border-bottom: 1px solid var(--line) }
+  nav { display: flex; flex-wrap: wrap; gap: .15rem }
+  nav button { padding: .65rem; font-size: .92rem }
+  .identity { padding-top: .6rem }
+  #portal { margin: .5rem .4rem }
+  .guide label { margin-left: 0 }
+  .guide .wrap { gap: .45rem .85rem }
+}
+@media (max-width: 29rem) {
+  .guide .wrap { display: grid; grid-template-columns: minmax(0,1fr) auto }
+  .guide span, .guide label { grid-column: 1 / -1 }
+  .guide button { grid-area: 1 / 2 }
+  .guide select { display: block; width: 100% }
+  .actions .button { width: 100% }
+  .overline { letter-spacing: .05em }
+}
+.guide :focus-visible { outline: 3px solid #fffaef; outline-offset: 4px }

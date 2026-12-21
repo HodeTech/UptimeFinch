@@ -1,5 +1,5 @@
 /* Shared navigation and the illustrated title spread */
-.mast nav [aria-current] { text-decoration: underline; text-decoration-color: var(--finch); text-decoration-thickness: 2px; text-underline-offset: .5rem }
+.mast nav [aria-current] { text-decoration: underline; text-decoration-color: var(--pine); text-decoration-thickness: 2px; text-underline-offset: .5rem }
 footer nav, .quick-links, .pills, .letter-actions, .recipient { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.65rem }
 footer nav { justify-content: center }
 .plain, .more, .quick-links a { font-size: 1rem; font-weight: 620; color: var(--pine); text-underline-offset: .3rem }
@@ -23,7 +23,7 @@ footer nav { justify-content: center }
 .interior main p { text-wrap: pretty }
 .interior .contact { margin-top: 3.5rem }
 .interior main :is(input, select, textarea) {
-  display: block; font: 400 1rem/1.5 "DM Sans", sans-serif; color: var(--ink); border: 1px solid #a9b9ae;
+  display: block; font: 400 1rem/1.5 "DM Sans", sans-serif; color: var(--ink); border: 1px solid #82948b;
   padding: .76rem .9rem; border-radius: .7rem; width: 100%; background: white; cursor: text;
 }
 .interior main :is(input, textarea)::placeholder { color: #5d6c66; opacity: 1 }
@@ -41,27 +41,50 @@ footer nav { justify-content: center }
 .pills button[aria-pressed="true"] { color: white; background: var(--pine); border-color: var(--pine) }
 .interior p:not(.overline) { color: #40564e }
 .interior :is(.stories,.answers,.tier,.correspondence) {
-  border: 1px solid #142f2b24; border-radius: 1.35rem; background: #fffefa;
-  box-shadow: 0 1.2rem 3.4rem -1.2rem #293e301a;
+  border: 1px solid #142f2b24; border-radius: 1rem; background: #fffefa;
+  box-shadow: 0 .5rem 1.6rem -.85rem #293e3015;
+}
+
+/* Plan selection and setup walkthrough */
+.trial-strip { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap: 1rem 2rem; padding: 1.2rem 1.6rem; border-radius: 1rem; background: var(--mist); margin-bottom: 1.5rem }
+.trial-strip strong { font-size: 1.12rem; letter-spacing: -.02em }
+.trial-strip p { font-size: .98rem }
+.interior:has(.setup-preview)::before { display: none }
+.setup-preview { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 2.25rem 9%; align-items: start; max-width: 66rem; margin-block: clamp(2rem,6vw,6rem) }
+.setup-preview h1 { font-size: clamp(3rem,6vw,5.65rem) }
+.setup-preview h1 + p { margin-top: 1.25rem; max-width: 48ch; font-size: 1.1rem }
+.setup-preview ol { padding: 0; list-style: none; margin: 2rem 0 0 }
+.setup-preview li { border-block-start: 1px solid #c9d6ce }
+.setup-preview summary { padding-block: 1.2rem; gap: .95rem; font-weight: 640; font-size: 1.12rem }
+.setup-preview summary span { color: var(--pine); font-size: .95rem; font-variant-numeric: tabular-nums }
+.setup-preview details p { padding: 0 0 1.4rem 2.1rem }
+.setup-preview aside { background: #fffefa; border: 1px solid var(--line); border-radius: 1.35rem; padding: clamp(1.25rem,3vw,2.2rem); overflow: hidden; box-shadow: 0 1.2rem 3rem -1.25rem #293e301a }
+.setup-preview aside::before { display: block; content: ""; margin: -2.3rem -2.3rem 1.6rem; height: clamp(9.5rem,16vw,13rem); background: url('assets/in-flight.webp') 100% center/cover }
+.setup-preview aside h2 { font-size: 2.7rem }
+.setup-preview aside strong { display: block; border-top: 1px solid var(--line); margin-block: 1.2rem .4rem; padding-top: 1.2rem; color: var(--pine) }
+.setup-preview aside .button { display: flex; text-align: center; margin-top: 1.5rem; padding-inline: .7rem }
+.setup-preview aside .more { display: block; text-align: center; margin-top: 1.1rem }
+@media (max-width: 52rem) {
+  .trial-strip, .setup-preview { grid-template-columns: minmax(0,1fr) }
+  .trial-strip { gap: .45rem; padding: 1.15rem }
+  .setup-preview { max-width: 34rem }
 }
 
 /* Prices, capacity and comparison */
 .tiers { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.5rem) }
 .tier { display: flex; flex-direction: column; padding: clamp(1.35rem,2.4vw,2.3rem) }
 .tier h2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font: 670 1.6rem/1.25 "DM Sans",sans-serif; letter-spacing: -.04em }
-.tier h2 small { color: var(--ink); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: #fbe1bb }
+.tier h2 small { color: var(--pine); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
 .tier p { margin-top: .72rem; min-height: 3.25rem }
 .amount { display: flex; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
-.amount span { font: 400 clamp(4rem, 4.8vw, 5.4rem)/1 var(--serif); letter-spacing: -.055em }
+.amount span { font: 400 clamp(3.5rem, 4.4vw, 4.8rem)/1 var(--serif); letter-spacing: -.055em }
 .tier ul { padding: 1.45rem 0 1.85rem; margin: 0; border-top: 1px solid var(--line); list-style: none; display: grid; gap: .8rem }
 .tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
 .tier .icon { width: 1.1rem; height: 1.1rem; margin-top: .14rem; color: var(--pine); stroke-width: 2.5 }
-.tier .button { margin-top: auto; padding-inline: .8rem; text-align: center }
-.interior .tier.tier-team { background: #183e35; border-color: #183e35; color: var(--paper) }
-.interior .tier.tier-team p, .tier-team .icon { color: #d3eadc }
-.tier-team ul { border-top-color: #ffffff42 }
-.tier-team .button { background: var(--paper); color: var(--ink) }
-.tier-team .button:hover { background: #fbe1bb }
+.tier .button { border-radius: .68rem; margin-top: auto; padding-inline: .8rem; text-align: center }
+.interior .tier.tier-team { background: #f5f9f4; border-color: #739382; box-shadow: inset 0 3px 0 var(--pine) }
+.tier-team .button { background: var(--pine); color: #fff }
+.tier-team .button:hover { background: var(--ink) }
 .finder, .reasons { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 8%; padding-block: clamp(4.5rem,8vw,8rem) }
 .finder h2 + p, .comparison h2 + p, .terms p, .reasons p, .mailbox p { font-size: 1.08rem; margin-top: 1rem; line-height: 1.65 }
 .finder summary { justify-content: space-between; font-weight: 580; padding-block: 1.1rem }
@@ -230,3 +253,62 @@ footer nav { justify-content: center }
   .interior main .search-box input { font-size: .92rem }
   .story-choices h2 { font-size: 2.1rem }
 }
+
+/* One reading rhythm across the six destinations. */
+:root { --intro-space: clamp(1.4rem,3vw,2.65rem) }
+.home { --art-height: clamp(26rem,34vw,33rem) }
+.home .hero, .interior .page-intro, .kit .brand-intro { padding-block: var(--intro-space); min-height: 0 }
+.home .hero h1 { font-size: clamp(2.8rem,5.7vw,5.5rem) }
+.home .hero h1:lang(tr) { font-size: clamp(2.55rem,5vw,4.8rem) }
+.home .hero-actions { margin-top: 1.45rem }
+.home .hero p { font-size: clamp(1rem,1.4vw,1.2rem) }
+.home .landscape img { object-position: 75% 32% }
+.interior, .brand { --sky: clamp(21rem,26vw,27rem); background: linear-gradient(#fff3df,var(--body) var(--sky)) }
+.interior::before, .interior .page-intro::after { content:none }
+.brand .kit { padding-top:0 }
+.kit .brand-intro, .page-intro .wrap { position:relative; min-height:clamp(11rem,17vw,16rem); isolation:isolate }
+.kit .brand-intro { box-sizing:content-box; padding-right:36% }
+.kit .brand-intro h1, .interior .page-intro h1 { font-size:clamp(2.6rem,4.45vw,4.6rem); line-height:1.04 }
+.page-intro .wrap::after, .brand-intro::after {
+  content:""; position:absolute; z-index:-1; inset:50% 0 auto auto; transform:translateY(-50%);
+  width:min(34%,25rem); aspect-ratio:3/2; background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
+  mask-image:radial-gradient(ellipse closest-side,black 65%,transparent);
+}
+[data-page=why] .page-intro .wrap::after { background:url(assets/in-flight.webp) right center/cover; width:min(39%,28rem) }
+[data-page=faq] { --scene:100% 0 }
+[data-page=contact] { --scene:0 100% }
+[data-page=brand] { --scene:100% 100% }
+.letter [hidden] { display:none }
+.letter input[type=email] { margin:.5rem 0 1rem; width:100%; padding:.78rem 1rem; font:inherit; border:1px solid #87968c; border-radius:.75rem; background:white }
+@media (min-width:49rem) {
+  .interior .page-intro h1,.interior .page-intro p,.interior .quick-links { max-width:60% }
+  .interior .page-intro p { font-size:1.075rem }
+}
+@media (max-width:48.99rem) {
+  .home .landscape,.home .hero::after { display:none }
+  .home .hero { position:relative; width:100%; text-align:center; padding:1.5rem .8rem .6rem }
+  .home .hero h1,.home .hero h1:lang(tr) { font-size:clamp(2.35rem,10vw,3.55rem) }
+  .home .hero p,.interior .page-intro p,.interior .page-intro h1 { max-width:34rem; margin-inline:auto; text-align:center }
+  .home .hero-actions,.interior .quick-links { justify-content:center; flex-wrap:wrap }
+  .interior .page-intro { text-align:center; padding-bottom:1rem }
+  .kit .brand-intro { padding-right:0 }
+  .home .hero::before,.page-intro .wrap::after,.brand-intro::after,[data-page=why] .page-intro .wrap::after {
+    content:""; width:9rem; display:block; position:static; transform:none; margin:.6rem auto 0; aspect-ratio:3/2
+  }
+  .home .hero::before { background:url(assets/alpine-finch.webp) 93% center/auto 130%; mask-image:radial-gradient(ellipse closest-side,black 68%,transparent); margin:0 auto .8rem }
+  .kit section:first-of-type { margin-top:1rem }
+}
+@media (min-width: 49rem) {
+ .home .landscape { background:linear-gradient(#fdf3e1 80%,var(--body)); }
+ .home .landscape img { height:100%; width:auto; max-width:100%; margin-left:auto; object-position:80% center; mask-image:linear-gradient(90deg,transparent,black 35%) }
+}
+
+form fieldset {min-width:0; margin:0; padding:0; border:none;}
+.pilot { max-width: 55rem; margin-block: clamp(2rem,6vw,5rem); line-height: 1.65 }
+.pilot h2 { font-size: clamp(1.8rem,4vw,2.6rem); margin-block: .8rem 1.3rem }
+.pilot details { padding-block: 1rem; border-bottom: 1px solid var(--line) }
+.pilot summary { font-weight: 620; cursor: pointer }
+.pilot p { margin-block: .75rem; max-width: 66ch }
+.pilot.example { border-radius: 1.4rem; padding: clamp(1.2rem,4vw,3rem); background: white; border: 1px solid var(--line) }
+.letter fieldset:disabled { opacity: .7 }
+.letter :disabled { cursor: not-allowed }

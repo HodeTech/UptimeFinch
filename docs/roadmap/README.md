@@ -1,55 +1,81 @@
 # UptimeFinch roadmap
 
-**Local candidate `2036978` · 2026-12-20.** 155 tests, seven local H cases and 15 browser views at two widths passed. **Merge and deployment remain held** for the [PR 1 checks](../reviews/pr-1-remediation.md#outstanding-acceptance).
+**2026-12-21 · CX33 release candidate.** Use the [current implementation and independent review log](master-release.md), [production runbook](../runbooks/cx33-production.md) and [monthly costs](../research/cx33-production.md). The new release uses one SQLite writer and an independent public reader. [A1–A5 engineering work](production-evidence.md) and wider deployment decisions remain separately tracked.
 
-**Start here · 2026-12-20.** The local reference implementation is complete for all 25 original pilot tasks. Five commercial implementation steps have added local placement, separate portals, scoped setup, plan controls and public presentation. The next hosted milestone is [Commercial Phase 1 qualification](commercial-readiness.md#phase-1--shared-platform-foundation). [Commercial implementation and evidence](commercial-implementation.md)
+**Next work.** Review the development PR, prepare the host and verified staff and email configuration, prove backup and alert handling and approve the specific Master deployment. Complete the Relavium walkthrough using real DNS ownership before broader onboarding.
+
+**Historical baseline.** [PR #1 hosted checks](../reviews/helsinki-uat-2026-12-20.md) covered a different installation. The old dispatch workflow has been retired.
+
+## Current delivery checklist
+
+- [x] Complete all [25 local pilot tasks](tasks.md) in eight steps and the [five commercial implementation steps](commercial-implementation.md#local-review-evidence).
+- [x] Merge [PR #1](https://github.com/HodeTech/UptimeFinch/pull/1) into `Master` after CI and SonarCloud passed. The tested head and merge have identical trees.
+- [x] Upgrade the Helsinki reader, customer management and HodeTech back office. Verify protected HTTPS, mobile and desktop reading, MFA, existing workspace state and customer access.
+- [x] Review the end-to-end journey and update [the local website walkthrough](../reviews/customer-journey.md). The dynamic candidate is separate from this deployment.
+- [x] Build and review the [local P1–P5 journey and P6–P7 rehearsal controls](journey-evidence.md). Use [the local runbook](../runbooks/journey.md) for the new flow.
+- [x] Review and refine [website and portal usability, branding and responsive layouts](../reviews/portal-experience.md) on `development`. Local verification covers the new customer and staff screens.
+- [x] Complete four [local engineering deliveries](production-evidence.md#review-history) with two review rounds each. The phase table below tracks the remaining production work.
+
+The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
+
+**Open acceptance work.** Record [owner acceptance on the new build](../runbooks/cx33-production.md), check the PR coverage import, and complete the remaining hosted and commercial evidence. [P1–P7](commercial-readiness.md#delivery-phases) tracks the broader requirements and external dependencies.
+
+## Production engineering phases
+
+Use [the phase plan](production-architecture.md) to decide what to implement next and [the traceability table](production-architecture.md#commercial-traceability) to see which P1–P7 items it supports. Count commercial outcomes once. The original pilot estimates below cover earlier work.
+
+| Phase | Next result | Status |
+| --- | --- | --- |
+| [A1 · Foundation](production-architecture.md#a1-foundation) | Repeat the local comparison on hosted services. Select the adapter and prove migration. | In progress |
+| [A2 · Identity and security](production-architecture.md#a2-identity-and-security) | Qualify the linked identity adapter with real providers, recovery and privacy owners. | In progress |
+| [A3 · Application and experience](production-architecture.md#a3-application-and-experience) | Extend portal regression coverage and run hosted customer and workforce tasks with participants. | In progress |
+| [A4 · Production infrastructure](production-architecture.md#a4-production-infrastructure) | Measure staging impact before admission. Prove independent delivery and restore. | In progress |
+| [A5 · Commercial qualification](production-architecture.md#a5-commercial-qualification) | Obtain hosted evidence, then qualify sponsors and paid offers in sequence. | Blocked · release owner |
+
+## Commercial phases
+
+| In order | What a customer or operator can accomplish | Current state |
+| --- | --- | --- |
+| [P1 · Website and verified accounts](commercial-readiness.md#p1--website-and-verified-accounts) | Select Launch, Team or Scale and verify email and authenticator on management. | Signup and MFA run locally. Owner UAT and remote quality evidence open. |
+| [P2 · Guided setup and eligibility](commercial-readiness.md#p2--guided-setup-and-eligibility) | Submit a wizard or JSON application and qualify for one 15-day trial per customer and platform. | Local wizard and import. Real control evidence pending. |
+| [P3 · Review and activation](commercial-readiness.md#p3--review-and-activation) | Correct an application, review evidence and approve a private workspace with a single start time. | Local dual review and private activation. Hosted transport pending. |
+| [P4 · Customer operations](commercial-readiness.md#p4--customer-operations) | Manage team, pages, integrations, multilingual incidents, consent and delivery by role. | Dynamic local workspaces and reader. Hosted acceptance open. |
+| [P5 · Customer portfolio and billing operations](commercial-readiness.md#p5--customer-portfolio-and-billing-operations) | Manage trials, licenses, support, statements, transactions, import and exit. | Local portfolio, support and simulator. External reconciliation open. |
+| [P6 · Hosted qualification and sponsored pilots](commercial-readiness.md#p6--hosted-qualification-and-sponsored-pilots) | Prove service continuity, then open Relavium and LearnStack in order under separate sponsorships. | Local evidence register. Hosted acceptance and both pilots pending. |
+| [P7 · Payment provider and paid release](commercial-readiness.md#p7--payment-provider-and-paid-release) | Reconcile a real provider, run a paid Team pilot and assess wider rollout. | Simulated handoff. Provider details and paid authority pending. |
+
+[Interactive Turkish prototype](../product/portal-preview.html) · [Customer journey](../product/customer-journey.md) · [Admin and management screens](../product/portal-workspaces.md) · [Trial eligibility](../decisions/11-customer-applications-and-trials.md) · [Payment handoff](../product/billing-lifecycle.md#provider-handoff) · [Acceptance scenarios](verification.md#commercial-journey-cases)
 
 ## What is done
 
 | Work | Status | Evidence |
 | --- | --- | --- |
 | Public status, staff MFA and incident publishing, M1 monitoring, consent and mail sink, local host, backup and retirement controls | **Implemented and tested locally** across ST-00-01 through ST-06-03. | [Pilot task register](tasks.md) · [Eight delivery steps](implementation-plan.md#delivery-steps) · [Test evidence](implementation-evidence.md) |
-| Relavium and LearnStack onboarding, public history strips and bilingual browsing, subscription and staff flows | **Implemented and tested with fixtures.** Both products can use the same local reader. The [PR 1 record](../reviews/pr-1-remediation.md#qualification) tracks the current test and browser suite. | [Recent local evidence](implementation-evidence.md#interface-and-onboarding-follow-ups--2026-12-20) |
+| Relavium and LearnStack onboarding, public history strips and bilingual browsing, subscription and staff flows | **Implemented and tested with fixtures.** Both products can use the same local reader. The [release record](../reviews/helsinki-uat-2026-12-20.md) separates the local suite from hosted checks. | [Recent local evidence](implementation-evidence.md#interface-and-onboarding-follow-ups--2026-12-20) |
 | Shared placement and private setup | **Implemented and tested locally.** Interrupted placement resumes on the same store and binding. The independent reader remains available to a neighboring organization. | [Placement evidence](commercial-implementation.md#local-review-evidence) · [Tenant provisioning](../architecture/tenant-provisioning.md) |
-| Customer portal, HodeTech back office and public appearance | **Implemented and tested locally.** Separate MFA sessions, independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
+| Customer portal, HodeTech back office and public appearance | **Deployed to private test.** [Helsinki checks](../reviews/helsinki-uat-2026-12-20.md#after-activation) covered MFA and scoped views. Local tests cover independent setup approval, scoped manifest drafts, first private fixture receipts, branded EN/TR service groups and notice links. | [Rehearsal guide](../runbooks/local-commercial.md) · [Portal boundaries](../architecture/commercial-portals.md) |
 | Sponsorship, capacity and paid lifecycle | **Implemented as a local fixture.** Zero-charge Scale agreements, quota checks, Team billing reconciliation, public export and import preview. | [Commercial test evidence](commercial-implementation.md#local-review-evidence) · [Rehearsal guide](../runbooks/local-commercial.md#rehearse-sponsorship-and-billing-state) |
-
-The [Helsinki test record](../runbooks/helsinki-preview.md#latest-hosted-test) concerns a historical build. The current isolated portals require a new hosted test. The [PR 1 checklist](../reviews/pr-1-remediation.md#outstanding-acceptance) tracks remaining evidence. The [production status release](verification.md) awaits its own evidence.
-
-## What still needs production evidence
-
-| Release scope | Pending work | Track it here |
-| --- | --- | --- |
-| Relavium public pilot | Approved hosted placement, DNS/TLS for `status.relavium.ai`, independent reader and bulletin, paired Portal results, qualified delivery and named release authority. | [R01–R12 and Portal H cases](verification.md) · [Commercial Phase 3](commercial-readiness.md#phase-3--sponsored-production-pilots) |
-| LearnStack live adoption | Paired classroom and privacy evidence, authorized signals and operators, and independent restore and retirement checks. | [R13 and education scope](verification.md) · [Commercial Phase 3](commercial-readiness.md#phase-3--sponsored-production-pilots) |
-| Customer and HodeTech portals and paid service | Hosted role-separated portals, real subscriber lifecycle, metering, sponsorship, billing, support and offboarding. | [Commercial Phases 1–4](commercial-readiness.md#delivery-phases) |
-
-## Commercial phases
-
-Use the [commercial checklist](commercial-readiness.md#delivery-phases) to track release acceptance. Local work is recorded by phase. Hosted exit criteria remain open.
-
-| Where | Focus | Design references |
-| --- | --- | --- |
-| [1 · Shared platform foundation](commercial-readiness.md#phase-1--shared-platform-foundation) | Tenant provisioning and isolation, production runtime, public reader, recovery and failure testing. | [Provisioning](../architecture/tenant-provisioning.md) · [Platform assurance](../architecture/commercial-assurance.md) |
-| [2 · Customer and back-office setup](commercial-readiness.md#phase-2--customer-and-back-office-setup) | Separate portals, guided integration, branding, publishing and accessibility. | [Portal design](../architecture/commercial-portals.md) · [Experience specification](../product/commercial-experience.md) |
-| [3 · Sponsored production pilots](commercial-readiness.md#phase-3--sponsored-production-pilots) | Relavium first, LearnStack second, with independently metered Scale sponsorships. | [Relavium walkthrough](../runbooks/commercial-onboarding.md#relavium-example) · [Pilot gates](verification.md) |
-| [4 · Paid pilot and wider release](commercial-readiness.md#phase-4--paid-pilot-and-wider-release) | Billing, migration, offboarding, paid Team pilot and demand-led competitive features. | [Offer and pricing](../product/commercialization.md) · [Competitive priorities](../reviews/commercial-quality.md#competitive-priorities) |
+| Bilingual marketing website | **Built and checked locally.** Home, rationale, pricing, FAQ, contact and brand pages and plan-specific setup previews in two languages. The public marketing domain is outside the three test services. | [Website preview](../../website/README.md) |
 
 ## File guide
 
 | Question | File |
 | --- | --- |
+| How do I test this release and report a finding? | [Helsinki UAT](../runbooks/helsinki-uat.md) · [Deployment evidence](../reviews/helsinki-uat-2026-12-20.md) |
+| How can I run the signup and workspace changes and see the review record? | [Local journey runbook](../runbooks/journey.md) · [Candidate evidence](journey-evidence.md) |
+| What has been implemented for A1–A5 and how can it be checked? | [Progress by ID](production-evidence.md#deliverables-and-open-work) · [Comparison](../runbooks/production-comparison.md) · [Staging](../runbooks/shared-journey.md) |
+| Why these technology choices and what would change them? | [ADR-13](../decisions/13-production-runtime.md) · [Target design](../architecture/production.md) · [Measurement plan](../architecture/operations.md#production-performance-budgets) |
 | What commercial work is planned and how is it accepted? | [commercial-readiness.md](commercial-readiness.md) |
 | What changed in the five commercial implementation steps and how can I run it? | [commercial-implementation.md](commercial-implementation.md) · [local commercial runbook](../runbooks/local-commercial.md) |
 | What did the original tasks cover and what was observed locally? | [tasks.md](tasks.md) · [implementation-evidence.md](implementation-evidence.md) |
 | Which checks block a hosted pilot or live adoption? | [verification.md](verification.md) · [risks.md](risks.md) |
 | How was the original reference planned and delivered? | [implementation-plan.md](implementation-plan.md) · [foundation.md](foundation.md) · [pilot.md](pilot.md) · [reuse.md](reuse.md) |
 
-The original tracks use pilot phases **00–06** and local implementation steps **1–8**. The commercial checklist uses commercial phases **1–4**. Five local engineering steps ran across those phases according to dependency and review scope.
+The original tracks use pilot phases **00–06** and local implementation steps **1–8**. The seven active phases P1–P7 absorb unfinished work from the previous four commercial phases. The [mapping](commercial-readiness.md#work-packages) preserves traceability.
 
 ## Original pilot estimates
 
-These are original planning baselines for pilot scope. For prospective commercial effort use [commercial estimates](commercial-readiness.md#effort-and-decisions).
+These are original planning baselines for pilot scope. The [commercial estimates](commercial-readiness.md#effort-and-decisions) also predate the expanded journey.
 
 ### Outcome sequence
 

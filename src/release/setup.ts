@@ -1,0 +1,604 @@
+import type { Context, Hono } from 'hono';
+import { PLANS, type Plan } from '../domain/plans.ts';
+import { escapeHtml as esc } from '../web/html.ts';
+import { randomToken } from '../lib/crypto.ts';
+import { parseStrictJson } from '../lib/strict-json.ts';
+import { AppError } from '../lib/errors.ts';
+import { colors, languages, locales, type Setup } from './public.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  clean,
+  day,
+  field,
+  form,
+  hidden,
+  input,
+  lang,
+  mailbox,
+  minute,
+  link,
+  origins,
+  page,
+  t,
+  url,
+  translateDraft,
+  type Actor,
+  type Store,
+} from './core.ts';
+import {
+  fromFields,
+  getPage,
+  recordName,
+  validate,
+  verifyDomain,
+  type Contract,
+  type PageRecord,
+} from './publication.ts';
+export const date = (n: number) => new Date(n).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+export const revision = (r: PageRecord) => hidden('id', r.id) + hidden('version', r.version);
+export function select(key: string, label: string, choices: Record<string, string>, value = '') {
+  return `<label>${esc(label)}<select name="${key}">${Object.entries(choices)
+    .map(([k, v]) => `<option value="${esc(k)}" ${value === k ? 'selected' : ''}>${esc(v)}</option>`)
+    .join('')}</select></label>`;
+}
+export const offers = Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, v.name]));
+function colorNames(c: Context) {
+  const tr = t(c);
+  return {
+    forest: tr('Forest', 'Orman'),
+    ocean: tr('Ocean', 'Okyanus'),
+    plum: tr('Plum', 'Erik'),
+    graphite: tr('Graphite', 'Grafit'),
+  };
+}
+export function editor(c: Context, s: Setup, active = false, issue?: string) {
+  const tr = t(c);
+  const invalid = (key: string) => (key === issue ? ' aria-invalid="true" aria-describedby="setup-error"' : '');
+  return `<section><h2>${tr('1 · Page identity', '1 · Sayfa kimliği')}</h2><div class="grid">${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}${active ? hidden('host', s.host) + hidden('plan', s.plan) : input('host', tr('Public address', 'Yayın adresi'), s.host, 'required placeholder="status.example.com" maxlength="238"' + invalid('host')) + select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent', 'Vurgu rengi'), colorNames(c), s.color)}</div>
+ <h2>${tr('2 · Languages', '2 · Diller')}</h2><fieldset${invalid('languages')}><legend>${tr('Show translations for', 'Ziyaretçilerin seçebileceği diller')}</legend><div class="row">${locales.map((k) => `<label><input type="checkbox" name="show_${k}" ${s.languages.includes(k) ? 'checked' : ''}> ${languages[k]}</label>`).join('')}</div></fieldset>
+ ${select('primary', tr('Default • include it above', 'Varsayılan • yukarıda da işaretleyin'), languages, s.primary)}
+ <h2>${tr('3 · Services', '3 · Hizmetler')}</h2><label>${tr('One public service name per line', 'Her satıra bir hizmet adı')}<textarea name="services"${invalid('services')} rows="4" maxlength="3300" required>${esc(s.services.join('\n'))}</textarea></label>
+ <small>${tr('Use public names in all languages. Limits per page', 'Tüm diller için ortak isimler girin. Sayfa başına sınırlar')} · ${Object.values(
+   PLANS
+ )
+   .map((p) => p.name + ' ' + p.components)
+   .join(' · ')}</small></section>`;
+}
+export function details(c: Context, s: Setup) {
+  return `<section><h2>${esc(s.title)}</h2><p>${esc(s.host)} · ${PLANS[s.plan].name} · ${esc(colorNames(c)[s.color])}</p><p>${s.languages.map((l) => languages[l] + (s.primary === l ? ' ★' : '')).join(' · ')}</p><ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
+}
+export function dns(c: Context, r: PageRecord) {
+  const tr = t(c);
+  return `<section><h2>${tr('Verify ownership', 'Sahipliği doğrulayın')}</h2><p>${tr('Add both records in DNS. Keep them in place. Ask the operator to activate HTTPS before approval.', 'İki DNS kaydını ekleyin ve yayında tutun. Onay öncesi operatörden HTTPS etkinleştirmesini isteyin.')}</p><pre>TXT     ${recordName(r.domain)}\n        ${r.proof}\nCNAME   ${r.host}\n        edge.uptimefinch.com</pre></section>`;
+}
+function start(
+  store: Store,
+  c: Context,
+  user: Actor,
+  s: Setup,
+  id: string,
+  version: string,
+  correction?: { error: string; fields: URLSearchParams; key?: string }
+) {
+  const tr = t(c),
+    fields = hidden('id', id) + hidden('version', version);
+  const error = correction?.error;
+  const isImport = correction?.fields.get('action') === 'import';
+  const retryAction = isImport ? 'import' : 'preview';
+  const draft = isImport ? correction.fields.get('document')?.slice(0, 32768) : undefined;
+  const invited = ownedScope(store, user.email);
+  const exampleHost = invited ? 'status.' + invited : 'status.example.com';
+  const example = error
+    ? {
+        version: 1,
+        title: 'Acme',
+        host: exampleHost,
+        plan: s.plan,
+        color: 'forest',
+        languages: ['en'],
+        primary: 'en',
+        services: ['API'],
+      }
+    : { ...s, title: s.title || 'Acme', host: s.host || exampleHost };
+  const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
+  return c.html(
+    page(
+      c,
+      'management',
+      tr('Set up a status page', 'Durum sayfasını kurun'),
+      (error
+        ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
+        : '') +
+        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
+        form(
+          c,
+          '/setup',
+          fields +
+            editor(c, s, false, isImport ? undefined : correction?.key) +
+            button(tr('Review setup', 'Kurulumu incele'), 'preview'),
+          user
+        ),
+      user,
+      false,
+      correction
+        ? translateDraft(c, user, '/setup', retryAction, correction.fields, [
+            'id',
+            'version',
+            'document',
+            'plan',
+            'host',
+            'title',
+            'primary',
+            'color',
+            'services',
+            ...locales.map((k) => 'show_' + k),
+          ])
+        : undefined
+    ),
+    error ? 422 : 200
+  );
+}
+function planConflict(c: Context, store: Store, owner: string, s: Setup, domain: string, review = false) {
+  const term = store.db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [domain]);
+  const tr = t(c);
+  if (
+    (term && term.owner !== owner) ||
+    store.db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, owner])
+  )
+    return review
+      ? tr(
+          'Domain belongs to another account. Request a correction.',
+          'Alan adı başka bir hesaba ait. Düzeltme isteyin.'
+        )
+      : tr(
+          'Ask the existing platform owner to add this page. Leave DNS records unchanged.',
+          'Bu sayfayı mevcut platform sahibinin eklemesini isteyin. DNS kayıtlarını değiştirmeyin.'
+        );
+  if (!term) return '';
+  const name = PLANS[term.plan].name;
+  if (term.until <= store.now)
+    return tr('Renew service before adding a page.', 'Sayfa eklemeden önce hizmeti yenileyin.');
+  if (s.plan !== term.plan)
+    return tr('Use the existing domain plan', 'Mevcut alan adı paketini kullanın') + ' · ' + name;
+  if (
+    store.db.get("SELECT 1 FROM pages WHERE domain=? AND state='active' LIMIT 1 OFFSET ?", [
+      domain,
+      PLANS[term.plan].pages - 1,
+    ])
+  )
+    return tr('Page limit reached', 'Sayfa sınırına ulaşıldı') + ' · ' + name;
+  return '';
+}
+function notify(store: Store, r: PageRecord) {
+  const person = store.db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
+  store.enqueue(
+    'decision',
+    person.email,
+    r.id + '-' + r.version,
+    'UptimeFinch · ' + r.host,
+    'Application updated / Başvurunuz güncellendi\n' + origins.management + '/'
+  );
+}
+function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
+  const l = lang(c);
+  return {
+    title: field(f, 'title').slice(0, 64),
+    host: field(f, 'host').slice(0, 238),
+    plan: Object.hasOwn(PLANS, field(f, 'plan')) ? (field(f, 'plan') as Plan) : (user.plan ?? 'team'),
+    version: 1,
+    primary: locales.find((k) => k === field(f, 'primary')) ?? l,
+    languages: locales.filter((k) => field(f, 'show_' + k)),
+    services: field(f, 'services').slice(0, 3300).split(/\r?\n/u),
+    color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
+  };
+}
+export function ownedScope(store: Store, email: string) {
+  return store.config.customers?.find((x) => x.access === 'owner' && x.email === email)?.domain;
+}
+function setupProblem(c: Context, key?: string) {
+  const tr = t(c);
+  if (key === 'languages')
+    return tr('Include the default language in your selection.', 'Varsayılan dili seçiminize ekleyin.');
+  if (key === 'host') return tr('Enter a valid public address.', 'Geçerli bir yayın adresi girin.');
+  if (key === 'services')
+    return tr('Use unique service names within the plan limit.', 'Paket sınırını aşmadan farklı hizmet adları girin.');
+  return tr('Invalid setup', 'Geçersiz kurulum');
+}
+function namespace(store: Store, address: string, host: string, root: string) {
+  const scope = store.config.customers
+    ?.filter(
+      (x) =>
+        x.access === 'owner' && (x.domain === root || x.domain.endsWith('.' + root)) && host.endsWith('.' + x.domain)
+    )
+    .sort((a, b) => b.domain.length - a.domain.length)[0];
+  return scope?.email === address ? scope.domain : undefined;
+}
+function trialKey(store: Store, address: string, r: PageRecord) {
+  const matches = store.config.customers?.filter(
+    (x) => x.access === 'owner' && x.email === address && x.domain === r.domain
+  );
+  check(matches?.length === 1 && r.host.endsWith('.' + r.domain), 403);
+  const { customer, platform } = matches[0]!;
+  return store.hash('trial-lineage', JSON.stringify([customer, platform]));
+}
+interface Vote {
+  identity: string;
+  reviewer: string;
+  credential: string;
+  email: string;
+  at: number;
+}
+function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string) {
+  const { db } = store;
+  const person = store.person(user.email)!;
+  const identity = person.identity ?? mailbox(user.email);
+  const digest = store.hash(
+    'decision',
+    JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage])
+  );
+  const votes = db.all<Vote>(
+    'SELECT a.*,p.email FROM approvals a JOIN principals p ON p.id=a.reviewer WHERE a.page=? AND a.version=? AND a.digest=? AND a.at>?',
+    [r.id, r.version, digest, store.now - 10 * minute]
+  );
+  const previous = votes.find((v) => {
+    const actor = store.person(v.email);
+    return (
+      actor?.roles.includes('review') &&
+      v.identity === (actor.identity ?? mailbox(v.email)) &&
+      v.credential === store.credential(actor)
+    );
+  });
+  check(!previous || (previous.identity !== identity && previous.reviewer !== user.id), 409);
+  if (!previous) db.run('DELETE FROM approvals WHERE page=? AND version=?', [r.id, r.version]);
+  db.run('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)', [
+    r.id,
+    r.version,
+    digest,
+    user.id,
+    identity,
+    store.credential(person),
+    store.now,
+  ]);
+  store.event(user.id, 'review_vote', r.id);
+  return !!previous;
+}
+function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) {
+  const tr = t(c);
+  try {
+    clean(field(f, 'reason'), 500, 4);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status !== 422) throw error;
+    return c.html(
+      page(
+        c,
+        'admin',
+        tr('Request changes', 'Düzeltme iste'),
+        details(c, JSON.parse(r.settings)) +
+          `<p role="alert" id="reason-error">${tr('Write 4–500 characters.', '4–500 karakter yazın.')}</p>` +
+          form(
+            c,
+            '/reviews',
+            revision(r) +
+              input(
+                'reason',
+                tr('Reason', 'Neden'),
+                field(f, 'reason'),
+                'required autofocus minlength="4" maxlength="500" aria-invalid="true" aria-describedby="reason-error"'
+              ) +
+              button(tr('Request changes', 'Düzeltme iste'), 'changes'),
+            user
+          ),
+        user
+      ),
+      422
+    );
+  }
+}
+function validateSubmission(c: Context, store: Store, user: Actor, f: URLSearchParams) {
+  const action = field(f, 'action');
+  const fail = (s: Setup, error: string, key?: string) => ({
+    response: start(store, c, user, s, field(f, 'id'), field(f, 'version'), { error, fields: f, key }),
+  });
+  let config: ReturnType<typeof validate>;
+  try {
+    config = action === 'preview' ? fromFields(f) : validate(parseStrictJson(field(f, 'document'), 32768, 5));
+  } catch (e) {
+    if (!(e instanceof AppError)) throw e;
+    const key = typeof e.detail?.key === 'string' ? e.detail.key : undefined;
+    return fail(setupDraft(c, f, user), setupProblem(c, key), key);
+  }
+  const { settings: s } = config;
+  const domain = namespace(store, user.email, s.host, config.domain);
+  if (!domain)
+    return fail(
+      s,
+      t(c)('Use a subdomain of the domain in your invitation.', 'Davetinizdeki alan adının bir alt alanını kullanın.'),
+      'host'
+    );
+  const conflict = planConflict(c, store, user.id, s, domain);
+  if (conflict) return fail(s, conflict);
+  return { s, domain };
+}
+function freshReviewer(c: Context, store: Store, f: URLSearchParams) {
+  const actor = account(c, store, 'admin', f);
+  check(actor.roles.includes('review'), 403);
+  check(store.now - actor.issued < 10 * minute, 401);
+  return actor;
+}
+export function setup(management: Hono, admin: Hono, store: Store) {
+  const { db } = store;
+  management.get('/ui/import.js', (c) =>
+    c.body(
+      String.raw`const el=document.getElementById('upload'),out=document.getElementById('contents');
+       el.parentElement.hidden=false;
+       out.oninput=()=>{el.value='';el.setCustomValidity('')};
+       el.onchange=async()=>{const f=el.files[0];out.value='';el.setCustomValidity('');if(!f)return;try{if(!/\.json$/i.test(f.name)||f.size>32768)throw new Error('Invalid JSON file');const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(f===el.files[0])out.value=text}catch{if(f!==el.files[0])return;el.setCustomValidity('JSON · UTF-8 · 32 KiB');el.reportValidity()}}`,
+      200,
+      { 'Content-Type': 'application/javascript' }
+    )
+  );
+  management.get('/setup', (c) => {
+    const user = account(c, store, 'management'),
+      id = c.req.query('id') ?? '';
+    check(ownedScope(store, user.email), 403);
+    if (id) {
+      const { r, settings, role } = getPage(store, id, user);
+      check(role === 'owner' && r.state !== 'active', 403);
+      return start(store, c, user, settings, id, String(r.version));
+    }
+    return start(
+      store,
+      c,
+      user,
+      {
+        title: '',
+        host: '',
+        plan: user.plan ?? 'team',
+        version: 1,
+        primary: lang(c),
+        languages: [lang(c)],
+        services: ['API'],
+        color: 'forest',
+      },
+      '',
+      '0'
+    );
+  });
+  management.post('/setup', async (c) => {
+    store.limit('setup', account(c, store, 'management').id, 60);
+    const f = await body(c, 160000),
+      user = account(c, store, 'management', f),
+      id = field(f, 'id'),
+      version = field(f, 'version'),
+      action = field(f, 'action'),
+      tr = t(c);
+    check(ownedScope(store, user.email), 403);
+    if (id) {
+      const { r, role } = getPage(store, id, user, version);
+      check(role === 'owner' && r.state !== 'active', 403);
+    }
+    const result = validateSubmission(c, store, user, f);
+    if ('response' in result) return result.response;
+    const { s, domain } = result;
+    if (action === 'edit') return start(store, c, user, s, id, version);
+    const document = JSON.stringify(s),
+      stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
+    if (action === 'preview' || action === 'import') {
+      return c.html(
+        page(
+          c,
+          'management',
+          tr('Review your application', 'Başvurunuzu inceleyin'),
+          details(c, s) +
+            form(
+              c,
+              '/setup',
+              hidden('id', id) +
+                hidden('version', version) +
+                hidden('document', document) +
+                hidden('stamp', stamp) +
+                button(tr('Edit', 'Düzenle'), 'edit', true) +
+                button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
+              user
+            ),
+          user,
+          false,
+          `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
+        )
+      );
+    }
+    check(action === 'submit' && stamp === field(f, 'stamp'), 409);
+    store.limit('submission', user.id, 15);
+    const key = id || randomToken(18);
+    db.transaction(() => {
+      check(!db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, user.id]), 409);
+      check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
+      const proof =
+        db.get<{ proof: string }>('SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1', [
+          domain,
+          user.id,
+        ])?.proof ?? 'uf-' + randomToken();
+      if (id) {
+        const { r, role } = getPage(store, id, user, version);
+        check(role === 'owner' && r.state !== 'active', 403);
+        db.run(
+          "UPDATE pages SET settings=?,host=?,domain=?,proof=?,state='submitted',reason='',updated=?,version=version+1 WHERE id=?",
+          [document, s.host, domain, proof, store.now, key]
+        );
+      } else {
+        check(!db.get("SELECT 1 FROM pages WHERE owner=? AND state<>'active' LIMIT 1 OFFSET 19", [user.id]), 429);
+        db.run(
+          "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES(?,?,?,?,?,'submitted',?,?)",
+          [key, user.id, domain, s.host, document, proof, store.now]
+        );
+      }
+      store.event(user.id, 'submit', key);
+    });
+    return c.redirect(url(c, '/page?id=' + key), 303);
+  });
+  admin.get('/reviews', (c) => {
+    const user = account(c, store, 'admin'),
+      tr = t(c);
+    check(user.roles.includes('review'), 403);
+    const id = c.req.query('id');
+    if (!id) {
+      const after = c.req.query('after') ?? '';
+      check(!after || /^\d{13}\.[\w-]{24}$/u.test(after));
+      const rows = db.all<PageRecord>(
+        "SELECT id,host,updated FROM pages WHERE state='submitted' AND (updated,id)>(?,?) ORDER BY updated,id LIMIT 51",
+        [Number(after.slice(0, 13)), after.slice(14)]
+      );
+      const more =
+        rows.length > 50
+          ? link(c, '/reviews?after=' + rows[49]!.updated + '.' + rows[49]!.id, tr('Next', 'Sonraki'))
+          : '';
+      return c.html(
+        page(
+          c,
+          'admin',
+          tr('Setup reviews', 'Kurulum incelemeleri'),
+          rows
+            .slice(0, 50)
+            .map(
+              (r) =>
+                `<section class="record">${link(c, '/reviews?id=' + r.id, r.host)}<span>${date(r.updated)}</span></section>`
+            )
+            .join('') + more || tr('Queue clear', 'Bekleyen başvuru yok'),
+          user
+        )
+      );
+    }
+    const { r, settings } = getPage(store, id);
+    const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
+    const voteStatus = db.get('SELECT 1 FROM approvals WHERE page=? AND version=? AND at>?', [
+      r.id,
+      r.version,
+      store.now - 10 * minute,
+    ])
+      ? tr('First approval received.', 'İlk onay alındı.')
+      : '';
+    return c.html(
+      page(
+        c,
+        'admin',
+        tr('Review application', 'Başvuruyu inceleyin'),
+        `<p>${esc(owner.email)} · ${date(r.updated)} · v${r.version}</p>` +
+          details(c, settings) +
+          dns(c, r) +
+          (r.state === 'submitted'
+            ? form(
+                c,
+                '/reviews',
+                revision(r) +
+                  button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
+                  button(tr('Record approval', 'Onay ver'), 'approve') +
+                  `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
+                user
+              ) +
+              form(
+                c,
+                '/reviews',
+                revision(r) +
+                  input(
+                    'reason',
+                    tr('Correction needed', 'İstenen düzeltme'),
+                    '',
+                    'required minlength="4" maxlength="500"'
+                  ) +
+                  button(tr('Request changes', 'Düzeltme iste'), 'changes', true),
+                user
+              )
+            : link(c, '/reviews', tr('Queue', 'Kuyruk'))),
+        user
+      )
+    );
+  });
+  admin.post('/reviews', async (c) => {
+    const f = await body(c),
+      user = freshReviewer(c, store, f),
+      action = field(f, 'action'),
+      id = field(f, 'id'),
+      version = field(f, 'version'),
+      tr = t(c);
+    check(user.roles.includes('review'), 403);
+    const { r } = getPage(store, id, undefined, version);
+    check(r.state === 'submitted', 409);
+    const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
+    check(mailbox(owner.email) !== mailbox(user.email), 403);
+
+    if (action === 'changes') {
+      const invalid = correction(c, r, user, f);
+      if (invalid) return invalid;
+    }
+    if (action !== 'changes') {
+      check(['approve', 'check'].includes(action));
+      store.limit('proof', user.id, 60);
+      const ok = await verifyDomain(store, r);
+      freshReviewer(c, store, f);
+      getPage(store, id, undefined, version);
+      if (!ok || action === 'check')
+        return c.html(
+          page(
+            c,
+            'admin',
+            ok
+              ? tr('Ownership confirmed', 'Sahiplik doğrulandı')
+              : tr('Check the configured host, TXT and CNAME', 'Tanımlı adresi, TXT ve CNAME kayıtlarını kontrol edin'),
+            link(c, '/reviews?id=' + id, tr('Review', 'İncele')),
+            user
+          ),
+          ok ? 200 : 422
+        );
+    }
+    if (action === 'approve') {
+      const conflict = planConflict(c, store, r.owner, JSON.parse(r.settings) as Setup, r.domain, true);
+      if (conflict)
+        return c.html(page(c, 'admin', conflict, link(c, '/reviews?id=' + id, tr('Review', 'İncele')), user), 409);
+    }
+    db.transaction(() => {
+      const { r, settings } = getPage(store, id, undefined, version);
+      check(r.state === 'submitted', 409);
+      if (action === 'changes') {
+        db.run("UPDATE pages SET state='changes',version=version+1,reason=?,updated=? WHERE id=?", [
+          clean(field(f, 'reason'), 500, 4),
+          store.now,
+          id,
+        ]);
+      } else {
+        const lineage = trialKey(store, owner.email, r);
+        if (!recordApproval(store, user, r, lineage)) return;
+        const term = db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [r.domain]);
+        const started = store.now;
+        const until = started + 15 * day;
+        if (term) {
+          check(term.owner === r.owner && term.plan === settings.plan && term.until > store.now, 409);
+          check(db.get('SELECT 1 FROM trial_history WHERE domain=? AND lineage=?', [r.domain, lineage]), 409);
+        } else {
+          check(!db.get('SELECT 1 FROM trial_history WHERE domain=? OR lineage=?', [r.domain, lineage]), 409);
+          db.run('INSERT INTO trial_history VALUES(?,?,?)', [lineage, r.domain, started]);
+          db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [r.domain, r.owner, settings.plan, until, until]);
+        }
+        check(
+          !db.get("SELECT 1 FROM pages WHERE host=? AND state='active'", [r.host]) &&
+            !db.get("SELECT 1 FROM pages WHERE domain=? AND state='active' LIMIT 1 OFFSET ?", [
+              r.domain,
+              PLANS[settings.plan].pages - 1,
+            ]),
+          409
+        );
+        db.run("UPDATE pages SET state='active',updated=?,verified=?,version=version+1,dirty=1 WHERE id=?", [
+          store.now,
+          store.now,
+          id,
+        ]);
+      }
+      store.event(user.id, action, id);
+      db.run('UPDATE pages SET decision=version WHERE id=?', [id]);
+      notify(store, getPage(store, id).r);
+    });
+    return c.redirect(url(c, '/reviews'), 303);
+  });
+}

@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+state=$(git status --porcelain --untracked-files=all)
+[[ -z "$state" ]] || { echo 'Use a clean committed candidate.' >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/recovery"
+python3 - <<'PY'
+import pathlib
+import tarfile
+
+base = pathlib.Path("artifacts/production")
+def canonical(item):
+    item.mtime = item.uid = item.gid = 0
+    item.mode = 0o644
+    item.uname = item.gname = ""
+    return item
+
+
+with tarfile.open("artifacts/production.tar", "w", format=tarfile.USTAR_FORMAT) as tar:
+    for path in sorted(base.rglob("*")):
+        if path.is_file():
+            tar.add(path, arcname=str(path.relative_to(base)), recursive=False, filter=canonical)
+PY
+digest=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
+revision=$(git rev-parse HEAD)
+cp artifacts/production.tar "$tmp/archive.tar"
+verifier=$PWD/infra/release/archive.py
+(cd "$tmp" && python3 -I "$verifier" "$revision" "$digest")
+# The runner can have a different UID than the unprivileged reader.
+# Keep the parent private and expose only the validated, read-only bundle.
+chmod 0755 "$tmp/bundle"
+docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
+  -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/verify.mjs:ro" \
+  node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /verify.mjs
+printf '["status.example.com"]\n' > "$tmp/approved.json"
+python3 -I infra/release/admit.py < "$tmp/approved.json" > "$tmp/approved.caddy"
+docker run --rm --network none --entrypoint cat caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb /usr/bin/caddy > "$tmp/caddy"
+chmod 0644 "$tmp/approved.caddy"
+chmod 0755 "$tmp/caddy"
+docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /var/lib \
+  -v "$tmp/recovery:/recovery" -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \
+  -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
+  -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
+  -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /check.sh
+docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
+  --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
+  -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
+  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh
+final=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
+state=$(git status --porcelain --untracked-files=all)
+[[ "$final" == "$digest" && "$revision" == "$(git rev-parse HEAD)" && -z "$state" ]]

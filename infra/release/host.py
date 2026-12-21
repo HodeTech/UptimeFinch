@@ -1,0 +1,82 @@
+#!/usr/bin/python3
+"""Capture or verify a versioned host inventory. Never execute restored files."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+
+lib = Path(__file__).resolve().parent
+release = Path("/opt/uptimefinch/current")
+private = ("production.json", "hosts.json", "backup.env", "Caddyfile")
+approved_name = "approved.caddy"
+files = {
+    "staff-ca.pem": Path("/etc/uptimefinch/staff-ca.pem"),
+    "uptimefinch.caddy": Path("/etc/uptimefinch/uptimefinch.caddy"),
+    approved_name: Path("/etc/uptimefinch/sites/approved.caddy"),
+    "uf-activate": Path("/usr/local/sbin/uf-activate"),
+    **{name: release / name for name in ("REVISION", "SCHEMA", "SHA256SUMS")},
+}
+for name in ("admit.py", "archive.py", "check-admin.py", "provision.py", "snapshot.py",
+             "recover.py", "host.py", "checkpoint.sh", "gate.sh", "backup.sh", "metrics.sh", "sudoers"):
+    files[name] = lib / name
+for name in ("uf-reader.service", "uf-writer.service", "uf-checkpoint.service", "uf-backup.service",
+             "uf-backup.timer", "uf-metrics.service", "uf-metrics.timer"):
+    files[name] = Path("/etc/systemd/system") / name
+
+host = Path("host")
+database = Path("platform.sqlite")
+manifest = host / "inventory.json"
+
+
+def digest(path):
+    if path.is_symlink() or not path.is_file() or (not path.stat().st_size and path.name != approved_name):
+        raise ValueError("Expected a regular host file")
+    with path.open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+if sys.argv[1:] == ["capture"]:
+    os.umask(0o077)
+    credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
+    host.mkdir(mode=0o700)
+    # The writer controls this single input. Open it once and refuse links and devices.
+    with os.fdopen(os.open("/var/lib/uf-checkpoint/platform.sqlite",
+                           os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+            raise ValueError("Expected a regular checkpoint")
+        with database.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+            captured = os.fstat(src.fileno()).st_mtime_ns
+    Path("capture-time").touch(exist_ok=False)
+    os.utime("capture-time", ns=(captured, captured))
+    for name, path in files.items():
+        shutil.copyfile(path, host / name)
+    for name in private:
+        shutil.copyfile(credentials / name, host / name)
+elif sys.argv[1:] != ["verify"]:
+    raise SystemExit("Use capture or verify")
+
+if host.is_symlink() or not host.is_dir():
+    raise ValueError("Missing private host inventory")
+contents = {name: digest(host / name) for name in (*files, *private)}
+contents[database.name] = digest(database)
+inventory = {"version": 1, "sha256": contents}
+if sys.argv[1] == "capture":
+    manifest.write_text(json.dumps(inventory, sort_keys=True))
+elif manifest.is_symlink() or json.loads(manifest.read_text()) != inventory:
+    raise ValueError("Host recovery inventory mismatch")
+for name in ("REVISION", "SCHEMA", "SHA256SUMS"):
+    if contents[name] != digest(release / name):
+        raise ValueError("Install the trusted release matching the backup before validation")
+with (host / "hosts.json").open("rb") as approved:
+    generated = subprocess.check_output([sys.executable, "-I", lib / "admit.py"], stdin=approved)
+if generated != (host / approved_name).read_bytes():
+    raise ValueError("Restored customer routes do not match the approved hosts")
+if sys.argv[1] == "capture":
+    # Catch mispaired keys or a concurrent incompatible rollout before advancing backup freshness.
+    subprocess.run(["/opt/uptimefinch/node", release / "validate.mjs"],
+                   env={"CREDENTIALS_DIRECTORY": str(host.resolve())}, check=True, timeout=300)

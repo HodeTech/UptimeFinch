@@ -1,5 +1,6 @@
-// Capacity per organization, except for components, which are counted per page.
+// Capacity per platform domain, except for components, which are counted per page.
 // Keep these in sync with docs/product/commercialization.md.
+export const trialDays = 15;
 export const plans = [
   { id: 'launch', name: 'Launch', price: 19,
     pages: 1, hosts: 1, components: 15, seats: 3, subscribers: 250, emails: 1500, targets: 3, series: 5, archive: 90 },

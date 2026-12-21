@@ -192,7 +192,7 @@ export function loadOnboardingManifest(path: string | URL): OnboardingManifest {
 }
 
 export function parseOnboardingManifest(raw: string): OnboardingManifest {
-  const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES));
+  const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES, 16));
   const byKey = new Map(manifest.components.map((item) => [item.key, item]));
   validateGraph(manifest.components.map(({ key, source, dependsOn }): GraphNode => {
     if ((source.kind === 'manual' && dependsOn.length > 0) ||
@@ -232,7 +232,7 @@ function syntheticPage(manifest: OnboardingManifest, port: number): SyntheticPag
   if (manifest.scope.stage !== 'local') invalid('scope.stage', 'only local manifests can be rehearsed');
   const { orgId, productId, envId } = manifest.scope;
   const fallback = new URL(manifest.page.fallbackUrl);
-  fallback.port = String(port);
+  if (!fallback.port) fallback.port = String(port);
   return {
     orgId, productId, envId, ...manifest.page, fallbackUrl: fallback.href,
     items: manifest.components.map(({ key, labels, source }) => ({ key, labels, kind: source.kind === 'manual' ? 'manual' : 'measured' })),

@@ -98,7 +98,10 @@ test('recipient chooses both login factors through a private single-use invitati
     const claim = await post('/staff/custody/claim', { subject: id, code: totpCode(account.totpSecret, f.now()) }, person);
     assert.equal(claim.status, 200);
     assert.equal(claim.headers.get('cache-control'), 'no-store');
-    const found = [...(await claim.text()).matchAll(/<code>([\w-]{43})<\/code>/gu)];
+    const once = await claim.text();
+    assert.doesNotMatch(once, /href="\?lang=tr"/u);
+    assert.match(once, /<details lang="tr"><summary>Türkçe<\/summary>/u);
+    const found = [...once.matchAll(/<code>([\w-]{43})<\/code>/gu)];
     assert.equal(found.length, 1);
     codes.push(found[0]![1]!);
     assert.throws(() => staff.claimCustody(person.session, id), AppError);
@@ -251,7 +254,10 @@ test('the staff Turkish flow keeps language through MFA and records a safe domai
     const html = await page.text();
     assert.match(html, /<html lang="tr">/u);
     assert.ok(html.includes(`<h1>${title}</h1>`));
-    assert.match(html, /href="\?lang=en" lang="en">English/u);
+    if (route === 'enroll') {
+      assert.match(html, /<details lang="en"><summary>English<\/summary>/u);
+      assert.doesNotMatch(html, /href="\?lang=en"/u);
+    } else assert.match(html, /href="\?lang=en" lang="en">English/u);
   }
   move(30_000);
   const login = await post('/staff/login?lang=tr', { email: one.email, password: one.password });

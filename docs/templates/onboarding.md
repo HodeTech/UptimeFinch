@@ -9,4 +9,6 @@ Copy these prompts into a scoped review. Use synthetic or redacted references on
 
 For hosted provisioning, add the request reference, expected and applied manifest revisions, assigned placement and receipt references, stage-specific host proofs, first outside read, rollback binding and independently verified bulletin. Record whether the shared application release and the neighboring workspace continued through apply and retry. Keep billing or sponsorship and email authority tracked separately. [Provisioning design](../architecture/tenant-provisioning.md)
 
+For a [commercial application](../product/customer-journey.md), include the verified platform reference, application revision, confirmation of independent review, eligibility decision, agreement type and start and end instants. Record resubmission or blocked proof, notification state and the next responsible role. Keep verification material and financial records in their owning systems.
+
 Record the date in UTC and distinguish planned steps from observations. Link the relevant [task](../roadmap/tasks.md) and supporting material. Keep restricted records outside public copy.

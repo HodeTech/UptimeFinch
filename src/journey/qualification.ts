@@ -1,0 +1,269 @@
+import { isContractId } from '../domain/contracts.ts';
+import { parseStrictJson } from '../lib/strict-json.ts';
+import { JOINT_CASES, EXTERNAL_OPENING_GATES } from '../services/release.ts';
+import { ensure } from './identity.ts';
+
+const cases = (prefix: string, n: number) =>
+  Array.from({ length: n }, (_, i) => prefix + String(i + 1).padStart(2, '0'));
+const stages = [
+  [
+    'hosted',
+    [
+      ...cases('J', 14),
+      ...cases('R', 12),
+      'owner-uat',
+      'quality-import',
+      'maintenance-triage',
+      'runtime-comparison',
+      'ownership-transfer',
+      'transport',
+      'remediation',
+      'custom-host',
+      'workspace-usability',
+      'incident-delivery',
+      'operational-support',
+      'migration-exit',
+      'staging-impact',
+      'deployment-reversal',
+      'independent-bulletin',
+      'assurance-review',
+      'duty-coverage',
+      'region-cost',
+      'isolation-restore',
+      'identity-recovery',
+      'observers',
+      'account-sender',
+      'subscriber-sender',
+      'privacy',
+      'participant-en',
+      'participant-tr',
+    ],
+  ],
+  ['relavium', [...JOINT_CASES, 'scale-relavium', 'paired-revisions', 'relavium-opening', 'first-period']],
+  ['learnstack', ['R13', 'scale-learnstack', 'classroom-approval', 'learnstack-opening', 'education-period', 'J15']],
+  [
+    'sandbox',
+    [
+      'seller',
+      'terms-tax',
+      'provider',
+      'price-revision',
+      'checkout',
+      'verified-callbacks',
+      'invoice-documents',
+      'renewal',
+      'failed-collection',
+      'retry-recovery',
+      'settlement',
+      'refund-dispute',
+      'reconciliation',
+      'cancellation-rollback',
+      'financial-restore',
+      'provider-migration',
+    ],
+  ],
+  ['team', ['pilot-authority', 'J16', 'unit-economics']],
+  [
+    'availability',
+    [
+      'offer-launch',
+      'offer-team',
+      'offer-scale',
+      'localized-terms',
+      'support-capacity',
+      'trial-readback',
+      'site-readback',
+    ],
+  ],
+] as const;
+// One owner for each evidence row. A checklist item can require several observations.
+// External settlement is exercised after the independent zero-charge pilots.
+const requirements: Record<string, readonly string[]> = {
+  'P1-UAT': ['owner-uat', 'quality-import', 'maintenance-triage'],
+  'P1-HOST': ['runtime-comparison', 'identity-recovery', 'J01', 'J02'],
+  'P2-PROOF': ['ownership-transfer', 'J03', 'J04', 'J05'],
+  'P3-TRANSPORT': ['transport', 'observers'],
+  'P3-REVIEW': ['remediation', 'J06', 'J07'],
+  'P4-CONTROL': ['custom-host', 'J08', 'J09'],
+  'P4-INCIDENT': ['incident-delivery', 'J10'],
+  'P4-USABILITY': ['workspace-usability', 'participant-en', 'participant-tr'],
+  'P5-OPS': ['operational-support', 'J11', 'J12', 'J13'],
+  'P5-FINANCE': ['invoice-documents', 'settlement', 'reconciliation'],
+  'P5-EXIT': ['migration-exit', 'J14'],
+  'P6-RUNTIME': [
+    'staging-impact',
+    'deployment-reversal',
+    'assurance-review',
+    'isolation-restore',
+    'region-cost',
+    'R02',
+    'R11',
+    'R12',
+  ],
+  'P6-CONTINUITY': ['independent-bulletin', 'duty-coverage', 'R01', 'R03', 'R04', 'R05', 'R06', 'R07', 'R09', 'R10'],
+  'P6-PRIVACY': ['privacy', 'account-sender', 'subscriber-sender', 'R08'],
+  'P6-RELAVIUM': stages[1][1],
+  'P6-LEARNSTACK': stages[2][1],
+  'P7-PROVIDER': stages[3][1].filter((g) => !['invoice-documents', 'settlement', 'reconciliation'].includes(g)),
+  'P7-TEAM': stages[4][1],
+  'P7-ROLLOUT': stages[5][1],
+};
+type Stage = (typeof stages)[number][0];
+type Source = 'hosted' | 'sandbox' | 'pilot';
+export interface Evidence {
+  gate: string;
+  revision: string;
+  stage: Stage;
+  source: Source;
+  owner: string;
+  reviewer: string;
+  reference: string;
+  observed: number;
+  expires: number;
+  outcome: 'pass' | 'fail';
+}
+function sourceFor(stage: Stage): Source {
+  if (stage === 'sandbox') return 'sandbox';
+  return ['team', 'availability'].includes(stage) ? 'pilot' : 'hosted';
+}
+
+function evidenceIssue(gate: string, inputs: string[], rows: Map<string, Evidence>, now: number, prior: number) {
+  const row = rows.get(gate);
+  if (!row) return 'missing';
+  if (row.outcome === 'fail') return 'failed';
+  if (row.expires <= now) return 'expired';
+  if (row.observed < prior || inputs.some((k) => (rows.get(k)?.observed ?? 0) > row.observed))
+    return 'out-of-order';
+  return '';
+}
+
+export function register(revision: string): Evidence[] {
+  return stages.flatMap(([stage, gates]) =>
+    gates.map((gate) => ({
+      gate,
+      revision,
+      stage,
+      source: sourceFor(stage),
+      owner: '',
+      reviewer: '',
+      reference: '',
+      observed: 0,
+      expires: 0,
+      outcome: 'fail' as const,
+    }))
+  );
+}
+// Offline review aide. References must still be opened and attested by the release owners.
+// This report is deliberately not an authority input to any hosted process.
+export function assess(revision: string, now: number, input: string) {
+  ensure(/^[a-f0-9]{40}$/u.test(revision) && Number.isSafeInteger(now));
+  const required = register(revision);
+  const raw = parseStrictJson(input, 128 * 1024);
+  ensure(Array.isArray(raw) && raw.length <= required.length);
+  const rows = new Map<string, Evidence>();
+  for (const entry of raw) {
+    ensure(entry && typeof entry === 'object' && !Array.isArray(entry));
+    const item = entry as Evidence;
+    const expected = required.find((r) => r.gate === item.gate);
+    ensure(
+      expected &&
+        !rows.has(item.gate) &&
+        Object.keys(item).length === Object.keys(expected).length &&
+        Object.keys(expected).every((k) => Object.hasOwn(item, k)) &&
+        item.stage === expected.stage &&
+        item.source === expected.source &&
+        item.revision === revision &&
+        ['pass', 'fail'].includes(item.outcome)
+    );
+    ensure(
+      isContractId(item.reference) &&
+        isContractId(item.owner) &&
+        isContractId(item.reviewer) &&
+        item.owner !== item.reviewer &&
+        Number.isSafeInteger(item.observed) &&
+        Number.isSafeInteger(item.expires) &&
+        item.observed > 0 &&
+        item.observed <= now &&
+        item.expires > item.observed
+    );
+    rows.set(item.gate, item);
+  }
+  let dependency: Stage | undefined;
+  let prior = 0;
+  const reports = stages.map(([stage, gates]) => {
+    const dependsOn: Record<string, string[]> = {
+      'relavium-opening': [...JOINT_CASES, 'paired-revisions', 'scale-relavium'],
+      'first-period': ['relavium-opening'],
+      'learnstack-opening': ['R13', 'classroom-approval', 'scale-learnstack'],
+      'education-period': ['learnstack-opening'],
+      J15: ['R13', 'classroom-approval', 'scale-learnstack', 'learnstack-opening', 'education-period'],
+      checkout: ['seller', 'terms-tax', 'provider', 'price-revision'],
+      'verified-callbacks': ['checkout'],
+      'invoice-documents': ['checkout'],
+      renewal: ['verified-callbacks'],
+      settlement: ['verified-callbacks'],
+      'failed-collection': ['renewal'],
+      'retry-recovery': ['failed-collection'],
+      'refund-dispute': ['settlement'],
+      reconciliation: ['invoice-documents', 'settlement', 'refund-dispute', 'renewal', 'retry-recovery'],
+      'financial-restore': ['reconciliation', 'cancellation-rollback'],
+      'provider-migration': ['financial-restore'],
+      'cancellation-rollback': ['checkout'],
+      J16: ['pilot-authority'],
+      'unit-economics': ['J16'],
+      'trial-readback': ['offer-launch', 'offer-team', 'offer-scale'],
+      'site-readback': ['trial-readback', 'localized-terms', 'support-capacity'],
+    };
+    const blocked = new Map<string, string>();
+    const evaluated = new Set<string>();
+    // Each stage is ordered by prerequisites. Fail closed on a missing or forward declaration.
+    const exceptions = gates.flatMap((gate) => {
+      const inputs = dependsOn[gate] ?? [];
+      ensure(inputs.every((input) => evaluated.has(input)));
+      evaluated.add(gate);
+      const prerequisite = inputs.find((input) => blocked.has(input));
+      const reason = evidenceIssue(gate, inputs, rows, now, prior);
+      if (!reason && !prerequisite) return [];
+      const cause = prerequisite ? blocked.get(prerequisite)! : gate;
+      blocked.set(gate, cause);
+      return [{ gate, reason: reason || 'prerequisite', blockedByGate: prerequisite ? cause : undefined }];
+    });
+    const blockedBy = dependency;
+    if (!dependency && exceptions.length) dependency = stage;
+    prior = Math.max(prior, ...gates.map((g) => rows.get(g)?.observed ?? 0));
+    return { stage, state: dependency ? 'held' : 'awaiting independent verification', blockedBy, exceptions };
+  });
+  let firstHostedHold: string | undefined;
+  const checklist = Object.entries(requirements).map(([id, gates]) => {
+    const report = reports.find((r) => r.stage === required.find((row) => row.gate === gates[0])?.stage);
+    ensure(report && gates.every((gate) => required.some((r) => r.gate === gate && r.stage === report.stage)));
+    // The provider owns migration evidence. Finance relies on its outcome too.
+    const prerequisites = id === 'P5-FINANCE' ? ['provider-migration'] : [];
+    const outstanding = report.exceptions.filter((e) => gates.includes(e.gate) || prerequisites.includes(e.gate));
+    const blockedByRequirement =
+      report.stage === 'hosted' && firstHostedHold && firstHostedHold.slice(0, 2) !== id.slice(0, 2)
+        ? firstHostedHold
+        : undefined;
+    if (report.stage === 'hosted' && outstanding.length) firstHostedHold ??= id;
+    return {
+      id,
+      stage: report.stage,
+      gates,
+      outstanding,
+      prerequisites,
+      blockedByRequirement,
+      blockedBy: report.blockedBy,
+      state:
+        outstanding.length || report.blockedBy || blockedByRequirement ? 'held' : 'awaiting independent verification',
+    };
+  });
+  return {
+    revision,
+    reports,
+    checklist,
+    opening: 'held',
+    liveMail: 'held',
+    collection: 'held',
+    external: EXTERNAL_OPENING_GATES,
+  };
+}
