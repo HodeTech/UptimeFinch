@@ -2,7 +2,7 @@ import { readFileSync, lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { verifyMigrations } from '../db/database.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
-import { check, productionSettings, Store, migrationsForRelease, type Settings } from './core.ts';
+import { check, productionSettings, releaseSchema, Store, migrationsForRelease, type Settings } from './core.ts';
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
@@ -17,7 +17,7 @@ for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(file + suffi
 const db = new DatabaseSync(file, { readOnly: true });
 try {
   verifyMigrations(db, migrationsForRelease, true);
-  const schema = "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
+  const schema = releaseSchema;
   check(JSON.stringify(db.prepare(schema).all()) === JSON.stringify(key.db.all(schema)));
   check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
   check(
@@ -41,7 +41,11 @@ try {
   check(
     !db
       .prepare(
-        'SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain WHERE a.owner IS NOT g.principal OR a.until<>g.until'
+        `SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain LEFT JOIN promotions p ON g.promotion=p.id
+         WHERE a.owner IS NOT g.principal OR a.until<>g.until OR p.id IS NULL OR p.kind NOT IN ('percent','days')
+            OR g.at<p.starts OR g.at>=p.ends OR (p.plan IS NOT NULL AND p.plan<>a.plan)
+            OR p.amount NOT BETWEEN 1 AND CASE p.kind WHEN 'days' THEN 365 ELSE 100 END
+            OR g.until<>CASE p.kind WHEN 'days' THEN MAX(a.trialEnd,g.at)+p.amount*86400000 ELSE a.trialEnd END`
       )
       .get()
   );

@@ -19,6 +19,7 @@ export interface PageRecord {
   proof: string;
   updated: number;
   verified: number;
+  checked: number;
   dirty: number;
 }
 export interface Contract {
@@ -221,11 +222,27 @@ export async function refreshOne(store: Store) {
   if (!r) return 'idle';
   const valid = await probe(store, r);
   const allowed = !!store.config.hosts?.includes(r.host);
-  store.db.run(
-    'UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0 WHERE id=? AND version=?',
-    [store.now, Number(valid === true && allowed), store.now, Number(valid === null && allowed), r.id, r.version]
+  // Editorial revisions do not change DNS identity. A newer ownership decision must still win.
+  const now = store.now;
+  const result = store.db.run(
+    `UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
+      WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?`,
+    [
+      now,
+      Number(valid === true && allowed),
+      now,
+      Number(valid === null && allowed),
+      r.id,
+      r.owner,
+      r.host,
+      r.domain,
+      r.proof,
+      r.checked,
+      r.verified,
+    ]
   );
-  return valid ? 'verified' : 'unconfirmed';
+  if (!result.changes) return 'idle';
+  return valid && allowed ? 'verified' : 'unconfirmed';
 }
 export const allTranslations = (langs: Language[], ns: Notice[]) =>
   langs.every((l) => ns.every((n) => n.translations[l] && !n.stale?.includes(l)));

@@ -75,6 +75,11 @@ test('failed initialization is retryable, and recovery hold, future schema or mi
   assert.throws(() => new Database(file, [{ ...migration, sql: 'SELECT 1' }], Date.now), /unexpected SQLite/);
   const { Store } = await import('../src/release/core.ts');
   const { store } = release(t);
+  const drift = root + '/schema';
+  const sample = new Store(drift, store.config).db;
+  sample.exec('DROP INDEX publication_queue');
+  sample.close();
+  assert.throws(() => new Store(drift, store.config), { status: 503 });
   const path = root + '/authority';
   const db = new Store(path, store.config).db;
   db.exec('CREATE TABLE recovery_hold(since INTEGER)');

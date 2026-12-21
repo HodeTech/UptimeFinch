@@ -24,7 +24,7 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
     const host = hostnameFromHostHeader(c.req.header('host') ?? new URL(c.req.url).host);
     if (!host || !['GET', 'HEAD'].includes(c.req.method))return next();
     const binding=bindings.find(host);
-    if(!binding)return next();
+    if (binding?.hostname !== host) return next();
     const key = `${host}/${clientNetwork(c, config)}`;
     // Use elapsed wall time even when a synthetic snapshot has a frozen evidence clock.
     const now = Date.now();

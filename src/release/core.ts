@@ -25,6 +25,7 @@ export function mailbox(address: string) {
   return local!.split('+')[0] + '@' + domain;
 }
 export interface Invitation {
+  access: 'owner' | 'member';
   email: string;
   customer: string;
   platform: string;
@@ -130,6 +131,37 @@ export const migrationsForRelease = [
   { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
+function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
+  check(Array.isArray(invitations) && invitations.length <= 1000);
+  const owners = new Map<string, Invitation>();
+  const accounts = new Set<string>();
+  for (const row of invitations) {
+    check(email(row.email) === row.email && !staff.some((s) => mailbox(s.email) === mailbox(row.email)));
+    check([row.customer, row.platform].every((id) => typeof id === 'string' && /^[a-z0-9._-]{3,64}$/u.test(id)));
+    check(typeof row.domain === 'string' && /^[a-z0-9.-]{3,238}$/u.test(row.domain));
+    const key = row.domain + '/' + mailbox(row.email);
+    check(!accounts.has(key));
+    accounts.add(key);
+    if (row.access === 'owner') {
+      check(!owners.has(row.domain));
+      owners.set(row.domain, row);
+    } else check(row.access === 'member');
+  }
+  for (const row of invitations) {
+    const owner = owners.get(row.domain);
+    check(owner && owner.customer === row.customer && owner.platform === row.platform);
+  }
+}
+export const releaseSchema =
+  "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
+function checkSchema(db: Database, migrations: Migration[]) {
+  const reference = new Database(':memory:', migrations, Date.now);
+  try {
+    check(JSON.stringify(db.all(releaseSchema)) === JSON.stringify(reference.all(releaseSchema)), 503);
+  } finally {
+    reference.close();
+  }
+}
 export class Store {
   readonly db: Database;
   constructor(
@@ -156,13 +188,7 @@ export class Store {
           s.roles.every((r) => duties.includes(r))
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
-    const invitations = config.customers ?? [];
-    check(Array.isArray(invitations) && invitations.length <= 1000);
-    for (const row of invitations) {
-      check(email(row.email) === row.email && !staff.some((s) => mailbox(s.email) === mailbox(row.email)));
-      check([row.customer, row.platform].every((id) => typeof id === 'string' && /^[a-z0-9._-]{3,64}$/u.test(id)));
-      check(typeof row.domain === 'string' && /^[a-z0-9.-]{3,238}$/u.test(row.domain));
-    }
+    validateInvitations(config.customers ?? [], staff);
     const stamp = this.hash('store', 'release');
     const expected = [...migrationsForRelease, ...migrations];
     this.db = new Database(
@@ -179,6 +205,7 @@ export class Store {
             existing.every((entry, index) => entry.version === index + 1 && entry.name === expected[index]?.name),
           503
         );
+        checkSchema(db, expected.slice(0, existing.length));
         check(db.get('SELECT 1 FROM authority WHERE id=1 AND stamp=?', [stamp]), 503);
       },
       (db) => {
@@ -297,6 +324,21 @@ export const button = (text: string, action = '', secondary = false) =>
   `<button class="${secondary ? 'secondary' : ''}" name="action" value="${action}">${esc(text)}</button>`;
 export const input = (key: string, label: string, value = '', attrs = 'required') =>
   `<label>${esc(label)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
+export function translateDraft(
+  c: Context,
+  user: Actor,
+  endpoint: '/setup' | '/promotions',
+  action: 'preview' | 'import' | 'translate',
+  fields: URLSearchParams,
+  keys: string[]
+) {
+  const tr = t(c);
+  const values = keys
+    .filter((key) => fields.has(key))
+    .map((key) => hidden(key, field(fields, key)))
+    .join('');
+  return `<form method="post" action="${endpoint}?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${values}${button(tr('Türkçe', 'English'), action, true)}</form>`;
+}
 function portalName(c: Context, surface: Surface) {
   const tr = t(c);
   if (surface === 'admin') return tr('Admin Portal', 'Platform Yönetimi');

@@ -112,13 +112,13 @@ export class Operations {
         AND NOT EXISTS (SELECT 1 FROM journey_audit j WHERE j.actor=applicants.id AND j.at>?)`, [now - DAY_MS, quarter, quarter]);
       // The owner foreign key remains usable for custody checks. Remove credentials and contacts
       // only when no other application, privacy duty or live workspace still needs them.
-      this.db.run(`UPDATE applicants SET name='',company='',email=NULL,password=?,factor=NULL,zone='UTC'
+      this.db.run(`UPDATE applicants SET name='',company='',email=NULL,password=NULL,factor=NULL,zone='UTC'
         WHERE email IS NOT NULL AND id IN (SELECT a.owner FROM applications a JOIN contracts c USING(id)
           WHERE c.state='closed' AND c.until<=?)
         AND NOT EXISTS (SELECT 1 FROM applications a LEFT JOIN contracts c USING(id)
           WHERE a.owner=applicants.id AND (c.state IS NOT 'closed' OR c.until>?))
         AND NOT EXISTS (SELECT 1 FROM memberships m LEFT JOIN contracts c USING(id)
-          WHERE m.subject=applicants.id AND (m.role='privacy' OR c.state IS NOT 'closed'))`, ['',month, month]);
+          WHERE m.subject=applicants.id AND (m.role='privacy' OR c.state IS NOT 'closed'))`, [month, month]);
       this.db.run('DELETE FROM entry_sessions WHERE subject IN (SELECT id FROM applicants WHERE email IS NULL)');
       this.db.run('DELETE FROM recovery_keys WHERE subject IN (SELECT id FROM applicants WHERE email IS NULL)');
       this.db.run(`DELETE FROM account_mail WHERE at<=? OR NOT EXISTS

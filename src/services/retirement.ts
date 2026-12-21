@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { StoreManager } from '../db/stores.ts';
-import { formatUtc } from '../domain/time.ts';
+import { DAY_MS, formatUtc } from '../domain/time.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Archives } from './archive.ts';
 import type { LocalMailSink } from './mail.ts';
@@ -187,8 +187,8 @@ export class Retirement {
       db.run('UPDATE pages SET active=0,numeric_public_approved=0 WHERE active=1');
       db.run(`UPDATE consent_generations SET revoked_at=? WHERE revoked_at IS NULL AND subscription_id IN
         (SELECT id FROM subscriptions WHERE active=1 OR contact_cipher IS NOT NULL)`, [state.retired_at]);
-      db.run(`UPDATE subscriptions SET active=0,revoked_at=COALESCE(revoked_at,?),purge_at=?,contact_cipher=NULL
-        WHERE active=1 OR contact_cipher IS NOT NULL`, [state.retired_at, now]);
+      db.run(`UPDATE subscriptions SET active=0,revoked_at=COALESCE(revoked_at,?),purge_at=COALESCE(purge_at,?),contact_cipher=NULL
+        WHERE active=1 OR contact_cipher IS NOT NULL`, [state.retired_at, state.retired_at + 90*DAY_MS]);
       db.run('INSERT OR IGNORE INTO verification_cleanup SELECT id FROM verification_challenges');
       db.run('DELETE FROM verification_challenges');
     });

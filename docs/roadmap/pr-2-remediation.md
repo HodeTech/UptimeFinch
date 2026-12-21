@@ -33,6 +33,12 @@ The implementation commit 5a1404e passed local qualification (253 tests, 13 web 
 
 Three independent reviews covered release behavior and copy, private journey and delivery, and host operations and CI. The corrections address a drifting trial timestamp, conflicting pending owners, invalid content and withdrawal, recovery configuration checks, reproducible archives, quota commit order, stable renewal scope, consent and proposal retention, and form context. Added failure cases at commit time, a real no-script pricing handoff and automated axe checks for the release browser. The integrated unit run now has 256 tests.
 
+## Second independent review
+
+Three fresh reviewers inspected d25e321. On this revision GitHub Validate and package passed (50767342469). Local qualification, 256 tests, 13 site checks, 16 axe scans, isolated Linux startup and private journey checks passed. Two production archive builds were byte-identical. LCOV recorded 23,095 of 24,950 mapped lines. SonarCloud required further action. The synthetic journey evidence command exited 2 with all 19 checklist entries held across six stages, with 95 missing stage requirements. These are repeated checks across stages.
+
+The follow-up distinguishes member-only invitations from ownership, fences DNS results against the current proof through concurrent edits, rejects unordered notices and protects localized error drafts. Database startup and recovery compare the physical schema. Recovery checks the original campaign and deadline. The backup success marker uses the checkpoint time. The private rehearsal now performs a gateway POST. The private application preserves approved imports, expires retired checkpoints, retains the withdrawal window, batches receipt reconciliation, blocks partial sponsorship and reconciles interrupted quota commits against the actual lease attempt.
+
 ### Operational boundaries to review before opening
 
 | Target | First host | Decision still needed |

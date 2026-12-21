@@ -371,6 +371,10 @@ CREATE TABLE commercial_billing_events (
   },
   { version: 19, name: 'staff_identity_and_custody', sql: identitySql },
   { version: 20, name: 'suppression_and_mail_quota', sql: suppressionRegistrySql },
+  { version: 21, name: 'pending_mail_leases', sql: `CREATE TABLE pending_mail_leases(
+    message_id TEXT PRIMARY KEY REFERENCES mail_reservations(message_id) ON DELETE CASCADE,
+    env_id TEXT NOT NULL, prior_attempts INTEGER NOT NULL);
+    CREATE INDEX pending_leases_by_environment ON pending_mail_leases(env_id);` },
 ];
 
 export const ENVIRONMENT_MIGRATIONS: readonly Migration[] = [

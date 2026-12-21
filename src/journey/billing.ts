@@ -323,18 +323,19 @@ export class Billing {
     this.db.transaction(() => {
       const current = this.state(id);
       ensure(
-        current.source === 'trial' &&
+        this.scope(id).length===1 &&
+          current.source === 'trial' &&
           current.plan === 'scale' &&
           Number.isSafeInteger(until) &&
           until > this.now &&
           owner !== reviewer &&
           [reference, owner, reviewer].every((v) => /^fixture-[a-z0-9-]{1,60}$/u.test(v)) &&
-          !this.db.get('SELECT 1 FROM orders WHERE id=? AND accepted IS NOT NULL', [id]),
+          !this.db.get('SELECT 1 FROM invoice_accounts a JOIN orders o USING(invoice) WHERE a.id=? AND o.accepted IS NOT NULL', [id]),
         409
       );
       this.db.run('INSERT INTO sponsorships VALUES(?,?,?,?,?,?)', [id, reference, owner, reviewer, this.now, until]);
       this.db.run("INSERT INTO contracts VALUES(?,'sponsored',?,NULL,'scale',?)", [id, until, reference]);
-      this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [id]);
+      this.db.run("UPDATE orders SET status='cancelled' WHERE invoice IN (SELECT invoice FROM invoice_accounts WHERE id=?) AND status='quoted'", [id]);
       this.apps.accounts.event(reviewer, 'fixture.sponsored', reference);
     });
   }

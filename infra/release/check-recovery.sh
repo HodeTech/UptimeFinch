@@ -36,6 +36,9 @@ with db:
     db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','example.net','status.example.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
+    db.execute("INSERT INTO trial_history VALUES('trial-id','example.com',100)")
+    db.execute("INSERT INTO platforms VALUES('example.com','staff','team',1296000100,1382400100)")
+    db.execute("INSERT INTO grants VALUES('example.com','expired','staff',1,NULL,1382400100)")
     db.execute("INSERT INTO letters(id,state) VALUES('previous','held')")
 db.close()
 SQL
@@ -87,6 +90,8 @@ inventory["sha256"]["production.json"] = hashlib.sha256(valid).hexdigest()
 manifest.write_text(json.dumps(inventory))
 for statement in [
     "UPDATE authority SET stamp=hex(randomblob(32))",
+    "UPDATE promotions SET amount=2",
+    "UPDATE grants SET promotion=NULL",
     "UPDATE contacts SET body='broken'",
     "UPDATE schema_migrations SET name='wrong' WHERE version=1",
     "INSERT INTO events(seq,at) VALUES(100,1)",

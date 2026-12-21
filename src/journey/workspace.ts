@@ -1102,25 +1102,27 @@ export function mountWorkspace(
         break;
       default: {
         const correction = proposeChange(pages, id, s, action, form, copy);
-        if (correction && 'document' in correction) {
-          const { page, form: retry, t } = ui;
-          return c.html(page(t('Check the manifest', 'Belgeyi kontrol edin'),
-            `<p role="alert">${t('Check the JSON and edit only titles or service labels. The saved page is unchanged.',
-              'JSON biçimini kontrol edin ve yalnızca başlıkları veya hizmet adlarını düzenleyin. Kayıtlı sayfa değişmedi.')}</p>` +
-            retry('/workspace', hidden('id', id) + hidden('revision', f('revision')) + hidden('tab', 'settings') +
-              `<label>JSON v1<textarea name="document" rows="12" aria-invalid="true" required>${esc(correction.document)}</textarea></label>` +
-              submit(t('Request review', 'İnceleme iste'), 'manifest'))), 422);
-        }
-        if (correction) {
-          return c.redirect(
-            ui.url('/workspace?id=' + id + '&tab=incident&draft=' + correction.draft + '&issue=' + correction.issue) +
-              '#services',
-            303
-          );
-        }
+        if (correction) return correctionResponse(c,ui,id,f('revision'),correction);
         tab = 'home';
       }
     }
     return c.redirect(ui.url('/workspace?id=' + id + '&tab=' + encodeURIComponent(tab)), 303);
   });
+}
+
+function correctionResponse(c:import('hono').Context, ui:ReturnType<typeof view>,id:string,revision:string,correction:NonNullable<ReturnType<typeof proposeChange>>){
+        if ('document' in correction) {
+          const { page, form: retry, t } = ui;
+          return c.html(page(t('Check the manifest', 'Belgeyi kontrol edin'),
+            `<p role="alert">${t('Check the JSON and edit only titles or service labels. The saved page is unchanged.',
+              'JSON biçimini kontrol edin ve yalnızca başlıkları veya hizmet adlarını düzenleyin. Kayıtlı sayfa değişmedi.')}</p>` +
+            retry('/workspace', hidden('id', id) + hidden('revision', revision) + hidden('tab', 'settings') +
+              `<label>JSON v1<textarea name="document" rows="12" aria-invalid="true" required>${esc(correction.document)}</textarea></label>` +
+              submit(t('Request review', 'İnceleme iste'), 'manifest'))), 422);
+        }
+        return c.redirect(
+            ui.url('/workspace?id=' + id + '&tab=incident&draft=' + correction.draft + '&issue=' + correction.issue) +
+              '#services',
+            303
+          );
 }

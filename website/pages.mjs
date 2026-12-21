@@ -108,7 +108,7 @@ export function contactPage(t, urls) {
         <label>${t('Your email address' ,'E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+[.].+" required></label>
         <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
-          ${select('subject', t('Topic','Konu'), subjects,urls.selected?'plans':undefined)}
+          ${select('subject', t('Topic','Konu'), subjects,urls.selected?'plans':urls.defaultTopic)}
           ${select('plan', t('Plan', 'Paket'), choices,urls.selected)}
         </div>
         <label for="message">${t('Your message', 'Mesajınız')}</label>

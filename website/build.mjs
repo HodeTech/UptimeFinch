@@ -55,7 +55,7 @@ for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'page
 }
 
 rmSync(`${destination}/assets/uptimefinch-brand.zip`, { force: true });
-execFileSync('/usr/bin/zip', ['-q','-X','-0','uptimefinch-brand.zip', ...approvedAssets.filter(path=>/^assets\/(?:brand|fonts)\//u.test(path)).map(path=>path.slice(7)).sort()], {
+execFileSync('/usr/bin/zip', ['-q','-X','-0','uptimefinch-brand.zip', ...approvedAssets.filter(path=>/^assets\/(?:brand|fonts)\//u.test(path)).map(path=>path.slice(7)).sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)))], {
   cwd: destination+'/assets', env: { LC_ALL: 'C',TZ:'UTC' },
 });
 
@@ -174,6 +174,7 @@ function render(tr, page,selected) {
   urls.local = journey;
   urls.release = release;
   urls.selected = selected;
+  if(release)urls.defaultTopic='general';
   urls.invite = id=>destinationFor(tr,'contact',id);
   if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [

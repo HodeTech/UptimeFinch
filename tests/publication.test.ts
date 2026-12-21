@@ -984,6 +984,7 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   const service = createIngestApp(f.config, f.intake);
   addConsentRoutes(service, f.config, f.consent);
   const serviceOrigin = `http://${f.config.serviceHost}:8787`;
+  f.archives.retainRetired();
   const unsubscribe = await service.request(`${serviceOrigin}/consent/unsubscribe?proof=${encodeURIComponent(removal)}`, {
     method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
   });
@@ -1022,6 +1023,9 @@ test('retirement withdraws a scoped audience while keeping independent opt-out a
   assert.equal((await f.app.request('http://alpha.localhost/')).status, 404);
   f.move(91 * DAY_MS);
   f.flushProjections();
+  assert.equal(f.archives.read(f.alpha.envId),undefined);
+  assert.equal(f.archives.read(f.alpha.envId,archive.revision),undefined);
+  assert.equal(readFileSync(path.join(f.config.archiveDir,f.alpha.envId,'retired'),'utf8'),'retired\n');
   const retired = f.stores.environment(f.alpha.envId);
   assert.equal(retired.get('SELECT 1 FROM privacy_requests'), undefined);
   assert.equal(retired.get('SELECT 1 FROM consent_generations'), undefined);

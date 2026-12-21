@@ -32,7 +32,7 @@ import {
   type PageRecord,
   type Contract,
 } from './publication.ts';
-import { date, details, dns, editor, revision, select } from './setup.ts';
+import { date, details, dns, editor, revision, select, ownedScope } from './setup.ts';
 import { benefit } from './promotions.ts';
 
 function stateName(c: Context, r: PageRecord) {
@@ -43,19 +43,22 @@ function stateName(c: Context, r: PageRecord) {
 }
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
+  const ownerScope = ownedScope(store, user.email);
   const rows = store.db.all<PageRecord>(
     'SELECT id,host,state,updated FROM pages WHERE owner=? OR id IN (SELECT page FROM members WHERE principal=?) ORDER BY updated DESC',
     [user.id, user.id]
   );
   return (
-    `<div class="row">${link(c, '/setup', tr('Set up a page', 'Sayfa oluştur'), true)}${link(c, '/help', tr('Getting started', 'İlk adımlar'))}</div>` +
+    `<div class="row">${ownerScope ? link(c, '/setup', tr('Set up a page', 'Sayfa oluştur'), true) : ''}${link(c, '/help', tr('Getting started', 'İlk adımlar'))}</div>` +
     (rows
       .map(
         (r) =>
           `<section class="record"><div>${link(c, '/page?id=' + r.id, r.host)}<p>${date(r.updated)}</p></div><span class="tag">${stateName(c, r)}</span></section>`
       )
       .join('') ||
-      `<section><h2>${tr('Your first status page', 'İlk durum sayfanız')}</h2><p>${tr('Choose your public address, languages and services. We review your DNS records before activation.', 'Adres, dil ve hizmetleri seçin. Etkinleştirmeden önce DNS kayıtlarınızı inceliyoruz.')}</p></section>`)
+      (!ownerScope
+        ? `<p>${tr('Ask the page owner to assign your role.', 'Sayfa sahibinden size bir rol atamasını isteyin.')}</p>`
+        : `<section><h2>${tr('Your first status page', 'İlk durum sayfanız')}</h2><p>${tr('Choose your public address, languages and services. We review your DNS records before activation.', 'Adres, dil ve hizmetleri seçin. Etkinleştirmeden önce DNS kayıtlarınızı inceliyoruz.')}</p></section>`))
   );
 }
 function terms(c: Context, store: Store, term: Contract) {
@@ -120,7 +123,7 @@ function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: C
   return `<section><h2>${tr('Page access', 'Sayfa erişimi')}</h2><p>${tr('Use a registered, verified account. Publishers can publish or correct messages. Only the owner manages access, settings and promotions.', 'Kayıtlı, doğrulanmış bir hesap kullanın. Yayıncılar duyuru ekler veya düzeltir. Erişim, ayarlar ve kampanyalar yalnızca hesap sahibine açıktır.')}</p>${members.map((m) => form(c, '/manage', revision(r) + hidden('principal', m.id) + esc(m.email) + ' · ' + labels[m.role] + ' ' + button(tr('Remove', 'Kaldır'), 'remove', true), user)).join('')}${term.until > store.now && authorized(store, r) ? form(c, '/manage', revision(r) + input('email', tr('Team email', 'Ekip üyesinin e-postası'), '', 'type="email" required') + select('role', tr('Access', 'Erişim'), labels) + button(tr('Save access', 'Erişimi kaydet'), 'member'), user) : ''}<small>${tr('Seats per platform', 'Platform başına koltuk')} · ${PLANS[term.plan].staff}</small></section>`;
 }
 function design(c: Context, user: Actor, r: PageRecord, s: Setup, live: boolean) {
-  if (!live) return details(c,s) + dns(c, r);
+  if (!live) return details(c, s) + dns(c, r);
   const tr = t(c);
   const fields = revision(r) + editor(c, s, true) + button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
@@ -322,7 +325,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           `<p>${r.state === 'changes' ? esc(r.reason) : tr('We are reviewing your application. We will email you as soon as the review is complete.', 'Başvurunuz inceleniyor. İnceleme sonuçlanınca size e-postayla haber vereceğiz.')}</p>` +
             link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true) +
             dns(c, r) +
-            details(c,s),
+            details(c, s),
           user
         )
       );

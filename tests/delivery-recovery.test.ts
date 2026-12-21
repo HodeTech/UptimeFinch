@@ -572,6 +572,28 @@ test('a deferred quota failure cannot expose a lease or trigger the handoff', as
   assert.equal(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'notice-%'"), undefined);
 });
 
+test('a failed lease commit followed by withdrawal releases only the unsent reservation',async(t)=>{
+  const f=fixture(t);
+  const registry=f.stores.registry;
+  registry.run(`INSERT INTO commercial_agreements (org_id,id,catalog,plan,kind,state,period)
+    VALUES ('review','account',?,'launch','paid-fixture','active','2026-12')`, [PLAN_CATALOG]);
+  const link=f.verify();
+  await notice(f);
+  f.delivery.plan(envId);
+  f.db.exec(`CREATE TABLE required_lease(id INTEGER PRIMARY KEY);
+    CREATE TABLE pending_lease(id INTEGER REFERENCES required_lease(id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TRIGGER fail_lease AFTER UPDATE OF state ON delivery_intents WHEN NEW.state='dispatching'
+      BEGIN INSERT INTO pending_lease VALUES(1); END`);
+  let calls=0;
+  assert.equal(f.delivery.dispatch(envId,()=>{calls++;return {state:'uncertain'};}),0);
+  assert.equal(calls,0);
+  assert.ok(f.db.get("SELECT 1 FROM delivery_intents WHERE state='pending' AND attempts=0"));
+  assert.ok(f.consent.withdraw(link));
+  f.delivery.expireHandoffs(envId);
+  assert.equal(registry.get('SELECT 1 FROM pending_mail_leases'),undefined);
+  assert.equal(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'notice-%'"),undefined);
+  assert.ok(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'verify-%'"));
+});
 test('a refused intent keeps a retryable reservation release until the registry commit succeeds', async (t) => {
   const f = fixture(t);
   const registry = f.stores.registry;

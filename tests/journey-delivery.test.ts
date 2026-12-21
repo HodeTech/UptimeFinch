@@ -87,6 +87,9 @@ test('bounded public transfers preserve history counts and imports and reversals
   assert.equal(pages.db.get('SELECT 1 FROM local_imports'), undefined);
   pages.approve(id, admin, request);
   const { digest } = pages.db.get<{ digest: string }>('SELECT digest FROM local_imports WHERE id=?', [id])!;
+  pages.db.run('UPDATE page_proposals SET expires=? WHERE request=?',[clock()-31*DAY_MS,request]);
+  pages.tick();
+  assert.ok(pages.db.get("SELECT 1 FROM page_proposals WHERE request=? AND payload<>''",[request]));
   const reverse = pages.propose(id, owner, 'reverse', 0, digest);
   interrupt(reverse);
   assert.ok(pages.db.get('SELECT 1 FROM local_imports WHERE id=? AND reversed IS NULL', [id]));

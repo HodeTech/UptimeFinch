@@ -50,6 +50,9 @@ if sys.argv[1:] == ["capture"]:
             raise ValueError("Expected a regular checkpoint")
         with database.open("xb") as dst:
             shutil.copyfileobj(src, dst)
+            captured = os.fstat(src.fileno()).st_mtime_ns
+    Path("capture-time").touch(exist_ok=False)
+    os.utime("capture-time", ns=(captured, captured))
     for name, path in files.items():
         shutil.copyfile(path, host / name)
     for name in private:

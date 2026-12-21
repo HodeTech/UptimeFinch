@@ -13,4 +13,4 @@ trap 'rm -rf "$scratch"' EXIT
   python3 -I /usr/local/lib/uptimefinch/host.py capture
   restic backup --quiet --tag uptimefinch platform.sqlite host
 )
-touch last-success
+mv -Tf "$scratch/capture-time" last-success

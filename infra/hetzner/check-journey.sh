@@ -21,15 +21,17 @@ import {request} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 import {existsSync,statSync} from 'node:fs';
 import assert from 'node:assert/strict';
-async function check(name,host,path,status,expected='') {
+async function check(name,host,path,status,expected='',data) {
   const socketPath='/run/uptimefinch-journey'+(name==='bulletin'?'-bulletin':'')+'/'+name+'.sock';
   for(let i=0;i<200 && !existsSync(socketPath);i++)await wait(100);
   assert.equal(statSync(socketPath).mode & 0o077,0);
   const response=await new Promise((resolve,reject)=>{
-    const req=request({socketPath,path,headers:{host,'x-real-ip':'192.0.2.1'},agent:false},resolve);
+    const headers={host,'x-real-ip':'192.0.2.1'};
+    if(data)Object.assign(headers,{'content-type':'application/x-www-form-urlencoded',origin:'http://'+host});
+    const req=request({socketPath,path,method:data?'POST':'GET',headers,agent:false},resolve);
     req.on('error',reject);
     req.setTimeout(3000,()=>req.destroy(new Error('timeout')));
-    req.end();
+    req.end(data);
   });
   assert.equal(response.statusCode,status);
   let body='';
@@ -37,6 +39,7 @@ async function check(name,host,path,status,expected='') {
   assert.ok(body.includes(expected));
 }
 await check('management','localhost:8897','/signup?lang=tr&plan=scale',200,'Hesabınızı oluşturun');
+await check('management','localhost:8897','/signin',422,'','email=preview%40example.test');
 const {readFileSync}=await import('node:fs');
 for(const transport of ['tcp','tcp6']){
   const table=readFileSync('/proc/net/'+transport,'utf8');

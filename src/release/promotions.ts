@@ -4,6 +4,7 @@ import { randomToken, safeEqualText } from '../lib/crypto.ts';
 import { PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import {
+  translateDraft,
   account,
   body,
   button,
@@ -96,6 +97,33 @@ function campaignStatus(c: Context, store: Store, p: Campaign, user: Actor) {
   if (p.ends <= store.now) return tr('Expired', 'Süresi doldu');
   return `<details><summary>${tr('Stop new redemptions', 'Yeni kullanımları durdur')}</summary>${form(c, '/promotions', hidden('id', p.id) + button(tr('Revoke permanently', 'Kalıcı olarak iptal et'), 'revoke', true), user)}</details>`;
 }
+function correctPromotion(c: Context, store: Store, user: Actor, f: URLSearchParams) {
+  const tr = t(c);
+  const language = translateDraft(c, user, '/promotions', 'translate', f, [
+    'label',
+    'kind',
+    'amount',
+    'plan',
+    'starts',
+    'ends',
+    'uses',
+    'people',
+    'per',
+    'recipient',
+  ]);
+  return c.html(
+    page(
+      c,
+      'admin',
+      tr('Review the promotion', 'Kampanyayı kontrol edin'),
+      campaignForm(c, store, user, f),
+      user,
+      false,
+      language
+    ),
+    422
+  );
+}
 function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchParams) {
   const tr = t(c);
   const read = (key: string, defaultValue = '') => draft?.get(key) ?? defaultValue;
@@ -186,6 +214,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     check(user.roles.includes('promotions'), 403);
     fresh(user, store);
     store.limit('issue', user.id, 30);
+    if (action === 'translate') return correctPromotion(c, store, user, f);
     if (action === 'revoke') {
       const id = field(f, 'id');
       db.transaction(() => {
@@ -272,10 +301,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
       );
     } catch (error) {
       if (!(error instanceof AppError) || error.status !== 422) throw error;
-      return c.html(
-        page(c, 'admin', tr('Review the promotion', 'Kampanyayı kontrol edin'), campaignForm(c, store, user, f), user),
-        422
-      );
+      return correctPromotion(c, store, user, f);
     }
   });
   management.post('/redeem', async (c) => {

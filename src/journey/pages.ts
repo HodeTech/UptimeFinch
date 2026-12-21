@@ -469,7 +469,7 @@ export class Pages {
         ensure(item);
         c.labels = item.labels;
       });
-      ensure(JSON.stringify(expected) === JSON.stringify(update), 409);
+      ensure(JSON.stringify(expected) === JSON.stringify(update), 422);
       ensure(en === update.page.titles.en && tr === update.page.titles.tr, 409);
     }
     ensure(locale === 'en' || locale === 'tr');
@@ -573,28 +573,23 @@ export class Pages {
     const a = this.ops.apps.get(id);
     if (!a.page || this.ops.apps.retired?.(id)) return;
     const env = this.runtime.stores.environment('env-' + id);
-    for (const pending of this.db.all<Proposal>(
-      "SELECT * FROM page_proposals WHERE id=? AND applied IS NULL AND kind IN ('article','appearance','sender','abandon') AND expires>0",
-      [id]
-    )) {
-      const receipt = env.get<{ applied: number; reviewer: string }>(
-        'SELECT reviewer,applied FROM journey_effects WHERE page_id=? AND request=?',
-        [a.page, pending.request]
-      );
-      if (receipt)
-        this.db.transaction(() => {
-          if (
-            this.db.run('UPDATE page_proposals SET applied=? WHERE request=? AND applied IS NULL', [
-              receipt.applied,
-              pending.request,
-            ]).changes
-          ) {
-            if (pending.kind === 'sender' || pending.kind === 'abandon')
-              this.recordControl(pending, receipt.reviewer, receipt.applied);
-            this.ops.apps.accounts.event(receipt.reviewer, 'page.' + pending.kind, pending.request);
-          }
-        });
-    }
+    this.db.transaction(()=>{
+      const requests=this.db.all<{request:string}>(
+        "SELECT request FROM page_proposals WHERE id=? AND applied IS NULL AND kind IN ('article','appearance','sender','abandon') AND expires>0",[id]);
+      if(!requests.length)return;
+      const receipts=env.all<{request:string;applied:number;reviewer:string}>(
+        'SELECT request,reviewer,applied FROM journey_effects WHERE page_id=? AND request IN (SELECT value FROM json_each(?))',
+        [a.page,JSON.stringify(requests.map(r=>r.request))]);
+      for (const receipt of receipts){
+        const pending=this.db.get<Proposal>('UPDATE page_proposals SET applied=? WHERE request=? AND id=? AND applied IS NULL RETURNING *',
+          [receipt.applied,receipt.request,id]);
+        if(!pending)continue;
+        if(pending.kind==='sender'||pending.kind==='abandon')this.recordControl(pending,receipt.reviewer,receipt.applied);
+        this.ops.apps.accounts.event(receipt.reviewer,'page.'+pending.kind,pending.request);
+      }
+      this.db.run(`UPDATE page_proposals SET expires=0 WHERE id=? AND applied IS NULL AND expires>0 AND expires<=?
+        AND kind IN ('article','appearance','sender','abandon')`,[id,this.ops.now]);
+    });
   }
   private privacyStore(id: string, s: Session) {
     ensure(
@@ -873,7 +868,8 @@ export class Pages {
       this.nextRetention = this.ops.now + 60 * minute;
       try {
         this.db.run(`UPDATE page_proposals SET payload='' WHERE payload<>'' AND kind IN ('article','appearance','import')
-          AND (expires<=? OR id IN (SELECT id FROM contracts WHERE state='closed'))`,[this.ops.now - 30*86400000]);
+          AND (id IN (SELECT id FROM contracts WHERE state='closed') OR (expires<=? AND NOT EXISTS
+            (SELECT 1 FROM local_imports i WHERE i.id=page_proposals.id AND i.request=page_proposals.request AND i.reversed IS NULL)))`,[this.ops.now - 30*86400000]);
         this.runtime.audit.retain();
         this.runtime.archives.retainRetired();
       } catch {

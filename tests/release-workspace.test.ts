@@ -30,7 +30,13 @@ async function workspace(t: TestContext) {
   const owner = await signIn('management', 'owner@one.test'),
     reviewer = await signIn('admin', 'alice@one.test'),
     operator = await signIn('admin', 'bo@two.test');
-  store.config.hosts = [setup.host, 'status.example.org', 'other.example.com', 'status.example.net'];
+  store.config.hosts = [
+    setup.host,
+    'status.second.example.org',
+    'status.example.org',
+    'other.example.com',
+    'status.example.net',
+  ];
   store.config.prove = async () => true;
   async function apply(host = setup.host, actor = owner, id = '', version = '0') {
     const document = JSON.stringify({ ...setup, host });
@@ -111,7 +117,7 @@ test('strict setup, independent review, revalidation and platform terms survive 
     document: JSON.stringify({ ...setup, host: 'other.example.com' }),
   });
   assert.equal(blocked.status, 422);
-  assert.match(await blocked.text(), /existing platform owner/u);
+  assert.match(await blocked.text(), /domain in your invitation/u);
   assert.equal(db.all('SELECT 1 FROM platforms').length, 1);
   assert.equal(getPage(store, id).contract?.trialEnd, store.now + 15 * day);
 });
@@ -137,6 +143,55 @@ test('review captures one trial instant and a damaged setup cannot block withdra
   assert.equal(await refreshOne(store), 'unconfirmed');
   assert.ok(publishOne(store, dir));
   assert.throws(() => readFileSync(file), { code: 'ENOENT' });
+});
+test('a recoverable setup error keeps the existing page, draft and correction field on language change', async (t) => {
+  const { apply, owner } = await workspace(t);
+  const id = await apply();
+  const fields = {
+    id,
+    version: '1',
+    action: 'preview',
+    plan: 'team',
+    host: setup.host,
+    title: 'Retained draft',
+    services: 'API\nAPI',
+    show_en: 'on',
+    primary: 'en',
+    color: 'forest',
+  };
+  const result = await owner.post('/setup?lang=tr', fields);
+  assert.equal(result.status, 422);
+  const text = await result.text();
+  assert.match(text, /farklı hizmet adları/u);
+  assert.match(text, /name="services" aria-invalid="true" aria-describedby="setup-error"/u);
+  const form = text.split('action="/setup?lang=en">')[1]!.split('</form>')[0]!;
+  assert.equal(get(form, 'id'), id);
+  assert.equal(get(form, 'title'), fields.title);
+  assert.equal(get(form, 'version'), '1');
+  assert.equal(get(form, 'services'), fields.services);
+});
+test('member registration cannot reserve the namespace and concurrent publication cannot erase DNS withdrawal', async (t) => {
+  const { activate, store, owner, signIn, advance } = await workspace(t);
+  const member = await signIn('management', 'customer@one.test');
+  assert.equal((await member.get('/setup')).status, 403);
+  assert.equal((await member.post('/setup', { action: 'import', document: JSON.stringify(setup) })).status, 403);
+  const id = await activate();
+  advance(11 * minute);
+  store.config.prove = async () => {
+    const written = await owner.post('/manage', {
+      id,
+      version: '2',
+      action: 'publish',
+      kind: 'notice',
+      service: 'API',
+      text_en: 'Message',
+      text_tr: 'Duyuru',
+    });
+    assert.equal(written.status, 303);
+    return false;
+  };
+  assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.equal(getPage(store, id).r.verified, 0);
 });
 test('concurrent correction during DNS validation invalidates the old decision', async (t) => {
   const { apply, approve, owner, store } = await workspace(t);
@@ -180,6 +235,9 @@ test('permission checks, complete visible languages, atomic publication and inde
   writeFileSync(file, JSON.stringify({ ...JSON.parse(snapshot), languages: ['en', 'unknown'] }));
   assert.equal((await read.request(url)).status, 503);
   const partial = JSON.parse(snapshot);
+  const reversed = { ...partial, items: [partial.items[0], { ...partial.items[0], id: 2 }] };
+  writeFileSync(file, JSON.stringify(reversed));
+  assert.equal((await read.request(url)).status, 503);
   delete partial.items[0].translations.tr;
   writeFileSync(file, JSON.stringify(partial));
   assert.equal((await read.request(url)).status, 503);
@@ -320,7 +378,7 @@ test('one winner for competing grants and retries, separate service credit from 
 test('distinct verified accounts and per-person budgets are enforced separately', async (t) => {
   const { signIn, activate, issue, confirm, preview } = await campaigns(t);
   const other = await signIn('management', 'other@one.test');
-  const second = await activate('status.example.org', other);
+  const second = await activate('status.second.example.org', other);
   const third = await activate('status.example.net');
   const code = await issue({ recipient: '', uses: '2', people: '1', per: '2' });
   assert.equal((await (await confirm(code))()).status, 303);
@@ -388,7 +446,7 @@ test('changing an approved host stops publication and stale drafts need review',
 test('per-account cap still leaves capacity for a different principal', async (t) => {
   const { signIn, activate, issue, confirm, preview } = await campaigns(t);
   const other = await signIn('management', 'other@one.test');
-  const second = await activate('status.example.org', other);
+  const second = await activate('status.second.example.org', other);
   const third = await activate('status.example.net');
   const code = await issue({ recipient: '', uses: '2', people: '2', per: '1' });
   assert.equal((await (await confirm(code))()).status, 303);

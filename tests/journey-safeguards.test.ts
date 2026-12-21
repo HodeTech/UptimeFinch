@@ -123,6 +123,24 @@ test('A staged reservation cannot block the active account at renewal', async (t
   assert.equal(apps.db.get('SELECT 1 FROM terms WHERE id=?', [b.id]), undefined);
 });
 
+test('A shared checkout cannot be split by sponsoring another page', async (t) => {
+  const { activate, billing, ops, apps, runtime, submit, clock } = await setup(t);
+  const a = await activate('first-scope.test', 'scale');
+  const b = submit(a.owner, 'second-scope.test');
+  apps.attest(b.id, b.version, b.domain, apps.term(a.id).party, b.id, 'pass');
+  apps.approve(b.id, b.version, b.digest, apps.evidence(b)!, 'first', 'second');
+  runtime.registry.addPlacementSlot('next-scope');
+  apps.place(b.id, 'second');
+  for (const id of [a.id, b.id]) ops.db.run("INSERT INTO memberships VALUES(?,?,'billing')", [id, a.owner]);
+  const quote = billing.quote(a.id, a.owner);
+  billing.accept(a.id, quote.invoice, a.owner);
+  assert.throws(() => billing.sponsor(b.id, 'fixture-ref', 'fixture-owner', 'fixture-review', clock() + 30 * DAY_MS), {
+    status: 409,
+  });
+  assert.equal(billing.simulate(a.id, quote.invoice, 'settled', 1), 'applied');
+  assert.equal(billing.state(b.id).source, quote.invoice);
+});
+
 test('An additional sponsored page shares the original deadline, usage and independent bulletin', async (t) => {
   const { activate, billing, ops, apps, advance, clock, runtime, submit, session, pages } = await setup(t);
   const initial = await activate('sponsor.test', 'scale');
@@ -183,6 +201,12 @@ test('A private article and editable manifest survive failed validation', async 
   const manifest = await post({ action: 'manifest', document: '{"title":"A & B"' });
   assert.equal(manifest.status, 422);
   assert.match(await manifest.text(), /A &amp; B/u);
+  const immutable = JSON.parse(apps.get(one.id).manifest);
+  immutable.productName = 'Invalid product';
+  immutable.page.titles.en = 'Retain this title';
+  const invalid = await post({ action: 'manifest', document: JSON.stringify(immutable) });
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /Retain this title/u);
   assert.ok(!apps.db.get('SELECT 1 FROM page_proposals'));
 });
 

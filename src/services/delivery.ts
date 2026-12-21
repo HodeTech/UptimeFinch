@@ -234,6 +234,7 @@ export class Delivery {
       }
       db.run(`UPDATE delivery_intents SET state='expired',reason='time-limit',updated_at=? WHERE state='pending' AND reason IS NOT 'release-refusal' AND expires_at<=?`, [now, now]);
     });
+    this.reconcileLeases(db,envId,info.orgId);
     this.releaseRefusals(db, info.orgId);
   }
 
@@ -274,6 +275,25 @@ export class Delivery {
     return processed;
   }
 
+  // A registry reservation is committed first. After an interrupted environment commit,
+  // only an unchanged attempt counter proves that no lease was granted for that charge.
+  private reconcileLeases(db:Database,envId:string,orgId:string) {
+    const registry=this.stores.registry;
+    registry.transaction(()=>{
+      const leases=registry.all<{message_id:string;prior_attempts:number}>(
+        'SELECT message_id,prior_attempts FROM pending_mail_leases WHERE env_id=?',[envId]);
+      if(!leases.length)return;
+      db.transaction(()=>{
+        for(const lease of leases){
+          const unsent=db.get(`SELECT 1 FROM delivery_intents WHERE id=? AND attempts=?
+            AND state IN ('pending','expired','rejected','cancelled','suppressed')`,[lease.message_id,lease.prior_attempts]);
+          if(unsent)registry.run('DELETE FROM mail_reservations WHERE message_id=? AND org_id=?',[lease.message_id,orgId]);
+          registry.run('DELETE FROM pending_mail_leases WHERE message_id=?',[lease.message_id]);
+        }
+      });
+    });
+  }
+
   private acceptableReceipt(db:Database,row:LedgerRow,receipt:string) {
     return isContractId(receipt) && !db.get('SELECT id FROM delivery_intents WHERE receipt=? AND id<>?', [receipt,row.id]);
   }
@@ -291,7 +311,7 @@ export class Delivery {
     } else if (result.state === 'temporary' && row.attempts <= RETRIES.length) {
       const delay = RETRIES[row.attempts - 1]! * MINUTE_MS;
       const due = retryAt(current, delay, result.retryAfter);
-      if (!finalize("state=?,due_at=?,lease_until=NULL,reason='release-refusal'", [due < row.expires_at ? 'pending' : 'expired', due])) return false;
+      if (!finalize("state=?,due_at=?,lease_until=NULL,reason='release-refusal'", [retryState(due,row.expires_at), due])) return false;
       release = true;
     } else if (result.state === 'rejected' || result.state === 'temporary') {
       if (!finalize("state='rejected',lease_until=NULL,reason='release-refusal'", [])) return false;
@@ -359,6 +379,9 @@ export class Delivery {
       db.run("UPDATE delivery_intents SET state='rejected',reason='monthly-mail-limit',updated_at=? WHERE id=?", [now, row.id]);
       return 'skipped';
     }
+    this.stores.registry.run(`INSERT INTO pending_mail_leases
+      SELECT message_id,?,? FROM mail_reservations WHERE message_id=? AND org_id=?`,
+      [envId,row.attempts,row.id,page.scope.orgId]);
     const title = subscriber.lang === 'tr' ? page.page.title_tr : page.page.title_en;
     const pageUrl = `${publicOrigin(this.stores.config, binding.hostname)}/?lang=${subscriber.lang}`;
     if (!db.run(`UPDATE delivery_intents SET state='dispatching',attempts=attempts+1,lease_until=?,suppression_digest=?,updated_at=?
@@ -432,6 +455,7 @@ export class Delivery {
 
 }
 
+function retryState(due:number,expires:number){return due<expires?'pending':'expired';}
 function retryAt(now:number,delay:number,retryAfter?:number) {
   return Math.max(now+delay+randomInt(Math.floor(delay/5)+1),Number.isSafeInteger(retryAfter)?retryAfter!:0);
 }

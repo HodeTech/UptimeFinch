@@ -111,6 +111,7 @@ function checkReleasePage(name, file, lang) {
   assert.doesNotMatch(page,/\/signup|HTTP check|daily history|verified subscriptions|doğrulanmış abonelik|JSON feed|365 days|günlük hizmet geçmişi/iu);
   if (name === 'contact') {
     assert.match(page, /method="post" action="\/contact\?lang=/);
+    assert.ok(page.includes('<option value="general" selected>'));
     assert.doesNotMatch(page, /type="file"|multipart/);
   }
   if (name === 'pricing') {

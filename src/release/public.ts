@@ -153,15 +153,16 @@ function budget(rate: number, burst: number, capacity: number) {
 }
 type Rendered = { html: string; tag: string };
 type Projection = { snapshot: Snapshot; views: Map<Language, Rendered> };
+function orderedNotice(s: Snapshot, n: Notice, i: number) {
+  return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
+}
 function validItems(s: Snapshot) {
   return (
     Array.isArray(s.items) &&
     s.items.length <= 80 &&
     s.items.every(
-      (n) =>
-        n &&
-        Number.isSafeInteger(n.id) &&
-        n.id > 0 &&
+      (n, i) =>
+        orderedNotice(s, n, i) &&
         kinds.includes(n.kind) &&
         s.services.includes(n.service) &&
         Number.isSafeInteger(n.at) &&

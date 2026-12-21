@@ -352,8 +352,16 @@ export class Archives {
   // Retired environments no longer receive scheduled archive captures or active-workspace ticks.
   retainRetired(): void {
     const now = this.source.config.clock();
-    for (const { env_id } of this.source.registry.all<{ env_id: string }>(
-      'SELECT env_id FROM environment_retirements WHERE cleaned_at IS NOT NULL')) {
+    for (const { env_id,cleaned_at } of this.source.registry.all<{ env_id: string;cleaned_at:number }>(
+      'SELECT env_id,cleaned_at FROM environment_retirements WHERE cleaned_at IS NOT NULL')) {
+      if(cleaned_at<=now-7*DAY_MS){
+        this.fenceRetirement(env_id);
+        const dir=this.directory(env_id);
+        fs.rmSync(path.join(dir,'latest.json'),{force:true});
+        for(const name of fs.readdirSync(dir)){
+          if(/^archive-[0-9]+\.enc$/u.test(name))fs.rmSync(path.join(dir,name),{force:true});
+        }
+      }
       const db = this.source.environment(env_id);
       db.transaction(() => {
         retainDelivery(db, now);

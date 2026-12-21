@@ -23,7 +23,9 @@ const store = new Store(':memory:', {
   secret: randomToken(),
   from: 'sender@example.test',
   staff: [staff, second].map((p) => ({ ...p, roles: [...p.roles] })),
-  customers: [{ email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' }],
+  customers: [
+    { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
+  ],
 });
 const dir = mkdtempSync(tmpdir() + '/uf-ui-');
 const status = reader(dir, store.clock, store.config.hosts);
