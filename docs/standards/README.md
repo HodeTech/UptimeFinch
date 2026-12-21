@@ -13,4 +13,4 @@
 | Documentation | Keep stable IDs, one definition per rule and a readable explanation for each diagram. Check links, headings, example parsing, assumptions, source date and pricing. Never report a planned test as passed. |
 | Review | Require an independent reviewer for production access, privacy, delivery, measurement or recovery changes. Record affected owners and a redacted decision. Resolve release blockers before enabling the path. |
 
-Use the [change record](../templates/change.md) to capture evidence and the [release gates](../roadmap/verification.md) for integration scope.
+Use the [change record](../templates/change.md) to capture evidence and the [release gates](../evidence/verification.md) for integration scope.

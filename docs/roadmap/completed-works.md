@@ -1,0 +1,71 @@
+# Completed work
+
+[Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
+
+**Through 21 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+
+## Packaged pilot and user experience
+
+| Delivered | Result and scope | Evidence |
+| --- | --- | --- |
+| S5–S6 · 21 Dec | Reviewed on development. Restored full-scene artwork, finder and comparison, preserved offer across enrollment, improved guide, setup, portal navigation, concurrent reports and accessible history. Approval state follows the current reviewer and revision. | [S5](../evidence/master-release.md#s5--post-merge-experience-review--2026-12-21) through `a3f2283`. [S6](../evidence/master-release.md#s6--pricing-portals-and-service-history--2026-12-21) `c8ba6cf` → `f33d6af` → `cb73af1`. 271 tests, 13 website tests, 42 automated accessibility scans and 156 layout checks locally. |
+| PR 2 · 21 Dec | Merged into Master `87787ee`. Private CX33 installation recorded. S5/S6 are later development changes. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
+| S4 · 21 Dec | Reviewed complete Sonar report, resolved reported quality issues and improved package checks. The recorded quality gate at `d523a5c` applies to that revision. | [S4 assessment](../evidence/master-release.md#s4--full-sonarcloud-review-on-pr-2) |
+| S3 | Packaged reader and writer, Caddy and service configuration, controlled Master deployment workflow, diagnostics, alert rules, backup, recovery quarantine and rollback rehearsed locally. | [S3 evidence](../evidence/master-release.md#s3-working-record) |
+| S2 | Guided and strict JSON setup, DNS review, two approvals, domain-bound trial, roles, translations, manual announcements, corrections, page options, campaign grants and independent reader process. | [S2 evidence](../evidence/master-release.md#s2-working-record) |
+| S1 | Bilingual website, invitation flow, verified customer and staff access, text-only contact, scoped inbox, durable mail and searchable help. | [S1 evidence](../evidence/master-release.md#s1-working-record) |
+
+The [production package](../../scripts/package-release.mjs) omits the following standalone implementations. A page displaying a manual report does not demonstrate live measurements, visitor mail or settlement.
+
+## Engineering deliveries
+
+**21 Dec · local · [review commits](../evidence/production-evidence.md#review-history)**
+
+| Delivery | Completed in isolation |
+| --- | --- |
+| A1 | Compared local D1 and PostgreSQL fixtures. Tested duplicate activation, competing jobs, trial protection, publication during replay and scoped recovery. |
+| A2–A3 | Exercised issuer and subject linking with a local identity adapter, assurance time, role filtering, plan preservation, navigation and invoice paging. |
+| A4–A5 | Built isolated staging, supervision, bulletin availability and the ordered offline acceptance register. Tested holds across dependent stages. |
+| A3 follow-up | Recovered bilingual application errors, imported dependencies, address conflicts, long labels and resubmission across the mounted portal routes. |
+
+The [results by A-level ID](../evidence/production-evidence.md#deliverables-and-open-work) preserve measurements and limitations. No A1–A5 hosted exit was awarded by these runs.
+
+## Customer journey candidate
+
+**20–21 Dec · local · [case outcomes and review history](../evidence/journey-evidence.md)**
+
+- **P1 · J01–J02.** All plan and language handoffs, return and resume, email code, QR and manual setup, expiry, recovery and session rotation. Generated LCOV and retained the CI artifact.
+- **P2 · J03–J05.** Wizard and JSON revisions, private previews, proof and trial matching, preserved drafts, applicant-only correction and resubmission.
+- **P3 · J06–J07.** Review queue, rejected stale decisions, interrupted placement, term origin, adjustment bounds and deduplicated reminders.
+- **P4 · J08–J10.** Team and custodian grants, two isolated readers, appearance, producer controls, multi-service drafts, publication, corrections, audience rules and delivery rehearsals.
+- **P5 · J11–J14.** Portfolio roles, support cases, mock billing and reconciliation, recovery, scoped export, reversible private archive import and retirement.
+- **P6–P7 · J15–J16 controls.** Validated the evidence format, ordering, expiry and hold behavior. Exercised both sponsor manifests and simulator. External checks remain in [phase 06](phase06-continuity-and-production-acceptance.md).
+
+## Commercial reference and first private deployment
+
+**20 Dec · [five deliveries with both reviews](../evidence/commercial-implementation.md#local-review-evidence)**
+
+1. Reserved tenant capacity and hostnames and resumed partially completed private placement.
+2. Separated customer and workforce processes, sessions, MFA, grants, setup and approval.
+3. Exercised two zero-charge Scale agreements, usage limits, Team lifecycle, paid failure and transfer preview locally.
+4. Recorded scoped fixture signals without contaminating M1 or affecting another organization.
+5. Built bilingual branded groups, subscription pages, links, conflict recovery and narrow no-script views.
+
+PR 1 merged after quality checks. [Helsinki UAT evidence](../reviews/helsinki-uat-2026-12-20.md) records the earlier private reader, customer portal and back office at `ec6216f`. [Journey review](../reviews/customer-journey.md), [portal review](../reviews/portal-experience.md) and [site guide](../../website/README.md) cover subsequent local walkthroughs. The old preview dispatch has been retired.
+
+## Original pilot tasks
+
+**19–20 Dec · all 25 ST tasks implemented locally in eight deliveries.** See [historical dependencies and effort](../evidence/pilot-register.md), [reproducible evidence](../evidence/implementation-evidence.md) and [manifest follow-ups](../evidence/implementation-evidence.md#integration-manifest--2026-12-20). The checks used synthetic accounts, addresses, outcomes and approvals.
+
+| Step | Closed IDs | Delivered result |
+| --- | --- | --- |
+| 1 · Foundation | ST-00-01, ST-00-02, ST-00-03 | Scope and decision review, hosting comparison design, deterministic M1 and private contract vectors. |
+| 2 · Publication | ST-01-01, ST-01-02, ST-01-03, ST-01-04 | Scoped registry, audit and grants, reader, independent staff MFA, publish, conflict and correction workflow. |
+| 3 · Observation | ST-02-01, ST-02-02, ST-02-03 | Scoped intake, two observer fixtures, ordered evaluation, explicit gaps, case deduplication and internal release. |
+| 4 · Relavium | ST-03-01, ST-03-02, ST-03-03 | Mapped labels, exporter, gateway and family disruption with unaffected controls. |
+| 5 · History and consent | ST-04-01, ST-04-02 | Bilingual history, planned maintenance, verified service preferences, withdrawal and deletion. |
+| 6 · Operations | ST-04-03, ST-04-04, ST-04-05 | Delivery and feedback sink, host checks, watchdog, separate bulletin, archival and restoration. |
+| 7 · Qualification | ST-05-01, ST-05-02, ST-05-03, ST-05-04 | Modeled H1–H7, combined and reverse loss, local accessibility and isolation, synthetic opening and rollback only. |
+| 8 · Reuse | ST-06-01, ST-06-02, ST-06-03 | First-period simulation, LearnStack coarse cohort, suppression, onboarding and resumable retirement. |
+
+**Source history.** The pre-consolidation tree is available at `12efe2a:docs/roadmap`. Foundation, pilot and reuse field obligations continue in phases 02 and 06. The old risk register is represented by failure tests and reversal instructions in each phase. The [current register](current.md#acceptance-register) retains the 19 unresolved commercial decisions.

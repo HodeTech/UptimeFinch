@@ -59,4 +59,4 @@ Rechecked LearnStack `730ee8a8e0d7` read-only, including the Phase 08c admission
 
 The source gate withholds the full affected series-minute when collection is incomplete, fewer than five institutions supply eligible outcomes or one contributes more than half. It applies to all education traffic in this fixture. Missing buckets remain unknown. No institution or operation identifier enters the v1 envelope, receipt identity or UptimeFinch store. The proposed guard still needs privacy review before processing actual classroom data. LearnStack owns any future mapping from authenticated callbacks and playback events to these internal outcomes.
 
-Use the [first-period review](../roadmap/reuse.md) and [scope-specific retirement procedure](onboarding.md#local-retirement-rehearsal) before widening the audience. The evaluator and public v1 required no product-specific change.
+Use the [first-period review](../roadmap/phase06-continuity-and-production-acceptance.md#ordered-release-decisions) and [scope-specific retirement procedure](onboarding.md#local-retirement-rehearsal) before widening the audience. The evaluator and public v1 required no product-specific change.

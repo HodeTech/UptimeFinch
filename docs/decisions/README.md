@@ -19,4 +19,4 @@
 | [ADR-13](13-production-runtime.md) | Proposed portable production runtime, operating boundaries and decision criteria for comparison with edge hosting |
 | [ADR-14](14-cx33-release.md) | Production package and single-host operating limits |
 
-Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md), [implementation evidence](../roadmap/implementation-evidence.md) and [task register](../roadmap/tasks.md).
+Use a successor for changed accepted decisions. Follow the [implementation workflow](../roadmap/current.md#implementation-and-review) and link validation evidence from the [completion record](../roadmap/completed-works.md).

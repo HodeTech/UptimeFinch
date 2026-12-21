@@ -1,6 +1,6 @@
 # Monthly operating model
 
-**For the owner and capacity reviewer · USD, 2026-12-19.** Can the pilot fit the $15 allowance? The proposed dedicated account model gives **$13.23** before tax, staffing, domain purchases and inference. Only $1.77 remains. Reprice before authorization, especially small hosts, identity, subscriber volume and fallback eligibility. [Delivery effort](../roadmap/README.md) is separate.
+**For the owner and capacity reviewer · USD, 2026-12-19.** Can the pilot fit the $15 allowance? The proposed dedicated account model gives **$13.23** before tax, staffing, domain purchases and inference. Only $1.77 remains. Reprice before authorization, especially small hosts, identity, subscriber volume and fallback eligibility. [Delivery effort](../evidence/pilot-register.md#original-pilot-estimates) is separate.
 
 The [commercial cost review](commercial-costs.md) covers supported staging, pooled customer workloads, separate recovery, fees and recurring support. Use it for commercial price tests and procurement proposals. This page documents the narrower pilot estimate.
 

@@ -1,5 +1,7 @@
 # CX33 delivery log
 
+> Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
+
 **2026-12-21 · development · start c69a39b · target Master.** Resume here after any handoff. Work stays on development. The owner will review the PR before merge and deployment. Keep customer records, credentials, payment data, staff details and host access out of repository data. [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
 
 ## Current review

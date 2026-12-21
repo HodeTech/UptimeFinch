@@ -66,4 +66,4 @@ The follow-up builds redirects from the authorized workspace, confines the reade
 3. The local fixture uses private handoff files and SQLite audit guards. Production still needs independent identity and recovery authority, external audit retention, provider feedback, qualified proxy identity, capacity and joint release evidence. Two mutually dependent operators losing access together require independent recovery. Keep the workspace closed if ownership or quorum cannot be established.
 4. Some advanced staff operations and the editorial workspace still use English. Complete bilingual review, representative assistive-technology trials and comprehension checks before claiming full accessibility or language coverage. The browser checks exercise selected journeys. They provide no coverage percentage or proof of every concurrency interleaving.
 
-See the [commercial roadmap](../roadmap/commercial-readiness.md) and [production verification matrix](../roadmap/verification.md).
+See the [commercial roadmap](../roadmap/current.md#acceptance-register) and [production verification matrix](../evidence/verification.md).

@@ -1,6 +1,8 @@
 # Production engineering evidence
 
-**2026-12-21 Istanbul · development.** Local engineering started from `9ed8b02`. The four deliveries below support [A1–A5](production-architecture.md). Each had two independent rounds with two new reviewers in each round. No phase has reached its production exit. The [commercial checklist](commercial-readiness.md#delivery-phases) retains 19 open rows. The [previous deployment record](../reviews/helsinki-uat-2026-12-20.md) still identifies the fixed test release as `ec6216f`. No new deployment or provider change was made.
+> Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
+
+**2026-12-21 Istanbul · development.** Local engineering started from `9ed8b02`. The four deliveries below support [A1–A5](../roadmap/current.md#traceability). Each had two independent rounds with two new reviewers in each round. No phase has reached its production exit. The [commercial checklist](../roadmap/current.md#acceptance-register) retains 19 open rows. The [previous deployment record](../reviews/helsinki-uat-2026-12-20.md) still identifies the fixed test release as `ec6216f`. No new deployment or provider change was made.
 
 ## What can run now
 
@@ -19,7 +21,7 @@
 
 ## Deliverables and open work
 
-Each row describes the evidence available now. The last column belongs to the lead named in the [phase plan](production-architecture.md#start-here). Original [pilot tasks](tasks.md) and [journey checks](journey-evidence.md) retain their original scope.
+Each row describes the evidence available now. The last column belongs to the lead named in the [phase plan](../roadmap/current.md#traceability). Original [pilot tasks](pilot-register.md) and [journey checks](journey-evidence.md) retain their original scope.
 
 | ID | Observed locally | Work still required |
 | --- | --- | --- |

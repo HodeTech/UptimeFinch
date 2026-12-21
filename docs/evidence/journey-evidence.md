@@ -1,6 +1,8 @@
 # Customer journey evidence
 
-**Local candidate · 2026-12-20 · development · code revision `2e25548`.** Use [the phase checklist](commercial-readiness.md#delivery-phases) for remaining actions, [the runbook](../runbooks/journey.md) to reproduce and [the matrix](verification.md#commercial-journey-cases) for the complete acceptance conditions. The last recorded Helsinki deployment remains [`ec6216f`](../reviews/helsinki-uat-2026-12-20.md). It has operator-created accounts and a fixed reader. No new build was deployed.
+> Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
+
+**Local candidate · 2026-12-20 · development · code revision `2e25548`.** Use [the phase checklist](../roadmap/current.md#acceptance-register) for remaining actions, [the runbook](../runbooks/journey.md) to reproduce and [the matrix](verification.md#commercial-journey-cases) for the complete acceptance conditions. The last recorded Helsinki deployment remains [`ec6216f`](../reviews/helsinki-uat-2026-12-20.md). It has operator-created accounts and a fixed reader. No new build was deployed.
 
 ## What was exercised
 
@@ -42,7 +44,7 @@ The second round for P4–P7 included two completed reviews and findings from an
 2. Integrate isolated observation workers, domain custody, certificate lifecycle, measured sources, privileged recovery and a dynamic reader. Confirm customer and operator tasks on that environment with representative participants. Recheck portfolio volumes, field permissions, exports, assistance and queue behavior. Qualify controlled migration into active history and independent subscriber consent transfer before offering either.
 3. Capture the two product integrations in order under separate approvals. Confirm privacy, operational coverage, outside observations, restoration, actual costs and sender results for each. Obtain the seller and provider inputs for sandbox implementation. The simulator and local agreement do not supply a provider or a tax decision.
 
-The controlling dependencies, assigned roles and exit conditions are in the [19 outstanding checklist rows](commercial-readiness.md#delivery-phases). The [offline register](../../src/journey/qualification.ts) only checks the order and completeness of submitted evidence.
+The controlling dependencies, assigned roles and exit conditions are in the [19 outstanding checklist rows](../roadmap/current.md#acceptance-register). The [offline register](../../src/journey/qualification.ts) only checks the order and completeness of submitted evidence.
 
 ## Runtime comparison and quality follow-up
 
@@ -69,4 +71,4 @@ For an authorized switch to CI analysis, configure the project and organization 
 | R15 restricted audiences and additional destinations | Defer. The pilot reader is public data and the sender is synthetic. A separate private reader and audience revocation model are required. | A named buyer, private audience model, deletion plan and independently tested destination are available. |
 | R16 extensions | Defer performance charts, embeds, connectors, expanded branding and advanced Scale options. There is no measured buyer demand or approved marginal cost. Keep unknown periods and bilingual labels visible. | Record the buying decision unlocked, signal quality, integration maintenance owner, privacy cost and a measured support and margin budget for each feature. |
 
-These decisions preserve the [pilot feature order](commercial-readiness.md#feature-order). A later buyer request can change the order with evidence.
+These decisions preserve the [pilot feature order](../roadmap/current.md#acceptance-register). A later buyer request can change the order with evidence.

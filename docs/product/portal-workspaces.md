@@ -1,6 +1,6 @@
 # Management and admin workspaces
 
-**Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../roadmap/verification.md#commercial-journey-cases) for acceptance. These capabilities are planned beyond the [current release](../reviews/helsinki-uat-2026-12-20.md).
+**Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. These capabilities are planned beyond the [current release](../reviews/helsinki-uat-2026-12-20.md).
 
 ## Shared interaction design
 

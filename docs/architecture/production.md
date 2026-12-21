@@ -1,6 +1,6 @@
 # Production architecture for UptimeFinch
 
-**Design proposal · 2026-12-21.** [ADR-13](../decisions/13-production-runtime.md) explains the preferred portable design and alternatives. [A1–A5](../roadmap/production-architecture.md) defines when to build and verify it. The [commercial checklist](../roadmap/commercial-readiness.md#delivery-phases) owns release acceptance.
+**Design proposal · 2026-12-21.** [ADR-13](../decisions/13-production-runtime.md) explains the preferred portable design and alternatives. The [engineering map](../roadmap/current.md#traceability) defines when to build and verify it. The [commercial checklist](../roadmap/current.md#delivery-phases) owns release acceptance.
 
 ## Current baseline and target
 
@@ -103,7 +103,7 @@ Publish immutable sanitized bilingual snapshots from a committed revision. Switc
 
 Retain static marketing HTML, optimized responsive illustrations, local fonts, deferred small scripts and scoped cache headers. Keep preview, signup and paid availability consistent with the actual release. Share branded, server-rendered layouts and accessible inputs, filters, pagination, tables, alerts, dialogs, status badges, empty and error states, dates and wizard steps. Keep critical submission, review, verification, publication and opt-out reachable by keyboard without client scripts. Supply a server-side alternative for any required enhancement.
 
-Add browser code only where it improves a measured task such as local preview, JSON guidance, filtered lists, draft recovery or a timely incident refresh. Keep optional charts subject to the [R16 decision](../roadmap/journey-evidence.md#expansion-decisions). Validate again on the server. Protect unsaved edits and expose conflicts with the current revision. Preserve the [interface review](../reviews/portal-experience.md) and [interaction criteria](../product/experience.md#interaction-and-localization) across English, Turkish, time zones, 320 px, zoom, slow connections and real assistive technology.
+Add browser code only where it improves a measured task such as local preview, JSON guidance, filtered lists, draft recovery or a timely incident refresh. Keep optional charts subject to the [R16 decision](../evidence/journey-evidence.md#expansion-decisions). Validate again on the server. Protect unsaved edits and expose conflicts with the current revision. Preserve the [interface review](../reviews/portal-experience.md) and [interaction criteria](../product/experience.md#interaction-and-localization) across English, Turkish, time zones, 320 px, zoom, slow connections and real assistive technology.
 
 ## Hosting, visibility and recovery
 

@@ -2,7 +2,7 @@
 
 **Proposed · 2026-12-21 · Platform lead**
 
-[Owner direction](../reviews/owner.md#production-architecture-planning) · [Detailed design](../architecture/production.md) · [Delivery plan](../roadmap/production-architecture.md)
+[Owner direction](../reviews/owner.md#production-architecture-planning) · [Detailed design](../architecture/production.md) · [Delivery plan](../roadmap/current.md#traceability)
 
 ## Decision to make
 
@@ -46,10 +46,10 @@ Keep all authoritative activation effects in one PostgreSQL database transaction
 
 The owner requested implementation on `development`. Use a disposable comparison before committing hosted data or selecting a writer. [Local qualification](../runbooks/production-comparison.md) exercises both candidates with synthetic records. The journey retains the SQLite adapter and checks restored terms against their reservation and application, including on an activation retry. A missing pair or inconsistent identity holds reconciliation.
 
-The design review preserved the [trial invariant](11-customer-applications-and-trials.md), the independent history requirement and the separate [P5 and P7 decisions](../roadmap/commercial-readiness.md#p5--customer-portfolio-and-billing-operations). The comparison models the transfer of authority after proof and approval. It cannot supply those approvals or the regional results. Revisit permanent conversion after hosted measurement.
+The design review preserved the [trial invariant](11-customer-applications-and-trials.md), the independent history requirement and the separate [P5 and P7 decisions](../roadmap/current.md#acceptance-register). The comparison models the transfer of authority after proof and approval. It cannot supply those approvals or the regional results. Revisit permanent conversion after hosted measurement.
 
 ## Acceptance and reversal
 
-The platform lead presents the same workload, fault cases, storage guarantees and fully loaded monthly cost for both candidates. Reliability reviews restore and continuity. Security and privacy review identity, data isolation, provider processing and recovery. The product owner records the approved budget, residual risks and selected runtime in a dated decision linked from [P1](../roadmap/commercial-readiness.md#p1--website-and-verified-accounts). A single control-plane host shares a failure domain with its local database. Obtain explicit acceptance of the measured interruption or qualify standby capacity.
+The platform lead presents the same workload, fault cases, storage guarantees and fully loaded monthly cost for both candidates. Reliability reviews restore and continuity. Security and privacy review identity, data isolation, provider processing and recovery. The product owner records the approved budget, residual risks and selected runtime in a dated decision linked from [P1](../roadmap/current.md#acceptance-register). A single control-plane host shares a failure domain with its local database. Obtain explicit acceptance of the measured interruption or qualify standby capacity.
 
-Until selection, limit implementation proposals to reversible comparisons. Keep the existing test services intact. If either approach misses a mandatory isolation, correctness, recovery or cost condition, hold that option and record the smallest corrective change. If neither qualifies, keep the private test scope. After selection, follow the [migration and rollback procedure](../architecture/production.md#migration-and-rollback) and require separate [commercial release evidence](../roadmap/verification.md).
+Until selection, limit implementation proposals to reversible comparisons. Keep the existing test services intact. If either approach misses a mandatory isolation, correctness, recovery or cost condition, hold that option and record the smallest corrective change. If neither qualifies, keep the private test scope. After selection, follow the [migration and rollback procedure](../architecture/production.md#migration-and-rollback) and require separate [commercial release evidence](../evidence/verification.md).

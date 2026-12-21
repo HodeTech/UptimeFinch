@@ -1,6 +1,6 @@
 # Deploy UptimeFinch on the CX33
 
-**Release owner and host operator.** The [delivery log](../roadmap/master-release.md) records verified local work and unknown hosted gates. [Purchase plan](../research/cx33-production.md) · [Runtime decision](../decisions/14-cx33-release.md) · [Workflow](../../.github/workflows/production.yml). Production uses a dedicated state directory, a verified platform scope per invited customer and product and a separate reader. Never import the development database, keys or accounts. This release supports manual notices. External measurement, subscriber broadcasts, payment capture, enterprise identity and the independent second location still need their own qualification.
+**Release owner and host operator.** The [delivery log](../evidence/master-release.md) records verified local work and unknown hosted gates. [Purchase plan](../research/cx33-production.md) · [Runtime decision](../decisions/14-cx33-release.md) · [Workflow](../../.github/workflows/production.yml). Production uses a dedicated state directory, a verified platform scope per invited customer and product and a separate reader. Never import the development database, keys or accounts. This release supports manual notices. External measurement, subscriber broadcasts, payment capture, enterprise identity and the independent second location still need their own qualification.
 
 ## 1. Qualify the exact revision
 

@@ -1,8 +1,6 @@
 # Requirement and evidence matrix
 
-**For testers and release owners.** What blocks release? R01–R12 block the public pilot, R13 blocks second-product adoption and R14–R16 are deferred. The [local evidence register](implementation-evidence.md) covers synthetic checks for R01–R13. The matrix below records the outstanding production and paired acceptance evidence. Use [requirement meanings](../product/requirements.md), [decision index](../decisions/README.md) and [register](tasks.md).
-
-**Current status · 2026-12-20.** The original local reference and [Helsinki test deployment](../reviews/helsinki-uat-2026-12-20.md) are complete. [Owner UAT](../runbooks/helsinki-uat.md), production acceptance for R01–R12 and live LearnStack acceptance for R13 remain pending. The [commercial checklist](commercial-readiness.md#delivery-phases) tracks the work needed to produce that evidence and the additional gates before charging.
+**Acceptance cases · 2026-12-21.** Use the [current register](../roadmap/current.md#acceptance-register) for progress and the [release record](../templates/release.md) for decisions. R01–R12 cover the public pilot. R13 covers second-product adoption. The original [requirement definitions](../product/requirements.md), [decision index](../decisions/README.md), [pilot register](pilot-register.md) and [local results](implementation-evidence.md) retain their scope. J, R and H identifiers are stable across the six delivery phases.
 
 | Requirement | Decision and detailed rule | Tasks | Evidence required for acceptance |
 | --- | --- | --- | --- |
@@ -22,15 +20,25 @@
 
 R12 includes two checkpoints. ST-05-03 gates the opening decision. ST-05-04 supplies post-activation evidence before declaring the pilot open. Do not require a public result before authorization.
 
+## Expanded scope
+
+| Case | Required demonstration | Failure control |
+| --- | --- | --- |
+| R14 · [F02-06](../roadmap/phase02-monitoring-history-and-api.md#visitor-history-and-integrations) | A named polling client reads approved JSON and resumes the feed across a correction and withdrawal. | Wrong host, private pages, expired projections and stale validators cannot expose data. |
+| R15 · [F04-05](../roadmap/phase04-customer-and-support-operations.md#team-and-restricted-audiences) | Two enterprises exercise SSO, restricted audience membership, authorized export and revocation. | No private content reaches public caches, feeds, bulletin or unintended viewers. Require independent destination proof and revocation before any webhook or chat expansion. |
+| R16 · [F06-11](../roadmap/phase06-continuity-and-production-acceptance.md#ordered-release-decisions) | Record a buyer and cost decision for comparative performance charts. If accepted, show sample populations, coverage and missing points. | Reject misleading comparisons, unapproved data or unverified comprehension. Review branding separately under [F03-01](../roadmap/phase03-branding-and-publishing.md#identity-and-display). |
+
+R14–R16 remain separate from the 19 original acceptance IDs. Record new capability evidence in the relevant phase and [offer review](../roadmap/phase06-continuity-and-production-acceptance.md#ordered-release-decisions). A passing historical checklist cannot certify a new feature.
+
 ## Portal supplement H
 
 Use the [v0.2 mapping](../integrations/relavium.md) with the latest Portal register. H1–H4 require R03, R05, R06 and R12 comparisons in ST-05-01. H5–H6 require R02, R08, R10 and R12 in the same task. H7 uses R01 and R05–R11 in ST-05-02 and ST-05-03. Include raw redacted stimuli, expected and actual consumer results, unaffected controls and rollback. A missing paired revision blocks that gate. No new Portal dependencies for earlier simulator work.
 
 ## Commercial journey cases
 
-Use [A1–A5 traceability](production-architecture.md#commercial-traceability) to locate planned work against each commercial outcome. Apply the [operating budgets](../architecture/operations.md#production-performance-budgets) to the actual hosted build, preserving the separate J15 and J16 decisions.
+Use [A1–A5 traceability](../roadmap/current.md#traceability) to locate planned work against each commercial outcome. Apply the [operating budgets](../architecture/operations.md#production-performance-budgets) to the actual hosted build, preserving the separate J15 and J16 decisions.
 
-**Acceptance scenarios · 2026-12-20.** See [local results, controls and evidence limits](journey-evidence.md). The [delivery phases](commercial-readiness.md#delivery-phases) reference these IDs. Preserve the original pilot requirements above. A design walkthrough, a local automated test and observed hosted acceptance are different evidence. Record candidate, environment, actor, locale, initial state, exact action, expected and observed result, side effects, unrelated control and rollback for each case. No J case is closed by the [prototype](../product/portal-preview.html).
+**Acceptance scenarios · 2026-12-20.** See [local results, controls and evidence limits](journey-evidence.md). The [acceptance register](../roadmap/current.md#acceptance-register) references these IDs. Preserve the original pilot requirements above. A design walkthrough, a local automated test and observed hosted acceptance are different evidence. Record candidate, environment, actor, locale, initial state, exact action, expected and observed result, side effects, unrelated control and rollback for each case. No J case is closed by the [prototype](../product/portal-preview.html).
 
 | ID · phase | Required demonstration | Failure control |
 | --- | --- | --- |
@@ -51,4 +59,4 @@ Use [A1–A5 traceability](production-architecture.md#commercial-traceability) t
 | J15 · P6 | Re-run applicable J01–J14 against the approved hosted candidate. Verify actual R01–R13 and H1–H7 evidence, capacity and loss exercises. | No hosted pass from a fixed reader, fake delivery receipt, local recovery or browser automation alone. |
 | J16 · P7 | Sandbox then authorized paid pilot. Match quote, provider event, invoice, settlement, renewal, cancellation and actual operating costs. | Uncertain callbacks, provider outage and disputes route to finance. No actual charge from a redirect, trial expiry or replay. |
 
-For P1–P5, use synthetic organizations, a fixed test clock, explicit sender holds and a local observer or test double. For P6–P7, obtain the separate authorities for each real effect. Evaluate the [experience criteria](../product/commercial-experience.md#quality-measures-and-release-evidence) on the whole journey. Include at least five participants per language, target four of five unaided on key tasks and measure a basic setup against the 15-minute active-time hypothesis. Record all unsafe actions for correction even when the average passes.
+The P numbers in this matrix are the original case groups. Use synthetic organizations, a fixed test clock, explicit sender holds and a local observer or test double for engineering. Obtain separate authority for each external effect. Evaluate the [experience criteria](../product/commercial-experience.md#quality-measures-and-release-evidence) on the whole journey. Include at least five participants per language, target four of five unaided on key tasks and measure a basic setup against the 15-minute active-time hypothesis. Record all unsafe actions for correction even when the average passes.

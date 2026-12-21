@@ -56,7 +56,9 @@ Referanstaki hizmet bazlı bildirim, bağımsız yedek duyuru sayfası ve ileri 
 | [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Serbest deneme düzenleme, otomatik tahsilat, yenileme, fatura, iade, başarısız ödeme takibi ve kalıcı ücretsiz Scale hakkı yok. |
 | [İşletim](../runbooks/cx33-production.md) | Tek SQLite yazıcısı, ayrı okuma süreci, yayın kopyaları, günlükler, ölçümler, tanılama, yedekleme ve geri dönüş araçları var. | Tek sunucu kaybına karşı bağımsız hizmet sürekliliği, dış izleme ve gerçek ortamda yedekten dönüş kanıtı gerekiyor. |
 
-## Ürün kararı ve uygulama sırası
+## Ürün kararı ve öncelikler
+
+Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
 Referanstaki karşılaştırma ve paket seçimi korunmalı. **Öncelik ziyaretçi aboneliği ve ölçüm olmalı.** Bunlar hem küçük ekiplerin temel ihtiyacını karşılıyor hem de paketler arasındaki kapasite farkını anlamlı kılıyor. Üst paketleri ayıracak yayın kontrolü, markalama ve destek işlerinin ayrıca kabul edilmesi gerekiyor.
 
@@ -65,4 +67,4 @@ Referanstaki karşılaştırma ve paket seçimi korunmalı. **Öncelik ziyaretç
 3. **Ticari paket farkları.** Logo ve tema yönetimi, Team ve Scale için şablonlar ve yayın onayı, destek koşulları ve taşıma süreçlerini tamamla. Paket düşürme ve sınır aşımını da doğrula.
 4. **Satış ve işletim kabulü.** Müşteri açılışını, yetkilendirmeyi, [ödeme akışını](../../src/journey/billing.ts), ücretsiz şirket içi hakları ve kesinti sonrası kurtarmayı gerçek sağlayıcılarla kanıtla. Relavium ve LearnStack için alan adı ve bildirim teslimini ayrı ayrı doğrula.
 
-[Önceki ticari hedefler](../product/commercialization.md) · [Açık kabul işleri](../roadmap/commercial-readiness.md) · [İlk sunucu kararı](../decisions/14-cx33-release.md) · [İki inceleme turu ve yerel kanıtlar](../roadmap/master-release.md)
+[Önceki ticari hedefler](../product/commercialization.md) · [Açık kabul işleri](../roadmap/current.md#acceptance-register) · [İlk sunucu kararı](../decisions/14-cx33-release.md) · [İki inceleme turu ve yerel kanıtlar](../evidence/master-release.md)

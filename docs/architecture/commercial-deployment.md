@@ -2,7 +2,7 @@
 
 **Proposed · 2026-12-20.** Qualify a shared hosted platform for UptimeFinch and provision isolated customer environments within it. The current [portable reference](../decisions/05-portable-reference-runtime.md) uses loopback, SQLite and synthetic delivery. The procedures below describe the production candidate and its acceptance. Use the [budget model](../research/commercial-costs.md) for sizing and the [release record](../templates/release.md) for approval.
 
-**2026-12-21 comparison.** [ADR-13](../decisions/13-production-runtime.md) proposes the portable writer as the preferred candidate for [A1](../roadmap/production-architecture.md#a1-foundation). Compare the edge topology below with [the portable design](production.md) under the same constraints. Include the single-writer pilot and redundant portable configurations as separate cost and recovery cases.
+**2026-12-21 comparison.** [ADR-13](../decisions/13-production-runtime.md) proposes the portable writer as the preferred candidate for [A1](../roadmap/phase06-continuity-and-production-acceptance.md#platform-work-that-starts-early). Compare the edge topology below with [the portable design](production.md) under the same constraints. Include the single-writer pilot and redundant portable configurations as separate cost and recovery cases.
 
 ## Hosting topology
 

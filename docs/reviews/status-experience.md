@@ -19,7 +19,7 @@ This review covers the public status page, service detail, history, enrollment a
 3. Apply a consistent visual system to forms, consent outcomes and the staff workspace. Separate publication, evidence and delivery tasks in the workspace without changing role or approval behavior.
 4. Exercise both languages, initial and stale reads, mixed impact, maintenance, empty history, scoped consent and wrong-host denial. Compare the actual browser at narrow and desktop widths. Measure the delivered HTML and check that no script or external asset is needed to read or use the page.
 
-The consumer remains on v1. These presentation changes read the existing scoped projection and consent rules. There is no storage migration, new producer revision or public numeric disclosure. The experience can be reversed by reverting the consumer templates, routes and stylesheet together. Live readability, human comprehension and assistive-technology trials remain governed by the [evidence matrix](../roadmap/verification.md).
+The consumer remains on v1. These presentation changes read the existing scoped projection and consent rules. There is no storage migration, new producer revision or public numeric disclosure. The experience can be reversed by reverting the consumer templates, routes and stylesheet together. Live readability, human comprehension and assistive-technology trials remain governed by the [evidence matrix](../evidence/verification.md).
 
 ## What the local checks showed
 
