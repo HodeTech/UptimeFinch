@@ -1,6 +1,6 @@
 # PR 3 · Subscription review follow-up
 
-**22 December 2026, Istanbul · Local only.** [Phase 01 baseline](phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Operating procedure](../runbooks/delivery.md#packaged-recovery)
+**21 December 2026 UTC, 22 December in Istanbul · Local validation.** [Phase 01 baseline](phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Operating procedure](../runbooks/delivery.md#packaged-recovery)
 
 The attached review compared Master `87787ee` with development `5d8b645`. Initial changes at `7ce4c65` were followed by two independent rounds of three reviewers each. The first round led to `a1640fe` and the second to `b487b83`. The original phase evidence records the earlier candidate. This review covers one integrated remediation step.
 
@@ -15,6 +15,20 @@ The attached review compared Master `87787ee` with development `5d8b645`. Initia
 | H-11 | [Recovery fixture](../../infra/release/check-recovery.sh) and [approved runtime](../../infra/release/check-restored.mjs) cover malformed state, independent withdrawal, lost authority, usage recovery, scoped deletion and late complaint matching. |
 
 The review also covered invisible revisions, inherited labels, browser contexts, retention clocks, authenticated feedback during holds, scoped review queues, asset revalidation, calendar accessibility and localized error recovery. Existing service claims remain manual and invitation-only. The HodeMail handoff remains paused.
+
+## Observed results
+
+- At `0ca35a1`, Node 22.23.1 passed type checking, lint and all 322 tests, including 39 subscriber scenarios. The additional migration fixture opened a populated v1 withdrawal journal, applied a pending deletion to one tenant, preserved the other tenant and suppression, then reopened and replayed without a duplicate.
+- `npm run coverage` reported 27,600 of 29,463 mapped lines in 113 loaded TypeScript files. The gateway is included. The writer, withdrawal process, validator, browser JavaScript and other entry points outside the report require separate checks. This measure excludes branch and function coverage.
+- `npm run check:release` exercised the 18 generated HTML pages at 320 and 1280 CSS pixels with 100% and 200% text, and reported 72 passing accessibility scans. The review described 21 pages. The [check](../../scripts/check-release.ts) discovers the actual build output. All 15 website tests passed. `npm run check:ui` passed the English and Turkish journeys for all three plans at both widths. ShellCheck passed for the release and Hetzner scripts.
+- The 65-file archive built at `d58d33d` passed [packaged verification](../../infra/release/verify.sh). The TLS rehearsal intercepted six synthetic acceptances across two tenants. It stopped the writer, checked withdrawal and reading, rejected a previously valid confirmation after restoring the approved copy and reconciled an additional post-checkpoint unit. It exercised separate dual approval for resumption, late complaint matching, Caddy log redaction with a positive control and activation rollback.
+- The [earlier timing observations](phase01-subscriptions.md) were informal. The checks above do not reproduce them or establish a hosted latency budget.
+
+## Compatibility and rollback
+
+Platform v6 uses schema fingerprint `9798e1bd5d6a9fca17adaf32861132b11b2ddda813a317a873a772391e90847a`. Independent journal v2 uses `8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a`. Both fingerprints describe migration lists. Neither identifies an archive.
+
+Keep the current journal independently of platform checkpoints. Follow the [host runbook](../runbooks/cx33-production.md) for controlled cutover and rollback. The host inventory is now v2. Use the matching tools for earlier backups. Automatic activation refuses an incompatible prior withdrawal service before switching. A successful isolated migration does not authorize an in-place upgrade. After a schema change keep writes held and use a compatible corrective release. The release owner and Privacy must review continuity before any hosted enrollment.
 
 ## Evidence boundaries
 
