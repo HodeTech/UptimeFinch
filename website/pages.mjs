@@ -20,7 +20,7 @@ export function closing(t, urls, showPlans = true) {
   </section>`;
 }
 
-export function why(t, urls) {
+export function why(t, urls, benefits) {
   const reasons = [
     [ 'globe', t('Reach people during a sign-in failure', 'Giriş sorunu yaşayanlara ulaşın'),
       t('A public status page runs separately from your app. A customer locked out of their account can still read your last published update.', 'Durum sayfası uygulamanızdan bağımsız çalışır. Hesabına giriş yapamayan bir müşteri de son duyurunuzu okuyabilir.') ],
@@ -65,7 +65,7 @@ export function why(t, urls) {
       <div><h2>${t('A page people can <em>rely on.</em>', 'Güven veren bir <em>durum sayfası.</em>')}</h2>
         <a class="button" href="${urls.home}#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
       </div>
-      <div>${reasons.map(([symbol, title, body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
+      <div>${(benefits ?? reasons).map(([symbol, title, body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
     </section>
     ${closing(t, urls)}
   </main>`;
@@ -98,7 +98,7 @@ export function contactPage(t, urls) {
         <h2>${t('Contact the team', 'Doğrudan iletişim')}</h2>
         <p>${t('Choose a topic so your request reaches the right team. We will reply to the address you provide.', 'Talebinizin doğru ekibe ulaşması için konuyu seçin. Yanıtımızı yazdığınız adrese göndereceğiz.')}</p>
         <h3>${t('What helps us reply?', 'Neleri paylaşabilirsiniz?')}</h3>
-        <p>${t('A rough count of status pages, services and subscribers is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve abone sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
+        <p>${t('A rough count of status pages, services and team members is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve ekip üyesi sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
         <a class="more" href="${urls.faq}">${t('Browse common questions', 'Sık sorulan sorulara göz atın')}</a>
       </section>
       <form ${urls.release?`method="post" action="/contact?lang=${t('en','tr')}"`:''} class="letter" id="compose" aria-labelledby="letter-title">

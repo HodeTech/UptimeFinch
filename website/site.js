@@ -155,6 +155,6 @@ function enablePreview(demo) {
 const demo = document.querySelector('.demo');
 if (demo) {
   enableScenarios(demo);
-  enablePreview(demo);
+  if (demo.querySelector('dialog')) enablePreview(demo);
 }
 root.classList.add('ready');

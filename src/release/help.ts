@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
-import { account, lang, link, page, t, type Store } from './core.ts';
+import { account, lang, link, page, t, url, type Store } from './core.ts';
 export function help(c: Context, store: Store) {
   const user = account(c, store, 'management'),
     tr = t(c);
@@ -21,8 +21,8 @@ export function help(c: Context, store: Store) {
       'apply',
       tr('Create a status page', 'Durum sayfası oluşturma'),
       tr(
-        'From Overview choose a plan and enter the product name and the root domain your team controls. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
-        'Genel bakışta paketinizi seçin, ürün adını ve ekibinizin yönettiği ana alan adını girin. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
+        'From Overview select Create a page and enter your product name. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
+        'Genel bakışta Sayfa oluştur’a basın ve ürün adını yazın. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
       ),
       tr(
         'For repeatable setup use the JSON example provided in the wizard. Keep the schema version and field names intact. Compare the preview to the intended services before submitting. Never include tokens, addresses of internal systems or customer information.',
@@ -30,11 +30,23 @@ export function help(c: Context, store: Store) {
       ),
     ],
     [
+      'services',
+      tr('Choosing services', 'Hizmetleri belirleme'),
+      tr(
+        'List the parts of the product your customers recognize. A store might list Sign-in, Product search and Payments. Give each a separate line. Use unique names of up to 64 characters.',
+        'Ürününüzün müşteriler tarafından bilinen bölümlerini yazın. Bir mağaza için Oturum açma, Ürün arama ve Ödemeler ayrı hizmetler olabilir. Her adı ayrı satıra yazın. Her ad farklı ve en fazla 64 karakter olmalı.'
+      ),
+      tr(
+        'Service names appear unchanged in every language. If payments are slow, select Payments when publishing. Visitors can then see which part of the store is affected.',
+        'Hizmet adları tüm dillerde aynı görünür. Ödeme işlemleri yavaşladığında duyuru için Ödemeler’i seçin. Ziyaretçiler mağazanın hangi bölümünün etkilendiğini görebilir.'
+      ),
+    ],
+    [
       'domain',
       tr('DNS and review', 'DNS ve inceleme'),
       tr(
-        'Copy the ownership TXT record from the application to your DNS provider. Keep existing records. Wait for DNS propagation. Two independent reviewers check ownership and the scope of the application. You can correct your request during review. A correction requires another review.',
-        'Başvurudaki sahiplik TXT kaydını DNS sağlayıcınıza ekleyin. Mevcut kayıtları koruyun. DNS yayılımını bekleyin. İki ayrı yetkili başvurunun kapsamını ve alan adı sahipliğini kontrol eder. İnceleme sırasında başvurunuzu düzeltebilirsiniz. Her düzeltme yeniden incelenir.'
+        'Copy both DNS records from the application. TXT proves ownership and CNAME points your status address to UptimeFinch. Keep existing records. Wait for DNS propagation. Two independent reviewers check ownership and the scope of the application. You can correct your request during review. A correction requires another review.',
+        'Başvuruda verilen iki kaydı DNS sağlayıcınıza ekleyin. TXT alan adının size ait olduğunu doğrular. CNAME durum adresini UptimeFinch’e yönlendirir. Mevcut kayıtları koruyun. DNS yayılımını bekleyin. İki ayrı yetkili başvurunun kapsamını ve alan adı sahipliğini kontrol eder. İnceleme sırasında başvurunuzu düzeltebilirsiniz. Her düzeltme yeniden incelenir.'
       ),
       tr(
         'Domain changes and HTTPS activation require operator coordination. Check the public address from a separate network before linking it from your product. Contact support before moving or retiring a domain.',
@@ -115,26 +127,38 @@ export function help(c: Context, store: Store) {
     ],
   ] as const;
   const q = (c.req.query('q') ?? '').trim().slice(0, 80);
-  const matches = chapters.filter((a) =>
-    a
-      .join(' ')
-      .toLocaleLowerCase(lang(c))
-      .includes(q.toLocaleLowerCase(lang(c)))
-  );
+  const normalize = (value: string) =>
+    value.toLocaleLowerCase(lang(c)).normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
+  const query = normalize(q);
+  const matches = chapters.filter(([, ...body]) => normalize(body.join(' ')).includes(query));
+  const requested = c.req.query('topic');
+  const current = matches.findIndex(([id]) => id === requested);
+  const article = matches[current < 0 ? 0 : current];
   const support = lang(c) === 'tr' ? 'iletisim' : 'contact';
-  const navigation = matches.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('');
-  const sections = matches
-    .map(([id, name, ...body]) => {
-      const paragraphs = body.map((p) => `<p>${p}</p>`).join('');
-      return `<section tabindex="-1" id="${id}"><h2>${name}</h2>${paragraphs}</section>`;
-    })
+  const route = (id: string) => esc(url(c, '/help?topic=' + id + (q ? '&q=' + encodeURIComponent(q) : '')));
+  const navigation = matches
+    .map(([id, name]) => `<a href="${route(id)}"${article?.[0] === id ? ' aria-current="page"' : ''}>${name}</a>`)
     .join('');
+  const search = `<form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}
+    <input name="q" type="search" maxlength="80" placeholder="${tr('Try DNS or services', 'DNS veya hizmetler')}" value="${esc(q)}"></label>
+    <button>${tr('Search', 'Ara')}</button></form>`;
+  const clear = q ? link(c, '/help', tr('Clear search', 'Aramayı temizle')) : '';
+  const topics = tr('Chapters', 'Konular');
+  const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
+  const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
+  const next = matches[Math.max(0, current) + 1];
+  const steps = article
+    ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
+    <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
+    <div class="doc-links">${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
+    ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
+    : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   return c.html(
     page(
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
-      `<div class="manual"><aside><form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}<input name="q" type="search" maxlength="80" value="${esc(q)}"></label><button>${tr('Search', 'Ara')}</button></form><nav aria-label="${tr('Chapters', 'Konular')}">${navigation}</nav>${q ? link(c, '/help', tr('Clear filters', 'Filtreyi temizle')) : ''}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></aside><div>${sections || tr('No matching topics.', 'Eşleşen konu yok.')}</div></div>`,
+      `<div class="manual">${aside}<div>${steps}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></div></div>`,
       user
     )
   );

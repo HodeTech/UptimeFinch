@@ -71,11 +71,10 @@ export function faq(t, urls) {
   </section>`;
 }
 
-export function faqPage(t, urls) {
-  const sections = questions(t, urls.local, urls.release);
+export function faqPage(t, urls, sections = questions(t, urls.local, urls.release)) {
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
-      t('From your first service check to the last email of an incident.', 'İlk hizmet kontrolünden çözüm bildirimine kadar merak edilenler.'))}
+      urls.release ? t('Invite-only access · Find answers about setup, publishing and plans.', 'Davetle katılım · Kurulum, yayın ve paketlerle ilgili sorularınızı arayın.') : t('From your first service check to the last email of an incident.', 'İlk hizmet kontrolünden çözüm bildirimine kadar merak edilenler.'))}
     <div class="wrap inset answers">
       <div class="lookup js">
         <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>

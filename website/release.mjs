@@ -1,5 +1,6 @@
 import { trialDays, plans } from './offers.mjs';
-import { intro, closing } from './pages.mjs';
+import { faqPage } from './questions.mjs';
+import { intro, closing, why } from './pages.mjs';
 import { icon } from './icons.mjs';
 
 // Only capabilities exercised by the packaged manual publication journey.
@@ -49,17 +50,58 @@ const details = (t) => [
     ),
   ],
 ];
-function questions(t) {
-  return `<section class="wrap inset pilot"><h2>${scope(t)}</h2>${details(t)
-    .map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`)
-    .join('')}</section>`;
+export function featured(t, urls) {
+  return `<section class="wrap faq"><div><h2>${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
+  <a class="more" href="${urls.faq}">${t('All questions', 'Tüm sorular')}</a></div>
+  <div>${details(t)
+    .map(([q, a]) => `<details><summary>${q}${icon('plus')}</summary><p>${a}</p></details>`)
+    .join('')}</div></section>`;
 }
-export function sample(t) {
-  return `<section class="wrap pilot example" id="demo"><p class="overline">${t('Example · Manual update', 'Örnek · Manuel duyuru')}</p>
-  <h2>${t('File uploads are delayed', 'Dosya yükleme işlemleri gecikiyor')}</h2>
-  <p>${t('You can still open and share existing files. We’re investigating the delay. Our next update will be here by 10:40 UTC.', 'Mevcut dosyaları açabilir ve paylaşabilirsiniz. Gecikmeyi inceliyoruz. Bir sonraki duyuruyu en geç 10.40 UTC’de burada yayımlayacağız.')}</p>
-  <small>${t('Incident', 'Olay')} · 10:10 UTC</small></section>${questions(t)}`;
+
+function guide(t, urls) {
+  const rows = details(t).map(([q, a], i) => ['topic-' + i, q, a]);
+  return faqPage(t, urls, [
+    [
+      t('First steps', 'İlk adımlar'),
+      [
+        rows[2],
+        [
+          'domain',
+          t('What address should I use?', 'Hangi adresi kullanmalıyım?'),
+          t(
+            'Choose an unused subdomain like status.example.com. Add the TXT and CNAME records shown after submission.',
+            'status.example.com gibi boş bir alt alan adı seçin. Başvurunun ardından gösterilen TXT ve CNAME kayıtlarını DNS yöneticiniz eklemeli.'
+          ),
+        ],
+        [
+          'access',
+          t('Do visitors need an account?', 'Ziyaretçiler için hesap gerekir mi?'),
+          t(
+            'Anyone with the address can read your published notices. Only authorized team members can publish.',
+            'Adresi bilen herkes yayımlanan duyuruları okuyabilir. Sadece yetkili ekip üyeleri yayın yapabilir.'
+          ),
+        ],
+      ],
+    ],
+    [
+      t('Publishing', 'Yayın'),
+      [
+        rows[0],
+        rows[1],
+        [
+          'services',
+          t('What is a service?', 'Hizmet nedir?'),
+          t(
+            'A part of your product like sign-in or payments. Publish against one service so people know which tasks are affected.',
+            'Giriş veya ödeme gibi, müşterinin kullandığı bir ürün işlevidir. Duyuruyu ilgili hizmetle eşleştirdiğinizde hangi işlemin etkilendiği anlaşılır.'
+          ),
+        ],
+      ],
+    ],
+    [t('Plans', 'Paketler'), [rows[3], rows[4]]],
+  ]);
 }
+
 function pricing(t, urls) {
   const cards = offers.map(({ name, id, price, startingAt, pages, seats, components }) => {
     const features = [
@@ -69,12 +111,12 @@ function pricing(t, urls) {
       'EN · TR · DE · FR · ES',
     ];
     const list = features.map((text) => `<li>${icon('check')}${text}</li>`).join('');
-    return `<article class="tier tier-${id}" id="${id}"><h2>${name}</h2><div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
+    return `<article class="tier tier-${id}" id="${id}"><h2>${name}</h2><p>${audience(t)[id]}</p><div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
     <ul>${list}</ul><a href="${urls.invite(id)}" class="button">${t('Request an invite', 'Davet iste')} · ${name}</a></article>`;
   });
-  return `<main id="main">${intro(t('Pilot pricing', 'Pilot fiyatları'), scope(t))}<div class="wrap inset"><div class="trial-strip"><strong>${t('Indicative pricing in USD', 'USD cinsinden önerilen fiyatlar')}</strong><p>${trial(t)}</p></div><div class="tiers">${cards.join('')}</div></div>${questions(t)}${closing(t, urls, false)}</main>`;
+  return `<main id="main">${intro(t('Plans & <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), scope(t))}<div class="wrap inset"><div class="trial-strip"><strong>${t('Indicative pricing in USD', 'USD cinsinden önerilen fiyatlar')}</strong><p>${trial(t)}</p></div><div class="tiers" id="compare">${cards.join('')}</div></div>${featured(t, urls)}${closing(t, urls, false)}</main>`;
 }
-function why(t, urls) {
+function benefits(t) {
   const reasons = [
     [
       t('A familiar address', 'Tanıdık bir adres'),
@@ -98,14 +140,13 @@ function why(t, urls) {
       ),
     ],
   ];
-  const sections = reasons.map(([title, text]) => `<h2>${title}</h2><p>${text}</p>`).join('');
-  return `<main id="main">${intro(t('One place for updates', 'Tüm duyurular tek yerde'), scope(t))}<section class="wrap inset pilot">${sections}</section>${closing(t, urls)}</main>`;
+  return reasons.map(([title, text], i) => [['globe', 'feather', 'pulse'][i], title, text]);
 }
-function guide(t, urls, title) {
-  return `<main id="main">${intro(title, t('Share service updates on your own domain in up to five languages. Each visitor sees the latest message from your team.', 'Kendi alan adınızda beş dile kadar hizmet duyuruları paylaşın. Ziyaretçileriniz ekibinizin son açıklamalarını görsün.'))}${questions(t)}${closing(t, urls)}</main>`;
+function audience(t) {
+  return {
+    launch: t('One product and a small publishing team.', 'Tek ürünü olan küçük ekipler için.'),
+    team: t('Several products managed by one team.', 'Birden çok ürünü yöneten ekipler için.'),
+    scale: t('More pages and larger operations teams.', 'Geniş ürün portföyleri ve operasyon ekipleri için.'),
+  };
 }
-export const livePages = {
-  pricing,
-  why,
-  faq: (t, urls) => guide(t, urls, t('Common questions', 'Sık sorulan sorular')),
-};
+export const livePages = { pricing, why: (t, urls) => why(t, urls, benefits(t)), faq: guide };

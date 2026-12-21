@@ -59,7 +59,7 @@ try {
     }
     if (
       surface === 'site' &&
-      /^\/(contact(?:-team)?\.html|pricing\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(
+      /^\/(contact(?:-team)?\.html|(?:index|tr|pricing|fiyatlar|faq|sss|why|neden|brand|marka|iletisim)\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(
         u.pathname
       )
     ) {
@@ -96,6 +96,16 @@ try {
           "JSON.stringify([...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+1).slice(0,6).map(x=>[x.tagName,x.className,x.getBoundingClientRect().right]))"
         ))
     );
+  };
+  const capture = async (name: string) => {
+    if (process.env.UF_UI_CAPTURE !== '1') return;
+    const previous = page.viewportSize()!;
+    for (const width of [1360, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await layout();
+      await page.screenshot({ path: 'artifacts/ux-check/' + name + '-' + width + '.jpg', quality: 84 });
+    }
+    await page.setViewportSize(previous);
   };
   let scans = 0;
   const accessibility = async () => {
@@ -135,6 +145,19 @@ try {
   assert.equal(await page.inputValue('[name=subject]'), 'plans');
   await client.send('Emulation.setScriptExecutionDisabled', { value: false });
   await client.detach();
+  for (const file of ['tr', 'neden', 'fiyatlar', 'sss', 'iletisim', 'marka']) {
+    await page.goto(origins.site + '/' + file + '.html');
+    await layout();
+    await capture('site-' + file);
+    if (file === 'tr') {
+      await page.locator('.scenarios button').nth(1).click();
+      assert.match(await page.innerText('.reports'), /Kısmi aksama/u);
+    }
+    if (file === 'sss') {
+      await page.fill('.lookup input', 'CNAME');
+      assert.equal(await page.locator('.answers details:visible').count(), 1);
+    }
+  }
   await page.goto(origins.site + '/contact.html');
   await page.fill('[name=email]', 'customer@example.test');
   await page.fill('[name=message]', 'A question about prices');
@@ -147,7 +170,20 @@ try {
     await page.goto(origins[portal] + (admin ? '/signin' : '/signup'));
     if (!admin) {
       await layout();
+      await page.goto(origins.management + '/signup?lang=tr');
+      await capture('plans');
+      await page.goto(origins.management + '/signup');
+      for (const index of [0, 2, 1]) {
+        await page.locator('.offer summary').nth(index).click();
+        assert.equal(await page.locator('.offer[open]').count(), 1);
+        assert.notEqual(await page.locator('.offer').nth(index).getAttribute('open'), null);
+      }
       await page.click('a[href^="/signup?plan=team"]');
+    }
+    if (person === staff) {
+      await page.goto(origins.admin + '/signin?lang=tr');
+      await capture('admin');
+      await page.goto(origins.admin + '/signin');
     }
     await page.fill('[name=email]', admin ? person.email : 'customer@example.test');
     await submit('/access');
@@ -164,15 +200,33 @@ try {
     }
     await page.fill('[name=code]', code);
     await submit('/verify');
+    assert.equal(await page.locator('[role=img] svg').count(), admin ? 0 : 1);
+    if (admin) assert.ok(!(await page.content()).includes(person.factor));
     const key = admin ? person.factor : await page.locator('code').textContent();
     assert.match(key ?? '', /^[A-Z2-7]{32}$/u);
     await page.fill('[name=code]', totpCode(key!, store.now));
     await submit('/verify');
+    await capture(admin ? 'operations' : 'overview');
     await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
     await layout();
     await accessibility();
     if (!admin) {
+      await capture('guide');
+      await page.fill('[type=search]', 'hizmetleri');
+      await page.click('form[action="/help"] button');
+      await page.waitForURL('**/help?lang=tr&q=*');
+      assert.match(await page.innerText('.chapter'), /Hizmetleri belirleme/u);
       await page.goto(origins.management + '/setup?lang=tr');
+      const fallback = await page.context().newCDPSession(page);
+      await fallback.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await page.reload();
+      assert.ok(await page.locator('[name=services]').isVisible());
+      assert.ok(await page.locator('[value=preview]').isVisible());
+      await fallback.send('Emulation.setScriptExecutionDisabled', { value: false });
+      await fallback.detach();
+      await page.reload();
+      await capture('wizard');
+      await accessibility();
       await layout();
       await page.locator('details summary').first().click();
       const json = await page.locator('details pre').first().innerText();
@@ -192,10 +246,36 @@ try {
       await submit('/setup', 'edit');
       await page.fill('[name=title]', 'Acme');
       await page.fill('[name=host]', 'status.example.com');
+      await page.click('[data-next]');
+      const languageOptions = () => page.locator('select[name=primary] option').allTextContents();
+      assert.deepEqual(await languageOptions(), ['Türkçe']);
       await page.check('[name=show_de]');
+      assert.deepEqual(await languageOptions(), ['Türkçe', 'Deutsch']);
+      await page.selectOption('[name=primary]', 'de');
+      await page.uncheck('[name=show_de]');
+      assert.equal(await page.inputValue('[name=primary]'), 'tr');
+      await page.uncheck('[name=show_tr]');
+      await page.click('[data-next]');
+      assert.ok(await page.isDisabled('[name=primary]'));
+      await page.check('[name=show_tr]');
+      await page.check('[name=show_de]');
+      await capture('languages');
+      await accessibility();
+      await page.click('[data-next]');
+      await page.fill('[name=services]', 'Web');
+      await page.click('[data-example="API"]');
+      assert.ok(await page.isDisabled('[data-example="API"]'));
+      await page.click('[data-back]');
+      assert.deepEqual(await languageOptions(), ['Türkçe', 'Deutsch']);
+      await page.click('[data-next]');
+      await capture('services');
+      await accessibility();
       await submit('/setup', 'preview');
+      await capture('preview');
       await submit('/setup', 'submit');
       assert.match(await page.innerText('h1'), /İncelemede/u);
+      await capture('pending');
+      await accessibility();
     } else {
       await page.goto(origins.admin + '/reviews?lang=tr');
       await page.click('a[href^="/reviews?id="]');
@@ -212,7 +292,12 @@ try {
       await submit('/logout');
       await page.goto(origins.management + '/?lang=tr');
       await page.click('a[href^="/page?id="]');
-      await page.fill('[name=text_tr]', 'Bakım');
+      await capture('workspace');
+      await accessibility();
+      await page.fill(
+        '[name=text_tr]',
+        'Dosya yükleme normalden uzun sürüyor. Mevcut dosyalarınızı açabilir ve paylaşabilirsiniz.'
+      );
       await page.fill('[name=text_de]', 'Wartung');
       await submit('/manage', 'publish');
       await page.locator('section:has(button[value=correct]) summary').first().click();
@@ -228,6 +313,7 @@ try {
         await page.waitForLoadState('load');
         if (tab === 'design') {
           for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
+          assert.equal(await page.locator('select[name=primary] option').count(), 5);
           await submit('/manage', 'settings');
         }
         await layout();
@@ -236,16 +322,18 @@ try {
       assert.ok(publishOne(store, dir));
       await page.goto('https://status.example.com/?lang=es');
       await layout();
+      await capture('public');
       assert.match(await page.innerText('article'), /Mantenimiento/u);
       await accessibility();
       for (const [locale, label] of Object.entries({
         de: 'Wartung',
         en: 'Maintenance window',
         fr: 'Entretien',
-        tr: 'Bakım',
+        tr: 'Dosya yükleme',
       })) {
         await page.click('a[lang=' + locale + ']');
         assert.equal(await page.getAttribute('html', 'lang'), locale);
+        if (locale === 'tr') await capture('status');
         assert.ok((await page.innerText('article')).includes(label));
         await accessibility();
         await layout();

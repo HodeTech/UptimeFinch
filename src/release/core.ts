@@ -389,11 +389,11 @@ export function page(
   const nav = accountNav(c, surface, user);
   const locale =
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}${locale}</nav></div></header>`;
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}${locale}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
-  const policy = `<p><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></p>`;
+  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
-  return head + `<main id="main" tabindex="-1">${contentHtml}${policy}</main></body></html>`;
+  return head + `<main id="main" tabindex="-1">${contentHtml}</main>${policy}</body></html>`;
 }
 function errorMessage(c: Context, code: number) {
   const tr = t(c);

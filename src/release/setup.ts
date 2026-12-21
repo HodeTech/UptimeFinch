@@ -54,25 +54,82 @@ function colorNames(c: Context) {
     graphite: tr('Graphite', 'Grafit'),
   };
 }
-export function editor(c: Context, s: Setup, active = false, issue?: string) {
+function languageFields(c: Context, s: Setup, invalid: string) {
+  const tr = t(c);
+  const choices = locales.map(
+    (k) =>
+      `<label><input type="checkbox" name="show_${k}" data-locale="${k}" ${s.languages.includes(k) ? 'checked' : ''}> <span lang="${k}">${languages[k]}</span></label>`
+  );
+  return `<p>${tr('Choose the languages visitors can read. Every update needs text in each selected language.', 'Ziyaretçilerin okuyabileceği dilleri seçin. Her duyuruda seçtiğiniz dillerin tamamı için metin girmeniz gerekir.')}</p>
+  <fieldset class="language-set"${invalid}><legend>${tr('Available languages', 'Sayfada gösterilecek diller')}</legend><div>${choices.join('')}</div></fieldset>
+  ${select('primary', tr('Default language', 'Varsayılan dil'), languages, s.primary)}
+  <small>${tr('Choose one of the languages above. Visitors see it if their browser language is unavailable.', 'Yukarıdaki dillerden birini seçin. Ziyaretçinin tarayıcı dili desteklenmiyorsa sayfa bu dilde açılır.')}</small>`;
+}
+function serviceFields(c: Context, s: Setup, invalid: string) {
+  const tr = t(c);
+  const examples = [
+    tr('Sign-in', 'Oturum açma'),
+    tr('Payments', 'Ödemeler'),
+    'API',
+    tr('File uploads', 'Dosya yükleme'),
+  ];
+  const limits = Object.fromEntries(Object.entries(PLANS).map(([key, p]) => [key, p.components]));
+  return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
+    <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
+      <textarea name="services"${invalid || ' aria-describedby="service-help service-limit"'} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
+    <div id="service-limit"><small>${tr('Unique names, up to 64 characters each. Use the same names in all languages.', 'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.')}</small>
+    <output data-limits="${esc(JSON.stringify(limits))}">${tr('Limit', 'Sınır')} · ${limits[s.plan]}</output></div>
+    <div class="examples" hidden><strong>${tr('Add an example', 'Örnek ekle')}</strong>${examples.map((name) => `<button type="button" class="secondary" data-example="${name}">+ ${name}</button>`).join('')}</div>
+    <details><summary>${tr('How should I group services?', 'Hizmetleri nasıl gruplamalıyım?')}</summary><p>${tr('List features that can have separate incidents. Combine internal components under a public name. Keep private URLs, keys and personal data out of this list.', 'Birbirinden bağımsız aksayabilen işlemleri ayrı yazın. İç bileşenleri müşterinizin bildiği tek bir ad altında toplayın. İç ağ adresleri, anahtar veya kişisel veri eklemeyin.')}</p></details>`;
+}
+export function editor(c: Context, s: Setup, active = false, issue?: string, host = 'status.example.com') {
   const tr = t(c);
   const invalid = (key: string) => (key === issue ? ' aria-invalid="true" aria-describedby="setup-error"' : '');
-  return `<section><h2>${tr('1 · Page identity', '1 · Sayfa kimliği')}</h2><div class="grid">${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}${active ? hidden('host', s.host) + hidden('plan', s.plan) : input('host', tr('Public address', 'Yayın adresi'), s.host, 'required placeholder="status.example.com" maxlength="238"' + invalid('host')) + select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent', 'Vurgu rengi'), colorNames(c), s.color)}</div>
- <h2>${tr('2 · Languages', '2 · Diller')}</h2><fieldset${invalid('languages')}><legend>${tr('Show translations for', 'Ziyaretçilerin seçebileceği diller')}</legend><div class="row">${locales.map((k) => `<label><input type="checkbox" name="show_${k}" ${s.languages.includes(k) ? 'checked' : ''}> ${languages[k]}</label>`).join('')}</div></fieldset>
- ${select('primary', tr('Default • include it above', 'Varsayılan • yukarıda da işaretleyin'), languages, s.primary)}
- <h2>${tr('3 · Services', '3 · Hizmetler')}</h2><label>${tr('One public service name per line', 'Her satıra bir hizmet adı')}<textarea name="services"${invalid('services')} rows="4" maxlength="3300" required>${esc(s.services.join('\n'))}</textarea></label>
- <small>${tr('Use public names in all languages. Limits per page', 'Tüm diller için ortak isimler girin. Sayfa başına sınırlar')} · ${Object.values(
-   PLANS
- )
-   .map((p) => p.name + ' ' + p.components)
-   .join(' · ')}</small></section>`;
+  const address = active
+    ? hidden('host', s.host) + hidden('plan', s.plan)
+    : input(
+        'host',
+        tr('Public address', 'Yayın adresi'),
+        s.host,
+        'required placeholder="' +
+          esc(host) +
+          '" maxlength="238"' +
+          (invalid('host') || ' aria-describedby="host-guide"')
+      ) +
+      `<small id="host-guide">${tr('Use a free subdomain of your invited domain, without https:// or a path.', 'Davetinizdeki alan adının boş bir alt alanını yazın. https:// veya sayfa yolu eklemeyin.')}</small>`;
+  const guidance = active
+    ? ''
+    : `<details class="domain-tip"><summary>${tr('Which address can I use?', 'Hangi adresi kullanabilirim?')}</summary><p>${tr('Pick an unused address such as', 'Kullanılmayan bir alt alan adı seçin. Örnek')} <b>${esc(host)}</b>. ${tr('You will get two DNS records after submitting. Leave your main website unchanged.', 'Başvuru sonrası iki DNS kaydı alacaksınız. Ana sitenizin kayıtlarını değiştirmeyin.')}</p></details>`;
+  const identity = `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
+   ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}
+   ${address}${guidance}
+   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color)}</div>`;
+  const parts = [
+    [tr('Page details', 'Sayfa bilgileri'), identity],
+    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'))],
+    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services'))],
+  ];
+  const steps = parts.map(([title], i) => `<li><span>${i + 1}</span>${title}</li>`).join('');
+  return `<script defer src="/ui/setup.js"></script><div class="editor" data-guided="${!active}">
+    <ol class="progress" hidden>${steps}<li><span>4</span>${tr('Review', 'Önizleme')}</li></ol>
+    ${parts.map(([title, body], i) => `<section data-step="${i}"><h2 tabindex="-1">${title}</h2>${body}</section>`).join('')}
+    <div class="row switch-step" hidden><button class="secondary" type="button" data-back>← ${tr('Back', 'Geri')}</button><button type="button" data-next>${tr('Continue', 'Devam et')} →</button></div>
+  </div>`;
 }
 export function details(c: Context, s: Setup) {
-  return `<section><h2>${esc(s.title)}</h2><p>${esc(s.host)} · ${PLANS[s.plan].name} · ${esc(colorNames(c)[s.color])}</p><p>${s.languages.map((l) => languages[l] + (s.primary === l ? ' ★' : '')).join(' · ')}</p><ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
+  const tr = t(c);
+  return `<section class="page-preview" data-color="${s.color}"><div class="row"><span class="eyebrow">${esc(s.host)}</span><span class="tag">${PLANS[s.plan].name}</span></div>
+  <h2>${esc(s.title)}</h2><p>${esc(colorNames(c)[s.color])} · ${s.languages.map((l) => languages[l] + (s.primary === l ? tr(' (default)', ' (varsayılan)') : '')).join(' · ')}</p>
+  <ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
 }
 export function dns(c: Context, r: PageRecord) {
   const tr = t(c);
-  return `<section><h2>${tr('Verify ownership', 'Sahipliği doğrulayın')}</h2><p>${tr('Add both records in DNS. Keep them in place. Ask the operator to activate HTTPS before approval.', 'İki DNS kaydını ekleyin ve yayında tutun. Onay öncesi operatörden HTTPS etkinleştirmesini isteyin.')}</p><pre>TXT     ${recordName(r.domain)}\n        ${r.proof}\nCNAME   ${r.host}\n        edge.uptimefinch.com</pre></section>`;
+  const records = [
+    ['TXT', recordName(r.domain), r.proof],
+    ['CNAME', r.host, 'edge.uptimefinch.com'],
+  ];
+  return `<section class="dns"><h2>${tr('Verify ownership', 'Alan adınızı doğrulayın')}</h2><p>${tr('Ask your DNS administrator to add both records and keep them in place. HTTPS must be active before approval.', 'DNS yöneticinizden iki kaydı da eklemesini ve yayında tutmasını isteyin. Onay öncesinde HTTPS etkin olmalıdır.')}</p>
+  ${records.map(([type, name, value]) => `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`).join('')}</section>`;
 }
 function start(
   store: Store,
@@ -102,7 +159,12 @@ function start(
         primary: 'en',
         services: ['API'],
       }
-    : { ...s, title: s.title || 'Acme', host: s.host || exampleHost };
+    : {
+        ...s,
+        title: s.title || 'Acme',
+        host: s.host || exampleHost,
+        services: s.services.length ? s.services : ['API'],
+      };
   const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
@@ -112,12 +174,12 @@ function start(
       (error
         ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
-        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
+        `<div class="setup-intro"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
           '/setup',
           fields +
-            editor(c, s, false, isImport ? undefined : correction?.key) +
+            editor(c, s, false, isImport ? undefined : correction?.key, exampleHost) +
             button(tr('Review setup', 'Kurulumu incele'), 'preview'),
           user
         ),
@@ -360,7 +422,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         version: 1,
         primary: lang(c),
         languages: [lang(c)],
-        services: ['API'],
+        services: [],
         color: 'forest',
       },
       '',
@@ -392,7 +454,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           c,
           'management',
           tr('Review your application', 'Başvurunuzu inceleyin'),
-          details(c, s) +
+          `<p class="eyebrow">${tr('Step 4 of 4 · Review', 'Adım 4 / 4 · Önizleme')}</p> <p>${tr('After submission we will show the DNS records. Your page stays private until two reviewers approve it.', 'Başvuruyu gönderdiğinizde DNS kayıtlarını göreceksiniz. İki yetkili onaylayana kadar sayfanız yayımlanmaz.')}</p>` +
+            details(c, s) +
             form(
               c,
               '/setup',

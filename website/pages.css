@@ -254,61 +254,46 @@ footer nav { justify-content: center }
   .story-choices h2 { font-size: 2.1rem }
 }
 
-/* One reading rhythm across the six destinations. */
-:root { --intro-space: clamp(1.4rem,3vw,2.65rem) }
-.home { --art-height: clamp(26rem,34vw,33rem) }
-.home .hero, .interior .page-intro, .kit .brand-intro { padding-block: var(--intro-space); min-height: 0 }
-.home .hero h1 { font-size: clamp(2.8rem,5.7vw,5.5rem) }
-.home .hero h1:lang(tr) { font-size: clamp(2.55rem,5vw,4.8rem) }
-.home .hero-actions { margin-top: 1.45rem }
-.home .hero p { font-size: clamp(1rem,1.4vw,1.2rem) }
-.home .landscape img { object-position: 75% 32% }
-.interior, .brand { --sky: clamp(21rem,26vw,27rem); background: linear-gradient(#fff3df,var(--body) var(--sky)) }
-.interior::before, .interior .page-intro::after { content:none }
-.brand .kit { padding-top:0 }
-.kit .brand-intro, .page-intro .wrap { position:relative; min-height:clamp(11rem,17vw,16rem); isolation:isolate }
-.kit .brand-intro { box-sizing:content-box; padding-right:36% }
-.kit .brand-intro h1, .interior .page-intro h1 { font-size:clamp(2.6rem,4.45vw,4.6rem); line-height:1.04 }
-.page-intro .wrap::after, .brand-intro::after {
-  content:""; position:absolute; z-index:-1; inset:50% 0 auto auto; transform:translateY(-50%);
-  width:min(34%,25rem); aspect-ratio:3/2; background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
-  mask-image:radial-gradient(ellipse closest-side,black 65%,transparent);
+/* Keep the landscape continuous behind the title and masthead. */
+.brand { --sky:clamp(27rem,35vw,35rem); background:linear-gradient(#fff3df,var(--body) var(--sky)) }
+:is(.interior,.brand):not([data-page=why])::before {
+  position:absolute; z-index:-1; content:""; inset:0 0 auto; height:var(--sky);
+  background:url('assets/valley.webp') center bottom / cover;
+  mask-image:linear-gradient(transparent 18%,#0007 80%,transparent);
 }
-[data-page=why] .page-intro .wrap::after { background:url(assets/in-flight.webp) right center/cover; width:min(39%,28rem) }
 [data-page=faq] { --scene:100% 0 }
 [data-page=contact] { --scene:0 100% }
 [data-page=brand] { --scene:100% 100% }
+:is(.interior,.brand):not([data-page=why])::after {
+  content:""; position:absolute; z-index:-1; top:3.5rem; right:0;
+  width:min(50%,var(--sky) * 1.35); aspect-ratio:3/2;
+  background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
+  mask-image:linear-gradient(90deg,transparent 1%,#000 29%),linear-gradient(transparent,#000 14% 85%,transparent);
+  mask-composite:intersect;
+}
+.kit .brand-intro { max-width:57%; min-height:calc(var(--sky) - 14rem) }
+@media (min-width:42.01rem) {
+ .page-intro h1 {max-width:58%}
+ .page-intro p {max-width:min(50%,47ch)}
+ .page-intro {padding-block:clamp(2.6rem,4.5vw,5rem) 2.6rem}
+}
+@media (max-width:42rem) {
+ .interior:not([data-page=why]), .brand { --sky:66.66vw }
+ :is(.interior,.brand):not([data-page=why])::after {content:none}
+ .brand::before {display:none}
+ .kit .brand-intro {max-width:none;padding-bottom:var(--sky);position:relative;text-align:center}
+ .interior:not([data-page=why]) .page-intro::after,.brand .brand-intro::after {
+   content:"";position:absolute;z-index:-1;inset:auto 0 -1.25rem;
+   height:var(--sky); background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
+   width:100%; height:auto; aspect-ratio:3/2; margin:auto;
+   mask-image:linear-gradient(transparent,#000 14% 85%,transparent);
+ }
+ .brand .brand-intro::after {margin-inline:calc(50% - 50vw);width:100vw}
+ .hero-actions {flex-wrap:wrap}
+}
 .letter [hidden] { display:none }
 .letter input[type=email] { margin:.5rem 0 1rem; width:100%; padding:.78rem 1rem; font:inherit; border:1px solid #87968c; border-radius:.75rem; background:white }
-@media (min-width:49rem) {
-  .interior .page-intro h1,.interior .page-intro p,.interior .quick-links { max-width:60% }
-  .interior .page-intro p { font-size:1.075rem }
-}
-@media (max-width:48.99rem) {
-  .home .landscape,.home .hero::after { display:none }
-  .home .hero { position:relative; width:100%; text-align:center; padding:1.5rem .8rem .6rem }
-  .home .hero h1,.home .hero h1:lang(tr) { font-size:clamp(2.35rem,10vw,3.55rem) }
-  .home .hero p,.interior .page-intro p,.interior .page-intro h1 { max-width:34rem; margin-inline:auto; text-align:center }
-  .home .hero-actions,.interior .quick-links { justify-content:center; flex-wrap:wrap }
-  .interior .page-intro { text-align:center; padding-bottom:1rem }
-  .kit .brand-intro { padding-right:0 }
-  .home .hero::before,.page-intro .wrap::after,.brand-intro::after,[data-page=why] .page-intro .wrap::after {
-    content:""; width:9rem; display:block; position:static; transform:none; margin:.6rem auto 0; aspect-ratio:3/2
-  }
-  .home .hero::before { background:url(assets/alpine-finch.webp) 93% center/auto 130%; mask-image:radial-gradient(ellipse closest-side,black 68%,transparent); margin:0 auto .8rem }
-  .kit section:first-of-type { margin-top:1rem }
-}
-@media (min-width: 49rem) {
- .home .landscape { background:linear-gradient(#fdf3e1 80%,var(--body)); }
- .home .landscape img { height:100%; width:auto; max-width:100%; margin-left:auto; object-position:80% center; mask-image:linear-gradient(90deg,transparent,black 35%) }
-}
 
 form fieldset {min-width:0; margin:0; padding:0; border:none;}
-.pilot { max-width: 55rem; margin-block: clamp(2rem,6vw,5rem); line-height: 1.65 }
-.pilot h2 { font-size: clamp(1.8rem,4vw,2.6rem); margin-block: .8rem 1.3rem }
-.pilot details { padding-block: 1rem; border-bottom: 1px solid var(--line) }
-.pilot summary { font-weight: 620; cursor: pointer }
-.pilot p { margin-block: .75rem; max-width: 66ch }
-.pilot.example { border-radius: 1.4rem; padding: clamp(1.2rem,4vw,3rem); background: white; border: 1px solid var(--line) }
 .letter fieldset:disabled { opacity: .7 }
 .letter :disabled { cursor: not-allowed }

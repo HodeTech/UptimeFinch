@@ -4,6 +4,8 @@ import type { Hono } from 'hono';
 // Only the branded portal entry points use these files. The independent public reader needs none of them.
 const packaged = import.meta.packagedPortal === true;
 const resources = {
+  'setup.js': ['./setup.js', 'text/javascript; charset=utf-8'],
+  'workspace.css': ['./workspace.css', 'text/css; charset=utf-8'],
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],
   'symbol.svg': ['../../website/assets/brand/uptimefinch-symbol-full.svg', 'image/svg+xml'],

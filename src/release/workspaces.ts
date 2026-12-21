@@ -48,17 +48,26 @@ export function overview(c: Context, store: Store, user: Actor) {
     'SELECT id,host,state,updated FROM pages WHERE owner=? OR id IN (SELECT page FROM members WHERE principal=?) ORDER BY updated DESC',
     [user.id, user.id]
   );
+  const create = ownerScope ? link(c, '/setup', tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
+  const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
+  if (!rows.length) {
+    if (!ownerScope)
+      return `<section><h2>${tr('Awaiting access', 'Erişim bekleniyor')}</h2><p>${tr('Ask the page owner to add your verified address under Team.', 'Sayfa sahibinden Ekip sekmesinde doğrulanmış adresinizi eklemesini isteyin.')}</p>${guide}</section>`;
+    return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}</span>
+      <h2>${tr('Create your first status page', 'İlk durum sayfanızı oluşturun')}</h2>
+      <p>${tr('Choose your address, languages and services. You can review the page before submitting it.', 'Adresinizi, dillerinizi ve hizmetlerinizi belirleyin. Başvuruyu göndermeden önce sayfanızı inceleyebilirsiniz.')}</p>
+      <div class="row">${create}${guide}</div></div></section>
+      <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
+  }
   return (
-    `<div class="row">${ownerScope ? link(c, '/setup', tr('Set up a page', 'Sayfa oluştur'), true) : ''}${link(c, '/help', tr('Getting started', 'İlk adımlar'))}</div>` +
-    (rows
+    `<div class="row">${create}${guide}</div>` +
+    rows
       .map(
-        (r) =>
-          `<section class="record"><div>${link(c, '/page?id=' + r.id, r.host)}<p>${date(r.updated)}</p></div><span class="tag">${stateName(c, r)}</span></section>`
+        (r) => `<section class="record platform">
+    <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
+    <span class="tag">${stateName(c, r)}</span></section>`
       )
-      .join('') ||
-      (!ownerScope
-        ? `<p>${tr('Ask the page owner to assign your role.', 'Sayfa sahibinden size bir rol atamasını isteyin.')}</p>`
-        : `<section><h2>${tr('Your first status page', 'İlk durum sayfanız')}</h2><p>${tr('Choose your public address, languages and services. We review your DNS records before activation.', 'Adres, dil ve hizmetleri seçin. Etkinleştirmeden önce DNS kayıtlarınızı inceliyoruz.')}</p></section>`))
+      .join('')
   );
 }
 function terms(c: Context, store: Store, term: Contract) {
@@ -92,11 +101,11 @@ function timeline(c: Context, r: PageRecord, s: Setup, items: Notice[], user: Ac
       notice: tr('Announcement', 'Duyuru'),
     };
   const compose = write
-    ? `<section><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${form(c, '/manage', revision(r) + select('service', tr('Service', 'Hizmet'), Object.fromEntries(s.services.map((k) => [k, k]))) + select('kind', tr('Update type', 'Duyuru türü'), names) + messageFields(c, s) + button(tr('Publish', 'Yayımla'), 'publish'), user)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${form(c, '/manage', revision(r) + '<div class="pair">' + select('service', tr('Service', 'Hizmet'), Object.fromEntries(s.services.map((k) => [k, k]))) + select('kind', tr('Update type', 'Duyuru türü'), names) + '</div>' + messageFields(c, s) + button(tr('Publish', 'Yayımla'), 'publish'), user)}</section>`
     : '';
   return (
-    compose +
-    `<h2>${tr('Published updates', 'Yayımlanan duyurular')}</h2>` +
+    `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
+    ${items.length ? '' : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`}` +
     items
       .map(
         (n) =>
@@ -110,7 +119,8 @@ function timeline(c: Context, r: PageRecord, s: Setup, items: Notice[], user: Ac
               : ''
           }</section>`
       )
-      .join('')
+      .join('') +
+    '</div></div>'
   );
 }
 function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: Contract) {
@@ -322,8 +332,10 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           c,
           'management',
           stateName(c, r),
-          `<p>${r.state === 'changes' ? esc(r.reason) : tr('We are reviewing your application. We will email you as soon as the review is complete.', 'Başvurunuz inceleniyor. İnceleme sonuçlanınca size e-postayla haber vereceğiz.')}</p>` +
-            link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true) +
+          `<section class="review-state"><div><span class="eyebrow">${esc(r.host)}</span>
+            <h2>${r.state === 'changes' ? tr('Review the requested changes', 'İstenen düzeltmeleri inceleyin') : tr('Application received', 'Başvurunuz alındı')}</h2>
+            <p>${r.state === 'changes' ? esc(r.reason) : tr('We will email you when the review is complete. Make sure both DNS records are ready so we can verify your domain.', 'İnceleme sonuçlanınca e-postayla haber vereceğiz. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını hazırlayın.')}</p></div>
+            ${link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true)}</section>` +
             dns(c, r) +
             details(c, s),
           user
@@ -340,8 +352,11 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         term: tr('Plan and promotion', 'Paket ve kampanya'),
       });
     check(Object.hasOwn(tabs, tab), 403);
-    const nav = `<nav aria-label="${tr('Workspace', 'Çalışma alanı')}" class="row">${Object.entries(tabs)
-      .map(([k, v]) => link(c, '/page?id=' + r.id + '&tab=' + k, v, k === tab))
+    const nav = `<nav aria-label="${tr('Workspace', 'Çalışma alanı')}" class="workspace-tabs">${Object.entries(tabs)
+      .map(
+        ([k, v]) =>
+          `<a href="${esc(url(c, '/page?id=' + r.id + '&tab=' + k))}"${k === tab ? ' aria-current="page"' : ''}>${v}</a>`
+      )
       .join('')}</nav>`;
     let content: string;
     switch (tab) {
@@ -358,7 +373,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         content = timeline(c, r, s, messages(store, r.id), user, live && role !== 'viewer');
     }
     const status = publicationStatus(c, store, r, contract, live);
-    const header = `<p>${status} · v${r.version} · ${date(r.updated)}</p>`;
+    const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
     return c.html(page(c, 'management', s.title, header + nav + content, user));
   });
   management.post('/manage', async (c) => {

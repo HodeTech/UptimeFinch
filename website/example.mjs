@@ -1,6 +1,6 @@
 import { icon } from './icons.mjs';
 
-function history(t, service, index, labels) {
+function history(t, service, index, labels, release) {
   const days = Array.from({ length: 90 }, (_, day) => {
     const state = service.events[day];
     return state ? `<i class="${state}"></i>` : '<i></i>';
@@ -10,7 +10,7 @@ function history(t, service, index, labels) {
       <span class="state" data-state="ok">${labels.ok}</span></div>
     <div class="history">
       <div class="bars" aria-hidden="true">${days}</div>
-      <input type="range" class="js" min="0" max="89" value="89" aria-label="${service.name} · ${t('Daily history', 'Günlük geçmiş')}">
+      <input type="range" class="js" min="0" max="89" value="89" aria-label="${service.name} · ${release ? t('Illustrative timeline', 'Örnek zaman çizelgesi') : t('Daily history', 'Günlük geçmiş')}">
       <span class="tip" aria-hidden="true"></span>
     </div>
     <noscript><p>${service.caption}</p></noscript>
@@ -38,7 +38,7 @@ function notifications(t, services) {
   </dialog>`;
 }
 
-export function example(t) {
+export function example(t, release = false) {
   const labels = {
     ok: t('Operational', 'Çalışıyor'),
     slow: t('Degraded', 'Yavaşladı'),
@@ -61,7 +61,7 @@ export function example(t) {
     { name:t('Incident','Olay'), heading:t('Partial disruption','Kısmi aksama'), time:'10:10', state:'slow', day:'slow',
       detail:t('File uploads are slower than usual. You can still open existing files. Next update by 10:40 UTC.', 'Dosya yükleme yavaşladı. Mevcut dosyalarınızı açabilirsiniz. Sonraki duyuru en geç 10:40 UTC’de.') },
     { name:t('Recovery','Çözüm'), heading:t('Service restored','Hizmet normale döndü'), time:'10:32', state:'ok', day:'slow',
-      detail:t('Uploads are back to normal. The history still shows the slowdown earlier today.', 'Yüklemeler normale döndü. Günlük geçmişte bugünkü yavaşlama görünmeye devam eder.') },
+      detail:t('Uploads are back to normal. The history still shows the slowdown earlier today.', 'Yüklemeler normale döndü. Örnek zaman çizelgesite bugünkü yavaşlama görünmeye devam eder.') },
     { name:t('Missing data','Eksik veri'), heading:t('Status unknown','Durum bilinmiyor'), time:'10:10', state:'unknown', day:'unknown',
       detail:t('Upload measurements are delayed. Last verified at 10:00 UTC. Other services are reporting normally.', 'Dosya yükleme ölçümleri gecikti. Son doğrulama 10:00 UTC’de yapıldı. Diğer hizmetler normal çalışıyor.') },
   ];
@@ -72,13 +72,13 @@ export function example(t) {
         <div aria-live="polite" aria-atomic="true" class="reports">
           ${scenarios.map(({heading,state,day,time,detail},i)=>`<div class="report" data-state="${state}" data-worst="${day}" ${i?'hidden':''}>
             <div class="badge">${icon({ok:'check',slow:'alert',unknown:'unknown'}[state])}</div>
-            <div><h2>${heading}</h2><p>${t('Example page','Örnek sayfa')} <span>·</span> ${t('12 Jun', '12 Haz')} 2026, ${time} UTC</p></div>
+            <div><h2>${heading}</h2><p>${release ? t('Simulated example','Temsili örnek') : t('Example page','Örnek sayfa')} <span>·</span> ${t('12 Jun', '12 Haz')} 2026, ${time} UTC</p></div>
             ${detail?`<p class="explanation">${detail}</p>`:''}
           </div>`).join('')}
         </div>
-        <button type="button" class="follow js" aria-haspopup="dialog">${icon('bell')}${t('Get updates','Bildirimler')}</button>
+        ${release ? '<a class="follow" href="#how">' + icon('feather') + t('How it works','Nasıl çalışır?') + '</a>' : `<button type="button" class="follow js"  aria-haspopup="dialog">${icon('bell')}${t('Get updates','Bildirimler')}</button>`}
       </div>
-      ${services.map((service,i)=>history(t,service,i,labels)).join('')}
+      ${services.map((service,i)=>history(t,service,i,labels,release)).join('')}
       <div class="scale"><span><span class="long">90</span><span class="short">30</span> ${t('days','gün')}</span>
         <div class="legend">${Object.entries(labels).map(([state,title])=>`<span data-state="${state}">${title}</span>`).join('')}</div>
         <span>${t('Today','Bugün')}</span>
@@ -90,6 +90,6 @@ export function example(t) {
         ${scenarios.map(({name},i)=>`<button type="button" aria-pressed="${i===0}">${name}</button>`).join('')}
       </div>
     </div>
-    ${notifications(t,services)}
+    ${release ? '' : notifications(t,services)}
   </section>`;
 }
