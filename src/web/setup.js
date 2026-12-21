@@ -109,6 +109,8 @@ function enhance(editor) {
     }
   });
   const intro = document.querySelector('.setup-intro');
+  const upload = intro.querySelector('form');
+  upload.addEventListener('formdata', ({ formData }) => formData.set('plan', fields.plan.value));
   const translate = document.querySelector('header form[action^="/setup"]');
   document.querySelector('#draft-locale').hidden = false;
   for (const native of document.querySelectorAll('.native-language')) native.remove();

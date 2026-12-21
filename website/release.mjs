@@ -120,7 +120,7 @@ function pricing(t, urls) {
     <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a></article>`;
   });
   const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`;
-  const lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
+  const lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
     <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t))}</div>
     ${closing(t, urls, false)}</main>`;

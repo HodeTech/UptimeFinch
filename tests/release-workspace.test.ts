@@ -590,3 +590,25 @@ test('private translations survive a correction but cannot go live without confi
   assert.equal((await post('4', { ...change, confirm_de: 'on' })).status, 303);
   assert.equal((await post('5', { ...enable, version: '5' })).status, 303);
 });
+
+test('A second reviewer must see the current vote before completing a decision', async (t) => {
+  const { apply, reviewer, operator, staff, advance, signIn, db } = await workspace(t);
+  const id = await apply();
+  const action = { id, version: '1', action: 'approve' };
+  assert.equal((await reviewer.post('/reviews', { ...action, expectedVote: 'initial' })).status, 303);
+  const queue = async () => (await operator.get('/reviews')).text();
+  assert.match(await queue(), /First vote recorded/);
+  const expectedVote = get(await (await operator.get('/reviews?id=' + id)).text(), 'expectedVote');
+  assert.notEqual(expectedVote, 'initial');
+  assert.equal((await operator.post('/reviews', { ...action, expectedVote: 'initial' })).status, 409);
+  staff[0]!.roles = ['sales'];
+  assert.doesNotMatch(await queue(), /First vote recorded/);
+  staff[0]!.roles.push('review');
+  advance(10 * minute + 1);
+  const next = await signIn('admin', staff[1]!.email);
+  const result = await next.post('/reviews', { ...action, expectedVote });
+  assert.equal(result.status, 409);
+  assert.match(await result.text(), /No vote was recorded/);
+  assert.equal(db.all('SELECT * FROM approvals').length, 1);
+  assert.equal(db.all('SELECT * FROM platforms').length, 0);
+});

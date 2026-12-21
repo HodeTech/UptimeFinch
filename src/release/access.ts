@@ -63,14 +63,15 @@ export function chooser(c: Context) {
       <summary><span>${p.name}<small>${audiences[key]}</small></span>
       <strong>$${p.monthlyCents / 100}${key === 'scale' ? '+' : ''}<small> / ${tr('mo', 'ay')}</small></strong></summary>
       <div><dl>${capacity.map(([count, label]) => `<div><dt>${label}</dt><dd>${count}</dd></div>`).join('')}</dl>
-      ${link(c, '/signup?plan=' + key, tr('Continue with ' + p.name, p.name + ' ile devam et') + ' →', true)}</div></details>`;
+      <div class="offer-actions">${link(c, '/signup?plan=' + key, tr('Continue with ' + p.name, p.name + ' ile devam et') + ' →', true)}
+      ${link(c, '/signin?plan=' + key, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))}</div></div></details>`;
   });
   return `<p class="lead">${tr('Capacity is per platform domain. All plans include manual updates and five languages.', 'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.')}</p>
   <div class="plan-picker"><div class="offers">${options.join('')}</div>
   <aside class="plan-note"><strong>${tr('15 days free', '15 gün ücretsiz')}</strong>
   <p>${tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
   <hr><p>${tr('Use your invited work email to register.', 'Kayıtta davet aldığınız iş adresini kullanın.')}</p>
-  ${link(c, '/signin', tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))}</aside></div>`;
+  </aside></div>`;
 }
 function accessHelp(c: Context, portal: Portal) {
   const tr = t(c);

@@ -387,7 +387,8 @@ export function page(
   const alternate = languageLink(c, surface);
   const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
   const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
-  const current = ['/page', '/manage', '/redeem'].includes(c.req.path) ? '/' : c.req.path;
+  const editing = c.req.path === '/setup' && (c.req.query('id') || c.get('editingPage'));
+  const current = editing || ['/page', '/manage', '/redeem'].includes(c.req.path) ? 'workspace' : c.req.path;
   const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path)) : '';
   const locale =
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
@@ -424,8 +425,10 @@ function returnPath(c: Context, surface: Surface, signIn: boolean) {
   if (!signIn) return '/';
   const ticket = c.req.query('id') ?? '';
   const intent = c.req.query('plan') ?? '';
-  if (surface === 'admin' && /^[\w-]{24}$/u.test(ticket)) return '/signin?ticket=' + ticket;
-  if (surface === 'management' && Object.hasOwn(PLANS, intent)) return '/signin?plan=' + intent;
+  if (surface === 'admin' && ['/inbox', '/verify'].includes(c.req.path) && /^[\w-]{24}$/u.test(ticket))
+    return '/signin?ticket=' + ticket;
+  if (surface === 'management' && c.req.queries('plan')?.length === 1 && Object.hasOwn(PLANS, intent))
+    return '/signin?plan=' + intent;
   return '/signin';
 }
 export function protect(app: Hono, surface: Surface) {

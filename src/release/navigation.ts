@@ -37,7 +37,12 @@ export const symbol = (path: Route) =>
 
 export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string) {
   const items = routes.map(({ path, label }) => {
-    const state = current === path ? ' aria-current="page"' : '';
+    const state =
+      current === path
+        ? ' aria-current="page"'
+        : current === 'workspace' && path === '/'
+          ? ' aria-current="location"'
+          : '';
     return `<a href="${esc(href(path))}"${state}>${symbol(path)}${label}</a>`;
   });
   return `<nav class="primary-nav" aria-label="${title}">${items.join('')}</nav>`;

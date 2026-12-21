@@ -24,8 +24,30 @@
     const signin = form.querySelector('.invited');
     const limits = inputs.map(input => input.dataset.caps.split(',').map(Number));
 
+    // Only non-sensitive capacity choices travel between translations, in the fragment.
+    const languages = [...document.querySelectorAll('.language a')];
+    const saved = location.hash.startsWith('#finder=') ? location.hash.slice(8).split('.') : [];
+    if (saved.length===inputs.length && saved.every(v=>/^\d{1,16}$/u.test(v) && Number.isSafeInteger(Number(v)))) {
+      inputs.forEach((input,i)=>{input.value=saved[i];});
+      form.closest('#finder').scrollIntoView();
+    }
     function estimate() {
-      const valid = inputs.every(input => input.validity.valid && Number.isSafeInteger(input.valueAsNumber));
+      let valid = true;
+      for (const input of inputs) {
+        const invalid = !input.validity.valid || !Number.isSafeInteger(input.valueAsNumber);
+        if (invalid) {
+          valid = false;
+          input.setAttribute('aria-invalid','true');
+          input.setAttribute('aria-describedby','estimate-error');
+        } else {
+          input.removeAttribute('aria-invalid');
+          input.removeAttribute('aria-describedby');
+        }
+      }
+      const changed = inputs.some(input=>input.value!==input.defaultValue);
+      for (const language of languages) {
+        language.hash = valid && changed ? 'finder='+inputs.map(input=>input.valueAsNumber).join('.') : '';
+      }
       const match = tiers.findIndex((_, i) =>
         inputs.every((input, j) => input.valueAsNumber <= limits[j][i]));
       const suggested = match < 0 ? tiers.length : match;

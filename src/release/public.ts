@@ -48,7 +48,7 @@ const words = {
     'Service status',
     'Updates',
     'No updates published',
-    'No report',
+    'No reported status',
     'Incident',
     'Maintenance',
     'Resolved',
@@ -61,7 +61,7 @@ const words = {
     'Hizmet durumu',
     'Duyurular',
     'Henüz duyuru yok',
-    'Bildirim yok',
+    'Durum bildirilmedi',
     'Olay',
     'Bakım',
     'Çözüldü',
@@ -74,7 +74,7 @@ const words = {
     'Dienststatus',
     'Meldungen',
     'Keine Meldungen veröffentlicht',
-    'Keine Meldung',
+    'Kein Status gemeldet',
     'Störung',
     'Wartung',
     'Behoben',
@@ -86,8 +86,8 @@ const words = {
   fr: [
     'État des services',
     'Actualités',
-    'Aucune publication',
-    'Aucun signalement',
+    'Aucune publication visible',
+    'État non signalé',
     'Incident',
     'Maintenance',
     'Résolu',
@@ -100,7 +100,7 @@ const words = {
     'Estado de los servicios',
     'Actualizaciones',
     'No hay publicaciones',
-    'Sin información',
+    'Sin informe de estado',
     'Incidente',
     'Mantenimiento',
     'Resuelto',
@@ -140,6 +140,33 @@ const activity = {
     'Ver aviso',
   ],
 } as const;
+const description = {
+  en: [
+    'Manual updates only. Bars show visible reports over 30 days, not uptime.',
+    'Other affected services',
+    'More updates',
+  ],
+  tr: [
+    'Duyuruları hizmet ekibi yayımlar. Şeritler son duyuruya kadarki 30 günde görünen kayıtları gösterir. Çalışma süresi ölçülmez.',
+    'Etkilenen diğer hizmetler',
+    'Diğer duyurular',
+  ],
+  de: [
+    'Manuelle Meldungen. Die Balken zeigen sichtbare Einträge über 30 Tage. Die Verfügbarkeit wird nicht gemessen.',
+    'Weitere betroffene Dienste',
+    'Weitere Meldungen',
+  ],
+  fr: [
+    'Publications manuelles. Les barres indiquent les publications visibles sur 30 jours. La disponibilité n’est pas mesurée.',
+    'Autres services concernés',
+    'Autres publications',
+  ],
+  es: [
+    'Avisos manuales. Las barras indican los avisos visibles durante 30 días. No se mide la disponibilidad.',
+    'Otros servicios afectados',
+    'Otros avisos',
+  ],
+};
 const dayLabels = new Map(
   locales.map((l) => [
     l,
@@ -155,7 +182,7 @@ const headings = {
     'Maintenance reported',
     'Latest report',
     'Activity key',
-    'No published update',
+    'No visible update',
   ],
   tr: [
     'Durum',
@@ -165,7 +192,7 @@ const headings = {
     'Bakım bildirimi',
     'Son bildirim',
     'Şerit renkleri',
-    'Bu gün için kayıt yok',
+    'Görünür duyuru yok',
   ],
   de: [
     'Status',
@@ -175,7 +202,7 @@ const headings = {
     'Wartungsmeldung',
     'Letzte Meldung',
     'Legende',
-    'Keine Veröffentlichung',
+    'Kein sichtbarer Eintrag',
   ],
   fr: [
     'État',
@@ -185,7 +212,7 @@ const headings = {
     'Maintenance annoncée',
     'Dernier état signalé',
     'Légende',
-    'Aucune publication',
+    'Aucune publication visible',
   ],
   es: [
     'Estado',
@@ -195,7 +222,7 @@ const headings = {
     'Aviso de mantenimiento',
     'Último informe',
     'Leyenda',
-    'Sin publicaciones',
+    'Sin publicaciones visibles',
   ],
 } as const;
 const readerCss = `
@@ -231,7 +258,7 @@ const readerCss = `
  .summary small,.line small{display:block}
  .heading{margin:2rem 0 .85rem;scroll-margin:1rem}
  small,time,.range,footer{color:#51605b;font-size:.84rem;font-variant-numeric:tabular-nums}
- ul{list-style:none}
+ ul{list-style:none;padding:0}
  li+li{border-top:1px solid #dfe6e1;margin-top:1.18rem;padding-top:1.16rem}
  .line>span:first-child{flex:1 1 8rem}
  .line time{display:block;margin-top:.13rem}
@@ -245,7 +272,13 @@ const readerCss = `
  .notice{--tone:#486b95;--wash:#ecf3fa;--ink:#345377}
  .legend{justify-content:start;margin:.6rem 0}
  summary{font-weight:600;font-size:.9rem;cursor:pointer;padding:.35rem 0}
- .key{margin-bottom:.65rem}
+ .key{margin:.25rem 0 .65rem}
+ .summary .shortcuts{display:flex;gap:.9rem;flex-wrap:wrap;margin-top:.28rem}
+ .additional{padding:0;margin:0 0 .9rem}
+ .additional a{display:block;width:fit-content;padding:.42rem 0}
+ .context{display:block;line-height:1.5}
+ .heading:has(+.context){margin-bottom:.6rem}
+ .sheet li:has(.days) .calendar summary{padding-bottom:0}
  .key summary{width:fit-content}
  .days{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:clamp(2px,.32vw,4px);margin:.68rem 0 .35rem}
  .days i{height:1.3rem;background:var(--tone,#e2e8e4);border-radius:3px}
@@ -258,7 +291,7 @@ const readerCss = `
  article>small{display:block;margin-top:1rem;padding-top:.75rem;border-top:1px solid #e3e9e5}
  article p{white-space:pre-wrap;line-height:1.64;max-width:74ch}
  footer{padding:2.3rem 0}
- @media(max-width:40rem){.code{display:inline}.name{display:none}.wrap{gap:.35rem}nav{justify-content:start}nav a{padding:.55rem .45rem}.range,li time{font-size:.76rem}.days i{height:1.1rem}.line{gap:.45rem}.kind{font-size:.8rem}.wrap nav:first-of-type{order:3}.wrap nav:last-of-type:not(:first-of-type){gap:0}.wrap a[hreflang]{padding:.5rem .47rem;font-size:.81rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}}
+ @media(max-width:40rem){.code{display:inline}.name{display:none}.wrap{gap:.35rem}nav{justify-content:start}nav a{padding:.55rem .45rem}.range,li time{font-size:.76rem}.days i{height:1.1rem}.line{gap:.45rem}.kind{font-size:.8rem}.wrap nav:last-of-type:not(:first-of-type){gap:0}.wrap a[hreflang]{padding:.5rem .47rem;font-size:.81rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}}
 `;
 const day = 86400000;
 function calendar(items: Notice[], l: Language, first: Notice | undefined) {
@@ -272,6 +305,7 @@ function calendar(items: Notice[], l: Language, first: Notice | undefined) {
     const old = marks.get(slot);
     if (!old || kinds.indexOf(item.kind) < kinds.indexOf(old)) marks.set(slot, item.kind);
   }
+  if (!items.some((n) => Math.floor(n.at / day) >= start && Math.floor(n.at / day) <= end)) return '';
   const cells = Array.from({ length: 30 }, (_, i) => {
     const kind = marks.get(i);
     return kind
@@ -299,14 +333,20 @@ function renderReports(s: Snapshot, l: Language) {
     entries.get(n.service)!.push(n);
   }
   const priority = (name: string) => kinds.indexOf(latest.get(name)?.kind ?? 'notice');
-  const ordered = s.services.toSorted((a, b) => priority(a) - priority(b));
+  const ordered = s.services.toSorted(
+    (a, b) => priority(a) - priority(b) || (latest.get(b)?.id ?? 0) - (latest.get(a)?.id ?? 0)
+  );
   const active = latest.get(ordered[0]!);
   const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
   const first = lead ?? s.items[0];
+  const affected = ordered.filter((name) => priority(name) < 2).slice(1);
+  const others = affected.length
+    ? `<details class="additional"><summary>${description[l][1]} (${affected.length})</summary>${affected.map((name) => `<a href="#n-${latest.get(name)!.id}">${esc(name)} · ${tag(latest.get(name)!)}</a>`).join('')}</details>`
+    : '';
   const summary = lead
     ? h[lead.kind === 'incident' ? 3 : 4]
     : first
-      ? h[5] + ' · ' + w[4 + kinds.indexOf(first.kind)]
+      ? h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)]
       : w[2];
   const services = ordered
     .map((name) => {
@@ -315,9 +355,9 @@ function renderReports(s: Snapshot, l: Language) {
         ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
         : `<span class="kind">${w[3]}</span>`;
       const rows = entries.get(name) ?? [];
-      const links = rows.map((n) => `<a href="#n-${n.id}">${tag(n)} ${date(n.at)} UTC</a>`);
+      const links = rows.map((n) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC</a>`);
       const detail = rows.length
-        ? `<details class="calendar"><summary>${w[1]} (${rows.length})</summary>${links.join('')}</details>`
+        ? `<details class="calendar"><summary aria-label="${w[1]} (${rows.length}) · ${esc(name)}">${w[1]} (${rows.length})</summary>${links.join('')}</details>`
         : '';
       return `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`;
     })
@@ -327,12 +367,13 @@ function renderReports(s: Snapshot, l: Language) {
   ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n.service)}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
     <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
   const remaining = s.items.filter((n) => n !== lead);
-  const published = s.items.length ? Math.max(...s.items.map((n) => n.edited)) : undefined;
-  return `<div class="summary ${first?.kind ?? ''}"><div><span class="kind">${summary}</span>
-    <a href="#services">${w[8]} ↓</a></div><div><small>${published !== undefined ? h[2] : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
-    ${lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${report(lead)}` : ''}
-    <section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? activityKey(l) : ''}<div class="sheet"><ul>${services}</ul></div></section>
-    ${remaining.length ? `<h2 class="heading" id="${lead ? 'history' : 'updates'}">${lead ? activity[l][0] : w[1]}</h2>${remaining.map(report).join('')}` : ''}`;
+  const published = s.items[0]?.at;
+  const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
+  return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
+    <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? h[2] : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
+    ${lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${others}${report(lead)}` : ''}
+    <section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? `<small class="context">${description[l][0]}</small>` + activityKey(l) : ''}<div class="sheet"><ul>${services}</ul></div></section>
+    ${remaining.length ? `<h2 class="heading" id="${lead ? 'history' : 'updates'}">${lead ? description[l][2] : w[1]}</h2>${remaining.map(report).join('')}` : ''}`;
 }
 export function renderSnapshot(s: Snapshot, l: Language) {
   const w = words[l],

@@ -159,7 +159,7 @@ try {
   assert.equal(await page.inputValue('[name=subject]'), 'plans');
   await client.send('Emulation.setScriptExecutionDisabled', { value: false });
   await client.detach();
-  for (const file of ['tr', 'neden', 'fiyatlar', 'sss', 'iletisim', 'marka']) {
+  for (const file of ['tr', 'neden', 'pricing', 'fiyatlar', 'sss', 'iletisim', 'marka']) {
     await page.goto(origins.site + '/' + file + '.html');
     await layout();
     await capture('site-' + file);
@@ -183,6 +183,15 @@ try {
         if (expected !== 'custom')
           assert.ok((await page.getAttribute('.suggestion .invited', 'href'))?.includes('plan=' + expected));
       }
+      await page.fill('#estimate [name=pages]', '4');
+      const english = await page.locator('.language a[href*="pricing.html"]').first().getAttribute('href');
+      await page.goto(new URL(english!, page.url()).href);
+      assert.equal(await page.inputValue('#estimate [name=pages]'), '4');
+      assert.match((await page.getAttribute('.suggestion .invited', 'href')) ?? '', /plan=scale/u);
+      await page.goto(origins.site + '/fiyatlar.html');
+      await page.fill('#estimate [name=hosts]', '0');
+      assert.equal(await page.getAttribute('#estimate [name=hosts]', 'aria-describedby'), 'estimate-error');
+      assert.match(await page.innerText('#estimate-error'), /en az 1/u);
       await page.fill('#estimate [name=pages]', '0');
       assert.equal(await page.locator('.suggestion a:visible').count(), 0);
       await page.click('#estimate .reset');
@@ -223,6 +232,8 @@ try {
       assert.equal(await page.inputValue('[name=plan]'), 'scale');
       await page.click('a[href^="/signup?compare="]');
       assert.match(await page.innerText('.offer[open] summary'), /Scale/u);
+      await page.click('.offer[open] a[href^="/signin?plan=scale"]');
+      assert.equal(await page.inputValue('[name=intent]'), 'scale');
       await page.click('a[href^="/signup?plan=scale"]');
       await page.click('[hreflang=en]');
     }
@@ -378,7 +389,6 @@ try {
       }
       await submit('/reviews', 'approve');
       if (person === staff) {
-        await page.click('a[href^="/reviews?id="]');
         assert.equal(await page.locator('button[value=approve]').count(), 0);
         await submit('/logout');
         continue;
@@ -401,15 +411,24 @@ try {
         '[name=text_tr]',
         'Dosya yükleme normalden uzun sürüyor. Mevcut dosyalarınızı açabilir ve paylaşabilirsiniz.'
       );
-      await page.fill('[name=text_de]', 'Wartung');
+      await page.fill(
+        '[name=text_de]',
+        'Datei-Uploads dauern länger als üblich. Bestehende Dateien können geöffnet und geteilt werden.'
+      );
       await submit('/manage', 'publish');
       await capture('published');
       await page.locator('section:has(button[value=correct]) summary').first().click();
       const correction = page.locator('form:has(button[value=correct])');
       await correction.locator('summary').click();
-      await correction.locator('[name=text_es]').fill('Mantenimiento');
-      await correction.locator('[name=text_en]').fill('Maintenance window');
-      await correction.locator('[name=text_fr]').fill('Entretien');
+      await correction
+        .locator('[name=text_es]')
+        .fill('La carga de archivos tarda más de lo habitual. Puede abrir y compartir archivos existentes.');
+      await correction
+        .locator('[name=text_en]')
+        .fill('Uploads are slower than usual. You can still open and share existing files.');
+      await correction
+        .locator('[name=text_fr]')
+        .fill('Le transfert prend plus de temps que prévu. Vous pouvez ouvrir et partager les fichiers existants.');
       await submit('/manage', 'correct');
       for (const tab of ['design', 'team', 'term']) {
         await page.click('a[href*="tab=' + tab + '"]');
@@ -430,12 +449,12 @@ try {
       await page.goto('https://status.example.com/?lang=es');
       await layout();
       await capture('public');
-      assert.match(await page.innerText('article'), /Mantenimiento/u);
+      assert.match(await page.innerText('article'), /La carga de archivos/u);
       await accessibility();
       for (const [locale, label] of Object.entries({
-        de: 'Wartung',
-        en: 'Maintenance window',
-        fr: 'Entretien',
+        de: 'Datei-Uploads dauern länger als üblich. Bestehende Dateien können geöffnet und geteilt werden.',
+        en: 'Uploads are slower than usual. You can still open and share existing files.',
+        fr: 'Le transfert prend plus de temps que prévu. Vous pouvez ouvrir et partager les fichiers existants.',
         tr: 'Dosya yükleme',
       })) {
         await page.click('a[lang=' + locale + ']');

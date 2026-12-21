@@ -39,6 +39,7 @@
 .live .offer summary::after {content:"";width:.54rem;height:.54rem;border:solid var(--primary);border-width:0 2px 2px 0;transform:rotate(45deg);justify-self:center}
 .live .offer[open] summary::after {transform:rotate(225deg)}
 .live .offer>div {padding:0 1.6rem 1.5rem}
+.offer-actions {display:flex;align-items:center;gap:.95rem 1.35rem;flex-wrap:wrap;font-size:.9rem;font-weight:560}
 .offer dl {display:grid;grid-template-columns:repeat(3,1fr);gap:.65rem;margin:0 0 1.3rem;border-top:var(--rule);padding-top:1.15rem}
 .offer dl div {display:flex;flex-direction:column-reverse;justify-content:flex-end}
 .offer dd {margin:0;font-size:1.45rem;font-weight:600;line-height:1.25;color:var(--primary)}

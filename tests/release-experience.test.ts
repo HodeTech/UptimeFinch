@@ -37,11 +37,11 @@ test('The reader keeps missing information neutral, links a report and never inf
   const reports = html.slice(html.indexOf('<ul>'), html.indexOf('<details class="calendar">'));
   assert.match(reports, /href="#n-2"/);
   assert.doesNotMatch(reports, /href="#n-3"/);
-  assert.match(html, /<summary>Updates \(3\)<\/summary><a href="#n-3"/);
+  assert.match(html, /<summary aria-label="Updates \(3\) · API">Updates \(3\)<\/summary><a href="#n-3"/);
   assert.match(html, /<i class="incident"/);
   assert.ok(html.includes('&lt;a&gt; &amp; notice'));
   assert.equal(html.match(/<i class="incident"/g)?.length, 1);
-  assert.match(html, /No report/);
+  assert.match(html, /No reported status/);
   assert.doesNotMatch(html, /100% uptime|All operational/i);
 });
 
@@ -154,4 +154,33 @@ test('Navigation and queue counts only cover assigned admin tools and matching i
   assert.match(panel, /href="\/promotions/);
   assert.doesNotMatch(panel, /href="\/diagnostics/);
   assert.equal((await sales.get('/customers')).status, 403);
+});
+
+test('Multiple simultaneous incidents prioritize recency and keep older service history reachable', () => {
+  const event = { kind: 'incident' as const, at, edited: at, translations: { en: 'Report' } };
+  const older = at - 50 * 86400000;
+  const html = renderSnapshot(
+    {
+      ...empty,
+      items: [
+        { ...event, id: 3, kind: 'notice', service: 'Web' },
+        { ...event, id: 2, service: 'Web' },
+        { ...event, id: 1, service: 'API', at: older, edited: older },
+      ],
+    },
+    'en'
+  );
+  assert.ok(html.indexOf('id="n-2"') < html.indexOf('id="n-1"'));
+  assert.match(html, /Other affected services \(1\)/u);
+  assert.match(html, /href="#history"/u);
+  assert.equal(html.match(/class="days"/gu)?.length, 1);
+  assert.match(html, /aria-label="Updates \(1\) · API"/u);
+});
+
+test('An expired review link is never mistaken for an inbox ticket and an ambiguous plan is dropped', async (t) => {
+  const { request } = release(t);
+  const id = '1'.repeat(24);
+  assert.doesNotMatch(await (await request('admin', '/reviews?id=' + id)).text(), /signin\?ticket=/);
+  assert.match(await (await request('admin', '/inbox?id=' + id)).text(), /signin\?ticket=/);
+  assert.doesNotMatch(await (await request('management', '/setup?plan=launch&plan=scale')).text(), /signin\?plan=/);
 });

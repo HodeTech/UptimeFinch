@@ -73,7 +73,7 @@ function estimator(t, urls, fields) {
       <div class="suggestion" aria-live="polite" aria-atomic="true">
         ${plans.map((plan,i) => `<p ${i?'hidden':''}><strong>${plan.name}</strong>${formatPrice(t, plan)} ${t('/ month', '/ ay')}</p>`).join('')}
         <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed Scale capacity.', 'İhtiyacınız Scale kapasitesini aşıyor.')}</p>
-        <p hidden>${t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
+        <p hidden id="estimate-error">${urls.release ? t('Enter a whole number of at least 1 in all four fields.', 'Dört alanın her birine en az 1 olacak şekilde tam sayı girin.') : t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
         <a class="button" data-action="${action}" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup('launch') : destination}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : action}</a>
         ${urls.release ? `<a class="invited" href="${urls.signin('launch')}">${t('Sign in', 'Giriş yap')}</a>` : ''}
         <span class="reason" hidden></span>
@@ -92,7 +92,7 @@ export function pilotTools(t, urls, trial) {
     [t('Free trial', 'Ücretsiz deneme'), ...plans.map(() => t(`${trialDays} days`, `${trialDays} gün`))],
     [t('Setup', 'Kurulum'), ...plans.map(() => t('Wizard or JSON', 'Sihirbaz veya JSON'))],
   ];
-  const summary = t('Every plan includes multilingual updates and corrections, team roles and two-step verification. Prices are estimates per platform domain before tax. A plus sign marks a starting price.', 'Her pakete çok dilli duyuru ve düzeltme, ekip rolleri ve iki adımlı doğrulama dahildir. Aylık ücretler platform alan adı başınadır, vergiler hariçtir. + işareti başlangıç fiyatını gösterir.');
+  const summary = t('Every plan includes multilingual updates and corrections, team roles and two-step verification. Prices are estimates per platform domain before tax. A plus sign marks a starting price.', 'Her pakete çok dilli duyuru ve düzeltme, ekip rolleri ve iki adımlı doğrulama dahildir. Tahmini aylık ücretler platform alan adı başınadır, vergiler hariçtir. + işareti başlangıç fiyatını gösterir.');
   const terms = `<div class="terms"><div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
      <p>${t('Each page has one verified address within your platform domain. Your team shares the seat limit across those pages. Count the most services on any one page.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. Ekip üyesi sınırı tüm sayfalarda ortaktır. Hizmet sayısı için en kalabalık sayfanızı esas alın.')}</p></div>
      <div><h3>${t('When does the trial start?', 'Deneme ne zaman başlar?')}</h3><p>${trial}</p></div></div>`;

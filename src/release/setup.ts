@@ -193,7 +193,7 @@ function start(
       (error
         ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
-        `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import') + changeLanguage('import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
+        `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + hidden('plan', s.plan) + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import') + changeLanguage('import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
           '/setup',
@@ -323,31 +323,53 @@ interface Vote {
   email: string;
   at: number;
 }
-function approvalState(store: Store, r: PageRecord, lineage: string) {
-  const { db } = store;
-  const digest = store.hash(
+function decisionDigest(store: Store, r: PageRecord, lineage: string) {
+  return store.hash(
     'decision',
     JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage])
   );
-  const votes = db.all<Vote>(
-    'SELECT a.*,p.email FROM approvals a JOIN principals p ON p.id=a.reviewer WHERE a.page=? AND a.version=? AND a.digest=? AND a.at>?',
-    [r.id, r.version, digest, store.now - 10 * minute]
-  );
-  const previous = votes.find((v) => {
-    const actor = store.person(v.email);
-    return (
-      actor?.roles.includes('review') &&
-      v.identity === (actor.identity ?? mailbox(v.email)) &&
-      v.credential === store.credential(actor)
-    );
-  });
-  return { previous, digest };
 }
-function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string) {
+function eligibleVote(store: Store, v: Vote) {
+  const actor = store.person(v.email);
+  return (
+    actor?.roles.includes('review') &&
+    v.identity === (actor.identity ?? mailbox(v.email)) &&
+    v.credential === store.credential(actor)
+  );
+}
+function currentVote(store: Store, r: PageRecord, digest: string) {
+  return store.db
+    .all<Vote>(
+      'SELECT a.*,p.email FROM approvals a JOIN principals p ON p.id=a.reviewer WHERE a.page=? AND a.version=? AND a.digest=? AND a.at>?',
+      [r.id, r.version, digest, store.now - 10 * minute]
+    )
+    .find((v) => eligibleVote(store, v));
+}
+function pendingVotes(store: Store, ids: string[]) {
+  const active = new Set<string>();
+  const rows = store.db.all<PageRecord & Vote & { digest: string; ownerEmail: string }>(
+    `SELECT p.*,u.email AS ownerEmail,a.digest,a.at,a.credential,a.identity,a.reviewer,s.email
+     FROM pages p JOIN approvals a ON a.page=p.id AND a.version=p.version
+     JOIN principals u ON u.id=p.owner JOIN principals s ON s.id=a.reviewer
+     WHERE p.id IN (SELECT value FROM json_each(?)) AND p.state='submitted' AND a.at>?`,
+    [JSON.stringify(ids), store.now - 10 * minute]
+  );
+  for (const row of rows) {
+    const lineage = invitedLineage(store, row.ownerEmail, row);
+    if (lineage && row.digest === decisionDigest(store, row, lineage) && eligibleVote(store, row)) active.add(row.id);
+  }
+  return active;
+}
+function voteMarker(store: Store, vote?: Vote) {
+  return vote ? store.hash('review-marker', JSON.stringify([vote.reviewer, vote.at, vote.credential])) : 'initial';
+}
+function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string, expected: string) {
   const { db } = store;
   const person = store.person(user.email)!;
   const identity = person.identity ?? mailbox(user.email);
-  const { previous, digest } = approvalState(store, r, lineage);
+  const digest = decisionDigest(store, r, lineage);
+  const previous = currentVote(store, r, digest);
+  if (expected && expected !== voteMarker(store, previous)) return 'changed';
   check(!previous || (previous.identity !== identity && previous.reviewer !== user.id), 409);
   if (!previous) db.run('DELETE FROM approvals WHERE page=? AND version=?', [r.id, r.version]);
   db.run('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)', [
@@ -360,7 +382,7 @@ function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: strin
     store.now,
   ]);
   store.event(user.id, 'review_vote', r.id);
-  return !!previous;
+  return previous ? 'final' : 'first';
 }
 function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) {
   const tr = t(c);
@@ -475,6 +497,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       tr = t(c);
     check(user.scope, 403);
     if (id) {
+      c.set('editingPage', true);
       const { r, role } = getPage(store, id, user, version);
       check(role === 'owner' && r.state !== 'active', 403);
     }
@@ -556,10 +579,14 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     if (!id) {
       const after = c.req.query('after') ?? '';
       check(!after || /^\d{13}\.[\w-]{24}$/u.test(after));
-      const rows = db.all<PageRecord & { pending: number }>(
-        `SELECT p.id,p.host,p.updated,EXISTS(SELECT 1 FROM approvals a WHERE a.page=p.id AND a.version=p.version AND a.at>?) pending
+      const rows = db.all<Pick<PageRecord, 'id' | 'host' | 'updated'>>(
+        `SELECT p.id,p.host,p.updated
         FROM pages p WHERE p.state='submitted' AND (p.updated,p.id)>(?,?) ORDER BY p.updated,p.id LIMIT 51`,
-        [store.now - 10 * minute, Number(after.slice(0, 13)), after.slice(14)]
+        [Number(after.slice(0, 13)), after.slice(14)]
+      );
+      const pending = pendingVotes(
+        store,
+        rows.map((r) => r.id)
       );
       const more =
         rows.length > 50
@@ -575,7 +602,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
               .slice(0, 50)
               .map(
                 (r) =>
-                  `<section class="record request"><div>${link(c, '/reviews?id=' + r.id, r.host)}<small>${date(r.updated)}</small></div><span class="tag">${r.pending ? tr('First vote recorded', 'İlk onay kaydedildi') : tr('Awaiting review', 'İnceleme bekliyor')}</span></section>`
+                  `<section class="record request"><div>${link(c, '/reviews?id=' + r.id, r.host)}<small>${date(r.updated)}</small></div><span class="tag">${pending.has(r.id) ? tr('First vote recorded', 'İlk onay kaydedildi') : tr('Awaiting review', 'İnceleme bekliyor')}</span></section>`
               )
               .join('') + more || `<section class="empty">${tr('Queue clear', 'Bekleyen başvuru yok')}</section>`),
           user
@@ -585,7 +612,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     const { r, settings } = getPage(store, id);
     const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
     const lineage = invitedLineage(store, owner.email, r);
-    const vote = lineage && r.state === 'submitted' ? approvalState(store, r, lineage).previous : undefined;
+    const vote =
+      lineage && r.state === 'submitted' ? currentVote(store, r, decisionDigest(store, r, lineage)) : undefined;
     const same =
       vote &&
       (vote.reviewer === user.id || vote.identity === (store.person(user.email)?.identity ?? mailbox(user.email)));
@@ -596,9 +624,11 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         ' ' +
         date(vote.at + 10 * minute)
       : '';
-    const approval = same
-      ? `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`
-      : button(vote ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
+    const approval = !lineage
+      ? `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`
+      : same
+        ? `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`
+        : button(vote ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
     return c.html(
       page(
         c,
@@ -613,6 +643,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                 c,
                 '/reviews',
                 revision(r) +
+                  hidden('expectedVote', voteMarker(store, vote)) +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
                   approval +
                   `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
@@ -680,7 +711,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       if (conflict)
         return c.html(page(c, 'admin', conflict, link(c, '/reviews?id=' + id, tr('Review', 'İncele')), user), 409);
     }
-    db.transaction(() => {
+    const outcome = db.transaction(() => {
       const { r, settings } = getPage(store, id, undefined, version);
       check(r.state === 'submitted', 409);
       if (action === 'changes') {
@@ -691,7 +722,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         ]);
       } else {
         const lineage = trialKey(store, owner.email, r);
-        if (!recordApproval(store, user, r, lineage)) return;
+        const result = recordApproval(store, user, r, lineage, field(f, 'expectedVote'));
+        if (result !== 'final') return result;
         const term = db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [r.domain]);
         const started = store.now;
         const until = started + 15 * day;
@@ -721,6 +753,18 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       db.run('UPDATE pages SET decision=version WHERE id=?', [id]);
       notify(store, getPage(store, id).r);
     });
-    return c.redirect(url(c, '/reviews'), 303);
+    if (outcome === 'changed')
+      return c.html(
+        page(
+          c,
+          'admin',
+          tr('Approval changed or expired', 'Onay değişti veya süresi doldu'),
+          `<p role="alert">${tr('No vote was recorded. Reopen the application and review the current decision.', 'Onay kaydedilmedi. Başvuruyu yeniden açıp güncel durumu kontrol edin.')}</p>` +
+            link(c, '/reviews?id=' + id, tr('Review application', 'Başvuruyu incele'), true),
+          user
+        ),
+        409
+      );
+    return c.redirect(url(c, outcome === 'first' ? '/reviews?id=' + id : '/reviews'), 303);
   });
 }
