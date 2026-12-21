@@ -210,7 +210,10 @@ export function manualDemo(t) {
       <a class="follow" href="#how" aria-label="${t('How it works', 'Nasıl çalışır?')}">${icon('feather')}${t('How it works', 'Nasıl çalışır?')}</a></div>
       ${services.map(([glyph, name, label, kind]) => `<div class="service"><div class="row"><h3>${icon(glyph)}${name}</h3><span class="state" data-kind="${kind}">${label}</span></div></div>`).join('')}
       <div class="days" aria-hidden="true">${days.join('')}</div>
-      <div class="scale">${t('30-day notice calendar · Only reported days are marked.', '30 günlük duyuru takvimi · Yalnızca bildirim yapılan günler işaretli.')}</div>
+      <div class="scale">
+        <span>${t('30-day notice calendar', '30 günlük duyuru takvimi')}</span>
+        <span class="legend">${scenarios.map(([label, kind]) => `<span data-kind="${kind}">${label}</span>`).join('')}</span>
+      </div><p class="calendar-note">${t('Only reported days are marked. Incidents stay marked after resolution.', 'Yalnızca bildirim yapılan günler işaretlenir. Çözülen olayların işareti kalır.')}</p>
     </div>
     <div class="controls js"><strong>${icon('tune')}${t('Explore the timeline', 'Olayın akışı')}</strong><div class="scenarios" role="group" aria-label="${t('Select a report', 'Duyuru seçin')}">
       ${scenarios.map(([name], i) => `<button type="button" aria-pressed="${i === 2}">${name}</button>`).join('')}

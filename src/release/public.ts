@@ -53,7 +53,7 @@ const words = {
     'Maintenance',
     'Resolved',
     'Announcement',
-    'Last report',
+    'Latest status by service',
     'Updated',
     'Manually reported · UTC',
   ],
@@ -66,7 +66,7 @@ const words = {
     'Bakım',
     'Çözüldü',
     'Duyuru',
-    'Son bildirim',
+    'Hizmetlere göre son durum',
     'Güncellendi',
     'Elle bildirildi · UTC',
   ],
@@ -79,7 +79,7 @@ const words = {
     'Wartung',
     'Behoben',
     'Mitteilung',
-    'Letzte Meldung',
+    'Letzter Status je Dienst',
     'Aktualisiert',
     'Manuell gemeldet · UTC',
   ],
@@ -92,7 +92,7 @@ const words = {
     'Maintenance',
     'Résolu',
     'Annonce',
-    'Dernier signalement',
+    'Dernier état par service',
     'Mis à jour',
     'Signalement manuel · UTC',
   ],
@@ -105,7 +105,7 @@ const words = {
     'Mantenimiento',
     'Resuelto',
     'Anuncio',
-    'Último informe',
+    'Último estado por servicio',
     'Actualizado',
     'Informe manual · UTC',
   ],
@@ -190,8 +190,8 @@ const readerCss = `
  .updates{margin:2.15rem 0 1.1rem}
  article{scroll-margin:1rem;margin-bottom:1rem}
  article:target{border-color:var(--accent)}
- .heading+article{border-left:4px solid var(--tone)}
- .heading+article h2{font-size:1.24rem}
+ .jump{display:inline-block;margin:0 0 1rem}.jump+article{border-left:4px solid var(--tone)}
+ .jump+article h2{font-size:1.24rem}
  .meta{margin-bottom:.85rem}
  article p{white-space:pre-wrap;margin-top:.5rem;line-height:1.7;max-width:74ch}
  footer{padding:2.3rem 0}
@@ -232,7 +232,9 @@ export function renderSnapshot(s: Snapshot, l: Language) {
   const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${date(at)} UTC</time>`;
   const latest = new Map<string, Notice>();
   for (const n of s.items) if (n.kind !== 'notice' && !latest.has(n.service)) latest.set(n.service, n);
+  const priority = (name: string) => (latest.get(name)?.kind === 'incident' ? 0 : 1);
   const services = s.services
+    .toSorted((a, b) => priority(a) - priority(b))
     .map((name) => {
       const last = latest.get(name);
       const status = last
@@ -245,6 +247,7 @@ export function renderSnapshot(s: Snapshot, l: Language) {
     (n) =>
       `<article class="${n.kind}" id="n-${n.id}"><div class="meta">${tag(n)}<small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></div><h2>${esc(n.service)}</h2><p>${esc(n.translations[l]!)}</p></article>`
   );
+  const lead = s.items[0]?.kind === 'incident' ? items.shift() : '';
   const languageLinks = s.languages
     .map(
       (code) =>
@@ -256,8 +259,8 @@ export function renderSnapshot(s: Snapshot, l: Language) {
     <a class="skip" href="#main">${w[0]} ↓</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
     ${s.languages.length > 1 ? `<nav aria-label="${w[0]} · ${languages[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1"><div class="heading"><h1>${w[0]}</h1><small>${w[10]}</small></div>
-    ${items[0] ?? ''}<section class="sheet"><h2>${w[8]}</h2><ul>${services}</ul>${calendar(s.items, l)}</section>
-    ${items.length === 1 ? '' : `<h2 class="updates">${w[1]}</h2>${items.slice(1).join('') || '<p>' + w[2] + '</p>'}`}</main>
+    ${lead ? `<a class="jump" href="#services">${w[8]} ↓</a>${lead}` : ''}<section id="services" class="sheet"><h2>${w[8]}</h2><ul>${services}</ul>${calendar(s.items, l)}</section>
+    ${lead && !items.length ? '' : `<h2 class="updates">${w[1]}</h2>${items.join('') || '<p>' + w[2] + '</p>'}`}</main>
     <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;
 }
 function budget(rate: number, burst: number, capacity: number) {

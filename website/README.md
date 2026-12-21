@@ -6,6 +6,14 @@ For the [local journey candidate](../docs/runbooks/journey.md), `npm run journey
 
 The private portals use the same logo, symbol, illustration and font sources as the website. The [interface review](../docs/reviews/portal-experience.md) records the responsive rules and checks. After changing shared artwork, rebuild and verify both the website and the portal package. The website test command also builds the local variant to verify signup handoff.
 
+## Packaged website
+
+Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. The home illustration and service example share one scene. The other destinations use the flying finch or a full landscape variation. Review desktop, tablet and mobile crops with the navigation visible.
+
+The three demo stages illustrate a manual report, an incident and its resolution. The calendar covers 30 days ending on the latest example update. An unmarked day makes no availability claim. Keep invite links, pricing per platform domain and published features aligned with the manual reader.
+
+Run `npm run check:release` with `UPTIMEFINCH_BROWSER` set to a Chromium executable. Adding `UF_UI_CAPTURE=1` writes synthetic desktop and mobile screenshots to `artifacts/ux-check`. Keep this directory out of the deployment.
+
 ## Run
 
 Use Node 22 and the system `/usr/bin/zip` command. Run from the repository root.

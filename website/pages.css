@@ -272,6 +272,9 @@ footer nav { justify-content: center }
   mask-composite:intersect;
 }
 .kit .brand-intro { max-width:57%; min-height:calc(var(--sky) - 14rem) }
+@media (min-width:42.01rem) and (max-width:74rem) {
+  :is(.interior,.brand):not([data-page=why]) {--sky:calc(33.33vw + 4rem)}
+}
 @media (min-width:42.01rem) {
  .page-intro h1 {max-width:58%}
  .page-intro p {max-width:min(50%,47ch)}

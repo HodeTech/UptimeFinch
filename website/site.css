@@ -454,8 +454,19 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
 .manual-demo .days {display:flex;gap:clamp(2px,.4vw,6px);margin-top:1.2rem}
 .manual-demo .days i {height:1.6rem;border-radius:3px;flex:1;background:var(--signal)}
 .manual-demo .days i[data-kind=none] {background:#e4eae6}
-.manual-demo .scale {display:block;margin-top:.7rem;line-height:1.5}
+.manual-demo .calendar-note {font-size:.85rem;color:var(--muted);margin-top:.45rem}
+.manual-demo .scale {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.7rem;line-height:1.5}
 @media(max-width:42rem) {
   .manual-demo .row {flex-wrap:wrap;gap:.3rem}
-  .manual-demo .scenarios {flex-wrap:wrap}
+  .manual-demo .report div:nth-child(2) {padding-right:0}
+  .manual-demo .follow {position:static;width:auto;margin-top:.7rem;font-size:.88rem;padding:0 .85rem;gap:.4rem}
+  .manual-demo .scenarios {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .manual-demo .scenarios button {padding-inline:.25rem;font-size:.84rem;overflow-wrap:anywhere}
+  .manual-demo .legend {justify-content:start}
+}
+
+@media(max-width:42rem) {
+  .manual-demo {display:flex;flex-direction:column}
+  .manual-demo .controls {order:-1;border-radius:1rem 1rem 0 0;border-top:none;border-bottom:1px solid var(--line)}
+  .manual-demo .scenarios:lang(en) {grid-template-columns:1.4fr 1fr 1fr}
 }

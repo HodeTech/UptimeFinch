@@ -131,6 +131,7 @@ export function help(c: Context, store: Store) {
     value.toLocaleLowerCase(lang(c)).normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
   const query = normalize(q);
   const matches = chapters.filter(([, ...body]) => normalize(body.join(' ')).includes(query));
+  if (query) matches.sort((a, b) => Number(normalize(b[1]).includes(query)) - Number(normalize(a[1]).includes(query)));
   const requested = c.req.query('topic');
   const current = matches.findIndex(([id]) => id === requested);
   const article = matches[current < 0 ? 0 : current];
@@ -153,13 +154,17 @@ export function help(c: Context, store: Store) {
     <div class="doc-links">${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
+  const alternate = tr('tr', 'en');
+  const localeLink = `<a hreflang="${alternate}" href="/help?lang=${alternate}${article ? '&amp;topic=' + article[0] : ''}">${tr('Türkçe', 'English')}</a>`;
   return c.html(
     page(
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
       `<div class="manual">${aside}<div>${steps}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></div></div>`,
-      user
+      user,
+      false,
+      localeLink
     )
   );
 }

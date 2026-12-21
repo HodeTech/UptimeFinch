@@ -110,9 +110,11 @@ function enhance(editor) {
   });
   const intro = document.querySelector('.setup-intro');
   const translate = document.querySelector('header form[action^="/setup"]');
+  document.querySelector('#draft-locale').hidden = false;
+  for (const native of document.querySelectorAll('.native-language')) native.remove();
   translate.addEventListener('formdata', ({ formData }) => {
     // Submit only this form's current inputs. Never put draft content in a URL or browser storage.
-    for (const input of translate.querySelectorAll('input')) formData.delete(input.name);
+    for (const input of translate.querySelectorAll('input:not([name=retry])')) formData.delete(input.name);
     for (const [key, value] of new FormData(form)) formData.set(key, value);
     formData.set('step', String(index));
     formData.set('document', intro.querySelector('#contents').value);

@@ -149,8 +149,8 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     );
   if (row.enrollment && portal === 'admin') {
     help = tr(
-      'Enter the six-digit code from your staff account in Google Authenticator. For first setup use the QR provided separately by your administrator. If you did not receive it, request enrollment before continuing.',
-      'Google Authenticator’daki ekip hesabınızın altı haneli kodunu girin. İlk kurulum için yöneticinizin ayrı olarak verdiği QR kodunu okutun. Kod elinize ulaşmadıysa yöneticinizden cihaz kaydı isteyin.'
+      'Enter the six-digit code from your staff account in Google Authenticator. For first setup use the private setup key or QR code provided separately by your administrator. If you did not receive it, request enrollment before continuing.',
+      'Google Authenticator’daki ekip hesabınızın altı haneli kodunu girin. İlk kurulum için yöneticinizin ayrıca ilettiği kurulum anahtarını girin veya QR kodunu okutun. Kod elinize ulaşmadıysa yöneticinizden cihaz kaydı isteyin.'
     );
   }
   const digits = row.enrollment ? 6 : 8;

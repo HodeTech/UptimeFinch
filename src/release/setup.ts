@@ -149,27 +149,42 @@ function start(
   const translating = correction?.fields.get('action') === 'translate';
   const step =
     translating && ['1', '2'].includes(field(correction.fields, 'step')) ? field(correction.fields, 'step') : '0';
-  const draft = isImport || translating ? correction.fields.get('document')?.slice(0, 32768) : undefined;
+  const draft =
+    isImport || translating ? correction.fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
   const expanded = isImport || (translating && correction.fields.get('expanded') === '1');
   const invited = ownedScope(store, user.email);
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
-  const example = error
-    ? {
-        version: 1,
-        title: 'Acme',
-        host: exampleHost,
+  // Draft inputs may be incomplete. The copyable template must stay valid independently.
+  const example = {
+    version: 1,
+    title: 'Acme',
+    host: exampleHost,
+    plan: s.plan,
+    color: s.color,
+    languages: [s.primary],
+    primary: s.primary,
+    services: ['API'],
+  };
+  const localeFields = correction
+    ? new URLSearchParams(correction.fields)
+    : new URLSearchParams({
+        id,
+        version,
+        title: s.title,
+        host: s.host,
+        primary: s.primary,
         plan: s.plan,
-        color: 'forest',
-        languages: ['en'],
-        primary: 'en',
-        services: ['API'],
-      }
-    : {
-        ...s,
-        title: s.title || 'Acme',
-        host: s.host || exampleHost,
-        services: s.services.length ? s.services : ['API'],
-      };
+        color: s.color,
+        services: s.services.join('\n'),
+        ...Object.fromEntries(s.languages.map((k) => ['show_' + k, 'on'])),
+      });
+  if (error) localeFields.set('retry', isImport ? 'import' : 'preview');
+  else localeFields.delete('retry');
+  const changeLanguage = (mode: 'preview' | 'import') => `<span class="native-language">
+    ${mode === 'import' ? hidden('expanded', 1) : ''}
+    ${error && localeFields.get('retry') === mode ? hidden('retry', mode) : ''}
+    <button type="submit" class="secondary" name="action" value="translate" formnovalidate formaction="/setup?lang=${tr('tr', 'en')}">${tr('Türkçe', 'English')}</button>
+  </span>`;
   const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
@@ -179,35 +194,20 @@ function start(
       (error
         ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
-        `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
+        `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import') + changeLanguage('import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
           '/setup',
           fields +
             editor(c, s, false, isImport ? undefined : correction?.key, exampleHost) +
-            button(tr('Review setup', 'Kurulumu incele'), 'preview'),
+            button(tr('Review setup', 'Kurulumu incele'), 'preview') +
+            changeLanguage('preview'),
           user
         ),
       user,
       false,
-      translateDraft(
-        c,
-        user,
-        '/setup',
-        'translate',
-        correction?.fields ??
-          new URLSearchParams({
-            id,
-            version,
-            title: s.title,
-            host: s.host,
-            primary: s.primary,
-            plan: s.plan,
-            color: s.color,
-            services: s.services.join('\n'),
-            ...Object.fromEntries(s.languages.map((k) => ['show_' + k, 'on'])),
-          }),
-        [
+      '<div id="draft-locale" hidden>' +
+        translateDraft(c, user, '/setup', 'translate', localeFields, [
           'id',
           'version',
           'title',
@@ -219,9 +219,10 @@ function start(
           'document',
           'step',
           'expanded',
+          'retry',
           ...locales.map((k) => 'show_' + k),
-        ]
-      )
+        ]) +
+        '</div>'
     ),
     error ? 422 : 200
   );
@@ -276,7 +277,7 @@ function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
     version: 1,
     primary: locales.find((k) => k === field(f, 'primary')) ?? l,
     languages: locales.filter((k) => field(f, 'show_' + k)),
-    services: field(f, 'services').slice(0, 3300).split(/\r?\n/u),
+    services: field(f, 'services').replaceAll('\r\n', '\n').slice(0, 3300).split(/\r?\n/u),
     color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
   };
 }
@@ -470,7 +471,16 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       const { r, role } = getPage(store, id, user, version);
       check(role === 'owner' && r.state !== 'active', 403);
     }
-    if (action === 'translate') return start(store, c, user, setupDraft(c, f, user), id, version, { fields: f });
+    if (action === 'translate') {
+      const retry = field(f, 'retry');
+      if (retry === 'preview' || retry === 'import') {
+        const current = new URLSearchParams(f);
+        current.set('action', retry);
+        const checked = validateSubmission(c, store, user, current);
+        if ('response' in checked) return checked.response;
+      }
+      return start(store, c, user, setupDraft(c, f, user), id, version, { fields: f });
+    }
     const result = validateSubmission(c, store, user, f);
     if ('response' in result) return result.response;
     const { s, domain } = result;

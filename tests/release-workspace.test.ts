@@ -169,6 +169,27 @@ test('a recoverable setup error keeps the existing page, draft and correction fi
   assert.equal(get(form, 'title'), fields.title);
   assert.equal(get(form, 'version'), '1');
   assert.equal(get(form, 'services'), fields.services);
+  const translated = await owner.post('/setup?lang=en', { ...fields, action: 'translate', retry: get(form, 'retry') });
+  assert.equal(translated.status, 422);
+  assert.match(await translated.text(), /unique service names/u);
+  const corrected = await owner.post('/setup?lang=en', {
+    ...fields,
+    services: 'API',
+    action: 'translate',
+    retry: 'preview',
+  });
+  assert.equal(corrected.status, 200);
+  assert.doesNotMatch(await corrected.text(), /role="alert"|value="submit"/u);
+  const invalidJSON = await owner.post('/setup?lang=tr', {
+    id,
+    version: '1',
+    action: 'translate',
+    retry: 'import',
+    expanded: '1',
+    document: '{',
+  });
+  assert.equal(invalidJSON.status, 422);
+  assert.match(await invalidJSON.text(), /name="document" aria-invalid="true"/u);
 });
 test('member registration cannot reserve the namespace and concurrent publication cannot erase DNS withdrawal', async (t) => {
   const { activate, store, owner, signIn, advance } = await workspace(t);

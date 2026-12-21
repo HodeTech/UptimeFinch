@@ -103,7 +103,7 @@ try {
     for (const width of [1360, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await layout();
-      await page.screenshot({ path: 'artifacts/ux-check/' + name + '-' + width + '.jpg', quality: 84 });
+      await page.screenshot({ path: 'artifacts/ux-check/' + name + '-' + width + '.jpg', quality: 87, fullPage: true });
     }
     await page.setViewportSize(previous);
   };
@@ -164,6 +164,9 @@ try {
   await page.selectOption('[name=subject]', 'plans');
   await submit('/contact');
   assert.equal(await page.innerText('h1'), 'Message received');
+  await page.goto(origins.management + '/signin?lang=tr');
+  await capture('signin');
+  await accessibility();
   for (const person of [undefined, staff, second]) {
     const admin = !!person,
       portal = admin ? 'admin' : 'management';
@@ -216,15 +219,24 @@ try {
       await page.click('form[action="/help"] button');
       await page.waitForURL('**/help?lang=tr&q=*');
       assert.match(await page.innerText('.chapter'), /Hizmetleri belirleme/u);
+      await page.click('a[hreflang=en]');
+      await page.waitForURL('**/help?lang=en&topic=services');
+      assert.match(await page.innerText('.chapter'), /Choosing services/u);
       await page.goto(origins.management + '/setup?lang=tr');
       const fallback = await page.context().newCDPSession(page);
       await fallback.send('Emulation.setScriptExecutionDisabled', { value: true });
       await page.reload();
       assert.ok(await page.locator('main [name=services]').isVisible());
       assert.ok(await page.locator('[value=preview]').isVisible());
+      await page.fill('main [name=title]', 'Native draft');
+      await Promise.all([page.waitForNavigation(), page.locator('form:has(.editor) .native-language button').click()]);
+      assert.equal(await page.inputValue('main [name=title]'), 'Native draft');
+      assert.equal(await page.getAttribute('html', 'lang'), 'en');
       await fallback.send('Emulation.setScriptExecutionDisabled', { value: false });
       await fallback.detach();
-      await page.reload();
+      await page.goto(origins.management + '/setup?lang=tr');
+      await submit('/setup?lang=en', 'translate');
+      await submit('/setup?lang=tr', 'translate');
       await capture('wizard');
       await accessibility();
       await layout();
@@ -283,10 +295,10 @@ try {
       await capture('preview');
       await submit('/setup', 'submit');
       assert.match(await page.innerText('h1'), /İncelemede/u);
-      await capture('pending');
       await accessibility();
     } else {
       await page.goto(origins.admin + '/reviews?lang=tr');
+      if (person === staff) await capture('reviews');
       await page.click('a[href^="/reviews?id="]');
       await submit('/reviews', 'approve');
       if (person === staff) {
@@ -309,6 +321,7 @@ try {
       );
       await page.fill('[name=text_de]', 'Wartung');
       await submit('/manage', 'publish');
+      await capture('published');
       await page.locator('section:has(button[value=correct]) summary').first().click();
       const correction = page.locator('form:has(button[value=correct])');
       await correction.locator('summary').click();

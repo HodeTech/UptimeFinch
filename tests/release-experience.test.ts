@@ -56,3 +56,37 @@ test('The guide keeps the chosen chapter and search within the signed-in workspa
   assert.match(missing, /Eşleşen konu yok/);
   assert.doesNotMatch(missing, /<b>/);
 });
+
+test('A long announcement never pushes an incident below its text', () => {
+  const report = { at, edited: at, translations: { en: 'Maintenance' } };
+  const html = renderSnapshot(
+    {
+      ...empty,
+      items: [
+        { ...report, id: 2, kind: 'notice', service: 'API', translations: { en: 'x'.repeat(1500) } },
+        { ...report, id: 1, kind: 'incident', service: 'Web' },
+      ],
+    },
+    'en'
+  );
+  assert.ok(html.indexOf('href="#n-1"') < html.indexOf('id="n-2"'));
+  assert.ok(html.indexOf('<strong>Web</strong>') < html.indexOf('<strong>API</strong>'));
+});
+
+test('Changing setup language keeps long service lists intact across native line endings', async (t) => {
+  const { signIn } = release(t);
+  const user = await signIn('management', 'owner@one.test');
+  const names = Array.from({ length: 50 }, (_, index) => String(index).padStart(64, 'x'));
+  const services = names.join('\r\n') + '\r\n'.repeat(4);
+  const res = await user.post('/setup?lang=tr', {
+    version: '0',
+    id: '',
+    action: 'translate',
+    step: '2',
+    plan: 'scale',
+    services,
+  });
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.ok(text.includes(names.join('\n')));
+});
