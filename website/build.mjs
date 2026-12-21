@@ -164,10 +164,10 @@ function render(tr, page) {
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
   <meta name="theme-color" content="#fffaef">
-  <meta name="robots" content="noindex">
+  ${release?`<link rel="canonical" href="https://uptimefinch.com/${page==='home'&&!tr?'':urls[page]}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
-  <meta property="og:image" content="assets/brand/uptimefinch-${lang}.jpg">
+  <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">
   <link rel="alternate" hreflang="en" href="${links(false)[page]}">
   <link rel="alternate" hreflang="tr" href="${links(true)[page]}">
   <link rel="icon" href="assets/brand/uptimefinch-symbol-full.svg" type="image/svg+xml">

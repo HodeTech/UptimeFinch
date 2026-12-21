@@ -4,7 +4,7 @@ import { escapeHtml as esc } from '../web/html.ts';
 import { randomToken } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import { AppError } from '../lib/errors.ts';
-import { languages, locales, type Setup } from './public.ts';
+import { colors, languages, locales, type Setup } from './public.ts';
 import {
   account,
   body,
@@ -61,19 +61,30 @@ export function dns(c: Context, r: PageRecord) {
   const tr = t(c);
   return `<section><h2>${tr('Verify ownership', 'Sahipliği doğrulayın')}</h2><p>${tr('Add both records in DNS. Keep them in place. Ask the operator to activate HTTPS before approval.', 'İki DNS kaydını ekleyin ve yayında tutun. Onay öncesi operatörden HTTPS etkinleştirmesini isteyin.')}</p><pre>TXT     ${recordName(r.domain)}\n        ${r.proof}\nCNAME   ${r.host}\n        edge.uptimefinch.com</pre></section>`;
 }
-function start(c: Context, user: Actor, s: Setup, id: string, version: string, error = false) {
+function start(c: Context, user: Actor, s: Setup, id: string, version: string, error = '', draft?: string) {
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
-  const example = { ...s, title: s.title || 'Acme', host: s.host || 'status.example.com' };
+  const example = error
+    ? {
+        version: 1,
+        title: 'Acme',
+        host: 'status.example.com',
+        plan: s.plan,
+        color: 'forest',
+        languages: ['en'],
+        primary: 'en',
+        services: ['API'],
+      }
+    : { ...s, title: s.title || 'Acme', host: s.host || 'status.example.com' };
   return c.html(
     page(
       c,
       'management',
       tr('Set up a status page', 'Durum sayfasını kurun'),
       (error
-        ? `<p role="alert">${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
+        ? `<p role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
-        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + `<label>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="document" type="file" accept=".json,application/json"><textarea rows="8" name="document" required maxlength="32768"></textarea></label>` + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
+        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + `<label>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document"  required maxlength="32768">${esc(draft ?? '')}</textarea></label>` + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
         form(c, '/setup', fields + editor(c, s) + button(tr('Review setup', 'Kurulumu incele'), 'preview'), user),
       user
     ),
@@ -94,7 +105,9 @@ export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/ui/import.js', (c) =>
     c.body(
-      `const el=document.getElementById('document');el.onchange=async()=>{const f=el.files[0],out=el.form.elements.namedItem('document');out.value='';el.setCustomValidity('');if(!f)return;try{if(!/\\.json$/i.test(f.name)||f.size>32768)throw Error();const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(f===el.files[0])out.value=text}catch{el.setCustomValidity('JSON · UTF-8 · 32 KiB');el.reportValidity()}}`,
+      `const el=document.getElementById('upload'),out=document.getElementById('contents');
+       out.oninput=()=>{el.value='';el.setCustomValidity('')};
+       el.onchange=async()=>{const f=el.files[0];out.value='';el.setCustomValidity('');if(!f)return;try{if(!/\\.json$/i.test(f.name)||f.size>32768)throw Error();const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(f===el.files[0])out.value=text}catch{if(f!==el.files[0])return;el.setCustomValidity('JSON · UTF-8 · 32 KiB');el.reportValidity()}}`,
       200,
       { 'Content-Type': 'application/javascript' }
     )
@@ -149,14 +162,15 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           host: field(f, 'host').slice(0, 238),
           plan: Object.hasOwn(PLANS, field(f, 'plan')) ? (field(f, 'plan') as Plan) : (user.plan ?? 'team'),
           version: 1,
-          primary: l,
+          primary: locales.find((k) => k === field(f, 'primary')) ?? l,
           languages: locales.filter((k) => field(f, 'show_' + k)),
           services: field(f, 'services').slice(0, 3300).split(/\r?\n/u),
-          color: 'forest',
+          color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
         },
         id,
         version,
-        true
+        String(e.detail?.key ?? tr('Invalid setup', 'Geçersiz kurulum')),
+        action === 'import' ? field(f, 'document').slice(0, 32768) : undefined
       );
     }
     const { settings: s, domain } = config;
@@ -215,18 +229,28 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     check(user.roles.includes('review'), 403);
     const id = c.req.query('id');
     if (!id) {
-      const rows = db.all<PageRecord>("SELECT * FROM pages WHERE state='submitted' ORDER BY updated LIMIT 100");
+      const after = c.req.query('after') ?? '';
+      check(!after || /^\d{13}\.[\w-]{24}$/u.test(after));
+      const rows = db.all<PageRecord>(
+        "SELECT id,host,updated FROM pages WHERE state='submitted' AND (updated,id)>(?,?) ORDER BY updated,id LIMIT 51",
+        [Number(after.slice(0, 13)), after.slice(14)]
+      );
+      const more =
+        rows.length > 50
+          ? link(c, '/reviews?after=' + rows[49]!.updated + '.' + rows[49]!.id, tr('Next', 'Sonraki'))
+          : '';
       return c.html(
         page(
           c,
           'admin',
           tr('Setup reviews', 'Kurulum incelemeleri'),
           rows
+            .slice(0, 50)
             .map(
               (r) =>
                 `<section class="record">${link(c, '/reviews?id=' + r.id, r.host)}<span>${date(r.updated)}</span></section>`
             )
-            .join('') || tr('Queue clear', 'Bekleyen başvuru yok'),
+            .join('') + more || tr('Queue clear', 'Bekleyen başvuru yok'),
           user
         )
       );

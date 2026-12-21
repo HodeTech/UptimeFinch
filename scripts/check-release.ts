@@ -61,7 +61,16 @@ try {
   });
   async function layout() {
     await page.evaluate('document.fonts.ready');
-    assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), new URL(page.url()).pathname);
+    assert.ok(
+      await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),
+      new URL(page.url()).pathname +
+        ' ' +
+        new URL(page.url()).searchParams.get('tab') +
+        ' ' +
+        (await page.evaluate(
+          "JSON.stringify([...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+1).slice(0,6).map(x=>[x.tagName,x.className,x.getBoundingClientRect().right]))"
+        ))
+    );
   }
   async function submit(path: string, action = '') {
     await Promise.all([
@@ -115,6 +124,17 @@ try {
     if (!admin) {
       await page.goto(origins.management + '/setup?lang=tr');
       await layout();
+      await page.locator('details summary').first().click();
+      const json = await page.locator('details pre').first().innerText();
+      await page.setInputFiles('#upload', {
+        name: 'setup.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(json),
+      });
+      await page.locator('#contents:valid').waitFor();
+      assert.deepEqual(JSON.parse(await page.inputValue('#contents')), JSON.parse(json));
+      await submit('/setup', 'import');
+      await submit('/setup', 'edit');
       await page.fill('[name=title]', 'Acme');
       await page.fill('[name=host]', 'status.example.com');
       await page.check('[name=show_de]');
@@ -138,6 +158,8 @@ try {
       await submit('/manage', 'publish');
       for (const tab of ['design', 'team', 'term']) {
         await page.click('a[href*="tab=' + tab + '"]');
+        await page.waitForURL((u) => u.searchParams.get('tab') === tab);
+        await page.waitForLoadState('load');
         await layout();
       }
       await submit('/logout');

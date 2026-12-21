@@ -104,7 +104,7 @@ function comparison(t, fields, format) {
     </table>
     <div class="terms">
       <div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
-        <p>${t('Limits are shared by the organization unless listed per page. Email volume counts messages accepted for delivery. An HTTP target is a checked URL. A series tracks one aggregated measurement over time.', 'Sayfa başına belirtilenler dışındaki sınırlar kuruluş genelinde geçerlidir. Gönderim için kabul edilen e-postalar sayılır. HTTP hedefi kontrol edilen adrestir. Bir seri, toplu bir ölçümün zaman içindeki değerlerini izler.')}</p></div>
+        <p>${t('Limits are shared across the platform domain unless listed per page. Email volume counts messages accepted for delivery. An HTTP target is a checked URL. A series tracks one aggregated measurement over time.', 'Sayfa başına belirtilenler dışındaki sınırlar platformun ana alan adı genelinde geçerlidir. Gönderim için kabul edilen e-postalar sayılır. HTTP hedefi kontrol edilen adrestir. Bir seri, toplu bir ölçümün zaman içindeki değerlerini izler.')}</p></div>
       <div><h3>${t('What needs a quote?', 'Ne zaman teklif gerekir?')}</h3>
         <p>${t('Extra capacity and custom migration are priced separately. Scale starts at $199. Private pages, SAML and audit exports are subject to review. Confirm availability and support hours before a pilot.', 'Ek kapasite ve özel taşıma çalışmaları ayrıca fiyatlandırılır. Scale 199 dolardan başlar. Özel sayfalar, SAML ve denetim kayıtlarının dışa aktarımı değerlendirmeye tabidir. Pilot öncesi kapsam ve destek saatleri netleştirilir.')}</p></div>
     </div>
@@ -116,7 +116,7 @@ export function pricing(t, urls) {
   const format = new Intl.NumberFormat(t('en-US','tr-TR')).format;
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
-      t('Monthly prices per organization in USD, before tax. Every plan includes English, Turkish, German, French and Spanish.', 'Kuruluş başına aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir. Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca tüm paketlere dahildir.'),
+      t('Monthly prices per platform domain in USD, before tax. Every plan includes English, Turkish, German, French and Spanish.', 'Platform alan adı başına aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir. Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca tüm paketlere dahildir.'),
       `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
     <div class="wrap inset">
       <div class="trial-strip">

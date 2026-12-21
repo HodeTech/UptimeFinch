@@ -192,7 +192,8 @@ async function campaigns(t: TestContext) {
     { owner, operator, activate } = w;
   const id = await activate();
   async function issue(fields: Record<string, string> = {}) {
-    const res = await operator.post('/promotions', { ...offer, ...fields });
+    const operation = get(await (await operator.get('/promotions')).text(), 'operation');
+    const res = await operator.post('/promotions', { ...offer, ...fields, operation });
     assert.equal(res.status, 201);
     return (await res.text()).match(/<code>(UF-[\w-]+)<\/code>/u)![1]!;
   }
@@ -255,8 +256,11 @@ test('one winner for competing grants and retries, separate service credit from 
   const results = await Promise.all([a(), a(), b()]);
   assert.equal(results.filter((r) => r.status === 303).length, 1);
   assert.equal(db.all('SELECT * FROM grants').length, 1);
-  const term = getPage(store, id).contract!;
-  assert.equal(term.until - term.trialEnd, 30 * day);
+  const winner = db.get<{ domain: string }>('SELECT domain FROM grants')!.domain;
+  for (const key of [id, second]) {
+    const term = getPage(store, key).contract!;
+    assert.equal(term.until - term.trialEnd, term.domain === winner ? 30 * day : 0);
+  }
 });
 test('distinct verified accounts and per-person budgets are enforced separately', async (t) => {
   const { signIn, activate, issue, confirm, preview } = await campaigns(t);
@@ -267,4 +271,68 @@ test('distinct verified accounts and per-person budgets are enforced separately'
   assert.equal((await (await confirm(code))()).status, 303);
   assert.equal((await preview(code, second, other)).status, 422);
   assert.equal((await (await confirm(code, third))()).status, 303);
+});
+test('resubmitting a promotion form never issues another code', async (t) => {
+  const { operator, db } = await workspace(t);
+  const operation = get(await (await operator.get('/promotions')).text(), 'operation');
+  const apply = () => operator.post('/promotions', { ...offer, operation });
+  const responses = await Promise.all([apply(), apply()]);
+  assert.deepEqual(responses.map((r) => r.status).sort(), [201, 409]);
+  assert.equal(db.all('select id from promotions').length, 1);
+});
+test('free days start on confirmation after expiry', async (t) => {
+  const { issue, id, signIn, advance, confirm, db, owner } = await campaigns(t);
+  const code = await issue({ amount: '1' });
+  advance(16 * day);
+  const user = await signIn('management', 'owner@one.test', '', owner.key);
+  const apply = await confirm(code, id, user);
+  advance(4 * minute);
+  assert.equal((await apply()).status, 303);
+  assert.equal(db.get<{ ms: number }>('SELECT until-at ms FROM grants')!.ms, day);
+});
+test('changing an approved host stops publication and stale drafts need review', async (t) => {
+  const { activate, owner, store } = await workspace(t);
+  const id = await activate(),
+    url = '/page?id=' + id;
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.match(await (await owner.get(url)).text(), /Publication queued/u);
+  const item = {
+    id,
+    version: '2',
+    action: 'publish',
+    service: 'Web',
+    kind: 'incident',
+    text_en: 'First',
+    text_tr: 'İlk',
+    text_es: 'Uno',
+  };
+  assert.equal((await owner.post('/manage', item)).status, 303);
+  assert.equal(
+    (await owner.post('/manage', { ...item, version: '3', action: 'correct', notice: '1', text_en: 'Second' })).status,
+    303
+  );
+  assert.ok(publishOne(store, dir));
+  const readerApp = reader(dir, store.clock, store.config.hosts);
+  assert.equal(
+    (await readerApp.request('https://status.example.com', { headers: { host: 'STATUS.EXAMPLE.COM:443' } })).status,
+    200
+  );
+  assert.doesNotMatch(await (await owner.get(url)).text(), /Uno/u);
+  store.config.hosts!.splice(0, 1);
+  assert.equal((await readerApp.request('https://status.example.com')).status, 404);
+  assert.equal((await owner.post('/manage', { ...item, version: '4' })).status, 403);
+  assert.doesNotMatch(await (await owner.get(url + '&tab=design')).text(), /Publish changes/u);
+  assert.throws(() => validate({ ...setup, services: ['A\ud800'] }));
+  assert.throws(() => validate({ ...setup, services: ['Web  App', 'Web App'] }));
+});
+test('per-account cap still leaves capacity for a different principal', async (t) => {
+  const { signIn, activate, issue, confirm, preview } = await campaigns(t);
+  const other = await signIn('management', 'other@one.test');
+  const second = await activate('status.example.org', other);
+  const third = await activate('status.example.net');
+  const code = await issue({ recipient: '', uses: '2', people: '2', per: '1' });
+  assert.equal((await (await confirm(code))()).status, 303);
+  assert.equal((await preview(code, third)).status, 422);
+  assert.equal((await (await confirm(code, second, other))()).status, 303);
 });

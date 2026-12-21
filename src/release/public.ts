@@ -1,3 +1,4 @@
+import { hostnameFromHostHeader } from '../domain/domains.ts';
 import { Hono } from 'hono';
 import { readFile } from 'node:fs/promises';
 import { escapeHtml as esc } from '../web/html.ts';
@@ -126,17 +127,20 @@ export function renderSnapshot(s: Snapshot, l: Language) {
  </style></head><body><header><strong>${esc(s.title)}</strong><nav>${s.languages.map((code) => `<a lang="${code}" hreflang="${code}" href="/?lang=${code}" ${code === l ? 'aria-current="page"' : ''}>${languages[code]}</a>`).join('')}</nav></header><main><h1>${w[0]}</h1><small>${w[10]}</small><h2>${w[8]}</h2><ul>${services}</ul><h2>${w[1]}</h2>${items || '<p>' + w[2] + '</p>'}</main><footer>UptimeFinch</footer></body></html>`;
 }
 // Separate entry point. Reads only the public projection, without writer state or secrets.
-export function reader(directory: string, clock = Date.now) {
+export function reader(directory: string, clock = Date.now, hosts?: readonly string[]) {
   const app = new Hono();
   app.get('/', async (c) => {
-    const host = c.req.header('host') ?? new URL(c.req.url).host;
+    const raw = c.req.header('host') ?? new URL(c.req.url).host;
+    const host = hostnameFromHostHeader(raw);
+    if (!host || (raw.includes(':') && !raw.endsWith(':443'))) return c.notFound();
     c.header('Cache-Control', 'no-store');
     c.header(
       'Content-Security-Policy',
       "default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action 'none'"
     );
     c.header('Referrer-Policy', 'no-referrer');
-    if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(host) || host.length > 238) return c.notFound();
+    if ((hosts && !hosts.includes(host)) || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(host) || host.length > 238)
+      return c.notFound();
     try {
       const s = JSON.parse(await readFile(directory + '/' + host + '.json', 'utf8')) as Snapshot;
       if (s.host !== host || !(s.expires > clock())) return c.notFound();

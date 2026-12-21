@@ -59,7 +59,9 @@ export function email(raw: string) {
 }
 export function clean(raw: string, max = 120, min = 1) {
   const text = raw.trim().normalize('NFC');
-  check(text.length >= min && text.length <= max && !/[\p{Cc}\p{Cf}\uFFFD]/u.test(text.replaceAll(/\r?\n/gu, '')));
+  check(
+    text.length >= min && text.length <= max && !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD]/u.test(text.replaceAll(/\r?\n/gu, ''))
+  );
   return text;
 }
 export function plan(raw: string): Plan {

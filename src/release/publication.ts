@@ -1,3 +1,4 @@
+import { AppError } from '../lib/errors.ts';
 import { Resolver } from 'node:dns/promises';
 import { renameSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
 import { parse } from 'tldts';
@@ -18,6 +19,7 @@ export interface PageRecord {
   proof: string;
   updated: number;
   verified: number;
+  dirty: number;
 }
 export interface Contract {
   domain: string;
@@ -28,8 +30,11 @@ export interface Contract {
 }
 export const oneLine = (raw: string, max = 64) => {
   check(typeof raw === 'string' && !/[\r\n\u2028\u2029]/u.test(raw));
-  return clean(raw, max);
+  return clean(raw, max).replace(/\s+/gu, ' ');
 };
+function valid(value: unknown, key: string): asserts value {
+  if (!value) throw new AppError(422, 'invalid', 'Invalid setting', { detail: { key } });
+}
 export function validate(v: unknown) {
   const raw = v as Setup;
   check(
@@ -44,20 +49,27 @@ export function validate(v: unknown) {
   try {
     host = canonicalizeHostname(raw.host);
   } catch {
-    check(false);
+    valid(false, 'host');
   }
   const info = parse(host, { allowPrivateDomains: true });
-  check(info.isIcann && info.subdomain && info.domain && info.domain !== 'uptimefinch.com' && host.length <= 238);
-  check(Array.isArray(raw.services) && raw.services.length > 0 && raw.services.length <= PLANS[offer].components);
+  valid(
+    info.isIcann && info.subdomain && info.domain && info.domain !== 'uptimefinch.com' && host.length <= 238,
+    'host'
+  );
+  valid(
+    Array.isArray(raw.services) && raw.services.length > 0 && raw.services.length <= PLANS[offer].components,
+    'services'
+  );
   const services = raw.services.map((n) => oneLine(n, 64));
-  check(new Set(services.map((s) => s.toLowerCase())).size === services.length);
+  valid(new Set(services.map((s) => s.toLowerCase())).size === services.length, 'services');
   const list = raw.languages;
-  check(
+  valid(
     Array.isArray(list) &&
       list.length > 0 &&
       list.every((k) => typeof k === 'string' && Object.hasOwn(languages, k)) &&
       new Set(list).size === list.length &&
-      list.includes(raw.primary)
+      list.includes(raw.primary),
+    'languages'
   );
   check(typeof raw.color === 'string' && Object.hasOwn(colors, raw.color));
   const settings: Setup = {
@@ -116,11 +128,18 @@ export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,version=version+1,updated=? WHERE id=?', [store.now, id]);
   store.event(actor.id, action, id);
 }
+export const authorized = (store: Store, r: PageRecord) =>
+  !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
 export function publishOne(store: Store, dir: string) {
   const row = store.db.get<PageRecord>("SELECT * FROM pages WHERE dirty=1 AND state='active' ORDER BY updated LIMIT 1");
   if (!row) return false;
   const { settings: s, contract } = getPage(store, row.id);
   check(contract, 503);
+  if (!authorized(store, row) || contract.until <= store.now) {
+    rmSync(dir + '/' + row.host + '.json', { force: true });
+    store.db.run('UPDATE pages SET dirty=0,verified=0,checked=0 WHERE id=?', [row.id]);
+    return true;
+  }
   const items = messages(store, row.id).map((n) => ({
     ...n,
     translations: Object.fromEntries(
@@ -174,14 +193,15 @@ export async function verifyDomain(store: Store, r: PageRecord) {
 }
 export async function refreshOne(store: Store) {
   const r = store.db.get<PageRecord>(
-    "SELECT * FROM pages WHERE state='active' AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
-    [store.now - day / 4, store.now - 15 * 60000]
+    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
+    [store.now, store.now - day / 4, store.now - 15 * 60000]
   );
   if (!r) return 'idle';
   const valid = await verifyDomain(store, r);
+  const allowed = !!store.config.hosts?.includes(r.host);
   store.db.run(
-    'UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? ELSE verified END,dirty=1 WHERE id=? AND version=?',
-    [store.now, Number(valid), store.now, r.id, r.version]
+    'UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1 WHERE id=? AND version=?',
+    [store.now, Number(valid && allowed), store.now, Number(allowed), r.id, r.version]
   );
   return valid ? 'verified' : 'unconfirmed';
 }
