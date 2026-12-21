@@ -1,3 +1,7 @@
+import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
+import { Journal } from '../src/release/subscribers/journal.ts';
+import { runDelivery } from '../src/release/subscribers/worker.ts';
+import { sha256Hex } from '../src/lib/crypto.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
@@ -33,6 +37,19 @@ const dir = mkdtempSync(tmpdir() + '/uf-ui-');
 const status = reader(dir, store.clock, store.config.hosts);
 const monitor = new Telemetry('synthetic');
 const apps = portals(store, monitor);
+const journal = new Journal(':memory:', store.clock, true);
+store.config.subscribers = {
+  mode: 'qualification',
+  key: randomToken(),
+  callback: randomToken(),
+  from: 'mail@alerts.uptimefinch.com',
+  recipients: [sha256Hex('follower@example.invalid')],
+  account: 'controlled',
+  region: 'eu',
+  daily: 100,
+  rate: 5,
+};
+const visitor = subscribe(store, journal);
 const browser = await chromium.launch({
   executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
   headless: true,
@@ -56,7 +73,7 @@ try {
         body: await response.text(),
       });
     }
-    if (!surface) {
+    if (!surface && u.origin !== subscriberOrigin) {
       bad.push(u.origin);
       return route.abort();
     }
@@ -68,7 +85,7 @@ try {
     ) {
       return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
     }
-    const res = await apps[surface].request(u.href, {
+    const res = await (surface ? apps[surface] : visitor).request(u.href, {
       method: req.method(),
       headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
       body: req.postData(),
@@ -471,6 +488,52 @@ try {
       }
     }
   }
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
+      await page.goto('https://status.example.com/?lang=' + code);
+      await page.click('a[href^="' + subscriberOrigin + '"]');
+      assert.equal(await page.getAttribute('html', 'lang'), code);
+      await page.check('[name=mode][value=selected]');
+      await page.check('[name=incident]');
+      await page.locator('[name=key]').first().check();
+      await layout();
+      await accessibility();
+    }
+  }
+  const visitorClient = await page.context().newCDPSession(page);
+  await visitorClient.send('Emulation.setScriptExecutionDisabled', { value: true });
+  await page.fill('[name=email]', 'follower@example.invalid');
+  await submit('/p/');
+  let proofUrl = '';
+  assert.equal(
+    await runDelivery(store, journal, async (mail) => {
+      proofUrl = mail.text.split('\n').find((x) => x.startsWith(subscriberOrigin + '/confirm'))!;
+      return { result: 'accepted', at: store.now, message: randomToken() };
+    }),
+    'submitted'
+  );
+  const visitMailLink = async (link: string) => {
+    await page.goto(link);
+    const clean = destination;
+    destination = '';
+    assert.ok(clean && !clean.includes('proof'));
+    await page.goto(clean);
+    await layout();
+  };
+  await visitMailLink(proofUrl);
+  await submit('/confirm');
+  assert.equal(new URL(page.url()).pathname, '/preferences');
+  await visitorClient.send('Emulation.setScriptExecutionDisabled', { value: false });
+  await accessibility();
+  await visitMailLink(
+    new URL((await page.locator('a[href^="/unsubscribe"]').getAttribute('href'))!, subscriberOrigin).href
+  );
+  await accessibility();
+  await submit('/unsubscribe');
+  assert.equal(store.db.all('SELECT * FROM destination').length, 0);
+  await visitorClient.detach();
+  await page.goto('https://status.example.com/?lang=tr');
   // Exercise concurrent reports and expanded disclosures without adding data to a real site.
   const reports: [number, string, Kind, string][] = [
     [0, 'Web', 'notice', 'Yeni yardım merkezi kullanıma açıldı.'],
@@ -539,6 +602,7 @@ try {
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
   await browser.close();
+  journal.db.close();
   monitor.close();
   store.db.close();
   rmSync(dir, { recursive: true, force: true });

@@ -54,7 +54,7 @@ switch_release() {
 }
 healthy() {
   local name expected=$1
-  for name in reader writer; do
+  for name in reader writer withdrawal; do
     [[ $(curl -qsf --max-time 2 --unix-socket "/run/uf-$name/monitor.sock" http://localhost/ready) == "$expected" ]] || return 1
   done
   curl -qsf --max-time 3 --unix-socket /run/uf-writer/portals.sock -H 'Host: management.uptimefinch.com' http://localhost/signin -o /dev/null
@@ -99,13 +99,14 @@ if [[ -f /var/lib/uf-writer/platform.sqlite ]]; then
 fi
 switch_release "$dest"
 systemctl restart uf-reader
+systemctl restart uf-withdrawal
 systemctl start uf-writer
 for ((i=0;i<30;i++)); do
   if healthy "$rev"; then break; fi
   sleep 1
 done
 healthy "$rev"
-for address in uptimefinch.com/ management.uptimefinch.com/signin; do
+for address in subscribe.uptimefinch.com/subscriber.css uptimefinch.com/ management.uptimefinch.com/signin; do
   host=${address%%/*}
   status=$(curl -qfsS --max-time 12 --resolve "$host:443:127.0.0.1" "https://$address" -o /dev/null -w '%{http_code}')
   [[ $status == 200 ]]

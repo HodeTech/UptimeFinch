@@ -64,6 +64,26 @@ management.uptimefinch.com {
 	header X-Robots-Tag "noindex, nofollow"
 	import uf_portal
 }
+subscribe.uptimefinch.com {
+	import uf_guard
+	log_skip
+	header X-Robots-Tag "noindex, nofollow"
+	@removal path /unsubscribe /deletion /removed /subscriber.css
+	handle @removal {
+		reverse_proxy unix//run/uf-writer/subscriptions.sock unix//run/uf-withdrawal/removal.sock {
+			lb_policy first
+			lb_try_duration 2s
+			import uf_writer_headers
+			header_up -X-UF-Client
+		}
+	}
+	handle {
+		reverse_proxy unix//run/uf-writer/subscriptions.sock {
+			import uf_writer_headers
+			header_up -X-UF-Client
+		}
+	}
+}
 (uf_status) {
 	import uf_guard
 	encode zstd gzip

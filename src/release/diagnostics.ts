@@ -1,3 +1,4 @@
+import { controls, decisions } from './subscribers/operations.ts';
 import type { Hono } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import { account, check, page, t, type Store } from './core.ts';
@@ -7,6 +8,14 @@ export function gauges(store: Store) {
   const { db, now } = store;
   const counts = db.get<Record<string, number>>(
     `SELECT
+   (SELECT count(*) FROM delivery_intent WHERE state='uncertain') subscriber_uncertain,
+   (SELECT count(*) FROM feedback WHERE matched=0) subscriber_quarantined,
+   (SELECT count(*) FROM usage_entry WHERE accepted IS NOT NULL) subscriber_accepted,
+   (SELECT count(*) FROM removal) subscriber_withdrawals,
+   (SELECT count(*) FROM feedback WHERE kind='complaint' AND matched=1) subscriber_complaints,
+   (SELECT count(*) FROM delivery_intent WHERE delivered IS NOT NULL) subscriber_delivered,
+   MAX(0,coalesce((?-(SELECT min(created) FROM delivery_intent WHERE state IN ('held','pending','leased')))/1000,0)) subscriber_queue_seconds,
+   MAX(0,coalesce((?-(SELECT min(started) FROM delivery_intent WHERE state='uncertain'))/1000,0)) subscriber_reconcile_seconds,
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
@@ -17,11 +26,12 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM pages WHERE state='submitted') AS applications_open,
    MAX(0,COALESCE((?- (SELECT min(due) FROM letters WHERE state='queued'))/1000,0)) AS mail_lag_seconds,
    MAX(0,COALESCE((?- (SELECT min(opened) FROM contacts WHERE closed IS NULL))/1000,0)) AS oldest_inquiry_seconds`,
-    [JSON.stringify(store.config.hosts ?? []), now, now - 86400000, now, now]
+    [now, now, JSON.stringify(store.config.hosts ?? []), now, now - 86400000, now, now]
   )!;
   return counts;
 }
 export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
+  decisions(admin, store);
   admin.get('/diagnostics', (c) => {
     const user = account(c, store, 'admin'),
       tr = t(c);
@@ -61,7 +71,8 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
         c,
         'admin',
         tr('Service health', 'Sistem sağlığı'),
-        `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || `<p>${tr('No requests recorded yet.', 'Henüz istek kaydı yok.')}</p>`}</section>`,
+        controls(c, store, user) +
+          `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || `<p>${tr('No requests recorded yet.', 'Henüz istek kaydı yok.')}</p>`}</section>`,
         user
       )
     );

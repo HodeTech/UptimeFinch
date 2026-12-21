@@ -1,3 +1,8 @@
+import { subscribe } from './subscribers/routes.ts';
+import type { Journal } from './subscribers/journal.ts';
+export function subscriptions(store: Store, journal: Journal, held: () => boolean) {
+  return subscribe(store, journal, held);
+}
 import { symbol } from './navigation.ts';
 import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';

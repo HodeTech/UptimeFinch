@@ -36,9 +36,9 @@ with db:
     db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','example.net','status.example.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
-    db.execute("INSERT INTO trial_history VALUES('trial-id','example.com',100)")
-    db.execute("INSERT INTO platforms VALUES('example.com','staff','team',1296000100,1382400100)")
-    db.execute("INSERT INTO grants VALUES('example.com','expired','staff',1,NULL,1382400100)")
+    db.execute("INSERT INTO trial_history VALUES('trial-id','example.org',100)")
+    db.execute("INSERT INTO platforms VALUES('example.org','staff','team',1296000100,1382400100)")
+    db.execute("INSERT INTO grants VALUES('example.org','expired','staff',1,NULL,1382400100)")
     db.execute("INSERT INTO letters(id,state) VALUES('previous','held')")
 db.close()
 SQL
@@ -92,6 +92,8 @@ for statement in [
     "UPDATE authority SET stamp=hex(randomblob(32))",
     "UPDATE promotions SET amount=2",
     "UPDATE grants SET promotion=NULL",
+    "UPDATE notices SET service='Missing'",
+    "UPDATE destination SET sealed='broken'",
     "UPDATE contacts SET body='broken'",
     "UPDATE schema_migrations SET name='wrong' WHERE version=1",
     "INSERT INTO events(seq,at) VALUES(100,1)",
@@ -127,6 +129,9 @@ assert db.read_bytes() == original
 assert subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL).returncode
 output = sqlite3.connect("prepared/platform.sqlite")
 assert output.execute("SELECT dirty FROM pages WHERE id='pending-page'").fetchone() == (0,)
+assert output.execute("SELECT count(*) FROM destination").fetchone() == (0,)
+assert output.execute("SELECT count(*) FROM enrollment WHERE withdrawn IS NOT NULL AND lookup IS NULL").fetchone() == (1,)
+assert output.execute("SELECT count(*) FROM sender_control WHERE paused IS NOT NULL").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM challenges").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM contacts").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM letters WHERE state='queued' OR payload IS NOT NULL").fetchone() == (0,)

@@ -231,6 +231,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract) {
     color: s.color,
     languages: s.languages,
     services: s.services,
+    subscribe: !!store.config.subscribers && !store.config.subscribers.paused,
     page: id.alias,
     binding: id.binding,
     items,

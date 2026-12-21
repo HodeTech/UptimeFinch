@@ -23,7 +23,7 @@ files = {
 for name in ("admit.py", "archive.py", "check-admin.py", "provision.py", "snapshot.py",
              "recover.py", "host.py", "checkpoint.sh", "gate.sh", "backup.sh", "metrics.sh", "sudoers"):
     files[name] = lib / name
-for name in ("uf-reader.service", "uf-writer.service", "uf-checkpoint.service", "uf-backup.service",
+for name in ("uf-withdrawal.service", "uf-reader.service", "uf-writer.service", "uf-checkpoint.service", "uf-backup.service",
              "uf-backup.timer", "uf-metrics.service", "uf-metrics.timer"):
     files[name] = Path("/etc/systemd/system") / name
 

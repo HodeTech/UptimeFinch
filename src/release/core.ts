@@ -1,3 +1,4 @@
+import { subscriptions, type Sender } from './subscribers/schema.ts';
 import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
 import { auditLegacy, publicationSchema } from './identity.ts';
@@ -42,7 +43,28 @@ export interface Staff {
   roles: Duty[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
-  const { staff, mailKey, from } = settings;
+  const { staff, mailKey, from, subscribers: s } = settings;
+  if (s !== undefined) {
+    check(
+      s.mode === 'qualification' &&
+        email(s.from) === s.from &&
+        s.from.endsWith('@alerts.uptimefinch.com') &&
+        [s.account, s.region].every((x) => typeof x === 'string' && /^[a-z0-9_-]{1,48}$/u.test(x)) &&
+        [s.key, s.callback].every((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{43,128}$/u.test(x)) &&
+        new Set([s.key, s.callback, mailKey, settings.secret]).size === 4 &&
+        Number.isSafeInteger(s.rate) &&
+        s.rate > 0 &&
+        s.rate <= 10 &&
+        Number.isSafeInteger(s.daily) &&
+        s.daily > 0 &&
+        s.daily <= 60000 &&
+        Array.isArray(s.recipients) &&
+        s.recipients.length > 0 &&
+        s.recipients.length <= 100 &&
+        s.recipients.every((x) => typeof x === 'string' && /^[a-f0-9]{64}$/u.test(x)) &&
+        (s.paused === undefined || typeof s.paused === 'boolean')
+    );
+  }
   check(
     typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com')
   );
@@ -61,6 +83,7 @@ export interface Settings {
   secret: string;
   staff: readonly Staff[];
   from: string;
+  subscribers?: Sender;
   hosts?: string[];
   customers?: Invitation[];
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
@@ -133,6 +156,7 @@ export const migrationsForRelease = [
   commercial,
   { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
   publicationSchema,
+  subscriptions,
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {

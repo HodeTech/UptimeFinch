@@ -34,6 +34,7 @@ export interface Notice {
   translations: Partial<Record<Language, string>>;
 }
 export interface Snapshot {
+  subscribe?: boolean;
   page?: string;
   binding?: number;
   host: string;
@@ -389,6 +390,10 @@ function renderReports(s: Snapshot, l: Language) {
 export function renderSnapshot(s: Snapshot, l: Language) {
   const w = words[l],
     h = headings[l];
+  const subscribe =
+    s.subscribe && s.page && s.binding
+      ? `<a href="https://subscribe.uptimefinch.com/p/${esc(s.page)}/subscribe?binding=${s.binding}&amp;lang=${l}" rel="noreferrer">${{ en: 'Subscribe', tr: 'Abone ol', de: 'Abonnieren', fr: 'S’abonner', es: 'Suscribirse' }[l]}</a>`
+      : '';
   const languageLinks = s.languages
     .map(
       (code) =>
@@ -399,7 +404,7 @@ export function renderSnapshot(s: Snapshot, l: Language) {
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${w[0]}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}</style></head><body>
     <a class="skip" href="#main">${w[0]} ↓</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
-    <nav aria-label="${w[0]}"><a href="#main">${h[0]}</a><a href="#services">${h[1]}</a>${s.items.length ? `<a href="#updates">${w[1]}</a>` : ''}</nav>
+    <nav aria-label="${w[0]}"><a href="#main">${h[0]}</a><a href="#services">${h[1]}</a>${s.items.length ? `<a href="#updates">${w[1]}</a>` : ''}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${languages[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1"><h1>${title}</h1>${renderReports(s, l)}</main>
     <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;

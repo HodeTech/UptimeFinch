@@ -1,7 +1,12 @@
+import { Journal, reconcile } from './subscribers/journal.ts';
+import { gateway } from './subscribers/gateway.ts';
+import { fanout, runDelivery } from './subscribers/worker.ts';
+import { cleanSubscriptions } from './subscribers/ledger.ts';
+import { origin } from './subscribers/routes.ts';
 import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
-import { portals } from './app.ts';
+import { portals, subscriptions } from './app.ts';
 import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
 import { gauges } from './diagnostics.ts';
@@ -10,7 +15,7 @@ const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
 const settings = config('production.json') as Settings & { mailKey: string };
 productionSettings(settings);
-const { staff, secret, from, mailKey, customers = [] } = settings;
+const { staff, secret, from, mailKey, subscribers, customers = [] } = settings;
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -19,12 +24,30 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
-const store = new Store(database, { staff, secret, from, hosts, customers });
+const store = new Store(database, { staff, secret, from, hosts, customers, ...(subscribers ? { subscribers } : {}) });
 const db = store.db;
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
   send = resend(mailKey);
+let journal: Journal | undefined;
+let visitor: ReturnType<typeof subscriptions> | undefined;
+const journalDir = process.env.UF_JOURNAL;
+if (journalDir?.startsWith('/')) {
+  try {
+    journal = new Journal(journalDir + '/revocations.sqlite', store.clock, !db.get('SELECT 1 FROM sender_control'));
+    reconcile(store, journal);
+    visitor = subscriptions(store, journal, held);
+  } catch {
+    metrics.observe('subscriber_hold', () => new Response(null, { status: 503 }));
+  }
+}
+await bind('subscriptions', (req) => {
+  if (req.headers.get('host') !== new URL(origin).host) return new Response(null, { status: 404 });
+  if (!visitor)
+    return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+  return metrics.route('subscribe', visitor, req);
+});
 const routes = new Map(Object.entries(origins).map(([key, value]) => [new URL(value).host, key as Surface]));
 await bind('portals', (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
@@ -62,6 +85,22 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
   }
   setTimeout(() => void run(), delay).unref();
 }
+if (journal && visitor) {
+  const registry = journal;
+  if (subscribers) {
+    const transport = gateway(subscribers);
+    schedule('audience', 500, () => (fanout(store) ? 'queued' : 'idle'));
+    schedule('subscriber', Math.ceil(1000 / subscribers.rate), () => runDelivery(store, registry, transport, held));
+  }
+  schedule('revocations', 1500, () => {
+    reconcile(store, registry);
+    return 'idle';
+  });
+  schedule('retention', 60000, () => {
+    cleanSubscriptions(store, registry);
+    return 'idle';
+  });
+}
 let turn = 0;
 schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
@@ -76,7 +115,10 @@ sample();
 setInterval(sample, 15000).unref();
 await monitor(() => !!db.get('SELECT 1'));
 shutdown(
-  () => db.close(),
+  () => {
+    journal?.db.close();
+    db.close();
+  },
   () => {
     stopping = true;
     return Promise.allSettled(active);

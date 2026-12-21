@@ -21,7 +21,7 @@ const { schemaFingerprint } = await import('../src/release/core.ts');
 writeFileSync(root + '/SCHEMA', schemaFingerprint + '\n');
 const { portalFiles } = await import('../src/web/portal-assets.ts');
 writeFileSync(root + '/portal-assets.json', JSON.stringify(portalFiles()));
-for (const name of ['writer', 'reader', 'validate']) {
+for (const name of ['writer', 'reader', 'validate','withdrawal']) {
   const built = await build({
     entryPoints: ['src/release/' + name + '.ts'],
     bundle: true,

@@ -1,3 +1,4 @@
+import { deliveryReport } from './subscribers/operations.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -431,6 +432,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
+    if (role !== 'viewer') tabs.delivery = tr('Email delivery', 'E-posta teslimatı');
     if (owner)
       Object.assign(tabs, {
         design: tr('Page settings', 'Sayfa ayarları'),
@@ -446,6 +448,9 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       .join('')}</nav>`;
     let content: string;
     switch (tab) {
+      case 'delivery':
+        content = deliveryReport(c, store, r.id, contract, owner);
+        break;
       case 'team':
         content = personnel(c, store, r, user, contract);
         break;

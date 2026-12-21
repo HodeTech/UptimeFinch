@@ -50,6 +50,16 @@ try {
       .get()
   );
   for (const invalid of [
+    `SELECT 1 FROM enrollment m LEFT JOIN destination d USING(generation) WHERE
+     (m.withdrawn IS NULL AND (d.sealed IS NULL OR m.lookup IS NULL OR m.manage IS NULL OR NOT EXISTS(SELECT 1 FROM preference v WHERE v.generation=m.generation))) OR
+     (m.withdrawn IS NOT NULL AND (d.sealed IS NOT NULL OR m.lookup IS NOT NULL OR m.manage IS NOT NULL))`,
+    `SELECT 1 FROM preference v JOIN enrollment m USING(generation) JOIN page_identity i ON i.page=m.page
+      WHERE v.boundary>i.visible OR EXISTS (SELECT value FROM json_each(v.choices,'$.keys') EXCEPT SELECT publicKey FROM service WHERE page=m.page)`,
+    `SELECT 1 FROM delivery_intent j JOIN pages p ON p.id=j.page LEFT JOIN usage_entry u ON u.intent=j.id WHERE j.domain<>p.domain OR
+     (j.state IN ('submitting','uncertain','submitted','confirmed','abandoned') AND u.intent IS NULL)
+     OR (u.intent IS NOT NULL AND (u.domain<>j.domain OR u.accepted IS NOT j.accepted))
+     OR (j.state IN ('pending','held','leased') AND j.generation IS NOT NULL AND NOT EXISTS
+      (SELECT 1 FROM enrollment m WHERE m.generation=j.generation AND m.page=j.page AND m.binding=j.binding AND m.withdrawn IS NULL))`,
     `SELECT 1 FROM pages p LEFT JOIN page_identity i ON p.id=i.page LEFT JOIN host_claim h ON h.binding=i.binding WHERE p.state='active' AND
       (h.host IS NOT p.host OR json_array_length(p.settings,'$.services')<>(SELECT count(*) FROM service s WHERE s.page=p.id AND retiredAt IS NULL)
       OR EXISTS (SELECT value FROM json_each(p.settings,'$.services') EXCEPT SELECT label FROM service WHERE page=p.id AND retiredAt IS NULL))`,
@@ -68,6 +78,17 @@ try {
       OR EXISTS (SELECT publicKey FROM notice_scope WHERE page=e.page AND notice=e.eventId EXCEPT SELECT value FROM json_each(e.scope))`,
   ])
     check(!db.prepare(invalid).get());
+  for (const [scope, sql] of [
+    ['challenge/', 'SELECT id,destination sealed,page,lookup FROM challenge'],
+    [
+      'destination/',
+      'SELECT m.generation id,d.sealed,m.page,m.lookup FROM destination d JOIN enrollment m USING(generation)',
+    ],
+  ] as const)
+    for (const row of db.prepare(sql).iterate()) {
+      const address = key.open(scope + String(row.id), String(row.sealed));
+      check(key.hash('address/' + String(row.page), address.toLowerCase()) === row.lookup);
+    }
   check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
   for (const [scope, sql] of [
     ['factor/', "SELECT id,factor AS sealed FROM principals WHERE portal='management'"],

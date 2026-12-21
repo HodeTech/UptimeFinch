@@ -7,12 +7,12 @@ for path in /run /tmp /var/lib; do
   [[ $(findmnt -n -o FSTYPE --mountpoint "$path") == tmpfs ]]
 done
 cd /opt/uptimefinch/current
-export UF_CONTROL=/tmp/controls UF_PUBLIC=/tmp/public STATE_DIRECTORY=/var/lib/uf-writer
+export UF_JOURNAL=/var/lib/uf-journal UF_CONTROL=/tmp/controls UF_PUBLIC=/tmp/public STATE_DIRECTORY=/var/lib/uf-writer
 mkdir /tmp/controls
 touch /tmp/controls/initialize /tmp/controls/hold
-install -d -o 1201 -g 1301 -m 0750 /run/uf-writer
+install -d -o 1201 -g 1301 -m 0750 /run/uf-writer /run/uf-withdrawal
 install -d -o 1202 -g 1302 -m 0750 /run/uf-reader
-install -d -o 1201 -g 1301 -m 0700 /tmp/credentials /var/lib/uf-writer
+install -d -o 1201 -g 1301 -m 0700 /run/uf-subscriber /tmp/credentials /var/lib/uf-writer /var/lib/uf-journal
 install -d -o 1201 -g 1303 -m 2750 /tmp/public
 install -d -o 1203 -g 1203 -m 0700 /tmp/edge
 printf '["status.example.com"]\n' >/tmp/hosts.json
@@ -29,10 +29,10 @@ chmod 0644 /tmp/staff-ca.pem
 umask 022
 fingerprint=$(openssl x509 -in /tmp/client.pem -outform DER | sha256sum | cut -d' ' -f1)
 FINGERPRINT=$fingerprint node --input-type=module <<'JS'
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 const key=()=>randomBytes(32).toString('base64url');
-writeFileSync('/tmp/credentials/production.json',JSON.stringify({secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review'],factor:'B'.repeat(32)}]}));
+writeFileSync('/tmp/credentials/production.json',JSON.stringify({subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review'],factor:'B'.repeat(32)}]}));
 writeFileSync('/tmp/public/status.example.com.json',JSON.stringify({host:'status.example.com',title:'Offline',version:1,color:'forest',primary:'fr',languages:['fr'],services:['API'],items:[],expires:Date.now()+60000}));
 JS
 chown 1201:1303 /tmp/public/status.example.com.json
@@ -46,11 +46,13 @@ HOME=/tmp/edge XDG_DATA_HOME=/tmp/edge setpriv --reuid=1203 --regid=1203 --group
 umask 077
 RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/tmp/credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs > /tmp/writer.log 2>&1 &
 writer=$!
+RUNTIME_DIRECTORY=/run/uf-withdrawal CREDENTIALS_DIRECTORY=/tmp setpriv --reuid=1201 --regid=1301 --clear-groups node withdrawal.mjs >/tmp/removal.log 2>&1 &
+removal=$!
 RUNTIME_DIRECTORY=/run/uf-reader CREDENTIALS_DIRECTORY=/tmp setpriv --reuid=1202 --regid=1302 --groups=1303 node reader.mjs > /tmp/reader.log 2>&1 &
 reader=$!
 HOME=/tmp/edge XDG_DATA_HOME=/tmp/edge setpriv --reuid=1203 --regid=1203 --groups=1301,1302 /caddy run --config /tmp/Caddyfile > /tmp/edge.log 2>&1 &
 proxy=$!
-trap 'kill "$writer" "$reader" "$proxy" 2>/dev/null || true' EXIT
+trap 'kill "$removal" "$writer" "$reader" "$proxy" 2>/dev/null || true' EXIT
 fetch() {
   local host=$1 path=$2
   shift 2
@@ -70,7 +72,7 @@ python3 -I /fixture/check-admin.py </tmp/edge.json
 python3 -I - <<'LIMIT'
 import json
 with open("/tmp/edge.json") as config:
-    assert json.dumps(json.load(config)).count('"max_size": 180000') == 4
+    assert json.dumps(json.load(config)).count('"max_size": 180000') == 5
 LIMIT
 if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 \
   --cacert "$ca" -H "X-UF-Client: $fingerprint" https://admin.uptimefinch.com/signin -o /tmp/result 2>/tmp/denial; then
@@ -109,6 +111,12 @@ for email in op peer; do
 done
 fetch uptimefinch.com /contact -H 'Origin: https://uptimefinch.com' -d 'email=visitor%40example.test&message=Local+delivery+check&website=&plan=team&subject=plans'
 grep -q 'Message received' /tmp/result
+cp "$ca" /tmp/uf-ca
+chmod 0644 /tmp/uf-ca
+subscriber_test() {
+ setpriv --reuid=1201 --regid=1301 --groups=1303 node --disable-warning=ExperimentalWarning /fixture/check-subscriptions.mjs "$@"
+}
+subscriber_test
 # Exercise the online copy with the real writer, then repeat after WAL shutdown.
 mkdir -m 0700 /tmp/db-copy
 (
@@ -126,6 +134,8 @@ CHECK_DEVICE
 )
 kill "$writer"
 wait "$writer"
+subscriber_test --stopped
+if grep -Eq 'reader@example.invalid|proof=[0-9a-f]{64}' /tmp/{writer,reader,removal,edge}.log; then exit 1; fi
 bash /fixture/check-recovery.sh
 code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')
 [[ $code == 502 ]]
