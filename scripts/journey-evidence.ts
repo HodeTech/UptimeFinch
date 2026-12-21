@@ -5,13 +5,13 @@ import { assess, register } from '../src/journey/qualification.ts';
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const args = process.argv.slice(2);
 try {
-  if (args.length > 1) throw new Error();
+  if (args.length > 1) throw new Error('Expected one evidence file or --template');
   if (args[0] === '--template') console.log(JSON.stringify(register(revision), null, 2));
   else {
     const path = args[0];
     if (path) {
       const stat = statSync(path);
-      if (!stat.isFile() || stat.size > 128 * 1024) throw new Error();
+      if (!stat.isFile() || stat.size > 128 * 1024) throw new Error('Expected a regular evidence file up to 128 KiB');
     }
     const result = assess(
       revision,

@@ -236,8 +236,9 @@ function steps(a: Application, ui: View, step: number, retry?: Retry) {
 }
 function reserveKey(wanted: string, used: Set<string>) {
   let key = wanted.slice(0, 64);
-  for (let n = 2; used.has(key); n++) {
-    const suffix = '-' + n;
+  let n = 2;
+  while (used.has(key)) {
+    const suffix = '-' + n++;
     key = wanted.slice(0, 64 - suffix.length) + suffix;
   }
   used.add(key);

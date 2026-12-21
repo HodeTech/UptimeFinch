@@ -4,8 +4,8 @@ import { monthlyPlanningCost } from '../src/services/release.ts';
 import { edge, postgres } from './comparison/stores.ts';
 import { activationCases, initialize, publish, recovery } from './comparison/workload.ts';
 
-const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const dirty = !!execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
+const revision = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const dirty = !!execFileSync('/usr/bin/git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
 const sample = (values: number[]) => {
   const ordered = values.toSorted((a, b) => a - b);
   const percentile = (p: number) => Number(ordered[Math.ceil(p * ordered.length) - 1]!.toFixed(3));

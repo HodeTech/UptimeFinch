@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 const root = 'artifacts/production';
-const rev = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-if (!/^[0-9a-f]{40}$/.test(rev)) throw Error('Invalid Git revision');
+const rev = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+if (!/^[0-9a-f]{40}$/.test(rev)) throw new Error('Invalid Git revision');
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true });
 cpSync('artifacts/release-site', root + '/site', { recursive: true });
@@ -35,7 +35,7 @@ for (const name of ['writer', 'reader']) {
     banner: { js: "import {createRequire as load} from 'node:module';const require=load(import.meta.url);" },
   });
   if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
-    throw Error('Non-production dependencies');
+    throw new Error('Non-production dependencies');
 }
 for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core']) {
   const dir = 'node_modules/' + name;
@@ -52,17 +52,17 @@ for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 't
     );
     continue;
   }
-  if (!license) throw Error('Missing license for ' + name);
+  if (!license) throw new Error('Missing license for ' + name);
   cpSync(join(dir, license), root + '/LICENSE-' + name.replace(/[@/]/gu, '-'));
 }
 const files = readdirSync(root, { recursive: true, withFileTypes: true });
 const manifest = [];
 for (const f of files) {
   if (f.isDirectory()) continue;
-  if (!f.isFile()) throw Error('Unexpected link');
+  if (!f.isFile()) throw new Error('Unexpected link');
   const path = join(f.parentPath, f.name).slice(root.length + 1);
   if (!/^[a-zA-Z0-9_./-]+$/u.test(path) || /\.(?:test|sqlite|env|ts)$|^site\/setup-/u.test(path))
-    throw Error('Unexpected file ' + path);
+    throw new Error('Unexpected file ' + path);
   const content = readFileSync(root + '/' + path);
   if (
     /\.(?:m?js|html|css)$/u.test(path) &&
@@ -70,8 +70,8 @@ for (const f of files) {
       content.toString()
     )
   )
-    throw Error('Unexpected preview marker in ' + path);
+    throw new Error('Unexpected preview marker in ' + path);
   manifest.push(createHash('sha256').update(content).digest('hex') + '  ' + path);
 }
-writeFileSync(root + '/SHA256SUMS', manifest.sort().join('\n') + '\n');
+writeFileSync(root + '/SHA256SUMS', manifest.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).join('\n') + '\n');
 console.log('Built ' + rev + ' with ' + manifest.length + ' files');

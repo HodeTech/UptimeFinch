@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
 import { day, minute } from '../src/release/core.ts';
@@ -137,7 +137,15 @@ test('permission checks, complete visible languages, atomic publication and inde
   const url = 'https://' + setup.host + '/';
   const snapshot = readFileSync(dir + '/' + setup.host + '.json', 'utf8');
   assert.doesNotMatch(snapshot, /Interruption|owner|example\.test|proof|domain/u);
-  assert.match(await (await read.request(url + '?lang=de')).text(), /&lt;b&gt;here/u);
+  for (const query of ['de', 'unknown', '']) {
+    const response = await (await read.request(url + '?lang=' + query)).text();
+    assert.match(response, /<html lang="en">/u);
+    assert.match(response, /&lt;b&gt;here/u);
+  }
+  const file = dir + '/' + setup.host + '.json';
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(snapshot), languages: ['en', 'unknown'] }));
+  assert.equal((await read.request(url)).status, 503);
+  writeFileSync(file, snapshot);
   assert.equal((await read.request('https://other.example.com/')).status, 404);
   const changes = {
     ...setup,

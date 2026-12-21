@@ -73,7 +73,7 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     const canSwitch = c.req.method === 'GET' && !['/staff/enroll', '/staff/rotate'].includes(c.req.path);
     const switcher = canSwitch ? `<a href="?lang=${alternate}" lang="${alternate}">${copy('Türkçe', 'English')}</a>` : '';
     const page = (title: string, content: string, session?: StaffSession) => staffHtml(title, content, session, lang, switcher);
-    const translation = (en: string, tr: string) => `<details lang="${alternate}"><summary>${copy('Türkçe', 'English')}</summary><p>${copy(tr, en)}</p></details>`;
+    const translation = (en: string, tr: string) => `<details lang="${alternate}"><summary>${copy('Türkçe', 'English')}</summary><p>${alternate === 'tr' ? tr : en}</p></details>`;
     return { copy, page, suffix, lang, translation } as const;
   }
 

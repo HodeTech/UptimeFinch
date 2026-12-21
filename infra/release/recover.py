@@ -6,13 +6,17 @@ import os
 import sqlite3
 import sys
 
-source = Path(sys.argv[1]).resolve(strict=True)
-directory = Path(sys.argv[2])
+private = os.stat(".")
+if len(sys.argv) != 1 or private.st_uid != 0 or private.st_mode & 0o077:
+    raise SystemExit("Expected a private root-owned working directory and no arguments")
+source = Path("platform.sqlite")
+if source.is_symlink() or not source.is_file():
+    raise ValueError("Expected a restored regular file")
+directory = Path("prepared")
 os.umask(0o077)
 directory.mkdir(mode=0o700, exist_ok=False)
-target = directory / "platform.sqlite"
-with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original, \
-        closing(sqlite3.connect(target)) as recovered:
+with closing(sqlite3.connect("file:platform.sqlite?mode=ro", uri=True)) as original, \
+        closing(sqlite3.connect("prepared/platform.sqlite")) as recovered:
     original.backup(recovered)
     recovered.execute("PRAGMA trusted_schema=OFF")
     recovered.execute("PRAGMA secure_delete=ON")

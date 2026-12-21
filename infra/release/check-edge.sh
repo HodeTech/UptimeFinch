@@ -55,17 +55,25 @@ fetch admin.uptimefinch.com /access -H 'Origin: https://admin.uptimefinch.com' -
 grep -q 'Check your email' /tmp/result
 fetch uptimefinch.com /contact -H 'Origin: https://uptimefinch.com' -d 'email=visitor%40example.test&message=Local+delivery+check&website=&plan=team&subject=plans'
 grep -q 'Message received' /tmp/result
-python3 -I /fixture/snapshot.py /tmp/db-copy
-python3 -I /fixture/recover.py /tmp/db-copy /tmp/recovered
+mkdir -m 0700 /tmp/db-copy
+(
+  cd /tmp/db-copy
+  if python3 -I /fixture/snapshot.py unused 2>/dev/null; then exit 1; fi
+  [[ ! -e unused && ! -e platform.sqlite ]]
+  python3 -I /fixture/snapshot.py
+  if python3 -I /fixture/snapshot.py 2>/dev/null; then exit 1; fi
+  python3 -I /fixture/recover.py
+  if python3 -I /fixture/recover.py 2>/dev/null; then exit 1; fi
+)
 python3 - <<'CHECK_COPY'
 import sqlite3
-db=sqlite3.connect('/tmp/recovered/platform.sqlite')
+db=sqlite3.connect('/tmp/db-copy/prepared/platform.sqlite')
 assert db.execute("SELECT count(*) FROM challenges").fetchone()==(0,)
 assert db.execute("SELECT count(*) FROM contacts").fetchone()==(1,)
 assert db.execute("SELECT count(*) FROM letters WHERE state='queued'").fetchone()==(0,)
 assert db.execute("SELECT count(*) FROM events WHERE action='restore'").fetchone()==(1,)
 CHECK_COPY
-cp /tmp/recovered/platform.sqlite /recovery/database
+cp /tmp/db-copy/prepared/platform.sqlite /recovery/database
 kill "$writer"
 wait "$writer"
 code=$(curl -qs --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')

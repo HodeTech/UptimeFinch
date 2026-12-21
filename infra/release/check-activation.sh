@@ -33,7 +33,9 @@ send
 if send; then echo 'Missing database accepted' >&2; exit 1; fi
 mkdir /var/lib/uf-writer /var/backups/uptimefinch
 touch /var/lib/uf-writer/platform.sqlite
-if python3 -I /fixture/snapshot.py /tmp/invalid 2>/dev/null; then exit 1; fi
+mkdir -m 0700 /tmp/invalid
+if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
+[[ -f /tmp/invalid/platform.sqlite ]]
 cp /recovery/database /var/lib/uf-writer/platform.sqlite
 prior=/opt/uptimefinch/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 mkdir "$prior"
@@ -45,6 +47,8 @@ if send; then echo 'Incorrect approval after failure' >&2; exit 1; fi
 [[ $(readlink /opt/uptimefinch/current) == "$prior" && -f /etc/uptimefinch/control/hold ]]
 [[ ! -e /etc/uptimefinch/control/deploying ]]
 grep -q 'reset-failed uf-reader' /tmp/services
+copies=(/var/backups/uptimefinch/pre-*/platform.sqlite)
+[[ ${#copies[@]} == 1 && $(stat -c '%u:%a' "${copies[0]}") == 0:600 ]]
 rm /tmp/fail
 sleep 1
 send

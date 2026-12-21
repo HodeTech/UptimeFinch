@@ -89,7 +89,8 @@ rollback() {
 trap rollback ERR INT TERM HUP
 systemctl stop uf-writer
 if [[ -f /var/lib/uf-writer/platform.sqlite ]]; then
-  python3 -I "$root/snapshot.py" "/var/backups/uptimefinch/pre-$(date -u +%Y%m%dT%H%M%SZ)-$rev.sqlite"
+  backup=$(mktemp -d "/var/backups/uptimefinch/pre-$(date -u +%Y%m%dT%H%M%SZ)-$rev.XXXXXXXX")
+  (cd "$backup" && python3 -I "$root/snapshot.py")
 fi
 switch_release "$dest"
 systemctl restart uf-reader

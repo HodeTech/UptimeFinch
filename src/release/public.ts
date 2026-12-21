@@ -148,8 +148,11 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     try {
       const s = JSON.parse(await readFile(directory + '/' + host + '.json', 'utf8')) as Snapshot;
       if (s.host !== host || !(s.expires > clock())) return c.notFound();
-      const language = c.req.query('lang') as Language;
-      return c.html(renderSnapshot(s, s.languages.includes(language) ? language : s.primary));
+      if (!Array.isArray(s.languages) || !s.languages.includes(s.primary) || !s.languages.every((l) => locales.includes(l)))
+        return c.text('Unavailable', 503);
+      const requested = c.req.query('lang');
+      const language = locales.find((code) => code === requested && s.languages.includes(code)) ?? s.primary;
+      return c.html(renderSnapshot(s, language));
     } catch (e) {
       failure(e);
       return (e as NodeJS.ErrnoException).code === 'ENOENT' ? c.notFound() : c.text('Unavailable', 503);

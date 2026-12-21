@@ -224,13 +224,13 @@ export class Identity {
       });
     }
     ensure(plan(profile.plan) && profile.catalog === PLAN_CATALOG && profile.zone.length < 80);
-    new Intl.DateTimeFormat('en', { timeZone: profile.zone });
+    const zone = new Intl.DateTimeFormat('en', { timeZone: profile.zone }).resolvedOptions().timeZone;
     const hash = await hashPassword(password);
     const id = ref();
     const added = this.db.run(
       `INSERT OR IGNORE INTO applicants(id,name,company,email,zone,plan,catalog,password,created)
       VALUES(?,?,?,?,?,?,?,?,?)`,
-      [id, label(profile.name), label(profile.company), to, profile.zone, profile.plan, profile.catalog, hash, this.now]
+      [id, label(profile.name), label(profile.company), to, zone, profile.plan, profile.catalog, hash, this.now]
     );
     // A duplicate signup must never hand out an existing enrollment session.
     if (!added.changes) return null;
