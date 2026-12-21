@@ -2,6 +2,8 @@
 
 **For HodeTech · 2026-12-20.** Prepare UptimeFinch as a hosted commercial product. Relavium and LearnStack are the first internal customers. Each receives the highest package at no charge under the HodeTech campaign. This direction is recorded in the [owner register](../reviews/owner.md#commercial-product-direction--2026-12-20). Packages, prices, limits and commercial launch criteria below are proposals. See the [competitive evidence](../research/commercial-market.md), [hosting and cost model](../research/commercial-costs.md), [customer and operator standard](commercial-operations.md) and [delivery plan](../roadmap/commercial-readiness.md).
 
+**Current pilot scope · 2026-12-21.** See the [feature-by-feature release assessment in Turkish](../reviews/product-capabilities-tr.md). The pilot estimates capacity per approved platform domain. The organization-wide prices, notifications, measurements, archives, service levels and advanced branding below remain proposed commercial terms. Keep the [packaged pricing page](../../website/release.mjs) aligned with verified capabilities.
+
 ## Who would buy it
 
 Start with small B2B SaaS and API teams that operate several customer-facing journeys with a small engineering rotation. The buyer is usually a founder, platform lead or support lead. The person doing setup needs a short path from their first check to a correctly branded page. The responder needs to publish when the affected application or its login is unavailable. Customers need dated information about the specific capability they rely on.

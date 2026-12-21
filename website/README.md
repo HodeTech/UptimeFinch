@@ -8,9 +8,11 @@ The private portals use the same logo, symbol, illustration and font sources as 
 
 ## Packaged website
 
-Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. The home illustration and service example share one scene. The other destinations use the flying finch or a full landscape variation. Review desktop, tablet and mobile crops with the navigation visible.
+Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. The home illustration and service example share one scene. Pricing, FAQ and contact each have their own integrated landscape. The two management illustrations are served by the portal. Review desktop, tablet and mobile crops with the navigation visible.
 
 The three demo stages illustrate a manual report, an incident and its resolution. The calendar covers 30 days ending on the latest example update. An unmarked day makes no availability claim. Keep invite links, pricing per platform domain and published features aligned with the manual reader.
+
+The packaged pricing page includes the plan finder and comparison. It counts pages, people and the busiest page’s service count. One page maps to one approved address. Switching language carries only those numeric choices in the URL fragment. Requesting an invite selects a plan on the contact form. Invited users can go directly to sign-in with the same plan. The wider calculator and quotas in the preview are proposed targets. See the [feature assessment](../docs/reviews/product-capabilities-tr.md).
 
 Run `npm run check:release` with `UPTIMEFINCH_BROWSER` set to a Chromium executable. Adding `UF_UI_CAPTURE=1` writes synthetic desktop and mobile screenshots to `artifacts/ux-check`. Keep this directory out of the deployment.
 
@@ -32,7 +34,7 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 - `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards.
 - `assets/fonts` carries the English and Turkish web subsets from Fontsource Variable 5.3.1. Newsreader uses optical size 60 and weight 410. The wordmark uses custom spacing and outlines from DM Sans at 740. Both font licenses ship with the kit.
 
-## Visitor journeys
+## Preview journeys
 
 | English | Turkish | Purpose |
 | --- | --- | --- |
@@ -54,7 +56,7 @@ The contact page accepts only known plan identifiers from the query string. Buil
 
 The orange breast and two dark wing shapes link the small mark to the illustrated chaffinch. Pine carries the primary action. Use restrained italics for the second part of a headline. In service reports, prioritize specific actions and timestamps over the editorial voice of the marketing page.
 
-The landscape illustrations were created with the built-in ImageGen tool. [Art briefs](art-direction.md) records the three generation prompts. All images and fonts are served locally.
+The landscape illustrations were created with the built-in ImageGen tool. The [art briefs](art-direction.md) describe the original scenes and their five companions. All images and fonts are served locally.
 
 ## Preview boundary
 

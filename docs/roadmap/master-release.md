@@ -4,7 +4,7 @@
 
 ## Current review
 
-[PR 2 owner review follow-up](pr-2-remediation.md) supersedes the registration and eligibility descriptions below. The baseline fb6b895 passed the GitHub build and Sonar quality checks. Hosted Sonar coverage import was skipped. Hold activation and owner approval for the revised candidate.
+[PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) was merged into Master at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. S5 and S6 cover later development changes. [Current product capabilities and gaps](../reviews/product-capabilities-tr.md) distinguish the packaged experience from proposals and earlier local implementations.
 
 ## Procedure
 
@@ -15,7 +15,9 @@ For each step commit the implementation, run two fresh independent review rounds
 | S1 · Site, identity and contact | Consistent compact hero system and six finch scenes, price handoff, bilingual portal entry and help, verified accounts with MFA, private staff login, topic-routed inbox and durable mail. Prove invalid submissions, limits, claim, resolution, reopening and mail retry. | Both reviews complete |
 | S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Both reviews complete |
 | S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Both reviews complete |
-| S4 · PR 2 quality review | Review the complete SonarCloud report, address open findings and check the revised production and private paths. | Both reviews complete. Check the [latest revision](https://github.com/HodeTech/UptimeFinch/pull/2/checks) before merge. |
+| S4 · PR 2 quality review | Review the complete SonarCloud report, address open findings and check the revised production and private paths. | Both reviews complete. PR merged. |
+| S5 · Post-merge usability | Rework the public example, setup flow, help and multilingual manual publication. | Both reviews complete on development |
+| S6 · Pricing, portals and service history | Restore the comparison and finder, preserve plan intent, improve the two portal menus, validate approvals and show concurrent service updates. | Both reviews complete on development |
 
 ## Baseline and decisions
 
@@ -25,7 +27,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Requalify the current development revision in PR 2 against Master. Leave merge and production opening to the owner.
+Review S5 and S6 together in the next development to Master PR. Keep the private installation on its existing revision until a new build is approved. Earlier checkpoints below describe the evidence at the time of each step.
 
 ## S1 working record
 
@@ -53,7 +55,7 @@ S3 first-round corrections 7ac4468. Round one corrected first-use enrollment, re
 
 S3 first-round fixes 7ac4468. Round two found rollback pause persistence, incompatible migration history, invalid snapshot acceptance, staff input drift and monitoring gaps for paused writes and retired hosts. Added prefix checks before migrating, evidence for negative restarts, stricter snapshot and enrollment checks, restoration of rollback flags and a ten-minute pause alarm. The alert fired in an isolated rule exercise. Private GitHub billing declined the required-reviewer rule. Created the production environment with a Master-only branch policy. Deployment requires an exact merged SHA from the owner via manual dispatch and a repository enable switch. The switch, deployment credentials, actual server enrollment and opening remain outstanding. A new push to Master runs checks automatically.
 
-## Handoff
+## Pre-merge handoff archive
 
 | Delivery | Initial | Round one | Round two |
 | --- | --- | --- | --- |
@@ -95,3 +97,15 @@ Round two at d523a5c. Two fresh reviewers found no actionable regressions. Compa
 The private CX33 environment remains on Master `87787ee`. The development candidate restores the website scenes, interactive examples and searchable FAQ. It also changes plan selection, the bilingual management guide, setup, review, publishing and the five-language reader. Staff authentication uses the device and separately issued setup material. Only a new customer enrollment reveals its QR in the portal.
 
 The first review covered native interactions, plan limits, draft preservation, accessible event links and the difference between measurement and manual communication. The second covered incomplete JSON examples, switching language with errors or unsaved input, chapter selection, mobile controls and incident visibility. Run the browser and packaging checks against the clean candidate before promotion. Owner UAT and release approval remain separate.
+
+## S6 · Pricing, portals and service history · 2026-12-21
+
+Base `a3f2283`. Implementation `c8ba6cf` restored the plan finder and comparison to the invitation site and added five integrated scenes. The management and operator portals gained permission-aware navigation, plan handoff and clearer work queues. The reader surfaces manual reports by service without assuming that quiet days were healthy.
+
+Three independent reviewers covered the interaction paths, page composition and reader in round one. Commit `f33d6af` reconciled active approvals, protected plan intent on retries and language switches, corrected review links and distinguished simultaneous incidents and history.
+
+Three fresh reviewers covered the approval workflow, pages and reader in round two. Commit `cb73af1` tied each approval to the state actually displayed to that reviewer, made the reporting time and same-minute event links unambiguous and removed the redundant address input. Resetting the calculator also retires stale values received through a language switch.
+
+Local verification on `cb73af1` passed type checking, lint, 271 application tests, the browser journeys, 13 website tests, 42 automated accessibility scans and 156 website layout checks. The coverage run mapped 24,007 of 25,709 lines. The isolated Linux package exercise passed the Caddy TLS, process isolation, recovery, refusal and rollback cases. The writer and reader source maps confirmed that neither the journey application nor the separate notification and measurement services are in this package.
+
+The private Master installation, public DNS and provider mail were untouched. Hosted checks, operator acceptance and any rollout remain separate. The [feature assessment](../reviews/product-capabilities-tr.md) records which commercial targets remain open.

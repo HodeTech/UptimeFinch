@@ -2,7 +2,9 @@
 
 **2026-12-21 · CX33 release candidate.** Use the [current implementation and independent review log](master-release.md), [production runbook](../runbooks/cx33-production.md) and [monthly costs](../research/cx33-production.md). The new release uses one SQLite writer and an independent public reader. [A1–A5 engineering work](production-evidence.md) and wider deployment decisions remain separately tracked.
 
-**Next work.** Review the development PR, prepare the host and verified staff and email configuration, prove backup and alert handling and approve the specific Master deployment. Complete the Relavium walkthrough using real DNS ownership before broader onboarding.
+**Product scope.** The [Turkish feature report](../reviews/product-capabilities-tr.md) maps every row of the original pricing comparison to the current package and identifies the unshipped commercial features. The [post-merge experience review](master-release.md#s6--pricing-portals-and-service-history--2026-12-21) covers the development changes since PR 2.
+
+**Next work.** PR 2 merged into Master at `87787ee`. The later interface changes remain on development. Review them in a new PR and verify the exact merged revision before updating private UAT. Before public opening, prepare verified staff and mail, prove recovery and alerting, approve the Master deployment and complete the Relavium walkthrough with real DNS ownership.
 
 **Historical baseline.** [PR #1 hosted checks](../reviews/helsinki-uat-2026-12-20.md) covered a different installation. The old dispatch workflow has been retired.
 
@@ -14,6 +16,8 @@
 - [x] Review the end-to-end journey and update [the local website walkthrough](../reviews/customer-journey.md). The dynamic candidate is separate from this deployment.
 - [x] Build and review the [local P1–P5 journey and P6–P7 rehearsal controls](journey-evidence.md). Use [the local runbook](../runbooks/journey.md) for the new flow.
 - [x] Review and refine [website and portal usability, branding and responsive layouts](../reviews/portal-experience.md) on `development`. Local verification covers the new customer and staff screens.
+- [x] Merge [PR #2](https://github.com/HodeTech/UptimeFinch/pull/2) and record the first private CX33 installation separately from public acceptance.
+- [x] Review the post-merge pricing page, customer and admin portals and reader twice on development. See [S5 and S6](master-release.md#s5--post-merge-experience-review--2026-12-21).
 - [x] Complete four [local engineering deliveries](production-evidence.md#review-history) with two review rounds each. The phase table below tracks the remaining production work.
 
 The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
