@@ -6,7 +6,9 @@ import { release } from './support/release.ts';
 import { Store, migrationsForRelease, day } from '../src/release/core.ts';
 import { Database } from '../src/db/database.ts';
 import { publishOne } from '../src/release/publication.ts';
-import { auditLegacy, services } from '../src/release/identity.ts';
+import { execFileSync } from 'node:child_process';
+import { reader } from '../src/release/public.ts';
+import { identity, auditLegacy, services } from '../src/release/identity.ts';
 
 const settings = {
   title: 'Example',
@@ -50,7 +52,14 @@ test('preflight blocks ambiguous and missing legacy matches atomically, maps onc
   assert.throws(() => new Store(file, store.config));
   const clean = new Database(file, v3, store.clock);
   clean.run('UPDATE pages SET settings=?', [JSON.stringify(settings)]);
+  clean.exec('PRAGMA journal_mode=DELETE');
   clean.close();
+  const helper = readFileSync('infra/release/snapshot.py', 'utf8').replaceAll(
+    '/var/lib/uf-writer/platform.sqlite',
+    file
+  );
+  execFileSync('python3', ['-I', '-c', helper], { cwd: dir });
+  new Database(dir + '/platform.sqlite', v3, store.clock).close();
   const upgraded = new Store(file, store.config);
   const keys = services(upgraded, 'p');
   assert.equal(keys.length, 2);
@@ -76,10 +85,12 @@ test('explicit rename retains audience, replacement does not, interrupted file s
     kind: 'incident',
     text_en: 'Network interruption',
     notify: 'on',
+    claim: identity(store, 'p').alias,
     operation: 'a'.repeat(24),
   };
   assert.equal((await write(1, 'publish', message)).status, 303);
   assert.equal((await write(1, 'publish', message)).status, 303);
+  assert.equal((await write(1, 'publish', { ...message, text_en: ' Network interruption ' })).status, 303);
   assert.equal((await write(1, 'publish', { ...message, text_en: 'Changed' })).status, 409);
   assert.equal((await write(2, 'rename', { key: web.publicKey, label: 'Site' })).status, 303);
   assert.equal(services(store, 'p').find((x) => x.label === 'Site')!.publicKey, web.publicKey);
@@ -92,6 +103,11 @@ test('explicit rename retains audience, replacement does not, interrupted file s
   assert.equal(JSON.parse(text).items[0].service, 'Site');
   assert.equal(store.db.all('SELECT * FROM publication_receipt').length, 0);
   assert.equal(store.db.all('SELECT * FROM projection_switch').length, 1);
+  assert.equal((await write(1, 'publish', message)).status, 303);
+  const member = await signIn('management', 'other@one.test');
+  store.db.run("INSERT INTO members VALUES('p',?,'editor')", [member.principal]);
+  assert.equal((await write(3, 'remove', { principal: member.principal })).status, 303);
+  assert.equal(store.db.all('SELECT * FROM members').length, 0);
   advance(60001);
   publishOne(store, dir);
   store.db.run('UPDATE pages SET dirty=1');
@@ -99,10 +115,10 @@ test('explicit rename retains audience, replacement does not, interrupted file s
   assert.equal(store.db.all('SELECT * FROM publication_receipt').length, 1);
   assert.equal(
     (
-      await write(3, 'settings', {
+      await write(4, 'settings', {
         ...settings,
         services: 'Site\nAPI\nWeb',
-        version: '3',
+        version: '4',
         languages: '',
         show_en: 'on',
       })
@@ -110,4 +126,43 @@ test('explicit rename retains audience, replacement does not, interrupted file s
     303
   );
   assert.notEqual(services(store, 'p').find((x) => x.label === 'Web')!.publicKey, web.publicKey);
+});
+test('partial resolutions and old corrections keep the active service and report, expired claims fence old forms', async (t) => {
+  const { store, signIn } = release(t);
+  const owner = await signIn('management', 'owner@one.test');
+  store.config.hosts = [settings.host];
+  seed(store.db, owner.principal, store.now);
+  const dir = mkdtempSync(tmpdir() + '/uf-both-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const claim = identity(store, 'p').alias;
+  function post(v: number, kind: string, service: string, rest: Record<string, string> = {}) {
+    return owner.post('/manage', {
+      id: 'p',
+      version: String(v),
+      action: 'publish',
+      kind,
+      service,
+      text_en: 'Update ' + v,
+      claim,
+      operation: String(v).repeat(24),
+      ...rest,
+    });
+  }
+  assert.equal((await post(1, 'incident', 'Web', { affected: 'API' })).status, 303);
+  assert.equal((await post(2, 'resolved', 'Web')).status, 303);
+  publishOne(store, dir);
+  const html = await (await reader(dir, store.clock).request('https://' + settings.host)).text();
+  assert.match(html, /Reported incident · API/u);
+  assert.equal((await post(3, 'maintenance', 'API')).status, 303);
+  assert.equal((await post(4, 'incident', 'Web', { notice: '1', action: 'correct' })).status, 303);
+  assert.equal((await post(5, 'resolved', 'API', { notify: 'on', affected: 'Web' })).status, 422);
+  assert.equal((await post(5, 'resolved', 'API', { notify: 'on' })).status, 303);
+  const latest = store.db.get<{ report: number; category: string }>(
+    'SELECT * FROM publication_event ORDER BY seq DESC LIMIT 1'
+  );
+  assert.equal(latest?.report, 3);
+  assert.equal(latest.category, 'maintenance');
+  store.db.run('UPDATE pages SET verified=verified+?', [day]);
+  assert.notEqual(identity(store, 'p').alias, claim);
+  assert.equal((await post(7, 'incident', 'API', { notify: 'on' })).status, 409);
 });

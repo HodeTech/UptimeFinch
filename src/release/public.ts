@@ -350,7 +350,7 @@ function renderReports(s: Snapshot, l: Language) {
     ? `<details class="additional"><summary>${description[l][1]} (${affected.length})</summary>${affected.map((name) => `<a href="#n-${latest.get(name)!.id}">${esc(name)} · ${tag(latest.get(name)!)}</a>`).join('')}</details>`
     : '';
   const summary = lead
-    ? h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(lead.service)
+    ? h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(ordered[0]!)
     : first
       ? h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)]
       : w[2];

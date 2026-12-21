@@ -1,3 +1,4 @@
+import { AppError } from '../lib/errors.ts';
 import type { Database, Migration } from '../db/database.ts';
 import type { Store } from './core.ts';
 import type { Kind, Setup } from './public.ts';
@@ -29,7 +30,7 @@ export function auditLegacy(db: Database) {
 const allocate = `
 INSERT INTO host_claim(page,host) VALUES(NEW.id,NEW.host);
 INSERT INTO page_identity(page,binding) VALUES(NEW.id,last_insert_rowid())
-ON CONFLICT(page) DO UPDATE SET binding=excluded.binding;
+ON CONFLICT(page) DO UPDATE SET binding=excluded.binding,alias='p'||lower(hex(randomblob(16)));
 INSERT INTO service(page,label) SELECT NEW.id,value FROM json_each(NEW.settings,'$.services')
 WHERE NOT EXISTS(SELECT 1 FROM service WHERE page=NEW.id AND label=value AND retiredAt IS NULL);`;
 
@@ -42,9 +43,10 @@ CREATE TABLE page_identity(page TEXT PRIMARY KEY REFERENCES pages,alias TEXT UNI
 CREATE TABLE service(serviceId INTEGER PRIMARY KEY,page TEXT NOT NULL REFERENCES pages,publicKey TEXT NOT NULL DEFAULT ('s'||lower(hex(randomblob(16)))),label TEXT NOT NULL,retiredAt INTEGER,UNIQUE(page,publicKey));
 CREATE UNIQUE INDEX active_service ON service(page,label) WHERE retiredAt IS NULL;
 CREATE TABLE legacy_service(page TEXT,label TEXT,publicKey TEXT NOT NULL,PRIMARY KEY(page,label),FOREIGN KEY(page,publicKey) REFERENCES service(page,publicKey));
-CREATE TABLE notice_scope(page TEXT,notice INTEGER REFERENCES notices,publicKey TEXT,PRIMARY KEY(page,notice,publicKey),FOREIGN KEY(page,publicKey) REFERENCES service(page,publicKey));
+CREATE UNIQUE INDEX notice_owner ON notices(page,id);
+CREATE TABLE notice_scope(page TEXT NOT NULL,notice INTEGER NOT NULL,publicKey TEXT NOT NULL,FOREIGN KEY(page,notice) REFERENCES notices(page,id),PRIMARY KEY(page,notice,publicKey),FOREIGN KEY(page,publicKey) REFERENCES service(page,publicKey));
 CREATE INDEX scope_latest ON notice_scope(page,publicKey,notice DESC);
-CREATE TABLE publication_event(page TEXT NOT NULL,eventId INTEGER NOT NULL REFERENCES notices,revision INTEGER NOT NULL,binding INTEGER NOT NULL,seq INTEGER NOT NULL,approvedAt INTEGER NOT NULL,actor TEXT NOT NULL,scope TEXT NOT NULL,kind TEXT NOT NULL,report INTEGER NOT NULL,category TEXT NOT NULL,notify INTEGER NOT NULL CHECK(notify IN (0,1)),schemaVersion INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(page,eventId,revision),UNIQUE(page,seq),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+CREATE TABLE publication_event(page TEXT NOT NULL,eventId INTEGER NOT NULL,revision INTEGER NOT NULL,binding INTEGER NOT NULL,seq INTEGER NOT NULL,approvedAt INTEGER NOT NULL,actor TEXT NOT NULL,scope TEXT NOT NULL,kind TEXT NOT NULL,report INTEGER NOT NULL,category TEXT NOT NULL,notify INTEGER NOT NULL CHECK(notify IN (0,1)),schemaVersion INTEGER NOT NULL DEFAULT 1,FOREIGN KEY(page,eventId) REFERENCES notices(page,id),FOREIGN KEY(page,report) REFERENCES notices(page,id),PRIMARY KEY(page,eventId,revision),UNIQUE(page,seq),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
 CREATE INDEX event_reports ON publication_event(page,binding,report,seq);
 CREATE TRIGGER immutable_event BEFORE UPDATE ON publication_event BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
 CREATE TABLE publication_receipt(page TEXT,seq INTEGER,at INTEGER NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(page,seq),FOREIGN KEY(page,seq) REFERENCES publication_event(page,seq));
@@ -61,10 +63,11 @@ FROM notices n JOIN page_identity i ON i.page=n.page JOIN notice_scope s ON s.pa
 CREATE TRIGGER claim_insert AFTER INSERT ON pages WHEN NEW.state='active' BEGIN ${allocate} END;
 CREATE TRIGGER claim_approved AFTER UPDATE OF state ON pages WHEN OLD.state<>'active' AND NEW.state='active' BEGIN ${allocate} END;
 CREATE TRIGGER reclaim AFTER UPDATE OF verified,host,owner,proof,domain ON pages
-WHEN NEW.state='active' AND OLD.state='active' AND ((OLD.verified>0 AND NEW.verified=0) OR NEW.host<>OLD.host OR NEW.owner<>OLD.owner OR NEW.proof<>OLD.proof OR NEW.domain<>OLD.domain)
+WHEN NEW.state='active' AND OLD.state='active' AND ((OLD.verified>0 AND (NEW.verified=0 OR NEW.verified>=OLD.verified+86400000)) OR NEW.host<>OLD.host OR NEW.owner<>OLD.owner OR NEW.proof<>OLD.proof OR NEW.domain<>OLD.domain)
 BEGIN
 INSERT INTO host_claim(page,host) VALUES(NEW.id,NEW.host);
-UPDATE page_identity SET binding=last_insert_rowid() WHERE page=NEW.id;
+UPDATE page_identity SET binding=last_insert_rowid(),alias='p'||lower(hex(randomblob(16))) WHERE page=NEW.id;
+UPDATE pages SET dirty=1,version=version+1 WHERE id=NEW.id;
 END;
 `,
 };
@@ -134,16 +137,26 @@ export function approvePublication(
   const { kind } = db.get<{ kind: Kind }>('SELECT kind FROM notices WHERE page=? AND id=?', [page, eventId])!;
   const scope = prior?.scope ?? JSON.stringify(keys);
   if (!prior) for (const key of keys!) db.run('INSERT INTO notice_scope VALUES(?,?,?)', [page, eventId, key]);
-  const source =
-    kind === 'resolved' && !prior
-      ? db.get<PublicationEvent>(
-          `SELECT e.* FROM publication_event e JOIN notice_scope s ON s.page=e.page AND s.notice=e.eventId
-  WHERE e.page=? AND e.binding=? AND s.publicKey=? AND e.kind IN ('incident','maintenance','resolved') ORDER BY e.seq DESC LIMIT 1`,
-          [page, binding, keys![0]!]
-        )
-      : undefined;
-  const report = prior?.report ?? (source && source.kind !== 'resolved' ? source.report : eventId);
-  const category = prior?.category ?? source?.category ?? (kind === 'maintenance' ? 'maintenance' : 'incident');
+  let source = prior;
+  if (kind === 'resolved' && !prior) {
+    // A correction changes copy. The original notice order determines which report is active.
+    const reports = db.all<PublicationEvent>(
+      `SELECT e.* FROM json_each(?) k JOIN publication_event e ON e.page=? AND e.binding=? AND e.revision=1
+      AND e.eventId=(SELECT s.notice FROM notice_scope s JOIN notices n ON n.id=s.notice
+      WHERE s.page=e.page AND s.publicKey=k.value AND n.kind<>'notice' AND s.notice<? ORDER BY s.notice DESC LIMIT 1)`,
+      [scope, page, binding, eventId]
+    );
+    source = reports[0];
+    if (reports.length !== keys!.length || reports.some((x) => x.report !== source?.report || x.kind === 'resolved')) {
+      if (notify || keys!.length > 1)
+        throw new AppError(422, 'invalid', 'Ambiguous resolution', { detail: { key: 'report' } });
+      source = undefined;
+    }
+  }
+  if (notify && ((prior && prior.binding !== binding) || (kind === 'resolved' && prior?.report === eventId)))
+    throw new AppError(422, 'invalid', 'No current report', { detail: { key: 'report' } });
+  const report = source?.report ?? eventId;
+  const category = source?.category ?? (kind === 'maintenance' ? 'maintenance' : 'incident');
   db.run('UPDATE page_identity SET allocated=allocated+1 WHERE page=?', [page]);
   db.run(
     `INSERT INTO publication_event(page,eventId,revision,binding,seq,approvedAt,actor,scope,kind,report,category,notify)

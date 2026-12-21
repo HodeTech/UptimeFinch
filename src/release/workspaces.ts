@@ -1,4 +1,4 @@
-import { approvePublication, services, synchronize } from './identity.ts';
+import { approvePublication, identity, services, synchronize } from './identity.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Hono, Context } from 'hono';
@@ -98,15 +98,16 @@ function messageFields(c: Context, s: Setup, n?: Notice) {
       : '')
   );
 }
-function audience(c: Context, correction = false) {
+function audience(c: Context, claim: string, correction = false) {
   const tr = t(c);
   return (
+    hidden('claim', claim) +
     hidden('operation', randomToken(18)) +
     `<label><input type="checkbox" name="notify"> ${correction ? tr('Notify subscribers of this correction', 'Bu düzeltmeyi abonelere bildir') : tr('Notify matching incident or maintenance subscribers', 'İlgili olay veya bakım abonelerine bildir')}</label>
 <small>${tr('Only after publication and sender approval. Announcements and translations are page only.', 'Yayın ve gönderim onayından sonra iletilir. Genel duyurular ve çeviriler yalnızca sayfada görünür.')}</small>`
   );
 }
-function timeline(c: Context, r: PageRecord, s: Setup, items: Notice[], user: Actor, write: boolean) {
+function timeline(c: Context, claim: string, r: PageRecord, s: Setup, items: Notice[], user: Actor, write: boolean) {
   const tr = t(c),
     names = {
       incident: tr('Incident', 'Olay'),
@@ -119,7 +120,7 @@ function timeline(c: Context, r: PageRecord, s: Setup, items: Notice[], user: Ac
       ? `<details><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${s.services.map((label) => `<label><input type="checkbox" name="affected" value="${esc(label)}"> ${esc(label)}</label>`).join('')}</details>`
       : '';
   const compose = write
-    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${form(c, '/manage', revision(r) + '<div class="pair">' + select('service', tr('Service', 'Hizmet'), Object.fromEntries(s.services.map((k) => [k, k]))) + select('kind', tr('Update type', 'Duyuru türü'), names) + '</div>' + extra + messageFields(c, s) + audience(c) + button(tr('Publish', 'Yayımla'), 'publish'), user)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${form(c, '/manage', revision(r) + '<div class="pair">' + select('service', tr('Service', 'Hizmet'), Object.fromEntries(s.services.map((k) => [k, k]))) + select('kind', tr('Update type', 'Duyuru türü'), names) + '</div>' + extra + messageFields(c, s) + audience(c, claim) + button(tr('Publish', 'Yayımla'), 'publish'), user)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
@@ -133,7 +134,7 @@ function timeline(c: Context, r: PageRecord, s: Setup, items: Notice[], user: Ac
                   .map((k) => k.toUpperCase())
                   .join(
                     ' · '
-                  )}</summary>${form(c, '/manage', revision(r) + hidden('notice', n.id) + messageFields(c, s, n) + (n.kind === 'notice' ? hidden('operation', randomToken(18)) : audience(c, true)) + button(tr('Update publication', 'Yayını güncelle'), 'correct'), user)}</details>`
+                  )}</summary>${form(c, '/manage', revision(r) + hidden('notice', n.id) + messageFields(c, s, n) + (n.kind === 'notice' ? hidden('operation', randomToken(18)) : audience(c, claim, true)) + button(tr('Update publication', 'Yayını güncelle'), 'correct'), user)}</details>`
               : ''
           }</section>`
       )
@@ -321,7 +322,15 @@ function teamError(c: Context, stale: boolean, status: number) {
   return tr('Enter a verified account other than your own.', 'Kendi hesabınız dışında doğrulanmış bir hesap girin.');
 }
 
-function manageError(c: Context, f: URLSearchParams, user: Actor, r: PageRecord, action: string, status: 409 | 422) {
+function manageError(
+  c: Context,
+  f: URLSearchParams,
+  user: Actor,
+  r: PageRecord,
+  action: string,
+  status: 409 | 422,
+  issue?: unknown
+) {
   const { id } = r;
   const tr = t(c);
   if (action === 'remove' || action === 'member') {
@@ -338,11 +347,12 @@ function manageError(c: Context, f: URLSearchParams, user: Actor, r: PageRecord,
       status
     );
   }
-  const settings = action === 'settings';
+  const settings = action === 'settings' || action === 'rename';
   const fields = settings
-    ? ['host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
+    ? ['label', 'host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
     : ['service', 'kind', ...locales.map((k) => 'text_' + k)];
   const labels: Record<string, string> = {
+    label: tr('New name', 'Yeni ad'),
     title: tr('Product name', 'Ürün adı'),
     host: tr('Address', 'Adres'),
     services: tr('Services', 'Hizmetler'),
@@ -359,12 +369,30 @@ function manageError(c: Context, f: URLSearchParams, user: Actor, r: PageRecord,
     .filter((k) => f.has(k))
     .map((k) => `<label>${labels[k]}<textarea rows="2" readonly>${esc(field(f, k))}</textarea></label>`)
     .join('');
+  const reason =
+    issue === 'report'
+      ? tr(
+          'Resolve one open incident or maintenance at a time. Select services from that report only.',
+          'Her seferinde tek bir açık olay veya bakımı sonlandırın. Yalnızca o bildirime ait hizmetleri seçin.'
+        )
+      : action === 'rename'
+        ? tr(
+            'Choose a unique service name of up to 64 characters.',
+            'En fazla 64 karakterlik, benzersiz bir hizmet adı seçin.'
+          )
+        : f.has('notify')
+          ? tr(
+              'Review the audience. Announcements and translation-only changes cannot send email.',
+              'Alıcıları kontrol edin. Genel duyurular ve yalnızca çeviri değişiklikleri e-posta gönderemez.'
+            )
+          : '';
+  const choices = f.getAll('affected').map(esc).join(', ');
   return c.html(
     page(
       c,
       'management',
       status === 409 ? tr('This page changed', 'Sayfa değişti') : tr('Review the fields', 'Alanları kontrol edin'),
-      `<p role="alert" autofocus tabindex="-1">${tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>` +
+      `<p role="alert" autofocus tabindex="-1">${reason || tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>${f.has('notify') ? `<p>${tr('Email requested', 'E-posta talep edildi')}</p>` : ''}${choices ? `<p>${tr('Additional affected services', 'Etkilenen diğer hizmetler')} · ${choices}</p>` : ''}` +
         link(
           c,
           '/page?id=' + id + '&tab=' + (settings ? 'design' : 'updates'),
@@ -428,7 +456,15 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         content = design(c, store, user, r, s, live);
         break;
       default:
-        content = timeline(c, r, s, messages(store, r.id), user, live && role !== 'viewer');
+        content = timeline(
+          c,
+          identity(store, r.id).alias,
+          r,
+          s,
+          messages(store, r.id),
+          user,
+          live && role !== 'viewer'
+        );
     }
     const status = publicationStatus(c, store, r, contract, live);
     const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
@@ -445,11 +481,18 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         const { r, role, contract, settings } = getPage(store, id, user);
         check(contract && role !== 'viewer', 403);
         check((contract.until > store.now && authorized(store, r)) || action === 'remove', 403);
-        check(!db.get('SELECT 1 FROM projection_switch WHERE page=?', [id]), 409);
+        const claim = identity(store, id).alias;
+        if (f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
+        if (f.has('notify') || f.has('affected')) check(f.has('operation'));
         if ((action === 'publish' || action === 'correct') && f.has('operation')) {
           const operation = field(f, 'operation');
           check(/^[\w-]{24}$/u.test(operation));
-          const digest = sha256Hex(JSON.stringify([...f].filter(([k]) => k !== 'csrf').sort()));
+          const canonical = [...f]
+            .filter(([k]) => k !== 'csrf' && k !== 'affected')
+            .map(([k, v]) => [k, k.startsWith('text_') ? v.trim().normalize('NFC').replaceAll('\r\n', '\n') : v])
+            .sort();
+          const affected = [...new Set(f.getAll('affected'))].filter((label) => label !== f.get('service')).sort();
+          const digest = sha256Hex(JSON.stringify([claim, canonical, affected]));
           const prior = db.get<{ digest: string }>(
             'SELECT digest FROM publication_command WHERE page=? AND actor=? AND operation=?',
             [id, user.id, operation]
@@ -460,6 +503,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           }
           db.run('INSERT INTO publication_command VALUES(?,?,?,?,?)', [id, user.id, operation, digest, store.now]);
         }
+        if (action !== 'remove') check(!db.get('SELECT 1 FROM projection_switch WHERE page=?', [id]), 409);
         check(String(r.version) === field(f, 'version'), 409);
         let target = 'updates';
         if (action === 'publish' || action === 'correct') {
@@ -485,7 +529,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       if (!(e instanceof AppError) || (e.status !== 409 && e.status !== 422)) throw e;
       const { role, r } = getPage(store, id, user);
       check(role !== 'viewer', 403);
-      return manageError(c, f, user, r, action, e.status);
+      return manageError(c, f, user, r, action, e.status, e.detail?.key);
     }
   });
   admin.get('/customers', (c) => {
