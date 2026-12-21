@@ -243,7 +243,7 @@ body.portal {
 .portal .verbatim { white-space:pre-wrap; overflow-wrap:anywhere }
 .portal .manual { display:grid; grid-template-columns:minmax(13rem,1fr) 3fr; gap:clamp(1rem,3vw,2rem) }
 .portal .manual a { display:block; padding:.42rem 0 }
-.portal .manual aside { position:sticky; top:1rem; align-self:start }
+.portal .manual aside { position:sticky; top:1rem; align-self:start; max-height:calc(100svh - 2rem); overflow:auto; padding:.25rem }
 .portal .manual section { scroll-margin:1rem }
 .portal .manual p { line-height:1.72 }
 .live.admin .entry::after { background-position:83% center }

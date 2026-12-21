@@ -219,7 +219,7 @@ export function url(c: Context, path: string) {
   return path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(c);
 }
 export function link(c: Context, path: string, text: string, primary = false) {
-  return `<a class="${primary ? 'button' : ''}" href="${esc(url(c, path))}">${esc(text)}</a>`;
+  return `<a ${primary&&path.startsWith('/inbox')?'aria-current="page" ':''}class="${primary ? 'button' : ''}" href="${esc(url(c, path))}">${esc(text)}</a>`;
 }
 export const hidden = (key: string, v: string | number) => `<input type="hidden" name="${key}" value="${esc(v)}">`;
 export const form = (c: Context, path: string, content: string, user?: Actor) =>
@@ -252,7 +252,7 @@ export function page(c: Context, surface: Surface, title: string, content: strin
       (surface === 'admin' ? '' : link(c, '/help', translate('Guide', 'Rehber'))) +
       form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user)
     : '';
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(surface === 'site' ? (tr ? '/tr.html' : '/') : url(c, '/'))}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(surface === 'site' ? (tr ? '/tr.html' : '/') : url(c, '/'))}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account','Hesap')}">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
   return (
     head +
