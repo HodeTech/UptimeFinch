@@ -1,0 +1,299 @@
+import { isIP } from 'node:net';
+import type { Context, Hono } from 'hono';
+import { getCookie } from 'hono/cookie';
+import { Database, type Migration } from '../db/database.ts';
+import { AppError } from '../lib/errors.ts';
+import { decryptText, encryptText, hmacSha256Hex, randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
+import { readForm } from '../web/http.ts';
+import { PLANS, type Plan } from '../domain/plans.ts';
+import { escapeHtml as esc } from '../web/html.ts';
+import { portalHead } from '../web/portal.ts';
+import { mountPortalAssets } from '../web/portal-assets.ts';
+
+export const origins = {
+  site: 'https://uptimefinch.com',
+  management: 'https://management.uptimefinch.com',
+  admin: 'https://admin.uptimefinch.com',
+};
+export type Surface = keyof typeof origins;
+export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations'] as const;
+export type Duty = (typeof duties)[number];
+export interface Staff {
+  email: string;
+  name: string;
+  factor: string;
+  roles: Duty[];
+}
+export interface Settings {
+  secret: string;
+  staff: readonly Staff[];
+  from: string;
+}
+export interface Actor {
+  id: string;
+  email: string;
+  portal: Surface;
+  csrf: string;
+  issued: number;
+  expires: number;
+  plan: Plan | null;
+  roles: Duty[];
+}
+export function check(value: unknown, status = 422): asserts value {
+  if (!value) throw new AppError(status, status === 403 ? 'scope' : 'invalid', 'Request declined');
+}
+export function email(raw: string) {
+  const value = raw.toLowerCase().trim();
+  check(
+    value.length <= 254 &&
+      !value.includes('..') &&
+      /^[a-z0-9_+%-][a-z0-9._+%-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$/u.test(
+        value
+      )
+  );
+  return value;
+}
+export function clean(raw: string, max = 120, min = 1) {
+  const text = raw.trim().normalize('NFC');
+  check(text.length >= min && text.length <= max && !/[\p{Cc}\p{Cf}\uFFFD]/u.test(text.replaceAll(/\r?\n/gu, '')));
+  return text;
+}
+export function plan(raw: string): Plan {
+  check(Object.hasOwn(PLANS, raw));
+  return raw as Plan;
+}
+export const minute = 60000,
+  day = 86400000;
+const initial: Migration = {
+  version: 1,
+  name: 'finch-release',
+  sql: `
+CREATE TABLE principals(id TEXT PRIMARY KEY, portal TEXT NOT NULL,email TEXT NOT NULL,factor TEXT NOT NULL,counter INTEGER NOT NULL,UNIQUE(portal,email));
+CREATE TABLE challenges(digest TEXT PRIMARY KEY,portal TEXT,email TEXT,plan TEXT,proof TEXT,expires INTEGER,attempts INTEGER DEFAULT 0,enrollment TEXT);
+CREATE INDEX challenge_expiry ON challenges(expires);
+CREATE TABLE sessions(digest TEXT PRIMARY KEY,principal TEXT REFERENCES principals,csrf TEXT,issued INTEGER,expires INTEGER,plan TEXT);
+CREATE INDEX session_expiry ON sessions(expires);
+CREATE TABLE budget(bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER);
+CREATE INDEX budget_expiry ON budget(expires);
+CREATE TABLE events(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,entity TEXT,at INTEGER);
+CREATE INDEX event_history ON events(entity,seq);
+CREATE TABLE letters(id TEXT PRIMARY KEY,kind TEXT,recipient TEXT,reference TEXT,payload TEXT,state TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,due INTEGER,expires INTEGER);
+CREATE INDEX letters_due ON letters(state,due);
+CREATE INDEX letters_ref ON letters(reference);
+CREATE TABLE contacts(id TEXT PRIMARY KEY,topic TEXT,role TEXT,plan TEXT,body TEXT,opened INTEGER,assignee TEXT,state TEXT,updated INTEGER,closed INTEGER,version INTEGER DEFAULT 1);
+CREATE INDEX contact_view ON contacts(role,state,opened DESC);
+CREATE INDEX contact_retention ON contacts(closed);
+`,
+};
+export class Store {
+  readonly db: Database;
+  constructor(
+    file: string,
+    readonly config: Settings,
+    readonly clock: () => number = Date.now,
+    migrations: Migration[] = []
+  ) {
+    check(/^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
+    const staff = config.staff;
+    check(
+      staff.length > 0 &&
+        staff.length <= 100 &&
+        new Set(staff.map((s) => s.email)).size === staff.length &&
+        new Set(staff.map((s) => s.factor)).size === staff.length
+    );
+    for (const s of staff)
+      check(
+        email(s.email) === s.email &&
+          clean(s.name, 80) &&
+          /^[A-Z2-7]{32}$/u.test(s.factor) &&
+          Array.isArray(s.roles) &&
+          s.roles.length &&
+          s.roles.every((r) => duties.includes(r))
+      );
+    for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
+    this.db = new Database(file, [initial, ...migrations], clock);
+    this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
+    const stamp = this.hash('store', 'release');
+    this.db.exec('CREATE TABLE IF NOT EXISTS authority(id INTEGER PRIMARY KEY CHECK(id=1),stamp TEXT NOT NULL)');
+    this.db.run('INSERT OR IGNORE INTO authority VALUES(1,?)', [stamp]);
+    check(this.db.get('SELECT 1 FROM authority WHERE stamp=?', [stamp]), 503);
+  }
+  get now() {
+    return this.clock();
+  }
+  hash(scope: string, value: string) {
+    return hmacSha256Hex(this.config.secret, scope + '\0' + value);
+  }
+  seal(scope: string, value: string) {
+    return encryptText(this.config.secret, scope, value);
+  }
+  open(scope: string, value: string) {
+    return decryptText(this.config.secret, scope, value);
+  }
+  person(address: string) {
+    return this.config.staff.find((s) => s.email === address);
+  }
+  event(actor: string, action: string, entity: string) {
+    this.db.run('INSERT INTO events(actor,action,entity,at) VALUES(?,?,?,?)', [actor, action, entity, this.now]);
+  }
+  limit(scope: string, value: string, max: number, period = 15 * minute) {
+    const count = this.db.get<{ hits: number }>(
+      `INSERT INTO budget VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET
+ hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING hits`,
+      [this.hash(scope, value), this.now + period, this.now, this.now]
+    );
+    check(count && count.hits <= max, 429);
+  }
+  enqueue(
+    kind: string,
+    recipient: string,
+    reference: string,
+    subject: string,
+    text: string,
+    expires = this.now + 23 * 60 * minute
+  ) {
+    const id = randomToken(18);
+    const payload = this.seal(
+      'mail/' + id,
+      JSON.stringify({ from: this.config.from, to: [email(recipient)], subject, text })
+    );
+    this.db.run('INSERT INTO letters(id,kind,recipient,reference,payload,due,expires) VALUES(?,?,?,?,?,?,?)', [
+      id,
+      kind,
+      this.hash('recipient', recipient),
+      reference,
+      payload,
+      this.now,
+      expires,
+    ]);
+  }
+  cleanup() {
+    for (const table of ['sessions', 'budget', 'challenges'])
+      this.db.run('DELETE FROM ' + table + ' WHERE expires<=?', [this.now]);
+    this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
+    this.db.run('DELETE FROM letters WHERE expires<?', [this.now - 30 * day]);
+    this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
+  }
+}
+export const cookie = '__Host-uf-session';
+export function account(c: Context, store: Store, portal: Surface, form?: URLSearchParams): Actor {
+  const row = store.db.get<Omit<Actor, 'roles'> & { factor: string }>(
+    `SELECT p.id,p.email,p.portal,p.factor,s.csrf,s.issued,s.expires,s.plan FROM principals p JOIN sessions s ON p.id=s.principal WHERE s.digest=? AND p.portal=? AND s.expires>?`,
+    [sha256Hex(getCookie(c, cookie) ?? ''), portal, store.now]
+  );
+  check(row, 401);
+  const { factor, ...actor } = row;
+  const person = portal === 'admin' ? store.person(row.email) : undefined;
+  if (portal === 'admin') check(person && safeEqualText(factor, store.hash('staff', person.factor)), 403);
+  if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
+  return { ...actor, roles: person?.roles ?? [] };
+}
+export const field = (f: URLSearchParams, key: string) => {
+  check(f.getAll(key).length <= 1, 400);
+  return f.get(key) ?? '';
+};
+export async function body(c: Context, limit = 16384) {
+  check(
+    !c.req.header('content-encoding') &&
+      /^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/iu.test(c.req.header('content-type') ?? ''),
+    415
+  );
+  return readForm(c, limit);
+}
+export function ip(c: Context) {
+  const address = c.req.header('x-real-ip') ?? '';
+  check(isIP(address), 403);
+  if (isIP(address) === 4) return address;
+  const [head, tail] = new URL('https://[' + address + ']/').hostname.slice(1, -1).split('::');
+  const left = head ? head.split(':') : [],
+    right = tail ? tail.split(':') : [];
+  return [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right].slice(0, 4).join(':');
+}
+export const lang = (c: Context) => (c.req.query('lang') === 'tr' ? 'tr' : 'en');
+export const t = (c: Context) => (en: string, tr: string) => (lang(c) === 'tr' ? tr : en);
+export function url(c: Context, path: string) {
+  return path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(c);
+}
+export function link(c: Context, path: string, text: string, primary = false) {
+  return `<a class="${primary ? 'button' : ''}" href="${esc(url(c, path))}">${esc(text)}</a>`;
+}
+export const hidden = (key: string, v: string | number) => `<input type="hidden" name="${key}" value="${esc(v)}">`;
+export const form = (c: Context, path: string, content: string, user?: Actor) =>
+  `<form method="post" action="${esc(url(c, path))}">${user ? hidden('csrf', user.csrf) : ''}${content}</form>`;
+export const button = (text: string, action = '', secondary = false) =>
+  `<button class="${secondary ? 'secondary' : ''}" name="action" value="${action}">${esc(text)}</button>`;
+export const input = (key: string, label: string, value = '', attrs = 'required') =>
+  `<label>${esc(label)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
+export function page(c: Context, surface: Surface, title: string, content: string, user?: Actor, entry = false) {
+  const tr = lang(c) === 'tr',
+    translate = t(c);
+  const name =
+    surface === 'admin'
+      ? translate('Admin Portal', 'Platform Yönetimi')
+      : surface === 'management'
+        ? translate('Management Portal', 'Yönetim Paneli')
+        : '';
+  const params = new URLSearchParams(c.req.method === 'GET' ? new URL(c.req.url).search : '');
+  params.set('lang', tr ? 'en' : 'tr');
+  const alternate = (c.req.method === 'GET' ? c.req.path : '/') + '?' + params;
+  const nav = user
+    ? link(c, '/', translate('Overview', 'Genel bakış')) +
+      (surface === 'admin' ? '' : link(c, '/help', translate('Guide', 'Rehber'))) +
+      form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user)
+    : '';
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(url(c, '/'))}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
+  const main = `<h1>${esc(title)}</h1>${content}`;
+  return (
+    head +
+    `<main id="main" tabindex="-1">${entry ? `<div class="entry"><div>${main}</div></div>` : main}</main></body></html>`
+  );
+}
+export function protect(app: Hono, surface: Surface) {
+  const host = new URL(origins[surface]).host;
+  app.onError((e, c) => {
+    const code = e instanceof AppError ? e.status : 503;
+    const tr = t(c);
+    const message =
+      code === 429
+        ? tr('Too many requests. Please wait before trying again.', 'Çok fazla istek. Lütfen bekleyip tekrar deneyin.')
+        : code === 409
+          ? tr('This record has changed. Reload it to continue.', 'Kayıt değişti. Devam etmek için tekrar açın.')
+          : code === 503
+            ? tr(
+                'Service unavailable. Check the saved result before retrying.',
+                'Hizmete ulaşılamıyor. Tekrarlamadan önce sonucu kontrol edin.'
+              )
+            : code === 401
+              ? tr('Sign in to continue.', 'Devam etmek için giriş yapın.')
+              : tr('Check the fields and your access.', 'Alanları ve yetkinizi kontrol edin.');
+    return c.html(
+      page(
+        c,
+        surface,
+        tr('Action needs attention', 'İşlem tamamlanamadı'),
+        `<p role="alert">${message}</p>` +
+          link(
+            c,
+            surface === 'site' ? (lang(c) === 'tr' ? '/iletisim.html' : '/contact.html') : '/',
+            tr('Return', 'Geri dön'),
+            true
+          )
+      ),
+      code as 422
+    );
+  });
+  app.use('*', async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
+    c.header(
+      'Content-Security-Policy',
+      "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    );
+    c.header('X-Content-Type-Options', 'nosniff');
+    check((c.req.header('host') ?? new URL(c.req.url).host) === host, 403);
+    check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);
+    if (c.req.method === 'POST') check(c.req.header('origin') === origins[surface], 403);
+    await next();
+  });
+  mountPortalAssets(app);
+}

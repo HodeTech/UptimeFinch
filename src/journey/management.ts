@@ -1,3 +1,4 @@
+import { chooser } from '../release/access.ts';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import qrcode from 'qrcode-generator';
@@ -59,12 +60,7 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
       return c.html(
         page(
           t('Choose your plan', 'Paketinizi seçin'),
-          Object.entries(PLANS)
-            .map(
-              ([id, item]) =>
-                `<section>${link('/signup?plan=' + id, item.name)} · $${item.monthlyCents / 100}${id === 'scale' ? '+' : ''} · ${item.staff} ${t('seats', 'kullanıcı')}</section>`
-            )
-            .join('') + link('/signin', t('Sign in', 'Giriş yap')),
+          chooser(c) + link('/signin', t('Sign in', 'Giriş yap')),
           true
         )
       );

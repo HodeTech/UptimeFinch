@@ -1,0 +1,110 @@
+import type { Context } from 'hono';
+import { escapeHtml as esc } from '../web/html.ts';
+import { account, lang, link, page, t, type Store } from './core.ts';
+export function help(c: Context, store: Store) {
+  const user = account(c, store, 'management'),
+    tr = t(c);
+  const chapters = [
+    [
+      'access',
+      tr('Account and access', 'Hesap ve giriş'),
+      tr(
+        'Choose your plan, enter your work email and use the eight-digit code within ten minutes in the same browser. On first sign-in scan the QR code with your authenticator and enter the six-digit code. Keep the manual key in a secure location.',
+        'Paketinizi seçin, iş e-postanızı girin ve sekiz haneli kodu on dakika içinde aynı tarayıcıda kullanın. İlk girişte QR kodunu doğrulayıcınıza okutun ve altı haneli kodu girin. Elle kurulum anahtarını güvenli yerde saklayın.'
+      ),
+      tr(
+        'If the email is missing, check spam and the address before requesting another code. Sync your device clock if an authenticator code fails. Signing in again ends the previous session. Never send a verification code to support.',
+        'E-posta gelmezse yeni kod istemeden önce spam klasörünü ve adresi kontrol edin. Doğrulayıcı kodu çalışmıyorsa cihaz saatini eşitleyin. Yeni giriş önceki oturumu kapatır. Destek ekibiyle doğrulama kodu paylaşmayın.'
+      ),
+    ],
+    [
+      'apply',
+      tr('Create a status page', 'Durum sayfası oluşturma'),
+      tr(
+        'From Overview choose a plan and enter the product name and the root domain your team controls. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
+        'Genel bakışta paketinizi seçin, ürün adını ve ekibinizin yönettiği ana alan adını girin. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
+      ),
+      tr(
+        'For repeatable setup use the JSON example provided in the wizard. Keep the schema version and field names intact. Compare the preview to the intended services before submitting. Never include tokens, addresses of internal systems or customer information.',
+        'Kurulumu yeniden kullanmak için sihirbazdaki JSON örneğini izleyin. Şema sürümünü ve alan adlarını koruyun. Göndermeden önce önizlemedeki hizmetleri kontrol edin. Erişim anahtarlarını, iç sistem adreslerini ve müşteri bilgilerini eklemeyin.'
+      ),
+    ],
+    [
+      'domain',
+      tr('DNS and review', 'DNS ve inceleme'),
+      tr(
+        'Copy the ownership TXT record from the application to your DNS provider. Keep existing records. Wait for DNS propagation. The reviewer checks ownership and the scope of the application. You can correct your request during review. A correction requires another review.',
+        'Başvurudaki sahiplik TXT kaydını DNS sağlayıcınıza ekleyin. Mevcut kayıtları koruyun. DNS yayılımını bekleyin. Yetkili başvurunun kapsamını ve alan adı sahipliğini kontrol eder. İnceleme sırasında başvurunuzu düzeltebilirsiniz. Her düzeltme yeniden incelenir.'
+      ),
+      tr(
+        'Domain changes and HTTPS activation require operator coordination. Check the public address from a separate network before linking it from your product. Contact support before moving or retiring a domain.',
+        'Alan adı değişikliklerini ve HTTPS etkinleştirmesini operasyon ekibiyle planlayın. Ürününüzden bağlantı vermeden önce adresi ayrı bir ağdan kontrol edin. Alan adını taşımadan veya kullanımdan kaldırmadan önce desteğe ulaşın.'
+      ),
+    ],
+    [
+      'language',
+      tr('Languages and appearance', 'Dil ve görünüm'),
+      tr(
+        'Select English, Turkish, German, French or Spanish on every plan. Include the default language among the visible options. Check the page title, service names and the preview before publication.',
+        'Her pakette İngilizce, Türkçe, Almanca, Fransızca ve İspanyolca arasından seçim yapın. Varsayılan dili görünür seçeneklere ekleyin. Yayımlamadan önce sayfa başlığını, hizmet adlarını ve önizlemeyi kontrol edin.'
+      ),
+      tr(
+        'Your portal language is independent of the visitor’s language. Adding a language requires translations for visible messages. If you cannot supply a translation yet, keep the previously published language set.',
+        'Panel dili ziyaretçilerin dilinden bağımsızdır. Dil eklediğinizde görünür duyuruların çevirilerini de ekleyin. Çeviri hazır değilse mevcut dil seçimini koruyun.'
+      ),
+    ],
+    [
+      'updates',
+      tr('Incidents and maintenance', 'Olaylar ve bakım'),
+      tr(
+        'Select the affected service. Describe who is affected, what people can still do and when you will share another update. Provide a complete message in every selected language. Use UTC for timing and avoid confidential details.',
+        'Etkilenen hizmeti seçin. Kimlerin etkilendiğini, hangi işlemlerin yapılabildiğini ve sonraki duyurunun zamanını belirtin. Her seçili dilde eksiksiz bir mesaj yazın. Saatleri UTC olarak belirtin ve gizli bilgi paylaşmayın.'
+      ),
+      tr(
+        'Add a resolution after verifying recovery. For scheduled work give the maintenance window and expected impact. A manual report does not establish measured uptime.',
+        'Hizmetin düzeldiğini doğruladıktan sonra çözüm duyurusu ekleyin. Planlı çalışmalar için bakım aralığını ve beklenen etkiyi yazın. Elle girilen bildirimler ölçülen çalışma süresini belirlemez.'
+      ),
+    ],
+    [
+      'billing',
+      tr('Plans, trials and promotions', 'Paketler, denemeler ve kampanyalar'),
+      tr(
+        'The 15-day trial starts at approval and cannot restart with another email address. Compare page, service and seat capacity before choosing a plan. There is no automatic charge at expiry.',
+        '15 günlük deneme onayla başlar. Başka bir e-posta adresiyle tekrar başlatılamaz. Seçimden önce sayfa, hizmet ve ekip kapasitesini karşılaştırın. Süre sonunda otomatik tahsilat yapılmaz.'
+      ),
+      tr(
+        'Use the account named in your promotion. Check the deadline, eligible plan and displayed amount. Free service is separate from trial time. If rejected, check the code and your account with support without sharing the code publicly.',
+        'Kampanyada belirtilen hesabı kullanın. Son tarihi, uygun paketi ve görünen tutarı kontrol edin. Ücretsiz hizmet süresi denemeden ayrıdır. Kod reddedilirse herkese açık alanda paylaşmadan destek ekibine danışın.'
+      ),
+    ],
+    [
+      'support',
+      tr('Troubleshooting', 'Sorun giderme'),
+      tr(
+        'An unavailable action may require an approved application or a different role. If a teammate edited the page, reload it and compare the current version before trying again. After a timeout check the last published version first.',
+        'Kullanılamayan bir işlem onay veya farklı bir rol gerektirebilir. Ekip arkadaşınız sayfayı değiştirdiyse yeniden yükleyin ve güncel sürümü karşılaştırın. Zaman aşımında önce son yayınlanan sürümü kontrol edin.'
+      ),
+      tr(
+        'Include the UTC time, page address and request reference when reporting a problem. Remove personal information, passwords, authenticator keys and private logs.',
+        'Sorun bildirirken UTC saatini, sayfa adresini ve istek numarasını ekleyin. Kişisel bilgileri, parolaları, doğrulama anahtarlarını ve özel günlükleri çıkarın.'
+      ),
+    ],
+  ] as const;
+  const q = (c.req.query('q') ?? '').trim().slice(0, 80);
+  const matches = chapters.filter((a) =>
+    a
+      .join(' ')
+      .toLocaleLowerCase(lang(c))
+      .includes(q.toLocaleLowerCase(lang(c)))
+  );
+  const support = lang(c) === 'tr' ? 'iletisim' : 'contact';
+  return c.html(
+    page(
+      c,
+      'management',
+      tr('Management guide', 'Yönetim rehberi'),
+      `<div class="manual"><aside><form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}<input name="q" type="search" maxlength="80" value="${esc(q)}"></label><button>${tr('Search', 'Ara')}</button></form><nav>${matches.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>${q ? link(c, '/help', tr('Clear filters', 'Filtreyi temizle')) : ''}<p><a href="https://uptimefinch.com/${support}.html">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></aside><div>${matches.map(([id, name, ...body]) => `<section tabindex="-1" id="${id}"><h2>${name}</h2>${body.map((p) => `<p>${p}</p>`).join('')}</section>`).join('') || tr('No matching topics.', 'Eşleşen konu yok.')}</div></div>`,
+      user
+    )
+  );
+}

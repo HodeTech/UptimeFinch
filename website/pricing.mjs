@@ -38,6 +38,7 @@ function highlights(t, urls, format) {
       const {id, name, pages, seats, subscribers, emails, price, startingAt} = plan;
       const [audience, first, second] = copy[i];
       const features = [
+        t('5 status page languages', 'Durum sayfasında 5 dil'),
         t(`${pages} status page${pages > 1 ? 's' : ''} · ${seats} seats`, `${pages} durum sayfası · ${seats} ekip üyesi`),
         t(`${format(subscribers)} verified subscriptions`, `${format(subscribers)} doğrulanmış abonelik`),
         t(`${format(emails)} emails per month`, `Aylık ${format(emails)} e-posta`), first, second,
@@ -83,6 +84,7 @@ function comparison(t, fields, format) {
   const days = t('90 days','90 gün');
   const year = t('Up to 365 days', '365 güne kadar');
   rows.push(
+    [t('Status page languages','Durum sayfası dilleri'), ...plans.map(() => 'EN · TR · DE · FR · ES')],
     [t('Free trial', 'Ücretsiz deneme'), ...plans.map(() => t(`${trialDays} days`, `${trialDays} gün`))],
     [t('Daily measurements', 'Günlük ölçümler'), days, days, days],
     [t('Incident archive', 'Olay arşivi'), ...plans.map(p=>p.archive===90 ? days : year)],
@@ -114,12 +116,12 @@ export function pricing(t, urls) {
   const format = new Intl.NumberFormat(t('en-US','tr-TR')).format;
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
-      t('UptimeFinch is in private testing. These are proposed monthly prices per organization in USD, before tax.', 'UptimeFinch kapalı test aşamasında. Kuruluş başına aylık ön fiyatlar ABD doları cinsindendir. Vergiler hariçtir.'),
+      t('Monthly prices per organization in USD, before tax. Every plan includes English, Turkish, German, French and Spanish.', 'Kuruluş başına aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir. Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca tüm paketlere dahildir.'),
       `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
     <div class="wrap inset">
       <div class="trial-strip">
         <strong>${t(`${trialDays} days free on every plan`, `Her pakette ${trialDays} gün ücretsiz deneme`)}</strong>
-        <p>${urls.signup ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Once registration opens, each customer can try a platform once. The clock starts when your approved workspace is ready. No automatic charge.', 'Kayıt açıldığında her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
+        <p>${urls.local ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Each customer can try a platform once. The clock starts when your approved workspace is ready. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
       </div>
       ${highlights(t, urls, format)}
       ${estimator(t, urls, fields)}

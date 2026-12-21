@@ -12,7 +12,12 @@ import { faq, faqPage } from './questions.mjs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const journey = process.argv.includes('--journey');
-const destination = journey ? '../artifacts/journey-site' : 'dist';
+const release = process.argv.includes('--release');
+if (release && journey) throw new Error('Choose one destination');
+const accounts = journey || release;
+const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
+const destination = release ? '../artifacts/release-site' : journey ? '../artifacts/journey-site' : 'dist';
+if (release) rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
 for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `${destination}/${file}`, { recursive: true });
 
@@ -41,12 +46,12 @@ function header(t, tr, page) {
     ['faq', t('FAQ', 'SSS')],
   ];
   return `<a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a>
-  <header class="mast wrap${journey?' with-account':''}">
-    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${journey ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
+  <header class="mast wrap${accounts?' with-account':''}">
+    <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${accounts ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
       ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
-      <a class="narrow" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','İletişim')}</a>
+      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','İletişim')}</a>
     </nav>
     <div class="actions">
       <details class="language">
@@ -55,7 +60,7 @@ function header(t, tr, page) {
           ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${links(turkish)[page]}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
-      ${journey ? `<a class="button compact account-link" href="http://localhost:8897/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
+      ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
         `<a class="button compact" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
@@ -130,7 +135,8 @@ function render(tr, page) {
   const lang = t('en','tr');
   const urls = links(tr);
   const plan = plans.find(({ id }) => id === page);
-  if (journey) urls.signup = id => `http://localhost:8897/signup?plan=${id}&amp;lang=${lang}`;
+  urls.local = journey;
+  if (accounts) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
     t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
@@ -191,7 +197,9 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 
 for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
+    if (release && plans.some(plan => plan.id === page)) continue;
     const html = render(tr, page);
+    if (release && /\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
     writeFileSync(`${destination}/${file}`, html);
   }
 }

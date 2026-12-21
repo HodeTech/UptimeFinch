@@ -6,7 +6,7 @@ export const portalHead = `<meta name="theme-color" content="#fbfaf5"><meta name
 
 export function portalHeader(lang: 'en' | 'tr', staff: boolean, home: string, actions: string) {
   const tr = lang === 'tr';
-  const name = staff ? (tr ? 'Yönetim ekibi' : 'Administration') : tr ? 'Müşteri paneli' : 'Management';
+  const name = staff ? (tr ? 'Yönetim ekibi' : 'Administration') : tr ? 'Yönetim Paneli' : 'Management Portal';
   const environment = tr ? 'Özel test' : 'Private test';
   return `<div class="portal-bar"><a class="signature" href="${esc(home)}">
     <picture><source media="(max-width: 39rem)" srcset="/ui/symbol.svg" width="56" height="52">

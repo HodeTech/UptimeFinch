@@ -17,7 +17,7 @@ test('Both private portals serve the official identity at their own origin, inde
   const desk = workforce(j.desk, portfolio(j.ops, j.desk));
   const logo = readFileSync('website/assets/brand/uptimefinch-logo-full.svg', 'utf8');
   for (const [app, origin, login, label] of [
-    [j.web, customer, '/signin', 'Müşteri paneli'],
+    [j.web, customer, '/signin', 'Yönetim Paneli'],
     [desk, staff, '/staff/login', 'Yönetim ekibi'],
   ] as const) {
     const result = await app.request(origin + login + '?lang=tr');

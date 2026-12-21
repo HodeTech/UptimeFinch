@@ -21,3 +21,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 ## Next checkpoint
 
 Start S1. Record implementation commit, reviews, checks and any external prerequisites before proceeding.
+
+## S1 working record
+
+Implemented an allowlisted production site build, six compact scenes, real contact intake, scoped inbox with audit, encrypted queue and provider adapter. Portal email challenges bind to a browser and portal. Customers enroll an authenticator. Admin factors and duties require separate operator provisioning. The guide is searchable in both languages. Baseline checks passed on 208 application tests, 13 website checks and 48 local site layouts in Brave. The release service runner and private configuration are S3 work. No mail was sent.

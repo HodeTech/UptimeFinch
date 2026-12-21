@@ -1,0 +1,236 @@
+import { randomInt } from 'node:crypto';
+import { getCookie, setCookie } from 'hono/cookie';
+import type { Context, Hono } from 'hono';
+import qrcode from 'qrcode-generator';
+import { randomToken, sha256Hex, generateTotpSecret, totpStep, safeEqualText } from '../lib/crypto.ts';
+import { PLANS, type Plan } from '../domain/plans.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  cookie,
+  email,
+  field,
+  form,
+  hidden,
+  input,
+  ip,
+  link,
+  minute,
+  page,
+  plan,
+  t,
+  url,
+  type Store,
+} from './core.ts';
+
+type Portal = 'admin' | 'management';
+interface Challenge {
+  portal: Portal;
+  email: string;
+  plan: Plan | null;
+  proof: string;
+  expires: number;
+  attempts: number;
+  enrollment: string | null;
+}
+const binding = '__Host-uf-verification';
+const locked = { secure: true, httpOnly: true, sameSite: 'Strict', path: '/' } as const;
+
+export function chooser(c: Context) {
+  const tr = t(c);
+  return `<p>${tr('Start with 15 days. Your trial begins after approval. No automatic charge.', 'Onaydan sonra 15 gün deneyin. Otomatik ödeme alınmaz.')}</p><div class="offers">${Object.entries(
+    PLANS
+  )
+    .map(
+      ([
+        key,
+        p,
+      ]) => `<details class="offer" ${key === 'team' ? 'open' : ''}><summary><span>${p.name}<small>${p.staff} ${tr('people', 'kişi')} · ${p.pages} ${tr('pages', 'sayfa')}</small></span><strong>$${p.monthlyCents / 100}${key === 'scale' ? '+' : ''} <small>/ ${tr('mo', 'ay')}</small></strong></summary>
+ <div><ul><li>${p.components} ${tr('services per page', 'hizmet / sayfa')}</li><li>${p.checks} HTTPS · ${p.series} ${tr('series', 'veri serisi')}</li><li>${p.subscribers} ${tr('subscribers', 'abone')} · ${p.email} ${tr('emails / month', 'e-posta / ay')}</li><li>English · Türkçe · Deutsch · Français · Español</li></ul>${link(c, '/signup?plan=' + key, tr('Choose ', 'Seç · ') + p.name, true)}</div></details>`
+    )
+    .join('')}</div>`;
+}
+function start(c: Context, portal: Portal, offer?: Plan) {
+  const tr = t(c);
+  const staff = portal === 'admin';
+  const heading = staff
+    ? tr('Staff sign-in', 'Ekip girişi')
+    : offer
+      ? tr('Create your account', 'Hesabınızı oluşturun')
+      : tr('Welcome back', 'Tekrar hoş geldiniz');
+  const context = staff
+    ? tr(
+        'Use your authorized work address and assigned authenticator.',
+        'Yetkili iş adresinizi ve size tanımlanan doğrulayıcıyı kullanın.'
+      )
+    : tr(
+        'Enter your email to receive a single-use code. Then confirm with your authenticator.',
+        'E-postanıza gelen tek kullanımlık kodu girin. Ardından doğrulayıcınızla onaylayın.'
+      );
+  return c.html(
+    page(
+      c,
+      portal,
+      heading,
+      `${offer ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>` : ''}<p>${context}</p>${form(c, '/access', hidden('plan', offer ?? '') + input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') + button(tr('Email my code', 'Kod gönder')))}${staff ? '' : offer ? link(c, '/signin', tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın')) : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'))}`,
+      undefined,
+      true
+    )
+  );
+}
+function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string) {
+  const tr = t(c);
+  let help = tr(
+    'If the address is eligible, a code will arrive shortly. It expires in 10 minutes.',
+    'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
+  );
+  if (key) {
+    const qr = qrcode(0, 'M');
+    qr.addData(`otpauth://totp/UptimeFinch:${encodeURIComponent(row.email)}?secret=${key}&issuer=UptimeFinch`);
+    qr.make();
+    help = `${tr('In Google Authenticator, tap + and scan the QR code.', 'Google Authenticator’da + düğmesine dokunup QR kodu okutun.')}<div role="img" aria-label="Google Authenticator">${qr.createSvgTag(4, 16)}</div><details><summary>${tr('Manual key', 'Elle kurulum')}</summary><code>${key}</code></details>`;
+  } else if (row.enrollment)
+    help = tr(
+      'Use the current six-digit code from your authenticator.',
+      'Doğrulayıcınızdaki güncel altı haneli kodu girin.'
+    );
+  const digits = row.enrollment ? 6 : 8;
+  return c.html(
+    page(
+      c,
+      portal,
+      row.enrollment
+        ? tr('Two-step verification', 'İki adımlı doğrulama')
+        : tr('Check your email', 'E-postanızı kontrol edin'),
+      `<p>${help}</p>${form(c, '/verify', input('code', tr('Verification code', 'Doğrulama kodu'), '', `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`) + button(tr('Verify', 'Doğrula')))}${link(c, row.plan ? '/signup?plan=' + row.plan : '/signin', tr('Start again', 'Tekrar başla'))}`,
+      undefined,
+      true
+    )
+  );
+}
+export function access(app: Hono, store: Store, portal: Portal) {
+  const { db } = store;
+  const staff = portal === 'admin';
+  app.get('/signin', (c) => start(c, portal));
+  if (!staff)
+    app.get('/signup', (c) => {
+      const values = c.req.queries('plan');
+      if (!values || values.length !== 1 || !Object.hasOwn(PLANS, values[0]!))
+        return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c)));
+      return start(c, portal, plan(values[0]!));
+    });
+  app.post('/access', async (c) => {
+    store.limit('access-ip', ip(c), 15);
+    const f = await body(c, 1024),
+      to = email(field(f, 'email')),
+      offer = field(f, 'plan');
+    if (offer) check(!staff && plan(offer));
+    store.limit('access-email', to, 5);
+    store.limit('access-all', 'mail', 120, minute);
+    const nonce = randomToken(),
+      digest = sha256Hex(nonce),
+      code = String(randomInt(10000000, 100000000));
+    const row: Challenge = {
+      portal,
+      email: to,
+      plan: offer ? plan(offer) : null,
+      proof: store.hash(digest, code),
+      attempts: 0,
+      expires: store.now + 10 * minute,
+      enrollment: null,
+    };
+    const allowed = staff
+      ? !!store.person(to)
+      : !!offer || !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to]);
+    db.transaction(() => {
+      db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
+      db.run('INSERT INTO challenges(digest,portal,email,plan,proof,expires) VALUES (?,?,?,?,?,?)', [
+        digest,
+        portal,
+        to,
+        row.plan,
+        allowed ? row.proof : '',
+        row.expires,
+      ]);
+      if (allowed)
+        store.enqueue(
+          'access',
+          to,
+          digest,
+          'UptimeFinch · ' + (staff ? 'Admin' : 'Management'),
+          code +
+            '\n\n' +
+            t(c)(
+              'Single-use verification code. Expires in 10 minutes. Never share it.',
+              'Tek kullanımlık doğrulama kodu 10 dakika geçerlidir. Kimseyle paylaşmayın.'
+            ),
+          row.expires
+        );
+    });
+    setCookie(c, binding, nonce, { ...locked, maxAge: 600 });
+    return verifyScreen(c, portal, row);
+  });
+  app.post('/verify', async (c) => {
+    store.limit('proof-ip', ip(c), 50);
+    const code = field(await body(c, 1024), 'code');
+    const digest = sha256Hex(getCookie(c, binding) ?? '');
+    const row = db.get<Challenge>(
+      'UPDATE challenges SET attempts=attempts+1 WHERE digest=? AND portal=? AND attempts<7 AND expires>? RETURNING *',
+      [digest, portal, store.now]
+    );
+    check(row, 401);
+    const person = staff ? store.person(row.email) : undefined;
+    const existing = db.get<{ id: string; factor: string; counter: number }>(
+      'SELECT * FROM principals WHERE portal=? AND email=?',
+      [portal, row.email]
+    );
+    if (!row.enrollment) {
+      check(safeEqualText(row.proof, store.hash(digest, code)) && (!staff || person), 401);
+      const secret = !person && !existing ? generateTotpSecret() : undefined;
+      row.enrollment = secret ? store.seal('join/' + digest, secret) : 'bound';
+      db.run("UPDATE challenges SET enrollment=?,proof='' WHERE digest=?", [row.enrollment, digest]);
+      return verifyScreen(c, portal, row, secret);
+    }
+    check(!staff || person, 403);
+    if (row.enrollment !== 'bound') check(!existing && !staff && row.plan, 409);
+    const factor =
+      person?.factor ??
+      (row.enrollment === 'bound'
+        ? store.open('factor/' + existing!.id, existing!.factor)
+        : store.open('join/' + digest, row.enrollment));
+    const step = totpStep(factor, code, store.now);
+    check(step !== null && step > (existing?.counter ?? -1), 401);
+    const id = existing?.id ?? randomToken(18),
+      token = randomToken();
+    db.transaction(() => {
+      const stored = staff ? store.hash('staff', factor) : store.seal('factor/' + id, factor);
+      db.run(
+        'INSERT INTO principals VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET counter=excluded.counter,factor=excluded.factor',
+        [id, portal, row.email, stored, step]
+      );
+      db.run('DELETE FROM challenges WHERE portal=? AND email=?', [portal, row.email]);
+      db.run('DELETE FROM sessions WHERE principal=?', [id]);
+      db.run('INSERT INTO sessions VALUES(?,?,?,?,?,?)', [
+        sha256Hex(token),
+        id,
+        randomToken(),
+        store.now,
+        store.now + 30 * minute,
+        row.plan,
+      ]);
+      store.event(id, 'login', id);
+    });
+    setCookie(c, binding, '', { ...locked, maxAge: 0 });
+    setCookie(c, cookie, token, { ...locked, maxAge: 1800 });
+    return c.redirect(url(c, '/'), 303);
+  });
+  app.post('/logout', async (c) => {
+    const f = await body(c, 512);
+    const actor = account(c, store, portal, f);
+    db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
+    setCookie(c, cookie, '', { ...locked, maxAge: 0 });
+    return c.redirect(url(c, '/signin'), 303);
+  });
+}

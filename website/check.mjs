@@ -98,3 +98,20 @@ test('Only the local journey offers sign-in and carries plan and language to sig
     }
   }
 });
+
+test('Release build contains six real destinations per locale with a same-origin text form', () => {
+  execFileSync(process.execPath, ['build.mjs', '--release'], { cwd: new URL('.', import.meta.url) });
+  for (const pair of pairs.filter(([name])=>!name.startsWith('setup-'))) for(const [i,file] of pair.entries()) {
+    const page=readFileSync(new URL('../artifacts/release-site/'+file+'.html',import.meta.url),'utf8');
+    assert.doesNotMatch(page,/mailto:|localhost|\.test\b|info@|private test|test verisi/iu);
+    assert.ok(page.includes('https://management.uptimefinch.com/signin?lang='+(i?'tr':'en')));
+    if(pair[0]==='contact') {
+      assert.match(page, /method="post" action="\/contact\?lang=/);
+      assert.doesNotMatch(page,/type="file"|multipart/);
+    }
+    if(pair[0]==='pricing') for(const {id} of plans) {
+      assert.ok(page.includes('https://management.uptimefinch.com/signup?plan='+id+'&amp;lang='+(i?'tr':'en')));
+      assert.equal(page.match(/EN · TR · DE · FR · ES/g)?.length,3);
+    }
+  }
+});
