@@ -18,6 +18,9 @@ revision=$(git rev-parse HEAD)
 cp artifacts/production.tar "$tmp/archive.tar"
 verifier=$PWD/infra/release/archive.py
 (cd "$tmp" && python3 -I "$verifier" "$revision" "$digest")
+# The runner can have a different UID than the unprivileged reader.
+# Keep the parent private and expose only the validated, read-only bundle.
+chmod 0755 "$tmp/bundle"
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/verify.mjs:ro" \
   node:22.23.1-bookworm-slim node /verify.mjs /bundle
@@ -25,7 +28,6 @@ printf '["status.example.com"]\n' > "$tmp/approved.json"
 python3 -I infra/release/admit.py < "$tmp/approved.json" > "$tmp/approved.caddy"
 docker run --rm --network none --entrypoint cat "${CADDY_IMAGE:-caddy:2.10.2}" /usr/bin/caddy > "$tmp/caddy"
 chmod 0755 "$tmp/caddy"
-chmod 0755 "$tmp/bundle"
 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /var/lib \
   -v "$tmp/recovery:/recovery" -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \
   -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
