@@ -65,6 +65,7 @@ assert db.execute("SELECT count(*) FROM contacts").fetchone()==(1,)
 assert db.execute("SELECT count(*) FROM letters WHERE state='queued'").fetchone()==(0,)
 assert db.execute("SELECT count(*) FROM events WHERE action='restore'").fetchone()==(1,)
 CHECK_COPY
+cp /tmp/recovered/platform.sqlite /recovery/database
 kill "$writer"
 wait "$writer"
 code=$(curl -qs --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')

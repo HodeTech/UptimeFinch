@@ -16,6 +16,7 @@ try:
     if baseline != [("finch-release",)] or authority != [(1,64)]:
         raise ValueError("Unrecognized production authority")
     required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
+    required.update({"challenges","budget","members","notices","promotions"})
     if not required.issubset({r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}):
         raise ValueError("Missing production tables")
     if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:

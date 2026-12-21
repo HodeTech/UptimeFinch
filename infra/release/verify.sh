@@ -2,7 +2,7 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/bundle"
+mkdir "$tmp/bundle" "$tmp/recovery"
 python3 - <<'PY'
 import pathlib
 import tarfile
@@ -24,11 +24,11 @@ docker run --rm --network none --entrypoint cat "${CADDY_IMAGE:-caddy:2.10.2}" /
 chmod 0755 "$tmp/caddy"
 chmod 0755 "$tmp/bundle"
 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /var/lib \
-  -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \
+  -v "$tmp/recovery:/recovery" -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \
   -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
   -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
   -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm bash /check.sh
 docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
   --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
-  -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
+  -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
   node:22.23.1-bookworm bash /fixture/check-activation.sh

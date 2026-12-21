@@ -34,16 +34,7 @@ if send; then echo 'Missing database accepted' >&2; exit 1; fi
 mkdir /var/lib/uf-writer /var/backups/uptimefinch
 touch /var/lib/uf-writer/platform.sqlite
 if python3 -I /fixture/snapshot.py /tmp/invalid 2>/dev/null; then exit 1; fi
-python3 - <<'PYTHON'
-import sqlite3
-with sqlite3.connect('/var/lib/uf-writer/platform.sqlite') as db:
-    db.execute('CREATE TABLE schema_migrations(version INTEGER,name TEXT)')
-    db.execute("INSERT INTO schema_migrations VALUES(1,'finch-release')")
-    db.execute('CREATE TABLE authority(id INTEGER,stamp TEXT)')
-    db.execute("INSERT INTO authority VALUES (1,?)",('a'*64,))
-    for table in ['principals','contacts','sessions','events','letters','pages','platforms','grants']:
-        db.execute("CREATE TABLE "+table+"(id INTEGER)")
-PYTHON
+cp /recovery/database /var/lib/uf-writer/platform.sqlite
 prior=/opt/uptimefinch/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 mkdir "$prior"
 cp /opt/uptimefinch/current/SCHEMA "$prior/"

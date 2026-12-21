@@ -57,3 +57,5 @@ S3 first-round fixes 7ac4468. Round two found rollback pause persistence, incomp
 | Operations and CI/CD | acf1c63 | 7ac4468 | a2c7bc0 |
 
 Resume with the current development → Master PR and check its exact commit and hosted results in GitHub. The new code supersedes preview deployment for this release. The original 29 local commits already on development at intake are part of the PR. Follow [production enrollment and approval](../runbooks/cx33-production.md) and the [purchase and admission plan](../research/cx33-production.md) before any activation. The package only provides manual status publication. Subscription delivery, live measurement, payment settlement and automatic failover have separate acceptance criteria. Do not infer their availability from the marketing comparison or historical local candidates.
+
+Final S3 follow-up. Snapshot verification now requires all operational tables including verification challenges. The activation rehearsal takes the recovered database produced by the bundled writer and isolated edge exercise. This replaces a simplified schema fixture.
