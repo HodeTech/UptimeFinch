@@ -1,3 +1,5 @@
+import { Telemetry } from '../src/release/telemetry.ts';
+import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +31,8 @@ const store = new Store(':memory:', {
 });
 const dir = mkdtempSync(tmpdir() + '/uf-ui-');
 const status = reader(dir, store.clock, store.config.hosts);
-const apps = portals(store);
+const monitor = new Telemetry('synthetic');
+const apps = portals(store, monitor);
 const browser = await chromium.launch({
   executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
   headless: true,
@@ -103,7 +106,18 @@ try {
     for (const width of [1360, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await layout();
-      await page.screenshot({ path: 'artifacts/ux-check/' + name + '-' + width + '.jpg', quality: 87, fullPage: true });
+      const height = await page.evaluate<number>('Math.max(900, document.documentElement.scrollHeight)');
+      await page.setViewportSize({ width, height });
+      await page.evaluate(`document.fonts.ready.then(() => {
+        window.scrollTo({top:0,behavior:"instant"});
+        return new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      })`);
+      await page.screenshot({
+        path: 'artifacts/ux-check/' + name + '-' + width + '.jpg',
+        quality: 88,
+        mask: [page.locator('.dns-line:first-of-type code:last-child').last()],
+        maskColor: '#dde6de',
+      });
     }
     await page.setViewportSize(previous);
   };
@@ -153,6 +167,27 @@ try {
       await page.locator('.scenarios button').nth(1).click();
       assert.match(await page.innerText('.reports'), /Kısmi aksama/u);
     }
+    if (file === 'fiyatlar') {
+      await accessibility();
+      assert.equal(await page.locator('#compare table thead th').count(), 4);
+      for (const [value, expected] of [
+        ['1', 'launch'],
+        ['2', 'team'],
+        ['4', 'scale'],
+        ['11', 'custom'],
+      ] as const) {
+        await page.fill('#estimate [name=pages]', value);
+        const href = await page.getAttribute('.suggestion a.button', 'href');
+        assert.ok(href?.includes(expected));
+        assert.equal(await page.isVisible('.suggestion .invited'), expected !== 'custom');
+        if (expected !== 'custom')
+          assert.ok((await page.getAttribute('.suggestion .invited', 'href'))?.includes('plan=' + expected));
+      }
+      await page.fill('#estimate [name=pages]', '0');
+      assert.equal(await page.locator('.suggestion a:visible').count(), 0);
+      await page.click('#estimate .reset');
+      await page.locator('.suggestion a.button[href*="launch"]').waitFor();
+    }
     if (file === 'sss') {
       await page.fill('.lookup input', 'CNAME');
       assert.equal(await page.locator('.answers details:visible').count(), 1);
@@ -181,7 +216,15 @@ try {
         assert.equal(await page.locator('.offer[open]').count(), 1);
         assert.notEqual(await page.locator('.offer').nth(index).getAttribute('open'), null);
       }
-      await page.click('a[href^="/signup?plan=team"]');
+      await page.goto(origins.site + '/fiyatlar.html');
+      await page.click('#scale .invited');
+      assert.equal(await page.inputValue('[name=intent]'), 'scale');
+      await page.click('a[href^="/signup?plan=scale"]');
+      assert.equal(await page.inputValue('[name=plan]'), 'scale');
+      await page.click('a[href^="/signup?compare="]');
+      assert.match(await page.innerText('.offer[open] summary'), /Scale/u);
+      await page.click('a[href^="/signup?plan=scale"]');
+      await page.click('[hreflang=en]');
     }
     if (person === staff) {
       await page.goto(origins.admin + '/signin?lang=tr');
@@ -204,13 +247,18 @@ try {
     await page.fill('[name=code]', code);
     await submit('/verify');
     assert.equal(await page.locator('[role=img] svg').count(), admin ? 0 : 1);
-    if (admin) assert.ok(!(await page.content()).includes(person.factor));
+    if (admin) {
+      assert.ok(!(await page.content()).includes(person.factor));
+      if (person === staff) await capture('staff-code');
+    }
     const key = admin ? person.factor : await page.locator('code').textContent();
     assert.match(key ?? '', /^[A-Z2-7]{32}$/u);
     await page.fill('[name=code]', totpCode(key!, store.now));
     await submit('/verify');
     await capture(admin ? 'operations' : 'overview');
-    await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
+    await layout();
+    await accessibility();
+    await page.click(admin ? '.primary-nav a[href^="/inbox"]' : '.primary-nav a[href^="/help"]');
     await layout();
     await accessibility();
     if (!admin) {
@@ -222,7 +270,11 @@ try {
       await page.click('a[hreflang=en]');
       await page.waitForURL('**/help?lang=en&topic=services');
       assert.match(await page.innerText('.chapter'), /Choosing services/u);
+      await page.click('.primary-nav a[href^="/?"]');
+      await page.click('main a[href^="/setup"]');
+      assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
       await page.goto(origins.management + '/setup?lang=tr');
+      assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
       const fallback = await page.context().newCDPSession(page);
       await fallback.send('Emulation.setScriptExecutionDisabled', { value: true });
       await page.reload();
@@ -237,6 +289,7 @@ try {
       await page.goto(origins.management + '/setup?lang=tr');
       await submit('/setup?lang=en', 'translate');
       await submit('/setup?lang=tr', 'translate');
+      assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
       await capture('wizard');
       await accessibility();
       await layout();
@@ -297,21 +350,50 @@ try {
       assert.match(await page.innerText('h1'), /İncelemede/u);
       await accessibility();
     } else {
-      await page.goto(origins.admin + '/reviews?lang=tr');
+      await capture('inbox');
+      await page.click('.request a[href^="/inbox?id="]');
+      await capture('ticket');
+      await accessibility();
+      if (person === staff) {
+        await submit('/inbox', 'claim');
+        await capture('assigned');
+        await submit('/inbox', 'waiting');
+        await submit('/inbox', 'closed');
+        await page.click('.primary-nav a[href^="/inbox"]');
+        await page.click('main a[href^="/inbox?closed=1"]');
+        await capture('closed');
+        await page.click('.request a');
+        await submit('/inbox', 'working');
+      }
+      await page.click('.primary-nav a[href^="/reviews"]');
+      await accessibility();
       if (person === staff) await capture('reviews');
       await page.click('a[href^="/reviews?id="]');
+      await accessibility();
+      await capture(person === staff ? 'review' : 'approval');
+      if (person === staff) {
+        await submit('/reviews', 'check');
+        assert.match(await page.innerText('h1'), /Sahiplik doğrulandı/u);
+        await page.click('main a[href^="/reviews?id="]');
+      }
       await submit('/reviews', 'approve');
       if (person === staff) {
+        await page.click('a[href^="/reviews?id="]');
+        assert.equal(await page.locator('button[value=approve]').count(), 0);
         await submit('/logout');
         continue;
       }
-      for (const route of ['/customers', '/promotions']) {
+      monitor.sample(gauges(store));
+      for (const route of ['/customers', '/promotions', '/diagnostics']) {
         await page.goto(origins.admin + route + '?lang=tr');
         if (route === '/promotions') await page.locator('summary').first().click();
+        await capture(route.slice(1));
         await layout();
+        await accessibility();
       }
       await submit('/logout');
       await page.goto(origins.management + '/?lang=tr');
+      await capture('returning');
       await page.click('a[href^="/page?id="]');
       await capture('workspace');
       await accessibility();
@@ -333,12 +415,15 @@ try {
         await page.click('a[href*="tab=' + tab + '"]');
         await page.waitForURL((u) => u.searchParams.get('tab') === tab);
         await page.waitForLoadState('load');
+        await capture(tab);
+        await accessibility();
         if (tab === 'design') {
           for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
           assert.equal(await page.locator('select[name=primary] option').count(), 5);
           await submit('/manage', 'settings');
         }
         await layout();
+        await accessibility();
       }
       await submit('/logout');
       assert.ok(publishOne(store, dir));
@@ -382,6 +467,7 @@ try {
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
   await browser.close();
+  monitor.close();
   store.db.close();
   rmSync(dir, { recursive: true, force: true });
 }

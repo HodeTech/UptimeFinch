@@ -196,6 +196,10 @@ export function inbox(app: Hono, store: Store) {
     const user = account(c, store, 'admin'),
       tr = t(c),
       index = lang(c) === 'en' ? 0 : 1;
+    check(
+      user.roles.some((role) => ['sales', 'support', 'integrations'].includes(role)),
+      403
+    );
     const label = (r: Ticket) => topics[r.topic][index + 1]!;
     const owner = (r: Ticket) =>
       esc((!available(r) ? store.person(r.assignee ?? '')?.name : undefined) ?? tr('Unassigned', 'Atanmadı'));
@@ -232,7 +236,7 @@ export function inbox(app: Hono, store: Store) {
       const activity = log
         .map(
           (e) =>
-            `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`
+            `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16).replace('T', ' ')} UTC</p>`
         )
         .join('');
       return c.html(
@@ -241,7 +245,7 @@ export function inbox(app: Hono, store: Store) {
           'admin',
           label(r),
           link(c, '/inbox', tr('All inquiries', 'Tüm mesajlar')) +
-            `<section>${stamp(r)}<p>${esc(to)} · ${esc(r.plan)}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
+            `<section class="ticket">${stamp(r)}<p>${esc(to)}${r.plan ? ' · ' + esc(r.plan) : ''}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
  <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${activity}</section>`,
           user
         )
@@ -276,7 +280,7 @@ export function inbox(app: Hono, store: Store) {
             .slice(0, 25)
             .map(
               (r) =>
-                `<section class="record"><div>${link(c, '/inbox?id=' + r.id, label(r) + ' · ' + r.id.slice(-6))}<p>${stamp(r)}</p></div><span>${owner(r)} · ${state(r)}</span></section>`
+                `<section class="record request"><div>${link(c, '/inbox?id=' + r.id, label(r) + ' · ' + r.id.slice(-6))}<p>${stamp(r)}</p></div><span class="tag">${owner(r)} · ${state(r)}</span></section>`
             )
             .join('') || `<p>${tr('No inquiries in this view.', 'Bu görünümde mesaj yok.')}</p>`) +
           `<nav class="pager" aria-label="${tr('Pages', 'Sayfalar')}">` +

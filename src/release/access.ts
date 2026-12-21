@@ -45,6 +45,8 @@ const locked = { secure: true, httpOnly: true, sameSite: 'Strict', path: '/' } a
 
 export function chooser(c: Context) {
   const tr = t(c);
+  const current = c.req.query('compare');
+  const expanded = current && Object.hasOwn(PLANS, current) ? current : 'team';
   const audiences = {
     launch: tr('A single product and a small team', 'Tek ürün ve küçük bir ekip'),
     team: tr('Several products in one workspace', 'Birden çok ürünü yöneten ekipler'),
@@ -57,7 +59,7 @@ export function chooser(c: Context) {
       [p.staff, tr('Team seats', 'Ekip üyesi')],
       [p.components, tr('Services per page', 'Sayfa başına hizmet')],
     ];
-    return `<details class="offer" name="plan" ${key === 'team' ? 'open' : ''}>
+    return `<details class="offer" name="plan" ${key === expanded ? 'open' : ''}>
       <summary><span>${p.name}<small>${audiences[key]}</small></span>
       <strong>$${p.monthlyCents / 100}${key === 'scale' ? '+' : ''}<small> / ${tr('mo', 'ay')}</small></strong></summary>
       <div><dl>${capacity.map(([count, label]) => `<div><dt>${label}</dt><dd>${count}</dd></div>`).join('')}</dl>
@@ -99,8 +101,9 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
           'Enter your email to receive a single-use code. Then confirm with your authenticator.',
           'E-postanıza gelen tek kullanımlık kodu girin. Ardından doğrulayıcınızla onaylayın.'
         );
-  const selected = offer
-    ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
+  const choice = offer ?? intent;
+  const selected = choice
+    ? `<p><span class="tag">${PLANS[choice].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
     : '';
   const fields =
     hidden('plan', offer ?? '') +
@@ -115,7 +118,13 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
     button(tr('Email my code', 'Kod gönder'));
   const customerLink = offer
     ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))
-    : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
+    : intent
+      ? link(
+          c,
+          '/signup?plan=' + intent,
+          tr('Have an invitation? Register with ', 'Davetiniz varsa kayıt olun · ') + PLANS[intent].name
+        )
+      : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
   const content =
     `<p class="eyebrow">${tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${selected}<p>${context}</p>` +
     form(c, '/access', fields) +
@@ -188,6 +197,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
   const staff = portal === 'admin';
   app.get('/signin', (c) => {
     const key = c.req.query('plan');
+    check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
     return start(c, portal, undefined, !staff && key ? plan(key) : undefined);
   });
   if (!staff)

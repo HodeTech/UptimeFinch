@@ -167,7 +167,7 @@ function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchPa
   const problem = draft
     ? `<p role="alert" autofocus tabindex="-1">${tr('Check the dates, recipient and limits. Percent is capped at 100. Total uses cannot exceed accounts × uses per account.', 'Tarihleri, alıcıyı ve sınırları kontrol edin. Yüzde en fazla 100 olabilir. Toplam kullanım, hesap sayısı × hesap başına kullanım değerini aşamaz.')}</p>`
     : '';
-  return `<script defer src="/ui/benefit.js"></script><details ${draft ? 'open' : ''}><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${problem}${form(c, '/promotions', fields, user)}</details>`;
+  return `<script defer src="/ui/benefit.js"></script><details class="campaign" ${draft ? 'open' : ''}><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${problem}${form(c, '/promotions', fields, user)}</details>`;
 }
 export function promotions(admin: Hono, management: Hono, store: Store) {
   const { db } = store;
@@ -194,6 +194,9 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         'admin',
         tr('Promotions', 'Kampanyalar'),
         create +
+          (campaigns.length
+            ? ''
+            : `<section class="empty">${tr('No promotions in this view.', 'Bu görünümde kampanya yok.')}</section>`) +
           campaigns
             .slice(0, 50)
             .map(

@@ -91,6 +91,8 @@ footer nav { justify-content: center }
 .finder details[open] { padding-bottom: 1.25rem }
 .suggestion { display: flex; gap: 1.1rem; justify-content: space-between; align-items: center; background: var(--mist); padding: 1.15rem 1.4rem; border-radius: 1rem; flex-wrap: wrap }
 .reason { flex: 1 0 100%; font-size: .94rem; border-top: 1px solid #b4ccc0; padding-top: .8rem }
+#estimate>.split {margin-bottom:1rem}
+.suggestion .invited {color:var(--pine);font-weight:600;text-underline-offset:.2rem}
 .suggestion strong { display: block; font-weight: 650; color: var(--ink); font-size: 1.25rem }
 .suggestion .button { min-height: 2.9rem; padding: .6rem 1.25rem; font-size: .96rem }
 .reset { margin-top: .35rem; font-size: .92rem }
@@ -106,6 +108,31 @@ footer nav { justify-content: center }
 .comparison td span { display: none }
 .terms { display: grid; gap: 6%; grid-template-columns: repeat(2,1fr) }
 .terms p { font-size: 1rem; margin-top: .65rem }
+
+/* Keep plan selection close to the illustration, with one focal plan. */
+.pilot-pricing .inset {max-width:71rem}
+.interior .pilot-pricing .tier {padding:clamp(1.28rem,2.25vw,2rem);border-radius:1.4rem;box-shadow:0 .9rem 2.4rem -.85rem #2c493816}
+.pilot-pricing .tier .button {border-radius:3rem}
+.pilot-pricing .tier .invited {font-size:.88rem}
+.interior .pilot-pricing .tier-team {background:#183e35;border-color:#183e35;color:#fff}
+.pilot-pricing .tier-team :is(.icon,.invited,p) {color:#f7fbf5}
+.pilot-pricing .tier-team ul {border-top-color:#ffffff40}
+.pilot-pricing .tier-team h2 small {background:#ffe4be;color:#1b3932}
+.pilot-pricing .tier-team .button {background:#fff9ee;color:#14382f}
+.pilot-pricing .tier-team .button:hover {background:#f4e5cc;color:#142f2b}
+.pilot-pricing .finder {padding-bottom:clamp(2.8rem,5vw,5rem)}
+.pilot-pricing .suggestion {gap:.8rem}
+.pilot-pricing .suggestion p {margin-right:auto}
+@media(min-width:54.01rem) {
+  .interior[data-page=pricing] .pilot-pricing .page-intro {padding:2rem 0 5.5rem;margin-bottom:-3.1rem;min-height:26vw}
+  .interior[data-page=pricing] .pilot-pricing .page-intro::after {mask-image:linear-gradient(transparent,#000 6% 83%,transparent)}
+  .interior .pilot-pricing .page-intro p {font-size:clamp(1rem,1.31vw,1.16rem);max-width:min(50%,52ch)}
+  .pilot-pricing .tiers {position:relative}
+}
+@media(max-width:54rem) {
+  .pilot-pricing .inset {max-width:39rem}
+  .pilot-pricing .tier p {min-height:0}
+}
 
 /* Industry examples and reasons */
 .stories, .correspondence { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 6%; padding: clamp(2rem,4vw,4.2rem) }
@@ -254,44 +281,39 @@ footer nav { justify-content: center }
   .story-choices h2 { font-size: 2.1rem }
 }
 
-/* Keep the landscape continuous behind the title and masthead. */
-.brand { --sky:clamp(27rem,35vw,35rem); background:linear-gradient(#fff3df,var(--body) var(--sky)) }
-:is(.interior,.brand):not([data-page=why])::before {
-  position:absolute; z-index:-1; content:""; inset:0 0 auto; height:var(--sky);
-  background:url('assets/valley.webp') center bottom / cover;
-  mask-image:linear-gradient(transparent 18%,#0007 80%,transparent);
+/* A single print fills each title spread. Leave the bird and foreground unobstructed. */
+[data-page=pricing] { --print:url(assets/summit.webp) }
+[data-page=faq] { --print:url(assets/blossom.webp) }
+[data-page=contact] { --print:url(assets/lakeside.webp) }
+:is(.interior:not([data-page=why]),.brand) {background:linear-gradient(#fff4e2,#faecd7 10rem,var(--body) 30rem)}
+.interior:not([data-page=why])::before {content:none}
+.interior:not([data-page=why]) .page-intro {
+  position:relative;display:grid;align-items:center;
+  min-height:22vw;padding-block:2rem 3rem;margin-bottom:clamp(1.5rem,3vw,3rem);
 }
-[data-page=faq] { --scene:100% 0 }
-[data-page=contact] { --scene:0 100% }
-[data-page=brand] { --scene:100% 100% }
-:is(.interior,.brand):not([data-page=why])::after {
-  content:""; position:absolute; z-index:-1; top:3.5rem; right:0;
-  width:min(50%,var(--sky) * 1.35); aspect-ratio:3/2;
-  background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
-  mask-image:linear-gradient(90deg,transparent 1%,#000 29%),linear-gradient(transparent,#000 14% 85%,transparent);
-  mask-composite:intersect;
+.interior:not([data-page=why]) .page-intro::after {
+  position:absolute;content:"";inset:0;z-index:-1;height:auto;
+  background:var(--print) 71% bottom /cover no-repeat;
+  mask-image:linear-gradient(transparent,#000 6%);
 }
-.kit .brand-intro { max-width:57%; min-height:calc(var(--sky) - 14rem) }
-@media (min-width:42.01rem) and (max-width:74rem) {
-  :is(.interior,.brand):not([data-page=why]) {--sky:calc(33.33vw + 4rem)}
+.brand .brand-intro {position:relative;text-align:center;padding-bottom:clamp(5rem,9vw,10rem)}
+.kit .brand-intro p {margin-inline:auto}
+.brand .brand-intro::after {
+  position:absolute;content:"";inset:0 calc(50% - 50vw);z-index:-1;
+  background:url(assets/valley.webp) center bottom/cover;
+  mask-image:linear-gradient(transparent 32%,#0004 63%,#000 93%,transparent)
 }
+.tier .invited {display:block;padding:.9rem .15rem .15rem;font-weight:590;font-size:.91rem;text-align:center;color:var(--pine);text-underline-offset:.23em}
 @media (min-width:42.01rem) {
  .page-intro h1 {max-width:58%}
  .page-intro p {max-width:min(50%,47ch)}
  .page-intro {padding-block:clamp(2.6rem,4.5vw,5rem) 2.6rem}
+ .interior:not([data-page=why]) .page-intro h1 {font-size:clamp(2.7rem,5.1vw,5.5rem);max-width:55%}
+ .interior:not([data-page=why]) .page-intro::after {background-image:linear-gradient(90deg,#faecd7 2%,#faecd7ec 49%,transparent 64%),var(--print)}
 }
 @media (max-width:42rem) {
- .interior:not([data-page=why]), .brand { --sky:66.66vw }
- :is(.interior,.brand):not([data-page=why])::after {content:none}
- .brand::before {display:none}
- .kit .brand-intro {max-width:none;padding-bottom:var(--sky);position:relative;text-align:center}
- .interior:not([data-page=why]) .page-intro::after,.brand .brand-intro::after {
-   content:"";position:absolute;z-index:-1;inset:auto 0 -1.25rem;
-   height:var(--sky); background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
-   width:100%; height:auto; aspect-ratio:3/2; margin:auto;
-   mask-image:linear-gradient(transparent,#000 14% 85%,transparent);
- }
- .brand .brand-intro::after {margin-inline:calc(50% - 50vw);width:100vw}
+ .interior:not([data-page=why]) .page-intro {padding-block:1.6rem calc(42vw + 1.1rem)}
+ .interior:not([data-page=why]) .page-intro::after {inset:auto 0 0;height:42vw;background-position:90% bottom}
  .hero-actions {flex-wrap:wrap}
 }
 .letter [hidden] { display:none }

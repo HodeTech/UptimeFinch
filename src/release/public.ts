@@ -146,121 +146,210 @@ const dayLabels = new Map(
     new Intl.DateTimeFormat(l, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }),
   ])
 );
+const headings = {
+  en: [
+    'Status',
+    'Services',
+    'Last publication',
+    'Reported incident',
+    'Maintenance reported',
+    'Latest report',
+    'Activity key',
+    'No published update',
+  ],
+  tr: [
+    'Durum',
+    'Hizmetler',
+    'Son yayın',
+    'Bildirilen aksaklık',
+    'Bakım bildirimi',
+    'Son bildirim',
+    'Şerit renkleri',
+    'Bu gün için kayıt yok',
+  ],
+  de: [
+    'Status',
+    'Dienste',
+    'Letzte Veröffentlichung',
+    'Gemeldete Störung',
+    'Wartungsmeldung',
+    'Letzte Meldung',
+    'Legende',
+    'Keine Veröffentlichung',
+  ],
+  fr: [
+    'État',
+    'Services',
+    'Dernière publication',
+    'Incident signalé',
+    'Maintenance annoncée',
+    'Dernier état signalé',
+    'Légende',
+    'Aucune publication',
+  ],
+  es: [
+    'Estado',
+    'Servicios',
+    'Última publicación',
+    'Incidente notificado',
+    'Aviso de mantenimiento',
+    'Último informe',
+    'Leyenda',
+    'Sin publicaciones',
+  ],
+} as const;
 const readerCss = `
  *{box-sizing:border-box}
- body{margin:0;background:#f7f9f7;color:#172f2a;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
- .wrap,main,footer{width:min(57rem,91%);margin:auto}
- header{background:white;border-bottom:1px solid #dce4de}
- .wrap,nav,.heading,.meta,li,.range,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem 1rem}
- .wrap{padding:1.2rem 0}
- .identity{display:flex;align-items:center;gap:.7rem;font-size:1.22rem;letter-spacing:-.035em}
- .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:3px;width:2.25rem;height:2.25rem;background:var(--accent);border-radius:.7rem}
- .mark i{width:3px;height:.6rem;background:white;border-radius:4px}
- .mark i:nth-child(2){height:1.2rem}.mark i:last-child{height:.86rem}
- a{color:var(--accent);text-underline-offset:.24em}
+ body{margin:0;background:#f7f8f6;color:#192b26;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+ .wrap,main,footer{width:min(59rem,91%);margin:auto}
+ header{border-bottom:1px solid #dce4de}
+ .wrap,nav,.heading,.meta,.line,.range,footer,.summary,.legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem 1rem}
+ .wrap{padding:.85rem 0}
+ .identity{display:flex;align-items:center;gap:.65rem;font-weight:700;letter-spacing:-.025em}
+ .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:3px;width:1.7rem;height:1.7rem;background:var(--accent);border-radius:.45rem}
+ .mark i{width:2px;height:.57rem;background:white;border-radius:4px}
+ .mark i:nth-child(2){height:1rem}.mark i:last-child{height:.76rem}
+ a,summary{color:var(--accent);text-underline-offset:.24em}
  :focus-visible{outline:3px solid var(--accent);outline-offset:4px}
  .skip:not(:focus){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- nav{gap:.2rem;font-size:.87rem}
- nav a{padding:.55rem .72rem;text-decoration:none;border-radius:.6rem}
- nav a:hover,nav a[aria-current]{background:#edf2ef;text-decoration:underline}
- nav a[aria-current]{font-weight:650;text-decoration:none}
+ nav{gap:.2rem;font-size:.88rem;font-weight:550}
+ nav a{padding:.55rem .74rem;text-decoration:none;border-radius:.48rem}
+ nav a:hover,nav a[aria-current]{background:#e6eee8;box-shadow:inset 0 -2px var(--accent)}
+ nav a[aria-current]{font-weight:680}
+ .code{display:none}
  h1,h2,h3,p,ul{margin:0}
- h1{font:400 clamp(2.35rem,5vw,3.65rem)/1.1 Georgia,serif;color:var(--accent);letter-spacing:-.045em}
- h2,h3{font-size:1.22rem;line-height:1.35;letter-spacing:-.025em}
+ h1{font-size:clamp(1.86rem,3.7vw,2.76rem);line-height:1.12;letter-spacing:-.055em}
+ h2,h3{font-size:1.2rem;line-height:1.35;letter-spacing:-.026em}
  h3{font-size:1.04rem}
- .heading{padding:clamp(1.7rem,4vw,3rem) 0 1.6rem}
- .heading small{font-size:.87rem}
- .sheet,article{background:white;border:1px solid #dae4de;border-radius:1.1rem;padding:clamp(1.1rem,3.6vw,2rem);box-shadow:0 7px 22px -19px #142f2b38}
- small,time,.range,footer{color:#50635d;font-size:.87rem;font-variant-numeric:tabular-nums}
- ul{padding:0;margin-top:1.2rem;list-style:none}
- li{border-top:1px solid #e3e9e5;padding:1rem 0}
- li span:first-child{flex:1 1 8rem}
- li time{display:block;margin-top:.2rem}
- .kind{display:inline-flex;align-items:center;gap:.55rem;font-size:.91rem;font-weight:600;color:#4b6059}
- .kind::before{content:"";width:.64rem;height:.64rem;border-radius:50%;background:var(--tone,#acb9b3)}
- .incident{--tone:#b74b31}.maintenance{--tone:#ae741c}.resolved{--tone:#26735b}.notice{--tone:#486b95}
- .calendar{border-top:1px solid #dce4de;padding-top:1.25rem}
- .calendar h3{color:var(--accent)}
- .calendar summary{color:var(--accent);font-weight:600;cursor:pointer;padding:.65rem 0}
+ main{padding-top:clamp(1.75rem,4vw,3.25rem)}
+ .summary,.sheet,article{background:white;border:1px solid #dce4de;border-radius:.8rem;padding:clamp(1rem,2.5vw,1.55rem);box-shadow:0 2px 3px #142f2b03}
+ .summary{margin-top:1.3rem;background:var(--wash,#eef2ef);border-color:var(--edge,#dae3de)}
+ .summary .kind{font-size:1.1rem;background:none;padding:0;color:var(--ink,#354941)}
+ .summary .kind::before{width:.72rem;height:.72rem}
+ .summary a,.summary time{display:block;font-size:.9rem;font-weight:580}
+ .summary time{color:#233931}
+ .summary small,.line small{display:block}
+ .heading{margin:2rem 0 .85rem;scroll-margin:1rem}
+ small,time,.range,footer{color:#51605b;font-size:.84rem;font-variant-numeric:tabular-nums}
+ ul{list-style:none}
+ li+li{border-top:1px solid #dfe6e1;margin-top:1.18rem;padding-top:1.16rem}
+ .line>span:first-child{flex:1 1 8rem}
+ .line time{display:block;margin-top:.13rem}
+ .line a{text-decoration:none}
+ .line a:hover{text-decoration:underline}
+ .kind{display:inline-flex;align-items:center;gap:.4rem;font-size:.84rem;font-weight:620;color:var(--ink,#44534e);background:var(--wash,#eff2f0);padding:.2rem .65rem;border-radius:2rem}
+ .kind::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--tone,#84968e)}
+ .incident{--tone:#ba4835;--wash:#fdf0ec;--ink:#8f3523;--edge:#edcec2}
+ .maintenance{--tone:#b07a1c;--wash:#fdf6e7;--ink:#795014;--edge:#eaddbc}
+ .resolved{--tone:#238363;--wash:#e5f5ed;--ink:#15523e}
+ .notice{--tone:#486b95;--wash:#ecf3fa;--ink:#345377}
+ .legend{justify-content:start;margin:.6rem 0}
+ summary{font-weight:600;font-size:.9rem;cursor:pointer;padding:.35rem 0}
+ .key{margin-bottom:.65rem}
+ .key summary{width:fit-content}
+ .days{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:clamp(2px,.32vw,4px);margin:.68rem 0 .35rem}
+ .days i{height:1.3rem;background:var(--tone,#e2e8e4);border-radius:3px}
+ .calendar{margin-top:.3rem}
  .calendar a{display:block;border-top:1px solid #e3e9e5;padding:.6rem 0;text-decoration:none}
  .calendar a:hover{text-decoration:underline}
- .days{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:clamp(2px,.45vw,6px);margin:.75rem 0 .4rem}
- .days i{height:1.65rem;background:var(--tone,#e4eae6);border-radius:3px}
- .calendar small{display:block;margin-top:.55rem}
- .updates{margin:2.15rem 0 1.1rem}
- article{scroll-margin:1rem;margin-bottom:1rem}
- article:target{border-color:var(--accent)}
- .jump{display:inline-block;margin:0 0 1rem}.jump+article{border-left:4px solid var(--tone)}
- .jump+article h2{font-size:1.24rem}
- .meta{margin-bottom:.85rem}
- article p{white-space:pre-wrap;margin-top:.5rem;line-height:1.7;max-width:74ch}
+ article{scroll-margin:1rem;margin-bottom:.8rem;border-left:3px solid var(--tone)}
+ article:target{outline:2px solid var(--accent);outline-offset:2px}
+ .meta{margin-bottom:.65rem}
+ article>small{display:block;margin-top:1rem;padding-top:.75rem;border-top:1px solid #e3e9e5}
+ article p{white-space:pre-wrap;line-height:1.64;max-width:74ch}
  footer{padding:2.3rem 0}
- @media(max-width:36rem){nav{justify-content:start}nav a{padding:.5rem}.wrap{gap:.4rem}.range{font-size:.78rem}li time{font-size:.78rem}.days i{height:1.25rem}.heading{display:grid}}
+ @media(max-width:40rem){.code{display:inline}.name{display:none}.wrap{gap:.35rem}nav{justify-content:start}nav a{padding:.55rem .45rem}.range,li time{font-size:.76rem}.days i{height:1.1rem}.line{gap:.45rem}.kind{font-size:.8rem}.wrap nav:first-of-type{order:3}.wrap nav:last-of-type:not(:first-of-type){gap:0}.wrap a[hreflang]{padding:.5rem .47rem;font-size:.81rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}}
 `;
-function calendar(items: Notice[], l: Language) {
-  const first = items[0];
-  if (!first) return '';
-  const day = 86400000;
-  const start = Math.floor(first.at / day) - 29;
+const day = 86400000;
+function calendar(items: Notice[], l: Language, first: Notice | undefined) {
+  if (!first || !items.length) return '';
+  const end = Math.floor(first.at / day),
+    start = end - 29;
   const label = dayLabels.get(l)!.format;
   const marks = new Map<number, Kind>();
-  // Multiple posts in a day share a marker. Keep incidents visible after resolution.
   for (const item of items) {
     const slot = Math.floor(item.at / day) - start;
     const old = marks.get(slot);
     if (!old || kinds.indexOf(item.kind) < kinds.indexOf(old)) marks.set(slot, item.kind);
   }
-  const events = items.filter((n) => Math.floor(n.at / day) >= start);
-  const links = events.map(
-    (n) =>
-      `<a href="#n-${n.id}"><span class="kind ${n.kind}">${words[l][4 + kinds.indexOf(n.kind)]}</span> ${esc(n.service)} · ${dates.get(l)!.format(n.at)} UTC</a>`
-  );
   const cells = Array.from({ length: 30 }, (_, i) => {
     const kind = marks.get(i);
     return kind
       ? `<i class="${kind}" title="${label((start + i) * day)} · ${words[l][4 + kinds.indexOf(kind)]}"></i>`
       : '<i></i>';
   });
-  return `<div class="calendar"><h3>${activity[l][0]}</h3><div class="days" aria-hidden="true">${cells.join('')}</div>
-    <div class="range"><span>${label(start * day)}</span><span>${label(first.at)}</span></div><small>${activity[l][1]}</small>
-    <details><summary>${words[l][1]} (${events.length})</summary>${links.join('')}</details></div>`;
+  return `<div class="days" aria-hidden="true">${cells.join('')}</div><div class="range"><span>${label(start * day)}</span><span>${label(first.at)}</span></div>`;
 }
-export function renderSnapshot(s: Snapshot, l: Language) {
+function activityKey(l: Language) {
+  return `<details class="key"><summary>${headings[l][6]}</summary>
+    <div class="legend">${kinds.map((kind, i) => `<span class="kind ${kind}">${words[l][4 + i]}</span>`).join('')}<span class="kind">${headings[l][7]}</span></div>
+    <small>${activity[l][1]}</small></details>`;
+}
+function renderReports(s: Snapshot, l: Language) {
   const w = words[l],
+    h = headings[l],
     date = dates.get(l)!.format;
   const tag = (n: Notice) => `<span class="kind ${n.kind}">${w[4 + kinds.indexOf(n.kind)]}</span>`;
   const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${date(at)} UTC</time>`;
   const latest = new Map<string, Notice>();
-  for (const n of s.items) if (n.kind !== 'notice' && !latest.has(n.service)) latest.set(n.service, n);
-  const priority = (name: string) => (latest.get(name)?.kind === 'incident' ? 0 : 1);
-  const services = s.services
-    .toSorted((a, b) => priority(a) - priority(b))
+  const entries = new Map<string, Notice[]>();
+  for (const n of s.items) {
+    if (n.kind !== 'notice' && !latest.has(n.service)) latest.set(n.service, n);
+    if (!entries.has(n.service)) entries.set(n.service, []);
+    entries.get(n.service)!.push(n);
+  }
+  const priority = (name: string) => kinds.indexOf(latest.get(name)?.kind ?? 'notice');
+  const ordered = s.services.toSorted((a, b) => priority(a) - priority(b));
+  const active = latest.get(ordered[0]!);
+  const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
+  const first = lead ?? s.items[0];
+  const summary = lead
+    ? h[lead.kind === 'incident' ? 3 : 4]
+    : first
+      ? h[5] + ' · ' + w[4 + kinds.indexOf(first.kind)]
+      : w[2];
+  const services = ordered
     .map((name) => {
       const last = latest.get(name);
       const status = last
         ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
         : `<span class="kind">${w[3]}</span>`;
-      return `<li><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}</span>${status}</li>`;
+      const rows = entries.get(name) ?? [];
+      const links = rows.map((n) => `<a href="#n-${n.id}">${tag(n)} ${date(n.at)} UTC</a>`);
+      const detail = rows.length
+        ? `<details class="calendar"><summary>${w[1]} (${rows.length})</summary>${links.join('')}</details>`
+        : '';
+      return `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`;
     })
     .join('');
-  const items = s.items.map(
-    (n) =>
-      `<article class="${n.kind}" id="n-${n.id}"><div class="meta">${tag(n)}<small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></div><h2>${esc(n.service)}</h2><p>${esc(n.translations[l]!)}</p></article>`
-  );
-  const lead = s.items[0]?.kind === 'incident' ? items.shift() : '';
+  const report = (
+    n: Notice
+  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n.service)}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
+    <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
+  const remaining = s.items.filter((n) => n !== lead);
+  const published = s.items.length ? Math.max(...s.items.map((n) => n.edited)) : undefined;
+  return `<div class="summary ${first?.kind ?? ''}"><div><span class="kind">${summary}</span>
+    <a href="#services">${w[8]} ↓</a></div><div><small>${published !== undefined ? h[2] : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
+    ${lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${report(lead)}` : ''}
+    <section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? activityKey(l) : ''}<div class="sheet"><ul>${services}</ul></div></section>
+    ${remaining.length ? `<h2 class="heading" id="${lead ? 'history' : 'updates'}">${lead ? activity[l][0] : w[1]}</h2>${remaining.map(report).join('')}` : ''}`;
+}
+export function renderSnapshot(s: Snapshot, l: Language) {
+  const w = words[l],
+    h = headings[l];
   const languageLinks = s.languages
     .map(
       (code) =>
-        `<a lang="${code}" hreflang="${code}" href="/?lang=${code}" ${code === l ? 'aria-current="page"' : ''}>${languages[code]}</a>`
+        `<a lang="${code}" aria-label="${code.toUpperCase()} · ${languages[code]}" hreflang="${code}" href="/?lang=${code}" ${code === l ? 'aria-current="page"' : ''}><span class="name">${languages[code]}</span><span class="code">${code.toUpperCase()}</span></a>`
     )
     .join('');
+  const title = l === 'tr' ? esc(s.title) + ' hizmet durumu' : esc(s.title) + ' · ' + w[0];
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${w[0]}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}</style></head><body>
     <a class="skip" href="#main">${w[0]} ↓</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
-    ${s.languages.length > 1 ? `<nav aria-label="${w[0]} · ${languages[l]}">${languageLinks}</nav>` : ''}</div></header>
-    <main id="main" tabindex="-1"><div class="heading"><h1>${w[0]}</h1><small>${w[10]}</small></div>
-    ${lead ? `<a class="jump" href="#services">${w[8]} ↓</a>${lead}` : ''}<section id="services" class="sheet"><h2>${w[8]}</h2><ul>${services}</ul>${calendar(s.items, l)}</section>
-    ${lead && !items.length ? '' : `<h2 class="updates">${w[1]}</h2>${items.join('') || '<p>' + w[2] + '</p>'}`}</main>
+    <nav aria-label="${w[0]}"><a href="#main">${h[0]}</a><a href="#services">${h[1]}</a>${s.items.length ? `<a href="#updates">${w[1]}</a>` : ''}</nav>
+    ${s.languages.length > 1 ? `<nav aria-label="${languages[l]}">${languageLinks}</nav>` : ''}</div></header>
+    <main id="main" tabindex="-1"><h1>${title}</h1>${renderReports(s, l)}</main>
     <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;
 }
 function budget(rate: number, burst: number, capacity: number) {

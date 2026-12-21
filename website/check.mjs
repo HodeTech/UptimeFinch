@@ -119,6 +119,7 @@ function checkReleasePage(name, file, lang) {
     for (const {id} of plans) {
       const file=(lang==='tr'?'iletisim':'contact')+'-'+id+'.html';
       assert.ok(page.includes('href="'+file+'"'));
+      assert.ok(page.includes(`href="https://management.uptimefinch.com/signin?plan=${id}&amp;lang=${lang}"`));
       const form=readFileSync(new URL('../artifacts/release-site/'+file,import.meta.url),'utf8');
       assert.ok(form.includes('<option value="'+id+'" selected>'));
       assert.ok(form.includes('<option value="plans" selected>'));

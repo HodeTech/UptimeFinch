@@ -134,7 +134,6 @@ export function dns(c: Context, r: PageRecord) {
   ${records.map(([type, name, value]) => `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`).join('')}</section>`;
 }
 function start(
-  store: Store,
   c: Context,
   user: Actor,
   s: Setup,
@@ -152,7 +151,7 @@ function start(
   const draft =
     isImport || translating ? correction.fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
   const expanded = isImport || (translating && correction.fields.get('expanded') === '1');
-  const invited = ownedScope(store, user.email);
+  const invited = user.scope;
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
   // Draft inputs may be incomplete. The copyable template must stay valid independently.
   const example = {
@@ -281,9 +280,6 @@ function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
     color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
   };
 }
-export function ownedScope(store: Store, email: string) {
-  return store.config.customers?.find((x) => x.access === 'owner' && x.email === email)?.domain;
-}
 function setupProblem(c: Context, key?: string) {
   const tr = t(c);
   if (key === 'languages')
@@ -307,13 +303,18 @@ function namespace(store: Store, address: string, host: string, root: string) {
     .sort((a, b) => b.domain.length - a.domain.length)[0];
   return scope?.email === address ? scope.domain : undefined;
 }
-function trialKey(store: Store, address: string, r: PageRecord) {
+function invitedLineage(store: Store, address: string, r: PageRecord) {
   const matches = store.config.customers?.filter(
     (x) => x.access === 'owner' && x.email === address && x.domain === r.domain
   );
-  check(matches?.length === 1 && r.host.endsWith('.' + r.domain), 403);
+  if (matches?.length !== 1 || !r.host.endsWith('.' + r.domain)) return;
   const { customer, platform } = matches[0]!;
   return store.hash('trial-lineage', JSON.stringify([customer, platform]));
+}
+function trialKey(store: Store, address: string, r: PageRecord) {
+  const lineage = invitedLineage(store, address, r);
+  check(lineage, 403);
+  return lineage;
 }
 interface Vote {
   identity: string;
@@ -322,10 +323,8 @@ interface Vote {
   email: string;
   at: number;
 }
-function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string) {
+function approvalState(store: Store, r: PageRecord, lineage: string) {
   const { db } = store;
-  const person = store.person(user.email)!;
-  const identity = person.identity ?? mailbox(user.email);
   const digest = store.hash(
     'decision',
     JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage])
@@ -342,6 +341,13 @@ function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: strin
       v.credential === store.credential(actor)
     );
   });
+  return { previous, digest };
+}
+function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string) {
+  const { db } = store;
+  const person = store.person(user.email)!;
+  const identity = person.identity ?? mailbox(user.email);
+  const { previous, digest } = approvalState(store, r, lineage);
   check(!previous || (previous.identity !== identity && previous.reviewer !== user.id), 409);
   if (!previous) db.run('DELETE FROM approvals WHERE page=? AND version=?', [r.id, r.version]);
   db.run('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)', [
@@ -391,7 +397,7 @@ function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) 
 function validateSubmission(c: Context, store: Store, user: Actor, f: URLSearchParams) {
   const action = field(f, 'action');
   const fail = (s: Setup, error: string, key?: string) => ({
-    response: start(store, c, user, s, field(f, 'id'), field(f, 'version'), { error, fields: f, key }),
+    response: start(c, user, s, field(f, 'id'), field(f, 'version'), { error, fields: f, key }),
   });
   let config: ReturnType<typeof validate>;
   try {
@@ -434,20 +440,21 @@ export function setup(management: Hono, admin: Hono, store: Store) {
   management.get('/setup', (c) => {
     const user = account(c, store, 'management'),
       id = c.req.query('id') ?? '';
-    check(ownedScope(store, user.email), 403);
+    check(user.scope, 403);
     if (id) {
       const { r, settings, role } = getPage(store, id, user);
       check(role === 'owner' && r.state !== 'active', 403);
-      return start(store, c, user, settings, id, String(r.version));
+      return start(c, user, settings, id, String(r.version));
     }
+    const choices = c.req.queries('plan') ?? [];
+    const selected = choices.length === 1 && Object.hasOwn(PLANS, choices[0]!) ? (choices[0] as Plan) : user.plan;
     return start(
-      store,
       c,
       user,
       {
         title: '',
         host: '',
-        plan: user.plan ?? 'team',
+        plan: selected ?? 'team',
         version: 1,
         primary: lang(c),
         languages: [lang(c)],
@@ -466,7 +473,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       version = field(f, 'version'),
       action = field(f, 'action'),
       tr = t(c);
-    check(ownedScope(store, user.email), 403);
+    check(user.scope, 403);
     if (id) {
       const { r, role } = getPage(store, id, user, version);
       check(role === 'owner' && r.state !== 'active', 403);
@@ -479,12 +486,12 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         const checked = validateSubmission(c, store, user, current);
         if ('response' in checked) return checked.response;
       }
-      return start(store, c, user, setupDraft(c, f, user), id, version, { fields: f });
+      return start(c, user, setupDraft(c, f, user), id, version, { fields: f });
     }
     const result = validateSubmission(c, store, user, f);
     if ('response' in result) return result.response;
     const { s, domain } = result;
-    if (action === 'edit') return start(store, c, user, s, id, version);
+    if (action === 'edit') return start(c, user, s, id, version);
     const document = JSON.stringify(s),
       stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
     if (action === 'preview' || action === 'import') {
@@ -549,9 +556,10 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     if (!id) {
       const after = c.req.query('after') ?? '';
       check(!after || /^\d{13}\.[\w-]{24}$/u.test(after));
-      const rows = db.all<PageRecord>(
-        "SELECT id,host,updated FROM pages WHERE state='submitted' AND (updated,id)>(?,?) ORDER BY updated,id LIMIT 51",
-        [Number(after.slice(0, 13)), after.slice(14)]
+      const rows = db.all<PageRecord & { pending: number }>(
+        `SELECT p.id,p.host,p.updated,EXISTS(SELECT 1 FROM approvals a WHERE a.page=p.id AND a.version=p.version AND a.at>?) pending
+        FROM pages p WHERE p.state='submitted' AND (p.updated,p.id)>(?,?) ORDER BY p.updated,p.id LIMIT 51`,
+        [store.now - 10 * minute, Number(after.slice(0, 13)), after.slice(14)]
       );
       const more =
         rows.length > 50
@@ -562,26 +570,35 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           c,
           'admin',
           tr('Setup reviews', 'Kurulum incelemeleri'),
-          rows
-            .slice(0, 50)
-            .map(
-              (r) =>
-                `<section class="record">${link(c, '/reviews?id=' + r.id, r.host)}<span>${date(r.updated)}</span></section>`
-            )
-            .join('') + more || tr('Queue clear', 'Bekleyen başvuru yok'),
+          `<p class="lead">${tr('Oldest first. Check ownership and review each application with a second reviewer.', 'En eski başvuru üstte. Alan adı sahipliğini doğrulayın ve başvuruyu ikinci bir yetkiliyle inceleyin.')}</p>` +
+            (rows
+              .slice(0, 50)
+              .map(
+                (r) =>
+                  `<section class="record request"><div>${link(c, '/reviews?id=' + r.id, r.host)}<small>${date(r.updated)}</small></div><span class="tag">${r.pending ? tr('First vote recorded', 'İlk onay kaydedildi') : tr('Awaiting review', 'İnceleme bekliyor')}</span></section>`
+              )
+              .join('') + more || `<section class="empty">${tr('Queue clear', 'Bekleyen başvuru yok')}</section>`),
           user
         )
       );
     }
     const { r, settings } = getPage(store, id);
     const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
-    const voteStatus = db.get('SELECT 1 FROM approvals WHERE page=? AND version=? AND at>?', [
-      r.id,
-      r.version,
-      store.now - 10 * minute,
-    ])
-      ? tr('First approval received.', 'İlk onay alındı.')
+    const lineage = invitedLineage(store, owner.email, r);
+    const vote = lineage && r.state === 'submitted' ? approvalState(store, r, lineage).previous : undefined;
+    const same =
+      vote &&
+      (vote.reviewer === user.id || vote.identity === (store.person(user.email)?.identity ?? mailbox(user.email)));
+    const voteStatus = vote
+      ? tr('First approval received.', 'İlk onay alındı.') +
+        ' ' +
+        tr('Second approval before', 'İkinci onay için son saat') +
+        ' ' +
+        date(vote.at + 10 * minute)
       : '';
+    const approval = same
+      ? `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`
+      : button(vote ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
     return c.html(
       page(
         c,
@@ -591,15 +608,17 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           details(c, settings) +
           dns(c, r) +
           (r.state === 'submitted'
-            ? form(
+            ? `<section class="decision"><h2>${tr('Review decision', 'İnceleme kararı')}</h2>` +
+              form(
                 c,
                 '/reviews',
                 revision(r) +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
-                  button(tr('Record approval', 'Onay ver'), 'approve') +
+                  approval +
                   `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
                 user
               ) +
+              `<details><summary>${tr('Request changes', 'Düzeltme iste')}</summary>` +
               form(
                 c,
                 '/reviews',
@@ -612,7 +631,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                   ) +
                   button(tr('Request changes', 'Düzeltme iste'), 'changes', true),
                 user
-              )
+              ) +
+              '</details></section>'
             : link(c, '/reviews', tr('Queue', 'Kuyruk'))),
         user
       )

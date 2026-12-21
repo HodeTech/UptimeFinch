@@ -21,6 +21,7 @@
     const choices = form.querySelectorAll('.suggestion p');
     const link = form.querySelector('.suggestion a');
     const reason = form.querySelector('.reason');
+    const signin = form.querySelector('.invited');
     const limits = inputs.map(input => input.dataset.caps.split(',').map(Number));
 
     function estimate() {
@@ -38,10 +39,14 @@
         reason.textContent = t(`Above the ${lower} limit · ${labels}`, `${lower} sınırını aşan değerler · ${labels}`);
       }
       link.hidden = !valid;
+      if (signin) {
+        signin.hidden = !valid || match < 0;
+        if (!signin.hidden) signin.href = tiers[match].querySelector('.invited').href;
+      }
       if (valid) {
         const tier = tiers[index];
         link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
-        const setup = link.dataset.journey !== undefined ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele');
+        const setup = link.dataset.journey !== undefined ? t('Apply for a trial', 'Denemeye başvur') : link.dataset.action;
         link.textContent = tier ? setup : t('Request a quote', 'Teklif iste');
       }
     }

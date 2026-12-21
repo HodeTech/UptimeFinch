@@ -1,3 +1,4 @@
+import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
 import { commercial } from './schema.ts';
 import { networkKey } from '../web/network.ts';
@@ -64,6 +65,7 @@ export interface Settings {
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
 }
 export interface Actor {
+  scope?: string | undefined;
   id: string;
   email: string;
   portal: Surface;
@@ -288,7 +290,11 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
   const person = portal === 'admin' ? store.person(row.email) : undefined;
   if (portal === 'admin') check(person && device(c, person) && safeEqualText(factor, store.credential(person)), 403);
   if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
-  return { ...actor, roles: person?.roles ?? [] };
+  const scope =
+    portal === 'management'
+      ? store.config.customers?.find((x) => x.access === 'owner' && x.email === actor.email)?.domain
+      : undefined;
+  return { ...actor, scope, roles: person?.roles ?? [] };
 }
 export const field = (f: URLSearchParams, key: string) => {
   check(f.getAll(key).length <= 1, 400);
@@ -363,14 +369,8 @@ function languageLink(c: Context, surface: Surface) {
   params.set('lang', alternate);
   return path + '?' + params;
 }
-function accountNav(c: Context, surface: Surface, user?: Actor) {
-  if (!user) return '';
-  const tr = t(c);
-  return (
-    link(c, '/', tr('Overview', 'Genel bakış')) +
-    (surface === 'admin' ? '' : link(c, '/help', tr('Guide', 'Rehber'))) +
-    form(c, '/logout', button(tr('Sign out', 'Çıkış yap'), '', true), user)
-  );
+export function portalRoutes(c: Context, user: Actor) {
+  return destinations(user, t(c), c.get('ufDiagnostics') === true);
 }
 export function page(
   c: Context,
@@ -386,14 +386,17 @@ export function page(
   const name = portalName(c, surface);
   const alternate = languageLink(c, surface);
   const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
-  const nav = accountNav(c, surface, user);
+  const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
+  const current = ['/page', '/manage', '/redeem'].includes(c.req.path) ? '/' : c.req.path;
+  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path)) : '';
   const locale =
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}${locale}</nav></div></header>`;
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
   const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
-  return head + `<main id="main" tabindex="-1">${contentHtml}</main>${policy}</body></html>`;
+  const mainContent = `<main id="main" tabindex="-1">${contentHtml}</main>`;
+  return head + (nav ? `<div class="desk">${nav}${mainContent}</div>` : mainContent) + policy + '</body></html>';
 }
 function errorMessage(c: Context, code: number) {
   const tr = t(c);

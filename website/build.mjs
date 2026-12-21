@@ -34,7 +34,9 @@ const approvedAssets=[
   "assets/brand/uptimefinch-symbol-light.svg",
   "assets/brand/uptimefinch-symbol.png",
   "assets/brand/uptimefinch-tr.jpg",
-  "assets/finch-seasons.webp",
+  "assets/summit.webp",
+  "assets/blossom.webp",
+  "assets/lakeside.webp",
   "assets/fonts/dm-sans-latin-ext-normal.woff2",
   "assets/fonts/dm-sans-latin-normal.woff2",
   "assets/fonts/dm-sans-license.txt",
@@ -176,7 +178,10 @@ function render(tr, page,selected) {
   urls.local = journey;
   urls.release = release;
   urls.selected = selected;
-  if(release)urls.defaultTopic='general';
+  if (release) {
+    urls.defaultTopic = 'general';
+    urls.signin = id => `${management}/signin?plan=${id}&amp;lang=${lang}`;
+  }
   urls.invite = id=>destinationFor(tr,'contact',id);
   if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [

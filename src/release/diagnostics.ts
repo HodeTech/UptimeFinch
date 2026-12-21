@@ -61,7 +61,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
         c,
         'admin',
         tr('Service health', 'Sistem sağlığı'),
-        `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || '—')}</pre></section><div class="grid">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations}</section>`,
+        `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || `<p>${tr('No requests recorded yet.', 'Henüz istek kaydı yok.')}</p>`}</section>`,
         user
       )
     );

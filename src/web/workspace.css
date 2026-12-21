@@ -11,7 +11,14 @@
 .live .lead {max-width:64ch;line-height:1.65}
 .live main:has(.entry) {margin-block:auto}
 .live .entry {grid-template-columns:minmax(0,1fr) minmax(0,.85fr)}
-.live .entry::after {background-position:79% center}
+ .live .entry::after {background-image:url(refuge.webp);background-position:6% center;grid-row:1;grid-column:1;border-radius:1.2rem 0 0 1.2rem}
+.live main:has(.entry) {max-width:68rem}
+.live .entry:not(:has([role=img]))>div {align-self:center}
+.live .entry:not(:has([role=img])) {min-height:32rem}
+.live .entry:has([role=img]) svg {background:white}
+.live .entry a,.live .entry summary {font-size:.9rem}
+.live .entry .tag {margin-right:.6rem}
+.live .entry details {border-top:var(--rule);padding-top:.75rem}
 .live .entry h1 {font-size:clamp(2.1rem,3vw,2.8rem)}
 .live .entry .eyebrow {margin-block:1rem .6rem}
 .live .entry form + a {font-weight:580}
@@ -90,8 +97,9 @@
 .dns-line strong {color:var(--primary);font-size:.92rem}
 
 /* Workspace and reading surfaces */
-.live .welcome {margin:1.75rem auto;padding:clamp(1.4rem,4vw,3.8rem);background:#fff7e7 url(ridge.webp) 66% center/cover;box-shadow:var(--lift)}
-.welcome>div {max-width:50%}
+.live .welcome {margin:1.75rem auto;padding:clamp(1.3rem,2.6vw,2.3rem);background:linear-gradient(90deg,#fcefdc 6%,#fcefdccc 42%,transparent 70%),#fcefdc url(return.webp) 71% center/cover;box-shadow:var(--lift)}
+.welcome>div {max-width:54%}
+.live .returning {min-height:14rem;display:grid;align-items:center}
 .live .welcome h2 {margin:.7rem 0}
 .live .welcome p {color:#2c4841}
 .live .welcome .row {margin:1.5rem 0 0;gap:1.25rem}
@@ -105,12 +113,51 @@
 .live .past>h2 {margin:1.2rem 0}
 .live .past details,.live .composer details {border-top:var(--rule);padding-top:.55rem}
 .live .past .verbatim {color:var(--ink)}
-.live .operations section {padding:1.7rem;box-shadow:var(--lift);border-radius:1rem}
-.live .operations h2 {font-size:1.35rem}
-.live .operations p {margin-bottom:1.45rem}
-.live .operations .button {padding:0;min-height:2.2rem;background:none;border:none;color:var(--primary);text-align:left}
-.live .operations .button::after {content:"→";padding-left:.65rem}
-.live .operations .button:hover {text-decoration:underline}
+/* The same destinations appear in the navigation and the role-specific queue. */
+.live .desk {width:var(--content);margin-inline:auto;display:grid;grid-template-columns:13.5rem minmax(0,1fr);gap:clamp(1.7rem,3vw,3.2rem);flex:1}
+.live .desk main {width:100%;padding-block:2.5rem 3rem}
+.live .desk h1 {font:650 clamp(1.8rem,2.6vw,2.3rem)/1.2 "DM Sans",sans-serif;letter-spacing:-.045em}
+.live .primary-nav {border-right:var(--rule);padding:2.5rem 1.2rem 1.5rem 0}
+.primary-nav a,.operations a {display:flex;align-items:center;gap:.8rem;text-decoration:none;color:var(--muted);font-size:.94rem;font-weight:580;line-height:1.4}
+.primary-nav a {margin-bottom:.4rem;border-radius:.65rem;min-height:2.95rem;padding:.7rem .85rem}
+.primary-nav svg,.operations svg {flex-shrink:0}
+.primary-nav a:hover {background:#eaf0eb}
+.primary-nav [aria-current] {color:#164737;background:var(--mist);font-weight:700}
+.live .operations {background:white;border:var(--rule);border-radius:1rem;box-shadow:var(--lift);margin:1.5rem 0}
+.live .operations a {padding:1.35rem 1.55rem;gap:1.1rem;color:var(--ink);font-size:1.1rem;font-weight:660;letter-spacing:-.02em}
+.operations a+a {border-top:var(--rule)}
+.operations a:first-child {border-radius:1rem 1rem 0 0}
+.operations a:last-child {border-radius:0 0 1rem 1rem}
+.operations a:hover {background:#f6faf6}
+.operations svg {width:2.7rem;height:2.7rem;background:var(--quiet);padding:.65rem;color:var(--primary);border-radius:.75rem}
+.operations small {display:block;margin-top:.3rem;font-weight:450;letter-spacing:0}
+.operations span:first-of-type {flex:1}
+.operations span:last-child {font-size:1.25rem;color:var(--primary)}
+.operations strong {font-size:1.38rem;font-weight:610;font-variant-numeric:tabular-nums}
+.live .metrics strong,.live .gauges strong,.request small {display:block}
+.live .metrics>div {font-weight:480;color:var(--muted);font-size:.88rem}
+.live .metrics strong {font-size:1.08rem;color:var(--ink)}
+.live .gauges {grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.8rem;margin:1.5rem 0}
+.live .gauges section {margin:0;padding:1rem 1.25rem}
+.live .gauges strong {font-size:1.4rem;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.live .ticket .verbatim {background:var(--wash);padding:1rem 1.25rem;color:var(--ink);border-radius:.6rem}
+.live .verbatim {white-space:pre-wrap}
+.live .request {padding:1.15rem 1.35rem}
+.request a {text-decoration:none;font-weight:650;font-size:1.06rem}
+.request a:hover {text-decoration:underline}
+.live .request p,.live .request small {margin:.25rem 0 0}
+.live .platform[data-state=active] h2::before {background:#288163}
+.live .platform[data-state=changes] h2::before {background:#ae671a}
+.live .platform {margin-bottom:.7rem}
+.live .campaign {padding:.9rem 1.5rem;background:white;border:var(--rule);border-radius:1rem;box-shadow:var(--lift)}
+.live .campaign summary {font-size:1.1rem}
+.live .campaign .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.live .decision details {border-top:var(--rule);padding-top:.6rem}
+.live .decision summary {color:#8a422a}
+.live :is(.ticket,.decision) form button {margin:0 .65rem .5rem 0}
+.live .desk main>.row {margin:1rem 0}
+.live .desk main>.row a:not(.button) {padding:.58rem .85rem;text-decoration:none}
+.live .desk main>.row a:hover {text-decoration:underline}
 .live .manual {grid-template-columns:minmax(16rem,1fr) minmax(0,2.6fr);gap:2rem;margin-top:1.75rem}
 .live .manual aside {padding:.25rem .36rem}
 .live .manual form {display:flex;align-items:end;gap:.4rem}
@@ -125,16 +172,23 @@
 .chapter .tip {padding:1.25rem 1.4rem;background:var(--wash);border-left:3px solid #739b86;margin:1.5rem 0}
 .live .chapter .tip p {font-size:.975rem;margin-bottom:0}
 .doc-links {border-top:var(--rule);padding-top:1.15rem;font-weight:600}
+@media(max-width:68rem) {
+ .live .desk {display:block}
+ .live .desk main {padding-top:1.7rem}
+ .live .primary-nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;padding:.85rem 0;border-right:0;border-bottom:var(--rule)}
+ .primary-nav a {justify-content:center;margin:0}
+}
 @media(max-width:52rem) {
  .live .plan-picker,.live .publishing:has(.composer) {display:block}
  .live .entry {display:block;max-width:32rem;margin:auto}
  .live .entry::after {content:none}
+ .live .entry:has(input[type=email])::before {display:block;content:"";background:url(refuge.webp) center 45%/cover;aspect-ratio:2.32;border-radius:1.2rem 1.2rem 0 0}
  .live .manual {display:block}
  .live .manual aside {position:static;max-height:none}
  .live .manual aside>nav {display:none}
  .live .manual aside details {display:block}
- .live .welcome {background:#fff6e6;padding-bottom:0;overflow:hidden}
- .live .welcome::after {content:"";display:block;background:url(ridge.webp) 86% center /cover;margin:0 -4rem;height:clamp(12rem,45vw,22rem);mask-image:linear-gradient(transparent,black 16%)}
+ .live .welcome {background:#fcedd9;padding-bottom:0;overflow:hidden}
+ .live .welcome::after {content:"";display:block;background:url(return.webp) 94% center /cover;margin:1.25rem -2.5rem 0;height:clamp(9rem,40vw,15rem);mask-image:linear-gradient(transparent,black 5%)}
  .live .welcome>div {margin:auto}
  .welcome>div {max-width:30rem}
  .live .progress,.live .milestones {grid-template-columns:1fr 1fr}
@@ -165,6 +219,24 @@
  .live .workspace-tabs {gap:.4rem;margin-top:1rem}
  .dns-line small {display:block;margin-top:.55rem}
  .live .utilities {gap:.75rem}
- .live .portal-bar:has(form) .utilities {width:100%;justify-content:space-between}
+ .live .portal-bar {padding-block:.8rem}
+ .live .portal-bar:has(form) .signature {gap:.5rem}
+ .live .portal-bar:has(form) .signature span {font-size:.8rem;padding:0;border:0;max-width:5.5rem;line-height:1.18}
+ .live .portal-bar:has(form) .utilities {gap:.5rem}
+ .live .portal-bar:has(form) .utilities button {font-size:.8rem;padding:.45rem .65rem}
+ .live .metrics,.live .campaign .grid {grid-template-columns:1fr}
+ .live .metrics>div {display:flex;justify-content:space-between;gap:.65rem;align-items:baseline;padding:.7rem}
+ .live .metrics strong {font-size:.9rem;text-align:right}
+ .live .operations a {padding:1rem;gap:.75rem}
+ .live .operations svg {width:1.8rem;height:1.8rem;padding:.22rem}
+ .live .operations small {font-size:.8rem}
+ .live .entry>div:first-child {padding:1.35rem}
+ .live .entry h1 {font-size:1.92rem}
+ .live .primary-nav a {font-size:.82rem;gap:.35rem;padding:.44rem .3rem;min-height:2.65rem}
+ .live .primary-nav svg {width:1rem;height:1rem}
+ .live.management .primary-nav a {flex-direction:column}
+ .live.admin .primary-nav {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .live.admin .primary-nav a {justify-content:flex-start;padding-inline:.6rem}
+ .live .desk main {padding-top:1.2rem}
  .live .portal-bar:has(form) .utilities a {font-size:.83rem}
 }

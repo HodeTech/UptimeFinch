@@ -1,3 +1,4 @@
+import { pilotTools } from './pricing.mjs';
 import { trialDays, plans } from './offers.mjs';
 import { faqPage } from './questions.mjs';
 import { intro, closing, why } from './pages.mjs';
@@ -105,16 +106,24 @@ function guide(t, urls) {
 function pricing(t, urls) {
   const cards = offers.map(({ name, id, price, startingAt, pages, seats, components }) => {
     const features = [
-      t(`Status pages · ${pages}`, `Durum sayfası · ${pages}`),
-      t(`Team members · ${seats}`, `Ekip üyesi · ${seats}`),
-      t(`Services per page · ${components}`, `Sayfa başına hizmet · ${components}`),
+      t(`${pages} status page${pages === 1 ? '' : 's'} · ${seats} team members`, `${pages} durum sayfası · ${seats} ekip üyesi`),
+      t(`${components} services per page`, `Sayfa başına ${components} hizmet`),
+      t('Your subdomain and accent color', 'Kendi adresiniz ve vurgu renginiz'),
+      t('Incident and maintenance posts','Olay ve bakım duyuruları'),
       'EN · TR · DE · FR · ES',
     ];
     const list = features.map((text) => `<li>${icon('check')}${text}</li>`).join('');
-    return `<article class="tier tier-${id}" id="${id}"><h2>${name}</h2><p>${audience(t)[id]}</p><div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
-    <ul>${list}</ul><a href="${urls.invite(id)}" class="button">${t('Request an invite', 'Davet iste')} · ${name}</a></article>`;
+    const badge = id === 'team' ? `<small>${t('For teams','Ekipler için')}</small>` : '';
+    return `<article class="tier tier-${id}" id="${id}" data-plan-name="${name}"><h2>${name}${badge}</h2><p>${audience(t)[id]}</p>
+    <div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
+    <ul>${list}</ul><a href="${urls.invite(id)}" class="button outline">${t('Request an invite', 'Davet iste')} · ${name}</a>
+    <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a></article>`;
   });
-  return `<main id="main">${intro(t('Plans & <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), scope(t))}<div class="wrap inset"><div class="trial-strip"><strong>${t('Estimated USD per platform domain', 'Platform alan adı başına tahmini ücret (USD)')}</strong><p>${trial(t)}</p></div><div class="tiers" id="compare">${cards.join('')}</div></div>${featured(t, urls)}${closing(t, urls, false)}</main>`;
+  const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`;
+  const lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
+  return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
+    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t))}</div>
+    ${closing(t, urls, false)}</main>`;
 }
 function benefits(t) {
   const reasons = [

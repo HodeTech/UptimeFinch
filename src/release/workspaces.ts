@@ -32,7 +32,7 @@ import {
   type PageRecord,
   type Contract,
 } from './publication.ts';
-import { date, details, dns, editor, revision, select, ownedScope } from './setup.ts';
+import { date, details, dns, editor, revision, select } from './setup.ts';
 import { benefit } from './promotions.ts';
 
 function stateName(c: Context, r: PageRecord) {
@@ -43,27 +43,29 @@ function stateName(c: Context, r: PageRecord) {
 }
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
-  const ownerScope = ownedScope(store, user.email);
+  const ownerScope = user.scope;
   const rows = store.db.all<PageRecord>(
     'SELECT id,host,state,updated FROM pages WHERE owner=? OR id IN (SELECT page FROM members WHERE principal=?) ORDER BY updated DESC',
     [user.id, user.id]
   );
-  const create = ownerScope ? link(c, '/setup', tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
+  const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
+  const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
   if (!rows.length) {
     if (!ownerScope)
       return `<section><h2>${tr('Awaiting access', 'Erişim bekleniyor')}</h2><p>${tr('Ask the page owner to add your verified address under Team.', 'Sayfa sahibinden Ekip sekmesinde doğrulanmış adresinizi eklemesini isteyin.')}</p>${guide}</section>`;
-    return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}</span>
+    return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}${user.plan ? ' · ' + PLANS[user.plan].name : ''}</span>
       <h2>${tr('Create your first status page', 'İlk durum sayfanızı oluşturun')}</h2>
       <p>${tr('Choose your address, languages and services. You can review the page before submitting it.', 'Adresinizi, dillerinizi ve hizmetlerinizi belirleyin. Başvuruyu göndermeden önce sayfanızı inceleyebilirsiniz.')}</p>
       <div class="row">${create}${guide}</div></div></section>
       <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
   }
   return (
-    `<div class="row">${create}${guide}</div>` +
+    `<section class="welcome returning"><div><span class="eyebrow">${tr('Workspace', 'Çalışma alanı')}</span><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
+    <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div></section>` +
     rows
       .map(
-        (r) => `<section class="record platform">
+        (r) => `<section class="record platform" data-state="${r.state}">
     <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
     <span class="tag">${stateName(c, r)}</span></section>`
       )
@@ -425,22 +427,26 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         c,
         'admin',
         tr('Platforms', 'Platformlar'),
-        rows
-          .slice(0, 50)
-          .map(
-            (r) =>
-              `<section><h2>${esc(r.domain)}</h2><p>${esc(r.email)} · ${r.until > store.now ? tr('Active', 'Etkin') : tr('Expired', 'Süresi doldu')}</p>${terms(c, store, r)}${db
-                .all<{ host: string; verified: number; dirty: number }>(
-                  "SELECT host,verified,dirty FROM pages WHERE domain=? AND state='active'",
-                  [r.domain]
-                )
-                .map(
-                  (p) =>
-                    `<p>${p.host} · DNS ${p.verified ? date(p.verified) : tr('Unconfirmed', 'Doğrulanmadı')} · ${snapshotStatus(c, store, r, p)}</p>`
-                )
-                .join('')}</section>`
-          )
-          .join('') + (rows.length > 50 ? link(c, '/customers?after=' + rows[49]!.domain, tr('Next', 'Sonraki')) : ''),
+        (rows.length
+          ? ''
+          : `<section class="empty">${tr('No platforms in this view.', 'Bu görünümde platform yok.')}</section>`) +
+          rows
+            .slice(0, 50)
+            .map(
+              (r) =>
+                `<section class="customer"><div class="record"><h2>${esc(r.domain)}</h2><span class="tag">${r.until > store.now ? tr('Active', 'Etkin') : tr('Expired', 'Süresi doldu')}</span></div><p>${esc(r.email)}</p>${terms(c, store, r)}${db
+                  .all<{ host: string; verified: number; dirty: number }>(
+                    "SELECT host,verified,dirty FROM pages WHERE domain=? AND state='active'",
+                    [r.domain]
+                  )
+                  .map(
+                    (p) =>
+                      `<p>${p.host} · DNS ${p.verified ? date(p.verified) : tr('Unconfirmed', 'Doğrulanmadı')} · ${snapshotStatus(c, store, r, p)}</p>`
+                  )
+                  .join('')}</section>`
+            )
+            .join('') +
+          (rows.length > 50 ? link(c, '/customers?after=' + rows[49]!.domain, tr('Next', 'Sonraki')) : ''),
         user
       )
     );

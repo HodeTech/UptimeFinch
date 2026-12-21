@@ -33,7 +33,8 @@ test('The reader keeps missing information neutral, links a report and never inf
     },
     'en'
   );
-  const reports = html.slice(html.indexOf('<ul>'), html.indexOf('</ul>'));
+  // The status link and the list of past updates have different semantics.
+  const reports = html.slice(html.indexOf('<ul>'), html.indexOf('<details class="calendar">'));
   assert.match(reports, /href="#n-2"/);
   assert.doesNotMatch(reports, /href="#n-3"/);
   assert.match(html, /<summary>Updates \(3\)<\/summary><a href="#n-3"/);
@@ -89,4 +90,68 @@ test('Changing setup language keeps long service lists intact across native line
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.ok(text.includes(names.join('\n')));
+});
+
+test('Each service keeps its own calendar and anchors even after a later announcement on another service', () => {
+  const report = { at, edited: at, translations: { en: 'Report' } };
+  for (const locale of locales) {
+    const html = renderSnapshot(
+      {
+        ...empty,
+        items: [
+          { ...report, service: 'API', kind: 'notice', id: 3 },
+          { ...report, service: 'Web', kind: 'incident', id: 2 },
+          { ...report, service: 'API', kind: 'maintenance', id: 1 },
+        ].map((n) => ({ ...n, translations: { [locale]: 'Report' } }) as const) as Snapshot['items'],
+      },
+      locale
+    );
+    assert.match(html, /class="summary incident"/u);
+    const sections = html.split('<li>');
+    assert.ok(sections[1]!.includes('<i class="incident"'));
+    assert.ok(!sections[2]!.includes('<i class="incident"'));
+    assert.ok(sections[2]!.includes('<i class="maintenance"'));
+    for (const link of html.matchAll(/href="#([^"]+)"/gu)) assert.ok(html.includes('id="' + link[1] + '"'));
+    assert.equal(html.match(/id="n-2"/gu)?.length, 1);
+  }
+});
+
+test('Setup takes one unambiguous plan, retains the session selection on fallback and hides creation for members', async (t) => {
+  const { signIn } = release(t);
+  const owner = await signIn('management', 'owner@one.test', 'scale');
+  for (const [query, expected] of [
+    ['', 'scale'],
+    ['?plan=launch', 'launch'],
+    ['?plan=team', 'team'],
+    ['?plan=team&plan=launch', 'scale'],
+    ['?plan=constructor', 'scale'],
+  ]) {
+    const wizard = await (await owner.get('/setup' + query)).text();
+    assert.match(wizard, new RegExp('<option value="' + expected + '" selected>'));
+  }
+  const member = await signIn('management', 'customer@one.test');
+  assert.doesNotMatch(await (await member.get('/')).text(), /href="\/setup/);
+  assert.equal((await member.get('/setup?plan=scale')).status, 403);
+});
+
+test('Navigation and queue counts only cover assigned admin tools and matching inquiries', async (t) => {
+  const { signIn, request } = release(t);
+  const sales = await signIn('admin', 'alice@one.test');
+  const ops = await signIn('admin', 'bo@two.test');
+  const mail = {
+    subject: 'general',
+    plan: '',
+    email: 'sender@one.test',
+    message: 'Need help with a page.',
+    website: '',
+  };
+  assert.equal((await request('site', '/contact', mail)).status, 201);
+  const home = await (await sales.get('/')).text();
+  assert.doesNotMatch(home, /href="\/(?:diagnostics|promotions|customers)/);
+  assert.match(home, /teams<\/small><\/span><strong>0<\/strong>/);
+  const panel = await (await ops.get('/')).text();
+  assert.match(panel, /teams<\/small><\/span><strong>1<\/strong>/);
+  assert.match(panel, /href="\/promotions/);
+  assert.doesNotMatch(panel, /href="\/diagnostics/);
+  assert.equal((await sales.get('/customers')).status, 403);
 });

@@ -9,6 +9,8 @@ const resources = {
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],
   'symbol.svg': ['../../website/assets/brand/uptimefinch-symbol-full.svg', 'image/svg+xml'],
+  'return.webp': ['../../website/assets/return.webp', 'image/webp'],
+  'refuge.webp': ['../../website/assets/refuge.webp', 'image/webp'],
   'ridge.webp': ['../../website/assets/alpine-finch.webp', 'image/webp'],
   'dm-sans.woff2': ['../../website/assets/fonts/dm-sans-latin-normal.woff2', 'font/woff2'],
   'dm-sans-ext.woff2': ['../../website/assets/fonts/dm-sans-latin-ext-normal.woff2', 'font/woff2'],
