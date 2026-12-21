@@ -6,6 +6,7 @@ import { release } from './support/release.ts';
 import { day, minute } from '../src/release/core.ts';
 import { locales, reader } from '../src/release/public.ts';
 import { getPage, publishOne, refreshOne, validate } from '../src/release/publication.ts';
+import { gauges } from '../src/release/diagnostics.ts';
 import { deliver } from '../src/release/mail.ts';
 const setup = {
   version: 1,
@@ -320,6 +321,10 @@ test('changing an approved host stops publication and stale drafts need review',
   );
   assert.doesNotMatch(await (await owner.get(url)).text(), /Uno/u);
   store.config.hosts!.splice(0, 1);
+  store.db.run('UPDATE pages SET verified=0,dirty=1 WHERE id=?', [id]);
+  assert.equal(await refreshOne(store), 'idle');
+  assert.ok(publishOne(store, dir));
+  assert.equal(gauges(store).dns_stale, 0);
   assert.equal((await readerApp.request('https://status.example.com')).status, 404);
   assert.equal((await owner.post('/manage', { ...item, version: '4' })).status, 403);
   assert.doesNotMatch(await (await owner.get(url + '&tab=design')).text(), /Publish changes/u);

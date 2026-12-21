@@ -127,9 +127,20 @@ export class Store {
           s.roles.every((r) => duties.includes(r))
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
-    this.db = new Database(file, [...migrationsForRelease, ...migrations], clock);
-    this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
     const stamp = this.hash('store', 'release');
+    const expected = [...migrationsForRelease, ...migrations];
+    this.db = new Database(file, expected, clock, (db) => {
+      const existing = db.all<{ version: number; name: string }>(
+        'SELECT version,name FROM schema_migrations ORDER BY version'
+      );
+      check(
+        existing.length > 0 &&
+          existing.every((entry, index) => entry.version === index + 1 && entry.name === expected[index]?.name),
+        503
+      );
+      check(db.get('SELECT 1 FROM authority WHERE id=1 AND stamp=?', [stamp]), 503);
+    });
+    this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
     this.db.exec('CREATE TABLE IF NOT EXISTS authority(id INTEGER PRIMARY KEY CHECK(id=1),stamp TEXT NOT NULL)');
     this.db.run('INSERT OR IGNORE INTO authority VALUES(1,?)', [stamp]);
     check(this.db.get('SELECT 1 FROM authority WHERE stamp=?', [stamp]), 503);

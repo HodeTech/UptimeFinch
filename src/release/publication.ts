@@ -196,8 +196,8 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
 }
 export async function refreshOne(store: Store) {
   const r = store.db.get<PageRecord>(
-    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
-    [store.now, store.now - day / 4, store.now - 15 * 60000]
+    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
+    [JSON.stringify(store.config.hosts ?? []), store.now, store.now - day / 4, store.now - 15 * 60000]
   );
   if (!r) return 'idle';
   const valid = await probe(store, r);

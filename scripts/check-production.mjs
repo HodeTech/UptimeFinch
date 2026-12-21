@@ -98,6 +98,12 @@ try {
   await start('reader');
   await start('writer');
   rmSync(dir + '/control/initialize');
+  assert.match((await get('writer/monitor', 'localhost', '/metrics')).text, /uptimefinch_writes_paused 1/u);
+  writeFileSync(dir + '/control/deploying', 'pending');
+  rmSync(dir + '/control/hold');
+  assert.equal((await get('writer/portals', 'uptimefinch.com', '/contact', 'bad=value')).status, 503);
+  writeFileSync(dir + '/control/hold', '');
+  rmSync(dir + '/control/deploying');
   const portal = 'writer/portals';
   const admin = await get(portal, 'admin.uptimefinch.com', '/signin');
   assert.match(admin.text, /Staff sign-in/);
@@ -157,6 +163,11 @@ try {
   assert.ok(logs.includes('management_help_read'));
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
   await stop(children.at(-1));
+  const future = new DatabaseSync(dir + '/state/platform.sqlite');
+  future.exec("INSERT INTO schema_migrations VALUES (4,'next-version','2030-01-01')");
+  future.close();
+  await assert.rejects(start('writer'));
+  assert.ok(children.at(-1).exitCode !== null);
   rmSync(dir + '/state/platform.sqlite');
   await assert.rejects(start('writer'));
   assert.ok(!existsSync(dir + '/state/platform.sqlite'));

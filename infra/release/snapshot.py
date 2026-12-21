@@ -10,6 +10,14 @@ source = sqlite3.connect("file:/var/lib/uf-writer/platform.sqlite?mode=ro", uri=
 dest = sqlite3.connect(target)
 try:
     source.backup(dest, pages=512, sleep=0.1)
+    dest.execute("PRAGMA trusted_schema=OFF")
+    baseline = dest.execute("SELECT name FROM schema_migrations WHERE version=1").fetchall()
+    authority = dest.execute("SELECT id,length(stamp) FROM authority").fetchall()
+    if baseline != [("finch-release",)] or authority != [(1,64)]:
+        raise ValueError("Unrecognized production authority")
+    required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
+    if not required.issubset({r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}):
+        raise ValueError("Missing production tables")
     if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise ValueError("Snapshot integrity check failed")
     if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:

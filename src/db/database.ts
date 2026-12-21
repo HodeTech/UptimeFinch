@@ -19,7 +19,7 @@ export class Database {
   private transactionDepth = 0;
   private savepointCounter = 0;
 
-  constructor(filePath: string, migrations: readonly Migration[], clock: Clock) {
+  constructor(filePath: string, migrations: readonly Migration[], clock: Clock, verifyExisting?: (db: Database) => void) {
     this.path = filePath;
     let existing = false;
     if (filePath !== ':memory:') {
@@ -42,6 +42,7 @@ export class Database {
       if (existing && migrations.length) {
         const version = this.get<{ name: string }>('SELECT name FROM schema_migrations WHERE version=1');
         if (version?.name !== migrations[0]?.name) throw new Error('unexpected SQLite schema');
+        verifyExisting?.(this);
       }
       if (filePath !== ':memory:') this.raw.exec('PRAGMA journal_mode = WAL;');
       runMigrations(this, migrations, clock);

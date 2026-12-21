@@ -1,6 +1,6 @@
 # CX33 delivery log
 
-**2026-12-21 · development · start c69a39b · target Master.** Resume here after any handoff. Work stays on development. The owner will review the PR before merge and deployment. Keep real domains, credentials, payment, staff, mail and host access out of repository data. [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
+**2026-12-21 · development · start c69a39b · target Master.** Resume here after any handoff. Work stays on development. The owner will review the PR before merge and deployment. Keep customer records, credentials, payment data, staff details and host access out of repository data. [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
 
 ## Procedure
 
@@ -10,7 +10,7 @@ For each step commit the implementation, run two fresh independent review rounds
 | --- | --- | --- |
 | S1 · Site, identity and contact | Consistent compact hero system and six finch scenes, price handoff, bilingual portal entry and help, verified accounts with MFA, private staff login, topic-routed inbox and durable mail. Prove invalid submissions, limits, claim, resolution, reopening and mail retry. | Both reviews complete |
 | S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Both reviews complete |
-| S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Pending |
+| S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Both reviews complete |
 
 ## Baseline and decisions
 
@@ -20,7 +20,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Continue with S3 packaging, observability and operations after S2 review.
+Complete final qualification, push development and open a PR against Master. Leave merge and production opening to the owner.
 
 ## S1 working record
 
@@ -45,3 +45,5 @@ S2 round one fixes ecd280b. Round two fixed DNS scheduling fairness and prompt w
 S2 second-round fixes 21af151. Implemented separate reader and writer units, a production-only build, verified archive, Caddy routing, restricted receiver, [operations and Relavium runbook](../runbooks/cx33-production.md), [purchasing report](../research/cx33-production.md), encrypted backup job, private diagnostics, request and mail correlation, metrics and alert rules. Retired manual preview dispatch. Local 226-test suite passed. The packaged Linux exercise passed without external network, including writer restart and independent reads. ShellCheck, actionlint and Caddy validation passed. No remote provisioning, real mail or rollout. Next run both S3 review rounds.
 
 S3 implementation acf1c63. Round one corrected first-use enrollment, recovery preparation, DNS reproof under hold, rollback and schema guards, confirmed external revision before unpausing, worker drain, missing hold storage, private error handling at Caddy, retries and first-error metrics. The network-disabled rehearsal now covers real local Caddy TLS, separate service users, offline backup recovery, delayed mail acknowledgement, first install, absent state, rollback and confirmation. Activation exercises use simulated systemd and curl. The local regression suites, coverage, Playwright and journey restart passed. Next run S3 round two and finish the documentation index.
+
+S3 first-round fixes 7ac4468. Round two found rollback pause persistence, incompatible migration history, invalid snapshot acceptance, staff input drift and monitoring gaps for paused writes and retired hosts. Added prefix checks before migrating, evidence for negative restarts, stricter snapshot and enrollment checks, restoration of rollback flags and a ten-minute pause alarm. The alert fired in an isolated rule exercise. Private GitHub billing declined the required-reviewer rule. Created the production environment with a Master-only branch policy. Deployment requires an exact merged SHA from the owner via manual dispatch and a repository enable switch. The switch, deployment credentials, actual server enrollment and opening remain outstanding. A new push to Master runs checks automatically.

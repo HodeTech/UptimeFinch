@@ -62,12 +62,13 @@ if [[ ! -s /var/lib/uf-writer/platform.sqlite ]]; then
     exit 1
   }
 fi
+if [[ -f $pending ]]; then cp "$pending" "$scratch/previous-pending"; fi
 printf 'pending\n' >"$pending"
 rollback() {
   trap - ERR INT TERM HUP
   if (( BASH_SUBSHELL > 0 )); then exit 1; fi
   set +e
-  touch "$hold"
+  touch "$hold" || exit 1
   systemctl stop uf-writer uf-reader
   if [[ -n $prior ]]; then
     switch_release "$prior" || exit 1
@@ -76,6 +77,11 @@ rollback() {
     if cmp -s "$prior/SCHEMA" "$dest/SCHEMA"; then systemctl start uf-writer; fi
   else
     rm -f "$base/current"
+  fi
+  if [[ -s $scratch/previous-pending && -n $prior ]] && grep -Eq "^${prior##*/} [a-f0-9]{64}$" "$scratch/previous-pending"; then
+    cp "$scratch/previous-pending" "$pending"
+  else
+    rm -f "$pending"
   fi
   echo 'Activation failed. Writes remain paused. Check schema compatibility before opening.' >&2
   exit 1

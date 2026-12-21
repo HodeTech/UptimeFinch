@@ -11,12 +11,12 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
    (SELECT count(*) FROM pages WHERE dirty=1) AS publication_backlog,
-   (SELECT count(*) FROM pages p JOIN platforms a ON a.domain=p.domain WHERE state='active' AND a.until>? AND verified<=?) AS dns_stale,
+   (SELECT count(*) FROM pages p JOIN platforms a ON a.domain=p.domain WHERE state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=?) AS dns_stale,
    (SELECT count(*) FROM contacts WHERE closed IS NULL) AS inquiries_open,
    (SELECT count(*) FROM pages WHERE state='submitted') AS applications_open,
    MAX(0,COALESCE((?- (SELECT min(due) FROM letters WHERE state='queued'))/1000,0)) AS mail_lag_seconds,
    MAX(0,COALESCE((?- (SELECT min(opened) FROM contacts WHERE closed IS NULL))/1000,0)) AS oldest_inquiry_seconds`,
-    [now, now - 86400000, now, now]
+    [JSON.stringify(store.config.hosts ?? []), now, now - 86400000, now, now]
   )!;
   return counts;
 }

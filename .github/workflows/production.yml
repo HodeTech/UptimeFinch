@@ -2,6 +2,11 @@ name: UptimeFinch · production
 
 on:
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full 40-character SHA of the reviewed development merge on Master
+        required: true
+        type: string
   pull_request:
     branches: [Master]
   push:
@@ -95,7 +100,9 @@ jobs:
   deploy:
     needs: build
     if: >-
-      github.event_name != 'pull_request' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.approved_sha == github.sha &&
+      github.actor == 'cemililik' && github.triggering_actor == 'cemililik' &&
       github.repository == 'HodeTech/UptimeFinch' &&
       github.ref == 'refs/heads/Master' &&
       vars.PRODUCTION_DEPLOY_ENABLED == 'true'

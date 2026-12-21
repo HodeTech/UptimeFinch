@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import sys
+import unicodedata
 
 if os.geteuid() != 0 or not sys.stdin.isatty():
     raise SystemExit("Use an interactive root terminal")
@@ -20,10 +21,21 @@ if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")
 seen = set()
 assigned = set()
+def valid_staff(person):
+    if not isinstance(person, dict) or set(person) != {"email", "name", "roles"}:
+        return False
+    email = person["email"]
+    name = person["name"]
+    if not isinstance(email, str) or not isinstance(name, str):
+        return False
+    person["name"] = name = unicodedata.normalize("NFC", name.strip())
+    return (len(email) <= 254 and ".." not in email and ".@" not in email and
+            re.fullmatch(r"[a-z0-9_+%-][a-z0-9._+%-]{0,63}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", email)
+            and 1 <= len(name.encode("utf-16-le")) // 2 <= 80 and
+            all(unicodedata.category(ch) not in {"Cc", "Cf", "Cs"} and ch != "\ufffd" for ch in name))
+
 for person in directory:
-    if (set(person) != {"email", "name", "roles"} or person["email"] in seen or
-            not re.fullmatch(r"[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z]{2,63}", person["email"]) or
-            not 1 <= len(person["name"]) <= 80 or not isinstance(person["roles"], list)
+    if (not valid_staff(person) or person["email"] in seen or not isinstance(person["roles"], list)
             or not person["roles"] or not set(person["roles"]) <= roles):
         raise ValueError("Invalid staff entry")
     seen.add(person["email"])
