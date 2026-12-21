@@ -29,6 +29,7 @@ def validate_release(stage):
 def quarantine(db):
     db.execute("CREATE TABLE recovery_hold (since INTEGER NOT NULL)")
     db.execute("INSERT INTO recovery_hold VALUES(unixepoch()*1000)")
+    db.execute("DELETE FROM projection_switch")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")

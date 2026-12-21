@@ -1,8 +1,10 @@
 # UptimeFinch · Current work
 
-**21 December 2026 · Next action [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity).** Freeze the candidate, identify stable publication and service IDs and begin the packaged subscription journey. This is a planning update. No new phase has been implemented or accepted.
+**21 December 2026 · Next action [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity).** Freeze the candidate, identify stable publication and service IDs and begin the packaged subscription journey. Local development in progress. Hosted acceptance remains open.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deffered-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
+
+**2026-12-21 · Messaging · In progress from `6b5ea4a`.** F01-01 will rehearse v3 mapping and interrupted readback. F01-02–05 follow together with controlled transport and independent withdrawal. [Decision and rollback](../decisions/15-subscriber-delivery.md). P1-UAT still requires a promoted revision.
 
 ## Where we stand
 

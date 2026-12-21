@@ -25,6 +25,7 @@ export interface Setup {
 }
 export interface Notice {
   stale?: Language[];
+  affected?: string[];
   id: number;
   kind: Kind;
   service: string;
@@ -33,6 +34,8 @@ export interface Notice {
   translations: Partial<Record<Language, string>>;
 }
 export interface Snapshot {
+  page?: string;
+  binding?: number;
   host: string;
   title: string;
   color: keyof typeof colors;
@@ -329,9 +332,11 @@ function renderReports(s: Snapshot, l: Language) {
   const latest = new Map<string, Notice>();
   const entries = new Map<string, Notice[]>();
   for (const n of s.items) {
-    if (n.kind !== 'notice' && !latest.has(n.service)) latest.set(n.service, n);
-    if (!entries.has(n.service)) entries.set(n.service, []);
-    entries.get(n.service)!.push(n);
+    for (const label of n.affected ?? [n.service]) {
+      if (n.kind !== 'notice' && !latest.has(label)) latest.set(label, n);
+      if (!entries.has(label)) entries.set(label, []);
+      entries.get(label)!.push(n);
+    }
   }
   const priority = (name: string) => kinds.indexOf(latest.get(name)?.kind ?? 'notice');
   const ordered = s.services.toSorted(
@@ -367,7 +372,7 @@ function renderReports(s: Snapshot, l: Language) {
     .join('');
   const report = (
     n: Notice
-  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n.service)}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
+  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n.affected?.join(' · ') ?? n.service)}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
     <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
   const remaining = s.items.filter((n) => n !== lead);
   const published = first?.at;
@@ -425,6 +430,11 @@ function validItems(s: Snapshot) {
         orderedNotice(s, n, i) &&
         kinds.includes(n.kind) &&
         s.services.includes(n.service) &&
+        (!n.affected ||
+          (Array.isArray(n.affected) &&
+            n.affected.includes(n.service) &&
+            new Set(n.affected).size === n.affected.length &&
+            n.affected.every((x) => s.services.includes(x)))) &&
         Number.isSafeInteger(n.at) &&
         n.at >= 0 &&
         Number.isSafeInteger(n.edited) &&
@@ -448,6 +458,24 @@ function validContent(s: Snapshot) {
     validItems(s)
   );
 }
+export function validSnapshot(snapshot: Snapshot, host: string) {
+  return (
+    ((snapshot.page === undefined && snapshot.binding === undefined) ||
+      (/^p[a-f0-9]{32}$/u.test(snapshot.page ?? '') &&
+        Number.isSafeInteger(snapshot.binding) &&
+        snapshot.binding! > 0)) &&
+    !(
+      snapshot.host !== host ||
+      !Number.isSafeInteger(snapshot.expires) ||
+      !Object.hasOwn(colors, snapshot.color) ||
+      !Array.isArray(snapshot.languages) ||
+      !snapshot.languages.includes(snapshot.primary) ||
+      new Set(snapshot.languages).size !== snapshot.languages.length ||
+      !snapshot.languages.every((l) => locales.includes(l)) ||
+      !validContent(snapshot)
+    )
+  );
+}
 function snapshots(directory: string) {
   const cache = new Map<string, Promise<Projection>>();
   return async (host: string) => {
@@ -461,17 +489,7 @@ function snapshots(directory: string) {
       if (cache.size >= 16) cache.delete(cache.keys().next().value!);
       entry = readFile(path, 'utf8').then((text) => {
         const snapshot = JSON.parse(text) as Snapshot;
-        if (
-          snapshot.host !== host ||
-          !Number.isSafeInteger(snapshot.expires) ||
-          !Object.hasOwn(colors, snapshot.color) ||
-          !Array.isArray(snapshot.languages) ||
-          !snapshot.languages.includes(snapshot.primary) ||
-          new Set(snapshot.languages).size !== snapshot.languages.length ||
-          !snapshot.languages.every((l) => locales.includes(l)) ||
-          !validContent(snapshot)
-        )
-          throw new Error('Invalid snapshot');
+        if (!validSnapshot(snapshot, host)) throw new Error('Invalid snapshot');
         return { snapshot, views: new Map<Language, Rendered>() };
       });
       cache.set(key, entry);
@@ -541,7 +559,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
         if (!view) {
           const html = renderSnapshot(s, language);
           const hash = createHash('sha256')
-            .update(JSON.stringify([host, s.version, s.expires, language, html]))
+            .update(JSON.stringify([host, s.binding, s.version, s.expires, language, html]))
             .digest('base64url');
           view = { html, tag: '"' + hash + '"' };
           views.set(language, view);

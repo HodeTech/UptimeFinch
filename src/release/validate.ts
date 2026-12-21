@@ -49,6 +49,19 @@ try {
       )
       .get()
   );
+  for (const invalid of [
+    `SELECT 1 FROM pages p LEFT JOIN page_identity i ON p.id=i.page LEFT JOIN host_claim h ON h.binding=i.binding WHERE p.state='active' AND
+      (h.host IS NOT p.host OR json_array_length(p.settings,'$.services')<>(SELECT count(*) FROM service s WHERE s.page=p.id AND retiredAt IS NULL)
+      OR EXISTS (SELECT value FROM json_each(p.settings,'$.services') EXCEPT SELECT label FROM service WHERE page=p.id AND retiredAt IS NULL))`,
+    `SELECT 1 FROM page_identity i WHERE visible<>coalesce((SELECT max(seq) FROM publication_receipt WHERE page=i.page),0)
+      OR allocated<>coalesce((SELECT max(seq) FROM publication_event WHERE page=i.page),0)`,
+    `SELECT 1 FROM notices n WHERE NOT EXISTS (SELECT 1 FROM publication_event e WHERE e.page=n.page AND e.eventId=n.id)`,
+    `SELECT 1 FROM publication_event e JOIN notices n ON n.id=e.eventId WHERE e.schemaVersion<>1 OR e.page<>n.page OR e.kind<>n.kind OR
+      NOT EXISTS(SELECT 1 FROM notices r WHERE r.page=e.page AND r.id=e.report) OR
+      json_array_length(e.scope)=0 OR EXISTS (SELECT value FROM json_each(e.scope) EXCEPT SELECT publicKey FROM notice_scope WHERE page=e.page AND notice=e.eventId)
+      OR EXISTS (SELECT publicKey FROM notice_scope WHERE page=e.page AND notice=e.eventId EXCEPT SELECT value FROM json_each(e.scope))`,
+  ])
+    check(!db.prepare(invalid).get());
   check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
   for (const [scope, sql] of [
     ['factor/', "SELECT id,factor AS sealed FROM principals WHERE portal='management'"],

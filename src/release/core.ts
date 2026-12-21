@@ -1,5 +1,6 @@
 import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
+import { auditLegacy, publicationSchema } from './identity.ts';
 import { commercial } from './schema.ts';
 import { networkKey } from '../web/network.ts';
 import type { Context, Hono } from 'hono';
@@ -131,6 +132,7 @@ export const migrationsForRelease = [
   initial,
   commercial,
   { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
+  publicationSchema,
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -208,6 +210,10 @@ export class Store {
           503
         );
         checkSchema(db, expected.slice(0, existing.length));
+        if (existing.length < 4) {
+          const { ambiguous, unmatched } = auditLegacy(db);
+          check(!ambiguous && !unmatched, 503);
+        }
         check(db.get('SELECT 1 FROM authority WHERE id=1 AND stamp=?', [stamp]), 503);
       },
       (db) => {

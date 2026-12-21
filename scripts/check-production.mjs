@@ -225,7 +225,7 @@ try {
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
   await stop(children.at(-1));
   const future = new DatabaseSync(dir + '/state/platform.sqlite');
-  future.exec("INSERT INTO schema_migrations VALUES (4,'next-version','2030-01-01','invalid')");
+  future.exec("INSERT INTO schema_migrations VALUES (999,'next-version','2030-01-01','invalid')");
   future.close();
   await assert.rejects(() => start('writer'));
   assert.ok(children.at(-1).exitCode !== null);

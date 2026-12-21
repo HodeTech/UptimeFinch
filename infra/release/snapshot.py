@@ -25,6 +25,8 @@ def copy_and_verify(source, dest):
         raise ValueError("Unrecognized production authority")
     required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
     required.update({"challenges","budget","members","notices","promotions"})
+    required.update({"host_claim", "page_identity", "service", "legacy_service", "notice_scope",
+                     "publication_event", "publication_receipt", "projection_switch", "publication_command"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables or not required.issubset(tables):
         raise ValueError("Missing production tables or recovery hold")

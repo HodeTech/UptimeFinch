@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { release } from './support/release.ts';
+import { Store, migrationsForRelease, day } from '../src/release/core.ts';
+import { Database } from '../src/db/database.ts';
+import { publishOne } from '../src/release/publication.ts';
+import { auditLegacy, services } from '../src/release/identity.ts';
+
+const settings = {
+  title: 'Example',
+  plan: 'team',
+  version: 1,
+  host: 'status.example.com',
+  primary: 'en',
+  languages: ['en'],
+  color: 'forest',
+  services: ['Web', 'API'],
+};
+function seed(db: Database, owner: string, now: number) {
+  db.run("INSERT INTO platforms VALUES('example.com',?,'team',?,?)", [owner, now + day, now + day]);
+  db.run(
+    "INSERT INTO pages(id,owner,domain,host,settings,state,proof,verified,updated,dirty) VALUES('p',?,'example.com',?,?,'active','proof',?,?,1)",
+    [owner, settings.host, JSON.stringify(settings), now, now]
+  );
+}
+test('preflight blocks ambiguous and missing legacy matches atomically, maps once without mailing history', (t) => {
+  const { store } = release(t);
+  const dir = mkdtempSync(tmpdir() + '/uf-v3-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = dir + '/db';
+  const v3 = migrationsForRelease.slice(0, 3);
+  const db = new Database(file, v3, store.clock);
+  db.run('INSERT INTO authority VALUES(1,?)', [store.hash('store', 'release')]);
+  db.run("INSERT INTO principals VALUES('a','management','a','x',0)");
+  seed(db, 'a', store.now);
+  db.run(
+    `INSERT INTO notices(page,service,kind,translations,at,edited) VALUES('p','Missing','incident','{"en":"Test"}',1,1)`
+  );
+  assert.equal(auditLegacy(db).unmatched, 1);
+  db.close();
+  assert.throws(() => new Store(file, store.config));
+  const retry = new Database(file, v3, store.clock);
+  assert.equal(retry.all('SELECT * FROM schema_migrations').length, 3);
+  retry.run("UPDATE notices SET service='Web'");
+  retry.run('UPDATE pages SET settings=?', [JSON.stringify({ ...settings, services: ['Web', 'WEB'] })]);
+  assert.equal(auditLegacy(retry).ambiguous, 1);
+  retry.close();
+  assert.throws(() => new Store(file, store.config));
+  const clean = new Database(file, v3, store.clock);
+  clean.run('UPDATE pages SET settings=?', [JSON.stringify(settings)]);
+  clean.close();
+  const upgraded = new Store(file, store.config);
+  const keys = services(upgraded, 'p');
+  assert.equal(keys.length, 2);
+  assert.equal(upgraded.db.get<{ notify: number }>('SELECT notify FROM publication_event')!.notify, 0);
+  upgraded.db.close();
+  const restart = new Store(file, store.config);
+  assert.deepEqual(services(restart, 'p'), keys);
+  restart.db.close();
+});
+test('explicit rename retains audience, replacement does not, interrupted file switch is receipted once', async (t) => {
+  const { store, signIn, advance } = release(t);
+  const owner = await signIn('management', 'owner@one.test');
+  store.config.hosts = [settings.host];
+  seed(store.db, owner.principal, store.now);
+  const dir = mkdtempSync(tmpdir() + '/uf-page-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [web] = services(store, 'p').filter((x) => x.label === 'Web');
+  assert.ok(web);
+  const write = (version: number, action: string, data: Record<string, string>) =>
+    owner.post('/manage', { id: 'p', version: String(version), action, ...data });
+  const message = {
+    service: 'Web',
+    kind: 'incident',
+    text_en: 'Network interruption',
+    notify: 'on',
+    operation: 'a'.repeat(24),
+  };
+  assert.equal((await write(1, 'publish', message)).status, 303);
+  assert.equal((await write(1, 'publish', message)).status, 303);
+  assert.equal((await write(1, 'publish', { ...message, text_en: 'Changed' })).status, 409);
+  assert.equal((await write(2, 'rename', { key: web.publicKey, label: 'Site' })).status, 303);
+  assert.equal(services(store, 'p').find((x) => x.label === 'Site')!.publicKey, web.publicKey);
+  assert.throws(() =>
+    publishOne(store, dir, () => {
+      throw Error('interrupted');
+    })
+  );
+  const text = readFileSync(dir + '/' + settings.host + '.json', 'utf8');
+  assert.equal(JSON.parse(text).items[0].service, 'Site');
+  assert.equal(store.db.all('SELECT * FROM publication_receipt').length, 0);
+  assert.equal(store.db.all('SELECT * FROM projection_switch').length, 1);
+  advance(60001);
+  publishOne(store, dir);
+  store.db.run('UPDATE pages SET dirty=1');
+  publishOne(store, dir);
+  assert.equal(store.db.all('SELECT * FROM publication_receipt').length, 1);
+  assert.equal(
+    (
+      await write(3, 'settings', {
+        ...settings,
+        services: 'Site\nAPI\nWeb',
+        version: '3',
+        languages: '',
+        show_en: 'on',
+      })
+    ).status,
+    303
+  );
+  assert.notEqual(services(store, 'p').find((x) => x.label === 'Web')!.publicKey, web.publicKey);
+});
