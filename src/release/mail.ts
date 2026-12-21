@@ -28,16 +28,31 @@ export function resend(key: string): Delivery {
     return response.status === 429 || response.status >= 500 ? 'retry' : 'held';
   };
 }
-export async function deliver(store: Store, send: Delivery) {
+export async function deliver(store: Store, send: Delivery,preferAccess=true) {
   const { db } = store;
   const job = db.get<Letter>(
-    `UPDATE letters SET attempts=attempts+1,due=? WHERE id=(SELECT id FROM letters WHERE state='queued' AND due<=? AND expires>? ORDER BY due LIMIT 1) RETURNING *`,
-    [store.now + minute, store.now, store.now]
+    `UPDATE letters SET attempts=attempts+1,due=? WHERE id=(SELECT id FROM letters WHERE state='queued' AND due<=? AND expires>? ORDER BY (kind='access')= ? DESC, due LIMIT 1) RETURNING *`,
+    [store.now + minute, store.now, store.now,Number(preferAccess)]
   );
   if (!job) return 'idle';
   let state = 'held';
-  const payload = store.open('mail/' + job.id, job.payload);
-  const [to] = JSON.parse(payload).to as string[];
+  let payload = '',
+    to = '';
+  try {
+    if (job.attempts <= 8) {
+      payload = store.open('mail/' + job.id, job.payload);
+      to = JSON.parse(payload).to[0];
+    }
+  } catch {
+    payload = '';
+  }
+  if (!payload || !to || store.hash('recipient', to) !== job.recipient) {
+    db.run("UPDATE letters SET state='held',payload=NULL WHERE id=? AND attempts=? AND state='queued'", [
+      job.id,
+      job.attempts,
+    ]);
+    return 'held';
+  }
   const ticket = db.get<{ role: Duty }>('SELECT role FROM contacts WHERE id=? AND closed IS NULL', [job.reference]);
   const challenge = db.get<{ email: string; portal: string }>(
     'SELECT * FROM challenges WHERE digest=? AND expires>? AND attempts<7 AND enrollment IS NULL',
@@ -57,12 +72,13 @@ export async function deliver(store: Store, send: Delivery) {
   }
   const delay = minute * 2 ** job.attempts;
   if (state === 'retry') state = job.attempts < 8 && store.now + delay < job.expires ? 'queued' : 'held';
-  db.transaction(() => {
-    db.run(
-      "UPDATE letters SET state=?,due=?,payload=CASE WHEN ?='queued' THEN payload ELSE NULL END WHERE id=? AND attempts=?",
-      [state, store.now + delay, state, job.id, job.attempts]
+  return db.transaction(() => {
+    const done = db.run(
+      "UPDATE letters SET state=?,due=?,payload=CASE WHEN ?='queued' THEN payload ELSE NULL END WHERE id=? AND attempts=? AND state='queued' AND due>? AND expires>?",
+      [state, store.now + delay, state, job.id, job.attempts, store.now, store.now]
     );
+    if (!done.changes) return 'stale';
     if (state === 'canceled' && job.kind === 'contact' && ticket) notifyStaff(store, job.reference);
+    return state;
   });
-  return state;
 }

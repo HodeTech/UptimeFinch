@@ -37,9 +37,10 @@ export function release(t: TestContext) {
     surface: 'management' | 'admin',
     email: string,
     plan = surface === 'management' ? 'team' : '',
-    previousKey?: string
+    previousKey?: string,
+    intent = ''
   ) {
-    const enter = await request(surface, '/access', { email, plan });
+    const enter = await request(surface, '/access', { email, plan, intent });
     assert.equal(enter.status, 200);
     const bound = enter.headers.get('set-cookie')!.split(';')[0]!;
     let code = '';

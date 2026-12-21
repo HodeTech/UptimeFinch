@@ -55,7 +55,7 @@ export function notifyStaff(store: Store, id: string) {
   if (!row) return;
   for (const staff of store.config.staff.filter((s) => s.roles.includes(row.role))) {
     if (
-      store.db.get("SELECT 1 FROM letters WHERE reference=? AND recipient=? AND state IN ('queued','accepted')", [
+      store.db.get("SELECT 1 FROM letters WHERE reference=? AND recipient=? AND (state<>'canceled' OR attempts>1)", [
         id,
         store.hash('recipient', staff.email),
       ])
@@ -80,7 +80,7 @@ export function receive(site: Hono, store: Store) {
       topic = field(data, 'subject') as Ticket['topic'],
       offer = field(data, 'plan');
     check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
-    const message = clean(field(data, 'message'), 3000, 10);
+    const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
     const [role] = topics[topic];
     store.limit('contact-mail', to, 4, 60 * minute);
     store.limit('contact-all', '', 120, 60 * minute);
@@ -185,7 +185,7 @@ export function inbox(app: Hono, store: Store) {
           'admin',
           label(r),
           link(c, '/inbox', tr('All inquiries', 'Tüm mesajlar')) +
-            `<section>${stamp(r)}<p>${esc(to)} · ${esc(r.plan)}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox', hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
+            `<section>${stamp(r)}<p>${esc(to)} · ${esc(r.plan)}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
  <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${log.map((e) => `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`).join('')}</section>`,
           user
         )
@@ -197,7 +197,7 @@ export function inbox(app: Hono, store: Store) {
     check(!cursor || /^\d{13}\.[\w-]{24}$/u.test(cursor));
     const order = back ? 'ASC' : 'DESC';
     const rows = db.all<Ticket>(
-      `SELECT id,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${cursor ? ' AND (opened,id) ' + (back ? '>' : '<') + ' (?,?)' : ''} ORDER BY opened ${order},id ${order} LIMIT 26`,
+      `SELECT id,role,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${cursor ? ' AND (opened,id) ' + (back ? '>' : '<') + ' (?,?)' : ''} ORDER BY opened ${order},id ${order} LIMIT 26`,
       [...user.roles, ...(cursor ? [Number(cursor.slice(0, 13)), cursor.slice(14)] : [])]
     );
     const more = rows.length > 25;

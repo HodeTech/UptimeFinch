@@ -98,11 +98,23 @@
   if (questions) searchable(questions);
   const contact = document.querySelector('#compose');
   if (contact) {
-    const requested = new URLSearchParams(location.search).get('plan');
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('plan');
     const select = contact.querySelector('#plan');
     if (requested && [...select.options].some(option => option.value === requested)) {
       select.value = requested;
       contact.querySelector('#subject').value = 'plans';
     }
+    const topic = contact.querySelector('#subject');
+    if ([...topic.options].some(option => option.value === params.get('topic'))) topic.value = params.get('topic');
+    function preserveChoices() {
+      document.querySelectorAll('.language a').forEach(link => {
+        const url = new URL(link.href);
+        url.search = new URLSearchParams({plan: select.value, topic: topic.value});
+        link.href = url.href;
+      });
+    }
+    contact.addEventListener('change', preserveChoices);
+    preserveChoices();
   }
 })();

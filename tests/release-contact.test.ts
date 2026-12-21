@@ -57,9 +57,11 @@ test('inbox checks role and current ownership, closures and reopens are traceabl
   const act = (action: string, version: string) => alice.post('/inbox', { id, action, version });
   assert.equal((await act('closed', '1')).status, 403);
   assert.equal((await act('claim', '1')).status, 303);
+  assert.match(await (await alice.get('/inbox')).text(), /Alice · In progress/u);
   assert.equal((await act('closed', '1')).status, 409);
   assert.equal((await act('waiting', '2')).status, 303);
   assert.equal((await act('closed', '3')).status, 303);
+  assert.match(await (await alice.get('/inbox?closed=1&lang=tr')).text(), /Alice · Kapandı/u);
   assert.equal((await act('working', '4')).status, 303);
   assert.equal((await act('closed', '5')).status, 303);
   assert.equal(await deliver(store, async () => 'accepted'), 'canceled');
@@ -98,6 +100,7 @@ test('eligible ownership, duty rotation and a fresh ticket after closure', async
   assert.equal((await act('waiting', '2')).status, 303);
   assert.match(await (await a.get('/inbox?id=' + id)).text(), /Resume/u);
   staff[0]!.roles = ['review'];
+  assert.match(await (await b.get('/inbox')).text(), /Unassigned · Waiting/u);
   assert.equal(await deliver(store, async () => 'held'), 'canceled');
   assert.equal(
     await deliver(store, async (_, body) => {
@@ -116,7 +119,8 @@ test('returning customer uses existing factor and a new sign-in replaces the ear
   const { signIn, advance } = release(t);
   const first = await signIn('management', 'customer@one.test');
   advance(minute);
-  const next = await signIn('management', 'customer@one.test', '', first.key);
+  const next = await signIn('management', 'customer@one.test', '', first.key, 'launch');
+  assert.match(await (await next.get('/signin?plan=launch')).text(), /name="intent" value="launch"/u);
   assert.equal((await first.get('/')).status, 401);
   assert.equal((await next.get('/')).status, 200);
   assert.equal(first.principal, next.principal);
@@ -138,4 +142,30 @@ test('mail adapter distinguishes provider acceptance, uncertain delivery and rej
     assert.equal(await send('same', '{}'), state);
     fake.mock.restore();
   }
+});
+test('ambiguous and damaged deliveries stay held even after a duty change', async (t) => {
+  const { store, staff, request, advance } = release(t);
+  staff[1]!.roles.push('sales');
+  await request('site', '/contact', message);
+  assert.equal(await deliver(store, async () => 'held'), 'held');
+  const pending = store.db.get<{ recipient: string }>("select recipient from letters where state='queued'")!;
+  staff.find((s) => store.hash('recipient', s.email) === pending.recipient)!.roles = ['review'];
+  assert.equal(await deliver(store, async () => 'accepted'), 'canceled');
+  assert.equal(await deliver(store, async () => 'accepted'), 'idle');
+  store.enqueue('contact', 'alice@one.test', 'unknown', 'a', 'b');
+  store.db.run("UPDATE letters SET payload='broken' WHERE state='queued'");
+  assert.equal(await deliver(store, async () => 'accepted'), 'held');
+  await request('site', '/contact', { ...message, message: 'another question' });
+  assert.equal(
+    await deliver(store, async () => {
+      advance(2 * minute);
+      return 'accepted';
+    }),
+    'stale'
+  );
+});
+test('plan intent on sign-in alone cannot enroll a new account', async (t) => {
+  const { request, store } = release(t);
+  assert.equal((await request('management', '/access', { email: 'new@one.test', intent: 'team' })).status, 200);
+  assert.equal(await deliver(store, async () => 'held'), 'idle');
 });

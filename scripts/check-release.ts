@@ -59,10 +59,7 @@ try {
   });
   async function layout() {
     await page.evaluate('document.fonts.ready');
-    assert.ok(
-      await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
-      new URL(page.url()).pathname
-    );
+    assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), new URL(page.url()).pathname);
   }
   async function submit(path: string) {
     await Promise.all([

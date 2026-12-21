@@ -8,7 +8,7 @@ For each step commit the implementation, run two fresh independent review rounds
 
 | Work | Acceptance | Progress |
 | --- | --- | --- |
-| S1 · Site, identity and contact | Consistent compact hero system and six finch scenes, price handoff, bilingual portal entry and help, verified accounts with MFA, private staff login, topic-routed inbox and durable mail. Prove invalid submissions, limits, claim, resolution, reopening and mail retry. | Started |
+| S1 · Site, identity and contact | Consistent compact hero system and six finch scenes, price handoff, bilingual portal entry and help, verified accounts with MFA, private staff login, topic-routed inbox and durable mail. Prove invalid submissions, limits, claim, resolution, reopening and mail retry. | Both reviews complete |
 | S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Pending |
 | S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Pending |
 
@@ -20,10 +20,12 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Start S1. Record implementation commit, reviews, checks and any external prerequisites before proceeding.
+Continue S2 after the S1 second-round corrections.
 
 ## S1 working record
 
 Implemented an allowlisted production site build, six compact scenes, real contact intake, scoped inbox with audit, encrypted queue and provider adapter. Portal email challenges bind to a browser and portal. Customers enroll an authenticator. Admin factors and duties require separate operator provisioning. The guide is searchable in both languages. Baseline checks passed on 208 application tests, 13 website checks and 48 local site layouts in Brave. The release service runner and private configuration are S3 work. No mail was sent.
 
 S1 implementation 93b133e. Round one reviewed identity and contact independently. Corrected native form origin handling, expired sessions, localization during verification, inquiry links across sign-in, ownership, resubmission after closure, notification duty changes, disabled offline forms and indexed pagination. Checks passed on 211 tests, 13 site checks and Brave at 375 px using isolated request interception. No provider traffic. Next run a fresh second round.
+
+Round one fixes 7ac1d19. Round two independently reviewed the UI, identity and mail systems. Corrected list ownership, mail lease completion, held jobs, queue priorities, plan intent, support topic, multilingual retry paths, MFA attempt budget, multiline input and list query cost. Brave, 13 site checks and 213 application tests passed. The S3 worker must vary priority so time-critical codes and other mail both progress. A production mail receipt, real staff setup and external reachability remain launch checks.

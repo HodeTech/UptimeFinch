@@ -30,6 +30,7 @@ interface Challenge {
   portal: Portal;
   email: string;
   plan: Plan | null;
+  register: number;
   ticket: string;
   proof: string;
   expires: number;
@@ -53,7 +54,7 @@ export function chooser(c: Context) {
     )
     .join('')}</div>`;
 }
-function start(c: Context, portal: Portal, offer?: Plan) {
+function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
   const tr = t(c);
   const staff = portal === 'admin';
   const heading = staff
@@ -75,7 +76,7 @@ function start(c: Context, portal: Portal, offer?: Plan) {
       c,
       portal,
       heading,
-      `${offer ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>` : ''}<p>${context}</p>${form(c, '/access', hidden('plan', offer ?? '') + hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') + input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') + button(tr('Email my code', 'Kod gönder')))}${staff ? '' : offer ? link(c, '/signin', tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın')) : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'))}`,
+      `${offer ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>` : ''}<p>${context}</p>${form(c, '/access', hidden('plan', offer ?? '') + hidden('intent', intent ?? '') + hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') + input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') + button(tr('Email my code', 'Kod gönder')))}${staff ? '' : offer ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın')) : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'))}`,
       undefined,
       true
     )
@@ -105,7 +106,7 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
       row.enrollment
         ? tr('Two-step verification', 'İki adımlı doğrulama')
         : tr('Check your email', 'E-postanızı kontrol edin'),
-      `${retry ? '<p role="alert">' + tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.') + '</p>' : ''}<div>${help}</div>${form(c, '/verify', input('code', tr('Verification code', 'Doğrulama kodu'), '', `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`) + button(tr('Verify', 'Doğrula')))}${link(c, row.plan ? '/signup?plan=' + row.plan : '/signin', tr('Start again', 'Tekrar başla'))}`,
+      `${retry ? '<p role="alert">' + tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.') + '</p>' : ''}<div>${help}</div>${form(c, '/verify' + (row.ticket ? '?id=' + row.ticket : row.plan ? '?plan=' + row.plan : ''), input('code', tr('Verification code', 'Doğrulama kodu'), '', `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`) + button(tr('Verify', 'Doğrula')))}${link(c, row.plan ? (row.register ? '/signup?plan=' : '/signin?plan=') + row.plan : '/signin' + (row.ticket ? '?ticket=' + row.ticket : ''), tr('Start again', 'Tekrar başla'))}`,
       undefined,
       true
     ),
@@ -115,7 +116,10 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
 export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
   const staff = portal === 'admin';
-  app.get('/signin', (c) => start(c, portal));
+  app.get('/signin', (c) => {
+    const key = c.req.query('plan');
+    return start(c, portal, undefined, !staff && key ? plan(key) : undefined);
+  });
   if (!staff)
     app.get('/signup', (c) => {
       const values = c.req.queries('plan');
@@ -128,6 +132,8 @@ export function access(app: Hono, store: Store, portal: Portal) {
     const f = await body(c, 1024),
       to = email(field(f, 'email')),
       offer = field(f, 'plan');
+    const intent = field(f, 'intent');
+    if (intent) check(!staff && !offer && plan(intent));
     if (offer) check(!staff && plan(offer));
     store.limit('access-email', to, 5);
     store.limit('access-all', 'mail', 120, minute);
@@ -137,7 +143,8 @@ export function access(app: Hono, store: Store, portal: Portal) {
     const row: Challenge = {
       portal,
       email: to,
-      plan: offer ? plan(offer) : null,
+      plan: offer || intent ? plan(offer || intent) : null,
+      register: Number(!!offer),
       ticket: staff && /^[\w-]{24}$/u.test(field(f, 'ticket')) ? field(f, 'ticket') : '',
       proof: store.hash(digest, code),
       attempts: 0,
@@ -149,15 +156,10 @@ export function access(app: Hono, store: Store, portal: Portal) {
       : !!offer || !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to]);
     db.transaction(() => {
       db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
-      db.run('INSERT INTO challenges(digest,portal,email,plan,ticket,proof,expires) VALUES (?,?,?,?,?,?,?)', [
-        digest,
-        portal,
-        to,
-        row.plan,
-        row.ticket,
-        allowed ? row.proof : '',
-        row.expires,
-      ]);
+      db.run(
+        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires) VALUES (?,?,?,?,?,?,?,?)',
+        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires]
+      );
       if (allowed)
         store.enqueue(
           'access',
@@ -212,11 +214,11 @@ export function access(app: Hono, store: Store, portal: Portal) {
       }
       const secret = !person && !existing ? generateTotpSecret() : undefined;
       row.enrollment = secret ? store.seal('join/' + digest, secret) : 'bound';
-      db.run("UPDATE challenges SET enrollment=?,proof='' WHERE digest=?", [row.enrollment, digest]);
+      db.run("UPDATE challenges SET enrollment=?,proof='',attempts=0 WHERE digest=?", [row.enrollment, digest]);
       return verifyScreen(c, portal, row, secret);
     }
     check(!staff || person, 403);
-    if (row.enrollment !== 'bound') check(!existing && !staff && row.plan, 409);
+    if (row.enrollment !== 'bound') check(!existing && !staff && row.register && row.plan, 409);
     const factor =
       person?.factor ??
       (row.enrollment === 'bound'

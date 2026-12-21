@@ -46,6 +46,7 @@ export function email(raw: string) {
   const value = raw.toLowerCase().trim();
   check(
     value.length <= 254 &&
+      !value.includes('.@') &&
       !value.includes('..') &&
       /^[a-z0-9_+%-][a-z0-9._+%-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$/u.test(
         value
@@ -69,7 +70,7 @@ const initial: Migration = {
   name: 'finch-release',
   sql: `
 CREATE TABLE principals(id TEXT PRIMARY KEY, portal TEXT NOT NULL,email TEXT NOT NULL,factor TEXT NOT NULL,counter INTEGER NOT NULL,UNIQUE(portal,email));
-CREATE TABLE challenges(digest TEXT PRIMARY KEY,portal TEXT,email TEXT,plan TEXT,ticket TEXT,proof TEXT,expires INTEGER,attempts INTEGER DEFAULT 0,enrollment TEXT);
+CREATE TABLE challenges(digest TEXT PRIMARY KEY,portal TEXT,email TEXT,plan TEXT,register INTEGER,ticket TEXT,proof TEXT,expires INTEGER,attempts INTEGER DEFAULT 0,enrollment TEXT);
 CREATE INDEX challenge_expiry ON challenges(expires);
 CREATE TABLE sessions(digest TEXT PRIMARY KEY,principal TEXT REFERENCES principals,csrf TEXT,issued INTEGER,expires INTEGER,plan TEXT);
 CREATE INDEX session_expiry ON sessions(expires);
@@ -85,7 +86,7 @@ CREATE TABLE contacts(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,topic TEXT,r
 CREATE UNIQUE INDEX active_contact ON contacts(fingerprint) WHERE closed IS NULL;
 CREATE INDEX contact_open ON contacts(opened DESC,id DESC,role,topic,assignee,state) WHERE closed IS NULL;
 CREATE INDEX contact_closed ON contacts(opened DESC,id DESC,role,topic,assignee,state,closed) WHERE closed IS NOT NULL;
-CREATE INDEX contact_retention ON contacts(closed);
+CREATE INDEX contact_retention ON contacts(closed) WHERE closed IS NOT NULL;
 `,
 };
 export class Store {
@@ -239,15 +240,19 @@ export function page(c: Context, surface: Surface, title: string, content: strin
   const params = new URLSearchParams(c.req.method === 'GET' ? new URL(c.req.url).search : '');
   params.set('lang', tr ? 'en' : 'tr');
   const alternate =
-    (c.req.method === 'GET' ? c.req.path : ['/access', '/verify'].includes(c.req.path) ? '/verify' : '/') +
-    '?' +
-    params;
+    surface === 'site'
+      ? tr
+        ? '/contact.html'
+        : '/iletisim.html'
+      : (c.req.method === 'GET' ? c.req.path : ['/access', '/verify'].includes(c.req.path) ? '/verify' : '/') +
+        '?' +
+        params;
   const nav = user
     ? link(c, '/', translate('Overview', 'Genel bakış')) +
       (surface === 'admin' ? '' : link(c, '/help', translate('Guide', 'Rehber'))) +
       form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user)
     : '';
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(url(c, '/'))}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(surface === 'site' ? (tr ? '/tr.html' : '/') : url(c, '/'))}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
   return (
     head +
@@ -260,6 +265,8 @@ export function protect(app: Hono, surface: Surface) {
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
     const signIn = surface !== 'site' && (code === 401 || code === 403);
+    const ticket = c.req.query('id') ?? '';
+    const intent = c.req.query('plan') ?? '';
     const message =
       code === 429
         ? tr('Too many requests. Please wait before trying again.', 'Çok fazla istek. Lütfen bekleyip tekrar deneyin.')
@@ -287,9 +294,11 @@ export function protect(app: Hono, surface: Surface) {
                 : '/contact.html'
               : signIn
                 ? '/signin' +
-                  (surface === 'admin' && c.req.path === '/inbox' && /^[\w-]{24}$/u.test(c.req.query('id') ?? '')
-                    ? '?ticket=' + c.req.query('id')
-                    : '')
+                  (surface === 'admin' && /^[\w-]{24}$/u.test(ticket)
+                    ? '?ticket=' + ticket
+                    : surface === 'management' && Object.hasOwn(PLANS, intent)
+                      ? '?plan=' + intent
+                      : '')
                 : '/',
             signIn ? tr('Sign in', 'Giriş yap') : tr('Return', 'Geri dön'),
             true
