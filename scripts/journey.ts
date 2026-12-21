@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { readdirSync, lstatSync, unlinkSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createAdaptorServer } from '@hono/node-server';
 import { createConfig } from '../src/config.ts';
@@ -54,7 +54,14 @@ if (action === 'sponsor') {
   runtime.stores.close();
   history.close();
 } else if (action === 'attest') {
-  ensure(id && domain && party && lineage && (result === 'pass' || result === 'failed' || result === 'pending'));
+  ensure(
+    process.argv.length === 9 &&
+      id &&
+      domain &&
+      party &&
+      lineage &&
+      (result === 'pass' || result === 'failed' || result === 'pending')
+  );
   apps.attest(id, Number(version), domain, party, lineage, result);
   console.log('Recorded synthetic evidence for the named revision.');
   runtime.stores.close();
@@ -112,6 +119,7 @@ if (action === 'sponsor') {
     else server.listen(port, '127.0.0.1');
     return server;
   });
+  let nextPurge = 0;
   let nextTick = 0;
   const worker = setInterval(() => {
     try {
@@ -126,6 +134,18 @@ if (action === 'sponsor') {
         pages.tick();
         ops.billing.reminders();
         runtime.retirement.finishPending();
+        if (Date.now() >= nextPurge) {
+          nextPurge = Date.now() + 60000;
+          ops.purge();
+          desk.purge();
+          for (const item of readdirSync(inbox, { withFileTypes: true })) {
+            if (!item.isFile() || !item.name.endsWith('.json')) continue;
+            const file = join(inbox, item.name);
+            const age = Date.now() - lstatSync(file).mtimeMs;
+            if (age > 600000 && (age > 30 * 86400000 || Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')), 'code')))
+              unlinkSync(file);
+          }
+        }
       }
     } catch {
       console.error('Pending local projection, reminder or withdrawal.');

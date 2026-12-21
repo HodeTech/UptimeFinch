@@ -1,6 +1,6 @@
 # Production engineering evidence
 
-**2026-12-21 Istanbul · 2026-12-20 UTC · development.** Local engineering started from `9ed8b02`. The four deliveries below support [A1–A5](production-architecture.md). Each had two independent rounds with two new reviewers in each round. No phase has reached its production exit. The [commercial checklist](commercial-readiness.md#delivery-phases) retains 19 open rows. The [previous deployment record](../reviews/helsinki-uat-2026-12-20.md) still identifies the fixed test release as `ec6216f`. No new deployment or provider change was made.
+**2026-12-21 Istanbul · development.** Local engineering started from `9ed8b02`. The four deliveries below support [A1–A5](production-architecture.md). Each had two independent rounds with two new reviewers in each round. No phase has reached its production exit. The [commercial checklist](commercial-readiness.md#delivery-phases) retains 19 open rows. The [previous deployment record](../reviews/helsinki-uat-2026-12-20.md) still identifies the fixed test release as `ec6216f`. No new deployment or provider change was made.
 
 ## What can run now
 

@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { jsx } from 'hono/jsx';
 import { escapeHtml as esc } from '../web/html.ts';
 import { field, hidden } from '../web/staff-session.ts';
+import { ContractError } from '../domain/contracts.ts';
 import { AppError } from '../lib/errors.ts';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
@@ -28,13 +29,13 @@ interface Sidebar {
   meta?: string;
 }
 export const input = (name: string, title: string, value = '', attrs = 'required') =>
-  `<label>${esc(title)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+  `<label>${esc(title)}<input name="${esc(name)}" value="${esc(value)}" ${attrs}></label>`;
 export const submit = (text: string, action = '', secondary = false) => {
-  const attrs = action ? `name="action" value="${action}"` : '';
+  const attrs = action ? `name="action" value="${esc(action)}"` : '';
   return `<button ${attrs} class="${secondary ? 'secondary' : ''}">${esc(text)}</button>`;
 };
 export const select = (name: string, title: string, items: Record<string, string>, current = '') =>
-  `<label>${esc(title)}<select name="${name}"${Object.hasOwn(items, '') ? ' required' : ''}>${Object.entries(items)
+  `<label>${esc(title)}<select name="${esc(name)}"${Object.hasOwn(items, '') ? ' required' : ''}>${Object.entries(items)
     .map(([key, value]) => `<option value="${esc(key)}" ${key === current ? 'selected' : ''}>${esc(value)}</option>`)
     .join('')}</select></label>`;
 const formatTime = (lang: string, at: number, zone = 'UTC') =>
@@ -123,7 +124,7 @@ export function view(c: Context, csrf = '', staff = false) {
 export type View = ReturnType<typeof view>;
 function errorStatus(error: Error) {
   if (error instanceof AppError) return error.status;
-  return error instanceof RangeError ? 422 : 503;
+  return error instanceof RangeError || error instanceof ContractError ? 422 : 503;
 }
 function errorMessage(status: number, t: View['t']) {
   switch (status) {

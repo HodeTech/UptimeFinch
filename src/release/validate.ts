@@ -1,0 +1,65 @@
+import { readFileSync, lstatSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { verifyMigrations } from '../db/database.ts';
+import { parseStrictJson } from '../lib/strict-json.ts';
+import { check, productionStaff, Store, migrationsForRelease, type Settings } from './core.ts';
+
+const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
+check(dir.startsWith('/'));
+const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 6) as Settings;
+productionStaff(config.staff);
+const key = new Store(':memory:', config);
+const file = 'platform.sqlite';
+check(lstatSync(file).isFile());
+for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(file + suffix, { throwIfNoEntry: false }));
+const db = new DatabaseSync(file, { readOnly: true });
+try {
+  verifyMigrations(db, migrationsForRelease, true);
+  const schema = "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
+  check(JSON.stringify(db.prepare(schema).all()) === JSON.stringify(key.db.all(schema)));
+  check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
+  check(
+    db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
+      !db.prepare('PRAGMA foreign_key_check').get()
+  );
+  check(
+    !db
+      .prepare(
+        "SELECT 1 FROM pages p LEFT JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND (a.owner IS NOT p.owner OR json_extract(p.settings,'$.host') IS NOT p.host OR json_extract(p.settings,'$.plan') IS NOT a.plan)"
+      )
+      .get()
+  );
+  check(
+    !db
+      .prepare(
+        'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain WHERE t.started IS NULL OR a.trialEnd<>t.started+1296000000'
+      )
+      .get()
+  );
+  check(
+    !db
+      .prepare(
+        'SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain WHERE a.owner IS NOT g.principal OR a.until<>g.until'
+      )
+      .get()
+  );
+  check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
+  for (const [scope, sql] of [
+    ['factor/', "SELECT id,factor AS sealed FROM principals WHERE portal='management'"],
+    [
+      'join/',
+      "SELECT digest AS id,enrollment AS sealed FROM challenges WHERE enrollment IS NOT NULL AND enrollment<>'bound'",
+    ],
+    ['contact/', 'SELECT id,body AS sealed FROM contacts'],
+    ['mail/', 'SELECT id,payload AS sealed FROM letters WHERE payload IS NOT NULL'],
+  ] as const) {
+    for (const row of db.prepare(sql).iterate()) {
+      const value = key.open(scope + String(row.id), String(row.sealed));
+      if (scope === 'factor/' || scope === 'join/') check(/^[A-Z2-7]{32}$/u.test(value));
+      else check(JSON.parse(value));
+    }
+  }
+} finally {
+  db.close();
+  key.db.close();
+}

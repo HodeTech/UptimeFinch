@@ -62,6 +62,7 @@ const ref = () => 'UF-1042 · Sürüm ' + sample.revision;
 
 function start() {
   sample = initial();
+  if(selected && chosen.length===1)sample.plan=selected;
   layout('application','Başvuru sahibi','Deneme başlamadı','01 / 04 · Paket','Bir paket seçin.',
     'Her pakette 15 gün ücretsiz deneme. Süreniz, onaylanan çalışma alanınız hazır olduğunda başlar.');
   const group = element('div','choices');

@@ -149,7 +149,7 @@ function directory(
     ending: t('Ending', 'Yenilenmeyecek'),
     grace: t('Grace', 'Ek süre'),
     sponsored: t('Sponsored', 'Sponsorlu'),
-    ...Object.fromEntries([1, 3, 7, 30].map((n) => [n, n + t(' days', ' gün')])),
+    ...Object.fromEntries([1, 3, 7, 30].map((n) => [n, n + t(n === 1 ? ' day' : ' days', ' gün')])),
   };
   const filters = area === 'finance' ? { ...options, failed: t('Payment failed', 'Ödeme hatası') } : options;
   ensure(Object.hasOwn(filters, filter));
@@ -164,7 +164,8 @@ function directory(
     WHERE a.id>? AND (?='' OR instr(uf_search(a.id||' '||a.domain||' '||u.company),?)>0))
     SELECT id,company,domain FROM scopes WHERE ?='all' OR state=? OR
       (?>0 AND state<>'closed' AND until_ms>? AND until_ms<=?) OR
-      (?='failed' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=scopes.id AND o.status='failed'))
+      (?='failed' AND EXISTS(SELECT 1 FROM invoice_accounts ia JOIN orders o USING(invoice)
+        WHERE ia.id=scopes.id AND o.status='failed'))
     ORDER BY id LIMIT 26`,
     [
       ops.now,
@@ -203,8 +204,8 @@ function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset:
   const { t } = ui;
   const queue = ops.db.all<Pick<Ticket, 'ticket' | 'priority' | 'category' | 'agent' | 'access_until' | 'changed'>>(
     `SELECT ticket,priority,category,agent,access_until,changed FROM cases
-    WHERE (agent IS NULL OR agent=? OR access_until<=?) AND (category<>'billing' OR ?)
-    ORDER BY state='closed',priority='urgent' DESC,changed,ticket LIMIT 26 OFFSET ?`,
+    WHERE state<>'closed' AND (agent IS NULL OR agent=? OR access_until<=?) AND (category<>'billing' OR ?)
+    ORDER BY priority='urgent' DESC,changed,ticket LIMIT 26 OFFSET ?`,
     [s.userId, ops.now, Number(ops.financialSupport?.(s.userId) ?? false), offset]
   );
   return (
@@ -219,14 +220,18 @@ function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset:
   );
 }
 function reviewSeat(desk: Desk, ops: Operations, request: string, action: string, actor: string, grantId: string) {
-  ensure(ops.needsWitness(ops.pending(request)), 403);
+  const pending = ops.pending(request);
+  ensure(!pending.approver && ops.needsWitness(pending), 403);
   if (action === 'seat-propose') {
-    desk.db.run('INSERT OR REPLACE INTO seat_reviews VALUES(?,?,?,?)', [
+    ensure(desk.db.run(`INSERT INTO seat_reviews VALUES(?,?,?,?)
+      ON CONFLICT(request) DO UPDATE SET actor=excluded.actor,grant_id=excluded.grant_id,expires=excluded.expires
+      WHERE expires<=?`, [
       request,
       actor,
       grantId,
       desk.now + 15 * minute,
-    ]);
+      desk.now,
+    ]).changes, 409);
     return;
   }
   const r = desk.db.get<{ actor: string; grant_id: string }>(
@@ -240,24 +245,19 @@ function reviewSeat(desk: Desk, ops: Operations, request: string, action: string
       desk.access.matchesGrant(r.actor, r.grant_id, PLATFORM_SCOPE, 'org_admin'),
     403
   );
-  desk.db.run('INSERT OR REPLACE INTO witnessed_seats VALUES(?,?,?,?,?)', [
-    request,
-    r.actor,
-    r.grant_id,
-    actor,
-    grantId,
-  ]);
-  ops.witness(request, r.actor, actor);
+  // The witness grant references and invitation decision commit in the same registry.
+  ops.db.transaction(() => {
+    ops.witness(request, r.actor, actor);
+    ops.db.run('INSERT INTO witnessed_seats VALUES(?,?,?,?,?)', [request, r.actor, r.grant_id, actor, grantId]);
+  });
+  desk.db.run('DELETE FROM seat_reviews WHERE request=?', [request]);
 }
 
 export function portfolio(ops: Operations, desk: Desk) {
   ops.db.raw.function('uf_search', { deterministic: true }, (value) => searchKey(String(value)));
-  desk.db.exec(
-    'CREATE TABLE IF NOT EXISTS witnessed_seats(request TEXT PRIMARY KEY,reviewer TEXT,first_grant TEXT,approver TEXT,second_grant TEXT)'
-  );
   ops.financialSupport = (actor) => authorized(desk, actor, 'support') && authorized(desk, actor, 'finance');
   ops.verifyWitness = (request, reviewer, approver) => {
-    const pair = desk.db.get<{ first_grant: string; second_grant: string }>(
+    const pair = ops.db.get<{ first_grant: string; second_grant: string }>(
       'SELECT * FROM witnessed_seats WHERE request=? AND reviewer=? AND approver=?',
       [request, reviewer, approver]
     );
@@ -269,9 +269,6 @@ export function portfolio(ops: Operations, desk: Desk) {
       desk.access.matchesGrant(approver, pair.second_grant, PLATFORM_SCOPE, 'org_admin')
     );
   };
-  desk.db.exec(
-    'CREATE TABLE IF NOT EXISTS seat_reviews(request TEXT PRIMARY KEY,actor TEXT,grant_id TEXT,expires INTEGER)'
-  );
   return {
     mount(app: Hono, user: (c: Context) => StaffSession, managed = false) {
       app.get('/office', (c) => {

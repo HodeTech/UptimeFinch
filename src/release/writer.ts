@@ -1,6 +1,6 @@
 import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
-import { check, Store, type Settings, type Surface, origins } from './core.ts';
+import { check, productionStaff, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals } from './app.ts';
 import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
@@ -8,9 +8,9 @@ import { gauges } from './diagnostics.ts';
 
 const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
-const { staff, secret, from, mailKey } = config('production.json') as Settings & { mailKey: string };
+const { staff, secret, from, mailKey, customers = [] } = config('production.json') as Settings & { mailKey: string };
 check(typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com'));
-check(staff.some((s) => s.roles.includes('operations')) && staff.some((s) => s.roles.includes('review')));
+productionStaff(staff);
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -19,7 +19,7 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
-const store = new Store(database, { staff, secret, from, hosts });
+const store = new Store(database, { staff, secret, from, hosts, customers });
 const db = store.db;
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
@@ -33,10 +33,15 @@ await bind('portals', (req) => {
     return metrics.observe(
       surface + '_paused_write',
       () =>
-        new Response('Maintenance · UptimeFinch', {
-          status: 503,
-          headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
-        })
+        new Response(
+          new URL(req.url).searchParams.get('lang') === 'tr'
+            ? 'UptimeFinch bakımda. Lütfen bir dakika sonra tekrar deneyin.'
+            : 'UptimeFinch maintenance. Try again in one minute.',
+          {
+            status: 503,
+            headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+          }
+        )
     );
   return metrics.route(surface, apps[surface], req);
 });

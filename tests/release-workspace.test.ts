@@ -41,7 +41,13 @@ async function workspace(t: TestContext) {
     assert.equal(response.status, 303);
     return new URL(response.headers.get('location')!, 'https://example.com').searchParams.get('id')!;
   }
-  const approve = (id: string, version = '1') => reviewer.post('/reviews', { action: 'approve', id, version });
+  const approve = async (id: string, version = '1') => {
+    const fields = { action: 'approve', id, version };
+    const first = await reviewer.post('/reviews', fields);
+    if (first.status !== 303) return first;
+    assert.equal(getPage(store, id).r.state, 'submitted');
+    return operator.post('/reviews', fields);
+  };
   const activate = async (host = setup.host, actor = owner) => {
     const id = await apply(host, actor);
     assert.equal((await approve(id)).status, 303);
@@ -170,7 +176,13 @@ test('permission checks, complete visible languages, atomic publication and inde
   assert.equal((await post('6', 'remove', { principal: other.principal })).status, 303);
   assert.equal((await other.get('/page?id=' + id)).status, 403);
   assert.ok(publishOne(store, dir));
-  const rendered = { en: 'Impact &lt;b&gt;here&lt;/b&gt;', tr: item.text_tr, de: 'Störung', fr: item.text_fr, es: 'Interrupción' };
+  const rendered = {
+    en: 'Impact &lt;b&gt;here&lt;/b&gt;',
+    tr: item.text_tr,
+    de: 'Störung',
+    fr: item.text_fr,
+    es: 'Interrupción',
+  };
   for (const l of locales) {
     const text = await (await read.request(url + '?lang=' + l)).text();
     assert.ok(text.includes('<html lang="' + l + '">'));
@@ -183,7 +195,7 @@ test('permission checks, complete visible languages, atomic publication and inde
   store.config.prove = async () => false;
   advance(day);
   assert.equal(await refreshOne(store), 'unconfirmed');
-  assert.equal((await read.request(url)).status, 404);
+  assert.equal((await read.request(url)).status, 503);
 });
 const offer = {
   action: 'issue',
@@ -329,7 +341,7 @@ test('changing an approved host stops publication and stale drafts need review',
     (await readerApp.request('https://status.example.com', { headers: { host: 'STATUS.EXAMPLE.COM:443' } })).status,
     200
   );
-  assert.doesNotMatch(await (await owner.get(url)).text(), /Uno/u);
+  assert.match(await (await owner.get(url)).text(), /Uno/u);
   store.config.hosts!.splice(0, 1);
   store.db.run('UPDATE pages SET verified=0,dirty=1 WHERE id=?', [id]);
   assert.equal(await refreshOne(store), 'idle');
@@ -382,4 +394,88 @@ test('additional pages show the existing plan and a preview cannot outlive fresh
   advance(9 * minute);
   const quote = await preview(code);
   assert.match(await quote.text(), /00:10:00 UTC/u);
+});
+
+test('one current decision per independent reviewer, shared domain proof, durable customer-platform consumption', async (t) => {
+  const { apply, activate, operator, reviewer, db, store, advance } = await workspace(t);
+  const id = await apply(),
+    vote = { id, version: '1', action: 'approve' };
+  assert.equal((await reviewer.post('/reviews', vote)).status, 303);
+  assert.equal((await reviewer.post('/reviews', vote)).status, 409);
+  assert.equal(db.all('SELECT * FROM trial_history').length, 0);
+  assert.equal((await operator.post('/reviews', vote)).status, 303);
+  const second = await activate('other.example.com');
+  assert.equal(getPage(store, second).r.proof, getPage(store, id).r.proof);
+  assert.equal(db.all('SELECT * FROM trial_history').length, 1);
+  const next = await apply('status.example.org');
+  const alias = store.config.customers!.find((x) => x.email === 'owner@one.test' && x.domain === 'example.org')!;
+  alias.platform = 'example.com';
+  const other = { ...vote, id: next };
+  assert.equal((await reviewer.post('/reviews', other)).status, 303);
+  assert.equal((await operator.post('/reviews', other)).status, 409);
+  assert.equal(getPage(store, next).r.state, 'submitted');
+  advance(10 * minute);
+  assert.equal((await operator.post('/reviews', other)).status, 401);
+});
+
+test('one damaged projection cannot starve another and fresh validators respect expiry, removal and reader budgets', async (t) => {
+  const { activate, store, db, advance } = await workspace(t);
+  const a = await activate(),
+    b = await activate('status.example.org');
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  db.run("UPDATE pages SET settings='broken',updated=0 WHERE id=?", [a]);
+  assert.throws(() => publishOne(store, dir));
+  assert.equal(gauges(store).publication_retrying, 1);
+  assert.ok(publishOne(store, dir));
+  assert.equal(getPage(store, b).r.dirty, 0);
+  const app = reader(dir, store.clock, store.config.hosts);
+  const url = 'https://status.example.org/';
+  const first = await app.request(url);
+  const tag = first.headers.get('etag');
+  assert.ok(tag);
+  assert.equal((await app.request(url, { headers: { 'if-none-match': tag } })).status, 304);
+  assert.equal((await app.request('https://status.example.com/')).status, 503);
+  assert.equal((await app.request(url + 'missing')).headers.get('cache-control'), 'no-store');
+  const burst = await Promise.all(Array.from({ length: 45 }, () => app.request(url)));
+  assert.ok(burst.some((resp) => resp.status === 429));
+  advance(day);
+  const expired = await app.request(url, { headers: { 'x-real-ip': '192.0.2.4', 'if-none-match': tag } });
+  assert.equal(expired.status, 503);
+  assert.equal(expired.headers.get('x-status-state'), 'unknown');
+  assert.equal(expired.headers.get('cache-control'), 'no-store');
+  rmSync(dir + '/status.example.org.json');
+  assert.equal((await app.request(url, { headers: { 'x-real-ip': '192.0.2.4' } })).status, 503);
+});
+
+test('private translations survive a correction but cannot go live without confirmation', async (t) => {
+  const { activate, owner } = await workspace(t);
+  const id = await activate();
+  const message = {
+    id,
+    action: 'publish',
+    service: 'API',
+    kind: 'notice',
+    text_tr: 'Merhaba',
+    text_en: 'Hi',
+    text_de: 'Hallo',
+  };
+  const post = (version: string, fields: Record<string, string>) => owner.post('/manage', { id, version, ...fields });
+  assert.equal((await post('2', message)).status, 303);
+  const change = { ...message, action: 'correct', notice: '1', text_en: 'Hello' };
+  assert.equal((await post('3', change)).status, 303);
+  const enable = {
+    ...setup,
+    id,
+    version: '4',
+    action: 'settings',
+    languages: '',
+    services: 'API\nWeb',
+    show_de: 'on',
+    show_tr: 'on',
+    show_en: 'on',
+  };
+  assert.equal((await post('4', enable)).status, 422);
+  assert.equal((await post('4', { ...change, confirm_de: 'on' })).status, 303);
+  assert.equal((await post('5', { ...enable, version: '5' })).status, 303);
 });

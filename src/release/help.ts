@@ -9,8 +9,8 @@ export function help(c: Context, store: Store) {
       'access',
       tr('Account and access', 'Hesap ve giriş'),
       tr(
-        'Choose your plan, enter your work email and use the eight-digit code within ten minutes in the same browser. On first sign-in scan the QR code with your authenticator and enter the six-digit code. Keep the manual key in a secure location.',
-        'Paketinizi seçin, iş e-postanızı girin ve sekiz haneli kodu on dakika içinde aynı tarayıcıda kullanın. İlk girişte QR kodunu doğrulayıcınıza okutun ve altı haneli kodu girin. Elle kurulum anahtarını güvenli yerde saklayın.'
+        'Use your invitation to choose a plan, enter your verified work email and use the eight-digit code within ten minutes in the same browser. On first sign-in scan the QR code with your authenticator and enter the six-digit code. Keep the manual key in a secure location.',
+        'Davetinizle paketinizi seçin, doğrulanmış iş e-postanızı girin ve sekiz haneli kodu on dakika içinde aynı tarayıcıda kullanın. İlk girişte QR kodunu doğrulayıcınıza okutun ve altı haneli kodu girin. Elle kurulum anahtarını güvenli yerde saklayın.'
       ),
       tr(
         'If the email is missing, check spam and the address before requesting another code. Sync your device clock if an authenticator code fails. Signing in again ends the previous session. Never send a verification code to support.',
@@ -33,8 +33,8 @@ export function help(c: Context, store: Store) {
       'domain',
       tr('DNS and review', 'DNS ve inceleme'),
       tr(
-        'Copy the ownership TXT record from the application to your DNS provider. Keep existing records. Wait for DNS propagation. The reviewer checks ownership and the scope of the application. You can correct your request during review. A correction requires another review.',
-        'Başvurudaki sahiplik TXT kaydını DNS sağlayıcınıza ekleyin. Mevcut kayıtları koruyun. DNS yayılımını bekleyin. Yetkili başvurunun kapsamını ve alan adı sahipliğini kontrol eder. İnceleme sırasında başvurunuzu düzeltebilirsiniz. Her düzeltme yeniden incelenir.'
+        'Copy the ownership TXT record from the application to your DNS provider. Keep existing records. Wait for DNS propagation. Two independent reviewers check ownership and the scope of the application. You can correct your request during review. A correction requires another review.',
+        'Başvurudaki sahiplik TXT kaydını DNS sağlayıcınıza ekleyin. Mevcut kayıtları koruyun. DNS yayılımını bekleyin. İki ayrı yetkili başvurunun kapsamını ve alan adı sahipliğini kontrol eder. İnceleme sırasında başvurunuzu düzeltebilirsiniz. Her düzeltme yeniden incelenir.'
       ),
       tr(
         'Domain changes and HTTPS activation require operator coordination. Check the public address from a separate network before linking it from your product. Contact support before moving or retiring a domain.',

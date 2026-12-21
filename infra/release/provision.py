@@ -26,9 +26,15 @@ roles = {"sales", "support", "integrations", "review", "promotions", "operations
 if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")
 seen = set()
+identities = set()
+certificates = set()
 assigned = set()
 def valid_staff(person):
-    if not isinstance(person, dict) or set(person) != {"email", "name", "roles"}:
+    if not isinstance(person, dict) or set(person) != {"email", "name", "roles", "identity", "certificate"}:
+        return False
+    if (not isinstance(person["identity"], str) or not re.fullmatch(r"[a-z0-9_-]{3,64}", person["identity"])
+            or not isinstance(person["certificate"], str) or not re.fullmatch(r"[a-f0-9]{64}", person["certificate"])
+            or person["identity"] in identities or person["certificate"] in certificates):
         return False
     email = person["email"]
     name = person["name"]
@@ -41,13 +47,17 @@ def valid_staff(person):
             all(unicodedata.category(ch) not in {"Cc", "Cf", "Cs"} and ch != "\ufffd" for ch in name))
 
 for person in directory:
-    if (not valid_staff(person) or person["email"] in seen or not isinstance(person["roles"], list)
+    if (not valid_staff(person) or "+" in person["email"] or person["email"] in seen or not isinstance(person["roles"], list)
             or not person["roles"] or not all(isinstance(role, str) and role in roles for role in person["roles"])
             or len(set(person["roles"])) != len(person["roles"])):
         raise ValueError("Invalid staff entry")
+    identities.add(person["identity"])
+    certificates.add(person["certificate"])
     seen.add(person["email"])
     assigned.update(person["roles"])
     person["factor"] = base64.b32encode(secrets.token_bytes(20)).decode()
+if sum("review" in person["roles"] for person in directory) < 2:
+    raise ValueError("Two independent reviewers required")
 if roles - {"promotions"} - assigned:
     raise ValueError("Missing mandatory duties")
 key = getpass.getpass("Resend sending key: ")

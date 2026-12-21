@@ -42,12 +42,12 @@ export function createRuntime(config: AppConfig) {
   let nextCleanup = 0;
   let nextRetention = 0;
   const failures = new Map<string, number>();
-  function failure(envId: string, id: string, action: string) {
-    const key = `${envId}:${id}`;
+  function failure(envId: string, id: string, action: string, pageId?: string) {
+    const key = `${envId}:${id}:${pageId ?? ''}`;
     if (config.clock() < (failures.get(key) ?? 0)) return;
     failures.set(key, config.clock() + 60_000);
-    audit.record({ scope: envId ? { envId } : {}, actor: { type: 'system', id }, action,
-      targetType: envId ? 'environment' : 'registry', targetId: envId || 'registry', outcome: 'denied' }, 'registry');
+    audit.record({ scope: envId ? { envId, pageId } : {}, actor: { type: 'system', id }, action,
+      targetType: pageId ? 'page' : envId ? 'environment' : 'registry', targetId: pageId || envId || 'registry', outcome: 'denied' }, 'registry');
   }
   function flushProjections(): void {
     const now = config.clock();
@@ -58,7 +58,7 @@ export function createRuntime(config: AppConfig) {
     const retention = now >= nextRetention;
     if (retention) {
       nextRetention = now + 3_600_000;
-      try { audit.retain(); } catch { failure('', 'retention', 'retention.unavailable'); }
+      try { audit.retain(); archives.retainRetired(); } catch { failure('', 'retention', 'retention.unavailable'); }
     }
     for (const envId of stores.listActiveEnvironmentIds()) {
       try {
@@ -66,7 +66,7 @@ export function createRuntime(config: AppConfig) {
         if (!environment) continue;
         const db = stores.environment(envId);
         if (retention) {
-          try { archives.maintain(envId); } catch { failure(envId, 'archive', 'archive.maintenance-failed'); }
+          try { archives.maintain(envId, false); } catch { failure(envId, 'archive', 'archive.maintenance-failed'); }
         }
         try { consent.flushVerification(envId); } catch { /* Local verification remains pending when its sink is unavailable. */ }
         try { maintenance.run(envId); }
@@ -88,6 +88,7 @@ export function createRuntime(config: AppConfig) {
           } catch {
             db.run(`UPDATE projection_requests SET attempts = attempts + 1, last_error = 'unavailable'
               WHERE env_id = ? AND page_id = ? AND status = 'pending'`, [envId, item.page_id]);
+            failure(envId, 'projector', 'projection.publication-failed', item.page_id);
           }
         }
         try {

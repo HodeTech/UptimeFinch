@@ -217,6 +217,12 @@ test('J07 failed last write starts no clock, custody divergence blocks repeat as
   apps.db.run('INSERT INTO domain_history VALUES(?,?)', [a.domain, 'platform']);
   apps.history.run('INSERT INTO anchors VALUES(?,?)', [a.domain, 'platform']);
   advance(60 * minute);
+  assert.throws(() => apps.place(a.id, 'staff-two'));
+  assert.ok(!apps.history.get('SELECT * FROM consumed'));
+  apps.reopen(a.id, a.version, 'staff-two');
+  assert.throws(() => apps.edit(owner, a.id, a.version));
+  apps.attest(a.id, a.version, a.domain, 'company', 'platform', 'pass');
+  apps.approve(a.id, a.version, a.digest, apps.evidence(a)!, 'staff-one', 'staff-two');
   apps.place(a.id, 'staff-two');
   assert.equal(apps.term(a.id).start, clock());
   apps.db.run("UPDATE reservations SET party='other' WHERE id=?", [a.id]);

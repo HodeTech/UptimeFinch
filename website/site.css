@@ -362,7 +362,7 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .account-link { font-size: .88rem; padding-inline: .9rem }
   .mast nav { flex-wrap: wrap; gap: .3rem 1rem }
   html:not(.ready) .mast nav { padding-bottom: .8rem }
-  html:not(.ready) .mast .narrow { display: inline-flex !important }
+  html:not(.ready) .mast a.narrow { display: inline-flex !important }
   .wordmark img { width: 9.45rem }
   .hero { min-height: auto; padding-top: 2.1rem; padding-bottom: calc(var(--art-height) - .35rem); text-align: center; position: relative; width: 100% }
   .landscape { display: none }

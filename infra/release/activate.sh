@@ -17,8 +17,13 @@ dest=$base/releases/$rev
 prior=$(readlink "$base/current" || true)
 [[ -z $prior || $prior =~ ^/opt/uptimefinch/releases/[0-9a-f]{40}$ ]]
 pending=/etc/uptimefinch/control/deploying
+control=/etc/uptimefinch/control
+if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
+  [[ -s /var/lib/uf-writer/platform.sqlite ]]
+  touch "$control/enrolled"
+  rm -f "$control/initialize"
   rm "$pending"
   echo "External readback confirmed. Any operator hold is preserved."
   exit 0
@@ -41,7 +46,7 @@ for item in production.json hosts.json; do
 done
 python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
 cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
-caddy validate --config /etc/caddy/Caddyfile
+caddy adapt --config /etc/caddy/Caddyfile --validate | python3 -I "$root/check-admin.py"
 switch_release() {
   local release=$1
   ln -sfn "$release" "$scratch/link"
@@ -52,7 +57,7 @@ healthy() {
   for name in reader writer; do
     [[ $(curl -qsf --max-time 2 --unix-socket "/run/uf-$name/monitor.sock" http://localhost/ready) == "$expected" ]] || return 1
   done
-  curl -qsf --max-time 3 --unix-socket /run/uf-writer/portals.sock -H 'Host: admin.uptimefinch.com' http://localhost/signin -o /dev/null
+  curl -qsf --max-time 3 --unix-socket /run/uf-writer/portals.sock -H 'Host: management.uptimefinch.com' http://localhost/signin -o /dev/null
 }
 paused=0
 if [[ -e $hold || -z $prior ]]; then paused=1; fi
@@ -100,13 +105,17 @@ for ((i=0;i<30;i++)); do
   sleep 1
 done
 healthy "$rev"
-touch /etc/uptimefinch/control/enrolled
-rm -f /etc/uptimefinch/control/initialize
-for address in uptimefinch.com/ management.uptimefinch.com/signin admin.uptimefinch.com/signin; do
+for address in uptimefinch.com/ management.uptimefinch.com/signin; do
   host=${address%%/*}
   status=$(curl -qfsS --max-time 12 --resolve "$host:443:127.0.0.1" "https://$address" -o /dev/null -w '%{http_code}')
   [[ $status == 200 ]]
 done
-trap - ERR INT TERM HUP
+# Deployment never receives an operator certificate. Only an explicit TLS denial succeeds.
+if curl -qsS --http1.1 --tlsv1.3 --max-time 12 --resolve admin.uptimefinch.com:443:127.0.0.1 \
+  https://admin.uptimefinch.com/signin -o /dev/null 2>"$scratch/denial"; then
+  false
+fi
+grep -qi 'certificate required' "$scratch/denial"
 printf '%s %s\n' "$rev" "$digest" > "$pending"
+trap - ERR INT TERM HUP
 printf 'Activated %s, maintenance=%s\n' "$rev" "$paused"

@@ -64,6 +64,7 @@ test('A5 all open commercial rows have distinct evidence, independent sponsors p
   assert.deepEqual(empty.checklist.flatMap((r) => r.gates).sort(), records.map((r) => r.gate).sort());
   const sandbox = review(records.filter((r) => r.gate !== 'settlement'));
   const state = (id: string) => sandbox.checklist.find((row) => row.id === id)!;
+  assert.ok(sandbox.reports[3]?.exceptions.some((e) => e.blockedByGate === 'settlement' && e.reason === 'prerequisite'));
   assert.equal(state('P6-LEARNSTACK').state, 'awaiting independent verification');
   assert.equal(state('P5-FINANCE').state, 'held');
   assert.equal(state('P7-TEAM').blockedBy, 'sandbox');

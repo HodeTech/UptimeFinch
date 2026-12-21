@@ -36,6 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --ignore-scripts
+          npm audit --audit-level=high
           npm run qualify:local
           npm run compare:local
           mkdir "$RUNNER_TEMP/journey"
@@ -48,8 +49,6 @@ jobs:
           node website/build.mjs
           node --test website/check.mjs
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:release
-          npm run build:production
-          bash infra/release/verify.sh
       - name: Keep the mapped LCOV report for pull request verification
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -62,13 +61,17 @@ jobs:
         run: |
           set -euo pipefail
           shellcheck infra/release/*.sh infra/hetzner/*.sh
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          curl -qfsSL --retry 2 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' -o "$RUNNER_TEMP/lint.tgz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
           mkdir -p "$RUNNER_TEMP/units"
-          for unit in infra/release/*.service infra/release/*.timer; do
+          for unit in infra/release/*.service infra/release/*.timer infra/hetzner/uptimefinch-journey*.service; do
             sed -e "s|^ExecStart=/opt/uptimefinch/node |ExecStart=$(command -v node) |" \
+                -e "s|^ExecStart=/opt/relavium-previews/[^ ]* |ExecStart=$(command -v node) |" \
                 -e 's|^ExecStart=/usr/local/lib/uptimefinch/.*.sh|ExecStart=/bin/true|' "$unit" > "$RUNNER_TEMP/units/$(basename "$unit")"
           done
-          systemd-analyze verify --man=no "$RUNNER_TEMP"/units/uf-*
+          systemd-analyze verify --man=no "$RUNNER_TEMP"/units/*
       - name: Import LCOV into the configured SonarQube Cloud project
         if: >-
           github.event_name == 'pull_request' &&
@@ -83,10 +86,12 @@ jobs:
           args: >-
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
-      - name: Record production archive digest
+      - name: Build, verify and seal the production archive
         id: bundle
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/Master'
         run: |
+          set -euo pipefail
+          npm run build:production
+          bash infra/release/verify.sh
           echo "name=release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "digest=$(sha256sum artifacts/production.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -155,7 +160,7 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
             -- "uf-deploy@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/production.tar"
-          for path in uptimefinch.com/ management.uptimefinch.com/signin admin.uptimefinch.com/signin; do
+          for path in uptimefinch.com/ management.uptimefinch.com/signin; do
             status=$(curl -qfsS --max-time 15 --retry 2 "https://$path" -D "$dir/headers" -o "$dir/page" -w '%{http_code}')
             [[ $status == 200 ]]
             if [[ $path == uptimefinch.com/ ]]; then
@@ -165,6 +170,8 @@ jobs:
               grep -q '/access?' "$dir/page"
             fi
           done
+          if curl -qsS --http1.1 --max-time 15 --tlsv1.3 https://admin.uptimefinch.com/signin -o "$dir/admin" 2>"$dir/denied"; then exit 1; fi
+          grep -qi 'certificate required' "$dir/denied"
           ssh -F /dev/null -T -p "$DEPLOY_PORT" -i "$dir/key" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \

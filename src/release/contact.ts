@@ -1,5 +1,6 @@
 import { randomToken } from '../lib/crypto.ts';
-import type { Hono } from 'hono';
+import { AppError } from '../lib/errors.ts';
+import type { Hono, Context } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import {
   account,
@@ -12,6 +13,7 @@ import {
   form,
   hidden,
   ip,
+  input,
   lang,
   link,
   minute,
@@ -72,45 +74,95 @@ export function notifyStaff(store: Store, id: string) {
 }
 export function receive(site: Hono, store: Store) {
   site.post('/contact', async (c) => {
-    store.limit('contact-ip', ip(c), 5);
+    const network = ip(c);
+    try {
+      store.limit('contact-ip', network, 5);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 429) throw error;
+      return contactDraft(c, await body(c, 40000), true);
+    }
     const data = await body(c, 40000);
-    const keys = ['subject', 'plan', 'email', 'website', 'message'];
-    check(data.size === keys.length && keys.every((k) => data.getAll(k).length === 1) && !field(data, 'website'), 400);
-    const to = email(field(data, 'email')),
-      topic = field(data, 'subject') as Ticket['topic'],
-      offer = field(data, 'plan');
-    check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
-    const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
-    const [role] = topics[topic];
-    store.limit('contact-mail', to, 4, 60 * minute);
-    store.limit('contact-all', '', 120, 60 * minute);
-    const fingerprint = store.hash('inquiry', JSON.stringify([to, topic, offer, message]));
-    const id = store.db.transaction(() => {
-      const active = store.db.get<{ id: string }>('SELECT id FROM contacts WHERE fingerprint=? AND closed IS NULL', [
-        fingerprint,
-      ]);
-      if (active) return active.id;
-      const id = randomToken(18);
-      const payload = store.seal('contact/' + id, JSON.stringify({ to, message }));
-      store.db.run(
-        "INSERT INTO contacts(id,fingerprint,topic,role,plan,body,opened,state,updated) VALUES(?,?,?,?,?,?,?,'new',?)",
-        [id, fingerprint, topic, role, offer, payload, store.now, store.now]
+    try {
+      const keys = ['subject', 'plan', 'email', 'website', 'message'];
+      check(
+        data.size === keys.length && keys.every((k) => data.getAll(k).length === 1) && !field(data, 'website'),
+        400
       );
-      store.event('visitor', 'contact', id);
-      notifyStaff(store, id);
-      return id;
-    });
-    const tr = t(c);
-    return c.html(
-      page(
-        c,
-        'site',
-        tr('Message received', 'Mesajınız alındı'),
-        `<section>${tr('Our team will reply by email. Your reference', 'Ekibimiz e-postayla yanıt verecek. Takip numaranız')} <code>${esc(id)}</code></section>${link(c, lang(c) === 'tr' ? '/tr.html' : '/', tr('Home', 'Ana sayfa'), true)}`
-      ),
-      201
-    );
+      const to = email(field(data, 'email')),
+        topic = field(data, 'subject') as Ticket['topic'],
+        offer = field(data, 'plan');
+      check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
+      const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
+      const [role] = topics[topic];
+      store.limit('contact-mail', to, 4, 60 * minute);
+      store.limit('contact-all', '', 120, 60 * minute);
+      const fingerprint = store.hash('inquiry', JSON.stringify([to, topic, offer, message]));
+      const id = store.db.transaction(() => {
+        const active = store.db.get<{ id: string }>('SELECT id FROM contacts WHERE fingerprint=? AND closed IS NULL', [
+          fingerprint,
+        ]);
+        if (active) return active.id;
+        const id = randomToken(18);
+        const payload = store.seal('contact/' + id, JSON.stringify({ to, message }));
+        store.db.run(
+          "INSERT INTO contacts(id,fingerprint,topic,role,plan,body,opened,state,updated) VALUES(?,?,?,?,?,?,?,'new',?)",
+          [id, fingerprint, topic, role, offer, payload, store.now, store.now]
+        );
+        store.event('visitor', 'contact', id);
+        notifyStaff(store, id);
+        return id;
+      });
+      const tr = t(c);
+      return c.html(
+        page(
+          c,
+          'site',
+          tr('Message received', 'Mesajınız alındı'),
+          `<section>${tr('Our team will reply by email. Your reference', 'Ekibimiz e-postayla yanıt verecek. Takip numaranız')} <code>${esc(id)}</code></section>${link(c, lang(c) === 'tr' ? '/tr.html' : '/', tr('Home', 'Ana sayfa'), true)}`
+        ),
+        201
+      );
+    } catch (error) {
+      if (!(error instanceof AppError) || ![422, 429].includes(error.status)) throw error;
+      return contactDraft(c, data, error.status === 429);
+    }
   });
+}
+function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
+  const tr = t(c);
+  if (limited) c.header('Retry-After', '3600');
+  const note = limited
+    ? tr(
+        'Please try again in one hour. Copy the draft before leaving.',
+        'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.'
+      )
+    : tr(
+        'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
+        'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
+      );
+  const options = Object.entries(topics)
+    .map(
+      ([key, row]) =>
+        `<option value="${key}" ${data.get('subject') === key ? 'selected' : ''}>${tr(row[1], row[2])}</option>`
+    )
+    .join('');
+  const plan = data.get('plan') ?? '';
+  const content =
+    `<p id="problem" role="alert" tabindex="-1" autofocus>${note}</p>` +
+    form(
+      c,
+      '/contact',
+      hidden('website', '') +
+        hidden('plan', ['launch', 'team', 'scale', 'custom'].includes(plan) ? plan : '') +
+        input(
+          'email',
+          tr('Email', 'E-posta'),
+          data.get('email')?.slice(0, 254),
+          'type="email" maxlength="254" required aria-describedby="problem"'
+        ) +
+        `<label>${tr('Topic', 'Konu')}<select name="subject">${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message" aria-describedby="problem">${esc(data.get('message')?.slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
+    );
+  return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), limited ? 429 : 422);
 }
 function age(ms: number, tr: boolean) {
   const minutes = Math.floor(ms / minute);

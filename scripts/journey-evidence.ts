@@ -5,6 +5,7 @@ import { assess, register } from '../src/journey/qualification.ts';
 const revision = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const args = process.argv.slice(2);
 try {
+  if(execFileSync('/usr/bin/git',['status','--porcelain'],{encoding:'utf8'}).trim()) throw new Error('Dirty worktree');
   if (args.length > 1) throw new Error('Expected one evidence file or --template');
   if (args[0] === '--template') console.log(JSON.stringify(register(revision), null, 2));
   else {

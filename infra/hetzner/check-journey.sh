@@ -2,7 +2,7 @@
 # Inside the network-disabled disposable CI container only.
 set -euo pipefail
 [[ "$(id -u)" != 0 && "$PWD" == /state ]]
-(cd /package && sha256sum --strict --check SHA256SUMS)
+(cd /package && sha256sum --strict --check SHA256SUMS && [[ $(find . -mindepth 1 | wc -l) -eq $(($(wc -l <SHA256SUMS)+1)) ]])
 umask 077
 node /package/staging-capacity.mjs sample /state > sample.json
 [[ -s sample.json ]]
@@ -26,7 +26,7 @@ async function check(name,host,path,status,expected='') {
   for(let i=0;i<200 && !existsSync(socketPath);i++)await wait(100);
   assert.equal(statSync(socketPath).mode & 0o077,0);
   const response=await new Promise((resolve,reject)=>{
-    const req=request({socketPath,path,headers:{host},agent:false},resolve);
+    const req=request({socketPath,path,headers:{host,'x-real-ip':'192.0.2.1'},agent:false},resolve);
     req.on('error',reject);
     req.setTimeout(3000,()=>req.destroy(new Error('timeout')));
     req.end();
@@ -37,6 +37,11 @@ async function check(name,host,path,status,expected='') {
   assert.ok(body.includes(expected));
 }
 await check('management','localhost:8897','/signup?lang=tr&plan=scale',200,'Hesabınızı oluşturun');
+const {readFileSync}=await import('node:fs');
+for(const transport of ['tcp','tcp6']){
+  const table=readFileSync('/proc/net/'+transport,'utf8');
+  assert.doesNotMatch(table,/\s[0-9A-F]+:22C[1-4]\s[0-9A-F]+:0000 0A /u);
+}
 await check('management','localhost:8897','/ui/portal.css',200,'.journey');
 await check('management','other.test','/signin',403);
 await check('workforce','127.0.0.1:8898','/staff/login',200,'Workforce sign-in');
@@ -67,7 +72,7 @@ import { get } from 'node:http';
 import assert from 'node:assert/strict';
 const socketPath='/run/uptimefinch-journey-bulletin/bulletin.sock';
 const host='env-f-00000000000000000000000000000001-bulletin.localhost:8900';
-const res=await new Promise((resolve,reject)=>get({socketPath,headers:{host},agent:false},resolve).on('error',reject));
+const res=await new Promise((resolve,reject)=>get({socketPath,headers:{host,'x-real-ip':'192.0.2.1'},agent:false},resolve).on('error',reject));
 assert.equal(res.statusCode,200);
 assert.equal(res.headers['x-uptimefinch-withdrawn'],'true');
 assert.equal(res.headers['x-uptimefinch-main'],undefined);

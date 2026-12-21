@@ -15,6 +15,8 @@ const rev = readFileSync(root + '/REVISION', 'utf8').trim();
 const key = () => randomBytes(32).toString('base64url');
 const staff = {
   name: 'Alice',
+  identity: 'alice',
+  certificate: 'a'.repeat(64),
   email: 'alice@example.test',
   roles: ['operations', 'review', 'sales', 'support', 'integrations'],
   factor: 'A'.repeat(32),
@@ -24,7 +26,22 @@ let logs = '';
 for (const name of ['control', 'state', 'public', 'writer', 'reader', 'private']) mkdirSync(dir + '/' + name);
 writeFileSync(
   dir + '/private/production.json',
-  JSON.stringify({ from: 'mail@uptimefinch.com', secret: key(), mailKey: 're_' + key(), staff: [staff] }),
+  JSON.stringify({
+    from: 'mail@uptimefinch.com',
+    secret: key(),
+    mailKey: 're_' + key(),
+    staff: [
+      staff,
+      {
+        name: 'Bob',
+        email: 'bob@example.test',
+        factor: 'B'.repeat(32),
+        roles: ['review'],
+        identity: 'bob',
+        certificate: 'b'.repeat(64),
+      },
+    ],
+  }),
   { mode: 0o600 }
 );
 writeFileSync(dir + '/hosts.json', '["status.example.com"]');
@@ -80,7 +97,9 @@ async function start(name) {
   proc.stdout.on('data', (chunk) => {
     logs += chunk;
   });
-  proc.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  proc.stderr.on('data', (chunk) => {
+    logs += chunk;
+  });
   children.push(proc);
   for (let i = 0; i < 100 && !existsSync(dir + '/' + name + '/monitor.sock') && proc.exitCode === null; i++)
     await wait(50);
@@ -116,7 +135,11 @@ try {
     management = 'management.uptimefinch.com';
   assert.equal((await get(portal, site, '/contact', 'bad=value')).status, 503);
   assert.match((await get(portal, management, '/signup?lang=tr')).text, /Paketinizi seçin/);
-  assert.equal((await get(portal, management, '/ui/portal.css')).status, 200);
+  const css = await get(portal, management, '/ui/portal.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers['content-security-policy'], /default-src/);
+  assert.equal(css.headers['x-content-type-options'], 'nosniff');
+  assert.match(css.text, /\.journey/);
   assert.equal((await get(portal, management, '/help?email=private@example.test')).status, 401);
   assert.match((await get('writer/monitor', 'localhost', '/metrics')).text, /uptimefinch_duration_seconds_bucket/);
   // Missing control storage must keep all writes paused.
@@ -126,7 +149,7 @@ try {
   mkdirSync(dir + '/control');
   assert.equal((await get(portal, site, '/contact', 'message=private@example.test')).status, 400);
   writeFileSync(dir + '/control/hold', '');
-  assert.equal((await get('reader/public', 'status.example.com')).status, 404);
+  assert.equal((await get('reader/public', 'status.example.com')).status, 503);
   writeFileSync(
     dir + '/public/status.example.com.json',
     JSON.stringify({
@@ -158,15 +181,51 @@ try {
   const db = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
   assert.equal(db.prepare('SELECT state FROM letters').get().state, 'accepted');
   db.close();
+  const seed = new DatabaseSync(dir + '/state/platform.sqlite');
+  const now = Date.now(),
+    until = now + 3600000;
+  seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test','unused',0)").run();
+  seed.prepare("INSERT INTO platforms VALUES('example.com','fixture','team',?,?)").run(until, until);
+  seed
+    .prepare(
+      "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated,verified,checked,dirty) VALUES('page','fixture','example.com','status.example.com',?,'active','fixture',?,?,?,1)"
+    )
+    .run(
+      JSON.stringify({
+        title: 'Packaged writer',
+        host: 'status.example.com',
+        color: 'forest',
+        primary: 'de',
+        languages: ['de'],
+        services: ['API'],
+        plan: 'team',
+        version: 1,
+      }),
+      now,
+      now,
+      now
+    );
+  seed.close();
   writeFileSync(dir + '/control/hold', '');
   assert.match((await get('reader/public', 'status.example.com')).text, /Dienststatus/);
   assert.equal((await get('reader/public', 'admin.uptimefinch.com')).status, 404);
   await start('writer');
-  assert.ok(logs.includes('management_help_read'));
+  const before = logs.length;
+  rmSync(dir + '/control/hold');
+  for (
+    let i = 0;
+    i < 60 && !readFileSync(dir + '/public/status.example.com.json', 'utf8').includes('Packaged writer');
+    i++
+  )
+    await wait(50);
+  assert.match((await get('reader/public', 'status.example.com')).text, /Packaged writer/);
+  await get(portal, management, '/help?email=private@example.test');
+  await wait(50);
+  assert.ok(logs.slice(before).includes('management_help_read'));
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
   await stop(children.at(-1));
   const future = new DatabaseSync(dir + '/state/platform.sqlite');
-  future.exec("INSERT INTO schema_migrations VALUES (4,'next-version','2030-01-01')");
+  future.exec("INSERT INTO schema_migrations VALUES (4,'next-version','2030-01-01','invalid')");
   future.close();
   await assert.rejects(() => start('writer'));
   assert.ok(children.at(-1).exitCode !== null);

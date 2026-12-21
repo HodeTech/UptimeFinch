@@ -17,6 +17,8 @@ import {
   hidden,
   input,
   lang,
+  mailbox,
+  minute,
   link,
   origins,
   page,
@@ -76,14 +78,14 @@ function start(c: Context, user: Actor, s: Setup, id: string, version: string, e
         services: ['API'],
       }
     : { ...s, title: s.title || 'Acme', host: s.host || 'status.example.com' };
-  const upload = `<label>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document"  required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
+  const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document"  required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
       c,
       'management',
       tr('Set up a status page', 'Durum sayfasını kurun'),
       (error
-        ? `<p role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
+        ? `<p tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
         `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
         form(c, '/setup', fields + editor(c, s) + button(tr('Review setup', 'Kurulumu incele'), 'preview'), user),
@@ -140,11 +142,69 @@ function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
     color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
   };
 }
+function namespace(store: Store, address: string, host: string, root: string) {
+  const scope = store.config.customers
+    ?.filter(
+      (x) =>
+        x.email === address && (x.domain === root || x.domain.endsWith('.' + root)) && host.endsWith('.' + x.domain)
+    )
+    .sort((a, b) => b.domain.length - a.domain.length)[0];
+  check(scope, 403);
+  return scope.domain;
+}
+function trialKey(store: Store, address: string, r: PageRecord) {
+  const matches = store.config.customers?.filter((x) => x.email === address && x.domain === r.domain);
+  check(matches?.length === 1 && r.host.endsWith('.' + r.domain), 403);
+  const { customer, platform } = matches[0]!;
+  return store.hash('trial-lineage', JSON.stringify([customer, platform]));
+}
+interface Vote {
+  identity: string;
+  reviewer: string;
+  credential: string;
+  email: string;
+  at: number;
+}
+function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string) {
+  const { db } = store;
+  const person = store.person(user.email)!;
+  const identity = person.identity ?? mailbox(user.email);
+  const digest = store.hash(
+    'decision',
+    JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage])
+  );
+  const votes = db.all<Vote>(
+    'SELECT a.*,p.email FROM approvals a JOIN principals p ON p.id=a.reviewer WHERE a.page=? AND a.version=? AND a.digest=? AND a.at>?',
+    [r.id, r.version, digest, store.now - 10 * minute]
+  );
+  const previous = votes.find((v) => {
+    const actor = store.person(v.email);
+    return (
+      actor?.roles.includes('review') &&
+      v.identity === (actor.identity ?? mailbox(v.email)) &&
+      v.credential === store.credential(actor)
+    );
+  });
+  check(!previous || (previous.identity !== identity && previous.reviewer !== user.id), 409);
+  if (!previous) db.run('DELETE FROM approvals WHERE page=? AND version=?', [r.id, r.version]);
+  db.run('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)', [
+    r.id,
+    r.version,
+    digest,
+    user.id,
+    identity,
+    store.credential(person),
+    store.now,
+  ]);
+  store.event(user.id, 'review_vote', r.id);
+  return !!previous;
+}
 export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/ui/import.js', (c) =>
     c.body(
       String.raw`const el=document.getElementById('upload'),out=document.getElementById('contents');
+       el.parentElement.hidden=false;
        out.oninput=()=>{el.value='';el.setCustomValidity('')};
        el.onchange=async()=>{const f=el.files[0];out.value='';el.setCustomValidity('');if(!f)return;try{if(!/\.json$/i.test(f.name)||f.size>32768)throw new Error('Invalid JSON file');const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(f===el.files[0])out.value=text}catch{if(f!==el.files[0])return;el.setCustomValidity('JSON · UTF-8 · 32 KiB');el.reportValidity()}}`,
       200,
@@ -177,6 +237,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     );
   });
   management.post('/setup', async (c) => {
+    store.limit('setup', account(c, store, 'management').id, 60);
     const f = await body(c, 160000),
       user = account(c, store, 'management', f),
       id = field(f, 'id'),
@@ -203,7 +264,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         action === 'import' ? field(f, 'document').slice(0, 32768) : undefined
       );
     }
-    const { settings: s, domain } = config;
+    const { settings: s } = config;
+    const domain = namespace(store, user.email, s.host, config.domain);
     const conflict = planConflict(c, store, user.id, s, domain);
     if (conflict) return start(c, user, s, id, version, conflict);
     if (action === 'edit') return start(c, user, s, id, version);
@@ -236,7 +298,11 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     const key = id || randomToken(18);
     db.transaction(() => {
       check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
-      const proof = 'uf-' + randomToken();
+      const proof =
+        db.get<{ proof: string }>('SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1', [
+          domain,
+          user.id,
+        ])?.proof ?? 'uf-' + randomToken();
       if (id) {
         const { r, role } = getPage(store, id, user, version);
         check(role === 'owner' && r.state !== 'active', 403);
@@ -303,8 +369,20 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                 '/reviews',
                 revision(r) +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
-                  button(tr('Verify and activate', 'Doğrula ve etkinleştir'), 'approve') +
-                  input('reason', tr('Correction needed', 'İstenen düzeltme'), '', 'maxlength="500"') +
+                  button(tr('Record approval', 'Onay ver'), 'approve') +
+                  `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${db.get('SELECT 1 FROM approvals WHERE page=? AND version=? AND at>?', [r.id, r.version, store.now - 10 * minute]) ? tr('First approval received.', 'İlk onay alındı.') : ''}</p>`,
+                user
+              ) +
+              form(
+                c,
+                '/reviews',
+                revision(r) +
+                  input(
+                    'reason',
+                    tr('Correction needed', 'İstenen düzeltme'),
+                    '',
+                    'required minlength="4" maxlength="500"'
+                  ) +
                   button(tr('Request changes', 'Düzeltme iste'), 'changes', true),
                 user
               )
@@ -323,12 +401,45 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     check(user.roles.includes('review'), 403);
     const { r } = getPage(store, id, undefined, version);
     check(r.state === 'submitted', 409);
-    check(!db.get('SELECT 1 FROM principals WHERE id=? AND email=?', [r.owner, user.email]), 403);
+    const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
+    check(mailbox(owner.email) !== mailbox(user.email), 403);
+    check(store.now - user.issued < 10 * minute, 401);
+    if (action === 'changes') {
+      try {
+        clean(field(f, 'reason'), 500, 4);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 422) throw error;
+        return c.html(
+          page(
+            c,
+            'admin',
+            tr('Request changes', 'Düzeltme iste'),
+            details(JSON.parse(r.settings)) +
+              `<p role="alert" id="reason-error">${tr('Write 4–500 characters.', '4–500 karakter yazın.')}</p>` +
+              form(
+                c,
+                '/reviews',
+                revision(r) +
+                  input(
+                    'reason',
+                    tr('Reason', 'Neden'),
+                    field(f, 'reason'),
+                    'required autofocus minlength="4" maxlength="500" aria-invalid="true" aria-describedby="reason-error"'
+                  ) +
+                  button(tr('Request changes', 'Düzeltme iste'), 'changes'),
+                user
+              ),
+            user
+          ),
+          422
+        );
+      }
+    }
     if (action !== 'changes') {
       check(['approve', 'check'].includes(action));
       store.limit('proof', user.id, 60);
       const ok = await verifyDomain(store, r);
-      check(account(c, store, 'admin', f).roles.includes('review'), 403);
+      check(account(c, store, 'admin', f).roles.includes('review') && store.now - user.issued < 10 * minute, 403);
       getPage(store, id, undefined, version);
       if (!ok || action === 'check')
         return c.html(
@@ -359,10 +470,18 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           id,
         ]);
       } else {
+        const lineage = trialKey(store, owner.email, r);
+        if (!recordApproval(store, user, r, lineage)) return;
         const term = db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [r.domain]);
         const until = store.now + 15 * day;
-        if (term) check(term.owner === r.owner && term.plan === settings.plan && term.until > store.now, 409);
-        else db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [r.domain, r.owner, settings.plan, until, until]);
+        if (term) {
+          check(term.owner === r.owner && term.plan === settings.plan && term.until > store.now, 409);
+          check(db.get('SELECT 1 FROM trial_history WHERE domain=? AND lineage=?', [r.domain, lineage]), 409);
+        } else {
+          check(!db.get('SELECT 1 FROM trial_history WHERE domain=? OR lineage=?', [r.domain, lineage]), 409);
+          db.run('INSERT INTO trial_history VALUES(?,?,?)', [lineage, r.domain, store.now]);
+          db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [r.domain, r.owner, settings.plan, until, until]);
+        }
         check(
           !db.get("SELECT 1 FROM pages WHERE host=? AND state='active'", [r.host]) &&
             !db.get("SELECT 1 FROM pages WHERE domain=? AND state='active' LIMIT 1 OFFSET ?", [

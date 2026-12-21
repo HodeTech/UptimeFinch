@@ -81,13 +81,14 @@ interface Task {
   digest: string;
   at: number;
   assigned: string | null;
+  claimed: number | null;
   reviewed: number | null;
   proof: string | null;
   grant_id: string | null;
   approved: string | null;
 }
 export class Desk {
-  readonly db;
+  readonly db: StaffAccess['stores']['registry'];
   constructor(
     readonly access: StaffAccess,
     readonly channel: ReturnType<typeof reviewChannel>
@@ -97,11 +98,21 @@ export class Desk {
       .exec(`CREATE TABLE IF NOT EXISTS capabilities(subject TEXT,role TEXT,expires INTEGER,PRIMARY KEY(subject,role));
       CREATE TABLE IF NOT EXISTS inbox(id TEXT,version INTEGER,digest TEXT,at INTEGER,assigned TEXT,reviewed INTEGER,
         proof TEXT,grant_id TEXT,approved TEXT,closed INTEGER,PRIMARY KEY(id,version));
+      CREATE TABLE IF NOT EXISTS seat_reviews(request TEXT PRIMARY KEY,actor TEXT,grant_id TEXT,expires INTEGER);
       CREATE TABLE IF NOT EXISTS task_search(id TEXT,version INTEGER,keywords TEXT,PRIMARY KEY(id,version));
       CREATE INDEX IF NOT EXISTS oldest ON inbox(closed,at,id);`);
+    if (!this.db.get("SELECT 1 FROM pragma_table_info('inbox') WHERE name='claimed'"))
+      this.db.exec('ALTER TABLE inbox ADD COLUMN claimed INTEGER');
   }
   get now() {
     return this.access.stores.config.clock();
+  }
+  purge() {
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM inbox WHERE closed<=?', [this.now - 30 * 1440 * minute]);
+      this.db.run('DELETE FROM seat_reviews WHERE expires<=?', [this.now]);
+      this.db.run('DELETE FROM task_search WHERE NOT EXISTS (SELECT 1 FROM inbox i WHERE i.id=task_search.id AND i.version=task_search.version AND i.closed IS NULL)');
+    });
   }
   private cursor = '';
   sync() {
@@ -110,19 +121,24 @@ export class Desk {
     for (const row of [...pending, ...page]) {
       this.db.transaction(() => {
         const summary = this.channel.summary(row.id);
+        if (summary.version !== row.version || !['placing', 'submitted'].includes(summary.state)) {
+          this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version<=? AND closed IS NULL', [this.now, row.id, row.version]);
+          this.db.run('DELETE FROM task_search WHERE id=? AND version<=?', [row.id, row.version]);
+          return;
+        }
         this.db.run('INSERT OR REPLACE INTO task_search VALUES(?,?,?)', [
           row.id,
           row.version,
           searchKey([row.id, summary.plan, summary.company, summary.domain].join(' ')),
         ]);
-        this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version<?', [this.now, row.id, row.version]);
+        this.db.run('UPDATE inbox SET closed=? WHERE id=? AND version<? AND closed IS NULL', [this.now, row.id, row.version]);
         this.db.run('INSERT OR IGNORE INTO inbox(id,version,digest,at) VALUES(?,?,?,?)', [
           row.id,
           row.version,
           row.digest,
           row.at,
         ]);
-        if (summary.version === row.version && ['placing', 'submitted'].includes(summary.state)) {
+        {
           const current = this.db.get<Task>('SELECT * FROM inbox WHERE id=? AND version=?', [row.id, row.version])!;
           this.db.run('UPDATE inbox SET closed=NULL WHERE id=? AND version=? AND closed IS NOT NULL', [
             row.id,
@@ -145,7 +161,7 @@ export class Desk {
               !current.grant_id ||
               !this.access.matchesGrant(current.assigned, current.grant_id, PLATFORM_SCOPE, 'org_admin') ||
               current.approved ||
-              (current.reviewed && current.reviewed + 15 * minute <= this.now))
+              !current.claimed || (current.reviewed ?? current.claimed) + 15 * minute <= this.now)
           ) {
             this.db.run(
               'UPDATE inbox SET assigned=NULL,approved=NULL,reviewed=NULL,grant_id=NULL,proof=NULL WHERE id=? AND version=?',
@@ -179,10 +195,12 @@ export class Desk {
     const task = this.db.get<Task>('SELECT * FROM inbox WHERE id=? AND version=? AND closed IS NULL', [id, version]);
     ensure(task, 409);
     const mine = task.assigned === s.userId;
-    this.allow(s, task.reviewed && !mine ? 'approve' : 'review');
+    const grant = this.allow(s, task.reviewed && !mine ? 'approve' : 'review');
     ensure(!task.assigned || mine || task.reviewed, 403);
     const current = this.channel.detail(id, version);
     ensure(task.digest === current.digest && ['submitted', 'placing'].includes(current.state), 409);
+    if (mine && current.state === 'submitted')
+      ensure(task.grant_id === grant.id && task.claimed && (task.reviewed ?? task.claimed) + 15 * minute > this.now, 403);
     return { task, current, mine };
   }
   act(s: StaffSession, id: string, version: number, action: string, reason: string, expected: string) {
@@ -193,8 +211,7 @@ export class Desk {
       this.allow(s, 'approve', true);
       ensure(action === 'retry' && !mine, 403);
       if (
-        !this.channel.reserved(id) &&
-        (task.approved !== actor ||
+        task.approved !== actor ||
           !task.proof ||
           task.proof !== current.proof ||
           !task.reviewed ||
@@ -202,7 +219,7 @@ export class Desk {
           !task.grant_id ||
           !task.assigned ||
           !this.has(task.assigned, 'review') ||
-          !this.access.matchesGrant(task.assigned, task.grant_id, PLATFORM_SCOPE, 'org_admin'))
+          !this.access.matchesGrant(task.assigned, task.grant_id, PLATFORM_SCOPE, 'org_admin')
       ) {
         this.channel.reopen(id, version, actor);
         this.db.run(
@@ -218,9 +235,10 @@ export class Desk {
     if (action === 'claim') {
       const grant = this.allow(s, 'review');
       ensure(
-        this.db.run('UPDATE inbox SET assigned=?,grant_id=? WHERE id=? AND version=? AND assigned IS NULL', [
+        this.db.run('UPDATE inbox SET assigned=?,grant_id=?,claimed=? WHERE id=? AND version=? AND assigned IS NULL AND closed IS NULL', [
           actor,
           grant.id,
+          this.now,
           id,
           version,
         ]).changes,
@@ -238,14 +256,16 @@ export class Desk {
     ensure(current.proof && current.proof === expected, 409);
     if (action === 'recommend') {
       const grant = this.allow(s, 'review', true);
-      ensure(mine, 403);
-      this.db.run('UPDATE inbox SET reviewed=?,proof=?,grant_id=? WHERE id=? AND version=?', [
+      ensure(mine && grant.id === task.grant_id, 403);
+      ensure(this.db.run(`UPDATE inbox SET reviewed=?,proof=? WHERE id=? AND version=?
+        AND assigned=? AND grant_id=? AND closed IS NULL`, [
         this.now,
         current.proof,
-        grant.id,
         id,
         version,
-      ]);
+        actor,
+        grant.id,
+      ]).changes, 409);
       return;
     }
     this.allow(s, 'approve', true);
@@ -277,16 +297,13 @@ function taskLabel(state: string, task: Task, t: View['t']) {
 function taskCard(desk: Desk, s: StaffSession, r: Task, term: string, ui: View) {
   const { t, time, form, link } = ui;
   const a = desk.channel.summary(r.id);
-  if (a.version !== r.version || !['submitted', 'placing'].includes(a.state)) {
-    desk.db.run('UPDATE inbox SET closed=? WHERE id=? AND version=?', [desk.now, r.id, r.version]);
-    return '';
-  }
+  if (a.version !== r.version || !['submitted', 'placing'].includes(a.state)) return '';
   if (r.assigned && r.assigned !== s.userId && !r.reviewed) return '';
   if (!desk.has(s.userId, r.reviewed && r.assigned !== s.userId ? 'approve' : 'review')) return '';
   if (![a.company, r.id, a.domain, a.plan].some((field) => searchKey(field).includes(term))) return '';
   const state = taskLabel(a.state, r, t);
   return `<article class="record"><div><h2>${esc(a.company)} · ${esc(a.domain)}</h2>
-    <small>${PLANS[a.plan].name} · ${time(r.at)} · #${r.version}</small></div><span class="tag">${state}</span>${
+    <small>${PLANS[a.plan].name} · ${time(r.at)} · #${r.version}</small></div><span class="tag">${esc(state)}</span>${
       r.assigned
         ? link('/decision?id=' + r.id, t('Review', 'İncele'))
         : form(
@@ -432,13 +449,13 @@ export function workforce(
             )
       }</p>
       <p>${current.nomination ? t('Second administrator nominated.', 'İkinci yönetici adayı var.') : t('No second administrator yet.', 'İkinci yönetici henüz yok.')}</p>
-      ${current.previous ? `<p>${t('Previous', 'Önceki')} · ${esc(current.previous.domain)} → ${esc(current.previous.host)} · ${esc(current.previous.locale)} · ${current.previous.plan} ${nomineeChange}</p>` : ''}
+      ${current.previous ? `<p>${t('Previous', 'Önceki')} · ${esc(current.previous.domain)} → ${esc(current.previous.host)} · ${esc(current.previous.locale)} · ${esc(current.previous.plan)} ${nomineeChange}</p>` : ''}
       <p>${t('Page language', 'Sayfa dili')} · ${current.locale === 'tr' ? 'Türkçe' : 'English'}</p>
       ${comparison(current.prior ?? current.manifest, current.manifest, ui)}${preview(m, ui)}
       <p>${t('Private only. No DNS, sending or charge.', 'Yalnızca özel erişim. DNS, gönderim veya tahsilat yok.')}</p>
       ${canAct ? form('/decision', keys + action) : ''}</section>
       ${
-        mine && current.state === 'submitted'
+        mine && current.state === 'submitted' && !desk.channel.reserved(id)
           ? `<section>${form(
               '/decision',
               keys +

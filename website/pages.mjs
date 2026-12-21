@@ -103,9 +103,9 @@ export function contactPage(t, urls) {
       </section>
       <form ${urls.release?`method="post" action="/contact?lang=${t('en','tr')}"`:''} class="letter" id="compose" aria-labelledby="letter-title">
         <h2 id="letter-title">${t('Send a message', 'Mesaj gönder')}</h2>
-        ${urls.release?'':`<p>${t('Online contact is available on the published site.', 'İletişim formu yayındaki sitede kullanılabilir.')}</p>`}
+        ${urls.release?'':`<p>${t('Preview only. This form cannot send messages.', 'Önizleme. Bu formdan mesaj gönderilemez.')}</p>`}
         <fieldset ${urls.release?'':'disabled'}>
-        <label>${t('Your email address' ,'E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label>${t('Your email address' ,'E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+[.].+" required></label>
         <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
           ${select('subject', t('Topic','Konu'), subjects)}
@@ -117,6 +117,7 @@ export function contactPage(t, urls) {
         <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
         </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
+      <section class="mailbox" id="privacy"><h2>${t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. Published service names and updates are public. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your pilot agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Yayımlanan hizmet adları ve duyurular herkese açıktır. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını pilot sözleşmeniz belirler.')}</p></section>
     </div>
   </main>`;
 }

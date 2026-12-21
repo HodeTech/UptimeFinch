@@ -15,7 +15,23 @@ export function release(t: TestContext) {
       roles: ['support', 'integrations', 'promotions', 'review', 'operations'],
     },
   ];
-  const store = new Store(':memory:', { staff, secret: randomToken(), from: 'notifications@uf.test' }, () => now);
+  const store = new Store(
+    ':memory:',
+    {
+      staff,
+      customers: ['owner', 'other', 'customer'].flatMap((name) =>
+        ['example.com', 'example.org', 'example.net'].map((domain) => ({
+          customer: 'company-' + name,
+          platform: domain,
+          email: name + '@one.test',
+          domain,
+        }))
+      ),
+      secret: randomToken(),
+      from: 'notifications@uf.test',
+    },
+    () => now
+  );
   t.after(() => store.db.close());
   const apps = portals(store);
   function request(

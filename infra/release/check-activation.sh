@@ -14,9 +14,10 @@ from unittest.mock import patch
 staff = Path("/etc/uptimefinch/staff.json")
 target = staff.with_name("production.json")
 staff.write_text(json.dumps([{
+    "identity": "operator", "certificate": "a"*64,
     "email": "operator@example.test", "name": "Operator",
     "roles": ["review", "support", "integrations", "sales", "operations"]
-}]))
+}, {"identity": "peer", "certificate": "b"*64, "email": "reviewer@example.test", "name": "Reviewer", "roles": ["review"]}]))
 staff.chmod(0o644)
 with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value="re_" + secrets.token_urlsafe(32)):
     try:
@@ -36,6 +37,16 @@ with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", retu
         assert not target.exists()
     else:
         raise AssertionError("Duplicate role accepted")
+    for invalid in [json.loads(original)[:1], json.loads(original)]:
+        if len(invalid) == 2:
+            invalid[1]["email"] = "operator+alias@example.test"
+        staff.write_text(json.dumps(invalid))
+        try:
+            runpy.run_path("/fixture/provision.py")
+        except ValueError:
+            assert not target.exists()
+        else:
+            raise AssertionError("Single reviewer accepted")
     staff.write_text(original)
     runpy.run_path("/fixture/provision.py")
     assert target.stat().st_mode & 0o777 == 0o600
@@ -44,7 +55,29 @@ staff.unlink()
 ENROLL
 chmod 0600 /etc/uptimefinch/*.json
 touch /etc/uptimefinch/sites/approved.caddy
-touch /etc/uptimefinch/control/{initialize,hold}
+control=/etc/uptimefinch/control
+touch "$control/initialize"
+ssh-keygen -qt ed25519 -N '' -f /tmp/synthetic
+key=$(python3 -I /fixture/deploy-key.py /tmp/synthetic.pub)
+ssh-keygen -lf - <<< "$key" >/dev/null
+printf '%s' "$key" >/tmp/one
+[[ $(python3 -I /fixture/deploy-key.py /tmp/one) == "$key" ]]
+for extra in "$key" $'\r' $'\n'; do
+  printf '%s\n%s' "$key" "$extra" >/tmp/bad
+  if python3 -I /fixture/deploy-key.py /tmp/bad 2>/dev/null; then exit 1; fi
+done
+# A previously user-owned authorized_keys inode must be replaced even when hard linked.
+home=/var/lib/uf-deploy
+lib=/usr/local/lib/uptimefinch
+etc=/etc/uptimefinch
+mkdir -p "$home/.ssh"
+touch "$home/.ssh/authorized_keys"
+chown 1204:1204 "$home/.ssh/authorized_keys"
+ln "$home/.ssh/authorized_keys" /var/lib/old-key
+sed -n '/^keyfile=/,/^mv -Tf /p' /fixture/bootstrap.sh >/tmp/install-key
+home=$home lib=$lib etc=$etc deploy_key=$key bash -eu /tmp/install-key
+[[ $(stat -c '%u:%g:%a' "$home/.ssh/authorized_keys") == 0:0:644 && ! -s /var/lib/old-key ]]
+[[ $(cat "$home/.ssh/authorized_keys") == "restrict,command=\"$lib/gate.sh\" $key" ]]
 cat >/tmp/bin/systemctl <<'SH'
 #!/bin/bash
 echo "$*" >>/tmp/services
@@ -54,43 +87,74 @@ cat >/tmp/bin/curl <<'SH'
 if [[ $* == *ready* ]]; then cat /opt/uptimefinch/current/REVISION; fi
 if [[ $* == *https://* ]]; then
   if [[ -e /tmp/fail ]]; then exit 22; fi
+  if [[ $* == *admin.uptimefinch.com* ]]; then
+    echo 'alert certificate required' >&2
+    exit 56
+  fi
   echo 200
 fi
 SH
-ln -s /bin/true /tmp/bin/caddy
-chmod 755 /tmp/bin/{curl,systemctl}
+cat >/tmp/bin/caddy <<'SH'
+#!/bin/bash
+echo '{"admin":{"disabled":true}}'
+SH
+chmod 755 /tmp/bin/{curl,systemctl,caddy}
 sed -e 's|^export PATH=|export PATH=/tmp/bin:|' -e 's|^root=/usr/local/lib/uptimefinch|root=/fixture|' /fixture/activate.sh >/tmp/activate
 sha=$(tar -xOf /package.tar REVISION)
 digest=$(sha256sum /package.tar|cut -d' ' -f1)
 send() {
   { printf 'publish %s %s\n' "$sha" "$digest"; cat /package.tar; } | bash /tmp/activate
 }
+confirm() {
+  printf 'confirm %s %s\n' "$sha" "$digest" | bash /tmp/activate
+}
+touch /tmp/fail
+if send; then echo 'First failure accepted' >&2; exit 1; fi
+[[ -f $control/hold && -f $control/initialize && ! -e $control/enrolled && ! -L /opt/uptimefinch/current ]]
+rm /tmp/fail
 send
-[[ -f /etc/uptimefinch/control/hold && -f /etc/uptimefinch/control/enrolled ]]
-if send; then echo 'Missing database accepted' >&2; exit 1; fi
+[[ -f $control/initialize && ! -e $control/enrolled && -s $control/deploying ]]
+if confirm || send; then echo 'Missing database accepted' >&2; exit 1; fi
 mkdir /var/lib/uf-writer /var/backups/uptimefinch
 touch /var/lib/uf-writer/platform.sqlite
 mkdir -m 0700 /tmp/invalid
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
 [[ ! -e /tmp/invalid/platform.sqlite && ! -e /tmp/invalid/.partial.sqlite ]]
+cp /recovery/quarantined /var/lib/uf-writer/platform.sqlite
+if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
 cp /recovery/database /var/lib/uf-writer/platform.sqlite
+confirm
+[[ -e $control/enrolled && ! -e $control/initialize && ! -e $control/deploying ]]
+# A pre-existing database still requires a durable hold on first activation.
+rm /opt/uptimefinch/current "$control/hold"
+send
+[[ -f $control/hold ]]
+confirm
 prior=/opt/uptimefinch/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 mkdir "$prior"
 cp /opt/uptimefinch/current/SCHEMA "$prior/"
 ln -sfn "$prior" /opt/uptimefinch/current
-rm /etc/uptimefinch/control/hold
+rm "$control/hold"
 touch /tmp/fail
+: >/tmp/services
 if send; then echo 'Incorrect approval after failure' >&2; exit 1; fi
-[[ $(readlink /opt/uptimefinch/current) == "$prior" && -f /etc/uptimefinch/control/hold ]]
-[[ ! -e /etc/uptimefinch/control/deploying ]]
-grep -q 'reset-failed uf-reader' /tmp/services
+[[ $(readlink /opt/uptimefinch/current) == "$prior" && -f $control/hold ]]
+[[ ! -e $control/deploying ]]
+[[ $(grep -cx 'start uf-writer' /tmp/services) == 2 ]]
 copies=(/var/backups/uptimefinch/pre-*/platform.sqlite)
-[[ ${#copies[@]} == 1 && $(stat -c '%u:%a' "${copies[0]}") == 0:600 ]]
+[[ ${#copies[@]} == 2 && $(stat -c '%u:%a' "${copies[0]}") == 0:600 ]]
+printf 'incompatible\n' > "$prior/SCHEMA"
+printf '%s %s\n' "${prior##*/}" "$digest" >"$control/deploying"
+: >/tmp/services
+if send; then echo 'Incompatible rollback accepted' >&2; exit 1; fi
+[[ $(readlink /opt/uptimefinch/current) == "$prior" && -f $control/hold ]]
+[[ $(cat "$control/deploying") == "${prior##*/} $digest" ]]
+[[ $(grep -cx 'start uf-writer' /tmp/services) == 1 ]]
+grep -qx 'start uf-reader' /tmp/services
 rm /tmp/fail
-sleep 1
 send
 [[ $(readlink /opt/uptimefinch/current) == "/opt/uptimefinch/releases/$sha" ]]
-[[ -f /etc/uptimefinch/control/deploying ]]
-printf 'confirm %s %s\n' "$sha" "$digest" | bash /tmp/activate
-[[ ! -e /etc/uptimefinch/control/deploying && -f /etc/uptimefinch/control/hold ]]
-echo 'First boot, missing state refusal, rollback and paused retry passed.'
+[[ -f $control/deploying ]]
+confirm
+[[ ! -e $control/deploying && -f $control/hold ]]
+echo 'Key enrollment, first boot, missing state refusal, schema rollback, pending restoration and paused retry passed.'

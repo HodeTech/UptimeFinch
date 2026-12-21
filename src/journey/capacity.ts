@@ -67,8 +67,12 @@ export function summarizeWindow(input: string, now: number, baseline: boolean) {
     if (prev) {
       const { gap, ticks } = counterDelta(prev, s);
       if (gap > interval + 60_000) holds.add('sample-gap');
-      peakWait = Math.max(peakWait, (100 * (s.wait - prev.wait)) / ticks);
-      peakSteal = Math.max(peakSteal, (100 * (s.steal - prev.steal)) / ticks);
+      // Require a full interval within the same one-minute tolerance and at least 0.1% precision.
+      if (gap < interval - 60_000 || ticks < 1000) holds.add('insufficient-sample');
+      else {
+        peakWait = Math.max(peakWait, (100 * (s.wait - prev.wait)) / ticks);
+        peakSteal = Math.max(peakSteal, (100 * (s.steal - prev.steal)) / ticks);
+      }
     }
     available = Math.min(available, s.available);
     free = Math.min(free, s.free);

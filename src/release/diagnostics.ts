@@ -11,6 +11,7 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
    (SELECT count(*) FROM pages WHERE dirty=1) AS publication_backlog,
+   (SELECT count(*) FROM pages WHERE dirty=1 AND retry>0) AS publication_retrying,
    (SELECT count(*) FROM pages p JOIN platforms a ON a.domain=p.domain WHERE state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=?) AS dns_stale,
    (SELECT count(*) FROM contacts WHERE closed IS NULL) AS inquiries_open,
    (SELECT count(*) FROM pages WHERE state='submitted') AS applications_open,
@@ -27,7 +28,9 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     check(user.roles.includes('operations'), 403);
     const { rows, recent, gauges, revision } = m.dashboard();
     const readings = Object.entries(gauges)
-      .map(([name, value]) => `<section><small>${esc(name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`)
+      .map(
+        ([name, value]) => `<section><small>${esc(name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`
+      )
       .join('');
     const operations = rows
       .map(

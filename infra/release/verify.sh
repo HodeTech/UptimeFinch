@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+state=$(git status --porcelain --untracked-files=all)
+[[ -z "$state" ]] || { echo 'Use a clean committed candidate.' >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/recovery"
@@ -23,18 +25,21 @@ verifier=$PWD/infra/release/archive.py
 chmod 0755 "$tmp/bundle"
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/verify.mjs:ro" \
-  node:22.23.1-bookworm-slim node /verify.mjs
+  node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /verify.mjs
 printf '["status.example.com"]\n' > "$tmp/approved.json"
 python3 -I infra/release/admit.py < "$tmp/approved.json" > "$tmp/approved.caddy"
-docker run --rm --network none --entrypoint cat "${CADDY_IMAGE:-caddy:2.10.2}" /usr/bin/caddy > "$tmp/caddy"
+docker run --rm --network none --entrypoint cat caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb /usr/bin/caddy > "$tmp/caddy"
 chmod 0644 "$tmp/approved.caddy"
 chmod 0755 "$tmp/caddy"
 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /var/lib \
   -v "$tmp/recovery:/recovery" -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \
   -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
   -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
-  -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm bash /check.sh
+  -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /check.sh
 docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
   --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
   -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
-  node:22.23.1-bookworm bash /fixture/check-activation.sh
+  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh
+final=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
+state=$(git status --porcelain --untracked-files=all)
+[[ "$final" == "$digest" && "$revision" == "$(git rev-parse HEAD)" && -z "$state" ]]

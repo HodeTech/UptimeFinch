@@ -66,7 +66,10 @@ function terms(c: Context, store: Store, term: Contract) {
 function messageFields(c: Context, s: Setup, n?: Notice) {
   const tr = t(c);
   const block = (l: keyof typeof languages, required: boolean) =>
-    `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}>${esc(n?.translations[l] ?? '')}</textarea></label>`;
+    `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}>${esc(n?.translations[l] ?? '')}</textarea></label>` +
+    (n?.stale?.includes(l)
+      ? `<label><input type="checkbox" name="confirm_${l}"> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
+      : '');
   return (
     s.languages.map((l) => block(l, true)).join('') +
     (s.languages.length < 5
@@ -131,14 +134,22 @@ function publicationStatus(c: Context, store: Store, r: PageRecord, contract: Co
   const tr = t(c);
   if (!live) {
     if (contract.until > store.now)
-      return tr('Publication suspended. Check DNS with support.', 'Yayın askıda. DNS kayıtlarını destekle kontrol edin.');
+      return tr(
+        'Publication suspended. Check DNS with support.',
+        'Yayın askıda. DNS kayıtlarını destekle kontrol edin.'
+      );
     return tr('Service expired', 'Hizmet süresi doldu');
   }
   if (r.dirty) return tr('Publication queued • refresh to check', 'Yayın sırada • kontrol için yenileyin');
   return `<a href="https://${r.host}/" rel="noreferrer">${r.host} ↗</a>`;
 }
 
-function snapshotStatus(c: Context, store: Store, contract: Contract, p: Pick<PageRecord, 'host' | 'verified' | 'dirty'>) {
+function snapshotStatus(
+  c: Context,
+  store: Store,
+  contract: Contract,
+  p: Pick<PageRecord, 'host' | 'verified' | 'dirty'>
+) {
   const tr = t(c);
   if (contract.until <= store.now) return tr('Expired', 'Süresi doldu');
   if (!authorized(store, p)) return tr('Suspended', 'Askıda');
@@ -162,12 +173,16 @@ function saveNotice(store: Store, id: string, f: URLSearchParams, settings: Setu
     const prior = messages(store, id).find((m) => String(m.id) === key);
     check(prior, 409);
     const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
-    if (changed) {
-      for (const l of locales)
-        if (!settings.languages.includes(l) && values[l] === prior.translations[l]) delete values[l];
+    const stale = new Set(prior.stale ?? []);
+    for (const l of locales) {
+      const priorText = prior.translations[l];
+      if (!settings.languages.includes(l) && !f.has('text_' + l) && priorText) values[l] = priorText;
+      if (!values[l] || values[l] !== priorText || field(f, 'confirm_' + l) === 'on') stale.delete(l);
+      else if (changed && !settings.languages.includes(l)) stale.add(l);
     }
-    db.run('UPDATE notices SET translations=?,edited=? WHERE page=? AND id=?', [
+    db.run('UPDATE notices SET translations=?,stale=?,edited=? WHERE page=? AND id=?', [
       JSON.stringify(values),
+      JSON.stringify([...stale]),
       changed ? store.now : prior.edited,
       id,
       key,
@@ -245,7 +260,8 @@ function manageError(c: Context, f: URLSearchParams, user: Actor, r: PageRecord,
         c,
         'management',
         tr('Team access', 'Ekip erişimi'),
-        `<p role="alert">${message}</p>` + link(c, '/page?id=' + id + '&tab=team', tr('Team', 'Ekip'), true),
+        `<p role="alert" autofocus tabindex="-1">${message}</p>` +
+          link(c, '/page?id=' + id + '&tab=team', tr('Team', 'Ekip'), true),
         user
       ),
       status
@@ -255,18 +271,29 @@ function manageError(c: Context, f: URLSearchParams, user: Actor, r: PageRecord,
   const fields = settings
     ? ['host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
     : ['service', 'kind', ...locales.map((k) => 'text_' + k)];
+  const labels: Record<string, string> = {
+    title: tr('Product name', 'Ürün adı'),
+    host: tr('Address', 'Adres'),
+    services: tr('Services', 'Hizmetler'),
+    primary: tr('Default language', 'Varsayılan dil'),
+    color: tr('Accent', 'Vurgu rengi'),
+    service: tr('Service', 'Hizmet'),
+    kind: tr('Type', 'Tür'),
+  };
+  for (const l of locales) {
+    labels['show_' + l] = languages[l];
+    labels['text_' + l] = languages[l];
+  }
   const draft = fields
     .filter((k) => f.has(k))
-    .map((k) => `<label>${k}<textarea rows="2" readonly>${esc(field(f, k))}</textarea></label>`)
+    .map((k) => `<label>${labels[k]}<textarea rows="2" readonly>${esc(field(f, k))}</textarea></label>`)
     .join('');
   return c.html(
     page(
       c,
       'management',
-      status === 409
-        ? tr('This page changed', 'Sayfa değişti')
-        : tr('Review the fields', 'Alanları kontrol edin'),
-      `<p role="alert">${tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>` +
+      status === 409 ? tr('This page changed', 'Sayfa değişti') : tr('Review the fields', 'Alanları kontrol edin'),
+      `<p role="alert" autofocus tabindex="-1">${tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>` +
         link(
           c,
           '/page?id=' + id + '&tab=' + (settings ? 'design' : 'updates'),
@@ -332,11 +359,11 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
     return c.html(page(c, 'management', s.title, header + nav + content, user));
   });
   management.post('/manage', async (c) => {
+    store.limit('manage', account(c, store, 'management').id, 120);
     const f = await body(c, 120000),
       user = account(c, store, 'management', f),
       id = field(f, 'id'),
       action = field(f, 'action');
-    store.limit('manage', user.id, 120);
     try {
       const tab = db.transaction(() => {
         const { r, role, contract, settings } = getPage(store, id, user, field(f, 'version'));

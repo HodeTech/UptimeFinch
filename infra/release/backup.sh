@@ -1,12 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-: "${RESTIC_REPOSITORY:?}" "${RESTIC_PASSWORD_FILE:?}"
-exec 9>/run/uf-backup.lock
+: "${RESTIC_REPOSITORY:?}" "${CREDENTIALS_DIRECTORY:?}"
+export RESTIC_PASSWORD_FILE=$CREDENTIALS_DIRECTORY/backup.password
+cd /var/lib/uf-backup
+exec 9>backup.lock
 flock -n 9
-scratch=$(mktemp -d /var/backups/uptimefinch/backup.XXXXXXXX)
+scratch=$(mktemp -d backup.XXXXXXXX)
 trap 'rm -rf "$scratch"' EXIT
-cd "$scratch"
-python3 -I /usr/local/lib/uptimefinch/snapshot.py
-restic backup --quiet --tag uptimefinch platform.sqlite
-touch /var/backups/uptimefinch/last-success
+(
+  cd "$scratch"
+  python3 -I /usr/local/lib/uptimefinch/host.py capture
+  restic backup --quiet --tag uptimefinch platform.sqlite host
+)
+touch last-success

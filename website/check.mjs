@@ -105,8 +105,10 @@ function checkReleasePage(name, file, lang) {
   assert.doesNotMatch(page, /mailto:|localhost|\.test\b|info@|private test|test verisi/iu);
   assert.ok(page.includes('https://management.uptimefinch.com/signin?lang=' + lang));
   if (['pricing','faq'].includes(name)) {
-    assert.match(page, lang === 'tr' ? /platform alan adı başına/iu : /per platform domain/iu);
+    assert.match(page, lang === 'tr' ? /müşteri ve platform için/iu : /per customer and platform/iu);
+    assert.match(page, lang==='tr'? /Davetle katılım/u : /Invite-only access/u);
   }
+  assert.doesNotMatch(page,/\/signup|HTTP check|daily history|verified subscriptions|doğrulanmış abonelik|JSON feed|365 days|günlük hizmet geçmişi/iu);
   if (name === 'contact') {
     assert.match(page, /method="post" action="\/contact\?lang=/);
     assert.doesNotMatch(page, /type="file"|multipart/);
@@ -114,7 +116,7 @@ function checkReleasePage(name, file, lang) {
   if (name === 'pricing') {
     assert.equal(page.match(/EN · TR · DE · FR · ES/g)?.length, plans.length);
     for (const {id} of plans) {
-      assert.ok(page.includes('https://management.uptimefinch.com/signup?plan=' + id + '&amp;lang=' + lang));
+      assert.ok(page.includes((lang==='tr'?'iletisim':'contact')+'.html?plan='+id));
     }
   }
 }

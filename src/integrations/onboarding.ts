@@ -232,7 +232,7 @@ function syntheticPage(manifest: OnboardingManifest, port: number): SyntheticPag
   if (manifest.scope.stage !== 'local') invalid('scope.stage', 'only local manifests can be rehearsed');
   const { orgId, productId, envId } = manifest.scope;
   const fallback = new URL(manifest.page.fallbackUrl);
-  fallback.port = String(port);
+  if (!fallback.port) fallback.port = String(port);
   return {
     orgId, productId, envId, ...manifest.page, fallbackUrl: fallback.href,
     items: manifest.components.map(({ key, labels, source }) => ({ key, labels, kind: source.kind === 'manual' ? 'manual' : 'measured' })),

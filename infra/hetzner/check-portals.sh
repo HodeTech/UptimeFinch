@@ -3,6 +3,7 @@
 # Real installer, users, permissions, SQLite, Unix socket and portal processes.
 # The service manager and the external TLS challenge are simulated.
 set -euo pipefail
+umask 022
 [[ -f /.dockerenv && $(hostname -s) == catalog-prod-01 && ! -e /etc/uptimefinch-helsinki ]]
 cp -r /package /stage
 cd /stage

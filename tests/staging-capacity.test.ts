@@ -40,6 +40,11 @@ test('A4 separate baseline and shared capacity include reserved resources, press
     .filter((_, i) => i !== 100)
     .join('\n');
   assert.deepEqual(compareCapacity(baseline, sparse, now).shared.holds, ['sample-gap', 'short-window']);
+  const first = JSON.parse(shared.split('\n')[0]!);
+  const tiny = { ...first, at: first.at + 1, uptime: first.uptime + 1, cpu: first.cpu + 1, wait: first.wait + 1 };
+  const partial = summarizeWindow([first, tiny].map((s) => JSON.stringify(s)).join('\n'), now, false);
+  assert.ok(partial.holds.includes('insufficient-sample'));
+  assert.equal(partial.peakWait, 0);
   assert.throws(() => compareCapacity(shared, baseline, now));
   assert.throws(() => summarizeWindow(window(2), now, false));
   assert.throws(() => summarizeWindow(window(3, { wait: 99999999 }), now, false));

@@ -48,7 +48,7 @@ function highlights(t, urls, format) {
         <p>${audience}</p>
         <div class="amount"><span>$${price}${startingAt?'+':''}</span> ${t('/ month','/ ay')}</div>
         <ul>${features.map(text => `<li>${icon('check')}${text}</li>`).join('')}</ul>
-        <a class="button ${i===1?'':'outline'}" href="${urls.signup ? urls.signup(id) : urls[id]}">${urls.signup ? t('Apply for a 15-day trial','15 günlük denemeye başvur') : t(`Preview ${name} setup`, `${name} kurulumunu incele`)}${urls.signup ? `<span class="sr"> · ${name}</span>` : ''}</a>
+        <a class="button ${i===1?'':'outline'}" href="${urls.signup ? urls.signup(id) : urls[id]}">${urls.signup ? t(`Apply for a ${trialDays}-day trial`,`${trialDays} günlük denemeye başvur`) : t(`Preview ${name} setup`, `${name} kurulumunu incele`)}${urls.signup ? `<span class="sr"> · ${name}</span>` : ''}</a>
       </article>`;
     }).join('')}</div>`;
 }

@@ -54,3 +54,4 @@ footer.wrap { background: transparent; color: var(--muted); margin-block: 1.4rem
   .actions .button { width: 100% }
   .overline { letter-spacing: .05em }
 }
+.guide :focus-visible { outline: 3px solid #fffaef; outline-offset: 4px }

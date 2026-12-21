@@ -16,6 +16,11 @@ export function syntheticAddress(value: string): string {
   return `${local}@${domain.toLowerCase()}`;
 }
 
+/** Keep the submitted spelling for mail, but share consent limits and suppressions across case variants. */
+export function addressIdentity(value: string): string {
+  return syntheticAddress(value).toLowerCase();
+}
+
 export interface SinkMessage {
   id: string;
   kind: 'verification' | 'notice';

@@ -1,34 +1,104 @@
 #!/usr/bin/python3
-"""Prepare a separate recovery image without authorizing any side effects."""
+"""Prepare a quarantine, or release the exact copy reconciled by the operator."""
 from contextlib import closing
-from pathlib import Path
+import hashlib
 import os
+from pathlib import Path
+import re
+import shutil
 import sqlite3
+import subprocess
 import sys
+import tempfile
+
+
+def validate(db):
+    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("Integrity error")
+    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise ValueError("Reference error")
+
+
+def validate_release(stage):
+    # Only the trusted release installed separately can run.
+    subprocess.run(["/opt/uptimefinch/node", "/opt/uptimefinch/current/validate.mjs"],
+                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve())},
+                   cwd=stage, check=True, timeout=300)
+
+
+def quarantine(db):
+    db.execute("CREATE TABLE recovery_hold (since INTEGER NOT NULL)")
+    db.execute("INSERT INTO recovery_hold VALUES(unixepoch()*1000)")
+    db.execute("DELETE FROM sessions")
+    db.execute("DELETE FROM challenges")
+    db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
+    db.execute("UPDATE letters SET state='held' WHERE state='queued'")
+    db.execute("UPDATE letters SET payload=NULL")
+    db.execute("UPDATE promotions SET revoked=unixepoch()*1000 WHERE revoked IS NULL")
+    db.execute("UPDATE pages SET verified=0,checked=0,dirty=1,retry=0")
+    db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore','database',unixepoch()*1000)")
+
+
+def approve(db, digest):
+    if db.execute("SELECT count(*) FROM recovery_hold").fetchone() != (1,):
+        raise ValueError("Missing recovery hold")
+    if db.execute("""SELECT EXISTS(SELECT 1 FROM sessions) OR EXISTS(SELECT 1 FROM challenges)
+            OR EXISTS(SELECT 1 FROM letters WHERE state='queued' OR payload IS NOT NULL)
+            OR EXISTS(SELECT 1 FROM promotions WHERE revoked IS NULL)
+            OR EXISTS(SELECT 1 FROM pages WHERE verified!=0 OR checked!=0)""").fetchone() != (0,):
+        raise ValueError("Restored authority still active")
+    db.execute("DROP TABLE recovery_hold")
+    db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore-approved',?,unixepoch()*1000)",
+               (digest,))
+
 
 private = os.stat(".")
-if len(sys.argv) != 1 or private.st_uid != 0 or private.st_mode & 0o077:
-    raise SystemExit("Expected a private root-owned working directory and no arguments")
-source = Path("platform.sqlite")
-if source.is_symlink() or not source.is_file():
-    raise ValueError("Expected a restored regular file")
-directory = Path("prepared")
+if os.geteuid() == 0 or private.st_uid != os.geteuid() or private.st_mode & 0o077:
+    raise SystemExit("Use an unprivileged recovery user in its own private directory")
 os.umask(0o077)
-directory.mkdir(mode=0o700, exist_ok=False)
-with closing(sqlite3.connect("file:platform.sqlite?mode=ro", uri=True)) as original, \
-        closing(sqlite3.connect("prepared/platform.sqlite")) as recovered:
-    original.backup(recovered)
-    recovered.execute("PRAGMA trusted_schema=OFF")
-    recovered.execute("PRAGMA secure_delete=ON")
-    recovered.execute("PRAGMA journal_mode=DELETE")
-    if recovered.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-        raise ValueError("Integrity error")
-    if recovered.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise ValueError("Reference error")
-    with recovered:
-        recovered.execute("DELETE FROM sessions")
-        recovered.execute("DELETE FROM challenges")
-        recovered.execute("UPDATE letters SET state='held',payload=NULL WHERE state='queued'")
-        recovered.execute("UPDATE pages SET verified=0,checked=0,dirty=1 WHERE state='active'")
-        recovered.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore','database',unixepoch()*1000)")
-print("Recovery copy prepared. Keep the writer paused and reconcile external effects.")
+digest = None
+if len(sys.argv) == 3 and sys.argv[1] == "--approve" and re.fullmatch("[a-f0-9]{64}", sys.argv[2]):
+    digest = sys.argv[2]
+elif len(sys.argv) != 1:
+    raise SystemExit("Use no arguments to quarantine, or --approve with the reviewed SHA-256")
+source = Path("prepared/platform.sqlite" if digest else "platform.sqlite")
+destination = "approved" if digest else "prepared"
+if os.path.lexists(destination) or source.parent.is_symlink() or source.is_symlink() or not source.is_file():
+    raise ValueError("Expected a regular source and an unused output path")
+if any(source.parent.glob("platform.sqlite-*")):
+    raise ValueError("Refusing a checkpoint with sidecars")
+subprocess.run([sys.executable, "-I", Path(__file__).with_name("host.py"), "verify"], check=True)
+
+with tempfile.TemporaryDirectory(prefix=".restore-", dir=".") as temp:
+    stage = Path(temp)
+    target = stage / source.name
+    shutil.copyfile(source, target)
+    if digest:
+        with target.open("rb") as staged:
+            if hashlib.file_digest(staged, "sha256").hexdigest() != digest:
+                raise ValueError("Review digest mismatch")
+    else:
+        validate_release(stage)
+    with closing(sqlite3.connect(target)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA secure_delete=ON")
+        if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+            raise ValueError("Expected a self-contained database")
+        validate(db)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if digest:
+                approve(db, digest)
+            else:
+                quarantine(db)
+            validate(db)
+    if digest:
+        validate_release(stage)
+    if list(stage.iterdir()) != [target]:
+        raise ValueError("Unexpected files in recovery output")
+    with target.open("rb") as staged:
+        os.fsync(staged.fileno())
+    stage.rename(destination)
+print("Reconciled copy approved. Retain maintenance hold." if digest else
+      "Quarantined copy prepared. Reconcile with independent records before releasing the recovery hold.")

@@ -1,3 +1,4 @@
+import { AppError } from '../lib/errors.ts';
 import { randomInt } from 'node:crypto';
 import { getCookie, setCookie } from 'hono/cookie';
 import type { Context, Hono } from 'hono';
@@ -18,6 +19,8 @@ import {
   ip,
   link,
   minute,
+  mailbox,
+  device,
   page,
   plan,
   t,
@@ -42,7 +45,7 @@ const locked = { secure: true, httpOnly: true, sameSite: 'Strict', path: '/' } a
 
 export function chooser(c: Context) {
   const tr = t(c);
-  return `<p>${tr('Start with 15 days. Your trial begins after approval. No automatic charge.', 'Onaydan sonra 15 gün deneyin. Otomatik ödeme alınmaz.')}</p><div class="offers">${Object.entries(
+  return `<p>${tr('Invitation only. Manual updates and a single 15-day trial after approval. No automatic charge.', 'Yalnızca davetliler için. Elle yapılan duyurular ve onaydan sonra tek seferlik 15 günlük deneme. Otomatik ödeme alınmaz.')}</p><div class="offers">${Object.entries(
     PLANS
   )
     .map(
@@ -50,15 +53,16 @@ export function chooser(c: Context) {
         key,
         p,
       ]) => `<details class="offer" ${key === 'team' ? 'open' : ''}><summary><span>${p.name}<small>${p.staff} ${tr('people', 'kişi')} · ${p.pages} ${tr('pages', 'sayfa')}</small></span><strong>$${p.monthlyCents / 100}${key === 'scale' ? '+' : ''} <small>/ ${tr('mo', 'ay')}</small></strong></summary>
- <div><ul><li>${p.components} ${tr('services per page', 'hizmet / sayfa')}</li><li>${p.checks} HTTPS · ${p.series} ${tr('series', 'veri serisi')}</li><li>${p.subscribers} ${tr('subscribers', 'abone')} · ${p.email} ${tr('emails / month', 'e-posta / ay')}</li><li>English · Türkçe · Deutsch · Français · Español</li></ul>${link(c, '/signup?plan=' + key, tr('Choose ', 'Seç · ') + p.name, true)}</div></details>`
+ <div><ul><li>${p.components} ${tr('services per page', 'hizmet / sayfa')}</li><li>${tr('Manual updates on your domain', 'Kendi alan adınızda manuel duyurular')}</li><li>English · Türkçe · Deutsch · Français · Español</li></ul>${link(c, '/signup?plan=' + key, tr('Choose ', 'Seç · ') + p.name, true)}</div></details>`
     )
     .join('')}</div>`;
 }
 function accessHelp(c: Context, portal: Portal) {
   const tr = t(c);
-  const support = portal === 'admin'
-    ? tr('For lost devices contact your administrator.', 'Cihaz kaybında yöneticinize başvurun.')
-    : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`;
+  const support =
+    portal === 'admin'
+      ? tr('For lost devices contact your administrator.', 'Cihaz kaybında yöneticinize başvurun.')
+      : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`;
   return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
 function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
@@ -84,7 +88,12 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
     hidden('plan', offer ?? '') +
     hidden('intent', intent ?? '') +
     hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') +
-    input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') +
+    input(
+      'email',
+      tr('Work email', 'İş e-postası'),
+      '',
+      'type="email" maxlength="254" required autocomplete="username"'
+    ) +
     button(tr('Email my code', 'Kod gönder'));
   const customerLink = offer
     ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))
@@ -122,9 +131,9 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     ? tr('Two-step verification', 'İki adımlı doğrulama')
     : tr('Check your email', 'E-postanızı kontrol edin');
   const alert = retry
-    ? `<p role="alert">${tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.')}</p>`
+    ? `<p id="invalid" role="alert">${tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.')}</p>`
     : '';
-  const attrs = `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`;
+  const attrs = `${retry ? 'autofocus aria-invalid="true" aria-describedby="invalid"' : ''} autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`;
   const fields = input('code', tr('Verification code', 'Doğrulama kodu'), '', attrs) + button(tr('Verify', 'Doğrula'));
   const content =
     `${alert}<div>${help}</div>` +
@@ -135,7 +144,10 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
 }
 function verifyEmail(c: Context, store: Store, row: Challenge, digest: string, code: string, existing: boolean) {
   const staff = row.portal === 'admin';
-  if (!safeEqualText(row.proof, store.hash(digest, code)) || (staff && !store.person(row.email))) {
+  const person = store.person(row.email);
+  if (!staff && !existing && !store.config.customers?.some((x) => x.email === row.email))
+    return verifyScreen(c, row.portal, row, undefined, true);
+  if (!safeEqualText(row.proof, store.hash(digest, code)) || (staff && (!person || !device(c, person)))) {
     check(row.attempts < 7, 401);
     return verifyScreen(c, row.portal, row, undefined, true);
   }
@@ -166,8 +178,6 @@ export function access(app: Hono, store: Store, portal: Portal) {
     const intent = field(f, 'intent');
     if (intent) check(!staff && !offer && plan(intent));
     if (offer) check(!staff && plan(offer));
-    store.limit('access-email', to, 5);
-    store.limit('access-all', 'mail', 120, minute);
     const nonce = randomToken(),
       digest = sha256Hex(nonce),
       code = String(randomInt(10000000, 100000000));
@@ -182,16 +192,30 @@ export function access(app: Hono, store: Store, portal: Portal) {
       expires: store.now + 10 * minute,
       enrollment: null,
     };
+    const person = store.person(to);
     const allowed = staff
-      ? !!store.person(to)
-      : !!offer || !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to]);
+      ? !!person && device(c, person)
+      : (offer
+          ? store.config.customers?.some((row) => row.email === to)
+          : !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to])) &&
+        !store.config.staff.some((s) => mailbox(s.email) === mailbox(to));
     db.transaction(() => {
       db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
         'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires) VALUES (?,?,?,?,?,?,?,?)',
         [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires]
       );
-      if (allowed)
+      if (allowed) {
+        try {
+          db.transaction(() => {
+            store.limit('access-recipient-' + portal, to, 5);
+            store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
+          });
+        } catch (e) {
+          if (!(e instanceof AppError) || e.status !== 429) throw e;
+          db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
+          return;
+        }
         store.enqueue(
           'access',
           to,
@@ -205,6 +229,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
             ),
           row.expires
         );
+      }
     });
     setCookie(c, binding, nonce, { ...locked, maxAge: 600 });
     return verifyScreen(c, portal, row);
@@ -239,8 +264,12 @@ export function access(app: Hono, store: Store, portal: Portal) {
     );
     if (!row.enrollment) return verifyEmail(c, store, row, digest, code, !!existing);
     const person = staff ? store.person(row.email) : undefined;
-    check(!staff || person, 403);
-    if (row.enrollment !== 'bound') check(!existing && !staff && row.register && row.plan, 409);
+    check(!staff || (person && device(c, person)), 403);
+    if (row.enrollment !== 'bound')
+      check(
+        !existing && !staff && row.register && row.plan && store.config.customers?.some((x) => x.email === row.email),
+        409
+      );
     const factor =
       person?.factor ??
       (row.enrollment === 'bound'
@@ -254,7 +283,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
     const id = existing?.id ?? randomToken(18),
       token = randomToken();
     db.transaction(() => {
-      const stored = staff ? store.hash('staff', factor) : store.seal('factor/' + id, factor);
+      const stored = person ? store.credential(person) : store.seal('factor/' + id, factor);
       db.run(
         'INSERT INTO principals VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET counter=excluded.counter,factor=excluded.factor',
         [id, portal, row.email, stored, step]

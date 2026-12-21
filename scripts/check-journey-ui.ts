@@ -45,7 +45,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
     let workspaceStatus: number | undefined;
     let delayed = false;
     browser.route(async (req) => {
-      if (delayed) await wait(120);
+      if (delayed) {await wait(120); delayed=false;}
       const response = await web.fetch(req);
       if (new URL(req.url).pathname === '/workspace') workspaceStatus = response.status;
       return response;
@@ -53,6 +53,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
     const click = async (selector: string, values: Record<string, string | boolean> = {}) => {
       const result = await evaluate(`(() => {
         const button = document.querySelector(${JSON.stringify(selector)});
+        if(!button || button.disabled || !button.getClientRects().length)return false;
         for (const [key, value] of Object.entries(${JSON.stringify(values)})) {
           const field = button.form.elements.namedItem(key);
           if (typeof value === 'boolean') field.checked = value;
@@ -66,7 +67,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
     };
     for (const width of [320, 1280])
       for (const lang of ['en', 'tr']) {
-        await call('Emulation.setDeviceMetricsOverride', { width, height: 860, deviceScaleFactor: 1, mobile: false });
+        await call('Emulation.setDeviceMetricsOverride', { width, height: 860, deviceScaleFactor: 1, mobile: width === 320 });
         for (const plan of ['launch', 'team', 'scale']) {
           delayed = width === 320 && lang === 'tr' && plan === 'team';
           const email = `${plan}-${lang}-${width}@sample.test`;
@@ -76,10 +77,12 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
               `document.readyState === 'complete' && document.documentElement.lang === '${lang}' && !!document.querySelector(${JSON.stringify(selector)})`,
               true
             );
+            await expectBrowserState('document.fonts.status==="loaded"',true);
             assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, selector);
           };
           await call('Page.navigate', { url: `${staffOrigin}/signup?plan=${plan}&lang=${lang}` });
           await screen('input[name=terms]');
+          assert.equal(delayed,false);
           await click('form[action^="/signup"] button', {
             name: 'Ada Example',
             company: 'Sample',
@@ -95,7 +98,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
           await click('button[value=verify]', { code });
           await screen('[role=img] svg');
           const secret = await evaluate('document.querySelector("main details code").textContent');
-          assert.ok(typeof secret === 'string');
+          assert.ok(typeof secret === 'string' && /^[A-Z2-7]+$/u.test(secret));
           await click('button[value=verify]', { code: totpCode(secret, now) });
           await screen('main pre');
           await click('main a[href^="/applications"]');

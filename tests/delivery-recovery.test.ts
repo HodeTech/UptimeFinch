@@ -12,6 +12,7 @@ import { PublishedBindings } from '../src/services/bindings.ts';
 import { PLAN_CATALOG, PLANS } from '../src/services/commercial.ts';
 import type { Change } from '../src/services/controls.ts';
 import type { LocalFeedback } from '../src/services/delivery.ts';
+import { requestProjection } from '../src/services/registry.ts';
 import type { SinkMessage } from '../src/services/mail.ts';
 import { addConsentRoutes } from '../src/web/consent.ts';
 import { addFeedbackRoute } from '../src/web/feedback.ts';
@@ -227,7 +228,7 @@ test('an authenticated bounce blocks consent, pending activation and the verific
   assert.equal(f.consent.confirm(pending), undefined);
   f.consent.flushVerification(f.second.envId);
   assert.equal(other.get('SELECT 1 FROM verification_challenges'), undefined);
-  f.consent.enroll(f.second, 'Verified@EXAMPLE.TEST', choices, 'second-network');
+  f.consent.enroll(f.second, 'verified@EXAMPLE.TEST', choices, 'second-network');
   assert.equal(other.get('SELECT 1 FROM verification_challenges'), undefined);
   assert.equal(f.copies().some((item) => item.verificationUrl?.includes(f.second.envId)), false);
   assert.equal(feedback(f, event(id, 'late-receipt', 'delivered')), 'matched');
@@ -533,4 +534,107 @@ test('post-checkpoint links cannot control a new enrollment on a restored page',
   assert.equal(out.consent.status(later), undefined);
   assert.equal(out.consent.withdraw(withdrawal), false);
   assert.ok(out.consent.status(token));
+});
+
+test('expired handoffs cannot finalize or release their reservation even without a competing scheduler', async (t) => {
+  const f = fixture(t);
+  f.stores.registry.run(`INSERT INTO commercial_agreements (org_id,id,catalog,plan,kind,state,period)
+    VALUES ('review','account',?,'launch','paid-fixture','active','2026-12')`, [PLAN_CATALOG]);
+  f.verify();
+  await notice(f);
+  f.delivery.plan(envId);
+  let id = '';
+  f.delivery.dispatch(envId, (message) => {
+    id = message.id;
+    f.move(30_000);
+    return { state: 'temporary' };
+  });
+  assert.ok(f.db.get("SELECT 1 FROM delivery_intents WHERE id=? AND state='uncertain' AND reason='lease-expired'", [id]));
+  assert.ok(f.stores.registry.get('SELECT 1 FROM mail_reservations WHERE message_id=?', [id]));
+  assert.ok(f.db.get('SELECT 1 FROM send_authority WHERE enabled=0'));
+});
+
+test('a refused intent keeps a retryable reservation release until the registry commit succeeds', async (t) => {
+  const f = fixture(t);
+  const registry = f.stores.registry;
+  registry.run(`INSERT INTO commercial_agreements (org_id,id,catalog,plan,kind,state,period)
+    VALUES ('review','account',?,'launch','paid-fixture','active','2026-12')`, [PLAN_CATALOG]);
+  f.verify();
+  await notice(f);
+  f.delivery.plan(envId);
+  registry.exec("CREATE TEMP TRIGGER hold_release BEFORE DELETE ON mail_reservations BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+  assert.throws(() => f.delivery.dispatch(envId, () => ({ state: 'rejected' })), /interrupted/u);
+  registry.exec('DROP TRIGGER hold_release');
+  assert.ok(f.db.get("SELECT 1 FROM delivery_intents WHERE state='rejected' AND reason='release-refusal'"));
+  assert.ok(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'notice-%'"));
+  assert.equal(f.delivery.dispatch(envId), 0);
+  assert.equal(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'notice-%'"), undefined);
+  assert.ok(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'verify-%'"));
+});
+
+test('case variants share a challenge limit, one enrollment and one suppression identity', (t) => {
+  const f = fixture(t);
+  const first = f.verify();
+  const next = f.verify(email.toLowerCase());
+  assert.equal(f.consent.status(first), undefined);
+  assert.ok(f.consent.status(next));
+  assert.equal(f.db.all('SELECT id FROM subscriptions').length, 1);
+  f.consent.enroll(f.binding, email.toUpperCase(), choices, 'new-network');
+  const challenge = f.db.get<{ id: string }>('SELECT id FROM verification_challenges')!;
+  f.consent.enroll(f.binding, email.toLowerCase(), choices, 'another-network');
+  assert.equal(f.db.get<{ id: string }>('SELECT id FROM verification_challenges')!.id, challenge.id);
+  assert.equal(f.suppression.digest(email), f.suppression.digest(email.toUpperCase()));
+});
+
+test('scheduled retention scrubs revoked identities before expiring the minimized proof', (t) => {
+  const f = fixture(t);
+  const first = f.verify();
+  assert.ok(f.consent.withdraw(first));
+  f.archives.maintain(envId);
+  assert.ok(f.db.get(`SELECT 1 FROM subscriptions WHERE address_digest='retired:'||id AND management_digest IS NULL
+    AND withdrawal_digest IS NULL AND purge_at IS NULL`));
+  assert.ok(f.db.get('SELECT 1 FROM consent_generations'));
+  const later = f.verify();
+  f.move(91 * DAY_MS);
+  f.archives.maintain(envId);
+  assert.equal(f.db.all('SELECT 1 FROM subscriptions').length, 1);
+  assert.equal(f.stores.registry.get('SELECT 1 FROM consent_removals WHERE env_id=?', [envId]), undefined);
+  assert.ok(f.consent.status(later));
+});
+
+test('projection retries create a throttled, page-scoped audit event without exposing the underlying error', (t) => {
+  const f = fixture(t);
+  requestProjection(f.stores, f.scope, 'fixture');
+  const publish = f.projector.publish.bind(f.projector);
+  f.projector.publish = () => { throw new Error('private detail'); };
+  const events = () => f.stores.registry.all<{ detail_json: string }>(
+    "SELECT detail_json FROM audit_events WHERE action='projection.publication-failed' AND page_id=?", [f.scope.pageId]);
+  f.flushProjections();
+  f.flushProjections();
+  assert.equal(events().length, 1);
+  assert.equal(events()[0]!.detail_json, '{}');
+  assert.ok(f.db.get("SELECT 1 FROM projection_requests WHERE status='pending' AND attempts=2"));
+  f.move(MINUTE_MS);
+  f.flushProjections();
+  assert.equal(events().length, 2);
+  f.projector.publish = publish;
+  f.flushProjections();
+  assert.equal(f.db.get("SELECT 1 FROM projection_requests WHERE status='pending'"), undefined);
+});
+
+test('a callback from a displaced attempt cannot finish another handoff or release its quota', async (t) => {
+  const f = fixture(t);
+  f.stores.registry.run(`INSERT INTO commercial_agreements (org_id,id,catalog,plan,kind,state,period)
+    VALUES ('review','account',?,'launch','paid-fixture','active','2026-12')`, [PLAN_CATALOG]);
+  f.verify();
+  await notice(f);
+  f.delivery.plan(envId);
+  let id = '';
+  f.delivery.dispatch(envId, (message) => {
+    id = message.id;
+    f.db.run('UPDATE delivery_intents SET attempts=attempts+1 WHERE id=?', [id]);
+    return { state: 'rejected' };
+  });
+  assert.ok(f.db.get("SELECT 1 FROM delivery_intents WHERE id=? AND attempts=2 AND state='dispatching'", [id]));
+  assert.ok(f.stores.registry.get('SELECT 1 FROM mail_reservations WHERE message_id=?', [id]));
 });

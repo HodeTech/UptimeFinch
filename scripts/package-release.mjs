@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 const root = 'artifacts/production';
+if (execFileSync('/usr/bin/git', ['status', '--porcelain'], { encoding: 'utf8' }).trim())
+  throw new Error('A clean worktree is required');
 const rev = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 if (!/^[0-9a-f]{40}$/.test(rev)) throw new Error('Invalid Git revision');
 rmSync(root, { recursive: true, force: true });
@@ -19,7 +21,7 @@ const { schemaFingerprint } = await import('../src/release/core.ts');
 writeFileSync(root + '/SCHEMA', schemaFingerprint + '\n');
 const { portalFiles } = await import('../src/web/portal-assets.ts');
 writeFileSync(root + '/portal-assets.json', JSON.stringify(portalFiles()));
-for (const name of ['writer', 'reader']) {
+for (const name of ['writer', 'reader', 'validate']) {
   const built = await build({
     entryPoints: ['src/release/' + name + '.ts'],
     bundle: true,
@@ -61,7 +63,7 @@ for (const f of files) {
   if (f.isDirectory()) continue;
   if (!f.isFile()) throw new Error('Unexpected link');
   const path = join(f.parentPath, f.name).slice(root.length + 1);
-  if (!/^[a-zA-Z0-9_./-]+$/u.test(path) || /\.(?:test|sqlite|env|ts)$|^site\/setup-/u.test(path))
+  if (!/^[a-zA-Z0-9_./-]+$/u.test(path) || /\.(?:test|sqlite|env|ts)$|^site\/(?:setup|kurulum)-/u.test(path))
     throw new Error('Unexpected file ' + path);
   const content = readFileSync(root + '/' + path);
   if (

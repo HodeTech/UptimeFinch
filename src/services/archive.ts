@@ -10,6 +10,7 @@ import { atomicFile } from '../lib/atomic-file.ts';
 import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { AuditService } from './audit.ts';
+import { retainConsent } from './consent.ts';
 import { closeMaskedMaintenance } from './editorial.ts';
 import { SnapshotFiles } from './snapshots.ts';
 import { Suppression } from './suppression.ts';
@@ -104,6 +105,13 @@ function assertEmptyTarget(target: StoreManager, envId: string, db: Database): v
         AND (SELECT COUNT(*) FROM dependency_revisions)=1`)) reject();
     } else if (db.get(`SELECT 1 FROM ${identifier(name)} LIMIT 1`)) reject();
   }
+}
+
+function retainDelivery(db: Database, now: number) {
+  db.run('DELETE FROM delivery_feedback WHERE received_at<?', [now - 30 * DAY_MS]);
+  db.run(`INSERT INTO notice_cleanup SELECT id,state NOT IN ('dispatching','uncertain') FROM delivery_intents
+    WHERE updated_at<? ON CONFLICT(id) DO UPDATE SET remove=MAX(remove,excluded.remove)`, [now - 30 * DAY_MS]);
+  return db.run("DELETE FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS]).changes;
 }
 
 export class Archives {
@@ -341,11 +349,25 @@ export class Archives {
     });
   }
 
-  maintain(envId: string): void {
+  // Retired environments no longer receive scheduled archive captures or active-workspace ticks.
+  retainRetired(): void {
+    const now = this.source.config.clock();
+    for (const { env_id } of this.source.registry.all<{ env_id: string }>(
+      'SELECT env_id FROM environment_retirements WHERE cleaned_at IS NOT NULL')) {
+      const db = this.source.environment(env_id);
+      db.transaction(() => {
+        retainDelivery(db, now);
+        retainConsent(db, now);
+      });
+      cleanNotices(db, new LocalMailSink(this.source.config.mailDir));
+    }
+  }
+
+  maintain(envId: string, includeRegistry = true): void {
     const now = this.source.config.clock();
     const current = this.read(envId);
     if (!current || now - current.capturedAt >= HOUR_MS) this.capture(envId);
-    this.retain(envId, false);
+    this.retain(envId, includeRegistry);
   }
 
   retain(envId: string, includeRegistry = true): { observations: number; minutes: number; delivery: number } {
@@ -359,10 +381,7 @@ export class Archives {
       const minutes = db.run('DELETE FROM minute_history WHERE slot<?', [rawCutoff]).changes;
       db.run('DELETE FROM evaluated_graphs WHERE slot<?', [rawCutoff]);
       db.run('DELETE FROM revised_dirty WHERE slot<?', [rawCutoff]);
-      db.run('DELETE FROM delivery_feedback WHERE received_at<?', [now - 30 * DAY_MS]);
-      db.run(`INSERT INTO notice_cleanup SELECT id,state NOT IN ('dispatching','uncertain') FROM delivery_intents
-        WHERE updated_at<? ON CONFLICT(id) DO UPDATE SET remove=MAX(remove,excluded.remove)`, [now - 30 * DAY_MS]);
-      const delivery = db.run("DELETE FROM delivery_intents WHERE updated_at<? AND state NOT IN ('dispatching','uncertain')", [now - 30 * DAY_MS]).changes;
+      const delivery = retainDelivery(db, now);
       db.run("DELETE FROM case_evidence WHERE case_id IN (SELECT id FROM cases WHERE state='closed' AND closed_at<?)", [now - 90 * DAY_MS]);
       db.run('DELETE FROM audit_events WHERE at<?', [new Date(now - 400 * DAY_MS).toISOString().replace(/\.\d{3}Z$/u, 'Z')]);
       db.run('DELETE FROM day_rollups WHERE day<?', [new Date(now - 400 * DAY_MS).toISOString().slice(0, 10)]);
@@ -376,9 +395,7 @@ export class Archives {
       db.run('DELETE FROM editorial_commands WHERE created_at<?', [cutoff]);
       db.run('DELETE FROM editorial_attempts WHERE attempted_at<=?', [now - MINUTE_MS]);
       db.run('DELETE FROM dismissal_requests WHERE expires_at<=?', [now]);
-      db.run('DELETE FROM challenge_attempts WHERE at<=?', [now - DAY_MS]);
-      db.run(`DELETE FROM consent_generations WHERE revoked_at<? AND NOT EXISTS (SELECT 1 FROM subscriptions s
-        WHERE s.id=subscription_id AND s.active=1 AND s.generation=consent_generations.generation)`, [now - 90 * DAY_MS]);
+      retainConsent(db, now);
       const obsolete = this.obsoleteArchives(envId, archived.revision);
       return { observations, minutes, delivery, obsolete };
     });
@@ -386,7 +403,6 @@ export class Archives {
     for (const file of result.obsolete) fs.rmSync(file, { force: true });
     cleanNotices(db, new LocalMailSink(this.source.config.mailDir));
     if (includeRegistry) new AuditService(this.source, this.source.config.clock).retain();
-    this.source.registry.run('DELETE FROM mail_reservations WHERE period<?', [new Date(now - 31 * DAY_MS).toISOString().slice(0, 7)]);
     return { observations: result.observations, minutes: result.minutes, delivery: result.delivery };
   }
 

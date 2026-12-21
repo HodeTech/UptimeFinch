@@ -35,11 +35,18 @@ export function comparison(old: string, updated: string, ui: View) {
     })
     .join('')}</div>`;
 }
-async function upload(c: Context) {
+async function upload(c: Context, authorize: (fields: URLSearchParams) => void) {
   const content = c.req.header('content-type') ?? '';
   ensure(/^multipart\/form-data;\s*boundary=/iu.test(content));
   const text = await readText(c, 70 * 1024);
-  const parts = await new Response(text, { headers: { 'content-type': content } }).formData();
+  // Browser forms put the hidden token before the file. Check the bounded prefix before
+  // multipart decoding and verify the exact parsed field again before accepting content.
+  const csrf = /\r\ncontent-disposition: form-data; name="csrf"\r\n\r\n([A-Za-z0-9_-]+)\r\n/iu.exec(text.slice(0, 4096))?.[1];
+  ensure(csrf);
+  authorize(new URLSearchParams({ csrf }));
+  const parts = await new Response(text, { headers: { 'content-type': content } }).formData().catch(() => {
+    throw new AppError(422, 'invalid', 'Invalid multipart upload.');
+  });
   const keys = ['csrf', 'id', 'version', 'manifest'];
   ensure([...parts].length === 4 && keys.every((k) => parts.getAll(k).length === 1));
   const file = parts.get('manifest');
@@ -56,7 +63,7 @@ async function upload(c: Context) {
     ensure(typeof v === 'string');
     form.set(k, v);
   }
-  return { form, source: new TextDecoder('utf8', { fatal: true }).decode(await file.arrayBuffer()) };
+  return { form, file };
 }
 type Retry = { values: URLSearchParams; status: 409 | 422; field?: string; reupload?: boolean };
 function errorField(retry: Retry, step: number, ui: View) {
@@ -376,7 +383,6 @@ export function wizard(
           [s.subject]
         )
       : [];
-    pages?.ops.reconcileWitnesses();
     const invitations = pages
       ? apps.db.all<Invitation & { domain: string }>(
           `SELECT r.*,a.domain FROM team_requests r JOIN applications a ON a.id=r.id
@@ -484,21 +490,21 @@ export function wizard(
             ? link('/workspace?id=' + a.id, t('Open workspace', 'Çalışma alanını aç'), true)
             : '') +
           `<section><strong>${esc(a.host)}</strong><p>${a.state === 'submitted' ? message : esc(a.reason)}</p>
-      ${['submitted', 'changes'].includes(a.state) ? form('/apply', fields(a) + submit(t('Edit and replace this revision', 'Bu sürümü düzenle ve yenile'), 'edit')) : ''}
+      ${['submitted', 'changes'].includes(a.state) && !apps.reserved(a.id) ? form('/apply', fields(a) + submit(t('Edit and replace this revision', 'Bu sürümü düzenle ve yenile'), 'edit')) : ''}
       ${term}</section>` +
-          preview(parseOnboardingManifest(a.manifest), ui)
+          (a.manifest ? preview(parseOnboardingManifest(a.manifest), ui) : '')
       )
     );
   });
   app.post('/import', async (c) => {
-    const { form, source } = await upload(c);
-    const s = ready(c),
-      ui = view(c, s.csrf),
-      f = get(form);
+    const s = ready(c);
+    const { form, file } = await upload(c, (fields) => check(s, fields));
     check(s, form);
+    const ui = view(c, s.csrf), f = get(form);
     const a = apps.get(f('id'), s.subject, Number(f('version')));
     ensure(a.state === 'draft', 409);
     try {
+      const source = await file.text();
       const data = apps.validate(a, { ...a, manifest: source });
       return c.html(
         ui.page(

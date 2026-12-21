@@ -1,5 +1,5 @@
 import { portalHead, portalHeader } from './portal.ts';
-import { isIP } from 'node:net';
+import { networkKey } from './network.ts';
 import { escapeHtml, documentHtml } from './html.ts';
 import type { Context, Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -10,14 +10,15 @@ import { parseStrictJson } from '../lib/strict-json.ts';
 
 export function clientNetwork(c: Context, config: { trustedProxy?: boolean }): string {
   const peer = c.env?.incoming?.socket?.remoteAddress as string | undefined;
-  if (!config.trustedProxy) return peer ?? 'local';
+  if (import.meta.privateJourney === true && !peer) return networkKey(c.req.header('x-real-ip') ?? '');
+  if (!config.trustedProxy) return peer ? networkKey(peer) : 'local';
   const address = c.req.header('x-real-ip');
   // A dual-stack listener may present its local IPv4 peer as an IPv6-mapped address.
   const loopback = peer === '::1' || peer?.replace(/^::ffff:/u, '') === '127.0.0.1';
-  if (!loopback || !address || !isIP(address)) {
+  if (!loopback || !address) {
     throw new AppError(403, 'scope', 'trusted proxy client address required');
   }
-  return address;
+  return networkKey(address);
 }
 
 // Echo only explicitly allowed draft text on same-origin staff form errors.

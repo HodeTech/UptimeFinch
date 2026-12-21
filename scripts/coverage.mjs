@@ -48,6 +48,13 @@ try {
     }
   }
   if (!records.length) throw new Error('No application coverage');
+  const lines = records
+    .join('\n')
+    .split('\n')
+    .filter((row) => row.startsWith('DA:'));
+  const executed = lines.filter((row) => Number(row.split(',')[1]) > 0).length;
+  if (!lines.length || executed / lines.length < 0.9) throw new Error('Mapped application line coverage below 90%');
+  console.log('Mapped lines', executed, '/', lines.length);
   fs.writeFileSync(output, records.join('\n') + '\n');
   console.log('LCOV files', records.length);
 } finally {

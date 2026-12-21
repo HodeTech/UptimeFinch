@@ -271,7 +271,7 @@ footer nav { justify-content: center }
 .kit .brand-intro h1, .interior .page-intro h1 { font-size:clamp(2.6rem,4.45vw,4.6rem); line-height:1.04 }
 .page-intro .wrap::after, .brand-intro::after {
   content:""; position:absolute; z-index:-1; inset:50% 0 auto auto; transform:translateY(-50%);
-  width:min(34%,25rem); aspect-ratio:3/2; background:url(assets/finch-seasons.jpg) var(--scene,0 0)/200% 200%;
+  width:min(34%,25rem); aspect-ratio:3/2; background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
   mask-image:radial-gradient(ellipse closest-side,black 65%,transparent);
 }
 [data-page=why] .page-intro .wrap::after { background:url(assets/in-flight.webp) right center/cover; width:min(39%,28rem) }
@@ -304,3 +304,11 @@ footer nav { justify-content: center }
 }
 
 form fieldset {min-width:0; margin:0; padding:0; border:none;}
+.pilot { max-width: 55rem; margin-block: clamp(2rem,6vw,5rem); line-height: 1.65 }
+.pilot h2 { font-size: clamp(1.8rem,4vw,2.6rem); margin-block: .8rem 1.3rem }
+.pilot details { padding-block: 1rem; border-bottom: 1px solid var(--line) }
+.pilot summary { font-weight: 620; cursor: pointer }
+.pilot p { margin-block: .75rem; max-width: 66ch }
+.pilot.example { border-radius: 1.4rem; padding: clamp(1.2rem,4vw,3rem); background: white; border: 1px solid var(--line) }
+.letter fieldset:disabled { opacity: .7 }
+.letter :disabled { cursor: not-allowed }

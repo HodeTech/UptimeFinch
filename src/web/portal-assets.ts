@@ -38,7 +38,10 @@ export function mountPortalAssets(app: Hono) {
         new Response(bytes, {
           headers: {
             'Content-Type': type,
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': 'private, no-cache',
+            'Content-Security-Policy': "default-src 'none';frame-ancestors 'none';base-uri 'none'",
+            'Referrer-Policy': 'no-referrer',
+            'X-Content-Type-Options': 'nosniff',
             'Cross-Origin-Resource-Policy': 'same-origin',
           },
         })

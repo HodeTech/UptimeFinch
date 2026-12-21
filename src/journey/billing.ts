@@ -90,9 +90,27 @@ export class Billing {
     apps.existingAgreement = (party) =>
       !!this.db.get(
         `SELECT 1 FROM terms t LEFT JOIN contracts c ON c.id=t.id
-        WHERE t.party=? AND (c.state<>'closed' OR EXISTS(SELECT 1 FROM orders o WHERE o.id=t.id AND o.status IN ('pending','failed')))`,
+        WHERE t.party=? AND (c.id IS NOT NULL OR EXISTS(SELECT 1 FROM orders o WHERE o.id=t.id
+          AND o.status IN ('pending','failed')))`,
         [party]
       );
+    apps.extension = (party, plan) => {
+      const rows = this.db.all<Agreement>(
+        "SELECT c.* FROM contracts c JOIN terms t USING(id) WHERE t.party=? AND c.state<>'closed' ORDER BY c.id",
+        [party]
+      );
+      const first = rows[0];
+      if (!first || rows.some((r) => r.plan !== plan || r.until <= this.now ||
+        !['active', 'sponsored'].includes(r.state) || r.source !== first.source || r.until !== first.until)) return;
+      if (this.db.get(`SELECT 1 FROM orders o JOIN terms t USING(id) WHERE t.party=?
+          AND (o.status IN ('pending','failed') OR (o.status='quoted' AND o.expires>?))`, [party, this.now])) return;
+      return { id: first.id, source: first.source, until: first.until };
+    };
+    apps.inherit = (id, from) => {
+      ensure(this.db.run(`INSERT INTO contracts SELECT ?,state,until,grace,plan,source
+        FROM contracts WHERE id=? AND state IN ('active','sponsored') AND until>?`, [id, from, this.now]).changes, 409);
+      this.db.run(`INSERT INTO invoice_accounts SELECT ?,source FROM contracts WHERE id=? AND state='active'`, [id, from]);
+    };
     apps.accounts.noticeCurrent = (id, kind) => {
       if (kind === 'billing-update') {
         const [, key, subject] = id.split(':');
@@ -123,6 +141,14 @@ export class Billing {
       CREATE INDEX IF NOT EXISTS journal_invoice ON journal(invoice,seq);
       CREATE INDEX IF NOT EXISTS journal_customer ON journal(id,seq);
       CREATE TABLE IF NOT EXISTS checkout_scope(invoice TEXT PRIMARY KEY,accounts TEXT,actor TEXT);
+      CREATE TABLE IF NOT EXISTS invoice_accounts(id TEXT,invoice TEXT,PRIMARY KEY(id,invoice));
+      CREATE INDEX IF NOT EXISTS invoice_members ON invoice_accounts(invoice,id);
+      CREATE TRIGGER IF NOT EXISTS invoice_origin AFTER INSERT ON orders BEGIN
+        INSERT INTO invoice_accounts VALUES(NEW.id,NEW.invoice);
+      END;
+      INSERT OR IGNORE INTO invoice_accounts SELECT id,invoice FROM orders;
+      INSERT OR IGNORE INTO invoice_accounts SELECT account.value,s.invoice
+        FROM checkout_scope s,json_each(s.accounts) account;
       CREATE TABLE IF NOT EXISTS sponsorships(id TEXT PRIMARY KEY,reference TEXT UNIQUE,owner TEXT,reviewer TEXT,starts INTEGER,until INTEGER);
       CREATE TABLE IF NOT EXISTS discrepancies(digest TEXT PRIMARY KEY,at INTEGER,reason TEXT);
       CREATE INDEX IF NOT EXISTS discrepancy_time ON discrepancies(at DESC,digest);
@@ -220,11 +246,10 @@ export class Billing {
   }
   usagePeriod(id: string) {
     const term = this.state(id);
+    // Expired accounts retain a bounded verification allowance for existing subscribers.
+    if (term.state === 'expired') return new Date(this.now).toISOString().slice(0, 7);
     if (term.source === 'trial') return 'trial';
-    const grant = this.db.get<{ starts: number }>('SELECT starts FROM sponsorships WHERE id=? AND reference=?', [
-      id,
-      term.source,
-    ]);
+    const grant = this.db.get<{ starts: number }>('SELECT starts FROM sponsorships WHERE reference=?', [term.source]);
     const length = 30 * DAY_MS;
     const start = grant
       ? grant.starts + Math.floor((this.now - grant.starts) / length) * length
@@ -260,23 +285,24 @@ export class Billing {
     );
   }
   history(id: string, offset = 0) {
-    return this.db.all<Order>('SELECT * FROM orders WHERE id=? ORDER BY issued DESC,rowid DESC LIMIT 26 OFFSET ?', [
+    return this.db.all<Order>(`SELECT o.* FROM invoice_accounts a JOIN orders o USING(invoice)
+      WHERE a.id=? ORDER BY o.issued DESC,o.rowid DESC LIMIT 26 OFFSET ?`, [
       id,
       offset,
     ]);
   }
   previewOrder(id: string) {
-    return this.unsettled(id) ?? this.db.get<Order>(
-      'SELECT * FROM orders WHERE id=? ORDER BY issued DESC,rowid DESC LIMIT 1', [id]
-    );
+    return this.unsettled(id) ?? this.history(id)[0];
   }
   unsettled(id: string) {
-    return this.db.get<Order>("SELECT * FROM orders WHERE id=? AND status IN ('pending','failed')", [id]);
+    return this.db.get<Order>(`SELECT o.* FROM invoice_accounts a JOIN orders o USING(invoice)
+      WHERE a.id=? AND o.status IN ('pending','failed')`, [id]);
   }
   cancellable(id: string) {
     const agreement = this.state(id);
     if (agreement.state !== 'active' || this.scope(id).some((key) => this.unsettled(key))) return;
-    return this.db.get<Order>("SELECT * FROM orders WHERE id=? AND invoice=? AND status='paid'", [id, agreement.source]);
+    return this.db.get<Order>(`SELECT o.* FROM invoice_accounts a JOIN orders o USING(invoice)
+      WHERE a.id=? AND o.invoice=? AND o.status='paid'`, [id, agreement.source]);
   }
   cancelRenewal(id: string, invoice: string, version: number, actor: string) {
     this.db.transaction(() => {
@@ -288,7 +314,8 @@ export class Billing {
     });
   }
   order(id: string, invoice: string) {
-    const row = this.db.get<Order>('SELECT * FROM orders WHERE id=? AND invoice=?', [id, invoice]);
+    const row = this.db.get<Order>(`SELECT o.* FROM invoice_accounts a JOIN orders o USING(invoice)
+      WHERE a.id=? AND o.invoice=?`, [id, invoice]);
     ensure(row, 403);
     return row;
   }
@@ -359,6 +386,9 @@ export class Billing {
         from + 30 * DAY_MS,
       ]);
       this.db.run('INSERT INTO checkout_scope VALUES(?,?,?)', [invoice, JSON.stringify(ids), actor]);
+      for (const key of ids) {
+        if (key !== id) this.db.run('INSERT INTO invoice_accounts VALUES(?,?)', [key, invoice]);
+      }
       this.apps.accounts.event(actor, 'quote.created', invoice);
       return this.order(id, invoice);
     });
@@ -442,7 +472,10 @@ export class Billing {
     const adjustment = e.kind === 'disputed' || e.kind === 'refunded';
     if (o.version + 1 !== e.version || (o.status === 'cancelled' && !adjustment))
       return 'reconcile-order';
-    const current = this.state(o.id);
+    const survivor = o.settlement && e.kind === 'cancelled'
+      ? this.db.get<{ id: string }>("SELECT id FROM contracts WHERE source=? AND state='active'", [o.invoice])
+      : undefined;
+    const current = this.state(survivor?.id ?? o.id);
     if (
       current.state === 'sponsored' ||
       (['closed', 'ending'].includes(current.state) &&
@@ -485,11 +518,12 @@ export class Billing {
       o.invoice,
     ]);
     this.apps.accounts.event('fixture-provider', 'billing.' + e.kind, o.invoice);
-    for (const row of this.db.all<{ subject: string }>("SELECT subject FROM memberships WHERE id=? AND role='billing'", [
-      o.id,
-    ])) {
+    for (const row of this.db.all<{ id: string; subject: string }>(
+      `SELECT m.id,m.subject FROM invoice_accounts a JOIN memberships m USING(id)
+        WHERE a.invoice=? AND m.role='billing'`, [o.invoice]
+    )) {
       this.apps.accounts.notify(
-        'invoice-' + o.invoice + '-' + e.version + ':' + o.id + ':' + row.subject,
+        'invoice-' + o.invoice + '-' + e.version + ':' + row.id + ':' + row.subject,
         row.subject,
         'billing-update'
       );
@@ -550,7 +584,7 @@ export class Billing {
   simulate(id: string, invoice: string, kind: 'settled' | 'failed' | 'cancelled', version: number) {
     const o = this.order(id, invoice);
     return this.reconcile({
-      customer: id,
+      customer: o.id,
       invoice,
       merchant: 'fixture',
       mode: 'test',

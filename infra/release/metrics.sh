@@ -14,7 +14,7 @@ for unit in reader writer; do
     printf 'uptimefinch_service_up{component="%s"} 0\n' "$unit" >> "$tmp"
   fi
 done
-last=$(stat -c %Y /var/backups/uptimefinch/last-success 2>/dev/null || echo 0)
+last=$(stat -c %Y /var/lib/uf-backup/last-success 2>/dev/null || echo 0)
 printf 'uptimefinch_last_backup_seconds %s\n' "$last" >> "$tmp"
 chmod 0644 "$tmp"
 mv "$tmp" "$exporter/uptimefinch.prom"

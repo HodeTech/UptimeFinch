@@ -395,7 +395,10 @@ test('J13 one scoped organization payment covers two Team pages and holds change
   assert.equal(billing.simulate(a.id, o.invoice, 'settled', 1), 'applied');
   assert.equal(billing.state(b.id).source, o.invoice);
   assert.equal(billing.state(b.id).until, billing.state(a.id).until);
-  assert.ok(!apps.evidence(add('third.test')));
+  assert.equal(billing.history(b.id)[0]?.invoice, o.invoice);
+  assert.equal(billing.cancellable(b.id)?.invoice, o.invoice);
+  const third = add('third.test');
+  assert.ok(apps.evidence(third));
   ops.reserveMail('org-' + a.id, ref());
   const renewal = billing.quote(b.id, a.owner);
   billing.accept(b.id, renewal.invoice, a.owner);
@@ -405,6 +408,21 @@ test('J13 one scoped organization payment covers two Team pages and holds change
   assert.equal(ops.usage(b.id).email, 1);
   advance(10 * DAY_MS);
   assert.equal(ops.usage(b.id).email, 0);
+  assert.equal(billing.history(a.id)[0]?.invoice, renewal.invoice);
+  assert.equal(billing.cancellable(a.id)?.invoice, renewal.invoice);
+  apps.attest(third.id, third.version, third.domain, party, third.id, 'pass');
+  runtime.registry.addPlacementSlot('third-slot');
+  apps.approve(third.id, third.version, third.digest, apps.evidence(third)!, 'worker-a', 'worker-b');
+  apps.place(third.id, 'worker-b');
+  assert.equal(billing.state(third.id).source, renewal.invoice);
+  assert.equal(billing.state(third.id).until, billing.state(a.id).until);
+  assert.equal(billing.history(third.id)[0]?.invoice, renewal.invoice);
+  assert.equal(ops.usage(a.id).pages, 3);
+  assert.ok(!apps.evidence(add('fourth.test')));
+  assert.throws(() => billing.cancelRenewal(a.id, renewal.invoice, 1, a.owner));
+  ops.db.run("INSERT INTO memberships VALUES(?,?,'billing')", [third.id, a.owner]);
+  billing.cancelRenewal(a.id, renewal.invoice, 1, a.owner);
+  assert.equal(billing.state(third.id).state, 'ending');
 });
 test('J08 stale invitations return to customer approval when customer quorum becomes available', async (t) => {
   const { ops, register, one } = await setup(t);
@@ -473,7 +491,7 @@ test('J09 interrupted approval receipt recovers from environment evidence and ca
   assert.equal(pages.target(one.id).page.editorial_version, 1);
 });
 test('J14 closed scope retains only deletion review and accepts confirmed financial void', async (t) => {
-  const { pages, team, one, ops, billing, clock } = await setup(t);
+  const { pages, team, one, ops, billing, clock, submit } = await setup(t);
   const { owner, admin, responder } = await team();
   const id = one.id;
   const { db, scope } = pages.target(id);
@@ -493,7 +511,12 @@ test('J14 closed scope retains only deletion review and accepts confirmed financ
   assert.equal(billing.simulate(id, order.invoice, 'settled', 1), 'held');
   assert.equal(billing.simulate(id, order.invoice, 'cancelled', 1), 'applied');
   assert.equal(billing.state(id).state, 'closed');
-  assert.ok(!ops.apps.existingAgreement?.(ops.apps.term(id).party));
+  const party = ops.apps.term(id).party;
+  assert.ok(ops.apps.existingAgreement?.(party));
+  const again = submit(one.owner, 'renamed.test');
+  ops.apps.attest(again.id, again.version, again.domain, party, again.id, 'pass');
+  assert.equal(ops.apps.evidence(again), undefined);
+  assert.throws(() => ops.apps.approve(again.id, again.version, again.digest, 'old', 'a', 'b'));
 });
 test('J09 two independent dynamic readers retain separate reviewed service names, locale and headlines', async (t) => {
   const { pages, runtime, team, one, activate, session, advance } = await setup(t);

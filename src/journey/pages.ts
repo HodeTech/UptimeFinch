@@ -10,7 +10,7 @@ import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { createRuntime } from '../runtime.ts';
 import { bindingIdentity, PublishedBindings } from '../services/bindings.ts';
-import { Consent } from '../services/consent.ts';
+import { Consent, reviewDeletionRequest } from '../services/consent.ts';
 import { Delivery } from '../services/delivery.ts';
 import { Editorial, reviewedSource } from '../services/editorial.ts';
 import type { Change, Controls } from '../services/controls.ts';
@@ -184,7 +184,8 @@ export class Pages {
       SELECT a.id,'closed',r.retired_at,NULL,a.plan,r.approval_id FROM applications a JOIN environment_retirements r ON 'env-'||a.id=r.env_id`);
     this.db.run(`UPDATE contracts SET state='closed',grace=NULL WHERE state<>'closed' AND EXISTS(
       SELECT 1 FROM environment_retirements r WHERE 'env-'||contracts.id=r.env_id)`);
-    const reserve = (_: typeof stores, org: string, key: string) => ops.reserveMail(org, key);
+    const reserve = (_: typeof stores, org: string, key: string, existingSubscriber = false) =>
+      ops.reserveMail(org, key, existingSubscriber);
     this.consent = new Consent(
       stores,
       audit,
@@ -317,38 +318,31 @@ export class Pages {
           403
         );
         return this.db.transaction(() => {
-          const at = formatUtc(Math.floor(this.ops.now / 1000) * 1000);
-          this.db.run(
-            `INSERT INTO control_approvals(id,action,target_type,target_id,scope_json,resource_version,payload_digest,
-          requested_by,approved_by,created_at,approved_at,expires_at,used_at,status,requester_grant_id,reviewer_grant_id)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'used',?,?)`,
-            [
+          ensure(
+            this.db.get('SELECT 1 FROM page_proposals WHERE request=? AND applied IS NULL AND expires>?', [
               key,
-              change.action,
-              change.targetType,
-              change.targetId,
-              JSON.stringify(change.scope),
-              change.version,
-              sha256Hex(JSON.stringify(change.payload)),
-              proposal.author,
-              s.subject,
-              formatUtc(Math.floor((proposal.expires - 15 * minute) / 1000) * 1000),
-              at,
-              formatUtc(Math.floor(proposal.expires / 1000) * 1000),
-              at,
-              id + '-' + proposal.author,
-              id + '-' + s.subject,
-            ]
+              this.ops.now,
+            ]),
+            409
           );
-          const outcome = apply(proposal.author);
-          if (proposal.kind === 'retire') {
-            const plan = this.ops.billing.state(id).plan;
-            this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'closed',?,NULL,?,?)", [id, this.ops.now, plan, key]);
-            this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, key]);
-            this.db.run('DELETE FROM compositions WHERE id=?', [id]);
-            this.db.run("UPDATE team_requests SET state='cancelled' WHERE id=? AND state='pending'", [id]);
-            this.ops.apps.accounts.event(s.subject, 'page.retire', key);
+          if (proposal.kind !== 'retire') {
+            const env = stores.environment(scope.envId);
+            return env.transaction(() => {
+              const result = apply(proposal.author);
+              // Retain proof in the effect's own store in case the registry commit fails.
+              env.run('INSERT INTO journey_effects VALUES(?,?,?,?)', [key, scope.pageId, s.subject, this.ops.now]);
+              this.reconcileEffects(id);
+              return result;
+            });
           }
+          this.recordControl(proposal, s.subject, this.ops.now);
+          const outcome = apply(proposal.author);
+          const plan = this.ops.billing.state(id).plan;
+          this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'closed',?,NULL,?,?)", [id, this.ops.now, plan, key]);
+          this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, key]);
+          this.db.run('DELETE FROM compositions WHERE id=?', [id]);
+          this.db.run("UPDATE team_requests SET state='cancelled' WHERE id=? AND state='pending'", [id]);
+          this.ops.apps.accounts.event(s.subject, 'page.retire', key);
           return outcome;
         });
       },
@@ -356,6 +350,33 @@ export class Pages {
     const delivery = new Delivery(stores, this.consent, controls, audit, mail, suppression);
     const retirement = new Retirement(stores, access, controls, audit, this.consent, delivery, archives, mail);
     return { session, access, delivery, retirement, editor: new Editorial(stores, access, audit, snapshots) };
+  }
+  private recordControl(proposal: Proposal, reviewer: string, applied: number) {
+    const { id, request: key } = proposal;
+    const change: Change = JSON.parse(proposal.payload);
+    const at = formatUtc(Math.floor(applied / 1000) * 1000);
+    this.db.run(
+      `INSERT INTO control_approvals(id,action,target_type,target_id,scope_json,resource_version,payload_digest,
+    requested_by,approved_by,created_at,approved_at,expires_at,used_at,status,requester_grant_id,reviewer_grant_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'used',?,?)`,
+      [
+        key,
+        change.action,
+        change.targetType,
+        change.targetId,
+        JSON.stringify(change.scope),
+        change.version,
+        sha256Hex(JSON.stringify(change.payload)),
+        proposal.author,
+        reviewer,
+        formatUtc(Math.floor((proposal.expires - 15 * minute) / 1000) * 1000),
+        at,
+        formatUtc(Math.floor(proposal.expires / 1000) * 1000),
+        at,
+        id + '-' + proposal.author,
+        id + '-' + reviewer,
+      ]
+    );
   }
   verify(id: string, s: Session, report: string, expected: number) {
     const { session, editor } = this.services(id, s);
@@ -458,8 +479,7 @@ export class Pages {
     const data = parsePublicTransfer(raw);
     const keys = m.components.map((c) => c.key);
     ensure(
-      data.availableRevisions === data.updates.length &&
-        data.components.length === keys.length &&
+      data.components.length === keys.length &&
         data.components.every((c) => keys.includes(c.key)) &&
         data.page === m.page.key &&
         [m.page.hostname, this.ops.apps.get(id).host].includes(data.hostname),
@@ -520,31 +540,41 @@ export class Pages {
     }
   }
   propose(id: string, s: Session, kind: Action, version: number, raw: string) {
-    this.ops.require(id, s.subject, rolesFor(kind, false), requiresActivePlan(kind));
-    const target = this.target(id);
-    ensure(target.page.editorial_version === version, 409);
-    const services = this.services(id, s);
-    services.access.requireFresh(services.session);
-    const payload = this.proposalPayload(id, kind, raw, target, services);
-    const request = ref();
-    this.db.run('INSERT INTO page_proposals VALUES(?,?,?,?,?,?,?,NULL)', [
-      request,
-      id,
-      s.subject,
-      kind,
-      payload,
-      version,
-      this.ops.now + 15 * minute,
-    ]);
-    this.ops.apps.accounts.event(s.subject, 'page.requested', request);
-    return request;
+    return this.db.transaction(() => {
+      this.ops.require(id, s.subject, rolesFor(kind, false), requiresActivePlan(kind));
+      const target = this.target(id);
+      ensure(target.page.editorial_version === version, 409);
+      const services = this.services(id, s);
+      services.access.requireFresh(services.session);
+      const payload = this.proposalPayload(id, kind, raw, target, services);
+      this.reconcileEffects(id);
+      ensure(
+        !this.db.get(
+          'SELECT 1 FROM page_proposals WHERE id=? AND kind=? AND version=? AND applied IS NULL AND expires>?',
+          [id, kind, version, this.ops.now]
+        ),
+        409
+      );
+      const request = ref();
+      this.db.run('INSERT INTO page_proposals VALUES(?,?,?,?,?,?,?,NULL)', [
+        request,
+        id,
+        s.subject,
+        kind,
+        payload,
+        version,
+        this.ops.now + 15 * minute,
+      ]);
+      this.ops.apps.accounts.event(s.subject, 'page.requested', request);
+      return request;
+    });
   }
   reconcileEffects(id: string) {
     const a = this.ops.apps.get(id);
     if (!a.page || this.ops.apps.retired?.(id)) return;
     const env = this.runtime.stores.environment('env-' + id);
-    for (const pending of this.db.all<{ request: string; kind: string }>(
-      "SELECT request,kind FROM page_proposals WHERE id=? AND applied IS NULL AND kind IN ('article','appearance') AND expires>0",
+    for (const pending of this.db.all<Proposal>(
+      "SELECT * FROM page_proposals WHERE id=? AND applied IS NULL AND kind IN ('article','appearance','sender','abandon') AND expires>0",
       [id]
     )) {
       const receipt = env.get<{ applied: number; reviewer: string }>(
@@ -558,8 +588,11 @@ export class Pages {
               receipt.applied,
               pending.request,
             ]).changes
-          )
+          ) {
+            if (pending.kind === 'sender' || pending.kind === 'abandon')
+              this.recordControl(pending, receipt.reviewer, receipt.applied);
             this.ops.apps.accounts.event(receipt.reviewer, 'page.' + pending.kind, pending.request);
+          }
         });
     }
   }
@@ -590,13 +623,7 @@ export class Pages {
       const { db, scope } = this.privacyStore(id, s);
       ensure(s.issued + 5 * minute > this.ops.now && ['erasure', 'retention'].includes(purpose), 403);
       db.transaction(() => {
-        ensure(
-          db.run(
-            'UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND page_id=? AND reviewed_at IS NULL',
-            [this.ops.now, s.subject, request, scope.pageId]
-          ).changes,
-          409
-        );
+        ensure(reviewDeletionRequest(db, request, scope.pageId, s.subject, purpose, this.ops.now), 409);
         this.runtime.audit.record({
           scope,
           actor: { type: 'staff', id: s.subject },
@@ -701,32 +728,15 @@ export class Pages {
       return;
     } else if (p.kind === 'sender') {
       ensure(binding && this.ops.coverage(id), 409);
-      delivery.enable(session, { ...m.scope }, request);
+      // First-time suppression setup owns a separate store. Persist its registry anchor before the approval.
+      this.runtime.suppression.senderId();
+      return delivery.enable(session, { ...m.scope }, request);
     } else if (p.kind === 'abandon') {
-      delivery.abandon(session, m.scope, JSON.parse(p.payload).targetId, request);
+      return delivery.abandon(session, m.scope, JSON.parse(p.payload).targetId, request);
     } else if (p.kind === 'retire') {
       retirement.apply(session, envId, request);
       return;
-    } else if (p.kind === 'import') {
-      ensure(
-        this.db.run('INSERT OR IGNORE INTO local_imports VALUES(?,?,?,?,NULL)', [
-          id,
-          sha256Hex(p.payload),
-          request,
-          this.ops.now,
-        ]).changes,
-        409
-      );
-    } else if (p.kind === 'reverse')
-      ensure(
-        this.db.run('UPDATE local_imports SET reversed=? WHERE id=? AND digest=? AND reversed IS NULL', [
-          this.ops.now,
-          id,
-          p.payload,
-        ]).changes,
-        409
-      );
-    else if (p.kind === 'rotate') {
+    } else if (p.kind === 'rotate') {
       ensure(!binding, 409);
       this.db.transaction(() => {
         const entries = this.inventory(scope.envId);
@@ -743,8 +753,38 @@ export class Pages {
       });
       return;
     }
-    this.db.run('UPDATE page_proposals SET applied=? WHERE request=?', [this.ops.now, request]);
-    this.ops.apps.accounts.event(s.subject, 'page.' + p.kind, request);
+    this.db.transaction(() => {
+      if (p.kind === 'import') {
+        ensure(
+          this.db.run('INSERT OR IGNORE INTO local_imports VALUES(?,?,?,?,NULL)', [
+            id,
+            sha256Hex(p.payload),
+            request,
+            this.ops.now,
+          ]).changes,
+          409
+        );
+      } else {
+        ensure(p.kind === 'reverse', 409);
+        ensure(
+          this.db.run('UPDATE local_imports SET reversed=? WHERE id=? AND digest=? AND reversed IS NULL', [
+            this.ops.now,
+            id,
+            p.payload,
+          ]).changes,
+          409
+        );
+      }
+      ensure(
+        this.db.run('UPDATE page_proposals SET applied=? WHERE request=? AND applied IS NULL AND expires>?', [
+          this.ops.now,
+          request,
+          this.ops.now,
+        ]).changes,
+        409
+      );
+      this.ops.apps.accounts.event(s.subject, 'page.' + p.kind, request);
+    });
   }
   prepare(id: string, actor: string) {
     this.ops.require(id, actor, ['operator', 'owner', 'admin']);
@@ -807,7 +847,7 @@ export class Pages {
     }
     if (retain) {
       try {
-        this.runtime.archives.maintain(envId);
+        this.runtime.archives.maintain(envId, false);
       } catch {
         this.ops.apps.accounts.event('scheduler', 'archive.held', id);
       }
@@ -833,6 +873,7 @@ export class Pages {
       this.nextRetention = this.ops.now + 60 * minute;
       try {
         this.runtime.audit.retain();
+        this.runtime.archives.retainRetired();
       } catch {
         this.ops.apps.accounts.event('scheduler', 'retention.held', 'audit');
       }

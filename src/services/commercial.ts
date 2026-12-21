@@ -69,7 +69,9 @@ export function commercialAgreement(stores: StoreManager, orgId: string): Agreem
 }
 
 function canGrow(stores: StoreManager, agreement: Agreement): boolean {
-  if (agreement.kind === 'sponsor') return agreement.state === 'active';
+  if (agreement.kind === 'sponsor') {
+    return agreement.state === 'active' && !!agreement.review_at && parseUtc(agreement.review_at) > stores.config.clock();
+  }
   const period = utcNow(stores.config.clock).slice(0, 7);
   return agreement.state === 'active' && agreement.period === period;
 }

@@ -1,3 +1,4 @@
+# Set admin off in the shared Caddyfile global options before importing.
 (uf_guard) {
 	handle_errors {
 		respond "Service unavailable" {err.status_code}
@@ -12,14 +13,18 @@
 		max_size 180KB
 	}
 }
+(uf_writer_headers) {
+	header_up Host {host}
+	header_up X-Real-IP {http.request.remote.host}
+	header_up -Authorization
+	transport http {
+		response_header_timeout 15s
+	}
+}
 (uf_portal) {
 	reverse_proxy unix//run/uf-writer/portals.sock {
-		header_up Host {host}
-		header_up X-Real-IP {http.request.remote.host}
-		header_up -Authorization
-		transport http {
-			response_header_timeout 15s
-		}
+		import uf_writer_headers
+		header_up -X-UF-Client
 	}
 }
 www.uptimefinch.com {
@@ -38,7 +43,23 @@ uptimefinch.com {
 		file_server
 	}
 }
-management.uptimefinch.com, admin.uptimefinch.com {
+admin.uptimefinch.com {
+	import uf_guard
+	tls {
+		client_auth {
+			mode require_and_verify
+			trust_pool file {
+				pem_file /etc/uptimefinch/staff-ca.pem
+			}
+		}
+	}
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy unix//run/uf-writer/portals.sock {
+		import uf_writer_headers
+		header_up X-UF-Client {http.request.tls.client.fingerprint}
+	}
+}
+management.uptimefinch.com {
 	import uf_guard
 	header X-Robots-Tag "noindex, nofollow"
 	import uf_portal
@@ -48,7 +69,9 @@ management.uptimefinch.com, admin.uptimefinch.com {
 	encode zstd gzip
 	reverse_proxy unix//run/uf-reader/public.sock {
 		header_up Host {host}
+		header_up X-Real-IP {http.request.remote.host}
 		header_up -Cookie
+		header_up -X-UF-Client
 		header_up -Authorization
 		transport http {
 			response_header_timeout 5s

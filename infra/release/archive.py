@@ -16,7 +16,7 @@ if (not re.fullmatch("[a-f0-9]{40}", revision) or
         hashlib.sha256(source.read_bytes()).hexdigest() != expected):
     raise ValueError("Release digest mismatch")
 fixed = {"reader.mjs", "writer.mjs", "writer.mjs.map", "reader.mjs.map", "portal-assets.json",
-         "REVISION", "SCHEMA", "SHA256SUMS"}
+         "validate.mjs", "validate.mjs.map", "REVISION", "SCHEMA", "SHA256SUMS"}
 written = set()
 size = 0
 with tarfile.open(source, mode="r:") as archive:

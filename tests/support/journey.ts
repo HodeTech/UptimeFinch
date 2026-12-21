@@ -100,6 +100,7 @@ export function journey(t: TestContext, https = false) {
     }
     return {
       tokens,
+      code: (index: number) => totpCode(users[index]!.totpSecret, now),
       first: await session(0, ['review', 'trial', 'support']),
       second: await session(1, ['approve', 'trial', 'finance']),
     };

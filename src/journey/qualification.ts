@@ -132,7 +132,7 @@ function evidenceIssue(gate: string, inputs: string[], rows: Map<string, Evidenc
   if (!row) return 'missing';
   if (row.outcome === 'fail') return 'failed';
   if (row.expires <= now) return 'expired';
-  if (row.observed < prior || inputs.some((k) => (rows.get(k)?.observed ?? Infinity) > row.observed))
+  if (row.observed < prior || inputs.some((k) => (rows.get(k)?.observed ?? 0) > row.observed))
     return 'out-of-order';
   return '';
 }

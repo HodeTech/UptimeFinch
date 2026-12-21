@@ -10,7 +10,7 @@ groups:
         for: 1m
         labels: {severity: critical}
       - alert: UptimeFinchDelivery
-        expr: uptimefinch_writer_mail_retrying > 0 or uptimefinch_writer_mail_lag_seconds > 60 or delta(uptimefinch_writer_mail_unconfirmed[5m]) > 0
+        expr: uptimefinch_writer_mail_retrying > 0 or uptimefinch_writer_mail_lag_seconds > 60 or uptimefinch_writer_mail_unconfirmed > 0
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchWritesPaused
@@ -18,7 +18,7 @@ groups:
         for: 10m
         labels: {severity: critical}
       - alert: UptimeFinchStalePublication
-        expr: uptimefinch_writer_publication_backlog > 0 or uptimefinch_writer_dns_stale > 0
+        expr: (uptimefinch_writer_publication_backlog > 0 or uptimefinch_writer_dns_stale > 0) and on(instance,job) uptimefinch_writer_writes_paused == 0
         for: 2m
         labels: {severity: critical}
       - alert: UptimeFinchApplicationErrors

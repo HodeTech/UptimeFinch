@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Consistent, read-only SQLite source. Use an empty root-controlled destination."""
+"""Consistent, read-only SQLite source. Use an empty private destination."""
 from contextlib import closing
 import os
 import pathlib
@@ -8,8 +8,8 @@ import sys
 
 # Caller creates a private directory. Neither the database nor its filename is configurable.
 directory = os.stat(".")
-if len(sys.argv) != 1 or directory.st_uid != 0 or directory.st_mode & 0o077:
-    raise SystemExit("Expected a private root-owned working directory and no arguments")
+if len(sys.argv) != 1 or directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
+    raise SystemExit("Expected a private owner-only working directory and no arguments")
 if os.path.lexists("platform.sqlite"):
     raise FileExistsError("Destination already exists")
 
@@ -25,8 +25,9 @@ def copy_and_verify(source, dest):
         raise ValueError("Unrecognized production authority")
     required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
     required.update({"challenges","budget","members","notices","promotions"})
-    if not required.issubset({r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}):
-        raise ValueError("Missing production tables")
+    tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "recovery_hold" in tables or not required.issubset(tables):
+        raise ValueError("Missing production tables or recovery hold")
     if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise ValueError("Snapshot integrity check failed")
     if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
@@ -35,6 +36,9 @@ def copy_and_verify(source, dest):
 
 # Publish only after closing the validated copy. A failed or interrupted attempt
 # must never appear under the name used by restic and recovery.
+source = pathlib.Path("/var/lib/uf-writer/platform.sqlite")
+if source.is_symlink() or not source.is_file():
+    raise ValueError("Expected a regular database")
 partial = pathlib.Path(".partial.sqlite")
 partial.touch(mode=0o600, exist_ok=False)
 try:

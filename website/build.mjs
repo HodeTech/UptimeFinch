@@ -1,4 +1,5 @@
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { livePages,sample } from './release.mjs';
+import { cpSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { icon } from './icons.mjs';
@@ -18,13 +19,41 @@ const accounts = journey || release;
 const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
 const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
 const destination = release ? '../artifacts/release-site' : previewDestination;
-if (release) rmSync(destination, { recursive: true, force: true });
+rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
-for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `${destination}/${file}`, { recursive: true });
+const approvedAssets=[
+  "assets/alpine-finch.webp",
+  "assets/brand/guide.txt",
+  "assets/brand/uptimefinch-en.jpg",
+  "assets/brand/uptimefinch-logo-full.svg",
+  "assets/brand/uptimefinch-logo-ink.svg",
+  "assets/brand/uptimefinch-logo-light.svg",
+  "assets/brand/uptimefinch-logo.png",
+  "assets/brand/uptimefinch-symbol-full.svg",
+  "assets/brand/uptimefinch-symbol-ink.svg",
+  "assets/brand/uptimefinch-symbol-light.svg",
+  "assets/brand/uptimefinch-symbol.png",
+  "assets/brand/uptimefinch-tr.jpg",
+  "assets/finch-seasons.webp",
+  "assets/fonts/dm-sans-latin-ext-normal.woff2",
+  "assets/fonts/dm-sans-latin-normal.woff2",
+  "assets/fonts/dm-sans-license.txt",
+  "assets/fonts/newsreader-latin-ext-italic.woff2",
+  "assets/fonts/newsreader-latin-ext-normal.woff2",
+  "assets/fonts/newsreader-latin-italic.woff2",
+  "assets/fonts/newsreader-latin-normal.woff2",
+  "assets/fonts/newsreader-license.txt",
+  "assets/in-flight.webp",
+  "assets/valley.webp"
+];
+for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js']) {
+  if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
+  cpSync(file, `${destination}/${file}`);
+}
 
 rmSync(`${destination}/assets/uptimefinch-brand.zip`, { force: true });
-execFileSync('/usr/bin/zip', ['-q', '-X', '-r', `../${destination}/assets/uptimefinch-brand.zip`, 'brand', 'fonts'], {
-  cwd: 'assets', env: { LC_ALL: 'C' },
+execFileSync('/usr/bin/zip', ['-q', '-X', '-r', 'uptimefinch-brand.zip', 'brand', 'fonts'], {
+  cwd: destination+'/assets', env: { LC_ALL: 'C' },
 });
 
 const links = tr => ({
@@ -123,9 +152,7 @@ function landing(t, urls) {
         <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${example(t)}
-    ${tour(t, urls)}
-    ${faq(t, urls)}
+    ${release?sample(t):example(t)+tour(t,urls)+faq(t,urls)}
     ${closing(t, urls)}
   </main>`;
 }
@@ -139,13 +166,13 @@ function render(tr, page) {
   const plan = plans.find(({ id }) => id === page);
   urls.local = journey;
   urls.release = release;
-  if (accounts) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
+  if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
     t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
   ] : {
-    home: [t('Independent status pages and incident updates', 'Bağımsız durum sayfaları ve olay duyuruları'),
-      t('Communicate service disruptions with independent status pages, daily history and service-specific updates.', 'Bağımsız durum sayfası, günlük hizmet geçmişi ve hizmete özel bildirimlerle müşterilerinizi bilgilendirin.')],
+    home: [t('Status pages and incident updates', 'Durum sayfaları ve olay duyuruları'),
+      t('Publish service updates on your own domain.', 'Kendi alan adınızda hizmet duyuruları yayımlayın.')],
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
       t('See how a service-specific update helps customers decide what to do during an incident.', 'Bir aksaklık sırasında hizmete özel bir duyurunun müşterilerinize nasıl yardımcı olduğunu görün.')],
     pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
@@ -183,7 +210,7 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
   ${header(t,tr,page)}
-  ${plan ? setupPreview(t, urls, plan) : renderers[page](t, urls)}
+  ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
     <span>© 2026 HodeTech</span>

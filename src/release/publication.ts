@@ -121,21 +121,34 @@ export function getPage(store: Store, id: string, user?: Actor, version?: string
 export function messages(store: Store, id: string): Notice[] {
   // Keep the last 30 messages and the most recent state of every service even after a long quiet period.
   return store.db
-    .all<Omit<Notice, 'translations'> & { translations: string }>(
-      `SELECT id,service,kind,translations,at,edited FROM notices WHERE id IN (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30) UNION SELECT max(id) FROM notices WHERE page=? AND kind<>'notice' GROUP BY service) ORDER BY id DESC`,
+    .all<Omit<Notice, 'translations' | 'stale'> & { translations: string; stale: string }>(
+      `SELECT id,service,kind,translations,stale,at,edited FROM notices WHERE id IN (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30) UNION SELECT max(id) FROM notices WHERE page=? AND kind<>'notice' GROUP BY service) ORDER BY id DESC`,
       [id, id]
     )
-    .map((r) => ({ ...r, translations: JSON.parse(r.translations) }));
+    .map((r) => ({ ...r, stale: JSON.parse(r.stale), translations: JSON.parse(r.translations) }));
 }
 export function touch(store: Store, id: string, actor: Actor, action: string) {
-  store.db.run('UPDATE pages SET dirty=1,version=version+1,updated=? WHERE id=?', [store.now, id]);
+  store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
   store.event(actor.id, action, id);
 }
 export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
 export function publishOne(store: Store, dir: string) {
-  const row = store.db.get<PageRecord>("SELECT * FROM pages WHERE dirty=1 AND state='active' ORDER BY updated LIMIT 1");
+  const row = store.db.get<PageRecord>(
+    "SELECT * FROM pages WHERE dirty=1 AND state='active' AND retry<=? ORDER BY updated,id LIMIT 1",
+    [store.now]
+  );
   if (!row) return false;
+  try {
+    return project(store, dir, row);
+  } catch (error) {
+    store.db.run('UPDATE pages SET retry=? WHERE id=? AND version=?', [store.now + 60000, row.id, row.version]);
+    store.event('writer', 'projection_failed', row.id);
+    throw error;
+  }
+}
+function project(store: Store, dir: string, row: PageRecord) {
+  check(canonicalizeHostname(row.host) === row.host, 503);
   const { settings: s, contract } = getPage(store, row.id);
   check(contract, 503);
   if (!authorized(store, row) || contract.until <= store.now) {
@@ -143,7 +156,7 @@ export function publishOne(store: Store, dir: string) {
     store.db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
     return true;
   }
-  const items = messages(store, row.id).map((n) => ({
+  const items = messages(store, row.id).map(({ stale: _private, ...n }) => ({
     ...n,
     translations: Object.fromEntries(
       s.languages.map((l) => {
@@ -169,7 +182,7 @@ export function publishOne(store: Store, dir: string) {
     writeFileSync(temp, JSON.stringify(payload), { mode: 0o600, flag: 'wx', flush: true });
     chmodSync(temp, 0o640);
     renameSync(temp, path);
-    store.db.run('UPDATE pages SET dirty=0 WHERE id=? AND version=?', [row.id, row.version]);
+    store.db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=?', [row.id, row.version]);
   } finally {
     rmSync(temp, { force: true });
   }
@@ -200,16 +213,16 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
 export async function refreshOne(store: Store) {
   const r = store.db.get<PageRecord>(
     "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
-    [JSON.stringify(store.config.hosts ?? []), store.now, store.now - day / 4, store.now - 15 * 60000]
+    [JSON.stringify(store.config.hosts ?? []), store.now, store.now - 10 * 60000, store.now - 5 * 60000]
   );
   if (!r) return 'idle';
   const valid = await probe(store, r);
   const allowed = !!store.config.hosts?.includes(r.host);
   store.db.run(
-    'UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1 WHERE id=? AND version=?',
+    'UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0 WHERE id=? AND version=?',
     [store.now, Number(valid === true && allowed), store.now, Number(valid === null && allowed), r.id, r.version]
   );
   return valid ? 'verified' : 'unconfirmed';
 }
 export const allTranslations = (langs: Language[], ns: Notice[]) =>
-  langs.every((l) => ns.every((n) => n.translations[l]));
+  langs.every((l) => ns.every((n) => n.translations[l] && !n.stale?.includes(l)));

@@ -139,6 +139,16 @@ export class AuditService {
       db.run('DELETE FROM control_requests WHERE expires_at < ?', [cutoff]);
       db.run(`DELETE FROM control_approvals WHERE expires_at < ?
         AND id NOT IN (SELECT approval_id FROM environment_retirements)`, [cutoff]);
+      // Removal evidence outlives the recovery horizon. Restores always require fresh consent.
+      db.run('DELETE FROM consent_removals WHERE removed_at<=?', [now - 90 * DAY_MS]);
+      db.run("DELETE FROM mail_reservations WHERE period GLOB '????-??' AND period<?",
+        [new Date(now - 31 * DAY_MS).toISOString().slice(0, 7)]);
+      // Journey periods use epoch milliseconds. Preserve the 30-day allowance through a 3-day grace period.
+      db.run("DELETE FROM mail_reservations WHERE period GLOB 'period-[0-9]*' AND CAST(substr(period,8) AS INTEGER)<=?",
+        [now - 33 * DAY_MS]);
+      if (db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='terms'"))
+        db.run(`DELETE FROM mail_reservations WHERE period='trial' AND org_id IN
+          (SELECT 'org-'||id FROM terms WHERE hard_end<=?)`, [now]);
       db.run('DELETE FROM staff_invitations WHERE expires_at<=?', [formatUtc(now)]);
       db.run('DELETE FROM appearance_reviews WHERE expires_at<=?', [now]);
       const directory = path.join(this.stores.config.dataDir, 'staff-invitations');

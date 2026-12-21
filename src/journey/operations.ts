@@ -66,6 +66,8 @@ export class Operations {
     this.db.exec(`CREATE TABLE IF NOT EXISTS team_requests(request TEXT PRIMARY KEY,id TEXT,email TEXT,role TEXT,issuer TEXT,
         approver TEXT,expires INTEGER,state TEXT);
       CREATE INDEX IF NOT EXISTS pending_seats ON team_requests(id,state,expires);
+      CREATE TABLE IF NOT EXISTS witnessed_seats(request TEXT PRIMARY KEY REFERENCES team_requests(request) ON DELETE CASCADE,
+        reviewer TEXT,first_grant TEXT,approver TEXT,second_grant TEXT);
       CREATE TABLE IF NOT EXISTS removal_requests(request TEXT PRIMARY KEY,id TEXT,target TEXT,role TEXT,issuer TEXT,expires INTEGER);
       CREATE TABLE IF NOT EXISTS cases(ticket TEXT PRIMARY KEY,id TEXT,customer TEXT,subject TEXT,category TEXT,priority TEXT,lang TEXT,
         state TEXT,agent TEXT,access_until INTEGER,changed INTEGER,version INTEGER);
@@ -77,6 +79,53 @@ export class Operations {
   }
   get now() {
     return this.apps.now;
+  }
+  // Fixture retention. Keep identifiers, anchors, decisions and consumed terms for reconciliation.
+  purge() {
+    const now = this.now, month = now - 30 * DAY_MS, quarter = now - 90 * DAY_MS;
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM entry_sessions WHERE expires<=?', [now]);
+      this.db.run('DELETE FROM entry_budget WHERE until_ms<=?', [now]);
+      this.db.run('DELETE FROM challenges WHERE issued<=?', [now - 10 * minute]);
+      this.db.run('DELETE FROM removal_requests WHERE expires<=?', [now]);
+      this.db.run('DELETE FROM team_requests WHERE expires<=?', [now - 7 * DAY_MS]);
+      this.db.run(`DELETE FROM cases WHERE (state='closed' AND changed<=?)
+        OR id IN (SELECT id FROM contracts WHERE state='closed' AND until<=?)`, [quarter, quarter]);
+      this.db.run('DELETE FROM conversations WHERE NOT EXISTS(SELECT 1 FROM cases WHERE cases.ticket=conversations.ticket)');
+      this.db.run(`DELETE FROM submissions WHERE at<=? AND ack IS NOT NULL AND id IN
+        (SELECT id FROM applications WHERE state IN ('ready','declined','draft','changes'))`, [month]);
+      this.db.run(`DELETE FROM application_versions WHERE NOT EXISTS (SELECT 1 FROM submissions s
+        WHERE s.id=application_versions.id AND s.version=application_versions.version)`);
+      this.db.run(`DELETE FROM proofs WHERE expires<=? AND NOT EXISTS
+        (SELECT 1 FROM applications a WHERE a.id=proofs.id AND a.state='placing')`, [now]);
+      this.db.run(`DELETE FROM applications WHERE state IN ('declined','draft','changes') AND touched<=?
+        AND NOT EXISTS(SELECT 1 FROM submissions s WHERE s.id=applications.id)
+        AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.id=applications.id)`, [quarter]);
+      this.db.run(`UPDATE applications SET nominee='',reason='',manifest='',host=id||'.invalid'
+        WHERE id IN (SELECT id FROM contracts WHERE state='closed' AND until<=?) AND manifest<>''`, [month]);
+      this.db.run(`DELETE FROM memberships WHERE role NOT IN ('owner','privacy')
+        AND id IN (SELECT id FROM contracts WHERE state='closed' AND until<=?)`, [month]);
+      this.db.run(`DELETE FROM applicants WHERE ((verified=0 AND created<=?) OR created<=?)
+        AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.subject=applicants.id)
+        AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.owner=applicants.id)
+        AND NOT EXISTS (SELECT 1 FROM entry_sessions s WHERE s.subject=applicants.id)
+        AND NOT EXISTS (SELECT 1 FROM journey_audit j WHERE j.actor=applicants.id AND j.at>?)`, [now - DAY_MS, quarter, quarter]);
+      // The owner foreign key remains usable for custody checks. Remove credentials and contacts
+      // only when no other application, privacy duty or live workspace still needs them.
+      this.db.run(`UPDATE applicants SET name='',company='',email=NULL,password='',factor=NULL,zone='UTC'
+        WHERE email IS NOT NULL AND id IN (SELECT a.owner FROM applications a JOIN contracts c USING(id)
+          WHERE c.state='closed' AND c.until<=?)
+        AND NOT EXISTS (SELECT 1 FROM applications a LEFT JOIN contracts c USING(id)
+          WHERE a.owner=applicants.id AND (c.state IS NOT 'closed' OR c.until>?))
+        AND NOT EXISTS (SELECT 1 FROM memberships m LEFT JOIN contracts c USING(id)
+          WHERE m.subject=applicants.id AND (m.role='privacy' OR c.state IS NOT 'closed'))`, [month, month]);
+      this.db.run('DELETE FROM entry_sessions WHERE subject IN (SELECT id FROM applicants WHERE email IS NULL)');
+      this.db.run('DELETE FROM recovery_keys WHERE subject IN (SELECT id FROM applicants WHERE email IS NULL)');
+      this.db.run(`DELETE FROM account_mail WHERE at<=? OR NOT EXISTS
+        (SELECT 1 FROM applicants a WHERE a.id=account_mail.subject AND a.email IS NOT NULL)`, [month]);
+      this.db.run('DELETE FROM account_retry WHERE NOT EXISTS(SELECT 1 FROM account_mail WHERE account_mail.id=account_retry.id)');
+      this.db.run('DELETE FROM journey_audit WHERE at<=?', [now - 400 * DAY_MS]);
+    });
   }
   grants(id: string, subject: string) {
     const a = this.apps.get(id);
@@ -109,12 +158,14 @@ export class Operations {
       [party, period]
     )!.n;
   }
-  reserveMail(org: string, key: string) {
+  reserveMail(org: string, key: string, existingSubscriber = false) {
     return this.db.transaction(() => {
       const row = this.db.get<{ id: string }>("SELECT id FROM terms WHERE 'org-'||id=?", [org]);
-      if (!row || !this.billing.active(row.id)) return false;
+      if (!row) return false;
+      const term = this.billing.state(row.id);
+      if (!this.billing.active(row.id) && !(existingSubscriber && term.state === 'expired')) return false;
       if (this.db.get('SELECT 1 FROM mail_reservations WHERE message_id=? AND org_id=?', [key, org])) return true;
-      if (this.mailUsed(row.id) >= PLANS[this.billing.state(row.id).plan].email) return false;
+      if (this.mailUsed(row.id) >= PLANS[term.plan].email) return false;
       this.db.run('INSERT INTO mail_reservations VALUES(?,?,?)', [key, org, this.billing.usagePeriod(row.id)]);
       return true;
     });
@@ -206,8 +257,12 @@ export class Operations {
     )) {
       const [, first, second] = r.approver!.split(':');
       if (first && second && this.needsWitness(r) && this.verifyWitness(r.request, first, second)) continue;
-      this.db.run("UPDATE team_requests SET approver=NULL WHERE request=? AND state='pending'", [r.request]);
-      this.apps.accounts.event('scheduler', 'seat.needs-review', r.request);
+      this.db.transaction(() => {
+        if (!this.db.run("UPDATE team_requests SET approver=NULL WHERE request=? AND state='pending' AND approver=?",
+          [r.request, r.approver]).changes) return;
+        this.db.run('DELETE FROM witnessed_seats WHERE request=?', [r.request]);
+        this.apps.accounts.event('scheduler', 'seat.needs-review', r.request);
+      });
     }
   }
   pending(request: string) {
@@ -243,8 +298,12 @@ export class Operations {
       403
     );
     this.require(r.id, r.issuer, ['owner', 'admin'], r.role !== 'billing');
-    this.db.run('UPDATE team_requests SET approver=? WHERE request=?', ['witness:' + reviewer + ':' + approver, request]);
-    this.apps.accounts.event(approver, 'seat.witness', request);
+    this.db.transaction(() => {
+      ensure(this.db.run(`UPDATE team_requests SET approver=?
+        WHERE request=? AND approver IS NULL AND state='pending' AND expires>?`,
+        ['witness:' + reviewer + ':' + approver, request, this.now]).changes, 409);
+      this.apps.accounts.event(approver, 'seat.witness', request);
+    });
   }
   accept(request: string, subject: string) {
     this.db.transaction(() => {
@@ -320,6 +379,7 @@ export class Operations {
         ['en', 'tr'].includes(lang)
     );
     return this.db.transaction(() => {
+      this.apps.accounts.supportBudget(customer, 'open');
       const ticket = ref();
       this.db.run("INSERT INTO cases VALUES(?,?,?,?,?,?,?,'open',NULL,0,?,1)", [
         ticket,
@@ -365,7 +425,7 @@ export class Operations {
       ensure(this.financialSupport?.(agent), 403);
     ensure(
       this.db.run(
-        `UPDATE cases SET agent=?,access_until=?,version=version+1 WHERE ticket=? AND (agent=? OR access_until<=?)`,
+        `UPDATE cases SET agent=?,access_until=?,version=version+1 WHERE ticket=? AND state<>'closed' AND (agent=? OR access_until<=?)`,
         [agent, this.now + 30 * minute, ticket, agent, this.now]
       ).changes,
       409
@@ -386,6 +446,8 @@ export class Operations {
           : !['reopen', 'close'].includes(kind),
         409
       );
+      ensure(item.state !== 'closed' || kind === 'reopen', 409);
+      this.apps.accounts.supportBudget(actor, 'reply');
       const internal = kind === 'note' || kind === 'escalate';
       const state = replyState(kind, item.state, staff);
       this.db.run('INSERT INTO conversations(ticket,at,author,body,internal) VALUES(?,?,?,?,?)', [

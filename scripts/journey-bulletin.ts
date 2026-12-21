@@ -1,8 +1,18 @@
 import { createAdaptorServer } from '@hono/node-server';
-import { readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { atomicFile } from '../src/lib/atomic-file.ts';
+import { atomicFile, fsyncDirectory } from '../src/lib/atomic-file.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
+
+function readCustody(file: string): { token: string; version: number } {
+  const stat = lstatSync(file);
+  if (!stat.isFile() || (stat.mode & 0o777) !== 0o600 || stat.size > 4096)
+    throw new Error('Custody requires a regular file with mode 0600');
+  const row = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Number.isSafeInteger(row.version) || row.version < 1 || typeof row.token !== 'string' || !row.token)
+    throw new Error('Invalid bulletin custody record');
+  return row;
+}
 
 const privateJourney = import.meta.privateJourney === true;
 process.umask(0o077);
@@ -47,8 +57,17 @@ if (!action) {
         atomicFile(file, JSON.stringify({ token, version: 1 }))
       );
     else {
-      const current = JSON.parse(readFileSync(file, 'utf8'));
-      service.publish(
+      const current = readCustody(file);
+      const pending = file + '.next';
+      let recovered = false;
+      if (existsSync(pending)) {
+        const staged = readCustody(pending);
+        if (staged.version !== current.version + 1) throw new Error('Review the staged custody version');
+        recovered = service.recoverReplacement({
+          hostname, publisher, oldToken: current.token, nextToken: staged.token, version: staged.version,
+        });
+      }
+      if (!recovered) service.publish(
         {
           hostname,
           publisher,
@@ -59,8 +78,10 @@ if (!action) {
           text: 'Bu test sayfası kapatıldı. This test page has been withdrawn.',
           withdraw: true,
         },
-        (replacement) => atomicFile(file + '.next', JSON.stringify(replacement))
+        (replacement) => atomicFile(pending, JSON.stringify(replacement))
       );
+      renameSync(pending, file);
+      fsyncDirectory(join(dir, 'custody'));
     }
     console.log('Check the local bulletin at ' + hostname + ' on port 8900.');
   } finally {

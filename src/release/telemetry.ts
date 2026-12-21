@@ -96,7 +96,9 @@ export class Telemetry {
       if (seconds <= le) row.hits[i] = row.hits[i]! + 1;
     });
     const error =
-      typeof status === 'number' ? status >= 500 : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
+      typeof status === 'number'
+        ? status >= 500 && !name.endsWith('_paused_write')
+        : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
     if (error) {
       row.errors++;
       this.lastError = Date.now() / 1000;

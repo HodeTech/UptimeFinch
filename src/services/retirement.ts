@@ -8,7 +8,7 @@ import type { AuditService } from './audit.ts';
 import { PublishedBindings } from './bindings.ts';
 import { BulletinReader } from './bulletin.ts';
 import type { Change, Controls } from './controls.ts';
-import type { Consent } from './consent.ts';
+import { reviewDeletionRequest, type Consent } from './consent.ts';
 import type { Delivery } from './delivery.ts';
 import type { StaffAccess, StaffSession } from './staff.ts';
 
@@ -64,8 +64,7 @@ export class Retirement {
       this.staff.requireFresh(session);
       const environment = this.stores.environment(envId);
       environment.transaction(() => {
-        const request = environment.get<{ page_id: string }>(`UPDATE privacy_requests SET reviewed_at=?,reviewer_id=?
-        WHERE id=? AND reviewed_at IS NULL RETURNING page_id`, [this.stores.config.clock(), session.userId, requestId]);
+        const request = reviewDeletionRequest(environment, requestId, null, session.userId, purpose, this.stores.config.clock());
         if (!request) throw new AppError(404, 'missing', 'deletion request unavailable');
         this.audit.record({ scope: { ...scope, pageId: request.page_id }, actor: { type: 'staff', id: session.userId },
           action: 'retirement.deletion-reviewed', targetType: 'privacy-request', targetId: requestId,

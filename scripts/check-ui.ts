@@ -203,7 +203,8 @@ try {
       let state: { heading: string; lang: string; width: number; scroll: number; scripts: number; selected: string[] } | undefined;
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const { result } = await call<{ result: { value: typeof state } }>('Runtime.evaluate', {
-          expression: '({heading:document.querySelector("h1")?.textContent,lang:document.documentElement.lang,width:innerWidth,scroll:document.documentElement.scrollWidth,scripts:document.scripts.length,selected:[...document.querySelectorAll("[name=keys]:checked")].map(input=>input.value)})',
+          awaitPromise: true,
+          expression: 'document.readyState==="complete" && document.fonts.ready.then(()=>({heading:document.querySelector("h1")?.textContent,lang:document.documentElement.lang,width:innerWidth,scroll:document.documentElement.scrollWidth,scripts:document.scripts.length,selected:[...document.querySelectorAll("[name=keys]:checked")].map(input=>input.value)}))',
           returnByValue: true,
         });
         if (result.value?.heading === view.heading && result.value.lang === view.lang) { state = result.value; break; }

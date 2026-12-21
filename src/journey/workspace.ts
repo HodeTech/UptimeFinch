@@ -1,4 +1,6 @@
 import type { Context, Hono } from 'hono';
+import { ContractError } from '../domain/contracts.ts';
+import { AppError } from '../lib/errors.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import { hidden } from '../web/staff-session.ts';
 import { readForm } from '../web/http.ts';
@@ -276,6 +278,11 @@ function correctionFeedback(ui: View, issue: string | undefined) {
       return t(
         'Draft saved. Choose at least one service before requesting approval.',
         'Taslak kaydedildi. Onay istemeden önce en az bir hizmet seçin.'
+      );
+    case 'article':
+      return t(
+        'Draft saved. Check both translations, the stage and all dates in UTC.',
+        'Taslak kaydedildi. İki dildeki metinleri, aşamayı ve UTC tarihlerini kontrol edin.'
       );
     case 'source':
       return t(
@@ -593,7 +600,12 @@ function articleDetails(item: Article, services: ReturnType<typeof serviceList>,
              ${item.next ? esc(item.next) : ''} ${maintenanceWindow} · ${audience}</p><div class="grid"><article lang="en">${esc(item.en)}</article><article lang="tr">${esc(item.tr)}</article></div><details><summary>${t('Report reference', 'Olay referansı')}</summary>${esc(item.report)}</details>`;
 }
 function proposalDetails(p: Proposal, { t }: View) {
-  const count = p.kind === 'import' ? JSON.parse(p.payload).updates.length + ' ' + t('revisions', 'sürüm') : '';
+  let count = '';
+  if (p.kind === 'import') {
+    const { updates, availableRevisions } = JSON.parse(p.payload);
+    const total = availableRevisions > updates.length ? ' / ' + Number(availableRevisions) : '';
+    count = updates.length + total + ' ' + t('revisions', 'sürüm');
+  }
   return `${count}<details><summary>${t('Review details', 'Ayrıntıları incele')}</summary><pre>${esc(p.payload)}</pre></details>`;
 }
 function proposalAction(
@@ -788,21 +800,35 @@ function proposeChange(
       } catch (error) {
         const draft = copy();
         if (error instanceof CorrectionError) return { draft, issue: error.issue };
+        if (error instanceof ContractError || (error instanceof AppError && error.status === 422))
+          return { draft, issue: 'article' };
         throw error;
       }
       break;
     }
     case 'manifest': {
-      const document = f('document'),
+      pages.ops.require(id, s.subject, ['admin', 'owner', 'operator']);
+      const document = f('document');
+      ensure(Buffer.byteLength(document) <= 65536, 413);
+      let m;
+      try {
         m = parseOnboardingManifest(document);
+      } catch {
+        return { document };
+      }
       const { page } = pages.target(id);
-      pages.propose(
-        id,
-        s,
-        'appearance',
-        revision,
-        JSON.stringify({ ...m.page.titles, document, brand: page.brand_name, locale: pages.locale(id) })
-      );
+      try {
+        pages.propose(
+          id,
+          s,
+          'appearance',
+          revision,
+          JSON.stringify({ ...m.page.titles, document, brand: page.brand_name, locale: pages.locale(id) })
+        );
+      } catch (error) {
+        if (error instanceof AppError && error.status === 422) return { document };
+        throw error;
+      }
       break;
     }
     case 'appearance':
@@ -928,7 +954,7 @@ export function mountWorkspace(
           const stats = pages.stats(id);
           const ready = ops.coverage(id);
           const read = binding
-            ? `<a class="button" href="http://${esc(binding.hostname)}:8899/?lang=${ui.lang}">${t('Open local status page', 'Yerel durum sayfasını aç')}</a>`
+            ? `<a class="button" href="http://${esc(binding.hostname)}:${pages.runtime.stores.config.port}/?lang=${ui.lang}">${t('Open local status page', 'Yerel durum sayfasını aç')}</a>`
             : `<span class="tag">${t('Private preview', 'Özel önizleme')}</span>`;
           const publication = { active, ready, admin, bound: !!binding };
           const requirements = publicationRequirements(ui, path, publication);
@@ -1075,6 +1101,15 @@ export function mountWorkspace(
         break;
       default: {
         const correction = proposeChange(pages, id, s, action, form, copy);
+        if (correction?.document !== undefined) {
+          const { page, form: retry, t } = ui;
+          return c.html(page(t('Check the manifest', 'Belgeyi kontrol edin'),
+            `<p role="alert">${t('Check the JSON and edit only titles or service labels. The saved page is unchanged.',
+              'JSON biçimini kontrol edin ve yalnızca başlıkları veya hizmet adlarını düzenleyin. Kayıtlı sayfa değişmedi.')}</p>` +
+            retry('/workspace', hidden('id', id) + hidden('revision', f('revision')) + hidden('tab', 'settings') +
+              `<label>JSON v1<textarea name="document" rows="12" aria-invalid="true" required>${esc(correction.document)}</textarea></label>` +
+              submit(t('Request review', 'İnceleme iste'), 'manifest'))), 422);
+        }
         if (correction) {
           return c.redirect(
             ui.url('/workspace?id=' + id + '&tab=incident&draft=' + correction.draft + '&issue=' + correction.issue) +

@@ -15,12 +15,14 @@ const staff = {
   factor: generateTotpSecret(),
   roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
 };
+const second = { ...staff, email: 'bob@example.test', factor: generateTotpSecret(), name: 'Bob' };
 const store = new Store(':memory:', {
   hosts: ['status.example.com'],
   prove: async () => true,
   secret: randomToken(),
   from: 'sender@example.test',
-  staff: [{ ...staff, roles: [...staff.roles] }],
+  staff: [staff, second].map((p) => ({ ...p, roles: [...p.roles] })),
+  customers: [{ email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' }],
 });
 const dir = mkdtempSync(tmpdir() + '/uf-ui-');
 const status = reader(dir, store.clock, store.config.hosts);
@@ -33,7 +35,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(4500);
-  const bad: number[] = [];
+  const bad: (number | string)[] = [];
   let destination = '';
   await page.route('**/*', async (route) => {
     const req = route.request(),
@@ -41,13 +43,17 @@ try {
     const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
     if (u.origin === 'https://status.example.com') {
       const response = await status.request(u.href);
+      if (!response.ok) bad.push(response.status);
       return route.fulfill({
         status: response.status,
         headers: Object.fromEntries(response.headers),
         body: await response.text(),
       });
     }
-    if (!surface) return route.abort();
+    if (!surface) {
+      bad.push(u.origin);
+      return route.abort();
+    }
     if (
       surface === 'site' &&
       /^\/(contact\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname)
@@ -61,8 +67,8 @@ try {
     });
     if (res.status >= 400) bad.push(res.status);
     const headers = Object.fromEntries(res.headers);
-    const cookie = res.headers.getSetCookie().at(-1);
-    if (cookie) headers['set-cookie'] = cookie;
+    const cookies = res.headers.getSetCookie();
+    if (cookies.length) headers['set-cookie'] = cookies.join('\n');
     // Browser request interception applies only to the initial URL in a redirect chain.
     if (res.status === 303) {
       const location = new URL(headers.location!, u);
@@ -108,14 +114,15 @@ try {
   await page.selectOption('[name=subject]', 'plans');
   await submit('/contact');
   assert.equal(await page.innerText('h1'), 'Message received');
-  for (const portal of ['management', 'admin'] as const) {
-    const admin = portal === 'admin';
+  for (const person of [undefined, staff, second]) {
+    const admin = !!person,
+      portal = admin ? 'admin' : 'management';
     await page.goto(origins[portal] + (admin ? '/signin' : '/signup'));
     if (!admin) {
       await layout();
       await page.click('a[href^="/signup?plan=team"]');
     }
-    await page.fill('[name=email]', admin ? staff.email : 'customer@example.test');
+    await page.fill('[name=email]', admin ? person.email : 'customer@example.test');
     await submit('/access');
     await page.click('[hreflang=tr]');
     await page.waitForURL('**/verify?lang=tr');
@@ -130,7 +137,8 @@ try {
     }
     await page.fill('[name=code]', code);
     await submit('/verify');
-    const key = admin ? staff.factor : await page.locator('code').textContent();
+    const key = admin ? person.factor : await page.locator('code').textContent();
+    assert.match(key ?? '', /^[A-Z2-7]{32}$/u);
     await page.fill('[name=code]', totpCode(key!, store.now));
     await submit('/verify');
     await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
@@ -159,6 +167,10 @@ try {
       await page.goto(origins.admin + '/reviews?lang=tr');
       await page.click('a[href^="/reviews?id="]');
       await submit('/reviews', 'approve');
+      if (person === staff) {
+        await submit('/logout');
+        continue;
+      }
       for (const route of ['/customers', '/promotions']) {
         await page.goto(origins.admin + route + '?lang=tr');
         if (route === '/promotions') await page.locator('summary').first().click();
@@ -194,6 +206,21 @@ try {
       assert.match(await page.innerText('article'), /Wartung/u);
     }
   }
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of [
+      origins.site + '/contact.html',
+      origins.management + '/signup',
+      origins.admin + '/signin',
+      'https://status.example.com/',
+    ]) {
+      await page.goto(path);
+      await layout();
+      await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate('document.activeElement.matches(\'a[href="#main"]\')'));
+    }
+  }
+  assert.deepEqual(bad, []);
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
   await browser.close();

@@ -1,6 +1,6 @@
 import { failure, current, effect } from './telemetry.ts';
 import { commercial } from './schema.ts';
-import { isIP } from 'node:net';
+import { networkKey } from '../web/network.ts';
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { Database, type Migration } from '../db/database.ts';
@@ -20,17 +20,41 @@ export const origins = {
 export type Surface = keyof typeof origins;
 export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations'] as const;
 export type Duty = (typeof duties)[number];
+export function mailbox(address: string) {
+  return email(address).replace(/\+[^@]*@/u, '@');
+}
+export interface Invitation {
+  email: string;
+  customer: string;
+  platform: string;
+  domain: string;
+}
 export interface Staff {
+  identity?: string;
+  certificate?: string;
   email: string;
   name: string;
   factor: string;
   roles: Duty[];
+}
+export function productionStaff(staff: readonly Staff[]) {
+  check(
+    staff.every((s) => /^[a-z0-9_-]{3,64}$/u.test(s.identity ?? '') && /^[a-f0-9]{64}$/u.test(s.certificate ?? '')) &&
+      new Set(staff.map((s) => s.certificate)).size === staff.length &&
+      new Set(staff.map((s) => s.identity)).size === staff.length &&
+      staff.some((s) => s.roles.includes('operations')) &&
+      staff.filter((s) => s.roles.includes('review')).length >= 2
+  );
+}
+export function device(c: Context, person: Staff) {
+  return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
   secret: string;
   staff: readonly Staff[];
   from: string;
   hosts?: string[];
+  customers?: Invitation[];
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
 }
 export interface Actor {
@@ -95,7 +119,7 @@ CREATE INDEX contact_closed ON contacts(opened DESC,id DESC,role,topic,assignee,
 CREATE INDEX contact_retention ON contacts(closed) WHERE closed IS NOT NULL;
 `,
 };
-const migrationsForRelease = [
+export const migrationsForRelease = [
   initial,
   commercial,
   { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
@@ -114,7 +138,7 @@ export class Store {
     check(
       staff.length > 0 &&
         staff.length <= 100 &&
-        new Set(staff.map((s) => s.email)).size === staff.length &&
+        new Set(staff.map((s) => mailbox(s.email))).size === staff.length &&
         new Set(staff.map((s) => s.factor)).size === staff.length
     );
     for (const s of staff)
@@ -127,23 +151,36 @@ export class Store {
           s.roles.every((r) => duties.includes(r))
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
+    const invitations = config.customers ?? [];
+    check(Array.isArray(invitations) && invitations.length <= 1000);
+    for (const row of invitations) {
+      check(email(row.email) === row.email && !staff.some((s) => mailbox(s.email) === mailbox(row.email)));
+      check([row.customer, row.platform].every((id) => typeof id === 'string' && /^[a-z0-9._-]{3,64}$/u.test(id)));
+      check(typeof row.domain === 'string' && /^[a-z0-9.-]{3,238}$/u.test(row.domain));
+    }
     const stamp = this.hash('store', 'release');
     const expected = [...migrationsForRelease, ...migrations];
-    this.db = new Database(file, expected, clock, (db) => {
-      const existing = db.all<{ version: number; name: string }>(
-        'SELECT version,name FROM schema_migrations ORDER BY version'
-      );
-      check(
-        existing.length > 0 &&
-          existing.every((entry, index) => entry.version === index + 1 && entry.name === expected[index]?.name),
-        503
-      );
-      check(db.get('SELECT 1 FROM authority WHERE id=1 AND stamp=?', [stamp]), 503);
-    });
+    this.db = new Database(
+      file,
+      expected,
+      clock,
+      (db) => {
+        check(!db.get("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'"), 503);
+        const existing = db.all<{ version: number; name: string }>(
+          'SELECT version,name FROM schema_migrations ORDER BY version'
+        );
+        check(
+          existing.length > 0 &&
+            existing.every((entry, index) => entry.version === index + 1 && entry.name === expected[index]?.name),
+          503
+        );
+        check(db.get('SELECT 1 FROM authority WHERE id=1 AND stamp=?', [stamp]), 503);
+      },
+      (db) => {
+        db.run('INSERT INTO authority VALUES(1,?)', [stamp]);
+      }
+    );
     this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
-    this.db.exec('CREATE TABLE IF NOT EXISTS authority(id INTEGER PRIMARY KEY CHECK(id=1),stamp TEXT NOT NULL)');
-    this.db.run('INSERT OR IGNORE INTO authority VALUES(1,?)', [stamp]);
-    check(this.db.get('SELECT 1 FROM authority WHERE stamp=?', [stamp]), 503);
   }
   get now() {
     return this.clock();
@@ -156,6 +193,9 @@ export class Store {
   }
   open(scope: string, value: string) {
     return decryptText(this.config.secret, scope, value);
+  }
+  credential(person: Staff) {
+    return this.hash('staff', JSON.stringify([person.identity, person.certificate, person.factor]));
   }
   person(address: string) {
     return this.config.staff.find((s) => s.email === address);
@@ -201,6 +241,7 @@ export class Store {
       this.db.run('DELETE FROM ' + table + ' WHERE expires<=?', [this.now]);
     this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
     this.db.run('DELETE FROM letters WHERE expires<?', [this.now - 30 * day]);
+    this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
 }
@@ -213,7 +254,7 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
   check(row, 401);
   const { factor, ...actor } = row;
   const person = portal === 'admin' ? store.person(row.email) : undefined;
-  if (portal === 'admin') check(person && safeEqualText(factor, store.hash('staff', person.factor)), 403);
+  if (portal === 'admin') check(person && device(c, person) && safeEqualText(factor, store.credential(person)), 403);
   if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
   return { ...actor, roles: person?.roles ?? [] };
 }
@@ -231,21 +272,18 @@ export async function body(c: Context, limit = 16384) {
 }
 export function ip(c: Context) {
   const address = c.req.header('x-real-ip') ?? '';
-  check(isIP(address), 403);
-  if (isIP(address) === 4) return address;
-  const [head, tail] = new URL('https://[' + address + ']/').hostname.slice(1, -1).split('::');
-  const left = head ? head.split(':') : [],
-    right = tail ? tail.split(':') : [];
-  const padding = Array.from({ length: 8 - left.length - right.length }, () => '0');
-  return [...left, ...padding, ...right].slice(0, 4).join(':');
+  return networkKey(address);
 }
-export const lang = (c: Context) => (c.req.query('lang') === 'tr' ? 'tr' : 'en');
+export const lang = (c: Context) =>
+  (c.req.query('lang') ?? c.req.header('accept-language')?.split(',')[0]?.split('-')[0]?.toLowerCase()) === 'tr'
+    ? 'tr'
+    : 'en';
 export const t = (c: Context) => (en: string, tr: string) => (lang(c) === 'tr' ? tr : en);
 export function url(c: Context, path: string) {
   return path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(c);
 }
 export function link(c: Context, path: string, text: string, primary = false) {
-  return `<a ${primary && path.startsWith('/inbox') ? 'aria-current="page" ' : ''}class="${primary ? 'button' : ''}" href="${esc(url(c, path))}">${esc(text)}</a>`;
+  return `<a ${primary && c.req.path === '/inbox' && path.startsWith('/inbox') ? 'aria-current="page" ' : ''}class="${primary ? 'button' : ''}" href="${esc(url(c, path))}">${esc(text)}</a>`;
 }
 export const hidden = (key: string, v: string | number) => `<input type="hidden" name="${key}" value="${esc(v)}">`;
 export const form = (c: Context, path: string, content: string, user?: Actor) =>
@@ -294,14 +332,18 @@ export function page(c: Context, surface: Surface, title: string, content: strin
   const nav = accountNav(c, surface, user);
   const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
+  const policy = `<p><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></p>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
-  return head + `<main id="main" tabindex="-1">${contentHtml}</main></body></html>`;
+  return head + `<main id="main" tabindex="-1">${contentHtml}${policy}</main></body></html>`;
 }
 function errorMessage(c: Context, code: number) {
   const tr = t(c);
   switch (code) {
     case 429:
-      return tr('Too many requests. Please wait before trying again.', 'Çok fazla istek. Lütfen bekleyip tekrar deneyin.');
+      return tr(
+        'Too many requests. Please wait before trying again.',
+        'Çok fazla istek. Lütfen bekleyip tekrar deneyin.'
+      );
     case 409:
       return tr('This record has changed. Reload it to continue.', 'Kayıt değişti. Devam etmek için tekrar açın.');
     case 503:
@@ -339,7 +381,7 @@ export function protect(app: Hono, surface: Surface) {
         c,
         surface,
         tr('Action needs attention', 'İşlem tamamlanamadı'),
-        `<p role="alert">${errorMessage(c, code)}</p>${reference}` +
+        `<p role="alert" tabindex="-1" autofocus>${errorMessage(c, code)}</p>${reference}` +
           link(c, returnPath(c, surface, signIn), label, true)
       ),
       code as 422

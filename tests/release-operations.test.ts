@@ -53,3 +53,60 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
     assert.ok(![metrics, ...records].join('\n').includes(value));
   assert.doesNotMatch(report, /secret@example|sensitive message|192\.0\.2/u);
 });
+
+test('failed initialization is retryable, and recovery hold, future schema or migration drift reject a restart', async (t) => {
+  const { Database } = await import('../src/db/database.ts');
+  const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const root = mkdtempSync(tmpdir() + '/uf-init-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = root + '/db';
+  const migration = { version: 1, name: 'one', sql: 'CREATE TABLE sample(id INTEGER PRIMARY KEY)' };
+  assert.throws(() => new Database(file, [{ ...migration, sql: 'INVALID SQL' }], Date.now));
+  assert.ok(!existsSync(file));
+  assert.throws(
+    () =>
+      new Database(file, [migration], Date.now, undefined, () => {
+        throw new Error('authority unavailable');
+      })
+  );
+  assert.ok(!existsSync(file));
+  new Database(file, [migration], Date.now).close();
+  assert.throws(() => new Database(file, [{ ...migration, sql: 'SELECT 1' }], Date.now), /unexpected SQLite/);
+  const { Store } = await import('../src/release/core.ts');
+  const { store } = release(t);
+  const path = root + '/authority';
+  const db = new Store(path, store.config).db;
+  db.exec('CREATE TABLE recovery_hold(since INTEGER)');
+  db.close();
+  assert.throws(() => new Store(path, store.config));
+});
+
+test('registered staff device, invited addresses and network budgets are independent', async (t) => {
+  const { networkKey } = await import('../src/web/network.ts');
+  assert.equal(networkKey('::ffff:192.0.2.25'), '192.0.2.25');
+  assert.equal(networkKey('2001:db8::1'), networkKey('2001:db8::2'));
+  assert.throws(() => networkKey('fe80::1%en0'));
+  const { request, store, staff } = release(t);
+  const alice = staff[0]!;
+  alice.certificate = 'a'.repeat(64);
+  for (let i = 0; i < 6; i++) assert.equal((await request('admin', '/access', { email: alice.email })).status, 200);
+  assert.equal((await request('management', '/access', { email: 'unknown@example.test', plan: 'team' })).status, 200);
+  assert.equal(store.db.all('SELECT * FROM letters').length, 0);
+  assert.equal(
+    (await request('admin', '/access', { email: alice.email }, '', { 'x-uf-client': alice.certificate })).status,
+    200
+  );
+  assert.equal(store.db.all('SELECT * FROM letters').length, 1);
+  for (const path of ['/manage', '/setup'])
+    assert.equal((await request('management', path, { document: 'x'.repeat(170000) })).status, 401);
+  const bad = await request('site', '/contact?lang=tr', {
+    subject: 'pilot',
+    plan: '',
+    website: '',
+    email: 'a@example',
+    message: '<draft>',
+  });
+  assert.equal(bad.status, 422);
+  assert.match(await bad.text(), /&lt;draft&gt;/u);
+});

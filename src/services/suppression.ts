@@ -6,7 +6,7 @@ import { DAY_MS } from '../domain/time.ts';
 import { deriveKey, hmacSha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { LocalFeedback } from './delivery.ts';
-import { syntheticAddress } from './mail.ts';
+import { addressIdentity } from './mail.ts';
 
 const migrations = [
   { version: 1, name: 'restricted-suppression', sql: `
@@ -96,7 +96,7 @@ export class Suppression {
     return this.stores.registry.transaction(() => this.fingerprint(this.verifiedDatabase(), true));
   }
 
-  digest(address: string) { return hmacSha256Hex(this.key, JSON.stringify(['local-sink', syntheticAddress(address)])); }
+  digest(address: string) { return hmacSha256Hex(this.key, JSON.stringify(['local-sink', addressIdentity(address)])); }
 
   blocked(digest: string): boolean { return Boolean(this.verifiedDatabase().get('SELECT 1 FROM suppression WHERE digest=?', [digest])); }
 

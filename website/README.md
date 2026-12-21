@@ -38,9 +38,9 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 
 Update the commercial proposal and `offers.mjs` together when changing prices or limits. The calculator checks the smallest matching set of limits. It excludes taxes, support agreements and custom work. Team is the guided pilot proposal. Published drafts are for discussion only.
 
-The home action, cards and plan finder lead to plan-specific setup previews. Above Scale the finder routes to a custom quote. All three plans use the single 15-day duration in `offers.mjs`. Pilot contact remains available. This build collects no account details. Switch the plan actions to the [management signup route](../docs/product/customer-journey.md#site-and-signup) only with a qualified destination. The preview is the rollback destination.
+The home action, cards and plan finder lead to plan-specific setup previews. Above Scale the finder routes to a custom quote. All three plans use the single 15-day duration in `offers.mjs`. The contact page illustrates the form with disabled controls. This build collects no account details. Switch the plan actions to the [management signup route](../docs/product/customer-journey.md#site-and-signup) only with a qualified destination. The preview is the rollback destination.
 
-The contact page accepts only known plan identifiers from the query string. Build with `node website/build.mjs --release` for the hosted site in `artifacts/release-site`. Route POST /contact and /ui resources to the release service on the same origin. This is the only variant with an active contact form and hosted management links. Keep the strict-origin policy for native form submissions.
+The contact page accepts only known plan identifiers from the query string. Build with `node website/build.mjs --release` for the hosted site in `artifacts/release-site`. Route POST /contact and /ui resources to the release service on the same origin. This is the only variant with an active contact form and hosted sign-in. Pilot cards request an invitation. Registration requires an operator-verified address and platform. Manual release content is defined in `release.mjs`. Keep the strict-origin policy for native form submissions.
 
 ## Visual direction
 

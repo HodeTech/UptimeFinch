@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,36 +20,52 @@ export class Database {
   private transactionDepth = 0;
   private savepointCounter = 0;
 
-  constructor(filePath: string, migrations: readonly Migration[], clock: Clock, verifyExisting?: (db: Database) => void) {
+  constructor(
+    filePath: string,
+    migrations: readonly Migration[],
+    clock: Clock,
+    verifyExisting?: (db: Database) => void,
+    initialize?: (db: Database) => void
+  ) {
     this.path = filePath;
-    let existing = false;
-    if (filePath !== ':memory:') {
-      const directory = path.dirname(filePath);
-      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const info = fs.lstatSync(filePath, { throwIfNoEntry: false });
-      existing = !!info;
-      if (info) {
-        if (!info.isFile() || info.size < 100) throw new Error('invalid existing SQLite file');
-        if (info.mode & 0o077) fs.chmodSync(filePath, 0o600);
-      } else {
-        fs.closeSync(fs.openSync(filePath, 'wx', 0o600));
-      }
-    }
-    this.raw = new DatabaseSync(filePath);
+    const memory = filePath === ':memory:';
+    const info = memory ? undefined : fs.lstatSync(filePath, { throwIfNoEntry: false });
+    if (info && (!info.isFile() || info.size < 100)) throw new Error('invalid existing SQLite file');
+    if (info && info.mode & 0o077) fs.chmodSync(filePath, 0o600);
+    if (!memory && !info) fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    // Publish only a closed, complete rollback-journal database. Never replace a competing initializer.
+    const staging = !memory && !info ? fs.mkdtempSync(path.join(path.dirname(filePath), '.init-')) : undefined;
+    const target = staging ? path.join(staging, 'store.sqlite') : filePath;
+    const connect = (file: string) => {
+      const raw = new DatabaseSync(file);
+      raw.function('uptimefinch_now', () => Math.floor(clock() / 1000));
+      raw.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+      return raw;
+    };
     try {
-      this.raw.function('uptimefinch_now', () => Math.floor(clock() / 1000));
-      this.raw.exec('PRAGMA foreign_keys = ON;');
-      this.raw.exec('PRAGMA busy_timeout = 5000;');
-      if (existing && migrations.length) {
-        const version = this.get<{ name: string }>('SELECT name FROM schema_migrations WHERE version=1');
-        if (version?.name !== migrations[0]?.name) throw new Error('unexpected SQLite schema');
-        verifyExisting?.(this);
+      this.raw = connect(target);
+      try {
+        this.transaction(() => {
+          if (info && migrations.length) {
+            verifyMigrations(this.raw, migrations);
+            verifyExisting?.(this);
+          }
+          runMigrations(this, migrations, clock);
+          if (!info) initialize?.(this);
+        });
+        if (staging) {
+          this.raw.close();
+          fs.chmodSync(target, 0o600);
+          fs.linkSync(target, filePath);
+          this.raw = connect(filePath);
+        }
+        if (!memory) this.raw.exec('PRAGMA journal_mode=WAL;');
+      } catch (error) {
+        if (this.raw.isOpen) this.raw.close();
+        throw error;
       }
-      if (filePath !== ':memory:') this.raw.exec('PRAGMA journal_mode = WAL;');
-      runMigrations(this, migrations, clock);
-    } catch (error) {
-      this.raw.close();
-      throw error;
+    } finally {
+      if (staging) fs.rmSync(staging, { recursive: true, force: true });
     }
   }
 
@@ -74,7 +91,8 @@ export class Database {
     if (fn.constructor.name === 'AsyncFunction') throw new TypeError('transactions must be synchronous');
     const execute = () => {
       const result = fn();
-      if (result && typeof (result as { then?: unknown }).then === 'function') throw new TypeError('transactions must be synchronous');
+      if (result && typeof (result as { then?: unknown }).then === 'function')
+        throw new TypeError('transactions must be synchronous');
       return result;
     };
     if (this.transactionDepth > 0) {
@@ -94,8 +112,11 @@ export class Database {
       }
     }
     if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 0;');
-    try { this.raw.exec('BEGIN IMMEDIATE'); }
-    finally { if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;'); }
+    try {
+      this.raw.exec('BEGIN IMMEDIATE');
+    } finally {
+      if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;');
+    }
     this.transactionDepth = 1;
     try {
       const result = execute();
@@ -120,24 +141,36 @@ export class Database {
   }
 }
 
+function checksum(migration: Migration) {
+  return createHash('sha256').update(migration.sql).digest('hex');
+}
+export function verifyMigrations(raw: DatabaseSync, migrations: readonly Migration[], complete = false) {
+  const rows = raw.prepare('SELECT version,name,checksum FROM schema_migrations ORDER BY version').all();
+  if (!rows.length || (complete && rows.length !== migrations.length)) throw new Error('unexpected SQLite schema');
+  rows.forEach((row, index) => {
+    const expected = migrations[index];
+    if (
+      !expected ||
+      row.version !== expected.version ||
+      row.name !== expected.name ||
+      row.checksum !== checksum(expected)
+    )
+      throw new Error('unexpected SQLite schema');
+  });
+}
+
 function runMigrations(db: Database, migrations: readonly Migration[], clock: Clock): void {
   db.exec(
-    `CREATE TABLE IF NOT EXISTS schema_migrations (
-      version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      applied_at TEXT NOT NULL
-    );`,
+    'CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at TEXT NOT NULL,checksum TEXT NOT NULL)'
   );
-  for (const migration of [...migrations].sort((a, b) => a.version - b.version)) {
+  for (const migration of migrations) {
     if (db.get('SELECT version FROM schema_migrations WHERE version = ?', [migration.version])) continue;
-    db.transaction(() => {
-      if (db.get('SELECT version FROM schema_migrations WHERE version = ?', [migration.version])) return;
-      db.exec(migration.sql);
-      db.run('INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)', [
-        migration.version,
-        migration.name,
-        formatUtc(Math.floor(clock() / 1000) * 1000),
-      ]);
-    });
+    db.exec(migration.sql);
+    db.run('INSERT INTO schema_migrations VALUES (?,?,?,?)', [
+      migration.version,
+      migration.name,
+      formatUtc(Math.floor(clock() / 1000) * 1000),
+      checksum(migration),
+    ]);
   }
 }

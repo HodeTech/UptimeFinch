@@ -112,7 +112,7 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
             Object.fromEntries(['UTC', ...Intl.supportedValuesOf('timeZone')].map((z) => [z, z])),
             t('UTC', 'Europe/Istanbul')
           ) +
-          `<label><input type="checkbox" name="terms" value="test-v1" required> ${t('I agree to test terms v1. Use fictional data only.', 'Test koşullarını (v1) kabul ediyorum. Yalnızca örnek veri kullanacağım.')}</label>` +
+          `<details><summary>${t('Test terms v1','Test koşulları v1')}</summary><p>${t('Use fictional data only. All messages and payments are local simulations. Records can be cleared at any time. Do not use the preview for live operations.','Sadece örnek veri kullanın. Mesajlar ve ödemeler yerel simülasyonlardır. Kayıtlar her an silinebilir. Önizlemeyi canlı işlemlerde kullanmayın.')}</p></details><label><input type="checkbox" name="terms" value="test-v1" required> ${t('I agree to test terms v1. Use fictional data only.', 'Test koşullarını (v1) kabul ediyorum. Yalnızca örnek veri kullanacağım.')}</label>` +
           submit(t('Verify email', 'E-postamı doğrula'))
       )}</section>
       ${link('/signin?plan=' + p, t('Already have an account? Sign in', 'Hesabınız var mı? Giriş yapın'))}`,

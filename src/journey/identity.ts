@@ -146,6 +146,9 @@ export class Identity {
     );
     ensure(count && count.count <= max, 429);
   }
+  supportBudget(actor: string, action: 'open' | 'reply') {
+    this.budget('support:' + action + ':' + actor, action === 'open' ? 10 : 30);
+  }
   fresh(s: Session, input: string) {
     ensure(s.stage === 'ready' && s.expires > this.now, 403);
     if (s.issued + 5 * minute > this.now) return;
@@ -211,6 +214,7 @@ export class Identity {
   }
   async enter(email: string, password: string, network: string, profile?: Profile) {
     this.budget('network:' + network, 60);
+    ensure(password.length >= 12 && password.length <= 256);
     const to = address(email);
     this.budget('address:' + to, 10);
     this.db.run('DELETE FROM entry_sessions WHERE expires<=?', [this.now]);

@@ -4,6 +4,7 @@ import { EDITORIAL_STAGES, EDITORIAL_REASONS, ContractError, validateEditorialCo
 import type { StoreManager } from '../db/stores.ts';
 import { formatUtc, parseUtc, TimeFormatError } from '../domain/time.ts';
 import { AuditService } from '../services/audit.ts';
+import { reviewDeletionRequest } from '../services/consent.ts';
 import type { Controls } from '../services/controls.ts';
 import { AppError } from '../lib/errors.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
@@ -568,8 +569,8 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       const request = field(form, 'request');
       const db = stores.environment(env);
       db.transaction(() => {
-        if (db.run('UPDATE privacy_requests SET reviewed_at=?,reviewer_id=? WHERE id=? AND page_id=? AND reviewed_at IS NULL',
-          [config.clock(), session.userId, request, page]).changes !== 1) throw new AppError(404, 'missing', 'deletion request unavailable');
+        if (!reviewDeletionRequest(db, request, page, session.userId, purpose, config.clock()))
+          throw new AppError(404, 'missing', 'deletion request unavailable');
         audit.record({ scope: target.scope, actor: { type: 'staff', id: session.userId }, action: 'privacy.deletion-reviewed',
           targetType: 'privacy-request', targetId: request, outcome: 'allowed', detail: { purpose } });
       }, false);
