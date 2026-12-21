@@ -50,7 +50,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
       if (new URL(req.url).pathname === '/workspace') workspaceStatus = response.status;
       return response;
     });
-    async function click(selector: string, values: Record<string, string | boolean> = {}) {
+    const click = async (selector: string, values: Record<string, string | boolean> = {}) => {
       const result = await evaluate(`(() => {
         const button = document.querySelector(${JSON.stringify(selector)});
         for (const [key, value] of Object.entries(${JSON.stringify(values)})) {
@@ -63,7 +63,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
         return true;
       })()`);
       assert.equal(result, true, selector);
-    }
+    };
     for (const width of [320, 1280])
       for (const lang of ['en', 'tr']) {
         await call('Emulation.setDeviceMetricsOverride', { width, height: 860, deviceScaleFactor: 1, mobile: false });
@@ -71,13 +71,13 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
           delayed = width === 320 && lang === 'tr' && plan === 'team';
           const email = `${plan}-${lang}-${width}@sample.test`;
           const domain = `${plan}-${lang}-${width}.test`;
-          async function screen(selector: string) {
+          const screen = async (selector: string) => {
             await expectBrowserState(
               `document.readyState === 'complete' && document.documentElement.lang === '${lang}' && !!document.querySelector(${JSON.stringify(selector)})`,
               true
             );
             assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, selector);
-          }
+          };
           await call('Page.navigate', { url: `${staffOrigin}/signup?plan=${plan}&lang=${lang}` });
           await screen('input[name=terms]');
           await click('form[action^="/signup"] button', {
@@ -135,14 +135,14 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
           assert.ok(row);
           assert.equal(row.state, 'submitted');
           assert.equal(row.plan, plan);
-          function checkSubmitted(id: string) {
+          const checkSubmitted = (id: string) => {
             const current = apps.get(id);
             assert.equal(current.locale, lang);
             assert.deepEqual(parseOnboardingManifest(current.manifest).components[0]?.labels, {
               en: 'Search',
               tr: 'Arama',
             });
-          }
+          };
           checkSubmitted(row.id);
           assert.equal(apps.db.get('SELECT 1 FROM memberships WHERE id=?', [row.id]), undefined);
           workspaceStatus = undefined;

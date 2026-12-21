@@ -107,13 +107,13 @@
     }
     const topic = contact.querySelector('#subject');
     if ([...topic.options].some(option => option.value === params.get('topic'))) topic.value = params.get('topic');
-    function preserveChoices() {
+    const preserveChoices = () => {
       document.querySelectorAll('.language a').forEach(link => {
         const url = new URL(link.href);
         url.search = new URLSearchParams({plan: select.value, topic: topic.value});
         link.href = url.href;
       });
-    }
+    };
     contact.addEventListener('change', preserveChoices);
     preserveChoices();
   }

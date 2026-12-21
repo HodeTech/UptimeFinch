@@ -10,12 +10,18 @@ import secrets
 import sys
 import unicodedata
 
-if os.geteuid() != 0 or not sys.stdin.isatty():
+if os.geteuid() != 0 or not sys.stdin.isatty() or len(sys.argv) != 1:
     raise SystemExit("Use an interactive root terminal")
 target = Path("/etc/uptimefinch/production.json")
 if target.exists():
     raise SystemExit("Private configuration already exists. Preserve the existing data key.")
-directory = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+staff_file = Path("/etc/uptimefinch/staff.json")
+if staff_file.is_symlink() or not staff_file.is_file():
+    raise ValueError("Expected a regular staff directory file")
+metadata = staff_file.stat()
+if metadata.st_uid != 0 or metadata.st_mode & 0o077 or metadata.st_size > 131072:
+    raise ValueError("Expected a private, root-owned staff directory up to 128 KiB")
+directory = json.loads(staff_file.read_text(encoding="utf-8"))
 roles = {"sales", "support", "integrations", "review", "promotions", "operations"}
 if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")

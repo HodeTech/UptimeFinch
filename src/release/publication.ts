@@ -35,12 +35,14 @@ export const oneLine = (raw: string, max = 64) => {
 function valid(value: unknown, key: string): asserts value {
   if (!value) throw new AppError(422, 'invalid', 'Invalid setting', { detail: { key } });
 }
+const setupKeys = ['color', 'host', 'languages', 'plan', 'primary', 'services', 'title', 'version'] as const;
 export function validate(v: unknown) {
   const raw = v as Setup;
   check(
     raw &&
       typeof raw === 'object' &&
-      Object.keys(raw).sort().join() === 'color,host,languages,plan,primary,services,title,version' &&
+      Object.keys(raw).length === setupKeys.length &&
+      setupKeys.every((key) => Object.hasOwn(raw, key)) &&
       raw.version === 1
   );
   const title = oneLine(raw.title),

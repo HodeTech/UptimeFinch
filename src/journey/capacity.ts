@@ -1,7 +1,7 @@
 import { parseStrictJson } from '../lib/strict-json.ts';
 
 const interval = 300_000;
-const duration = 72 * 3600_000;
+const duration = 72 * 3_600_000;
 const MiB = 1024 ** 2;
 const GiB = 1024 * MiB;
 const fields = ['at', 'uptime', 'available', 'total', 'free', 'volume', 'cpu', 'wait', 'steal'] as const;

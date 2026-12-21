@@ -6,10 +6,14 @@ import re
 import sys
 import tarfile
 
-source, dest, revision, expected = sys.argv[1:]
-root = pathlib.Path(dest)
+revision, expected = sys.argv[1:]
+source = pathlib.Path("archive.tar")
+root = pathlib.Path("bundle")
+if source.is_symlink() or not source.is_file() or source.stat().st_size > 16777216:
+    raise ValueError("Expected a bounded regular archive")
+root.mkdir(mode=0o700, exist_ok=False)
 if (not re.fullmatch("[a-f0-9]{40}", revision) or
-        hashlib.sha256(pathlib.Path(source).read_bytes()).hexdigest() != expected):
+        hashlib.sha256(source.read_bytes()).hexdigest() != expected):
     raise ValueError("Release digest mismatch")
 fixed = {"reader.mjs", "writer.mjs", "writer.mjs.map", "reader.mjs.map", "portal-assets.json",
          "REVISION", "SCHEMA", "SHA256SUMS"}

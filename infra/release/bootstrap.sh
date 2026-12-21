@@ -31,7 +31,7 @@ install -m 0644 "$here"/*.service "$here"/*.timer /etc/systemd/system/
 if [[ ! -f $etc/hosts.json ]]; then
   (umask 077; printf '[]\n' > "$etc/hosts.json")
 fi
-python3 -I "$lib/admit.py" "$etc/hosts.json" > "$etc/sites/approved.caddy.next"
+python3 -I "$lib/admit.py" < "$etc/hosts.json" > "$etc/sites/approved.caddy.next"
 mv "$etc/sites/approved.caddy.next" "$etc/sites/approved.caddy"
 if [[ ! -L /opt/uptimefinch/current ]]; then touch "$etc/control/hold"; fi
 printf 'uf-deploy ALL=(root) NOPASSWD: /usr/local/sbin/uf-activate ""\n' > "$lib/sudoers"

@@ -141,7 +141,7 @@ if (action === 'sponsor') {
     console.log(
       'Open artifacts/journey-site/tr.html · http://localhost:8897/signup · http://127.0.0.1:8898/staff/login'
     );
-  function close() {
+  const close = () => {
     clearInterval(worker);
     let pending = endpoints.length;
     for (const endpoint of endpoints)
@@ -152,7 +152,7 @@ if (action === 'sponsor') {
         runtime.delivery.close();
         runtime.stores.close();
       });
-  }
+  };
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
 }

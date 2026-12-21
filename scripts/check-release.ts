@@ -73,7 +73,7 @@ try {
     }
     return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
   });
-  async function layout() {
+  const layout = async () => {
     await page.evaluate('document.fonts.ready');
     assert.ok(
       await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),
@@ -85,8 +85,8 @@ try {
           "JSON.stringify([...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+1).slice(0,6).map(x=>[x.tagName,x.className,x.getBoundingClientRect().right]))"
         ))
     );
-  }
-  async function submit(path: string, action = '') {
+  };
+  const submit = async (path: string, action = '') => {
     await Promise.all([
       page.waitForNavigation(),
       page
@@ -101,7 +101,7 @@ try {
     }
     assert.deepEqual(bad, []);
     await layout();
-  }
+  };
   await page.goto(origins.site + '/contact.html');
   await page.fill('[name=email]', 'customer@example.test');
   await page.fill('[name=message]', 'A question about prices');

@@ -147,7 +147,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       return c.notFound();
     try {
       const s = JSON.parse(await readFile(directory + '/' + host + '.json', 'utf8')) as Snapshot;
-      if (s.host !== host || !(s.expires > clock())) return c.notFound();
+      if (s.host !== host || !Number.isSafeInteger(s.expires) || s.expires <= clock()) return c.notFound();
       if (!Array.isArray(s.languages) || !s.languages.includes(s.primary) || !s.languages.every((l) => locales.includes(l)))
         return c.text('Unavailable', 503);
       const requested = c.req.query('lang');

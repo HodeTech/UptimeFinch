@@ -2,7 +2,7 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/bundle" "$tmp/recovery"
+mkdir "$tmp/recovery"
 python3 - <<'PY'
 import pathlib
 import tarfile
@@ -14,12 +14,15 @@ with tarfile.open("artifacts/production.tar", "w", format=tarfile.USTAR_FORMAT) 
             tar.add(path, arcname=str(path.relative_to(base)), recursive=False)
 PY
 digest=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
-python3 -I infra/release/archive.py artifacts/production.tar "$tmp/bundle" "$(git rev-parse HEAD)" "$digest"
+revision=$(git rev-parse HEAD)
+cp artifacts/production.tar "$tmp/archive.tar"
+verifier=$PWD/infra/release/archive.py
+(cd "$tmp" && python3 -I "$verifier" "$revision" "$digest")
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/verify.mjs:ro" \
   node:22.23.1-bookworm-slim node /verify.mjs /bundle
 printf '["status.example.com"]\n' > "$tmp/approved.json"
-python3 -I infra/release/admit.py "$tmp/approved.json" > "$tmp/approved.caddy"
+python3 -I infra/release/admit.py < "$tmp/approved.json" > "$tmp/approved.caddy"
 docker run --rm --network none --entrypoint cat "${CADDY_IMAGE:-caddy:2.10.2}" /usr/bin/caddy > "$tmp/caddy"
 chmod 0755 "$tmp/caddy"
 chmod 0755 "$tmp/bundle"

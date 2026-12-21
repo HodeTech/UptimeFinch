@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicFile } from '../lib/atomic-file.ts';
 import { ensureDirectory } from '../db/stores.ts';
-import { type Binding } from '../services/registry.ts';
 import { parseOnboardingManifest, preparePrivateEvidence } from '../integrations/onboarding.ts';
 import { submitPrivateEvidence } from '../integrations/private-evidence.ts';
 import { validateEditorialCommandV1 } from '../domain/contracts.ts';
@@ -17,7 +16,7 @@ import { Editorial, reviewedSource } from '../services/editorial.ts';
 import type { Change, Controls } from '../services/controls.ts';
 import type { StaffSession, StaffAccess } from '../services/staff.ts';
 import { Retirement } from '../services/retirement.ts';
-import { pageFor, requestProjection, type PageScope } from '../services/registry.ts';
+import { pageFor, requestProjection, type Binding, type PageScope } from '../services/registry.ts';
 import { encodePublicTransfer, parsePublicTransfer } from '../services/public-transfer.ts';
 import { PLANS } from '../services/commercial.ts';
 import { localManifest } from './applications.ts';
@@ -66,10 +65,10 @@ export type Composition = Partial<
 
 // An in-flight decision can still have the single service recorded by an earlier editor.
 export function storedArticle(payload: string): Article {
-  const item: Article & { key?: string } = JSON.parse(payload);
-  if (item.keys === undefined && item.key) item.keys = [item.key];
-  ensure(Array.isArray(item.keys) && item.keys.length > 0, 409);
-  return item;
+  const item: Omit<Article, 'keys'> & { key?: string; keys?: string[] } = JSON.parse(payload);
+  const keys = item.keys === undefined && item.key ? [item.key] : item.keys;
+  ensure(Array.isArray(keys) && keys.length > 0, 409);
+  return { ...item, keys };
 }
 
 function command(a: Article) {

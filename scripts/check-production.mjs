@@ -51,7 +51,7 @@ function get(socket, host, path = '/', body) {
       }
     );
     req.on('error', reject);
-    req.setTimeout(3000, () => req.destroy(Error('timeout')));
+    req.setTimeout(3000, () => req.destroy(new Error('timeout')));
     req.end(body);
   });
 }

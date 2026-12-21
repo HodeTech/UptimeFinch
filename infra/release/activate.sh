@@ -28,8 +28,7 @@ scratch=$(mktemp -d "$base/incoming.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 timeout 90 head -c 16777217 > "$scratch/archive.tar"
 [[ $(stat -c %s "$scratch/archive.tar") -le 16777216 ]]
-mkdir "$scratch/bundle"
-python3 -I "$root/archive.py" "$scratch/archive.tar" "$scratch/bundle" "$rev" "$digest"
+(cd "$scratch" && python3 -I "$root/archive.py" "$rev" "$digest")
 if [[ -e $dest ]]; then
   cmp "$dest/SHA256SUMS" "$scratch/bundle/SHA256SUMS"
   (cd "$dest" && sha256sum --check --quiet SHA256SUMS)
@@ -40,7 +39,7 @@ fi
 for item in production.json hosts.json; do
   [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
 done
-python3 -I "$root/admit.py" /etc/uptimefinch/hosts.json > "$scratch/hosts"
+python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
 cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
 caddy validate --config /etc/caddy/Caddyfile
 switch_release() {

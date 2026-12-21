@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { assess, register } from '../src/journey/qualification.ts';
 
-const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const revision = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const args = process.argv.slice(2);
 try {
   if (args.length > 1) throw new Error('Expected one evidence file or --template');

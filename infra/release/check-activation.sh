@@ -4,7 +4,33 @@ set -euo pipefail
 [[ -e /.dockerenv && -r /fixture/activate.sh && -r /package.tar && -w /opt ]]
 mkdir -p /opt/uptimefinch/releases /etc/uptimefinch/{control,sites} /tmp/bin
 printf '[]\n' >/etc/uptimefinch/hosts.json
-printf '{}\n' >/etc/uptimefinch/production.json
+python3 -I - <<'ENROLL'
+import json
+import runpy
+import secrets
+from pathlib import Path
+from unittest.mock import patch
+
+staff = Path("/etc/uptimefinch/staff.json")
+target = staff.with_name("production.json")
+staff.write_text(json.dumps([{
+    "email": "operator@example.test", "name": "Operator",
+    "roles": ["review", "support", "integrations", "sales", "operations"]
+}]))
+staff.chmod(0o644)
+with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value="re_" + secrets.token_urlsafe(32)):
+    try:
+        runpy.run_path("/fixture/provision.py")
+    except ValueError:
+        assert not target.exists()
+    else:
+        raise AssertionError("Shared staff input accepted")
+    staff.chmod(0o600)
+    runpy.run_path("/fixture/provision.py")
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert len(json.loads(target.read_text())["staff"][0]["factor"]) == 32
+staff.unlink()
+ENROLL
 chmod 0600 /etc/uptimefinch/*.json
 touch /etc/uptimefinch/sites/approved.caddy
 touch /etc/uptimefinch/control/{initialize,hold}

@@ -1,11 +1,15 @@
 #!/usr/bin/python3
 """Print the exact Caddy site block for operator-approved customer domains."""
 import json
-import pathlib
 import re
 import sys
 
-hosts = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+if len(sys.argv) != 1:
+    raise SystemExit("Supply the approved host list on standard input")
+raw = sys.stdin.buffer.read(131073)
+if len(raw) > 131072:
+    raise ValueError("Host list exceeds 128 KiB")
+hosts = json.loads(raw.decode("utf-8"))
 if not isinstance(hosts, list) or len(hosts) > 500 or len(set(hosts)) != len(hosts):
     raise ValueError("Invalid host list")
 for host in hosts:
