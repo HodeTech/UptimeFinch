@@ -26,13 +26,13 @@ db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
   send = resend(mailKey);
 const routes = new Map(Object.entries(origins).map(([key, value]) => [new URL(value).host, key as Surface]));
-await bind('portals', async (req) => {
+await bind('portals', (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
   if (!surface) return new Response(null, { status: 404 });
   if (req.method === 'POST' && held())
     return metrics.observe(
       surface + '_paused_write',
-      async () =>
+      () =>
         new Response('Maintenance · UptimeFinch', {
           status: 503,
           headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },

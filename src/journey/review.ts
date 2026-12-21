@@ -334,10 +334,6 @@ function reviewQueue(desk: Desk, s: StaffSession, c: Context, ui: View) {
         <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${first} ${more}</section>`;
 }
 
-function fallbackNavigation({ link, t }: View, managed: boolean) {
-  return managed ? '' : link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri'));
-}
-
 function decisionAction(placing: boolean, mine: boolean, t: View['t']) {
   if (placing) return submit(t('Retry placement', 'Kurulumu yeniden dene'), 'retry');
   if (mine) return submit(t('Recommend approval', 'Onay öner'), 'recommend');
@@ -388,7 +384,9 @@ export function workforce(
     if (start !== '/staff') return c.redirect(view(c).url(start), 303);
     desk.sync();
     const queue = reviewQueue(desk, s, c, ui);
-    const nav = extension ? navigation(desk, s, ui, undefined, !!issuer) : fallbackNavigation(ui, !!issuer);
+    let nav = '';
+    if (extension) nav = navigation(desk, s, ui, undefined, !!issuer);
+    else if (!issuer) nav = ui.link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri'));
     return c.html(page(t('Applications', 'Başvurular'), queue, { nav, meta: time(desk.now) }));
   });
   app.get('/decision', (c) => {

@@ -41,7 +41,7 @@
       if (valid) {
         const tier = tiers[index];
         link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
-        const setup = Object.hasOwn(link.dataset, 'journey') ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele');
+        const setup = link.dataset.journey !== undefined ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele');
         link.textContent = tier ? setup : t('Request a quote', 'Teklif iste');
       }
     }

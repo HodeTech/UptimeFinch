@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { atomicFile } from '../src/lib/atomic-file.ts';
 import { BulletinPublisher, BulletinReader } from '../src/services/bulletin.ts';
 
-const privateJourney = (import.meta as ImportMeta & { privateJourney?: boolean }).privateJourney === true;
+const privateJourney = import.meta.privateJourney === true;
 process.umask(0o077);
 const dir = resolve('data/journey/customer/bulletin');
 const [action, id, ...rest] = process.argv.slice(2);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Miniflare } from 'miniflare';
@@ -77,9 +78,25 @@ export function edge(): Stores {
   };
 }
 
+function dockerExecutable() {
+  const locations =
+    process.platform === 'darwin'
+      ? ['/usr/local/bin/docker', '/opt/homebrew/bin/docker', '/Applications/Docker.app/Contents/Resources/bin/docker']
+      : ['/usr/bin/docker', '/usr/local/bin/docker', '/snap/bin/docker'];
+  for (const location of locations) {
+    try {
+      accessSync(location, constants.X_OK);
+      if (statSync(location).isFile()) return location;
+    } catch {
+      // Continue through the fixed installation paths without consulting PATH.
+    }
+  }
+  throw new Error('Docker CLI not found. See docs/runbooks/production-comparison.md');
+}
+
 // Reject remote daemons and pin the endpoint for launch, port lookup and cleanup.
 function localDocker(password: string) {
-  const docker = process.platform === 'darwin' ? '/usr/local/bin/docker' : '/usr/bin/docker';
+  const docker = dockerExecutable();
   const socket =
     process.env.DOCKER_HOST ||
     execFileSync(docker, ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], {

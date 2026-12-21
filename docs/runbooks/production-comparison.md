@@ -1,6 +1,6 @@
 # Compare the registry candidates
 
-**A1.1 · 2026-12-21 · Synthetic only.** Follow [ADR-13](../decisions/13-production-runtime.md) and the [comparison method](../architecture/operations.md#comparison-method). Use Node 22.23.1, a local Docker engine and a clean checkout. Docker may download the official PostgreSQL image. The command accepts no database address. It creates disposable databases, binds to loopback and removes the container on normal exit or a handled failure.
+**A1.1 · 2026-12-21 · Synthetic only.** Follow [ADR-13](../decisions/13-production-runtime.md) and the [comparison method](../architecture/operations.md#comparison-method). Use Node 22.23.1, a local Docker engine and a clean checkout. The comparison looks for an executable Docker CLI at `/usr/local/bin/docker`, `/opt/homebrew/bin/docker` or `/Applications/Docker.app/Contents/Resources/bin/docker` on macOS. On Linux it checks `/usr/bin/docker`, `/usr/local/bin/docker` and `/snap/bin/docker`. Docker may download the official PostgreSQL image. The command accepts no database address. It creates disposable databases, binds to loopback and removes the container on normal exit or a handled failure.
 
 ```sh
 npm ci --ignore-scripts

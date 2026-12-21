@@ -40,14 +40,17 @@ function recordKey(top: Container | undefined, text: string, start: number, end:
 
 function assertNoDuplicateKeys(text: string, maxDepth: number): void {
   const stack: Container[] = [];
-  for (let index = 0; index < text.length; index++) {
+  let index = 0;
+  while (index < text.length) {
     const char = text[index];
     const top = stack.at(-1);
     if (char === '"') {
       const end = stringEnd(text, index);
       recordKey(top, text, index, end);
-      index = end - 1;
-    } else if (char === '{' || char === '[') {
+      index = end;
+      continue;
+    }
+    if (char === '{' || char === '[') {
       if (stack.length >= maxDepth) throw new AppError(400, 'invalid', 'excessive JSON depth');
       stack.push(char === '{' ? { type: 'object', keys: new Set(), expectKey: true } : { type: 'array' });
     } else if (char === '}' || char === ']') {
@@ -55,5 +58,6 @@ function assertNoDuplicateKeys(text: string, maxDepth: number): void {
     } else if (char === ',' && top?.type === 'object') {
       top.expectKey = true;
     }
+    index++;
   }
 }

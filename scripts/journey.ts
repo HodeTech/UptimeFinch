@@ -20,7 +20,7 @@ import { management } from '../src/journey/management.ts';
 import { utcNow } from '../src/services/registry.ts';
 
 // The staging bundle must never open TCP listeners on a shared host.
-const isolated = (import.meta as ImportMeta & { privateJourney?: boolean }).privateJourney === true;
+const isolated = import.meta.privateJourney === true;
 process.umask(0o077);
 const root = resolve('data/journey');
 const inbox = join(root, 'test-inbox');

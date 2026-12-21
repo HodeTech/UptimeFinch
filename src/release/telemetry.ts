@@ -123,7 +123,7 @@ export class Telemetry {
       );
     }
   }
-  observe(name: string, fn: () => Promise<Response>) {
+  observe(name: string, fn: () => Response | Promise<Response>) {
     const trace: Trace = { id: randomUUID(), effects: [] },
       start = performance.now();
     return context.run(trace, async () => {
@@ -148,7 +148,7 @@ export class Telemetry {
   route(surface: string, app: Hono, req: Request) {
     const label = routeLabel(new URL(req.url).pathname);
     const method = req.method === 'POST' ? 'write' : 'read';
-    return this.observe(surface + '_' + label + '_' + method, () => Promise.resolve(app.fetch(req)));
+    return this.observe(surface + '_' + label + '_' + method, () => app.fetch(req));
   }
   task(name: string, fn: () => Promise<string> | string) {
     const trace: Trace = { id: randomUUID(), effects: [] },
