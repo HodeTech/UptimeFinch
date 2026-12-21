@@ -47,19 +47,21 @@ async function workspace(t: TestContext) {
     assert.equal(response.status, 303);
     return new URL(response.headers.get('location')!, 'https://example.com').searchParams.get('id')!;
   }
+  const marker = async (user: typeof reviewer, id: string) =>
+    get(await (await user.get('/reviews?id=' + id)).text(), 'expectedVote');
   const approve = async (id: string, version = '1') => {
     const fields = { action: 'approve', id, version };
-    const first = await reviewer.post('/reviews', fields);
+    const first = await reviewer.post('/reviews', { ...fields, expectedVote: await marker(reviewer, id) });
     if (first.status !== 303) return first;
     assert.equal(getPage(store, id).r.state, 'submitted');
-    return operator.post('/reviews', fields);
+    return operator.post('/reviews', { ...fields, expectedVote: await marker(operator, id) });
   };
   const activate = async (host = setup.host, actor = owner) => {
     const id = await apply(host, actor);
     assert.equal((await approve(id)).status, 303);
     return id;
   };
-  return { ...env, owner, reviewer, operator, db, apply, approve, activate };
+  return { ...env, owner, reviewer, operator, db, apply, approve, activate, marker };
 }
 test('strict setup, independent review, revalidation and platform terms survive changes of account', async (t) => {
   const { owner, reviewer, apply, approve, db, store, signIn } = await workspace(t);
@@ -508,13 +510,13 @@ test('additional pages show the existing plan and a preview cannot outlive fresh
 });
 
 test('one current decision per independent reviewer, shared domain proof, durable customer-platform consumption', async (t) => {
-  const { apply, activate, operator, reviewer, db, store, advance } = await workspace(t);
+  const { apply, activate, operator, reviewer, db, store, advance, marker } = await workspace(t);
   const id = await apply(),
     vote = { id, version: '1', action: 'approve' };
-  assert.equal((await reviewer.post('/reviews', vote)).status, 303);
-  assert.equal((await reviewer.post('/reviews', vote)).status, 409);
+  assert.equal((await reviewer.post('/reviews', { ...vote, expectedVote: await marker(reviewer, id) })).status, 303);
+  assert.equal((await reviewer.post('/reviews', { ...vote, expectedVote: await marker(reviewer, id) })).status, 409);
   assert.equal(db.all('SELECT * FROM trial_history').length, 0);
-  assert.equal((await operator.post('/reviews', vote)).status, 303);
+  assert.equal((await operator.post('/reviews', { ...vote, expectedVote: await marker(operator, id) })).status, 303);
   const second = await activate('other.example.com');
   assert.equal(getPage(store, second).r.proof, getPage(store, id).r.proof);
   assert.equal(db.all('SELECT * FROM trial_history').length, 1);
@@ -522,11 +524,11 @@ test('one current decision per independent reviewer, shared domain proof, durabl
   const alias = store.config.customers!.find((x) => x.email === 'owner@one.test' && x.domain === 'example.org')!;
   alias.platform = 'example.com';
   const other = { ...vote, id: next };
-  assert.equal((await reviewer.post('/reviews', other)).status, 303);
-  assert.equal((await operator.post('/reviews', other)).status, 409);
+  assert.equal((await reviewer.post('/reviews', { ...other, expectedVote: await marker(reviewer, next) })).status, 303);
+  assert.equal((await operator.post('/reviews', { ...other, expectedVote: await marker(operator, next) })).status, 409);
   assert.equal(getPage(store, next).r.state, 'submitted');
   advance(10 * minute);
-  assert.equal((await operator.post('/reviews', other)).status, 401);
+  assert.equal((await operator.post('/reviews', { ...other, expectedVote: await marker(operator, next) })).status, 401);
 });
 
 test('one damaged projection cannot starve another and fresh validators respect expiry, removal and reader budgets', async (t) => {
@@ -592,21 +594,29 @@ test('private translations survive a correction but cannot go live without confi
 });
 
 test('A second reviewer must see the current vote before completing a decision', async (t) => {
-  const { apply, reviewer, operator, staff, advance, signIn, db } = await workspace(t);
+  const { apply, reviewer, operator, staff, advance, signIn, db, marker } = await workspace(t);
   const id = await apply();
   const action = { id, version: '1', action: 'approve' };
-  assert.equal((await reviewer.post('/reviews', { ...action, expectedVote: 'initial' })).status, 303);
+  const stale = await marker(operator, id);
+  assert.equal((await reviewer.post('/reviews', action)).status, 409);
+  assert.equal((await reviewer.post('/reviews', { ...action, expectedVote: await marker(reviewer, id) })).status, 303);
   const queue = async () => (await operator.get('/reviews')).text();
   assert.match(await queue(), /First vote recorded/);
   const expectedVote = get(await (await operator.get('/reviews?id=' + id)).text(), 'expectedVote');
-  assert.notEqual(expectedVote, 'initial');
-  assert.equal((await operator.post('/reviews', { ...action, expectedVote: 'initial' })).status, 409);
+  assert.notEqual(expectedVote, stale);
+  assert.equal((await operator.post('/reviews', action)).status, 409);
+  assert.equal((await operator.post('/reviews', { ...action, expectedVote: '' })).status, 409);
+  assert.equal((await operator.post('/reviews', { ...action, expectedVote: stale })).status, 409);
   staff[0]!.roles = ['sales'];
   assert.doesNotMatch(await queue(), /First vote recorded/);
   staff[0]!.roles.push('review');
-  advance(10 * minute + 1);
+  advance(9 * minute);
   const next = await signIn('admin', staff[1]!.email);
-  const result = await next.post('/reviews', { ...action, expectedVote });
+  const activeMarker = await marker(next, id);
+  assert.notEqual(activeMarker, expectedVote);
+  assert.equal((await next.post('/reviews', { ...action, expectedVote })).status, 409);
+  advance(minute + 1);
+  const result = await next.post('/reviews', { ...action, expectedVote: activeMarker });
   assert.equal(result.status, 409);
   assert.match(await result.text(), /No vote was recorded/);
   assert.equal(db.all('SELECT * FROM approvals').length, 1);

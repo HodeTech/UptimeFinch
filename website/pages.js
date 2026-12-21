@@ -73,8 +73,13 @@
       }
     }
 
-    form.addEventListener('input', estimate);
-    form.addEventListener('reset', () => requestAnimationFrame(estimate));
+    function afterEdit() {
+      // Retire the imported values on the first change so refresh cannot resurrect them.
+      if (location.hash.startsWith('#finder=')) history.replaceState(history.state, '', '#finder');
+      estimate();
+    }
+    form.addEventListener('input', afterEdit);
+    form.addEventListener('reset', () => requestAnimationFrame(afterEdit));
     form.addEventListener('submit', event => event.preventDefault());
     window.addEventListener('pageshow', estimate);
     estimate();

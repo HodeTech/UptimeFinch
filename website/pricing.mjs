@@ -56,7 +56,7 @@ function highlights(t, urls, format) {
 function estimator(t, urls, fields) {
   const action = urls.release ? t('Request an invite', 'Davet iste') : t('Preview setup', 'Kurulumu incele');
   const destination = urls.release ? urls.invite('launch') : urls.launch;
-  const hint = urls.release ? t('Enter pages, people, services and page addresses for a single platform domain. We’ll show the smallest plan that fits.', 'Sayfa, ekip üyesi ve adres sayısını girin. Hizmetler için en yoğun sayfanızı esas alın. Size uyan en küçük paketi gösterelim.') : undefined;
+  const hint = urls.release ? t('Each page has one address under your platform domain. Count your team once and use the service count from your largest page.', 'Her sayfanın alan adınız altında bir adresi olur. Toplam ekip üyesi sayısını ve en çok hizmet içeren sayfadaki hizmet sayısını girin.') : undefined;
   const input = ([key, label, min, value]) => `<label>${label}
     <input required type="number" name="${key}" inputmode="numeric" value="${value}" min="${min}" step="1" data-label="${label}" data-caps="${plans.map(plan=>plan[key]).join(',')}"></label>`;
   return `<section id="finder" class="finder js">
@@ -73,7 +73,7 @@ function estimator(t, urls, fields) {
       <div class="suggestion" aria-live="polite" aria-atomic="true">
         ${plans.map((plan,i) => `<p ${i?'hidden':''}><strong>${plan.name}</strong>${formatPrice(t, plan)} ${t('/ month', '/ ay')}</p>`).join('')}
         <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed Scale capacity.', 'İhtiyacınız Scale kapasitesini aşıyor.')}</p>
-        <p hidden id="estimate-error">${urls.release ? t('Enter a whole number of at least 1 in all four fields.', 'Dört alanın her birine en az 1 olacak şekilde tam sayı girin.') : t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
+        <p hidden id="estimate-error">${urls.release ? t('Enter a whole number of at least 1 in every field.', 'Her alana en az 1 olacak şekilde tam sayı girin.') : t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
         <a class="button" data-action="${action}" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup('launch') : destination}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : action}</a>
         ${urls.release ? `<a class="invited" href="${urls.signin('launch')}">${t('Sign in', 'Giriş yap')}</a>` : ''}
         <span class="reason" hidden></span>
@@ -96,7 +96,8 @@ export function pilotTools(t, urls, trial) {
   const terms = `<div class="terms"><div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
      <p>${t('Each page has one verified address within your platform domain. Your team shares the seat limit across those pages. Count the most services on any one page.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. Ekip üyesi sınırı tüm sayfalarda ortaktır. Hizmet sayısı için en kalabalık sayfanızı esas alın.')}</p></div>
      <div><h3>${t('When does the trial start?', 'Deneme ne zaman başlar?')}</h3><p>${trial}</p></div></div>`;
-  return estimator(t, urls, fields) + comparisonTable(t,rows,summary,terms);
+  // A release page always has exactly one address. Ask for the capacity only once.
+  return estimator(t, urls, fields.filter(([key]) => key !== 'hosts')) + comparisonTable(t,rows,summary,terms);
 }
 
 function comparison(t, fields, format) {

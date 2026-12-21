@@ -4,7 +4,7 @@ import axe from 'axe-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
-import { reader } from '../src/release/public.ts';
+import { reader, renderSnapshot, type Kind } from '../src/release/public.ts';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { portals } from '../src/release/app.ts';
@@ -188,9 +188,14 @@ try {
       await page.goto(new URL(english!, page.url()).href);
       assert.equal(await page.inputValue('#estimate [name=pages]'), '4');
       assert.match((await page.getAttribute('.suggestion .invited', 'href')) ?? '', /plan=scale/u);
+      await page.click('#estimate .reset');
+      await page.locator('.suggestion a.button[href*="launch"]').waitFor();
+      await page.reload();
+      assert.equal(await page.inputValue('#estimate [name=pages]'), '1');
+      assert.equal(await page.locator('#estimate [name=hosts]').count(), 0);
       await page.goto(origins.site + '/fiyatlar.html');
-      await page.fill('#estimate [name=hosts]', '0');
-      assert.equal(await page.getAttribute('#estimate [name=hosts]', 'aria-describedby'), 'estimate-error');
+      await page.fill('#estimate [name=components]', '0');
+      assert.equal(await page.getAttribute('#estimate [name=components]', 'aria-describedby'), 'estimate-error');
       assert.match(await page.innerText('#estimate-error'), /en az 1/u);
       await page.fill('#estimate [name=pages]', '0');
       assert.equal(await page.locator('.suggestion a:visible').count(), 0);
@@ -466,6 +471,54 @@ try {
       }
     }
   }
+  // Exercise concurrent reports and expanded disclosures without adding data to a real site.
+  const reports: [number, string, Kind, string][] = [
+    [0, 'Web', 'notice', 'Yeni yardım merkezi kullanıma açıldı.'],
+    [
+      1,
+      'Dosya paylaşımı',
+      'incident',
+      'Bazı dosyaların önizlemesi gecikiyor. Dosyalarınızı indirmeye devam edebilirsiniz.',
+    ],
+    [1, 'Dosya paylaşımı', 'incident', 'Önizleme isteklerinde gecikme bildirildi.'],
+    [2, 'API', 'maintenance', 'Arama dizinini yeniliyoruz. Sonuçlar geç güncellenebilir.'],
+    [5, 'Web', 'resolved', 'Giriş ekranındaki gecikme giderildi.'],
+    [6, 'Web', 'incident', 'Bazı kullanıcılar oturum açarken bekliyor.'],
+    [13, 'Dosya paylaşımı', 'resolved', 'Bağlantıyla paylaşım tekrar kullanılabilir.'],
+    [14, 'Dosya paylaşımı', 'maintenance', 'Paylaşım altyapısı güncelleniyor.'],
+  ];
+  await page.setContent(
+    renderSnapshot(
+      {
+        title: 'Örnek Platform',
+        host: 'status.example.com',
+        color: 'forest',
+        languages: ['tr'],
+        primary: 'tr',
+        version: 1,
+        expires: Date.UTC(2027, 0, 1),
+        services: ['Web', 'API', 'Dosya paylaşımı', 'Mobil uygulama'],
+        items: reports.map(([days, service, kind, tr], index) => {
+          const at = Date.UTC(2026, 11, 21 - days, 11, 30);
+          return { id: reports.length - index, service, kind, at, edited: at, translations: { tr } };
+        }),
+      },
+      'tr'
+    )
+  );
+  await page.click('.additional summary');
+  await page.click('.calendar summary');
+  assert.match(await page.innerText('.summary'), /Dosya paylaşımı/u);
+  assert.equal(await page.locator('.days').count(), 3);
+  assert.match(await page.innerText('.additional a'), /API/u);
+  const links = page.locator('.calendar').first().locator('a');
+  assert.notEqual(await links.nth(0).innerText(), await links.nth(1).innerText());
+  await layout();
+  await accessibility();
+  await capture('history');
+  await links.nth(1).click();
+  assert.equal(new URL(page.url()).hash, '#n-6');
+  assert.match(await page.innerText('article:target'), /Önizleme isteklerinde/u);
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const path of [

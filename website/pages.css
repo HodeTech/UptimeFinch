@@ -122,6 +122,7 @@ footer nav { justify-content: center }
 .pilot-pricing .tier-team .button {background:#fff9ee;color:#14382f}
 .pilot-pricing .tier-team .button:hover {background:#f4e5cc;color:#142f2b}
 .pilot-pricing .finder {padding-bottom:clamp(2.8rem,5vw,5rem)}
+.pilot-pricing .finder .split label:last-child {grid-column:1 / -1}
 .pilot-pricing .suggestion {gap:.8rem}
 .pilot-pricing .suggestion p {margin-right:auto}
 @media(min-width:54.01rem) {

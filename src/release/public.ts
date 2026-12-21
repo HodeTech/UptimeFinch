@@ -302,10 +302,11 @@ function calendar(items: Notice[], l: Language, first: Notice | undefined) {
   const marks = new Map<number, Kind>();
   for (const item of items) {
     const slot = Math.floor(item.at / day) - start;
+    if (slot < 0 || slot >= 30) continue;
     const old = marks.get(slot);
     if (!old || kinds.indexOf(item.kind) < kinds.indexOf(old)) marks.set(slot, item.kind);
   }
-  if (!items.some((n) => Math.floor(n.at / day) >= start && Math.floor(n.at / day) <= end)) return '';
+  if (!marks.size) return '';
   const cells = Array.from({ length: 30 }, (_, i) => {
     const kind = marks.get(i);
     return kind
@@ -344,7 +345,7 @@ function renderReports(s: Snapshot, l: Language) {
     ? `<details class="additional"><summary>${description[l][1]} (${affected.length})</summary>${affected.map((name) => `<a href="#n-${latest.get(name)!.id}">${esc(name)} · ${tag(latest.get(name)!)}</a>`).join('')}</details>`
     : '';
   const summary = lead
-    ? h[lead.kind === 'incident' ? 3 : 4]
+    ? h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(lead.service)
     : first
       ? h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)]
       : w[2];
@@ -355,7 +356,9 @@ function renderReports(s: Snapshot, l: Language) {
         ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
         : `<span class="kind">${w[3]}</span>`;
       const rows = entries.get(name) ?? [];
-      const links = rows.map((n) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC</a>`);
+      const links = rows.map(
+        (n, i) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC · #${rows.length - i}</a>`
+      );
       const detail = rows.length
         ? `<details class="calendar"><summary aria-label="${w[1]} (${rows.length}) · ${esc(name)}">${w[1]} (${rows.length})</summary>${links.join('')}</details>`
         : '';
@@ -367,10 +370,13 @@ function renderReports(s: Snapshot, l: Language) {
   ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n.service)}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
     <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
   const remaining = s.items.filter((n) => n !== lead);
-  const published = s.items[0]?.at;
+  const published = first?.at;
+  const when = lead
+    ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
+    : h[2];
   const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
-    <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? h[2] : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
+    <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
     ${lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${others}${report(lead)}` : ''}
     <section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? `<small class="context">${description[l][0]}</small>` + activityKey(l) : ''}<div class="sheet"><ul>${services}</ul></div></section>
     ${remaining.length ? `<h2 class="heading" id="${lead ? 'history' : 'updates'}">${lead ? description[l][2] : w[1]}</h2>${remaining.map(report).join('')}` : ''}`;

@@ -184,3 +184,25 @@ test('An expired review link is never mistaken for an inbox ticket and an ambigu
   assert.match(await (await request('admin', '/inbox?id=' + id)).text(), /signin\?ticket=/);
   assert.doesNotMatch(await (await request('management', '/setup?plan=launch&plan=scale')).text(), /signin\?plan=/);
 });
+
+test('A newer general bulletin cannot relabel an earlier incident and links within a minute stay distinct', () => {
+  const incident = { service: 'Web', kind: 'incident' as const, translations: { en: 'Working on it.' } };
+  const earlier = at - 2 * 86400000 + 30000;
+  const html = renderSnapshot(
+    {
+      ...empty,
+      items: [
+        { ...incident, service: 'API', id: 3, kind: 'notice', at, edited: at },
+        { ...incident, id: 2, at: earlier, edited: earlier },
+        { ...incident, id: 1, at: earlier - 10000, edited: earlier - 10000 },
+      ],
+    },
+    'en'
+  );
+  const summary = html.split('class="summary incident"')[1]!.split('<h2')[0]!;
+  assert.match(summary, /Reported incident · Web/);
+  assert.ok(summary.includes(new Date(earlier).toISOString()));
+  assert.ok(!summary.includes(new Date(at).toISOString()));
+  assert.match(html, /UTC · #2/);
+  assert.match(html, /UTC · #1/);
+});

@@ -360,8 +360,8 @@ function pendingVotes(store: Store, ids: string[]) {
   }
   return active;
 }
-function voteMarker(store: Store, vote?: Vote) {
-  return vote ? store.hash('review-marker', JSON.stringify([vote.reviewer, vote.at, vote.credential])) : 'initial';
+function voteMarker(store: Store, user: Actor, digest: string, vote?: Vote) {
+  return store.hash('review-marker', JSON.stringify([user.csrf, digest, vote?.reviewer, vote?.at, vote?.credential]));
 }
 function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string, expected: string) {
   const { db } = store;
@@ -369,7 +369,7 @@ function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: strin
   const identity = person.identity ?? mailbox(user.email);
   const digest = decisionDigest(store, r, lineage);
   const previous = currentVote(store, r, digest);
-  if (expected && expected !== voteMarker(store, previous)) return 'changed';
+  if (expected !== voteMarker(store, user, digest, previous)) return 'changed';
   check(!previous || (previous.identity !== identity && previous.reviewer !== user.id), 409);
   if (!previous) db.run('DELETE FROM approvals WHERE page=? AND version=?', [r.id, r.version]);
   db.run('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)', [
@@ -612,8 +612,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     const { r, settings } = getPage(store, id);
     const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
     const lineage = invitedLineage(store, owner.email, r);
-    const vote =
-      lineage && r.state === 'submitted' ? currentVote(store, r, decisionDigest(store, r, lineage)) : undefined;
+    const digest = lineage && r.state === 'submitted' ? decisionDigest(store, r, lineage) : undefined;
+    const vote = digest ? currentVote(store, r, digest) : undefined;
     const same =
       vote &&
       (vote.reviewer === user.id || vote.identity === (store.person(user.email)?.identity ?? mailbox(user.email)));
@@ -622,7 +622,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         ' ' +
         tr('Second approval before', 'İkinci onay için son saat') +
         ' ' +
-        date(vote.at + 10 * minute)
+        new Date(vote.at + 10 * minute).toISOString().slice(0, 19).replace('T', ' ') +
+        ' UTC'
       : '';
     const approval = !lineage
       ? `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`
@@ -643,7 +644,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                 c,
                 '/reviews',
                 revision(r) +
-                  hidden('expectedVote', voteMarker(store, vote)) +
+                  (digest ? hidden('expectedVote', voteMarker(store, user, digest, vote)) : '') +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
                   approval +
                   `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
