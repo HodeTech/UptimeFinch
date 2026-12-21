@@ -26,6 +26,17 @@ with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", retu
     else:
         raise AssertionError("Shared staff input accepted")
     staff.chmod(0o600)
+    original = staff.read_text()
+    duplicate = json.loads(original)
+    duplicate[0]["roles"].append("review")
+    staff.write_text(json.dumps(duplicate))
+    try:
+        runpy.run_path("/fixture/provision.py")
+    except ValueError:
+        assert not target.exists()
+    else:
+        raise AssertionError("Duplicate role accepted")
+    staff.write_text(original)
     runpy.run_path("/fixture/provision.py")
     assert target.stat().st_mode & 0o777 == 0o600
     assert len(json.loads(target.read_text())["staff"][0]["factor"]) == 32

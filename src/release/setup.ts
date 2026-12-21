@@ -130,9 +130,9 @@ export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/ui/import.js', (c) =>
     c.body(
-      `const el=document.getElementById('upload'),out=document.getElementById('contents');
+      String.raw`const el=document.getElementById('upload'),out=document.getElementById('contents');
        out.oninput=()=>{el.value='';el.setCustomValidity('')};
-       el.onchange=async()=>{const f=el.files[0];out.value='';el.setCustomValidity('');if(!f)return;try{if(!/\\.json$/i.test(f.name)||f.size>32768)throw Error();const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(f===el.files[0])out.value=text}catch{if(f!==el.files[0])return;el.setCustomValidity('JSON · UTF-8 · 32 KiB');el.reportValidity()}}`,
+       el.onchange=async()=>{const f=el.files[0];out.value='';el.setCustomValidity('');if(!f)return;try{if(!/\.json$/i.test(f.name)||f.size>32768)throw new Error('Invalid JSON file');const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(f===el.files[0])out.value=text}catch{if(f!==el.files[0])return;el.setCustomValidity('JSON · UTF-8 · 32 KiB');el.reportValidity()}}`,
       200,
       { 'Content-Type': 'application/javascript' }
     )

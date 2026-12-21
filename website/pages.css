@@ -74,19 +74,17 @@ footer nav { justify-content: center }
 .tiers { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.5rem) }
 .tier { display: flex; flex-direction: column; padding: clamp(1.35rem,2.4vw,2.3rem) }
 .tier h2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font: 670 1.6rem/1.25 "DM Sans",sans-serif; letter-spacing: -.04em }
-.tier h2 small { color: var(--ink); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
+.tier h2 small { color: var(--pine); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
 .tier p { margin-top: .72rem; min-height: 3.25rem }
 .amount { display: flex; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
 .amount span { font: 400 clamp(3.5rem, 4.4vw, 4.8rem)/1 var(--serif); letter-spacing: -.055em }
 .tier ul { padding: 1.45rem 0 1.85rem; margin: 0; border-top: 1px solid var(--line); list-style: none; display: grid; gap: .8rem }
 .tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
 .tier .icon { width: 1.1rem; height: 1.1rem; margin-top: .14rem; color: var(--pine); stroke-width: 2.5 }
-.tier .button { margin-top: auto; padding-inline: .8rem; text-align: center }
+.tier .button { border-radius: .68rem; margin-top: auto; padding-inline: .8rem; text-align: center }
 .interior .tier.tier-team { background: #f5f9f4; border-color: #739382; box-shadow: inset 0 3px 0 var(--pine) }
 .tier-team .button { background: var(--pine); color: #fff }
 .tier-team .button:hover { background: var(--ink) }
-.tier .button { border-radius: .68rem }
-.tier h2 small { color: var(--pine) }
 .finder, .reasons { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 8%; padding-block: clamp(4.5rem,8vw,8rem) }
 .finder h2 + p, .comparison h2 + p, .terms p, .reasons p, .mailbox p { font-size: 1.08rem; margin-top: 1rem; line-height: 1.65 }
 .finder summary { justify-content: space-between; font-weight: 580; padding-block: 1.1rem }

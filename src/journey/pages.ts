@@ -176,7 +176,7 @@ export class Pages {
     ensure(a.state === 'ready' && a.page, 403);
     const m = localManifest(parseOnboardingManifest(a.manifest));
     const current = pageFor(this.runtime.stores, m.scope.envId, a.page);
-    ensure(current && current.scope.orgId === m.scope.orgId && current.scope.productId === m.scope.productId, 409);
+    ensure(current?.scope.orgId === m.scope.orgId && current.scope.productId === m.scope.productId, 409);
     const binding = this.directory.find(m.page.hostname);
     ensure(!binding || (binding.pageId === a.page && binding.envId === m.scope.envId), 409);
     return { ...current, m, binding, db: this.runtime.stores.environment(current.scope.envId) };

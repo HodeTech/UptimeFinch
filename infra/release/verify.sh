@@ -27,6 +27,7 @@ docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosu
 printf '["status.example.com"]\n' > "$tmp/approved.json"
 python3 -I infra/release/admit.py < "$tmp/approved.json" > "$tmp/approved.caddy"
 docker run --rm --network none --entrypoint cat "${CADDY_IMAGE:-caddy:2.10.2}" /usr/bin/caddy > "$tmp/caddy"
+chmod 0644 "$tmp/approved.caddy"
 chmod 0755 "$tmp/caddy"
 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /var/lib \
   -v "$tmp/recovery:/recovery" -v "$PWD/infra/release:/fixture:ro" -v "$tmp/caddy:/caddy:ro" -v "$tmp/bundle:/opt/uptimefinch/current:ro" \

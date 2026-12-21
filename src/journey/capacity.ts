@@ -27,7 +27,7 @@ function valid(s: Sample, now: number) {
 // Linux host counters only. Do not put account names, request data or process lists into samples.
 export function summarizeWindow(input: string, now: number, baseline: boolean) {
   const rows = input.trim().split('\n');
-  if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw Error('invalid sample set');
+  if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new Error('invalid sample set');
   let prev: Sample | undefined;
   let first = 0,
     available = Infinity,
@@ -37,7 +37,7 @@ export function summarizeWindow(input: string, now: number, baseline: boolean) {
   const holds = new Set<string>();
   for (const line of rows) {
     const s = parseStrictJson(line, 1024, 2) as Sample;
-    if (!valid(s, now)) throw Error('invalid counter');
+    if (!valid(s, now)) throw new Error('invalid counter');
     if (!prev) first = s.at;
     else {
       const gap = s.at - prev.at;
@@ -53,7 +53,7 @@ export function summarizeWindow(input: string, now: number, baseline: boolean) {
         prev.total !== s.total ||
         Math.abs(s.uptime - prev.uptime - gap) > 5000
       )
-        throw Error('discontinuous counters');
+        throw new Error('discontinuous counters');
       if (gap > interval + 60_000) holds.add('sample-gap');
       peakWait = Math.max(peakWait, (100 * (s.wait - prev.wait)) / ticks);
       peakSteal = Math.max(peakSteal, (100 * (s.steal - prev.steal)) / ticks);
@@ -64,7 +64,7 @@ export function summarizeWindow(input: string, now: number, baseline: boolean) {
     if (s.free - (baseline ? 10 * GiB : 0) < s.volume / 5) holds.add('disk');
     prev = s;
   }
-  if (!prev) throw Error('missing counters');
+  if (!prev) throw new Error('missing counters');
   if (prev.at - first < duration) holds.add('short-window');
   return {
     samples: rows.length,
@@ -84,7 +84,7 @@ export function compareCapacity(before: string, during: string, now: number) {
   const baseline = summarizeWindow(before, now, true);
   const shared = summarizeWindow(during, now, false);
   if (baseline.last >= shared.first || baseline.total !== shared.total || baseline.volume !== shared.volume)
-    throw Error('windows must be sequential on the same machine');
+    throw new Error('windows must be sequential on the same machine');
   return {
     baseline,
     shared,

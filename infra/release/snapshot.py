@@ -39,8 +39,8 @@ partial = pathlib.Path(".partial.sqlite")
 partial.touch(mode=0o600, exist_ok=False)
 try:
     with closing(sqlite3.connect("file:/var/lib/uf-writer/platform.sqlite?mode=ro", uri=True, timeout=5)) as original, \
-            closing(sqlite3.connect(".partial.sqlite")) as output:
+            closing(sqlite3.connect(partial)) as output:
         copy_and_verify(original, output)
-    os.link(".partial.sqlite", "platform.sqlite")
+    os.link(partial, "platform.sqlite")
 finally:
     partial.unlink()

@@ -42,7 +42,8 @@ def valid_staff(person):
 
 for person in directory:
     if (not valid_staff(person) or person["email"] in seen or not isinstance(person["roles"], list)
-            or not person["roles"] or not set(person["roles"]) <= roles):
+            or not person["roles"] or not all(isinstance(role, str) and role in roles for role in person["roles"])
+            or len(set(person["roles"])) != len(person["roles"])):
         raise ValueError("Invalid staff entry")
     seen.add(person["email"])
     assigned.update(person["roles"])
@@ -52,8 +53,12 @@ if roles - {"promotions"} - assigned:
 key = getpass.getpass("Resend sending key: ")
 if not re.fullmatch(r"re_[A-Za-z0-9_-]{20,200}", key):
     raise ValueError("Invalid sending key")
+payload = json.dumps({"secret": secrets.token_urlsafe(32), "mailKey": key,
+                      "from": "notifications@uptimefinch.com", "staff": directory},
+                     ensure_ascii=False, indent=2).encode("utf-8")
+if len(payload) > 131072:
+    raise ValueError("Production configuration exceeds 128 KiB")
 os.umask(0o077)
-with target.open("x", encoding="utf-8") as out:
-    json.dump({"secret": secrets.token_urlsafe(32), "mailKey": key,
-               "from": "notifications@uptimefinch.com", "staff": directory}, out, indent=2)
+with target.open("xb") as out:
+    out.write(payload)
 print("Provisioned. Escrow the configuration and distribute individual factors privately.")

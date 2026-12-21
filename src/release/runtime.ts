@@ -8,7 +8,7 @@ import { Telemetry } from './telemetry.ts';
 
 function required(name: string) {
   const value = process.env[name];
-  if (!value || !value.startsWith('/')) throw Error('Missing directory');
+  if (!value || !value.startsWith('/')) throw new Error('Missing directory');
   return value;
 }
 export const runDir = required('RUNTIME_DIRECTORY'),
@@ -30,7 +30,7 @@ export function recovering() {
   }
 }
 export const revision = readFileSync(new URL('./REVISION', import.meta.url), 'utf8').trim();
-if (!/^[\da-f]{40}$/u.test(revision)) throw Error('Invalid revision');
+if (!/^[\da-f]{40}$/u.test(revision)) throw new Error('Invalid revision');
 export const metrics = new Telemetry(revision);
 export function config(file: string) {
   return parseStrictJson(readFileSync(configDir + '/' + file, 'utf8'), 131072, 6);
@@ -45,7 +45,7 @@ if (
       h === canonicalizeHostname(h) && h.length <= 238 && h !== 'uptimefinch.com' && !h.endsWith('.uptimefinch.com')
   )
 )
-  throw Error('Invalid approved hosts');
+  throw new Error('Invalid approved hosts');
 const servers: ReturnType<typeof createAdaptorServer>[] = [];
 export async function bind(name: string, fetch: (req: Request) => Response | Promise<Response>) {
   const socket = runDir + '/' + name + '.sock';
