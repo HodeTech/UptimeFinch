@@ -21,6 +21,7 @@ const paths: Record<string, string> = {
   audit: 'M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h3',
   custody: 'M3 5l9-3 9 3v6q0 7-9 11-9-4-9-11Z M8 12l3 3 5-6',
 };
+const iconAliases: Record<string, string> = { finance: 'billing', operations: 'incident', seats: 'team' };
 interface Sidebar {
   nav: string;
   context?: string;
@@ -28,8 +29,10 @@ interface Sidebar {
 }
 export const input = (name: string, title: string, value = '', attrs = 'required') =>
   `<label>${esc(title)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
-export const submit = (text: string, action = '', secondary = false) =>
-  `<button ${action ? `name="action" value="${action}"` : ''} class="${secondary ? 'secondary' : ''}">${esc(text)}</button>`;
+export const submit = (text: string, action = '', secondary = false) => {
+  const attrs = action ? `name="action" value="${action}"` : '';
+  return `<button ${attrs} class="${secondary ? 'secondary' : ''}">${esc(text)}</button>`;
+};
 export const select = (name: string, title: string, items: Record<string, string>, current = '') =>
   `<label>${esc(title)}<select name="${name}"${Object.hasOwn(items, '') ? ' required' : ''}>${Object.entries(items)
     .map(([key, value]) => `<option value="${esc(key)}" ${key === current ? 'selected' : ''}>${esc(value)}</option>`)
@@ -65,10 +68,10 @@ export function view(c: Context, csrf = '', staff = false) {
   const form = (path: string, body: string, file = false) =>
     `<form method="post" action="${esc(url(path))}" ${file ? 'enctype="multipart/form-data"' : ''}>${hidden('csrf', csrf)}${body}</form>`;
   const destination = (key: string, path: string, label: string, current = false) => {
-    const d = paths[key === 'finance' ? 'billing' : key === 'operations' ? 'incident' : key === 'seats' ? 'team' : key];
+    const d = paths[iconAliases[key] ?? key];
     return `<a href="${esc(url(path))}"${current ? ' aria-current="page"' : ''}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>${esc(label)}</a>`;
   };
-  const page = (title: string, content: string, layout: boolean | Sidebar = false, switchLanguage = true) => {
+  function languageLink() {
     const alternate = new URLSearchParams({ lang: t('tr', 'en') });
     for (const k of ['plan', 'id', 'step', 'tab', 'page', 'draft', 'issue']) {
       const v = c.req.query(k);
@@ -80,19 +83,27 @@ export function view(c: Context, csrf = '', staff = false) {
         if (value && value.length <= 100) alternate.set(name, value);
       }
     }
-    const language = switchLanguage
-      ? `<a lang="${t('tr', 'en')}" href="${c.req.method === 'POST' ? (staff ? '/staff' : '/resume') : ''}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>`
-      : '';
-    const signout = csrf ? form(staff ? '/staff/logout' : '/logout', submit(t('Sign out', 'Çıkış yap'), '', true)) : '';
-    const home = staff ? '/staff' : csrf ? '/resume' : '/signin';
-    const header = portalHeader(lang, staff, url(home), language + signout);
-    const entry = layout === true && c.req.method === 'GET' && ['/signup', '/signin'].includes(c.req.path);
-    const sidebar = typeof layout === 'object' ? layout : null;
+    const afterPost = staff ? '/staff' : '/resume';
+    const path = c.req.method === 'POST' ? afterPost : '';
+    return `<a lang="${t('tr', 'en')}" href="${path}?${esc(alternate.toString())}">${t('Türkçe', 'English')}</a>`;
+  }
+  function pageBody(title: string, content: string, layout: boolean | Sidebar) {
     const heading = `<h1>${esc(title)}</h1>`;
-    const body = sidebar
-      ? `<div class="console"><nav class="rail" aria-label="${t('Main navigation', 'Ana menü')}">${sidebar.context ?? ''}${sidebar.nav}</nav>
-      <main tabindex="-1" id="main"><div class="page-title">${heading}${sidebar.meta ?? ''}</div>${content}</main></div>`
-      : `<main tabindex="-1" id="main" class="${layout ? 'narrow' : ''}">${entry ? ' <div class="entry"><div>' : ''}${heading}${content}${entry ? '</div></div>' : ''}</main>`;
+    if (typeof layout === 'object') {
+      return `<div class="console"><nav class="rail" aria-label="${t('Main navigation', 'Ana menü')}">${layout.context ?? ''}${layout.nav}</nav>
+      <main tabindex="-1" id="main"><div class="page-title">${heading}${layout.meta ?? ''}</div>${content}</main></div>`;
+    }
+    const entry = layout && c.req.method === 'GET' && ['/signup', '/signin'].includes(c.req.path);
+    return `<main tabindex="-1" id="main" class="${layout ? 'narrow' : ''}">${entry ? ' <div class="entry"><div>' : ''}${heading}${content}${entry ? '</div></div>' : ''}</main>`;
+  }
+  const page = (title: string, content: string, layout: boolean | Sidebar = false, switchLanguage = true) => {
+    const language = switchLanguage ? languageLink() : '';
+    const logoutPath = staff ? '/staff/logout' : '/logout';
+    const signout = csrf ? form(logoutPath, submit(t('Sign out', 'Çıkış yap'), '', true)) : '';
+    const customerHome = csrf ? '/resume' : '/signin';
+    const home = staff ? '/staff' : customerHome;
+    const header = portalHeader(lang, staff, url(home), language + signout);
+    const body = pageBody(title, content, layout);
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey">
       <a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a><header>${header}</header>
@@ -110,9 +121,36 @@ export function view(c: Context, csrf = '', staff = false) {
   };
 }
 export type View = ReturnType<typeof view>;
+function errorStatus(error: Error) {
+  if (error instanceof AppError) return error.status;
+  return error instanceof RangeError ? 422 : 503;
+}
+function errorMessage(status: number, t: View['t']) {
+  switch (status) {
+    case 429:
+      return t('Please wait before trying again.', 'Tekrar denemeden önce bekleyin.');
+    case 409:
+      return t(
+        'The record or its availability changed. Reload the saved version.',
+        'Kayıt veya uygunluk durumu değişti. Kaydı yeniden açın.'
+      );
+    case 401:
+      return t('Sign in again to continue.', 'Devam etmek için yeniden giriş yapın.');
+    case 503:
+      return t(
+        'Service unavailable. Check the saved result before retrying.',
+        'Hizmete ulaşılamadı. Tekrarlamadan önce kaydı kontrol edin.'
+      );
+    default:
+      return t(
+        'Check your entries, verification and permissions.',
+        'Alanları, doğrulamanızı ve yetkilerinizi kontrol edin.'
+      );
+  }
+}
 export function failure(error: Error, c: Context, staff = false) {
   const { page, t, link } = view(c, '', staff);
-  const status = error instanceof AppError ? error.status : error instanceof RangeError ? 422 : 503;
+  const status = errorStatus(error);
   const data =
     error instanceof AppError &&
     error.detail &&
@@ -121,31 +159,19 @@ export function failure(error: Error, c: Context, staff = false) {
       ? error.detail
       : null;
   const requested = c.req.query('plan') ?? '';
-  const login = staff ? '/staff/login' : plan(requested) ? '/signin?plan=' + requested : '/signin';
-  const retry = staff ? '/staff' : data ? '/apply?id=' + data.id : '/resume';
-  const detail =
-    status === 429
-      ? t('Please wait before trying again.', 'Tekrar denemeden önce bekleyin.')
-      : status === 409
-        ? t(
-            'The record or its availability changed. Reload the saved version.',
-            'Kayıt veya uygunluk durumu değişti. Kaydı yeniden açın.'
-          )
-        : status === 401
-          ? t('Sign in again to continue.', 'Devam etmek için yeniden giriş yapın.')
-          : status === 503
-            ? t(
-                'Service unavailable. Check the saved result before retrying.',
-                'Hizmete ulaşılamadı. Tekrarlamadan önce kaydı kontrol edin.'
-              )
-            : t(
-                'Check your entries, verification and permissions.',
-                'Alanları, doğrulamanızı ve yetkilerinizi kontrol edin.'
-              );
+  const signInPath = plan(requested) ? '/signin?plan=' + requested : '/signin';
+  const resumePath = data ? '/apply?id=' + data.id : '/resume';
+  const login = staff ? '/staff/login' : signInPath;
+  const retry = staff ? '/staff' : resumePath;
+  const detail = errorMessage(status, t);
+  const limits = data
+    ? `${esc(String(data.field))} · ${t('Services / probes / series', 'Hizmet / kontrol / seri')} · ${Number(data.components)} / ${Number(data.checks)} / ${Number(data.series)}`
+    : '';
+  const resume = status === 401 ? '' : link(retry, t('Resume', 'Devam et')) + ' · ';
   return c.html(
     page(
       t('Action needs attention', 'İşlem tamamlanamadı'),
-      `<p role="alert">${detail} ${data ? esc(String(data.field)) + ' · ' + t('Services / probes / series', 'Hizmet / kontrol / seri') + ' · ' + Number(data.components) + ' / ' + Number(data.checks) + ' / ' + Number(data.series) : ''}</p>${status === 401 ? '' : link(retry, t('Resume', 'Devam et')) + ' · '}${link(login, t('Sign in', 'Giriş yap'), status === 401)}`,
+      `<p role="alert">${detail} ${limits}</p>${resume}${link(login, t('Sign in', 'Giriş yap'), status === 401)}`,
       true,
       c.req.method === 'GET'
     ),

@@ -15,18 +15,16 @@ export function failure(e: unknown) {
   const trace = current();
   if (!trace) return;
   const err = e as { code?: unknown; stack?: unknown };
-  trace.failure =
-    e instanceof AppError
-      ? e.code
-      : typeof err?.code === 'string' && /^ERR_SQLITE_[A-Z_]+$|^E(?:NOENT|ACCES|IO|NOSPC|TIMEDOUT)$/u.test(err.code)
-        ? err.code
-        : 'internal';
+  if (e instanceof AppError) trace.failure = e.code;
+  else if (typeof err?.code === 'string' && /^ERR_SQLITE_[A-Z_]+$|^E(?:NOENT|ACCES|IO|NOSPC|TIMEDOUT)$/u.test(err.code))
+    trace.failure = err.code;
+  else trace.failure = 'internal';
   // Never forward stack text, paths, exception messages, queries, headers or form values.
   if (typeof err?.stack === 'string')
     trace.source = err.stack
       .split('\n')
       .slice(1)
-      .map((l) => l.match(/\/((?:release\/)?[a-z-]+\.(?:ts|mjs):\d+:\d+)\)?$/u)?.[1])
+      .map((l) => /\/((?:release\/)?[a-z-]+\.(?:ts|mjs):\d+:\d+)\)?$/u.exec(l)?.[1])
       .filter(Boolean)
       .slice(0, 4)
       .join(' ');
@@ -50,14 +48,18 @@ const paths = new Set([
   '/customers',
   '/diagnostics',
 ]);
+function routeLabel(path: string) {
+  if (paths.has(path)) return path.slice(1) || 'home';
+  return path.startsWith('/ui/') ? 'asset' : 'other';
+}
 const buckets = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, Infinity];
 type Row = { count: number; total: number; hits: number[]; errors: number; rejections: number };
 export class Telemetry {
-  private rows = new Map<string, Row>();
-  private lag = monitorEventLoopDelay({ resolution: 25 });
+  private readonly rows = new Map<string, Row>();
+  private readonly lag = monitorEventLoopDelay({ resolution: 25 });
   private last = performance.eventLoopUtilization();
   private gauges: Record<string, number> = {};
-  private recent: string[] = [];
+  private readonly recent: string[] = [];
   constructor(
     private readonly revision: string,
     private readonly output = (line: string) => console.log(line)
@@ -101,24 +103,27 @@ export class Telemetry {
     }
     const warning = typeof status === 'number' ? status >= 400 : ['queued', 'canceled'].includes(status);
     if (warning && !error) row.rejections++;
-    if (error || warning || seconds > 1) {
+    const report = error || warning || seconds > 1;
+    if (report) {
       this.recent.unshift(`${new Date().toISOString()} ${name} ${status} · ${trace.id}`);
       this.recent.length = Math.min(this.recent.length, 30);
     }
-    if (!name.startsWith('reader_') || error || warning || seconds > 1 || row.count % 100 === 1)
+    if (!name.startsWith('reader_') || report || row.count % 100 === 1) {
+      const level = report ? 'warn' : 'info';
       this.output(
         JSON.stringify({
           at: new Date().toISOString(),
           revision: this.revision,
-          level: error ? 'error' : warning || seconds > 1 ? 'warn' : 'info',
+          level: error ? 'error' : level,
           operation: name,
           status,
           ms: Math.round(seconds * 1000),
           ...trace,
         })
       );
+    }
   }
-  async observe(name: string, fn: () => Promise<Response>) {
+  observe(name: string, fn: () => Promise<Response>) {
     const trace: Trace = { id: randomUUID(), effects: [] },
       start = performance.now();
     return context.run(trace, async () => {
@@ -141,12 +146,11 @@ export class Telemetry {
     });
   }
   route(surface: string, app: Hono, req: Request) {
-    const path = new URL(req.url).pathname;
-    const label = paths.has(path) ? path.slice(1) || 'home' : path.startsWith('/ui/') ? 'asset' : 'other';
+    const label = routeLabel(new URL(req.url).pathname);
     const method = req.method === 'POST' ? 'write' : 'read';
-    return this.observe(surface + '_' + label + '_' + method, async () => app.fetch(req));
+    return this.observe(surface + '_' + label + '_' + method, () => Promise.resolve(app.fetch(req)));
   }
-  async task(name: string, fn: () => Promise<string> | string) {
+  task(name: string, fn: () => Promise<string> | string) {
     const trace: Trace = { id: randomUUID(), effects: [] },
       start = performance.now();
     return context.run(trace, async () => {

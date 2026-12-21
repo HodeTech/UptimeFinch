@@ -56,16 +56,18 @@ export function chooser(c: Context) {
 }
 function accessHelp(c: Context, portal: Portal) {
   const tr = t(c);
-  return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${portal === 'admin' ? tr('For lost devices contact your administrator.', 'Cihaz kaybında yöneticinize başvurun.') : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`}</p></details>`;
+  const support = portal === 'admin'
+    ? tr('For lost devices contact your administrator.', 'Cihaz kaybında yöneticinize başvurun.')
+    : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`;
+  return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
 function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
   const tr = t(c);
   const staff = portal === 'admin';
-  const heading = staff
-    ? tr('Staff sign-in', 'Ekip girişi')
-    : offer
-      ? tr('Create your account', 'Hesabınızı oluşturun')
-      : tr('Welcome back', 'Tekrar hoş geldiniz');
+  const customerHeading = offer
+    ? tr('Create your account', 'Hesabınızı oluşturun')
+    : tr('Welcome back', 'Tekrar hoş geldiniz');
+  const heading = staff ? tr('Staff sign-in', 'Ekip girişi') : customerHeading;
   const context = staff
     ? tr(
         'Use your authorized work address and assigned authenticator.',
@@ -75,17 +77,29 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
         'Enter your email to receive a single-use code. Then confirm with your authenticator.',
         'E-postanıza gelen tek kullanımlık kodu girin. Ardından doğrulayıcınızla onaylayın.'
       );
-  return c.html(
-    page(
-      c,
-      portal,
-      heading,
-      `${offer ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>` : ''}<p>${context}</p>${form(c, '/access', hidden('plan', offer ?? '') + hidden('intent', intent ?? '') + hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') + input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') + button(tr('Email my code', 'Kod gönder')))}${staff ? '' : offer ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın')) : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'))}` +
-        accessHelp(c, portal),
-      undefined,
-      true
-    )
-  );
+  const selected = offer
+    ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
+    : '';
+  const fields =
+    hidden('plan', offer ?? '') +
+    hidden('intent', intent ?? '') +
+    hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') +
+    input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') +
+    button(tr('Email my code', 'Kod gönder'));
+  const customerLink = offer
+    ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))
+    : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
+  const content =
+    `${selected}<p>${context}</p>` + form(c, '/access', fields) + (staff ? '' : customerLink) + accessHelp(c, portal);
+  return c.html(page(c, portal, heading, content, undefined, true));
+}
+function verificationPath(row: Challenge) {
+  if (row.ticket) return '/verify?id=' + row.ticket;
+  return row.plan ? '/verify?plan=' + row.plan : '/verify';
+}
+function restartPath(row: Challenge) {
+  if (row.plan) return (row.register ? '/signup?plan=' : '/signin?plan=') + row.plan;
+  return row.ticket ? '/signin?ticket=' + row.ticket : '/signin';
 }
 function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, retry = false) {
   const tr = t(c);
@@ -104,20 +118,31 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
       'Doğrulayıcınızdaki güncel altı haneli kodu girin.'
     );
   const digits = row.enrollment ? 6 : 8;
-  return c.html(
-    page(
-      c,
-      portal,
-      row.enrollment
-        ? tr('Two-step verification', 'İki adımlı doğrulama')
-        : tr('Check your email', 'E-postanızı kontrol edin'),
-      `${retry ? '<p role="alert">' + tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.') + '</p>' : ''}<div>${help}</div>${form(c, '/verify' + (row.ticket ? '?id=' + row.ticket : row.plan ? '?plan=' + row.plan : ''), input('code', tr('Verification code', 'Doğrulama kodu'), '', `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`) + button(tr('Verify', 'Doğrula')))}${link(c, row.plan ? (row.register ? '/signup?plan=' : '/signin?plan=') + row.plan : '/signin' + (row.ticket ? '?ticket=' + row.ticket : ''), tr('Start again', 'Tekrar başla'))}` +
-        accessHelp(c, portal),
-      undefined,
-      true
-    ),
-    retry ? 401 : 200
-  );
+  const title = row.enrollment
+    ? tr('Two-step verification', 'İki adımlı doğrulama')
+    : tr('Check your email', 'E-postanızı kontrol edin');
+  const alert = retry
+    ? `<p role="alert">${tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.')}</p>`
+    : '';
+  const attrs = `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`;
+  const fields = input('code', tr('Verification code', 'Doğrulama kodu'), '', attrs) + button(tr('Verify', 'Doğrula'));
+  const content =
+    `${alert}<div>${help}</div>` +
+    form(c, verificationPath(row), fields) +
+    link(c, restartPath(row), tr('Start again', 'Tekrar başla')) +
+    accessHelp(c, portal);
+  return c.html(page(c, portal, title, content, undefined, true), retry ? 401 : 200);
+}
+function verifyEmail(c: Context, store: Store, row: Challenge, digest: string, code: string, existing: boolean) {
+  const staff = row.portal === 'admin';
+  if (!safeEqualText(row.proof, store.hash(digest, code)) || (staff && !store.person(row.email))) {
+    check(row.attempts < 7, 401);
+    return verifyScreen(c, row.portal, row, undefined, true);
+  }
+  const secret = !staff && !existing ? generateTotpSecret() : undefined;
+  row.enrollment = secret ? store.seal('join/' + digest, secret) : 'bound';
+  store.db.run("UPDATE challenges SET enrollment=?,proof='',attempts=0 WHERE digest=?", [row.enrollment, digest]);
+  return verifyScreen(c, row.portal, row, secret);
 }
 export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
@@ -129,7 +154,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
   if (!staff)
     app.get('/signup', (c) => {
       const values = c.req.queries('plan');
-      if (!values || values.length !== 1 || !Object.hasOwn(PLANS, values[0]!))
+      if (values?.length !== 1 || !Object.hasOwn(PLANS, values[0]!))
         return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c)));
       return start(c, portal, plan(values[0]!));
     });
@@ -208,21 +233,12 @@ export function access(app: Hono, store: Store, portal: Portal) {
       [digest, portal, store.now]
     );
     check(row, 401);
-    const person = staff ? store.person(row.email) : undefined;
     const existing = db.get<{ id: string; factor: string; counter: number }>(
       'SELECT * FROM principals WHERE portal=? AND email=?',
       [portal, row.email]
     );
-    if (!row.enrollment) {
-      if (!safeEqualText(row.proof, store.hash(digest, code)) || (staff && !person)) {
-        check(row.attempts < 7, 401);
-        return verifyScreen(c, portal, row, undefined, true);
-      }
-      const secret = !person && !existing ? generateTotpSecret() : undefined;
-      row.enrollment = secret ? store.seal('join/' + digest, secret) : 'bound';
-      db.run("UPDATE challenges SET enrollment=?,proof='',attempts=0 WHERE digest=?", [row.enrollment, digest]);
-      return verifyScreen(c, portal, row, secret);
-    }
+    if (!row.enrollment) return verifyEmail(c, store, row, digest, code, !!existing);
+    const person = staff ? store.person(row.email) : undefined;
     check(!staff || person, 403);
     if (row.enrollment !== 'bound') check(!existing && !staff && row.register && row.plan, 409);
     const factor =

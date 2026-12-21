@@ -30,6 +30,23 @@ export function resend(key: string): Delivery {
     return response.status === 429 || response.status >= 500 ? 'retry' : 'held';
   };
 }
+function deliveryAllowed(store: Store, job: Letter, to: string, ticket?: { role: Duty }) {
+  const { db } = store;
+  if (job.kind === 'access') {
+    const challenge = db.get<{ email: string; portal: string }>(
+      'SELECT * FROM challenges WHERE digest=? AND expires>? AND attempts<7 AND enrollment IS NULL',
+      [job.reference, store.now]
+    );
+    return challenge?.email === to && (challenge.portal === 'management' || !!store.person(to));
+  }
+  if (job.kind === 'decision') {
+    return !!db.get(
+      "SELECT 1 FROM pages a JOIN principals p ON a.owner=p.id WHERE p.email=? AND a.id=? AND a.state IN ('active','changes') AND a.decision=?",
+      [to, job.reference.slice(0, 24), job.reference.slice(25)]
+    );
+  }
+  return job.kind === 'contact' && !!ticket && store.person(to)?.roles.includes(ticket.role);
+}
 export async function deliver(store: Store, send: Delivery, preferAccess = true) {
   const { db } = store;
   const job = db.get<Letter>(
@@ -60,20 +77,7 @@ export async function deliver(store: Store, send: Delivery, preferAccess = true)
     return 'held';
   }
   const ticket = db.get<{ role: Duty }>('SELECT role FROM contacts WHERE id=? AND closed IS NULL', [job.reference]);
-  const challenge = db.get<{ email: string; portal: string }>(
-    'SELECT * FROM challenges WHERE digest=? AND expires>? AND attempts<7 AND enrollment IS NULL',
-    [job.reference, store.now]
-  );
-  const allowed =
-    job.kind === 'access'
-      ? challenge?.email === to && !!challenge && (challenge.portal === 'management' || !!store.person(to!))
-      : job.kind === 'decision'
-        ? !!db.get(
-            "SELECT 1 FROM pages a JOIN principals p ON a.owner=p.id WHERE p.email=? AND a.id=? AND a.state IN ('active','changes') AND a.decision=?",
-            [to, job.reference.slice(0, 24), job.reference.slice(25)]
-          )
-        : job.kind === 'contact' && ticket && store.person(to!)?.roles.includes(ticket.role);
-  if (!allowed) state = 'canceled';
+  if (!deliveryAllowed(store, job, to, ticket)) state = 'canceled';
   else {
     try {
       state = await send(job.id, payload);

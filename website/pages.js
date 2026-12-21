@@ -27,7 +27,8 @@
       const valid = inputs.every(input => input.validity.valid && Number.isSafeInteger(input.valueAsNumber));
       const match = tiers.findIndex((_, i) =>
         inputs.every((input, j) => input.valueAsNumber <= limits[j][i]));
-      const index = valid ? (match < 0 ? tiers.length : match) : tiers.length + 1;
+      const suggested = match < 0 ? tiers.length : match;
+      const index = valid ? suggested : tiers.length + 1;
       choices.forEach((item,i) => { item.hidden = index !== i; });
       reason.hidden = !valid || index === 0;
       if (!reason.hidden) {
@@ -40,7 +41,8 @@
       if (valid) {
         const tier = tiers[index];
         link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
-        link.textContent = tier ? (link.hasAttribute('data-journey') ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele')) : t('Request a quote', 'Teklif iste');
+        const setup = Object.hasOwn(link.dataset, 'journey') ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele');
+        link.textContent = tier ? setup : t('Request a quote', 'Teklif iste');
       }
     }
 
@@ -76,8 +78,9 @@
         sections[i].hidden = !visible;
       });
       clear.hidden = !category && !search.value;
+      const noun = total === 1 ? 'question' : 'questions';
       count.textContent = total
-        ? t(`${total} question${total===1?'':'s'}`, `${total} soru`)
+        ? t(`${total} ${noun}`, `${total} soru`)
         : t('No matching questions. Try another term or topic.', 'Eşleşen soru yok. Farklı bir kelime veya konu deneyin.');
     }
     const choose = switcher(container.querySelector('.pills'), index => { category = index; filter(); });

@@ -122,12 +122,19 @@ export function help(c: Context, store: Store) {
       .includes(q.toLocaleLowerCase(lang(c)))
   );
   const support = lang(c) === 'tr' ? 'iletisim' : 'contact';
+  const navigation = matches.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('');
+  const sections = matches
+    .map(([id, name, ...body]) => {
+      const paragraphs = body.map((p) => `<p>${p}</p>`).join('');
+      return `<section tabindex="-1" id="${id}"><h2>${name}</h2>${paragraphs}</section>`;
+    })
+    .join('');
   return c.html(
     page(
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
-      `<div class="manual"><aside><form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}<input name="q" type="search" maxlength="80" value="${esc(q)}"></label><button>${tr('Search', 'Ara')}</button></form><nav aria-label="${tr('Chapters', 'Konular')}">${matches.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>${q ? link(c, '/help', tr('Clear filters', 'Filtreyi temizle')) : ''}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></aside><div>${matches.map(([id, name, ...body]) => `<section tabindex="-1" id="${id}"><h2>${name}</h2>${body.map((p) => `<p>${p}</p>`).join('')}</section>`).join('') || tr('No matching topics.', 'Eşleşen konu yok.')}</div></div>`,
+      `<div class="manual"><aside><form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}<input name="q" type="search" maxlength="80" value="${esc(q)}"></label><button>${tr('Search', 'Ara')}</button></form><nav aria-label="${tr('Chapters', 'Konular')}">${navigation}</nav>${q ? link(c, '/help', tr('Clear filters', 'Filtreyi temizle')) : ''}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></aside><div>${sections || tr('No matching topics.', 'Eşleşen konu yok.')}</div></div>`,
       user
     )
   );

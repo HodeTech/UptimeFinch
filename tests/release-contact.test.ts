@@ -10,6 +10,20 @@ const message = {
   message: 'Hello <b>team</b> & support',
   website: '',
 };
+test('contact receipt uses a fixed localized destination and never copies unrelated fields to the response', async (t) => {
+  const { request } = release(t);
+  for (const [lang, path] of [
+    ['en', '/iletisim.html'],
+    ['tr', '/contact.html'],
+  ] as const) {
+    const response = await request('site', '/contact?lang=' + lang + '&source=private-campaign', message);
+    assert.equal(response.status, 201);
+    const html = await response.text();
+    assert.ok(html.includes('href="' + path + '"'));
+    assert.doesNotMatch(html, /private-campaign|customer\.test|Hello/u);
+    assert.match(html, /<code>[\w-]{24}<\/code>/u);
+  }
+});
 test('contact is text only, bounded, encrypted and deduplicated with durable topic routing', async (t) => {
   const { request, store, advance } = release(t);
   const submit = (values = message, headers = {}) => request('site', '/contact', values, '', headers);

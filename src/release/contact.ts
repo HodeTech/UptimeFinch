@@ -106,7 +106,7 @@ export function receive(site: Hono, store: Store) {
         c,
         'site',
         tr('Message received', 'Mesajınız alındı'),
-        `<section>${tr('Our team will reply by email. Your reference', 'Ekibimiz e-postayla yanıt verecek. Takip numaranız')} <code>${id}</code></section>${link(c, lang(c) === 'tr' ? '/tr.html' : '/', tr('Home', 'Ana sayfa'), true)}`
+        `<section>${tr('Our team will reply by email. Your reference', 'Ekibimiz e-postayla yanıt verecek. Takip numaranız')} <code>${esc(id)}</code></section>${link(c, lang(c) === 'tr' ? '/tr.html' : '/', tr('Home', 'Ana sayfa'), true)}`
       ),
       201
     );
@@ -122,6 +122,15 @@ function age(ms: number, tr: boolean) {
     (minutes % 60) +
     (tr ? 'dk' : 'm')
   );
+}
+function ticketActions(r: Ticket, email: string, available: boolean, tr: ReturnType<typeof t>) {
+  if (r.assignee !== email) return available ? button(tr('Assign to me', 'Üstlen'), 'claim') : '';
+  if (r.state === 'closed') return button(tr('Reopen', 'Yeniden aç'), 'working');
+  const toggle =
+    r.state === 'waiting'
+      ? button(tr('Resume', 'Devam et'), 'working', true)
+      : button(tr('Await reply', 'Yanıt bekle'), 'waiting', true);
+  return toggle + button(tr('Close', 'Kapat'), 'closed') + button(tr('Release', 'Atamayı kaldır'), 'release', true);
 }
 export function inbox(app: Hono, store: Store) {
   const { db } = store;
@@ -153,18 +162,7 @@ export function inbox(app: Hono, store: Store) {
         'SELECT p.email name,e.action,e.at FROM events e LEFT JOIN principals p ON e.actor=p.id WHERE entity=? ORDER BY seq DESC LIMIT 40',
         [id]
       );
-      const assigned = r.assignee === user.email;
-      const choices = assigned
-        ? r.state === 'closed'
-          ? button(tr('Reopen', 'Yeniden aç'), 'working')
-          : (r.state === 'waiting'
-              ? button(tr('Resume', 'Devam et'), 'working', true)
-              : button(tr('Await reply', 'Yanıt bekle'), 'waiting', true)) +
-            button(tr('Close', 'Kapat'), 'closed') +
-            button(tr('Release', 'Atamayı kaldır'), 'release', true)
-        : available(r)
-          ? button(tr('Assign to me', 'Üstlen'), 'claim')
-          : '';
+      const choices = ticketActions(r, user.email, available(r), tr);
       const labels: Record<string, string> = {
         queued: 'Kuyrukta',
         held: 'Bekletildi',
@@ -179,6 +177,12 @@ export function inbox(app: Hono, store: Store) {
         waiting: 'Yanıt bekleniyor',
       };
       const describe = (s: string) => esc(index ? (labels[s] ?? s) : s);
+      const activity = log
+        .map(
+          (e) =>
+            `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`
+        )
+        .join('');
       return c.html(
         page(
           c,
@@ -186,7 +190,7 @@ export function inbox(app: Hono, store: Store) {
           label(r),
           link(c, '/inbox', tr('All inquiries', 'Tüm mesajlar')) +
             `<section>${stamp(r)}<p>${esc(to)} · ${esc(r.plan)}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
- <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${log.map((e) => `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`).join('')}</section>`,
+ <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${activity}</section>`,
           user
         )
       );
@@ -195,14 +199,18 @@ export function inbox(app: Hono, store: Store) {
       cursor = c.req.query('before') ?? c.req.query('after'),
       back = !!c.req.query('after');
     check(!cursor || /^\d{13}\.[\w-]{24}$/u.test(cursor));
+    const comparison = back ? '>' : '<';
+    const boundary = cursor ? ' AND (opened,id) ' + comparison + ' (?,?)' : '';
     const order = back ? 'ASC' : 'DESC';
     const rows = db.all<Ticket>(
-      `SELECT id,role,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${cursor ? ' AND (opened,id) ' + (back ? '>' : '<') + ' (?,?)' : ''} ORDER BY opened ${order},id ${order} LIMIT 26`,
+      `SELECT id,role,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${boundary} ORDER BY opened ${order},id ${order} LIMIT 26`,
       [...user.roles, ...(cursor ? [Number(cursor.slice(0, 13)), cursor.slice(14)] : [])]
     );
     const more = rows.length > 25;
     if (more) rows.pop();
     if (back) rows.reverse();
+    const previous = back ? more : !!cursor;
+    const next = back ? !!cursor : more;
     const base = '/inbox?closed=' + Number(closed);
     const jump = (r: Ticket, direction: string, label: string) =>
       link(c, base + '&' + direction + '=' + r.opened + '.' + r.id, label);
@@ -220,8 +228,8 @@ export function inbox(app: Hono, store: Store) {
             )
             .join('') || `<p>${tr('No inquiries in this view.', 'Bu görünümde mesaj yok.')}</p>`) +
           `<nav class="pager" aria-label="${tr('Pages', 'Sayfalar')}">` +
-          (rows.length && (back ? more : cursor) ? jump(rows[0]!, 'after', tr('Previous', 'Önceki')) : '') +
-          (rows.length && (back ? cursor : more) ? jump(rows.at(-1)!, 'before', tr('Next', 'Sonraki')) : '') +
+          (rows.length && previous ? jump(rows[0]!, 'after', tr('Previous', 'Önceki')) : '') +
+          (rows.length && next ? jump(rows.at(-1)!, 'before', tr('Next', 'Sonraki')) : '') +
           '</nav>',
         user
       )
@@ -242,7 +250,9 @@ export function inbox(app: Hono, store: Store) {
         check(!db.get('SELECT 1 FROM contacts WHERE fingerprint=? AND closed IS NULL', [r.fingerprint]), 409);
       check(claim || release || ['waiting', 'working', 'closed'].includes(action));
       check(r.state !== 'closed' || action === 'working' || claim, 409);
-      const target = claim ? (r.state === 'closed' ? 'closed' : 'working') : release ? 'new' : action;
+      const claimedState = r.state === 'closed' ? 'closed' : 'working';
+      const transition = release ? 'new' : action;
+      const target = claim ? claimedState : transition;
       db.run('UPDATE contacts SET assignee=?,state=?,updated=?,closed=?,version=version+1 WHERE id=?', [
         release ? null : user.email,
         target,

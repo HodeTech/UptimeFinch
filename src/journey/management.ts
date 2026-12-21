@@ -10,17 +10,47 @@ import { escapeHtml as esc } from '../web/html.ts';
 import { randomToken, sha256Hex, safeEqualText } from '../lib/crypto.ts';
 import { ensure, plan, type Session } from './identity.ts';
 import type { Applications } from './applications.ts';
-import { failure, get, input, select, submit, view } from './view.ts';
+import { failure, get, input, select, submit, view, type View } from './view.ts';
 import { wizard } from './wizard.ts';
 
 import { mountWorkspace } from './workspace.ts';
 import type { Pages } from './pages.ts';
 import type { PortalLogin } from './federation.ts';
+
+function check(s: Session, form: URLSearchParams) {
+  ensure(safeEqualText(s.csrf, get(form)('csrf')), 403);
+}
+
+function credentials(c: Context, signup = false) {
+  const { t } = view(c);
+  return (
+    input(
+      'email',
+      t('Test email', 'Test e-postası'),
+      '',
+      'type="email" placeholder="ada@acme.test" autocomplete="username" maxlength="160" required'
+    ) +
+    input(
+      'password',
+      t('Password · 12–256 characters', 'Parola · 12–256 karakter'),
+      '',
+      `type="password" autocomplete="${signup ? 'new' : 'current'}-password" minlength="12" maxlength="256" required`
+    )
+  );
+}
+
+function verificationTitle(stage: Session['stage'], t: View['t']) {
+  if (stage === 'email') return t('Verify your email', 'E-postanızı doğrulayın');
+  if (stage === 'login') return t('Sign-in code', 'Giriş kodu');
+  return t('Set up two-step verification', 'İki adımlı doğrulama');
+}
+
 export function management(apps: Applications, pages?: Pages, issuer?: PortalLogin) {
   const app = new Hono();
   const auth = apps.accounts;
   const config = auth.stores.config;
-  const cookie = issuer ? '__Host-finch-customer-oidc' : config.cookieSecure ? '__Host-finch-account' : 'finch-account-local';
+  const accountCookie = config.cookieSecure ? '__Host-finch-account' : 'finch-account-local';
+  const cookie = issuer ? '__Host-finch-customer-oidc' : accountCookie;
   const session = (c: Context) => {
     const token = getCookie(c, cookie) ?? '';
     return auth.session(issuer ? issuer.resolve(token) : token);
@@ -42,9 +72,6 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
   });
   mountPortalAssets(app);
   issuer?.mount(app, 'customer', config.staffOrigin, cookie, (id, age, offer) => auth.issueLinkedAccount(id, age, offer));
-  function check(s: Session, form: URLSearchParams) {
-    ensure(safeEqualText(s.csrf, get(form)('csrf')), 403);
-  }
   app.get('/', (c) => c.redirect(view(c).url('/signin'), 303));
   app.get('/signup', (c) => {
     const { t, lang, link, form, page } = view(c);
@@ -93,23 +120,6 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
       )
     );
   });
-  function credentials(c: Context, signup = false) {
-    const { t } = view(c);
-    return (
-      input(
-        'email',
-        t('Test email', 'Test e-postası'),
-        '',
-        'type="email" placeholder="ada@acme.test" autocomplete="username" maxlength="160" required'
-      ) +
-      input(
-        'password',
-        t('Password · 12–256 characters', 'Parola · 12–256 karakter'),
-        '',
-        `type="password" autocomplete="${signup ? 'new' : 'current'}-password" minlength="12" maxlength="256" required`
-      )
-    );
-  }
   app.get('/signin', (c) => {
     const { t, page, form, link } = view(c);
     return c.html(
@@ -162,21 +172,17 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
     const { t, url, page, form, link } = view(c, s.csrf);
     const a = auth.account(s.subject);
     if (s.stage === 'ready') return c.redirect(url('/applications'), 303);
-    const email = s.stage === 'email';
-    const title = email
-      ? t('Verify your email', 'E-postanızı doğrulayın')
-      : s.stage === 'login'
-        ? t('Sign-in code', 'Giriş kodu')
-        : t('Set up two-step verification', 'İki adımlı doğrulama');
+    const title = verificationTitle(s.stage, t);
     let help = '';
-    if (email) {
+    if (s.stage === 'email') {
       const issued = auth.db.get<{ issued: number }>(
         'SELECT issued FROM challenges WHERE subject=? AND attempts<5 AND issued>?',
         [a.id, auth.now - 600000]
       )?.issued;
       const wait = issued ? Math.max(0, Math.ceil((issued + 60000 - auth.now) / 1000)) : 0;
+      const waitHint = wait ? `<small>${t('Wait one minute after each request before asking for another code.', 'Yeni kod istemek için son isteğinizden sonra bir dakika bekleyin.')}</small>` : '';
       help = `<p>${esc(a.email[0] + '•••@' + a.email.split('@')[1])} · ${issued ? t('Code valid for 10 minutes', 'Kod 10 dakika geçerli') : t('Delivery held. Retry.', 'Gönderim bekliyor. Tekrar deneyin.')}</p>
-        ${wait ? `<small>${t('Wait one minute after each request before asking for another code.', 'Yeni kod istemek için son isteğinizden sonra bir dakika bekleyin.')}</small>` : ''}
+        ${waitHint}
         ${form('/prove', submit(t('Resend code', 'Kodu yeniden gönder'), 'resend', true))}${link('/signup?plan=' + a.plan, t('Use another email', 'Başka e-posta kullan'))}`;
     }
     if (s.stage === 'enroll') {
@@ -189,12 +195,17 @@ export function management(apps: Applications, pages?: Pages, issuer?: PortalLog
       help = `<p>${t('In Google Authenticator, tap + and scan this QR. Keep the recovery codes on the next screen.', 'Google Authenticator’da + düğmesine dokunup QR kodu okutun. Sonraki ekranda kurtarma kodlarını saklayın.')}</p>
         <div role="img" aria-label="Google Authenticator QR">${qr.createSvgTag(5, 20)}</div><details><summary>${t('Manual setup key', 'Elle kurulum anahtarı')}</summary><code>${key}</code></details>`;
     }
+    let recovery = '';
+    if (s.stage === 'login') {
+      recovery = a.elevated
+        ? `<p>${t('Lost your device? Contact the designated test custodian for independently witnessed recovery.', 'Cihazınızı kaybettiyseniz bağımsız doğrulama için yetkili test sorumlusuna başvurun.')}</p>`
+        : `<details><summary>${t('Lost your device?', 'Cihazınıza erişemiyor musunuz?')}</summary>${form('/prove', input('recovery', t('Recovery code', 'Kurtarma kodu')) + submit(t('Replace factor', 'Doğrulamayı yenile'), 'recover'))}</details>`;
+    }
     return c.html(
       page(
         title,
         `<section>${help}${form('/prove', input('code', t('Six-digit code', 'Altı haneli kod'), '', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required') + submit(t('Verify', 'Doğrula'), 'verify'))}
-      ${s.stage === 'login' && a.elevated ? `<p>${t('Lost your device? Contact the designated test custodian for independently witnessed recovery.', 'Cihazınızı kaybettiyseniz bağımsız doğrulama için yetkili test sorumlusuna başvurun.')}</p>` : ''}
-      ${s.stage === 'login' && !a.elevated ? `<details><summary>${t('Lost your device?', 'Cihazınıza erişemiyor musunuz?')}</summary>${form('/prove', input('recovery', t('Recovery code', 'Kurtarma kodu')) + submit(t('Replace factor', 'Doğrulamayı yenile'), 'recover'))}</details>` : ''}</section>`,
+      ${recovery}</section>`,
         true
       )
     );

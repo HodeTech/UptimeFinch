@@ -127,7 +127,7 @@ export async function checkJourneyUi(dir: string, staffOrigin: string, now: numb
             await evaluate('document.querySelector("h1").textContent'),
             lang === 'tr' ? 'İnceleniyor' : 'Under review'
           );
-          assert.equal(await evaluate('document.querySelectorAll("a[href^=\\"/workspace\\"]").length'), 0);
+          assert.equal(await evaluate(`document.querySelectorAll('a[href^="/workspace"]').length`), 0);
           const row = apps.db.get<{ state: string; plan: string; id: string; version: number }>(
             'SELECT id,plan,state,version FROM applications WHERE domain=?',
             [domain]

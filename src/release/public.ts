@@ -126,9 +126,15 @@ export function renderSnapshot(s: Snapshot, l: Language) {
         `<article><small>${date(m.at)}${m.edited > m.at ? ' · ' + w[9] + ' ' + date(m.edited) : ''}</small><h3>${esc(m.service)} · ${kind(m)}</h3><p>${esc(m.translations[l]!)}</p></article>`
     )
     .join('');
+  const languageLinks = s.languages
+    .map(
+      (code) =>
+        `<a lang="${code}" hreflang="${code}" href="/?lang=${code}" ${code === l ? 'aria-current="page"' : ''}>${languages[code]}</a>`
+    )
+    .join('');
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${w[0]}</title><style>
  *{box-sizing:border-box}body{--accent:${colors[s.color]};margin:0 auto;padding:2rem clamp(1rem,5vw,3rem);max-width:54rem;background:#fafbf9;color:#152d2a;font:1rem/1.55 system-ui;overflow-wrap:anywhere;border-top:.35rem solid var(--accent)}header,nav,li{display:flex;gap:.7rem 1.15rem;align-items:center;flex-wrap:wrap}header,li{justify-content:space-between}a{color:var(--accent);padding:.6rem 0}a[aria-current]{font-weight:700;text-decoration:none}h1{font:clamp(2.1rem,7vw,3.7rem) Georgia,serif;color:var(--accent);margin:.9em 0 .2em}h2{font-size:1.3rem;margin-top:2rem}h3{margin:.4rem 0;font-size:1.1rem}small,span,footer{color:#52645e;font-size:.91rem}ul{list-style:none;padding:0 1.2rem;border:1px solid #dce4de;border-radius:1rem;background:white}article,li{padding:1.15rem 0;border-bottom:1px solid #dce4de}li:last-child{border:0}p{white-space:pre-wrap;margin:.4rem 0}footer{margin-top:3rem}
- </style></head><body><header><strong>${esc(s.title)}</strong><nav>${s.languages.map((code) => `<a lang="${code}" hreflang="${code}" href="/?lang=${code}" ${code === l ? 'aria-current="page"' : ''}>${languages[code]}</a>`).join('')}</nav></header><main><h1>${w[0]}</h1><small>${w[10]}</small><h2>${w[8]}</h2><ul>${services}</ul><h2>${w[1]}</h2>${items || '<p>' + w[2] + '</p>'}</main><footer>UptimeFinch</footer></body></html>`;
+ </style></head><body><header><strong>${esc(s.title)}</strong><nav>${languageLinks}</nav></header><main><h1>${w[0]}</h1><small>${w[10]}</small><h2>${w[8]}</h2><ul>${services}</ul><h2>${w[1]}</h2>${items || '<p>' + w[2] + '</p>'}</main><footer>UptimeFinch</footer></body></html>`;
 }
 // Separate entry point. Reads only the public projection, without writer state or secrets.
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[]) {

@@ -37,11 +37,9 @@ import { benefit } from './promotions.ts';
 
 function stateName(c: Context, r: PageRecord) {
   const tr = t(c);
-  return r.state === 'submitted'
-    ? tr('In review', 'İncelemede')
-    : r.state === 'changes'
-      ? tr('Needs changes', 'Düzeltme bekliyor')
-      : tr('Approved', 'Onaylandı');
+  if (r.state === 'submitted') return tr('In review', 'İncelemede');
+  if (r.state === 'changes') return tr('Needs changes', 'Düzeltme bekliyor');
+  return tr('Approved', 'Onaylandı');
 }
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
@@ -118,6 +116,170 @@ function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: C
   );
   return `<section><h2>${tr('Page access', 'Sayfa erişimi')}</h2><p>${tr('Use a registered, verified account. Publishers can publish or correct messages. Only the owner manages access, settings and promotions.', 'Kayıtlı, doğrulanmış bir hesap kullanın. Yayıncılar duyuru ekler veya düzeltir. Erişim, ayarlar ve kampanyalar yalnızca hesap sahibine açıktır.')}</p>${members.map((m) => form(c, '/manage', revision(r) + hidden('principal', m.id) + esc(m.email) + ' · ' + labels[m.role] + ' ' + button(tr('Remove', 'Kaldır'), 'remove', true), user)).join('')}${term.until > store.now && authorized(store, r) ? form(c, '/manage', revision(r) + input('email', tr('Team email', 'Ekip üyesinin e-postası'), '', 'type="email" required') + select('role', tr('Access', 'Erişim'), labels) + button(tr('Save access', 'Erişimi kaydet'), 'member'), user) : ''}<small>${tr('Seats per platform', 'Platform başına koltuk')} · ${PLANS[term.plan].staff}</small></section>`;
 }
+function design(c: Context, user: Actor, r: PageRecord, s: Setup, live: boolean) {
+  if (!live) return details(s) + dns(c, r);
+  const tr = t(c);
+  const fields = revision(r) + editor(c, s, true) + button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
+  return (
+    `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
+    form(c, '/manage', fields, user) +
+    dns(c, r)
+  );
+}
+
+function publicationStatus(c: Context, store: Store, r: PageRecord, contract: Contract, live: boolean) {
+  const tr = t(c);
+  if (!live) {
+    if (contract.until > store.now)
+      return tr('Publication suspended. Check DNS with support.', 'Yayın askıda. DNS kayıtlarını destekle kontrol edin.');
+    return tr('Service expired', 'Hizmet süresi doldu');
+  }
+  if (r.dirty) return tr('Publication queued • refresh to check', 'Yayın sırada • kontrol için yenileyin');
+  return `<a href="https://${r.host}/" rel="noreferrer">${r.host} ↗</a>`;
+}
+
+function snapshotStatus(c: Context, store: Store, contract: Contract, p: Pick<PageRecord, 'host' | 'verified' | 'dirty'>) {
+  const tr = t(c);
+  if (contract.until <= store.now) return tr('Expired', 'Süresi doldu');
+  if (!authorized(store, p)) return tr('Suspended', 'Askıda');
+  return p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi');
+}
+
+function noticeTranslations(f: URLSearchParams, settings: Setup) {
+  const values: Notice['translations'] = {};
+  for (const l of locales) {
+    const raw = field(f, 'text_' + l).replaceAll('\r\n', '\n');
+    if (raw.trim() || settings.languages.includes(l)) values[l] = clean(raw, 1500);
+  }
+  return values;
+}
+
+function saveNotice(store: Store, id: string, f: URLSearchParams, settings: Setup, action: 'correct' | 'publish') {
+  const { db } = store;
+  const values = noticeTranslations(f, settings);
+  if (action === 'correct') {
+    const key = field(f, 'notice');
+    const prior = messages(store, id).find((m) => String(m.id) === key);
+    check(prior, 409);
+    const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
+    if (changed) {
+      for (const l of locales)
+        if (!settings.languages.includes(l) && values[l] === prior.translations[l]) delete values[l];
+    }
+    db.run('UPDATE notices SET translations=?,edited=? WHERE page=? AND id=?', [
+      JSON.stringify(values),
+      changed ? store.now : prior.edited,
+      id,
+      key,
+    ]);
+    return;
+  }
+  const service = field(f, 'service'),
+    kind = field(f, 'kind') as Kind;
+  check(settings.services.includes(service) && kinds.includes(kind));
+  db.run('INSERT INTO notices(page,service,kind,translations,at,edited) VALUES(?,?,?,?,?,?)', [
+    id,
+    service,
+    kind,
+    JSON.stringify(values),
+    store.now,
+    store.now,
+  ]);
+}
+
+function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLSearchParams) {
+  const { db } = store;
+  const { id } = r;
+  const { settings: s } = fromFields(f);
+  check(s.host === r.host && s.plan === contract.plan && allTranslations(s.languages, messages(store, id)));
+  check(
+    db
+      .all<{ service: string }>('SELECT DISTINCT service FROM notices WHERE page=?', [id])
+      .every((n) => s.services.includes(n.service))
+  );
+  db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
+}
+
+function updateTeam(store: Store, r: PageRecord, contract: Contract, user: Actor, f: URLSearchParams, action: string) {
+  const { db } = store;
+  const { id } = r;
+  if (action === 'remove') {
+    check(db.run('DELETE FROM members WHERE page=? AND principal=?', [id, field(f, 'principal')]).changes, 409);
+    return;
+  }
+  const member = db.get<{ id: string }>("SELECT id FROM principals WHERE portal='management' AND email=?", [
+    email(field(f, 'email')),
+  ]);
+  const permission = field(f, 'role');
+  check(action === 'member' && member && member.id !== user.id && ['editor', 'viewer'].includes(permission));
+  db.run('INSERT INTO members VALUES(?,?,?) ON CONFLICT(page,principal) DO UPDATE SET role=excluded.role', [
+    id,
+    member.id,
+    permission,
+  ]);
+  const count = db.get<{ n: number }>(
+    'SELECT count(DISTINCT principal) n FROM members m JOIN pages p ON p.id=m.page WHERE p.domain=?',
+    [r.domain]
+  )!.n;
+  check(count < PLANS[contract.plan].staff, 409);
+}
+
+function teamError(c: Context, stale: boolean, status: number) {
+  const tr = t(c);
+  if (stale) return tr('The page has changed. Reload team access.', 'Sayfa değişti. Ekip erişimini yeniden açın.');
+  if (status === 409)
+    return tr(
+      'Seat limit reached. Remove a seat before adding another.',
+      'Koltuk sınırına ulaşıldı. Önce bir erişimi kaldırın.'
+    );
+  return tr('Enter a verified account other than your own.', 'Kendi hesabınız dışında doğrulanmış bir hesap girin.');
+}
+
+function manageError(c: Context, f: URLSearchParams, user: Actor, r: PageRecord, action: string, status: 409 | 422) {
+  const { id } = r;
+  const tr = t(c);
+  if (action === 'remove' || action === 'member') {
+    const message = teamError(c, String(r.version) !== field(f, 'version'), status);
+    return c.html(
+      page(
+        c,
+        'management',
+        tr('Team access', 'Ekip erişimi'),
+        `<p role="alert">${message}</p>` + link(c, '/page?id=' + id + '&tab=team', tr('Team', 'Ekip'), true),
+        user
+      ),
+      status
+    );
+  }
+  const settings = action === 'settings';
+  const fields = settings
+    ? ['host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
+    : ['service', 'kind', ...locales.map((k) => 'text_' + k)];
+  const draft = fields
+    .filter((k) => f.has(k))
+    .map((k) => `<label>${k}<textarea rows="2" readonly>${esc(field(f, k))}</textarea></label>`)
+    .join('');
+  return c.html(
+    page(
+      c,
+      'management',
+      status === 409
+        ? tr('This page changed', 'Sayfa değişti')
+        : tr('Review the fields', 'Alanları kontrol edin'),
+      `<p role="alert">${tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>` +
+        link(
+          c,
+          '/page?id=' + id + '&tab=' + (settings ? 'design' : 'updates'),
+          tr('Current page', 'Güncel sayfa'),
+          true
+        ) +
+        draft,
+      user
+    ),
+    status
+  );
+}
+
 export function workspaces(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/page', (c) => {
@@ -151,37 +313,23 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
     const nav = `<nav aria-label="${tr('Workspace', 'Çalışma alanı')}" class="row">${Object.entries(tabs)
       .map(([k, v]) => link(c, '/page?id=' + r.id + '&tab=' + k, v, k === tab))
       .join('')}</nav>`;
-    const items = messages(store, r.id);
-    const content =
-      tab === 'team'
-        ? personnel(c, store, r, user, contract)
-        : tab === 'term'
-          ? terms(c, store, contract) + benefit(c, store, r, user)
-          : tab === 'design'
-            ? !live
-              ? details(s) + dns(c, r)
-              : `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
-                form(
-                  c,
-                  '/manage',
-                  revision(r) +
-                    editor(c, s, true) +
-                    button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings'),
-                  user
-                ) +
-                dns(c, r)
-            : timeline(c, r, s, items, user, live && role !== 'viewer');
-    return c.html(
-      page(
-        c,
-        'management',
-        s.title,
-        `<p>${live ? (r.dirty ? tr('Publication queued • refresh to check', 'Yayın sırada • kontrol için yenileyin') : `<a href="https://${r.host}/" rel="noreferrer">${r.host} ↗</a>`) : contract.until > store.now ? tr('Publication suspended. Check DNS with support.', 'Yayın askıda. DNS kayıtlarını destekle kontrol edin.') : tr('Service expired', 'Hizmet süresi doldu')} · v${r.version} · ${date(r.updated)}</p>` +
-          nav +
-          content,
-        user
-      )
-    );
+    let content: string;
+    switch (tab) {
+      case 'team':
+        content = personnel(c, store, r, user, contract);
+        break;
+      case 'term':
+        content = terms(c, store, contract) + benefit(c, store, r, user);
+        break;
+      case 'design':
+        content = design(c, user, r, s, live);
+        break;
+      default:
+        content = timeline(c, r, s, messages(store, r.id), user, live && role !== 'viewer');
+    }
+    const status = publicationStatus(c, store, r, contract, live);
+    const header = `<p>${status} · v${r.version} · ${date(r.updated)}</p>`;
+    return c.html(page(c, 'management', s.title, header + nav + content, user));
   });
   management.post('/manage', async (c) => {
     const f = await body(c, 120000),
@@ -196,77 +344,15 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         check((contract.until > store.now && authorized(store, r)) || action === 'remove', 403);
         let target = 'updates';
         if (action === 'publish' || action === 'correct') {
-          const values: Partial<Record<string, string>> = {};
-          for (const l of locales) {
-            const raw = field(f, 'text_' + l).replaceAll('\r\n', '\n');
-            if (raw.trim() || settings.languages.includes(l)) values[l] = clean(raw, 1500);
-          }
-          if (action === 'correct') {
-            const key = field(f, 'notice');
-            const prior = messages(store, id).find((m) => String(m.id) === key);
-            check(prior, 409);
-            const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
-            if (changed) {
-              for (const l of locales)
-                if (!settings.languages.includes(l) && values[l] === prior.translations[l]) delete values[l];
-            }
-            db.run('UPDATE notices SET translations=?,edited=? WHERE page=? AND id=?', [
-              JSON.stringify(values),
-              changed ? store.now : prior.edited,
-              id,
-              key,
-            ]);
-          } else {
-            const service = field(f, 'service'),
-              kind = field(f, 'kind') as Kind;
-            check(settings.services.includes(service) && kinds.includes(kind));
-            db.run('INSERT INTO notices(page,service,kind,translations,at,edited) VALUES(?,?,?,?,?,?)', [
-              id,
-              service,
-              kind,
-              JSON.stringify(values),
-              store.now,
-              store.now,
-            ]);
-          }
+          saveNotice(store, id, f, settings, action);
         } else {
           check(role === 'owner', 403);
           if (action === 'settings') {
-            const { settings: s } = fromFields(f);
-            check(s.host === r.host && s.plan === contract.plan && allTranslations(s.languages, messages(store, id)));
-            check(
-              db
-                .all<{ service: string }>('SELECT DISTINCT service FROM notices WHERE page=?', [id])
-                .every((n) => s.services.includes(n.service))
-            );
-            db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
+            updateSettings(store, r, contract, f);
             target = 'design';
           } else {
+            updateTeam(store, r, contract, user, f, action);
             target = 'team';
-            if (action === 'remove')
-              check(
-                db.run('DELETE FROM members WHERE page=? AND principal=?', [id, field(f, 'principal')]).changes,
-                409
-              );
-            else {
-              const member = db.get<{ id: string }>("SELECT id FROM principals WHERE portal='management' AND email=?", [
-                  email(field(f, 'email')),
-                ]),
-                permission = field(f, 'role');
-              check(
-                action === 'member' && member && member.id !== user.id && ['editor', 'viewer'].includes(permission)
-              );
-              db.run('INSERT INTO members VALUES(?,?,?) ON CONFLICT(page,principal) DO UPDATE SET role=excluded.role', [
-                id,
-                member.id,
-                permission,
-              ]);
-              const count = db.get<{ n: number }>(
-                'SELECT count(DISTINCT principal) n FROM members m JOIN pages p ON p.id=m.page WHERE p.domain=?',
-                [r.domain]
-              )!.n;
-              check(count < PLANS[contract.plan].staff, 409);
-            }
           }
         }
         touch(store, id, user, action);
@@ -274,61 +360,10 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       });
       return c.redirect(url(c, '/page?id=' + id + '&tab=' + tab), 303);
     } catch (e) {
-      if (!(e instanceof AppError) || ![409, 422].includes(e.status)) throw e;
+      if (!(e instanceof AppError) || (e.status !== 409 && e.status !== 422)) throw e;
       const { role, r } = getPage(store, id, user);
       check(role !== 'viewer', 403);
-      const tr = t(c),
-        settings = action === 'settings';
-      if (action === 'remove' || action === 'member') {
-        const message =
-          String(r.version) !== field(f, 'version')
-            ? tr('The page has changed. Reload team access.', 'Sayfa değişti. Ekip erişimini yeniden açın.')
-            : e.status === 409
-              ? tr(
-                  'Seat limit reached. Remove a seat before adding another.',
-                  'Koltuk sınırına ulaşıldı. Önce bir erişimi kaldırın.'
-                )
-              : tr(
-                  'Enter a verified account other than your own.',
-                  'Kendi hesabınız dışında doğrulanmış bir hesap girin.'
-                );
-        return c.html(
-          page(
-            c,
-            'management',
-            tr('Team access', 'Ekip erişimi'),
-            `<p role="alert">${message}</p>` + link(c, '/page?id=' + id + '&tab=team', tr('Team', 'Ekip'), true),
-            user
-          ),
-          e.status as 422
-        );
-      }
-      const fields = settings
-        ? ['host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
-        : ['service', 'kind', ...locales.map((k) => 'text_' + k)];
-      const draft = fields
-        .filter((k) => f.has(k))
-        .map((k) => `<label>${k}<textarea rows="2" readonly>${esc(field(f, k))}</textarea></label>`)
-        .join('');
-      return c.html(
-        page(
-          c,
-          'management',
-          e.status === 409
-            ? tr('This page changed', 'Sayfa değişti')
-            : tr('Review the fields', 'Alanları kontrol edin'),
-          `<p role="alert">${tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>` +
-            link(
-              c,
-              '/page?id=' + id + '&tab=' + (settings ? 'design' : action === 'member' ? 'team' : 'updates'),
-              tr('Current page', 'Güncel sayfa'),
-              true
-            ) +
-            draft,
-          user
-        ),
-        e.status as 422
-      );
+      return manageError(c, f, user, r, action, e.status);
     }
   });
   admin.get('/customers', (c) => {
@@ -356,7 +391,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
                 )
                 .map(
                   (p) =>
-                    `<p>${p.host} · DNS ${p.verified ? date(p.verified) : tr('Unconfirmed', 'Doğrulanmadı')} · ${r.until <= store.now ? tr('Expired', 'Süresi doldu') : !authorized(store, p) ? tr('Suspended', 'Askıda') : p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi')}</p>`
+                    `<p>${p.host} · DNS ${p.verified ? date(p.verified) : tr('Unconfirmed', 'Doğrulanmadı')} · ${snapshotStatus(c, store, r, p)}</p>`
                 )
                 .join('')}</section>`
           )

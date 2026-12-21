@@ -64,6 +64,21 @@ interface Agreement {
 export const remaining = (t: Term, now: number) => Math.max(0, t.deadline - now);
 export const price = (plan: Plan) => PLANS[plan].monthlyCents;
 
+function matchesOrder(e: ProviderEvent, o: Order) {
+  return (
+    !!o.accepted &&
+    o.id === e.customer &&
+    e.mode === 'test' &&
+    e.merchant === 'fixture' &&
+    e.currency === o.currency &&
+    Number.isSafeInteger(e.version) &&
+    Number.isSafeInteger(e.amount) &&
+    e.amount > 0 &&
+    ['settled', 'failed', 'disputed', 'refunded', 'cancelled'].includes(e.kind) &&
+    (e.kind === 'refunded' || e.amount === o.amount)
+  );
+}
+
 export class Billing {
   readonly db;
   constructor(
@@ -267,7 +282,7 @@ export class Billing {
     this.db.transaction(() => {
       this.scoped(id, actor);
       const order = this.cancellable(id);
-      ensure(order && order.invoice === invoice && order.version === version, 409);
+      ensure(order?.invoice === invoice && order.version === version, 409);
       ensure(this.simulate(id, invoice, 'cancelled', version + 1) === 'applied', 409);
       this.apps.accounts.event(actor, 'renewal.cancel', invoice);
     });
@@ -373,6 +388,113 @@ export class Billing {
       this.apps.accounts.event(actor, 'checkout.accepted', invoice);
     });
   }
+  private settleOrder(e: ProviderEvent, o: Order, current: Agreement): Order | string {
+    const scope = this.db.get<{ actor: string; accounts: string }>('SELECT * FROM checkout_scope WHERE invoice=?', [
+      o.invoice,
+    ]);
+    const ids = this.scope(o.id);
+    if (
+      scope?.accounts !== JSON.stringify(ids) ||
+      (ids.length > 1 &&
+        ids.some(
+          (key) =>
+            !this.db.get("SELECT 1 FROM memberships WHERE id=? AND subject=? AND role='billing'", [key, scope.actor]) ||
+            this.state(key).source !== current.source
+        ))
+    )
+      return 'scope-changed';
+    if (
+      o.settlement ||
+      !this.allowedOffer(o.id, o.plan) ||
+      o.period_start > Math.max(this.now, current.until) ||
+      o.period_end <= this.now
+    )
+      return 'settlement';
+    for (const key of ids)
+      this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'active',?,NULL,?,?)", [
+        key,
+        o.period_end,
+        o.plan,
+        o.invoice,
+      ]);
+    return { ...o, status: 'paid', settlement: e.transaction };
+  }
+  private cancelOrder(o: Order, current: Agreement): Order | string {
+    if (o.settlement) {
+      const ids = this.scope(o.id);
+      if (ids.some((key) => this.unsettled(key))) return 'pending-successor';
+      if (current.source !== o.invoice) return 'superseded-term';
+      for (const key of ids)
+        this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [key]);
+      this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE source=? AND state<>'closed'", [o.invoice]);
+    } else if (current.until === o.period_start) {
+      this.db.run("UPDATE contracts SET grace=NULL WHERE source=? AND state='active'", [current.source]);
+    }
+    return { ...o, status: 'cancelled' };
+  }
+  private adjustSettlement(e: ProviderEvent, o: Order): Order | string {
+    if (!o.settlement) return 'missing-settlement';
+    const refunded = e.kind === 'refunded' ? o.refunded + e.amount : o.refunded;
+    if (refunded > o.amount) return 'excess-refund';
+    return { ...o, refunded };
+  }
+  private applyEvent(e: ProviderEvent, o: Order): Order | string {
+    const adjustment = e.kind === 'disputed' || e.kind === 'refunded';
+    if (o.version + 1 !== e.version || (o.status === 'cancelled' && !adjustment))
+      return 'reconcile-order';
+    const current = this.state(o.id);
+    if (
+      current.state === 'sponsored' ||
+      (['closed', 'ending'].includes(current.state) &&
+        !adjustment &&
+        !(e.kind === 'cancelled' && !o.settlement))
+    )
+      return 'term-closed';
+    switch (e.kind) {
+      case 'settled':
+        return this.settleOrder(e, o, current);
+      case 'failed':
+        if (o.settlement) return 'late-failure';
+        if (current.source !== 'trial' && current.until === o.period_start) {
+          this.db.run("UPDATE contracts SET grace=until+? WHERE source=? AND state='active'", [3 * DAY_MS, current.source]);
+        }
+        return { ...o, status: 'failed' };
+      case 'cancelled':
+        return this.cancelOrder(o, current);
+      case 'disputed':
+      case 'refunded':
+        return this.adjustSettlement(e, o);
+    }
+  }
+  private recordOrder(e: ProviderEvent, o: Order) {
+    this.db.run('INSERT INTO journal(invoice,id,at,kind,transaction_id,amount,currency,version) VALUES(?,?,?,?,?,?,?,?)', [
+      o.invoice,
+      o.id,
+      this.now,
+      e.kind,
+      e.transaction,
+      e.amount,
+      o.currency,
+      e.version,
+    ]);
+    this.db.run('UPDATE orders SET version=?,status=?,settlement=?,refunded=? WHERE invoice=?', [
+      e.version,
+      o.status,
+      o.settlement,
+      o.refunded,
+      o.invoice,
+    ]);
+    this.apps.accounts.event('fixture-provider', 'billing.' + e.kind, o.invoice);
+    for (const row of this.db.all<{ subject: string }>("SELECT subject FROM memberships WHERE id=? AND role='billing'", [
+      o.id,
+    ])) {
+      this.apps.accounts.notify(
+        'invoice-' + o.invoice + '-' + e.version + ':' + o.id + ':' + row.subject,
+        row.subject,
+        'billing-update'
+      );
+    }
+  }
   // Adapter boundary for verified normalized facts only. No callback or browser consumes provider data in this build.
   reconcile(e: ProviderEvent) {
     const digest = sha256Hex(
@@ -409,19 +531,7 @@ export class Billing {
         return result;
       };
       const o = this.db.get<Order>('SELECT * FROM orders WHERE invoice=?', [e.invoice]);
-      if (
-        !o?.accepted ||
-        o.id !== e.customer ||
-        e.mode !== 'test' ||
-        e.merchant !== 'fixture' ||
-        e.currency !== o.currency ||
-        !Number.isSafeInteger(e.version) ||
-        !Number.isSafeInteger(e.amount) ||
-        e.amount <= 0 ||
-        !['settled', 'failed', 'disputed', 'refunded', 'cancelled'].includes(e.kind) ||
-        (e.kind !== 'refunded' && e.amount !== o.amount)
-      )
-        return hold('identity-or-amount');
+      if (!o || !matchesOrder(e, o)) return hold('identity-or-amount');
       const effect = this.db.get<{ invoice: string; kind: string; amount: number }>(
         'SELECT * FROM journal WHERE transaction_id=?',
         [e.transaction]
@@ -430,101 +540,10 @@ export class Billing {
         return effect.invoice === o.invoice && effect.kind === e.kind && effect.amount === e.amount
           ? record('duplicate')
           : hold('effect-conflict');
-      if (o.version + 1 !== e.version || (o.status === 'cancelled' && !['disputed', 'refunded'].includes(e.kind)))
-        return hold('reconcile-order');
-      const current = this.state(o.id);
-      if (
-        current.state === 'sponsored' ||
-        (['closed', 'ending'].includes(current.state) &&
-          !['disputed', 'refunded'].includes(e.kind) &&
-          !(e.kind === 'cancelled' && !o.settlement))
-      )
-        return hold('term-closed');
-      let status: Order['status'] = o.status;
-      let refunded = o.refunded;
-      let settlement = o.settlement;
-      if (e.kind === 'settled') {
-        const scope = this.db.get<{ actor: string; accounts: string }>('SELECT * FROM checkout_scope WHERE invoice=?', [
-          o.invoice,
-        ]);
-        const ids = this.scope(o.id);
-        if (
-          !scope ||
-          scope.accounts !== JSON.stringify(ids) ||
-          (ids.length > 1 &&
-            ids.some(
-              (key) =>
-                !this.db.get("SELECT 1 FROM memberships WHERE id=? AND subject=? AND role='billing'", [key, scope.actor]) ||
-                this.state(key).source !== current.source
-            ))
-        )
-          return hold('scope-changed');
-        if (
-          settlement ||
-          !this.allowedOffer(o.id, o.plan) ||
-          o.period_start > Math.max(this.now, current.until) ||
-          o.period_end <= this.now
-        )
-          return hold('settlement');
-        settlement = e.transaction;
-        status = 'paid';
-        for (const key of ids)
-          this.db.run("INSERT OR REPLACE INTO contracts VALUES(?,'active',?,NULL,?,?)", [
-            key,
-            o.period_end,
-            o.plan,
-            o.invoice,
-          ]);
-      } else if (e.kind === 'failed') {
-        if (settlement) return hold('late-failure');
-        status = 'failed';
-        if (current.source !== 'trial' && current.until === o.period_start) {
-          this.db.run("UPDATE contracts SET grace=until+? WHERE source=? AND state='active'", [3 * DAY_MS, current.source]);
-        }
-      } else if (e.kind === 'cancelled') {
-        if (settlement && this.scope(o.id).some((key) => this.unsettled(key))) return hold('pending-successor');
-        if (settlement && current.source !== o.invoice) return hold('superseded-term');
-        status = 'cancelled';
-        if (!settlement && current.until === o.period_start)
-          this.db.run("UPDATE contracts SET grace=NULL WHERE source=? AND state='active'", [current.source]);
-        if (settlement)
-          for (const key of this.scope(o.id))
-            this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [key]);
-        if (settlement)
-          this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE source=? AND state<>'closed'", [o.invoice]);
-      } else {
-        if (!settlement) return hold('missing-settlement');
-        if (e.kind === 'refunded') refunded += e.amount;
-        if (refunded > o.amount) return hold('excess-refund');
-      }
+      const updated = this.applyEvent(e, o);
+      if (typeof updated === 'string') return hold(updated);
       record('applied');
-      this.db.run('INSERT INTO journal(invoice,id,at,kind,transaction_id,amount,currency,version) VALUES(?,?,?,?,?,?,?,?)', [
-        o.invoice,
-        o.id,
-        this.now,
-        e.kind,
-        e.transaction,
-        e.amount,
-        o.currency,
-        e.version,
-      ]);
-      this.db.run('UPDATE orders SET version=?,status=?,settlement=?,refunded=? WHERE invoice=?', [
-        e.version,
-        status,
-        settlement,
-        refunded,
-        o.invoice,
-      ]);
-      this.apps.accounts.event('fixture-provider', 'billing.' + e.kind, o.invoice);
-      for (const row of this.db.all<{ subject: string }>("SELECT subject FROM memberships WHERE id=? AND role='billing'", [
-        o.id,
-      ])) {
-        this.apps.accounts.notify(
-          'invoice-' + o.invoice + '-' + e.version + ':' + o.id + ':' + row.subject,
-          row.subject,
-          'billing-update'
-        );
-      }
+      this.recordOrder(e, updated);
       return 'applied';
     });
   }

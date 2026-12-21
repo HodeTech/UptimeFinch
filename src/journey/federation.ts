@@ -163,7 +163,7 @@ export class PortalLogin {
       });
       const claims = result.claims();
       const now = Date.now();
-      ensure(claims && claims.email_verified === true && claims.acr === this.#assurance && attempt.expires > now);
+      ensure(claims?.email_verified === true && claims.acr === this.#assurance && attempt.expires > now);
       ensure(
         typeof claims.auth_time === 'number' &&
           claims.auth_time <= Math.floor(now / 1000) + 5 &&
@@ -188,6 +188,7 @@ export class PortalLogin {
     ensure(portal === this.#portal && origin === this.#origin && name.startsWith('__Host-'));
     const staff = portal === 'workforce';
     const login = staff ? '/staff/login' : '/signin';
+    const destination = staff ? '/staff' : '/resume';
     const cookie = name + '-login';
     app.get(login, (c) => this.#start(c, cookie));
     app.get('/identity/signed-out', (c) => {
@@ -224,7 +225,7 @@ export class PortalLogin {
           page(
             done ? t('Continue to the portal', 'Panele devam edin') : t('Sign-in paused', 'Giriş tamamlanamadı'),
             done
-              ? link(staff ? '/staff' : '/resume', t('Continue', 'Devam et'), true)
+              ? link(destination, t('Continue', 'Devam et'), true)
               : '<p>' +
                   t(
                     'Retry with your linked account. If this continues, contact support.',

@@ -24,17 +24,45 @@ export function clientNetwork(c: Context, config: { trustedProxy?: boolean }): s
 // Never retain passwords, factors, CSRF tokens, subscriber addresses or proofs.
 const draftFields = new WeakMap<Request, URLSearchParams>();
 
+function draftNames(path: string) {
+  if (path === '/staff/setup' || /^\/staff\/pages\/[^/]+\/[^/]+\/setup$/u.test(path)) return ['reference', 'manifest'];
+  if (/^\/staff\/pages\/[^/]+\/[^/]+\/presentation$/u.test(path)) return ['name', 'en', 'tr', 'keys'];
+  return [];
+}
+
 async function recoverDraft(c: Context, origin?: string): Promise<string> {
   if (!origin || c.req.header('origin') !== origin || c.req.method !== 'POST') return '';
   const path = c.req.path;
-  const fields = path === '/staff/setup' || /^\/staff\/pages\/[^/]+\/[^/]+\/setup$/u.test(path)
-    ? ['reference','manifest'] : /^\/staff\/pages\/[^/]+\/[^/]+\/presentation$/u.test(path) ? ['name','en','tr','keys'] : [];
+  const fields = draftNames(path);
   if (!fields.length) return '';
   try {
     const values = draftFields.get(c.req.raw) ?? await readForm(c, 224 * 1024);
     return fields.flatMap(name => values.getAll(name).filter(Boolean).map(value =>
       `<div class="field"><label>${name}<textarea readonly rows="4">${escapeHtml(value)}</textarea></label></div>`)).join('');
   } catch { return ''; }
+}
+
+function safeHttpError(error: unknown) {
+  if (error instanceof AppError) return error;
+  if (error instanceof ContractError) return new AppError(422, error.code, error.message);
+  return new AppError(503, 'unavailable', 'service temporarily unavailable');
+}
+
+async function staffError(c: Context, safe: AppError, workforce: boolean, staffOrigin?: string) {
+  const tr = c.req.query('lang') === 'tr';
+  const login = safe.status === 401;
+  const draft = await recoverDraft(c, staffOrigin);
+  const lang = tr ? 'tr' : 'en';
+  const copy = (en: string, turkish: string) => tr ? turkish : en;
+  const title = login ? copy('Sign in again', 'Tekrar giriş yapın') : copy('Unable to complete this request', 'İşlem tamamlanamadı');
+  const action = login ? copy('Sign in', 'Oturum aç') : copy('Return to workspace', 'Panele dön');
+  const home = (login ? '/staff/login' : '/staff') + (tr ? '?lang=tr' : '');
+  const advice = tr ? 'Taslağınıza dönmek için tarayıcınızın geri düğmesini kullanın. Yeniden göndermeden önce kayıt durumunu kontrol edin.'
+    : 'Use your browser’s Back button to return to the form. Check the saved version before retrying.';
+  return c.html(documentHtml({ title, lang, portalHead: staffOrigin ? portalHead : '',
+    header: staffOrigin ? portalHeader(lang, workforce, home, '') : '<strong>UptimeFinch</strong>',
+    main: `<h1 tabindex="-1" autofocus>${title}</h1><p>${advice}</p><p>${safe.status} · ${escapeHtml(safe.reference)}</p>${draft}
+    <a href="${home}" target="_blank" rel="noopener">${action} ↗</a>` }), safe.status as ContentfulStatusCode);
 }
 
 export function configureHttp(app: Hono, staffOrigin?: string, workforce = false): void {
@@ -51,22 +79,10 @@ export function configureHttp(app: Hono, staffOrigin?: string, workforce = false
     if (!c.res.headers.get('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
   app.onError(async (error, c) => {
-    const safe = error instanceof AppError ? error
-      : error instanceof ContractError ? new AppError(422, error.code, error.message)
-        : new AppError(503, 'unavailable', 'service temporarily unavailable');
+    const safe = safeHttpError(error);
     if (safe.retryAfterSeconds !== undefined) c.header('Retry-After', String(safe.retryAfterSeconds));
     if (c.req.path === '/staff' || c.req.path.startsWith('/staff/')) {
-      const tr = c.req.query('lang') === 'tr';
-      const login = safe.status === 401;
-      const draft = await recoverDraft(c, staffOrigin);
-      const title = login ? (tr ? 'Tekrar giriş yapın' : 'Sign in again') : (tr ? 'İşlem tamamlanamadı' : 'Unable to complete this request');
-      const action = login ? (tr ? 'Oturum aç' : 'Sign in') : (tr ? 'Panele dön' : 'Return to workspace');
-      const advice = tr ? 'Taslağınıza dönmek için tarayıcınızın geri düğmesini kullanın. Yeniden göndermeden önce kayıt durumunu kontrol edin.'
-        : 'Use your browser’s Back button to return to the form. Check the saved version before retrying.';
-      return c.html(documentHtml({ title, lang: tr ? 'tr' : 'en', portalHead: staffOrigin ? portalHead : '',
-        header: staffOrigin ? portalHeader(tr ? 'tr' : 'en', workforce, (login ? '/staff/login' : '/staff') + (tr ? '?lang=tr' : ''), '') : '<strong>UptimeFinch</strong>',
-        main: `<h1 tabindex="-1" autofocus>${title}</h1><p>${advice}</p><p>${safe.status} · ${escapeHtml(safe.reference)}</p>${draft}
-        <a href="${login ? '/staff/login' : '/staff'}${tr ? '?lang=tr' : ''}" target="_blank" rel="noopener">${action} ↗</a>` }), safe.status as ContentfulStatusCode);
+      return staffError(c, safe, workforce, staffOrigin);
     }
     return c.json(errorResponseBody(safe), safe.status as ContentfulStatusCode);
   });

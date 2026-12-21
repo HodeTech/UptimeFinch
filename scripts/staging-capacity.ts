@@ -9,7 +9,7 @@ function readWindow(path: string) {
 function sample(path: string) {
   if (process.platform !== 'linux') throw new Error('Linux is required for sampling');
   const memory = readFileSync('/proc/meminfo', 'utf8');
-  const bytes = (field: string) => Number(new RegExp('^' + field + ':\\s+(\\d+) kB', 'mu').exec(memory)?.[1]) * 1024;
+  const bytes = (field: string) => Number(new RegExp(String.raw`^${field}:\s+(\d+) kB`, 'mu').exec(memory)?.[1]) * 1024;
   const disk = statfsSync(path);
   const uptime = Math.floor(Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000);
   const times = readFileSync('/proc/stat', 'utf8').split('\n')[0]!.trim().split(/\s+/u).slice(1, 9).map(Number);

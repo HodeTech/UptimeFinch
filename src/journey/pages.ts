@@ -4,7 +4,7 @@ import { atomicFile } from '../lib/atomic-file.ts';
 import { ensureDirectory } from '../db/stores.ts';
 import { parseOnboardingManifest, preparePrivateEvidence } from '../integrations/onboarding.ts';
 import { submitPrivateEvidence } from '../integrations/private-evidence.ts';
-import { validateEditorialCommandV1 } from '../domain/contracts.ts';
+import { validateEditorialCommandV1, type ValidatedEditorialCommandV1 } from '../domain/contracts.ts';
 import { formatUtc, parseUtc } from '../domain/time.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -14,7 +14,7 @@ import { Consent } from '../services/consent.ts';
 import { Delivery } from '../services/delivery.ts';
 import { Editorial, reviewedSource } from '../services/editorial.ts';
 import type { Change, Controls } from '../services/controls.ts';
-import type { StaffSession, StaffAccess } from '../services/staff.ts';
+import type { StaffSession, StaffAccess, Role as StaffRole } from '../services/staff.ts';
 import { Retirement } from '../services/retirement.ts';
 import { pageFor, requestProjection, type Binding, type PageScope } from '../services/registry.ts';
 import { encodePublicTransfer, parsePublicTransfer } from '../services/public-transfer.ts';
@@ -71,6 +71,12 @@ export function storedArticle(payload: string): Article {
   return { ...item, keys };
 }
 
+function articleReason(a: Article) {
+  if (a.source) return 'correction';
+  if (a.begins) return 'maintenance';
+  return a.stage === 'resolved' ? 'recovery' : 'progress';
+}
+
 function command(a: Article) {
   const maintenance = !!a.begins;
   return {
@@ -82,7 +88,7 @@ function command(a: Article) {
     stage: a.stage,
     next: a.next,
     notify: a.notify,
-    reason: a.source ? 'correction' : maintenance ? 'maintenance' : a.stage === 'resolved' ? 'recovery' : 'progress',
+    reason: articleReason(a),
     action: a.source ? 'correct' : 'publish',
     ...(a.source ? { sourceRevision: a.source } : {}),
     ...(maintenance ? { begins: a.begins, ends: a.ends } : {}),
@@ -94,6 +100,54 @@ const rolesFor = (action: Action, approve: boolean): Role[] => {
     return ['owner', 'admin', 'operator'];
   return ['owner', 'admin'];
 };
+
+function canActAs(role: StaffRole, roles: Role[]) {
+  switch (role) {
+    case 'org_admin':
+      return roles.includes('owner') || roles.includes('admin');
+    case 'communications_owner':
+      return roles.includes('publisher');
+    case 'responder':
+      return roles.includes('responder');
+    case 'privacy_reviewer':
+      return roles.includes('privacy');
+    default:
+      return false;
+  }
+}
+
+type PageTarget = ReturnType<Pages['target']>;
+
+function articleAudience({ binding, m }: PageTarget, delivery: Delivery, notify: boolean) {
+  return JSON.stringify([
+    binding ? bindingIdentity(binding) : null,
+    notify ? delivery.authorityChange(m.scope).version : null,
+  ]);
+}
+
+function correctionKeys(
+  { db, scope }: PageTarget,
+  key: string,
+  checked: ValidatedEditorialCommandV1
+): string[] | undefined {
+  const report = db.get<{ id: string }>('SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?', [
+    scope.envId,
+    scope.pageId,
+    key,
+  ]);
+  if (!report) throw new CorrectionError('source');
+  try {
+    const source = reviewedSource(db, scope.envId, scope.pageId, report.id, checked);
+    return source && JSON.parse(source.keys_json);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    if (error.detail?.field === 'interval') throw new CorrectionError('interval');
+    if (error.status === 412) throw new CorrectionError('source');
+    if (error.status === 409) throw new CorrectionError('delivery');
+    throw new CorrectionError(checked.beginsAt === undefined ? 'notice' : 'interval');
+  }
+}
+
 export class Pages {
   readonly directory;
   readonly consent;
@@ -243,15 +297,7 @@ export class Pages {
           403
         );
         const roles = this.ops.grants(id, s.subject);
-        const role = allowed.find((r) =>
-          r === 'org_admin'
-            ? roles.includes('owner') || roles.includes('admin')
-            : r === 'communications_owner'
-              ? roles.includes('publisher')
-              : r === 'responder'
-                ? roles.includes('responder')
-                : r === 'privacy_reviewer' && roles.includes('privacy')
-        );
+        const role = allowed.find((r) => canActAs(r, roles));
         ensure(role, 403);
         return { ...scope, id: id + '-' + role, role, userId: s.subject };
       },
@@ -259,8 +305,7 @@ export class Pages {
     const controls: Pick<Controls, 'execute'> = {
       execute: <T>(actor: StaffSession, key: string, change: Change, apply: (by: string) => T) => {
         ensure(
-          proposal &&
-            key === proposal.request &&
+          proposal?.request === key &&
             actor.userId === s.subject &&
             proposal.author !== s.subject &&
             proposal.id === id &&
@@ -364,120 +409,123 @@ export class Pages {
     ensure(entries.length, 409);
     return entries;
   }
+  private articlePayload(id: string, raw: string, target: PageTarget, delivery: Delivery) {
+    const { m, binding } = target;
+    const item: Article = JSON.parse(raw);
+    ensure(
+      Array.isArray(item.keys) &&
+        item.keys.length > 0 &&
+        item.keys.length <= m.components.length &&
+        new Set(item.keys).size === item.keys.length
+    );
+    ensure(
+      item.keys.every((k) => m.components.some((c) => c.key === k)),
+      409
+    );
+    if (item.source !== undefined && (!Number.isSafeInteger(item.source) || item.source < 1))
+      throw new CorrectionError('source');
+    const body = command(item);
+    const checked = validateEditorialCommandV1(body);
+    validateEditorialCommandV1({ ...body, text: item.tr, lang: 'tr' });
+    const previousKeys = checked.action === 'correct' ? correctionKeys(target, item.report, checked) : undefined;
+    ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
+    return JSON.stringify({ ...item, previousKeys, audience: articleAudience(target, delivery, item.notify) });
+  }
+  private appearancePayload(id: string, raw: string) {
+    const { en, tr, brand, locale, document } = JSON.parse(raw);
+    let items;
+    if (document) {
+      const update = parseOnboardingManifest(document);
+      const expected = this.presentation(id);
+      items = update.components.map((c) => ({
+        key: c.key,
+        en: label(c.labels.en, 240),
+        tr: label(c.labels.tr, 240),
+      }));
+      expected.page.titles = update.page.titles;
+      expected.components.forEach((c, i) => {
+        const item = update.components[i];
+        ensure(item);
+        c.labels = item.labels;
+      });
+      ensure(JSON.stringify(expected) === JSON.stringify(update), 409);
+      ensure(en === update.page.titles.en && tr === update.page.titles.tr, 409);
+    }
+    ensure(locale === 'en' || locale === 'tr');
+    return JSON.stringify({ en: label(en, 240), tr: label(tr, 240), brand: label(brand, 64), locale, items });
+  }
+  private importPayload(id: string, raw: string, { m }: PageTarget) {
+    const data = parsePublicTransfer(raw);
+    const keys = m.components.map((c) => c.key);
+    ensure(
+      data.availableRevisions === data.updates.length &&
+        data.components.length === keys.length &&
+        data.components.every((c) => keys.includes(c.key)) &&
+        data.page === m.page.key &&
+        [m.page.hostname, this.ops.apps.get(id).host].includes(data.hostname),
+      409
+    );
+    for (const item of data.updates)
+      ensure(
+        parseUtc(item.published) <= this.ops.now &&
+          (!item.correctionOf ||
+            data.updates.some(
+              (prev) =>
+                prev.key === item.key &&
+                prev.revision === item.correctionOf &&
+                prev.superseded &&
+                prev.published <= item.published
+            ))
+      );
+    const payload = JSON.stringify(data);
+    ensure(!this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=?', [id, sha256Hex(payload)]), 409);
+    return payload;
+  }
+  private proposalPayload(
+    id: string,
+    kind: Action,
+    raw: string,
+    target: PageTarget,
+    services: ReturnType<Pages['services']>
+  ) {
+    const { m, scope, binding } = target;
+    const { session, retirement, delivery } = services;
+    switch (kind) {
+      case 'article':
+        return this.articlePayload(id, raw, target, delivery);
+      case 'export':
+        return this.exportScope(id, raw).identity;
+      case 'appearance':
+        return this.appearancePayload(id, raw);
+      case 'bind':
+        ensure(this.ops.coverage(id) && !binding, 409);
+        return m.page.hostname;
+      case 'sender':
+        ensure(binding && this.ops.coverage(id), 409);
+        return JSON.stringify(delivery.authorityChange({ ...m.scope }));
+      case 'retire':
+        return JSON.stringify(retirement.change(session, scope.envId));
+      case 'import':
+        return this.importPayload(id, raw, target);
+      case 'reverse':
+        ensure(this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=? AND reversed IS NULL', [id, raw]), 409);
+        return raw;
+      case 'rotate':
+        ensure(!binding, 409);
+        return JSON.stringify(this.inventory(scope.envId));
+      case 'abandon':
+        return JSON.stringify(delivery.abandonChange(m.scope, raw));
+      default:
+        ensure(false);
+    }
+  }
   propose(id: string, s: Session, kind: Action, version: number, raw: string) {
     this.ops.require(id, s.subject, rolesFor(kind, false), requiresActivePlan(kind));
-    const { db, m, scope, page, binding } = this.target(id);
-    ensure(page.editorial_version === version, 409);
-    const { session, retirement, delivery, access } = this.services(id, s);
-    access.requireFresh(session);
-    let payload = raw;
-    if (kind === 'article') {
-      const item: Article = JSON.parse(raw);
-      ensure(
-        Array.isArray(item.keys) &&
-          item.keys.length > 0 &&
-          item.keys.length <= m.components.length &&
-          new Set(item.keys).size === item.keys.length
-      );
-      ensure(
-        item.keys.every((k) => m.components.some((c) => c.key === k)),
-        409
-      );
-      if (item.source !== undefined && (!Number.isSafeInteger(item.source) || item.source < 1))
-        throw new CorrectionError('source');
-      const body = command(item);
-      const checked = validateEditorialCommandV1(body);
-      validateEditorialCommandV1({ ...body, text: item.tr, lang: 'tr' });
-      let previousKeys: string[] | undefined;
-      if (checked.action === 'correct') {
-        const report = db.get<{ id: string }>('SELECT id FROM reports WHERE env_id=? AND page_id=? AND key=?', [
-          scope.envId,
-          scope.pageId,
-          item.report,
-        ]);
-        if (!report) throw new CorrectionError('source');
-        try {
-          const source = reviewedSource(db, scope.envId, scope.pageId, report.id, checked);
-          if (source) previousKeys = JSON.parse(source.keys_json);
-        } catch (error) {
-          if (!(error instanceof AppError)) throw error;
-          if (error.detail?.field === 'interval') throw new CorrectionError('interval');
-          if (error.status === 412) throw new CorrectionError('source');
-          if (error.status === 409) throw new CorrectionError('delivery');
-          throw new CorrectionError(checked.beginsAt === undefined ? 'notice' : 'interval');
-        }
-      }
-      ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
-      payload = JSON.stringify({
-        ...item,
-        previousKeys,
-        audience: JSON.stringify([
-          binding ? bindingIdentity(binding) : null,
-          item.notify ? delivery.authorityChange(m.scope).version : null,
-        ]),
-      });
-    } else if (kind === 'export') payload = this.exportScope(id, raw).identity;
-    else if (kind === 'appearance') {
-      const { en, tr, brand, locale, document } = JSON.parse(raw);
-      let items;
-      if (document) {
-        const update = parseOnboardingManifest(document);
-        const expected = this.presentation(id);
-        items = update.components.map((c) => ({
-          key: c.key,
-          en: label(c.labels.en, 240),
-          tr: label(c.labels.tr, 240),
-        }));
-        expected.page.titles = update.page.titles;
-        expected.components.forEach((c, i) => {
-          const item = update.components[i];
-          ensure(item);
-          c.labels = item.labels;
-        });
-        ensure(JSON.stringify(expected) === JSON.stringify(update), 409);
-        ensure(en === update.page.titles.en && tr === update.page.titles.tr, 409);
-      }
-      ensure(locale === 'en' || locale === 'tr');
-      payload = JSON.stringify({ en: label(en, 240), tr: label(tr, 240), brand: label(brand, 64), locale, items });
-    } else if (kind === 'bind') {
-      ensure(this.ops.coverage(id) && !binding, 409);
-      payload = m.page.hostname;
-    } else if (kind === 'sender') {
-      ensure(binding && this.ops.coverage(id), 409);
-      payload = JSON.stringify(delivery.authorityChange({ ...m.scope }));
-    } else if (kind === 'retire') payload = JSON.stringify(retirement.change(session, scope.envId));
-    else if (kind === 'import') {
-      const data = parsePublicTransfer(raw);
-      const keys = m.components.map((c) => c.key);
-      ensure(
-        data.availableRevisions === data.updates.length &&
-          data.components.length === keys.length &&
-          data.components.every((c) => keys.includes(c.key)) &&
-          data.page === m.page.key &&
-          [m.page.hostname, this.ops.apps.get(id).host].includes(data.hostname),
-        409
-      );
-      for (const item of data.updates)
-        ensure(
-          parseUtc(item.published) <= this.ops.now &&
-            (!item.correctionOf ||
-              data.updates.some(
-                (prev) =>
-                  prev.key === item.key &&
-                  prev.revision === item.correctionOf &&
-                  prev.superseded &&
-                  prev.published <= item.published
-              ))
-        );
-      payload = JSON.stringify(data);
-      ensure(!this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=?', [id, sha256Hex(payload)]), 409);
-    } else if (kind === 'reverse')
-      ensure(this.db.get('SELECT 1 FROM local_imports WHERE id=? AND digest=? AND reversed IS NULL', [id, raw]), 409);
-    else if (kind === 'rotate') {
-      ensure(!binding, 409);
-      payload = JSON.stringify(this.inventory(scope.envId));
-    } else if (kind === 'abandon') payload = JSON.stringify(delivery.abandonChange(m.scope, raw));
-    else ensure(false);
+    const target = this.target(id);
+    ensure(target.page.editorial_version === version, 409);
+    const services = this.services(id, s);
+    services.access.requireFresh(services.session);
+    const payload = this.proposalPayload(id, kind, raw, target, services);
     const request = ref();
     this.db.run('INSERT INTO page_proposals VALUES(?,?,?,?,?,?,?,NULL)', [
       request,
@@ -571,7 +619,8 @@ export class Pages {
     const grow = requiresActivePlan(p.kind);
     this.ops.require(id, p.author, rolesFor(p.kind, false), grow);
     this.ops.require(id, s.subject, rolesFor(p.kind, true), grow);
-    const { db, scope, m, binding, page } = this.target(id);
+    const target = this.target(id);
+    const { db, scope, m, binding, page } = target;
     ensure(p.version === page.editorial_version, 409);
     const { access, session, retirement, editor, delivery } = this.services(id, s, p);
     access.requireFresh(session);
@@ -588,14 +637,7 @@ export class Pages {
     }
     if (p.kind === 'article') {
       const item = storedArticle(p.payload);
-      ensure(
-        item.audience ===
-          JSON.stringify([
-            binding ? bindingIdentity(binding) : null,
-            item.notify ? delivery.authorityChange(m.scope).version : null,
-          ]),
-        409
-      );
+      ensure(item.audience === articleAudience(target, delivery, item.notify), 409);
       ensure(!item.notify || (binding && this.ops.billing.active(id) && this.stats(id).sender), 409);
       const body = command(item);
       this.db.transaction(() =>
@@ -745,6 +787,45 @@ export class Pages {
       return text;
     });
   }
+  private readyToBind(id: string, scope: PageScope) {
+    return (
+      this.ops.coverage(id) &&
+      !!this.db.get("SELECT 1 FROM page_proposals WHERE id=? AND kind='bind' AND applied IS NOT NULL", [id]) &&
+      !!this.db.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [
+        scope.envId,
+        scope.pageId,
+      ])
+    );
+  }
+  private tickWorkspace(id: string, retain: boolean) {
+    const envId = 'env-' + id;
+    try {
+      this.sender.expireHandoffs(envId);
+      this.consent.flushVerification(envId);
+    } catch {
+      this.ops.apps.accounts.event('scheduler', 'verification.held', id);
+    }
+    if (retain) {
+      try {
+        this.runtime.archives.maintain(envId);
+      } catch {
+        this.ops.apps.accounts.event('scheduler', 'archive.held', id);
+      }
+    }
+    const { scope, db, binding } = this.target(id);
+    this.reconcileEffects(id);
+    this.runtime.maintenance.run(scope.envId);
+    const active = this.ops.billing.active(id);
+    if (active) this.runtime.evaluator.run(scope.envId);
+    if (!binding) {
+      if (!active || !this.readyToBind(id, scope)) return;
+      this.publish(id, scope);
+    } else if (db.get("SELECT 1 FROM projection_requests WHERE status='pending' LIMIT 1")) this.publish(id, scope);
+    if (active) {
+      this.sender.plan(scope.envId);
+      this.sender.dispatch(scope.envId);
+    }
+  }
   private nextRetention = 0;
   tick() {
     const retain = this.nextRetention <= this.ops.now;
@@ -760,40 +841,7 @@ export class Pages {
       "SELECT a.id FROM applications a LEFT JOIN contracts c ON c.id=a.id WHERE a.state='ready' AND COALESCE(c.state,'')<>'closed'"
     )) {
       try {
-        const envId = 'env-' + row.id;
-        try {
-          this.sender.expireHandoffs(envId);
-          this.consent.flushVerification(envId);
-        } catch {
-          this.ops.apps.accounts.event('scheduler', 'verification.held', row.id);
-        }
-        if (retain)
-          try {
-            this.runtime.archives.maintain(envId);
-          } catch {
-            this.ops.apps.accounts.event('scheduler', 'archive.held', row.id);
-          }
-        const { scope, db, binding } = this.target(row.id);
-        this.reconcileEffects(row.id);
-        this.runtime.maintenance.run(scope.envId);
-        const active = this.ops.billing.active(row.id);
-        if (active) this.runtime.evaluator.run(scope.envId);
-        if (!binding) {
-          if (!active || !this.ops.coverage(row.id)) continue;
-          if (
-            !this.db.get("SELECT 1 FROM page_proposals WHERE id=? AND kind='bind' AND applied IS NOT NULL", [row.id]) ||
-            !this.db.get("SELECT 1 FROM host_bindings WHERE env_id=? AND page_id=? AND state='active'", [
-              scope.envId,
-              scope.pageId,
-            ])
-          )
-            continue;
-          this.publish(row.id, scope);
-        } else if (db.get("SELECT 1 FROM projection_requests WHERE status='pending' LIMIT 1")) this.publish(row.id, scope);
-        if (active) {
-          this.sender.plan(scope.envId);
-          this.sender.dispatch(scope.envId);
-        }
+        this.tickWorkspace(row.id, retain);
       } catch {
         if (this.ops.billing.state(row.id).state !== 'closed') this.ops.apps.accounts.event('scheduler', 'job.held', row.id);
       }

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { PLANS } from '../services/commercial.ts';
 import { PLATFORM_SCOPE } from '../platform-runtime.ts';
 import type { StaffAccess, StaffSession } from '../services/staff.ts';
@@ -8,8 +8,9 @@ import { readForm } from '../web/http.ts';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
 import { type Applications } from './applications.ts';
 import { ensure, minute } from './identity.ts';
-import { failure, get, input, submit, view } from './view.ts';
+import { failure, get, input, submit, view, type View } from './view.ts';
 import { comparison, preview } from './wizard.ts';
+import { navigation, landing, searchKey, type portfolio } from './portfolio.ts';
 
 export function reviewChannel(apps: Applications) {
   return {
@@ -266,7 +267,83 @@ export class Desk {
     close();
   }
 }
-import { navigation, landing, searchKey, type portfolio } from './portfolio.ts';
+
+function taskLabel(state: string, task: Task, t: View['t']) {
+  if (state === 'placing') return t('Resume placement', 'Kuruluma devam et');
+  if (task.reviewed) return t('Second decision', 'İkinci onay');
+  return task.assigned ? t('Assigned to you', 'Size atandı') : t('Unassigned', 'Atama bekliyor');
+}
+
+function taskCard(desk: Desk, s: StaffSession, r: Task, term: string, ui: View) {
+  const { t, time, form, link } = ui;
+  const a = desk.channel.summary(r.id);
+  if (a.version !== r.version || !['submitted', 'placing'].includes(a.state)) {
+    desk.db.run('UPDATE inbox SET closed=? WHERE id=? AND version=?', [desk.now, r.id, r.version]);
+    return '';
+  }
+  if (r.assigned && r.assigned !== s.userId && !r.reviewed) return '';
+  if (!desk.has(s.userId, r.reviewed && r.assigned !== s.userId ? 'approve' : 'review')) return '';
+  if (![a.company, r.id, a.domain, a.plan].some((field) => searchKey(field).includes(term))) return '';
+  const state = taskLabel(a.state, r, t);
+  return `<article class="record"><div><h2>${esc(a.company)} · ${esc(a.domain)}</h2>
+    <small>${PLANS[a.plan].name} · ${time(r.at)} · #${r.version}</small></div><span class="tag">${state}</span>${
+      r.assigned
+        ? link('/decision?id=' + r.id, t('Review', 'İncele'))
+        : form(
+            '/decision',
+            hidden('id', r.id) +
+              hidden('version', r.version) +
+              submit(t('Claim review', 'İncelemeyi üstlen'), 'claim')
+          )
+    }</article>`;
+}
+
+function reviewQueue(desk: Desk, s: StaffSession, c: Context, ui: View) {
+  const { t, link, lang } = ui;
+  const q = (c.req.query('q') ?? '').slice(0, 100);
+  const term = searchKey(q);
+  const cursor = Number(c.req.query('at') ?? 0);
+  const after = c.req.query('after') ?? '';
+  ensure(Number.isSafeInteger(cursor) && cursor >= 0);
+  const rows = desk.db.all<Task>(
+    `SELECT i.* FROM inbox i JOIN task_search s USING(id,version)
+    WHERE closed IS NULL AND (at,id)>(?,?) AND instr(s.keywords,?)>0 AND
+    ((? AND (assigned IS NULL OR assigned=?)) OR (? AND reviewed IS NOT NULL AND assigned<>?))
+    ORDER BY at,id LIMIT 26`,
+    [
+      cursor,
+      after,
+      term,
+      Number(desk.has(s.userId, 'review')),
+      s.userId,
+      Number(desk.has(s.userId, 'approve')),
+      s.userId,
+    ]
+  );
+  const last = rows[24];
+  const first = after ? link('/staff?q=' + encodeURIComponent(q), t('First page', 'İlk sayfa')) : '';
+  const more =
+    rows.length > 25 && last
+      ? link(
+          '/staff?at=' + last.at + '&after=' + last.id + '&q=' + encodeURIComponent(q),
+          t('Next page', 'Sonraki sayfa')
+        )
+      : '';
+  const cards = rows.slice(0, 25).map((r) => taskCard(desk, s, r, term, ui));
+  return `<form method="get" class="search">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}${q || after ? link('/staff', t('Clear', 'Temizle')) : ''}</form>
+        <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${first} ${more}</section>`;
+}
+
+function fallbackNavigation({ link, t }: View, managed: boolean) {
+  return managed ? '' : link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri'));
+}
+
+function decisionAction(placing: boolean, mine: boolean, t: View['t']) {
+  if (placing) return submit(t('Retry placement', 'Kurulumu yeniden dene'), 'retry');
+  if (mine) return submit(t('Recommend approval', 'Onay öner'), 'recommend');
+  return submit(t('Approve private workspace', 'Özel kurulumu onayla'), 'approve');
+}
+
 export function workforce(
   desk: Desk,
   extension?: ReturnType<typeof portfolio>,
@@ -280,7 +357,8 @@ export function workforce(
   app.get('/', (c) => c.redirect(view(c).url('/staff/login'), 303));
   app.get('/staff', (c) => {
     const s = user(c),
-      { t, form, link, page, lang, time } = view(c, s.csrf, true);
+      ui = view(c, s.csrf, true),
+      { t, page, time } = ui;
     if (
       issuer &&
       (!access
@@ -309,80 +387,9 @@ export function workforce(
     const start = extension ? landing(desk, s) : '/staff';
     if (start !== '/staff') return c.redirect(view(c).url(start), 303);
     desk.sync();
-    const q = (c.req.query('q') ?? '').slice(0, 100);
-    const term = searchKey(q);
-    const cursor = Number(c.req.query('at') ?? 0);
-    const after = c.req.query('after') ?? '';
-    ensure(Number.isSafeInteger(cursor) && cursor >= 0);
-    const rows = desk.db.all<Task>(
-      `SELECT i.* FROM inbox i JOIN task_search s USING(id,version)
-      WHERE closed IS NULL AND (at,id)>(?,?) AND instr(s.keywords,?)>0 AND
-      ((? AND (assigned IS NULL OR assigned=?)) OR (? AND reviewed IS NOT NULL AND assigned<>?))
-      ORDER BY at,id LIMIT 26`,
-      [
-        cursor,
-        after,
-        term,
-        Number(desk.has(s.userId, 'review')),
-        s.userId,
-        Number(desk.has(s.userId, 'approve')),
-        s.userId,
-      ]
-    );
-    const last = rows[24];
-    const first = after ? link('/staff?q=' + encodeURIComponent(q), t('First page', 'İlk sayfa')) : '';
-    const more =
-      rows.length > 25 && last
-        ? link(
-            '/staff?at=' + last.at + '&after=' + last.id + '&q=' + encodeURIComponent(q),
-            t('Next page', 'Sonraki sayfa')
-          )
-        : '';
-    const cards: string[] = [];
-    for (const r of rows.slice(0, 25)) {
-      const a = desk.channel.summary(r.id);
-      if (a.version !== r.version || !['submitted', 'placing'].includes(a.state)) {
-        desk.db.run('UPDATE inbox SET closed=? WHERE id=? AND version=?', [desk.now, r.id, r.version]);
-        continue;
-      }
-      if (r.assigned && r.assigned !== s.userId && !r.reviewed) continue;
-      if (!desk.has(s.userId, r.reviewed && r.assigned !== s.userId ? 'approve' : 'review')) continue;
-      if (![a.company, r.id, a.domain, a.plan].some((field) => searchKey(field).includes(term))) continue;
-      const state =
-        a.state === 'placing'
-          ? t('Resume placement', 'Kuruluma devam et')
-          : r.reviewed
-            ? t('Second decision', 'İkinci onay')
-            : r.assigned
-              ? t('Assigned to you', 'Size atandı')
-              : t('Unassigned', 'Atama bekliyor');
-      cards.push(`<article class="record"><div><h2>${esc(a.company)} · ${esc(a.domain)}</h2>
-        <small>${PLANS[a.plan].name} · ${time(r.at)} · #${r.version}</small></div><span class="tag">${state}</span>${
-          r.assigned
-            ? link('/decision?id=' + r.id, t('Review', 'İncele'))
-            : form(
-                '/decision',
-                hidden('id', r.id) +
-                  hidden('version', r.version) +
-                  submit(t('Claim review', 'İncelemeyi üstlen'), 'claim')
-              )
-        }</article>`);
-    }
-    return c.html(
-      page(
-        t('Applications', 'Başvurular'),
-        `<form method="get" class="search">${hidden('lang', lang)}${input('q', t('Company, domain, plan or reference', 'Kuruluş, alan adı, paket veya referans'), q, 'maxlength="100"')}${submit(t('Search', 'Ara'))}${q || after ? link('/staff', t('Clear', 'Temizle')) : ''}</form>
-        <section>${cards.join('') || t('No matching tasks.', 'Eşleşen görev yok.')}${first} ${more}</section>`,
-        {
-          nav: extension
-            ? navigation(desk, s, view(c, s.csrf, true), undefined, !!issuer)
-            : issuer
-              ? ''
-              : link('/staff/custody/claim', t('Recovery assignments', 'Kurtarma görevleri')),
-          meta: time(desk.now),
-        }
-      )
-    );
+    const queue = reviewQueue(desk, s, c, ui);
+    const nav = extension ? navigation(desk, s, ui, undefined, !!issuer) : fallbackNavigation(ui, !!issuer);
+    return c.html(page(t('Applications', 'Başvurular'), queue, { nav, meta: time(desk.now) }));
   });
   app.get('/decision', (c) => {
     const s = user(c),
@@ -406,12 +413,10 @@ export function workforce(
         '',
         'pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required'
       );
-    const action =
-      current.state === 'placing'
-        ? submit(t('Retry placement', 'Kurulumu yeniden dene'), 'retry')
-        : mine
-          ? submit(t('Recommend approval', 'Onay öner'), 'recommend')
-          : submit(t('Approve private workspace', 'Özel kurulumu onayla'), 'approve');
+    const placing = current.state === 'placing';
+    const action = decisionAction(placing, mine, t);
+    const canAct = placing ? !mine : !!current.proof;
+    const nomineeChange = current.previous?.changed ? t('Nominee changed', 'Aday değişti') : '';
     return c.html(
       page(
         m.page.productName,
@@ -429,11 +434,11 @@ export function workforce(
             )
       }</p>
       <p>${current.nomination ? t('Second administrator nominated.', 'İkinci yönetici adayı var.') : t('No second administrator yet.', 'İkinci yönetici henüz yok.')}</p>
-      ${current.previous ? `<p>${t('Previous', 'Önceki')} · ${esc(current.previous.domain)} → ${esc(current.previous.host)} · ${esc(current.previous.locale)} · ${current.previous.plan} ${current.previous.changed ? t('Nominee changed', 'Aday değişti') : ''}</p>` : ''}
+      ${current.previous ? `<p>${t('Previous', 'Önceki')} · ${esc(current.previous.domain)} → ${esc(current.previous.host)} · ${esc(current.previous.locale)} · ${current.previous.plan} ${nomineeChange}</p>` : ''}
       <p>${t('Page language', 'Sayfa dili')} · ${current.locale === 'tr' ? 'Türkçe' : 'English'}</p>
       ${comparison(current.prior ?? current.manifest, current.manifest, ui)}${preview(m, ui)}
       <p>${t('Private only. No DNS, sending or charge.', 'Yalnızca özel erişim. DNS, gönderim veya tahsilat yok.')}</p>
-      ${(current.state === 'placing' ? !mine : current.proof) ? form('/decision', keys + action) : ''}</section>
+      ${canAct ? form('/decision', keys + action) : ''}</section>
       ${
         mine && current.state === 'submitted'
           ? `<section>${form(

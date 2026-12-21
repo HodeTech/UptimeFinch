@@ -61,9 +61,8 @@ function fresh(user: Actor, store: Store) {
 }
 function summary(c: Context, r: Grant, plan: Plan) {
   const tr = t(c);
-  return r.kind === 'days'
-    ? `+${r.amount} ${tr('days of service • access until', 'gün kullanım • bitiş')} ${date(r.until)}`
-    : `${r.amount}% · ${tr('First month, base price before tax', 'Vergi öncesi ilk ay taban fiyatı')} $${(r.quoteCents! / 100).toFixed(2)}${plan === 'scale' ? '+' : ''} · ${tr('No payment taken. No extension.', 'Ödeme alınmadı. Süre değişmedi.')}`;
+  if (r.kind === 'days') return `+${r.amount} ${tr('days of service • access until', 'gün kullanım • bitiş')} ${date(r.until)}`;
+  return `${r.amount}% · ${tr('First month, base price before tax', 'Vergi öncesi ilk ay taban fiyatı')} $${(r.quoteCents! / 100).toFixed(2)}${plan === 'scale' ? '+' : ''} · ${tr('No payment taken. No extension.', 'Ödeme alınmadı. Süre değişmedi.')}`;
 }
 export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
   const tr = t(c),
@@ -71,7 +70,24 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
       'SELECT g.*,p.kind,p.amount FROM grants g JOIN promotions p ON g.promotion=p.id WHERE domain=?',
       [r.domain]
     );
-  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${applied ? `<p>${date(applied.at)} · ${summary(c, applied, JSON.parse(r.settings).plan)}</p>` : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` + form(c, '/redeem', revision(r) + input('code', tr('Promotion code', 'Kampanya kodu'), '', 'type="password" maxlength="64" required autocomplete="off"') + button(tr('Check offer', 'Teklifi incele'), 'preview'), user)}</section>`;
+  const content = applied
+    ? `<p>${date(applied.at)} · ${summary(c, applied, JSON.parse(r.settings).plan)}</p>`
+    : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` +
+      form(
+        c,
+        '/redeem',
+        revision(r) +
+          input('code', tr('Promotion code', 'Kampanya kodu'), '', 'type="password" maxlength="64" required autocomplete="off"') +
+          button(tr('Check offer', 'Teklifi incele'), 'preview'),
+        user
+      );
+  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${content}</section>`;
+}
+function campaignStatus(c: Context, store: Store, p: Campaign, user: Actor) {
+  const tr = t(c);
+  if (p.revoked !== null) return tr('Revoked', 'İptal edildi');
+  if (p.ends <= store.now) return tr('Expired', 'Süresi doldu');
+  return `<details><summary>${tr('Stop new redemptions', 'Yeni kullanımları durdur')}</summary>${form(c, '/promotions', hidden('id', p.id) + button(tr('Revoke permanently', 'Kalıcı olarak iptal et'), 'revoke', true), user)}</details>`;
 }
 export function promotions(admin: Hono, management: Hono, store: Store) {
   const { db } = store;
@@ -84,7 +100,25 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
       input(name, label, '1', 'type="number" min="1" max="10000" required');
     const nonce = randomToken(18),
       operation = nonce + '.' + store.hash('issuance', user.csrf + nonce);
-    const create = `<details><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${form(c, '/promotions', hidden('operation', operation) + input('label', tr('Internal name', 'İç kullanım adı')) + `<div class="grid">${select('kind', tr('Benefit', 'Avantaj'), { days: tr('Free days', 'Ücretsiz gün'), percent: tr('First month discount (%)', 'İlk ay indirimi (%)') })}${input('amount', tr('Days (1–365) or percent (1–100)', 'Gün (1–365) veya yüzde (1–100)'), '', 'type="number" min="1" max="365" required')}${select('plan', tr('Plan', 'Paket'), { '': tr('All', 'Tümü'), ...offers })}${input('recipient', tr('Only this email (optional)', 'Sadece bu e-posta (isteğe bağlı)'), '', 'type="email"')}${input('starts', tr('Valid from UTC', 'Başlangıç UTC'), '', 'type="datetime-local" required')}${input('ends', tr('Expires UTC', 'Bitiş UTC'), '', 'type="datetime-local" required')}${count('uses', tr('Total uses', 'Toplam kullanım'))}${count('people', tr('Distinct accounts', 'Farklı hesap sayısı'))}${count('per', tr('Uses per account', 'Hesap başına kullanım'))}</div>` + button(tr('Issue code', 'Kod üret'), 'issue'), user)}</details>`;
+    const fields =
+      hidden('operation', operation) +
+      input('label', tr('Internal name', 'İç kullanım adı')) +
+      '<div class="grid">' +
+      select('kind', tr('Benefit', 'Avantaj'), {
+        days: tr('Free days', 'Ücretsiz gün'),
+        percent: tr('First month discount (%)', 'İlk ay indirimi (%)'),
+      }) +
+      input('amount', tr('Days (1–365) or percent (1–100)', 'Gün (1–365) veya yüzde (1–100)'), '', 'type="number" min="1" max="365" required') +
+      select('plan', tr('Plan', 'Paket'), { '': tr('All', 'Tümü'), ...offers }) +
+      input('recipient', tr('Only this email (optional)', 'Sadece bu e-posta (isteğe bağlı)'), '', 'type="email"') +
+      input('starts', tr('Valid from UTC', 'Başlangıç UTC'), '', 'type="datetime-local" required') +
+      input('ends', tr('Expires UTC', 'Bitiş UTC'), '', 'type="datetime-local" required') +
+      count('uses', tr('Total uses', 'Toplam kullanım')) +
+      count('people', tr('Distinct accounts', 'Farklı hesap sayısı')) +
+      count('per', tr('Uses per account', 'Hesap başına kullanım')) +
+      '</div>' +
+      button(tr('Issue code', 'Kod üret'), 'issue');
+    const create = `<details><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${form(c, '/promotions', fields, user)}</details>`;
     const campaigns = db.all<Campaign & { uses: number; people: number }>(
       'SELECT p.*,count(g.domain) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN grants g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
       [cursor]
@@ -99,7 +133,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             .slice(0, 50)
             .map(
               (p) =>
-                `<section><h2>${esc(p.label)} · ${p.id.slice(-8)}</h2><p>${p.amount}${p.kind === 'days' ? tr(' days', ' gün') : '%'} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ?? tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${p.revoked !== null ? tr('Revoked', 'İptal edildi') : p.ends <= store.now ? tr('Expired', 'Süresi doldu') : `<details><summary>${tr('Stop new redemptions', 'Yeni kullanımları durdur')}</summary>${form(c, '/promotions', hidden('id', p.id) + button(tr('Revoke permanently', 'Kalıcı olarak iptal et'), 'revoke', true), user)}</details>`}</section>`
+                `<section><h2>${esc(p.label)} · ${p.id.slice(-8)}</h2><p>${p.amount}${p.kind === 'days' ? tr(' days', ' gün') : '%'} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ?? tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${campaignStatus(c, store, p, user)}</section>`
             )
             .join('') +
           (campaigns.length > 50 ? link(c, '/promotions?after=' + campaigns[49]!.id, tr('Next', 'Sonraki')) : ''),

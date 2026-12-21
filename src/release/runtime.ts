@@ -8,7 +8,7 @@ import { Telemetry } from './telemetry.ts';
 
 function required(name: string) {
   const value = process.env[name];
-  if (!value || !value.startsWith('/')) throw new Error('Missing directory');
+  if (!value?.startsWith('/')) throw new Error('Missing directory');
   return value;
 }
 export const runDir = required('RUNTIME_DIRECTORY'),

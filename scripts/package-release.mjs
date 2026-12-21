@@ -31,7 +31,7 @@ for (const name of ['writer', 'reader']) {
     sourcesContent: false,
     legalComments: 'eof',
     outfile: root + '/' + name + '.mjs',
-    define: { PACKAGED_PORTAL: 'true' },
+    define: { 'import.meta.packagedPortal': 'true' },
     banner: { js: "import {createRequire as load} from 'node:module';const require=load(import.meta.url);" },
   });
   if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
@@ -73,5 +73,8 @@ for (const f of files) {
     throw new Error('Unexpected preview marker in ' + path);
   manifest.push(createHash('sha256').update(content).digest('hex') + '  ' + path);
 }
-writeFileSync(root + '/SHA256SUMS', manifest.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).join('\n') + '\n');
+writeFileSync(
+  root + '/SHA256SUMS',
+  manifest.toSorted((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).join('\n') + '\n'
+);
 console.log('Built ' + rev + ' with ' + manifest.length + ' files');

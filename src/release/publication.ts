@@ -100,14 +100,15 @@ export function fromFields(f: URLSearchParams) {
     color: field(f, 'color'),
   });
 }
+function pageRole(store: Store, r: PageRecord, user?: Actor) {
+  if (!user) return 'reviewer';
+  if (user.id === r.owner) return 'owner';
+  return store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])?.role;
+}
 export function getPage(store: Store, id: string, user?: Actor, version?: string) {
   const r = store.db.get<PageRecord>('SELECT * FROM pages WHERE id=?', [id]);
   check(r, 404);
-  const role = !user
-    ? 'reviewer'
-    : user.id === r.owner
-      ? 'owner'
-      : store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [id, user.id])?.role;
+  const role = pageRole(store, r, user);
   check(role, 403);
   if (version !== undefined) check(String(r.version) === version, 409);
   const settings = JSON.parse(r.settings) as Setup;

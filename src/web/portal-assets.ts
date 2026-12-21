@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Hono } from 'hono';
 
 // Only the branded portal entry points use these files. The independent public reader needs none of them.
-declare const PACKAGED_PORTAL: boolean;
+const packaged = (import.meta as ImportMeta & { packagedPortal?: boolean }).packagedPortal === true;
 const resources = {
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],
@@ -27,10 +27,9 @@ export function portalFiles() {
 
 let files: Record<string, string> | undefined;
 export function mountPortalAssets(app: Hono) {
-  files ??=
-    typeof PACKAGED_PORTAL !== 'undefined' && PACKAGED_PORTAL
-      ? JSON.parse(readFileSync(new URL('./portal-assets.json', import.meta.url), 'utf8'))
-      : portalFiles();
+  files ??= packaged
+    ? JSON.parse(readFileSync(new URL('./portal-assets.json', import.meta.url), 'utf8'))
+    : portalFiles();
   for (const [name, [, type]] of Object.entries(resources)) {
     const bytes = Buffer.from(files![name]!, 'base64');
     app.get(

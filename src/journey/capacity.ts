@@ -24,47 +24,59 @@ function valid(s: Sample, now: number) {
   );
 }
 
+function counterDelta(prev: Sample, s: Sample) {
+  const gap = s.at - prev.at;
+  const ticks = s.cpu - prev.cpu;
+  if (
+    gap <= 0 ||
+    ticks <= 0 ||
+    s.uptime <= prev.uptime ||
+    s.wait < prev.wait ||
+    s.steal < prev.steal ||
+    s.wait - prev.wait + s.steal - prev.steal > ticks ||
+    prev.volume !== s.volume ||
+    prev.total !== s.total ||
+    Math.abs(s.uptime - prev.uptime - gap) > 5000
+  )
+    throw new Error('discontinuous counters');
+  return { gap, ticks };
+}
+
+function parseSample(line: string, now: number) {
+  const sample = parseStrictJson(line, 1024, 2) as Sample;
+  if (!valid(sample, now)) throw new Error('invalid counter');
+  return sample;
+}
+
 // Linux host counters only. Do not put account names, request data or process lists into samples.
 export function summarizeWindow(input: string, now: number, baseline: boolean) {
   const rows = input.trim().split('\n');
   if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new Error('invalid sample set');
   let prev: Sample | undefined;
-  let first = 0,
-    available = Infinity,
+  let first: number | undefined;
+  let available = Infinity,
     free = Infinity,
     peakWait = 0,
     peakSteal = 0;
+  const minimumMemory = 2 * GiB + (baseline ? 640 * MiB : 0);
+  const diskReserve = baseline ? 10 * GiB : 0;
   const holds = new Set<string>();
   for (const line of rows) {
-    const s = parseStrictJson(line, 1024, 2) as Sample;
-    if (!valid(s, now)) throw new Error('invalid counter');
-    if (!prev) first = s.at;
-    else {
-      const gap = s.at - prev.at;
-      const ticks = s.cpu - prev.cpu;
-      if (
-        gap <= 0 ||
-        ticks <= 0 ||
-        s.uptime <= prev.uptime ||
-        s.wait < prev.wait ||
-        s.steal < prev.steal ||
-        s.wait - prev.wait + s.steal - prev.steal > ticks ||
-        prev.volume !== s.volume ||
-        prev.total !== s.total ||
-        Math.abs(s.uptime - prev.uptime - gap) > 5000
-      )
-        throw new Error('discontinuous counters');
+    const s = parseSample(line, now);
+    first ??= s.at;
+    if (prev) {
+      const { gap, ticks } = counterDelta(prev, s);
       if (gap > interval + 60_000) holds.add('sample-gap');
       peakWait = Math.max(peakWait, (100 * (s.wait - prev.wait)) / ticks);
       peakSteal = Math.max(peakSteal, (100 * (s.steal - prev.steal)) / ticks);
     }
     available = Math.min(available, s.available);
     free = Math.min(free, s.free);
-    if (s.available < 2 * GiB + (baseline ? 640 * MiB : 0)) holds.add('memory');
-    if (s.free - (baseline ? 10 * GiB : 0) < s.volume / 5) holds.add('disk');
+    if (s.available < minimumMemory) holds.add('memory');
+    if (s.free - diskReserve < s.volume / 5) holds.add('disk');
     prev = s;
   }
-  if (!prev) throw new Error('missing counters');
+  if (!prev || first === undefined) throw new Error('missing counters');
   if (prev.at - first < duration) holds.add('short-window');
   return {
     samples: rows.length,

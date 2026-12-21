@@ -52,11 +52,15 @@ export type Candidate = Pick<Application, 'domain' | 'host' | 'locale' | 'nomine
 const fingerprint = (item: unknown) => sha256Hex(JSON.stringify(item));
 export function localManifest(m: OnboardingManifest) {
   const id = m.scope.envId;
+  ensure(/^env-f-[a-f0-9]{32}$/u.test(id));
+  // Private rehearsal only. The bulletin binds exclusively to loopback or a Unix socket.
+  const fallback = new URL('http://localhost:8900/');
+  fallback.hostname = id + '-bulletin.localhost';
   return parseOnboardingManifest(
     JSON.stringify({
       ...m,
       scope: { ...m.scope, stage: 'local' },
-      page: { ...m.page, hostname: id + '.localhost', fallbackUrl: 'http://' + id + '-bulletin.localhost:8900/' },
+      page: { ...m.page, hostname: id + '.localhost', fallbackUrl: fallback.href },
       components: m.components.map((c, i) =>
         c.source.kind === 'probe'
           ? { ...c, source: { ...c.source, url: `https://source-${i}-${id}.localhost/health` } }
@@ -81,11 +85,12 @@ export function service(
   };
 }
 
+const defaultProducers = Object.freeze({ a: 'runner-a', b: 'runner-b', exporter: 'aggregate' });
 export function setupSource(
   kind: string,
   url: string,
   series: string,
-  producers = { a: 'runner-a', b: 'runner-b', exporter: 'aggregate' }
+  producers: Readonly<{ a: string; b: string; exporter: string }> = defaultProducers
 ): OnboardingManifest['components'][number]['source'] {
   ensure(['manual', 'traffic', 'probe'].includes(kind));
   const base = { series, targetRevision: 'v1' };
@@ -484,8 +489,7 @@ export class Applications {
   private placementProof(a: Application, party: string, lineage: string, actor: string) {
     const proof = this.db.get<Proof>('SELECT * FROM proofs WHERE id=? AND version=?', [a.id, a.version]);
     ensure(
-      proof &&
-        proof.party === party &&
+      proof?.party === party &&
         proof.lineage === lineage &&
         this.db.get(
           `SELECT 1 FROM reservations r JOIN approvals p USING(id)
@@ -507,7 +511,7 @@ export class Applications {
       'SELECT * FROM reservations WHERE id=?',
       [id]
     );
-    ensure(r && r.version === a.version && r.digest === a.digest && !this.existingAgreement?.(r.party), 409);
+    ensure(r?.version === a.version && r.digest === a.digest && !this.existingAgreement?.(r.party), 409);
     this.placementProof(a, r.party, r.lineage, r.approver);
     const approval = this.db.get<{ proof: string }>('SELECT proof FROM approvals WHERE id=?', [id]);
     this.reconcile();

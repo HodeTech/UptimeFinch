@@ -76,6 +76,7 @@ function start(c: Context, user: Actor, s: Setup, id: string, version: string, e
         services: ['API'],
       }
     : { ...s, title: s.title || 'Acme', host: s.host || 'status.example.com' };
+  const upload = `<label>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document"  required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
       c,
@@ -84,7 +85,7 @@ function start(c: Context, user: Actor, s: Setup, id: string, version: string, e
       (error
         ? `<p role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
-        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + `<label>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document"  required maxlength="32768">${esc(draft ?? '')}</textarea></label>` + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
+        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
         form(c, '/setup', fields + editor(c, s) + button(tr('Review setup', 'Kurulumu incele'), 'preview'), user),
       user
     ),
@@ -125,6 +126,19 @@ function notify(store: Store, r: PageRecord) {
     'UptimeFinch · ' + r.host,
     'Application updated / Başvurunuz güncellendi\n' + origins.management + '/'
   );
+}
+function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
+  const l = lang(c);
+  return {
+    title: field(f, 'title').slice(0, 64),
+    host: field(f, 'host').slice(0, 238),
+    plan: Object.hasOwn(PLANS, field(f, 'plan')) ? (field(f, 'plan') as Plan) : (user.plan ?? 'team'),
+    version: 1,
+    primary: locales.find((k) => k === field(f, 'primary')) ?? l,
+    languages: locales.filter((k) => field(f, 'show_' + k)),
+    services: field(f, 'services').slice(0, 3300).split(/\r?\n/u),
+    color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
+  };
 }
 export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
@@ -178,23 +192,14 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       config = action === 'preview' ? fromFields(f) : validate(parseStrictJson(field(f, 'document'), 32768, 5));
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
-      const l = lang(c);
+      const key = e.detail?.key;
       return start(
         c,
         user,
-        {
-          title: field(f, 'title').slice(0, 64),
-          host: field(f, 'host').slice(0, 238),
-          plan: Object.hasOwn(PLANS, field(f, 'plan')) ? (field(f, 'plan') as Plan) : (user.plan ?? 'team'),
-          version: 1,
-          primary: locales.find((k) => k === field(f, 'primary')) ?? l,
-          languages: locales.filter((k) => field(f, 'show_' + k)),
-          services: field(f, 'services').slice(0, 3300).split(/\r?\n/u),
-          color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
-        },
+        setupDraft(c, f, user),
         id,
         version,
-        String(e.detail?.key ?? tr('Invalid setup', 'Geçersiz kurulum')),
+        typeof key === 'string' ? key : tr('Invalid setup', 'Geçersiz kurulum'),
         action === 'import' ? field(f, 'document').slice(0, 32768) : undefined
       );
     }

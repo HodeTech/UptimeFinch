@@ -122,8 +122,21 @@ export interface Evidence {
   expires: number;
   outcome: 'pass' | 'fail';
 }
-const sourceFor = (stage: Stage): Source =>
-  stage === 'sandbox' ? 'sandbox' : ['team', 'availability'].includes(stage) ? 'pilot' : 'hosted';
+function sourceFor(stage: Stage): Source {
+  if (stage === 'sandbox') return 'sandbox';
+  return ['team', 'availability'].includes(stage) ? 'pilot' : 'hosted';
+}
+
+function evidenceIssue(gate: string, inputs: string[], rows: Map<string, Evidence>, now: number, prior: number) {
+  const row = rows.get(gate);
+  if (!row) return 'missing';
+  if (row.outcome === 'fail') return 'failed';
+  if (row.expires <= now) return 'expired';
+  if (row.observed < prior || inputs.some((k) => (rows.get(k)?.observed ?? Infinity) > row.observed))
+    return 'out-of-order';
+  return '';
+}
+
 export function register(revision: string): Evidence[] {
   return stages.flatMap(([stage, gates]) =>
     gates.map((gate) => ({
@@ -209,16 +222,7 @@ export function assess(revision: string, now: number, input: string) {
       ensure(inputs.every((input) => evaluated.has(input)));
       evaluated.add(gate);
       const prerequisite = inputs.find((input) => blocked.has(input));
-      const row = rows.get(gate);
-      const reason = !row
-        ? 'missing'
-        : row.outcome === 'fail'
-          ? 'failed'
-          : row.expires <= now
-            ? 'expired'
-            : row.observed < prior || dependsOn[gate]?.some((k) => (rows.get(k)?.observed ?? Infinity) > row.observed)
-              ? 'out-of-order'
-              : '';
+      const reason = evidenceIssue(gate, inputs, rows, now, prior);
       if (!reason && !prerequisite) return [];
       const cause = prerequisite ? blocked.get(prerequisite)! : gate;
       blocked.set(gate, cause);

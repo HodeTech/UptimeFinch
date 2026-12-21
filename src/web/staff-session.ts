@@ -26,13 +26,18 @@ export function hidden(name: string, value: string | number): string {
 
 function renderStaffPage(staff: boolean, title: string, content: string, session?: StaffSession, lang: 'en' | 'tr' = 'en', switcher = ''): string {
   const suffix = lang === 'tr' ? '?lang=tr' : '';
+  const logoutLabel = lang === 'tr' ? 'Çıkış yap' : 'Sign out';
+  const recoveryLabel = lang === 'tr' ? 'Kurtarma görevlerim' : 'My recovery assignments';
+  const recovery = session && !session.recoveryRequired
+    ? `<p class="recovery"><a href="/staff/custody/claim${suffix}">${recoveryLabel}</a></p>`
+    : '';
   const logout = session ? `<form method="post" action="/staff/logout${suffix}">
-    ${hidden('csrf', session.csrf)}<button class="secondary">${lang === 'tr' ? 'Çıkış yap' : 'Sign out'}</button></form>` : '';
+    ${hidden('csrf', session.csrf)}<button class="secondary">${logoutLabel}</button></form>` : '';
   const signedOut = `<div class="entry"><section><h1>${escapeHtml(title)}</h1>${content}</section></div>`;
   return documentHtml({
     title: title + ' · UptimeFinch', lang, portalHead,
     header: portalHeader(lang, staff, (session ? '/staff' : '/staff/login') + suffix, switcher + logout),
-    main: session ? `${session.recoveryRequired ? '' : `<p class="recovery"><a href="/staff/custody/claim${suffix}">${lang === 'tr' ? 'Kurtarma görevlerim' : 'My recovery assignments'}</a></p>`}<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
+    main: session ? `${recovery}<div class="page-heading"><h1>${escapeHtml(title)}</h1></div>${content}`
       : signedOut,
   });
 }
@@ -43,7 +48,8 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
   const workforce = cookieName !== 'uptimefinch';
   const staffHtml = (title: string, content: string, session?: StaffSession, lang?: 'en' | 'tr', switcher = '') => renderStaffPage(workforce, title, content, session, lang, switcher);
   const origin = new URL(config.staffOrigin);
-  const sessionCookie = issuer ? '__Host-finch-workforce-oidc' : config.cookieSecure ? `__Host-${cookieName}` : `${cookieName}-local`;
+  const staffCookie = config.cookieSecure ? `__Host-${cookieName}` : `${cookieName}-local`;
+  const sessionCookie = issuer ? '__Host-finch-workforce-oidc' : staffCookie;
   const challengeCookie = `${sessionCookie}-mfa`;
   const cookieSettings = { path: '/', httpOnly: true, sameSite: 'Strict' as const, secure: config.cookieSecure };
   configureHttp(app, config.staffOrigin, workforce);
@@ -108,7 +114,8 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
   });
   function verifyHtml(c: Context, csrf: string, error = '') {
     const { copy, page, suffix } = localized(c);
-    return page(copy('Verify your sign-in', 'Girişinizi doğrulayın'), `${error ? `<p class="alert" id="auth-error" tabindex="-1" autofocus>${escapeHtml(error)}</p>` : ''}<form method="post" action="/staff/verify${suffix}">
+    const alert = error ? `<p class="alert" id="auth-error" tabindex="-1" autofocus>${escapeHtml(error)}</p>` : '';
+    return page(copy('Verify your sign-in', 'Girişinizi doğrulayın'), `${alert}<form method="post" action="/staff/verify${suffix}">
       ${hidden('csrf', csrf)}<div class="field"><label for="code">${copy('Six-digit authenticator code', 'Altı haneli doğrulama kodu')}</label>
       <input id="code" name="code"${error ? ' aria-invalid="true" aria-describedby="auth-error"' : ''} inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></div><button>${copy('Sign in', 'Giriş yap')}</button></form><p><a href="/staff/login${suffix}">${copy('Restart sign-in', 'Girişi yeniden başlat')}</a></p>`);
   }
@@ -180,12 +187,13 @@ export function mountStaffSession(app: Hono, access: StaffAccess, cookieName = '
     const { copy, page } = localized(c);
     const session = user(c);
     const pending = access.pendingCustody(session);
-    return c.html(page(copy('Your recovery assignments', 'Kurtarma görevleriniz'), `<section class="card">
-      <p>${copy('Claim each code once. Store it separately and release it only after independently verifying the recovery request.', 'Her kodu bir kez alabilirsiniz. Kodları ayrı saklayın ve yalnızca kurtarma talebini bağımsız olarak doğruladıktan sonra paylaşın.')}</p>
-      ${pending.length ? pending.map(({ id, display_name }) => `<form method="post">${hidden('csrf', session.csrf)}${hidden('subject', id)}
+    const claims = pending.length ? pending.map(({ id, display_name }) => `<form method="post">${hidden('csrf', session.csrf)}${hidden('subject', id)}
         <p>${escapeHtml(display_name)} · ${escapeHtml(id)}</p><label>${copy('New authenticator code', 'Yeni doğrulama kodu')}
         <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
-        <button>${copy('Claim my code', 'Kodumu al')}</button></form>`).join('') : `<p>${copy('No codes to claim.', 'Alınacak kod yok.')}</p>`}</section>`, session));
+        <button>${copy('Claim my code', 'Kodumu al')}</button></form>`).join('') : `<p>${copy('No codes to claim.', 'Alınacak kod yok.')}</p>`;
+    return c.html(page(copy('Your recovery assignments', 'Kurtarma görevleriniz'), `<section class="card">
+      <p>${copy('Claim each code once. Store it separately and release it only after independently verifying the recovery request.', 'Her kodu bir kez alabilirsiniz. Kodları ayrı saklayın ve yalnızca kurtarma talebini bağımsız olarak doğruladıktan sonra paylaşın.')}</p>
+      ${claims}</section>`, session));
   });
   app.post('/staff/custody/claim', async (c) => {
     const { copy, page, suffix, translation } = localized(c);

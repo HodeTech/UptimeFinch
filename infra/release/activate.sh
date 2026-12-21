@@ -43,13 +43,14 @@ python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
 cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
 caddy validate --config /etc/caddy/Caddyfile
 switch_release() {
-  ln -sfn "$1" "$scratch/link"
+  local release=$1
+  ln -sfn "$release" "$scratch/link"
   mv -Tf "$scratch/link" "$base/current"
 }
 healthy() {
-  local name
+  local name expected=$1
   for name in reader writer; do
-    [[ $(curl -qsf --max-time 2 --unix-socket "/run/uf-$name/monitor.sock" http://localhost/ready) == "$1" ]] || return 1
+    [[ $(curl -qsf --max-time 2 --unix-socket "/run/uf-$name/monitor.sock" http://localhost/ready) == "$expected" ]] || return 1
   done
   curl -qsf --max-time 3 --unix-socket /run/uf-writer/portals.sock -H 'Host: admin.uptimefinch.com' http://localhost/signin -o /dev/null
 }

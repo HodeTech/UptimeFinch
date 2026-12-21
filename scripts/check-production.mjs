@@ -7,8 +7,10 @@ import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { once } from 'node:events';
-const dir = mkdtempSync(tmpdir() + '/uf-'),
-  root = process.argv[2] ?? 'artifacts/production';
+// Only exercise the verified, read-only Docker mount.
+assert.equal(process.argv.length, 2);
+const root = '/bundle';
+const dir = mkdtempSync(tmpdir() + '/uf-');
 const rev = readFileSync(root + '/REVISION', 'utf8').trim();
 const key = () => randomBytes(32).toString('base64url');
 const staff = {
@@ -28,7 +30,7 @@ writeFileSync(
 writeFileSync(dir + '/hosts.json', '["status.example.com"]');
 writeFileSync(dir + '/private/hosts.json', '["status.example.com"]');
 writeFileSync(dir + '/control/hold', '');
-function get(socket, host, path = '/', body) {
+function get(socket, host, path = '/', body = undefined) {
   return new Promise((resolve, reject) => {
     const req = request(
       {
@@ -166,10 +168,10 @@ try {
   const future = new DatabaseSync(dir + '/state/platform.sqlite');
   future.exec("INSERT INTO schema_migrations VALUES (4,'next-version','2030-01-01')");
   future.close();
-  await assert.rejects(start('writer'));
+  await assert.rejects(() => start('writer'));
   assert.ok(children.at(-1).exitCode !== null);
   rmSync(dir + '/state/platform.sqlite');
-  await assert.rejects(start('writer'));
+  await assert.rejects(() => start('writer'));
   assert.ok(!existsSync(dir + '/state/platform.sqlite'));
   console.log('Production archive boot, isolation, maintenance, telemetry, reader continuity and restart passed.');
 } finally {

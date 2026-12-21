@@ -26,7 +26,7 @@ export interface Stores {
   close: () => Promise<void>;
 }
 
-export async function edge(): Promise<Stores> {
+export function edge(): Stores {
   const worker = new Miniflare({
     host: '127.0.0.1',
     port: 0,
@@ -79,16 +79,17 @@ export async function edge(): Promise<Stores> {
 
 // Reject remote daemons and pin the endpoint for launch, port lookup and cleanup.
 function localDocker(password: string) {
+  const docker = process.platform === 'darwin' ? '/usr/local/bin/docker' : '/usr/bin/docker';
   const socket =
     process.env.DOCKER_HOST ||
-    execFileSync('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], {
+    execFileSync(docker, ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], {
       encoding: 'utf8',
     }).trim();
   assert.ok(socket.startsWith('unix:///'), 'a local Docker socket is required');
   const env: NodeJS.ProcessEnv = { ...process.env, POSTGRES_PASSWORD: password };
   delete env.DOCKER_CONTEXT;
   return (...args: string[]) =>
-    execFileSync('docker', ['--host', socket, ...args], { encoding: 'utf8', timeout: 90000, env }).trim();
+    execFileSync(docker, ['--host', socket, ...args], { encoding: 'utf8', timeout: 90000, env }).trim();
 }
 
 export async function postgres(): Promise<Stores> {

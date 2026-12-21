@@ -26,21 +26,21 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       tr = t(c);
     check(user.roles.includes('operations'), 403);
     const { rows, recent, gauges, revision } = m.dashboard();
+    const readings = Object.entries(gauges)
+      .map(([name, value]) => `<section><small>${esc(name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`)
+      .join('');
+    const operations = rows
+      .map(
+        (r) =>
+          `<article><strong>${esc(r.name)}</strong><p>${r.count} · ${tr('Mean', 'Ortalama')} ${r.average} ms · ${tr('Errors', 'Hata')} ${r.errors} · ${tr('Rejected', 'Ret')} ${r.rejected}</p></article>`
+      )
+      .join('');
     return c.html(
       page(
         c,
         'admin',
         tr('Service health', 'Sistem sağlığı'),
-        `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || '—')}</pre></section><div class="grid">${Object.entries(
-          gauges
-        )
-          .map(
-            ([name, value]) =>
-              `<section><small>${esc(name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`
-          )
-          .join(
-            ''
-          )}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${rows.map((r) => `<article><strong>${esc(r.name)}</strong><p>${r.count} · ${tr('Mean', 'Ortalama')} ${r.average} ms · ${tr('Errors', 'Hata')} ${r.errors} · ${tr('Rejected', 'Ret')} ${r.rejected}</p></article>`).join('')}</section>`,
+        `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || '—')}</pre></section><div class="grid">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations}</section>`,
         user
       )
     );

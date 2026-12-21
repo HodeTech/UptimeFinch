@@ -33,6 +33,20 @@ export type Ticket = {
   version: number;
 };
 export type Reply = { at: number; author: string; body: string; internal: number };
+function replyState(kind: string, current: string, staff: boolean) {
+  switch (kind) {
+    case 'note':
+      return current;
+    case 'close':
+      return 'closed';
+    case 'resolve':
+      return 'resolved';
+    case 'escalate':
+      return 'open';
+    default:
+      return staff ? 'waiting' : 'open';
+  }
+}
 function message(body: string) {
   const normalized = body.replaceAll('\r\n', '\n');
   label(normalized.replaceAll('\n',' '), 1500);
@@ -159,7 +173,7 @@ export class Operations {
       this.require(id, actor, ['owner', 'admin'], role !== 'billing');
       const to = address(email);
       ensure(
-        roles.some((r) => r === role) &&
+        (roles as readonly string[]).includes(role) &&
           to !== this.apps.accounts.account(actor).email &&
           !this.roster(id).some((m) => m.email === to && m.role === role)
       );
@@ -373,16 +387,7 @@ export class Operations {
         409
       );
       const internal = kind === 'note' || kind === 'escalate';
-      const state =
-        kind === 'note'
-          ? item.state
-          : kind === 'close'
-            ? 'closed'
-            : kind === 'resolve'
-              ? 'resolved'
-              : staff && !internal
-                ? 'waiting'
-                : 'open';
+      const state = replyState(kind, item.state, staff);
       this.db.run('INSERT INTO conversations(ticket,at,author,body,internal) VALUES(?,?,?,?,?)', [
         ticket,
         this.now,

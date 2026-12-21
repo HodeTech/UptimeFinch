@@ -236,7 +236,8 @@ export function ip(c: Context) {
   const [head, tail] = new URL('https://[' + address + ']/').hostname.slice(1, -1).split('::');
   const left = head ? head.split(':') : [],
     right = tail ? tail.split(':') : [];
-  return [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right].slice(0, 4).join(':');
+  const padding = Array.from({ length: 8 - left.length - right.length }, () => '0');
+  return [...left, ...padding, ...right].slice(0, 4).join(':');
 }
 export const lang = (c: Context) => (c.req.query('lang') === 'tr' ? 'tr' : 'en');
 export const t = (c: Context) => (en: string, tr: string) => (lang(c) === 'tr' ? tr : en);
@@ -253,36 +254,75 @@ export const button = (text: string, action = '', secondary = false) =>
   `<button class="${secondary ? 'secondary' : ''}" name="action" value="${action}">${esc(text)}</button>`;
 export const input = (key: string, label: string, value = '', attrs = 'required') =>
   `<label>${esc(label)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
+function portalName(c: Context, surface: Surface) {
+  const tr = t(c);
+  if (surface === 'admin') return tr('Admin Portal', 'Platform Yönetimi');
+  if (surface === 'management') return tr('Management Portal', 'Yönetim Paneli');
+  return '';
+}
+const portalPages = {
+  admin: ['/', '/signin', '/verify', '/inbox', '/reviews', '/customers', '/promotions', '/diagnostics'],
+  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help'],
+} as const;
+function languageLink(c: Context, surface: Surface) {
+  if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
+  const alternate = t(c)('tr', 'en');
+  if (c.req.method !== 'GET') {
+    const target = ['/access', '/verify'].includes(c.req.path) ? '/verify' : '/';
+    return target + '?lang=' + alternate;
+  }
+  const path = portalPages[surface].find((route) => route === c.req.path) ?? '/';
+  const params = new URL(c.req.url).searchParams;
+  params.set('lang', alternate);
+  return path + '?' + params;
+}
+function accountNav(c: Context, surface: Surface, user?: Actor) {
+  if (!user) return '';
+  const tr = t(c);
+  return (
+    link(c, '/', tr('Overview', 'Genel bakış')) +
+    (surface === 'admin' ? '' : link(c, '/help', tr('Guide', 'Rehber'))) +
+    form(c, '/logout', button(tr('Sign out', 'Çıkış yap'), '', true), user)
+  );
+}
 export function page(c: Context, surface: Surface, title: string, content: string, user?: Actor, entry = false) {
   const tr = lang(c) === 'tr',
     translate = t(c);
-  const name =
-    surface === 'admin'
-      ? translate('Admin Portal', 'Platform Yönetimi')
-      : surface === 'management'
-        ? translate('Management Portal', 'Yönetim Paneli')
-        : '';
-  const params = new URLSearchParams(c.req.method === 'GET' ? new URL(c.req.url).search : '');
-  params.set('lang', tr ? 'en' : 'tr');
-  const alternate =
-    surface === 'site'
-      ? tr
-        ? '/contact.html'
-        : '/iletisim.html'
-      : (c.req.method === 'GET' ? c.req.path : ['/access', '/verify'].includes(c.req.path) ? '/verify' : '/') +
-        '?' +
-        params;
-  const nav = user
-    ? link(c, '/', translate('Overview', 'Genel bakış')) +
-      (surface === 'admin' ? '' : link(c, '/help', translate('Guide', 'Rehber'))) +
-      form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user)
-    : '';
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(surface === 'site' ? (tr ? '/tr.html' : '/') : url(c, '/'))}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
+  const name = portalName(c, surface);
+  const alternate = languageLink(c, surface);
+  const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
+  const nav = accountNav(c, surface, user);
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
-  return (
-    head +
-    `<main id="main" tabindex="-1">${entry ? `<div class="entry"><div>${main}</div></div>` : main}</main></body></html>`
-  );
+  const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
+  return head + `<main id="main" tabindex="-1">${contentHtml}</main></body></html>`;
+}
+function errorMessage(c: Context, code: number) {
+  const tr = t(c);
+  switch (code) {
+    case 429:
+      return tr('Too many requests. Please wait before trying again.', 'Çok fazla istek. Lütfen bekleyip tekrar deneyin.');
+    case 409:
+      return tr('This record has changed. Reload it to continue.', 'Kayıt değişti. Devam etmek için tekrar açın.');
+    case 503:
+      return tr(
+        'Service unavailable. Check the saved result before retrying.',
+        'Hizmete ulaşılamıyor. Tekrarlamadan önce sonucu kontrol edin.'
+      );
+    case 401:
+      return tr('Sign in to continue.', 'Devam etmek için giriş yapın.');
+    default:
+      return tr('Check the fields and your access.', 'Alanları ve yetkinizi kontrol edin.');
+  }
+}
+function returnPath(c: Context, surface: Surface, signIn: boolean) {
+  if (surface === 'site') return t(c)('/contact.html', '/iletisim.html');
+  if (!signIn) return '/';
+  const ticket = c.req.query('id') ?? '';
+  const intent = c.req.query('plan') ?? '';
+  if (surface === 'admin' && /^[\w-]{24}$/u.test(ticket)) return '/signin?ticket=' + ticket;
+  if (surface === 'management' && Object.hasOwn(PLANS, intent)) return '/signin?plan=' + intent;
+  return '/signin';
 }
 export function protect(app: Hono, surface: Surface) {
   const host = new URL(origins[surface]).host;
@@ -291,44 +331,16 @@ export function protect(app: Hono, surface: Surface) {
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
     const signIn = surface !== 'site' && (code === 401 || code === 403);
-    const ticket = c.req.query('id') ?? '';
-    const intent = c.req.query('plan') ?? '';
-    const message =
-      code === 429
-        ? tr('Too many requests. Please wait before trying again.', 'Çok fazla istek. Lütfen bekleyip tekrar deneyin.')
-        : code === 409
-          ? tr('This record has changed. Reload it to continue.', 'Kayıt değişti. Devam etmek için tekrar açın.')
-          : code === 503
-            ? tr(
-                'Service unavailable. Check the saved result before retrying.',
-                'Hizmete ulaşılamıyor. Tekrarlamadan önce sonucu kontrol edin.'
-              )
-            : code === 401
-              ? tr('Sign in to continue.', 'Devam etmek için giriş yapın.')
-              : tr('Check the fields and your access.', 'Alanları ve yetkinizi kontrol edin.');
+    const trace = current();
+    const reference = trace ? `<p><code>${trace.id}</code></p>` : '';
+    const label = signIn ? tr('Sign in', 'Giriş yap') : tr('Return', 'Geri dön');
     return c.html(
       page(
         c,
         surface,
         tr('Action needs attention', 'İşlem tamamlanamadı'),
-        `<p role="alert">${message}</p>${current() ? '<p><code>' + current()!.id + '</code></p>' : ''}` +
-          link(
-            c,
-            surface === 'site'
-              ? lang(c) === 'tr'
-                ? '/iletisim.html'
-                : '/contact.html'
-              : signIn
-                ? '/signin' +
-                  (surface === 'admin' && /^[\w-]{24}$/u.test(ticket)
-                    ? '?ticket=' + ticket
-                    : surface === 'management' && Object.hasOwn(PLANS, intent)
-                      ? '?plan=' + intent
-                      : '')
-                : '/',
-            signIn ? tr('Sign in', 'Giriş yap') : tr('Return', 'Geri dön'),
-            true
-          )
+        `<p role="alert">${errorMessage(c, code)}</p>${reference}` +
+          link(c, returnPath(c, surface, signIn), label, true)
       ),
       code as 422
     );

@@ -16,7 +16,7 @@ node --import tsx --input-type=module -e '
   process.stdout.write(JSON.stringify(portalFiles()));
 ' > "$out/portal-assets.json"
 for entry in journey journey-bulletin staging-capacity; do
-  node_modules/.bin/esbuild "scripts/$entry.ts" --bundle --define:PACKAGED_PORTAL=true --define:PRIVATE_JOURNEY=true \
+  node_modules/.bin/esbuild "scripts/$entry.ts" --bundle --define:import.meta.packagedPortal=true --define:import.meta.privateJourney=true \
     --format=esm --platform=node --target=node22 --outfile="$out/$entry.mjs"
   node --check "$out/$entry.mjs"
 done

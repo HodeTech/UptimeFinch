@@ -5,7 +5,7 @@ set -euo pipefail
 (cd /package && sha256sum --strict --check SHA256SUMS)
 umask 077
 node /package/staging-capacity.mjs sample /state > sample.json
-test -s sample.json
+[[ -s sample.json ]]
 fixture=f-00000000000000000000000000000001
 mkdir -p data/journey/customer/bulletin/public
 reader=(node --disable-warning=ExperimentalWarning --max-old-space-size=64 --permission
@@ -46,14 +46,14 @@ if (process.env.ROUND==='2') await check('bulletin','env-f-000000000000000000000
 JS
   kill -TERM "$server"
   wait "$server"
-  test ! -e /run/uptimefinch-journey/management.sock
-  test -s data/journey/operator-1.json
+  [[ ! -e /run/uptimefinch-journey/management.sock ]]
+  [[ -s data/journey/operator-1.json ]]
   "${reader[@]}" --input-type=module -e '
     import { readFileSync } from "node:fs";
     import assert from "node:assert/strict";
     assert.throws(() => readFileSync("data/journey/operator-1.json"), {code:"ERR_ACCESS_DENIED"});
     assert.throws(() => readFileSync("data/journey/customer/registry.sqlite"), {code:"ERR_ACCESS_DENIED"});'
-  test -s data/journey/customer/registry.sqlite
+  [[ -s data/journey/customer/registry.sqlite ]]
   if [[ "$round" == 1 ]]; then
     node --disable-warning=ExperimentalWarning /package/journey-bulletin.mjs enroll "$fixture" >/dev/null
     sha256sum data/journey/*.key data/journey/operator-*.json > before

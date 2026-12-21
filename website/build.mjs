@@ -16,7 +16,8 @@ const release = process.argv.includes('--release');
 if (release && journey) throw new Error('Choose one destination');
 const accounts = journey || release;
 const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
-const destination = release ? '../artifacts/release-site' : journey ? '../artifacts/journey-site' : 'dist';
+const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
+const destination = release ? '../artifacts/release-site' : previewDestination;
 if (release) rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
 for (const file of ['assets', 'site.css', 'site.js', 'pages.css', 'pages.js']) cpSync(file, `${destination}/${file}`, { recursive: true });
@@ -45,13 +46,14 @@ function header(t, tr, page) {
     ['pricing', t('Pricing', 'Fiyatlar')],
     ['faq', t('FAQ', 'SSS')],
   ];
+  const contactCurrent = page==='contact' ? ' aria-current="page"' : '';
   return `<a class="skip" href="#main">${t('Skip to content', 'İçeriğe geç')}</a>
   <header class="mast wrap${accounts?' with-account':''}">
     <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${accounts ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
       ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
-      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','İletişim')}</a>
+      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${t('Get in touch','İletişim')}</a>
     </nav>
     <div class="actions">
       <details class="language">
@@ -61,7 +63,7 @@ function header(t, tr, page) {
         </div>
       </details>
       ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
-        `<a class="button compact" href="${urls.contact}"${page==='contact'?' aria-current="page"':''}>${t('Get in touch','Bize ulaşın')}</a>`}
+        `<a class="button compact" href="${urls.contact}"${contactCurrent}>${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
   </header>`;
@@ -156,6 +158,7 @@ function render(tr, page) {
       t('Download the UptimeFinch logo and explore the visual identity.', 'UptimeFinch logosunu indirin ve görsel kimliği inceleyin.')],
   }[page];
   const interior = !['home', 'brand'].includes(page);
+  const canonical = page === 'home' && !tr ? '' : urls[page];
   return `<!doctype html>
 <html lang="${lang}" id="top">
 <head>
@@ -164,7 +167,7 @@ function render(tr, page) {
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
   <meta name="theme-color" content="#fffaef">
-  ${release?`<link rel="canonical" href="https://uptimefinch.com/${page==='home'&&!tr?'':urls[page]}">`:'<meta name="robots" content="noindex">'}
+  ${release?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">

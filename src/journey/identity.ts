@@ -23,9 +23,13 @@ export function address(value: string) {
   ensure(!result.endsWith('@finch.test'));
   return result;
 }
+function errorCode(status: number) {
+  if (status === 403) return 'scope';
+  if (status === 409) return 'conflict';
+  return 'invalid';
+}
 export function ensure(value: unknown, status = 422): asserts value {
-  if (!value)
-    throw new AppError(status, status === 403 ? 'scope' : status === 409 ? 'conflict' : 'invalid', 'Check this step.');
+  if (!value) throw new AppError(status, errorCode(status), 'Check this step.');
 }
 export function label(value: string, limit = 100) {
   ensure(value.trim() && value.length <= limit && !/[<>\p{Cc}\p{Cf}]/u.test(value));
@@ -220,7 +224,8 @@ export class Identity {
       return this.db.transaction(() => {
         const fresh = this.account(current.id);
         ensure(fresh.password === current.password, 401);
-        return this.rotate(fresh.id, fresh.factor ? 'login' : fresh.verified ? 'enroll' : 'email');
+        if (fresh.factor) return this.rotate(fresh.id, 'login');
+        return this.rotate(fresh.id, fresh.verified ? 'enroll' : 'email');
       });
     }
     ensure(plan(profile.plan) && profile.catalog === PLAN_CATALOG && profile.zone.length < 80);

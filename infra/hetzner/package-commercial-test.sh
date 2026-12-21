@@ -17,8 +17,9 @@ node --import tsx --input-type=module -e '
   process.stdout.write(JSON.stringify(portalFiles()));
 ' > "$stage/portal-assets.json"
 build() {
-  node_modules/.bin/esbuild "$1" --bundle --define:PACKAGED_PORTAL=true --format=esm --platform=node --target=node22 --outfile="$stage/$2.mjs"
-  node --check "$stage/$2.mjs"
+  local entry=$1 output=$2
+  node_modules/.bin/esbuild "$entry" --bundle --define:import.meta.packagedPortal=true --format=esm --platform=node --target=node22 --outfile="$stage/$output.mjs"
+  node --check "$stage/$output.mjs"
 }
 build src/server.ts management
 build src/platform-server.ts workforce

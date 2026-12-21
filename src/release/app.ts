@@ -58,12 +58,18 @@ export function portals(store: Store, metrics?: Telemetry) {
           )
           .join('');
         const contact = actor.roles.some((r) => ['sales', 'support', 'integrations'].includes(r));
+        const diagnosticCard = metrics && actor.roles.includes('operations')
+          ? `<section><h2>${tr('Diagnostics', 'Tanılama')}</h2><p>${tr('Requests, queues and errors', 'İstekler, kuyruklar ve hatalar')}</p>${link(c, '/diagnostics', tr('Service health', 'Sistem sağlığı'), true)}</section>`
+          : '';
+        const inboxCard = contact
+          ? `<section><h2>${tr('Contact requests', 'İletişim talepleri')}</h2><p>${tr('Review new messages, assign an owner and follow up.', 'Yeni mesajları inceleyin, üstlenin ve takip edin.')}</p>${link(c, '/inbox', tr('Open inbox', 'Mesajları aç'), true)}</section>`
+          : '';
         return c.html(
           page(
             c,
             surface,
             tr('Operations', 'Operasyonlar'),
-            `<div class="grid">${cards}${metrics && actor.roles.includes('operations') ? `<section><h2>${tr('Diagnostics', 'Tanılama')}</h2><p>${tr('Requests, queues and errors', 'İstekler, kuyruklar ve hatalar')}</p>${link(c, '/diagnostics', tr('Service health', 'Sistem sağlığı'), true)}</section>` : ''}${contact ? `<section><h2>${tr('Contact requests', 'İletişim talepleri')}</h2><p>${tr('Review new messages, assign an owner and follow up.', 'Yeni mesajları inceleyin, üstlenin ve takip edin.')}</p>${link(c, '/inbox', tr('Open inbox', 'Mesajları aç'), true)}</section>` : ''}</div>`,
+            `<div class="grid">${cards}${diagnosticCard}${inboxCard}</div>`,
             actor
           )
         );

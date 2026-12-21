@@ -137,9 +137,7 @@ function directory(
   s: StaffSession,
   ui: View,
   send: Send,
-  query: string,
-  filter: string,
-  after: string
+  { query, filter, after }: { query: string; filter: string; after: string }
 ) {
   const { t, link, lang } = ui;
   const options = {
@@ -220,6 +218,38 @@ function support(ops: Operations, s: StaffSession, ui: View, send: Send, offset:
       .join('') + pageLinks(ui, '/office?tab=support', offset, queue.length > 25)
   );
 }
+function reviewSeat(desk: Desk, ops: Operations, request: string, action: string, actor: string, grantId: string) {
+  ensure(ops.needsWitness(ops.pending(request)), 403);
+  if (action === 'seat-propose') {
+    desk.db.run('INSERT OR REPLACE INTO seat_reviews VALUES(?,?,?,?)', [
+      request,
+      actor,
+      grantId,
+      desk.now + 15 * minute,
+    ]);
+    return;
+  }
+  const r = desk.db.get<{ actor: string; grant_id: string }>(
+    'SELECT * FROM seat_reviews WHERE request=? AND expires>?',
+    [request, desk.now]
+  );
+  ensure(
+    action === 'seat-confirm' &&
+      r &&
+      desk.has(r.actor, 'review') &&
+      desk.access.matchesGrant(r.actor, r.grant_id, PLATFORM_SCOPE, 'org_admin'),
+    403
+  );
+  desk.db.run('INSERT OR REPLACE INTO witnessed_seats VALUES(?,?,?,?,?)', [
+    request,
+    r.actor,
+    r.grant_id,
+    actor,
+    grantId,
+  ]);
+  ops.witness(request, r.actor, actor);
+}
+
 export function portfolio(ops: Operations, desk: Desk) {
   ops.db.raw.function('uf_search', { deterministic: true }, (value) => searchKey(String(value)));
   desk.db.exec(
@@ -308,13 +338,11 @@ export function portfolio(ops: Operations, desk: Desk) {
                 'SELECT actor FROM seat_reviews WHERE request=? AND expires>?',
                 [r.request, desk.now]
               );
-              const button = prior
-                ? desk.has(s.userId, 'approve') && prior.actor !== s.userId
-                  ? send('seat-confirm', t('Approve', 'Onayla'), hidden('request', r.request))
-                  : ''
-                : desk.has(s.userId, 'review')
-                  ? send('seat-propose', t('Recommend', 'Öner'), hidden('request', r.request))
-                  : '';
+              let button = '';
+              if (prior && desk.has(s.userId, 'approve') && prior.actor !== s.userId)
+                button = send('seat-confirm', t('Approve', 'Onayla'), hidden('request', r.request));
+              else if (!prior && desk.has(s.userId, 'review'))
+                button = send('seat-propose', t('Recommend', 'Öner'), hidden('request', r.request));
               return `<section><h2>${esc(ops.apps.get(r.id).domain)} · ${roleNames(ui)[r.role]}</h2><p>${esc(r.email)} · ${ui.time(r.expires)}</p>${button}</section>`;
             })
             .join('');
@@ -332,16 +360,11 @@ export function portfolio(ops: Operations, desk: Desk) {
             pageLinks(ui, path, offset, history.length > 25) +
             '</section>';
         } else
-          html = directory(
-            ops,
-            tab,
-            s,
-            ui,
-            send,
-            (c.req.query('q') ?? '').slice(0, 100),
-            c.req.query('filter') ?? 'all',
-            c.req.query('after') ?? ''
-          );
+          html = directory(ops, tab, s, ui, send, {
+            query: (c.req.query('q') ?? '').slice(0, 100),
+            filter: c.req.query('filter') ?? 'all',
+            after: c.req.query('after') ?? '',
+          });
         if (tab === 'finance' && !c.req.query('id')) {
           const issues = ops.db.all<{ at: number; reason: string; digest: string }>(
             `SELECT d.* FROM discrepancies d WHERE NOT EXISTS
@@ -384,35 +407,7 @@ export function portfolio(ops: Operations, desk: Desk) {
         const request = f('request'),
           version = Number(f('version'));
         if (tab === 'seats') {
-          ensure(ops.needsWitness(ops.pending(request)), 403);
-          if (action === 'seat-propose')
-            desk.db.run('INSERT OR REPLACE INTO seat_reviews VALUES(?,?,?,?)', [
-              request,
-              actor,
-              grant.id,
-              desk.now + 15 * minute,
-            ]);
-          else {
-            const r = desk.db.get<{ actor: string; grant_id: string }>(
-              'SELECT * FROM seat_reviews WHERE request=? AND expires>?',
-              [request, desk.now]
-            );
-            ensure(
-              action === 'seat-confirm' &&
-                r &&
-                desk.has(r.actor, 'review') &&
-                desk.access.matchesGrant(r.actor, r.grant_id, PLATFORM_SCOPE, 'org_admin'),
-              403
-            );
-            desk.db.run('INSERT OR REPLACE INTO witnessed_seats VALUES(?,?,?,?,?)', [
-              request,
-              r.actor,
-              r.grant_id,
-              actor,
-              grant.id,
-            ]);
-            ops.witness(request, r.actor, actor);
-          }
+          reviewSeat(desk, ops, request, action, actor, grant.id);
         } else if (tab === 'trial' && action === 'adjust') {
           ensure(f('deadline').endsWith('Z'));
           ops.billing.propose(f('id'), version, Date.parse(f('deadline')), actor, f('reason'));
