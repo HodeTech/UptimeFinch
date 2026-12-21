@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Consistent, read-only SQLite source. Use an empty root-controlled destination."""
+from contextlib import closing
 import os
 import pathlib
 import sqlite3
@@ -9,13 +10,15 @@ import sys
 directory = os.stat(".")
 if len(sys.argv) != 1 or directory.st_uid != 0 or directory.st_mode & 0o077:
     raise SystemExit("Expected a private root-owned working directory and no arguments")
-target = pathlib.Path("platform.sqlite")
-target.touch(mode=0o600, exist_ok=False)
-source = sqlite3.connect("file:/var/lib/uf-writer/platform.sqlite?mode=ro", uri=True, timeout=5)
-dest = sqlite3.connect("platform.sqlite")
-try:
+if os.path.lexists("platform.sqlite"):
+    raise FileExistsError("Destination already exists")
+
+
+def copy_and_verify(source, dest):
     source.backup(dest, pages=512, sleep=0.1)
     dest.execute("PRAGMA trusted_schema=OFF")
+    if dest.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+        raise ValueError("Snapshot must be self-contained")
     baseline = dest.execute("SELECT name FROM schema_migrations WHERE version=1").fetchall()
     authority = dest.execute("SELECT id,length(stamp) FROM authority").fetchall()
     if baseline != [("finch-release",)] or authority != [(1,64)]:
@@ -28,6 +31,16 @@ try:
         raise ValueError("Snapshot integrity check failed")
     if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
         raise ValueError("Snapshot references failed")
+
+
+# Publish only after closing the validated copy. A failed or interrupted attempt
+# must never appear under the name used by restic and recovery.
+partial = pathlib.Path(".partial.sqlite")
+partial.touch(mode=0o600, exist_ok=False)
+try:
+    with closing(sqlite3.connect("file:/var/lib/uf-writer/platform.sqlite?mode=ro", uri=True, timeout=5)) as original, \
+            closing(sqlite3.connect(".partial.sqlite")) as output:
+        copy_and_verify(original, output)
+    os.link(".partial.sqlite", "platform.sqlite")
 finally:
-    dest.close()
-    source.close()
+    partial.unlink()

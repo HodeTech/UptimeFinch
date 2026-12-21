@@ -63,3 +63,5 @@ Final S3 follow-up. Snapshot verification now requires all operational tables in
 ## PR 2 follow-up
 
 GitHub Actions passed at 8eebd6d. The separate SonarCloud check requested corrections. Restricted database backup and recovery to fixed names in private directories, changed the public language lookup to select a supported code, and corrected reliability diagnostics in the regression entry points. Added Linux checks for refusal to overwrite previous files, backup ownership, restoration and the prepared database, plus reader checks for disabled languages and an inconsistent language list. Local checks passed on 226 tests and the packaged offline exercise. Recheck [the current PR checks](https://github.com/HodeTech/UptimeFinch/pull/2/checks) before merging. No host changes.
+
+The first follow-up review of 928ae72 found that failed validation could leave a pre-release copy under the final filename. Publish a self-contained copy only after validation and close. The Linux exercise now requires failure to leave no final file. All five locale checks verify both the document language and translated text. The 12 workspace tests and the packaged Linux exercise passed.

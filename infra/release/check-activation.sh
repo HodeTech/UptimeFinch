@@ -35,7 +35,7 @@ mkdir /var/lib/uf-writer /var/backups/uptimefinch
 touch /var/lib/uf-writer/platform.sqlite
 mkdir -m 0700 /tmp/invalid
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
-[[ -f /tmp/invalid/platform.sqlite ]]
+[[ ! -e /tmp/invalid/platform.sqlite && ! -e /tmp/invalid/.partial.sqlite ]]
 cp /recovery/database /var/lib/uf-writer/platform.sqlite
 prior=/opt/uptimefinch/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 mkdir "$prior"

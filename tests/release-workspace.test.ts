@@ -170,9 +170,11 @@ test('permission checks, complete visible languages, atomic publication and inde
   assert.equal((await post('6', 'remove', { principal: other.principal })).status, 303);
   assert.equal((await other.get('/page?id=' + id)).status, 403);
   assert.ok(publishOne(store, dir));
+  const rendered = { en: 'Impact &lt;b&gt;here&lt;/b&gt;', tr: item.text_tr, de: 'Störung', fr: item.text_fr, es: 'Interrupción' };
   for (const l of locales) {
     const text = await (await read.request(url + '?lang=' + l)).text();
-    assert.ok(text.includes('lang="' + l + '"'));
+    assert.ok(text.includes('<html lang="' + l + '">'));
+    assert.ok(text.includes('<p>' + rendered[l] + '</p>'));
     assert.doesNotMatch(text, /undefined|<b>here/u);
   }
   advance(day / 2);
