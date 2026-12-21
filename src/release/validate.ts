@@ -49,6 +49,7 @@ try {
       )
       .get()
   );
+  check(db.prepare('SELECT 1 FROM sender_control WHERE id=1 AND length(anchor)=64').get());
   for (const invalid of [
     `SELECT 1 FROM enrollment m LEFT JOIN destination d USING(generation) WHERE
      (m.withdrawn IS NULL AND (d.sealed IS NULL OR m.lookup IS NULL OR m.manage IS NULL OR NOT EXISTS(SELECT 1 FROM preference v WHERE v.generation=m.generation))) OR
@@ -56,7 +57,9 @@ try {
     `SELECT 1 FROM preference v JOIN enrollment m USING(generation) JOIN page_identity i ON i.page=m.page
       WHERE v.boundary>i.visible OR EXISTS (SELECT value FROM json_each(v.choices,'$.keys') EXCEPT SELECT publicKey FROM service WHERE page=m.page)`,
     `SELECT 1 FROM delivery_intent j JOIN pages p ON p.id=j.page LEFT JOIN usage_entry u ON u.intent=j.id WHERE j.domain<>p.domain OR
-     (j.state IN ('submitting','uncertain','submitted','confirmed','abandoned') AND u.intent IS NULL)
+     ((j.state IN ('submitting','uncertain','submitted','confirmed') OR j.accepted IS NOT NULL
+       OR (j.state='abandoned' AND j.reason IS NOT 'adjusted')) AND u.intent IS NULL)
+     OR (j.reason='adjusted' AND (j.state<>'abandoned' OR j.canceled IS NULL OR j.accepted IS NOT NULL OR u.intent IS NOT NULL))
      OR (u.intent IS NOT NULL AND (u.domain<>j.domain OR u.accepted IS NOT j.accepted))
      OR (j.state IN ('pending','held','leased') AND j.generation IS NOT NULL AND NOT EXISTS
       (SELECT 1 FROM enrollment m WHERE m.generation=j.generation AND m.page=j.page AND m.binding=j.binding AND m.withdrawn IS NULL))`,

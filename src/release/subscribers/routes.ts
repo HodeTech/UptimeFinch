@@ -22,7 +22,7 @@ import {
   type Choices,
   type PageInfo,
 } from './consent.ts';
-import { Journal, proof, reconcile } from './journal.ts';
+import { applyRemoval, senderMatches, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
 import { feedback, type Feedback } from './ledger.ts';
 import { copy, fields, screen, style, summary } from './views.ts';
 export { origin };
@@ -165,18 +165,19 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
     app.post('/' + action, async (c) => {
       const f = await body(c, 2048),
         j = getJournal();
+      let receipt: Withdrawal;
       const oneClick = action === 'unsubscribe' && !c.req.header('origin');
       if (oneClick) {
         strict(f, ['List-Unsubscribe']);
         check(field(f, 'List-Unsubscribe') === 'One-Click' && c.req.queries('proof')?.length === 1, 403);
-        j.revoke('one-click', sha256Hex(c.req.query('proof')!));
+        receipt = j.revoke('one-click', sha256Hex(c.req.query('proof')!));
       } else {
         strict(f, ['csrf']);
         const { csrf, digest } = session(c, j, action);
         check(safeEqualText(field(f, 'csrf'), csrf), 403);
-        j.revoke(action, digest);
+        receipt = j.revoke(action, digest);
       }
-      if (store && !held()) reconcile(store, j);
+      if (store && !held()) applyRemoval(store, j, receipt);
       return oneClick ? c.body(null, 204) : c.redirect(path('removed', language(c)), 303);
     });
   }
@@ -188,6 +189,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     check(
       !held() &&
         store.config.subscribers &&
+        senderMatches(store) &&
         !store.config.subscribers.paused &&
         !store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL'),
       503

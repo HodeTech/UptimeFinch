@@ -20,6 +20,7 @@ CREATE TRIGGER witness_removal AFTER INSERT ON revocation BEGIN INSERT INTO prog
 CREATE TRIGGER witness_suppression AFTER INSERT ON suppression BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
 CREATE TRIGGER witness_bounce AFTER INSERT ON bounce BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
 CREATE TRIGGER witness_access AFTER INSERT ON capability BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
+CREATE TABLE last_handoff(id INTEGER PRIMARY KEY CHECK(id=1),token TEXT NOT NULL);
 CREATE TABLE pace(token TEXT PRIMARY KEY,at INTEGER);
 CREATE INDEX pace_window ON pace(at);
 `,
@@ -145,7 +146,22 @@ function apply(store: Store, item: Withdrawal) {
     item.at,
     now,
   ]);
-  db.run('UPDATE sender_control SET cursor=?', [item.seq]);
+  db.run('DELETE FROM report_consent WHERE generation=?', [item.generation]);
+}
+export function applyRemoval(store: Store, journal: Journal, item: Withdrawal) {
+  // Process this receipt immediately even when older batches are draining. Only
+  // sequential replay advances the durable cursor.
+  if (!reconcile(store, journal)) store.db.transaction(() => apply(store, item));
+}
+export function senderIdentity(store: Store) {
+  const s = store.config.subscribers!;
+  return [s.account, s.region, s.from].join('/');
+}
+export function senderMatches(store: Store) {
+  const state = store.db.get<{ sender: string | null; accounting: number }>(
+    'SELECT sender,accounting FROM sender_control'
+  );
+  return !state?.accounting && (!store.config.subscribers || !state?.sender || state.sender === senderIdentity(store));
 }
 function witness(store: Store, journal: Journal) {
   const last = journal.db.get<{ token: string }>('SELECT token FROM progress ORDER BY rowid DESC LIMIT 1');
@@ -157,10 +173,17 @@ export function reconcile(store: Store, journal: Journal) {
     journal.current();
     const { db } = store;
     const anchor = store.hash('subscriber-journal', journal.anchor);
-    const state = db.get<{ anchor: string; cursor: number; witness: string | null }>('SELECT * FROM sender_control');
+    const state = db.get<{ anchor: string; cursor: number; witness: string | null; handoff: string | null }>(
+      'SELECT * FROM sender_control'
+    );
     if (!state) db.run('INSERT INTO sender_control(id,anchor) VALUES(1,?)', [anchor]);
     else check(state.anchor === anchor, 503);
     if (state?.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
+    if (store.config.subscribers)
+      db.run('UPDATE sender_control SET sender=? WHERE sender IS NULL', [senderIdentity(store)]);
+    // A newer handoff outside this checkpoint requires offline accounting.
+    const latest = journal.db.get<{ token: string }>('SELECT token FROM last_handoff')?.token;
+    if ((state?.handoff ?? undefined) !== latest) db.run('UPDATE sender_control SET accounting=1');
     const cursor = state?.cursor ?? 0;
     const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;
     check(head >= cursor, 503);
@@ -170,6 +193,7 @@ export function reconcile(store: Store, journal: Journal) {
       for (const [index, row] of batch.entries()) {
         check(row.seq === cursor + index + 1, 503);
         apply(store, row);
+        db.run('UPDATE sender_control SET cursor=?', [row.seq]);
       }
     });
     return cursor + batch.length === head;
@@ -178,7 +202,7 @@ export function reconcile(store: Store, journal: Journal) {
 // Journal changes (including removal capabilities and pacing) commit first. The
 // independent process never takes a platform lock. No provider I/O in either transaction.
 export function guarded<T>(store: Store, journal: Journal, fn: () => T) {
-  check(reconcile(store, journal), 503);
+  check(reconcile(store, journal) && senderMatches(store), 503);
   return store.db.transaction(() =>
     journal.db.transaction(() => {
       journal.current();

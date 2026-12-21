@@ -38,6 +38,15 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     check(user.roles.includes('operations'), 403);
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
+      subscriber_registry_hold: tr('Subscriber journal or sender on hold', 'Abonelik günlüğü veya gönderici beklemede'),
+      subscriber_uncertain: tr('Uncertain submissions', 'Belirsiz gönderimler'),
+      subscriber_quarantined: tr('Unmatched receipts', 'Eşleşmeyen makbuzlar'),
+      subscriber_accepted: tr('Subscriber emails accepted', 'Kabul edilen abone iletileri'),
+      subscriber_withdrawals: tr('Removal receipts', 'Çıkış makbuzları'),
+      subscriber_complaints: tr('Subscriber complaints', 'Abone şikâyetleri'),
+      subscriber_delivered: tr('Confirmed deliveries', 'Doğrulanmış teslimatlar'),
+      subscriber_queue_seconds: tr('Oldest subscriber job (s)', 'En eski abone işi (sn)'),
+      subscriber_reconcile_seconds: tr('Oldest unresolved submission (s)', 'En eski belirsiz gönderim (sn)'),
       mail_queued: tr('Queued messages', 'Sıradaki e-postalar'),
       mail_retrying: tr('Retrying messages', 'Yeniden denenen e-postalar'),
       mail_unconfirmed: tr('Unconfirmed messages', 'Teslimi belirsiz e-postalar'),

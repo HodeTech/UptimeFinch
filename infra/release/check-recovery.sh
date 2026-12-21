@@ -33,12 +33,14 @@ db = sqlite3.connect("/var/lib/uf-writer/platform.sqlite")
 assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 with db:
     db.execute("INSERT INTO principals VALUES('staff','admin','staff@example.test','unused',0)")
-    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','example.net','status.example.net','{}','submitted','unused',1)")
+    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','pending.net','status.pending.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
     db.execute("INSERT INTO trial_history VALUES('trial-id','example.org',100)")
     db.execute("INSERT INTO platforms VALUES('example.org','staff','team',1296000100,1382400100)")
     db.execute("INSERT INTO grants VALUES('example.org','expired','staff',1,NULL,1382400100)")
+    db.execute('''INSERT INTO delivery_intent(id,domain,page,binding,challenge,due,created,expires,state,reason,canceled,started)
+        SELECT 'adjusted',domain,page,binding,'adjusted',1,1,2,'abandoned','adjusted',3,1 FROM delivery_intent LIMIT 1''')
     db.execute("INSERT INTO letters(id,state) VALUES('previous','held')")
 db.close()
 SQL
@@ -93,6 +95,8 @@ for statement in [
     "UPDATE promotions SET amount=2",
     "UPDATE grants SET promotion=NULL",
     "UPDATE notices SET service='Missing'",
+    "DELETE FROM sender_control",
+    "UPDATE delivery_intent SET reason='permanent' WHERE id='adjusted'",
     "UPDATE destination SET sealed='broken'",
     "UPDATE contacts SET body='broken'",
     "UPDATE schema_migrations SET name='wrong' WHERE version=1",
@@ -130,7 +134,7 @@ assert subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL).ret
 output = sqlite3.connect("prepared/platform.sqlite")
 assert output.execute("SELECT dirty FROM pages WHERE id='pending-page'").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM destination").fetchone() == (0,)
-assert output.execute("SELECT count(*) FROM enrollment WHERE withdrawn IS NOT NULL AND lookup IS NULL").fetchone() == (1,)
+assert output.execute("SELECT count(*) FROM enrollment WHERE withdrawn IS NOT NULL AND lookup IS NULL").fetchone() == (2,)
 assert output.execute("SELECT count(*) FROM sender_control WHERE paused IS NOT NULL").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM challenges").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM contacts").fetchone() == (1,)

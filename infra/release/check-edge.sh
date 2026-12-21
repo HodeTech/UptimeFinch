@@ -15,7 +15,7 @@ install -d -o 1202 -g 1302 -m 0750 /run/uf-reader
 install -d -o 1201 -g 1301 -m 0700 /run/uf-subscriber /tmp/credentials /var/lib/uf-writer /var/lib/uf-journal
 install -d -o 1201 -g 1303 -m 2750 /tmp/public
 install -d -o 1203 -g 1203 -m 0700 /tmp/edge
-printf '["status.example.com"]\n' >/tmp/hosts.json
+printf '["status.example.com","status.example.net"]\n' >/tmp/hosts.json
 cp /tmp/hosts.json /tmp/credentials/
 # Generate the test workforce CA and one client credential in this isolated tmpfs only.
 umask 077
@@ -72,7 +72,7 @@ python3 -I /fixture/check-admin.py </tmp/edge.json
 python3 -I - <<'LIMIT'
 import json
 with open("/tmp/edge.json") as config:
-    assert json.dumps(json.load(config)).count('"max_size": 180000') == 5
+    assert json.dumps(json.load(config)).count('"max_size": 180000') == 6
 LIMIT
 if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 \
   --cacert "$ca" -H "X-UF-Client: $fingerprint" https://admin.uptimefinch.com/signin -o /tmp/result 2>/tmp/denial; then

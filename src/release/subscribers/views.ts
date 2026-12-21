@@ -68,6 +68,27 @@ const strings = {
     'Si la demande est admissible, un lien de confirmation sera envoyé par e-mail.',
     'Si procede, recibirás un enlace de confirmación por correo.',
   ],
+  afterConfirmation: [
+    'Keep these links to manage your subscription after confirmation.',
+    'Doğrulamadan sonra aboneliğinizi yönetmek için bu bağlantıları saklayın.',
+    'Bewahren Sie diese Links auf, um Ihr Abonnement nach der Bestätigung zu verwalten.',
+    'Conservez ces liens pour gérer votre abonnement après confirmation.',
+    'Guarda estos enlaces para gestionar tu suscripción después de confirmarla.',
+  ],
+  inactive: [
+    'No active alerts for this selection',
+    'Bu seçim için etkin bildirim yok',
+    'Keine aktiven Meldungen für diese Auswahl',
+    'Aucune alerte active pour cette sélection',
+    'No hay avisos activos para esta selección',
+  ],
+  invalidEdit: [
+    'Choose services and at least one alert type.',
+    'Hizmetleri ve en az bir bildirim türünü seçin.',
+    'Dienste und mindestens einen Meldungstyp auswählen.',
+    'Choisissez les services et au moins un type d’alerte.',
+    'Elige servicios y al menos un tipo de aviso.',
+  ],
   preferences: [
     'Email preferences',
     'E-posta tercihleri',
@@ -171,7 +192,7 @@ export function copy(l: Language) {
   >;
 }
 export const style = `
-*{box-sizing:border-box}body{font:1rem/1.5 system-ui,sans-serif;color:#19392e;background:#f3f7f5;margin:0}main{max-width:36rem;margin:clamp(1rem,5vw,4rem) auto;padding:0 1rem;overflow-wrap:anywhere}article{border-radius:1.25rem;border:1px solid #d5e4de;background:white;padding:clamp(1rem,4vw,2rem);box-shadow:0 12px 32px #10352208}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;letter-spacing:-.03em;margin:.45rem 0 1rem}strong{color:#196247}small,p{color:#40594f}fieldset{margin:1rem 0;border:0;border-top:1px solid #dce7e2;padding:.5rem 0 0;min-width:0}legend,label{font-weight:650}legend{padding-right:1rem}label{display:block;padding:.55rem 0}fieldset label{font-weight:450;cursor:pointer}.keys{padding:.3rem 1rem;background:#f2f7f4;border-radius:.65rem}input,select,button{font:inherit;accent-color:#166145}input[type=email],select,button{width:100%;border:1px solid #728c80;border-radius:.65rem;padding:.75rem;background:#fff;color:inherit;margin-top:.35rem}button{font-weight:650;border:0;background:#17583f;color:#fff;cursor:pointer;margin-top:1rem}button:hover{background:#0b442c}input[type=checkbox],input[type=radio]{vertical-align:middle;width:1.2rem;height:1.2rem;margin:0 .4rem 0 0}a{color:#16553e;text-underline-offset:.2em;display:inline-block;padding:.55rem .4rem}a[aria-current]{font-weight:bold;text-decoration-thickness:3px}nav,footer{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:space-between;margin:.5rem 0}:focus-visible{outline:3px solid #195ab5;outline-offset:3px}[role=alert]{padding:1rem;background:#fff3ee;color:#853116;border-radius:.5rem}ul{padding-inline-start:1.25rem}`;
+*{box-sizing:border-box}body{font:1rem/1.5 system-ui,sans-serif;color:#19392e;background:#f3f7f5;margin:0}main{max-width:36rem;margin:clamp(1rem,5vw,4rem) auto;padding:0 1rem;overflow-wrap:anywhere}article{border-radius:1.25rem;border:1px solid #d5e4de;background:white;padding:clamp(1rem,4vw,2rem);box-shadow:0 12px 32px #10352208}h1{font-size:clamp(1.5rem,5vw,2rem);line-height:1.2;letter-spacing:-.03em;margin:.45rem 0 1rem}strong{color:#196247}small,p{color:#40594f}fieldset{margin:1rem 0;border:0;border-top:1px solid #dce7e2;padding:.5rem 0 0;min-width:0}legend,label{font-weight:650}legend{padding-right:1rem}label{display:block;padding:.55rem 0}fieldset label{font-weight:450;cursor:pointer}fieldset:has(input[value=all]:checked) .keys{display:none}.keys{padding:.3rem 1rem;background:#f2f7f4;border-radius:.65rem}input,select,button{font:inherit;accent-color:#166145}input[type=email],select,button{width:100%;border:1px solid #728c80;border-radius:.65rem;padding:.75rem;background:#fff;color:inherit;margin-top:.35rem}button{font-weight:650;border:0;background:#17583f;color:#fff;cursor:pointer;margin-top:1rem}button:hover{background:#0b442c}input[type=checkbox],input[type=radio]{vertical-align:middle;width:1.2rem;height:1.2rem;margin:0 .4rem 0 0}a{color:#16553e;text-underline-offset:.2em;display:inline-block;padding:.55rem .4rem}a[aria-current]{font-weight:bold;text-decoration-thickness:3px}nav,footer{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:space-between;margin:.5rem 0}:focus-visible{outline:3px solid #195ab5;outline-offset:3px}[role=alert]{padding:1rem;background:#fff3ee;color:#853116;border-radius:.5rem}ul{padding-inline-start:1.25rem}`;
 export function screen(l: Language, title: string, body: string, brand = 'UptimeFinch', links = '') {
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${esc(brand)}</title><link rel="stylesheet" href="/subscriber.css"></head><body><main>${links}<article><strong>${esc(brand)}</strong><h1>${esc(title)}</h1>${body}</article></main></body></html>`;
 }
@@ -183,6 +204,7 @@ export function summary(info: PageInfo, c: Choices, l: Language) {
         .filter((x) => c.keys.includes(x.publicKey))
         .map((x) => esc(x.label))
         .join(', ');
+  if (!keys || (!c.incident && !c.maintenance)) return `<p>${w.inactive}</p>`;
   return `<ul><li>${keys}</li><li>${[c.incident ? w.incident : '', c.maintenance ? w.maintenance : ''].filter(Boolean).join(' · ')}</li><li>${languages[c.locale]}</li></ul>`;
 }
 export function fields(info: PageInfo, l: Language, f: URLSearchParams, edit = false, error = false) {
@@ -192,7 +214,7 @@ export function fields(info: PageInfo, l: Language, f: URLSearchParams, edit = f
     `<label><input type="checkbox" name="${name}" value="${esc(value)}"${tick(f.getAll(name).includes(value))}> ${esc(label)}</label>`;
   const scope = (key: 'all' | 'selected') =>
     `<label><input type="radio" name="mode" value="${key}" required${tick(f.get('mode') === key)}> ${w[key]}</label>`;
-  return `${error ? `<p role="alert" tabindex="-1" autofocus>${w.invalid}</p>` : ''}<p>${w.purpose}</p>
+  return `${error ? `<p role="alert" tabindex="-1" autofocus>${edit ? w.invalidEdit : w.invalid}</p>` : ''}<p>${w.purpose}</p>
  ${edit ? '' : `<label>${w.email}<input type="email" autocomplete="email" required maxlength="254" name="email" value="${esc((f.get('email') ?? '').slice(0, 254))}"></label>`}
  <fieldset><legend>${w.scope}</legend>${scope('all')}${scope('selected')}<div class="keys">${info.catalog.map((x) => box('key', x.label, x.publicKey)).join('')}</div></fieldset>
  <fieldset><legend>${w.events}</legend>${box('incident', w.incident)}${box('maintenance', w.maintenance)}</fieldset>

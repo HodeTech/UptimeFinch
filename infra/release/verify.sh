@@ -33,7 +33,7 @@ chmod 0755 "$tmp/bundle"
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/verify.mjs:ro" \
   node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /verify.mjs
-printf '["status.example.com"]\n' > "$tmp/approved.json"
+printf '["status.example.com","status.example.net"]\n' > "$tmp/approved.json"
 python3 -I infra/release/admit.py < "$tmp/approved.json" > "$tmp/approved.caddy"
 docker run --rm --network none --entrypoint cat caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb /usr/bin/caddy > "$tmp/caddy"
 chmod 0644 "$tmp/approved.caddy"

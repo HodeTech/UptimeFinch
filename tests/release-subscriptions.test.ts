@@ -450,6 +450,8 @@ test('last unit, refusal, backoff, crash before dispatch and separate dual decis
   assert.equal(await env.pump(), 'idle');
   assert.equal((await action(b, 'resume')).status, 303);
   assert.equal((await action(a, 'resume')).status, 303);
+  const uncertain = db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [next.id])!;
+  const late = event(env, { intent: next.id, attempt: uncertain.token, target: uncertain.target } as Envelope);
   env.advance(33 * day);
   cleanSubscriptions(store, journal);
   assert.equal(usage(store, next.domain, 'launch').reserved, 1);
@@ -461,6 +463,11 @@ test('last unit, refusal, backoff, crash before dispatch and separate dual decis
   assert.equal((await action(second, 'adjust')).status, 303);
   assert.equal(usage(store, next.domain, 'launch').reserved, 0);
   assert.equal(db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [next.id])!.state, 'abandoned');
+  assert.equal(feedback(store, journal, late), 'matched');
+  assert.equal(feedback(store, journal, late), 'duplicate');
+  assert.equal(acceptedUsage(store, next.domain, '2026-12').accepted, 1500);
+  assert.equal(db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [next.id])!.reason, 'late');
+  assert.equal(await env.pump(), 'idle');
 });
 test('a missing journal holds removal and delivery without a success receipt', async (t) => {
   const env = await setup(t);
@@ -661,4 +668,86 @@ test('an uncertain opening keeps a provisional resolution ordered until acceptan
   assert.equal(feedback(store, journal, event(env, mail)), 'matched');
   assert.equal(await env.pump(), 'submitted');
   assert.equal(await env.pump(), 'idle');
+});
+test('only continuous permission carries a previous recipient across a long-running incident', async (t) => {
+  for (const gap of [true, false]) {
+    const env = await setup(t);
+    const { store, db, journal } = env;
+    const [web, api] = services(store, 'a');
+    const m = await enroll(env, 'a', { mode: 'selected', key: web!.publicKey });
+    await publish(env, 'a', { affected: 'API' });
+    fanout(store);
+    assert.equal(await env.pump(), 'submitted');
+    if (gap) {
+      const res = await form(
+        env,
+        '/preferences',
+        {
+          version: '1',
+          policy: '1',
+          csrf: m.csrf,
+          mode: 'selected',
+          key: api!.publicKey,
+          incident: 'on',
+          locale: 'en',
+        },
+        m.manage
+      );
+      assert.equal(res.status, 303);
+      await enroll(env, 'a', { mode: 'selected', key: web!.publicKey });
+    }
+    db.run('UPDATE platforms SET until=?', [store.now + 40 * day]);
+    for (let i = 0; i < 64; i++) {
+      env.advance(day / 2);
+      db.run("UPDATE pages SET verified=? WHERE id='a'", [store.now]);
+    }
+    cleanSubscriptions(store, journal);
+    assert.equal(db.all('SELECT id FROM delivery_intent').length, 0);
+    env.owner = await env.signIn('management', 'owner@one.test', 'team', env.owner.key);
+    await publish(env, 'a', { service: 'API', kind: 'resolved' });
+    assert.equal(fanout(store), gap ? 0 : 1);
+    assert.equal(await env.pump(), gap ? 'idle' : 'submitted');
+  }
+});
+test('retirement removes obsolete challenges, addresses and leased notices in a single cleanup', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal } = env;
+  await enroll(env);
+  await publish(env);
+  fanout(store);
+  const lease = claim(store)!;
+  await requestLink(env);
+  db.run("UPDATE pages SET verified=0 WHERE id='a'");
+  cleanSubscriptions(store, journal);
+  assert.equal(db.all('SELECT id FROM challenge').length, 0);
+  assert.equal(db.all('SELECT * FROM destination').length, 0);
+  assert.equal(db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [lease.id])!.state, 'withheld');
+  assert.equal(await env.pump(), 'idle');
+});
+test('sender continuity and post-checkpoint accounting hold handoff without blocking withdrawal', async (t) => {
+  for (const reason of ['sender', 'checkpoint']) {
+    const env = await setup(t);
+    const { store, db, journal } = env;
+    await enroll(env);
+    const removal = await openLink(env, mailLink(env.sent[0]!, 'unsubscribe'));
+    await publish(env);
+    fanout(store);
+    if (reason === 'sender') store.config.subscribers!.account = 'other';
+    else db.run('UPDATE sender_control SET handoff=NULL');
+    await assert.rejects(env.pump);
+    assert.equal(env.sent.length, 1);
+    for (let i = 0; i < 100; i++)
+      journal.db.run("INSERT INTO revocation(receipt,generation,action,at) VALUES(?,?,'unsubscribe',?)", [
+        randomToken(),
+        randomToken(),
+        store.now,
+      ]);
+    assert.equal((await form(env, '/unsubscribe', { csrf: removal.csrf }, removal.token)).status, 303);
+    assert.equal(db.all('SELECT * FROM destination').length, 0);
+    assert.equal(db.get<Intent>('SELECT * FROM delivery_intent WHERE seq=1')!.state, 'withheld');
+    assert.equal(reconcile(store, journal), true);
+    env.advance(91 * day);
+    cleanSubscriptions(store, journal);
+    assert.equal(db.all('SELECT * FROM removal').length, 0);
+  }
 });

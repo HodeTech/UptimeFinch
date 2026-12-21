@@ -1,8 +1,7 @@
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { check, day, minute, type Store } from '../core.ts';
-import { senderIdentity } from './consent.ts';
-import { guarded, type Journal } from './journal.ts';
+import { cancel, senderIdentity, guarded, type Journal } from './journal.ts';
 
 export interface Intent {
   id: string;
@@ -82,11 +81,12 @@ export function claim(store: Store) {
   const { db, now } = store;
   recoverLeases(store);
   const job = db.get<Intent>(
-    `SELECT j.* FROM tenant_turn t CROSS JOIN delivery_intent j
+    `SELECT picked.* FROM tenant_turn t INDEXED BY tenant_order
+ CROSS JOIN delivery_intent picked WHERE picked.id=(SELECT j.id FROM delivery_intent j INDEXED BY claim_due
  WHERE j.domain=t.domain AND j.state IN ('pending','held') AND j.due<=? AND j.expires>?
  AND NOT EXISTS(SELECT 1 FROM delivery_intent p WHERE p.generation=j.generation AND p.report=j.report AND p.seq<j.seq
    AND p.state IN ('pending','leased','submitting','held','uncertain'))
- ORDER BY t.turn,j.due,j.id LIMIT 1`,
+ ORDER BY j.due,j.id LIMIT 1) ORDER BY t.turn,t.domain LIMIT 1`,
     [now, now]
   );
   if (!job) return;
@@ -142,13 +142,19 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
     ]).changes,
     503
   );
+  if (job.generation)
+    store.db.run(
+      `INSERT OR IGNORE INTO report_consent SELECT generation,?,?,? FROM enrollment
+    WHERE generation=? AND withdrawn IS NULL`,
+      [job.report, job.seq, job.eligibleKeys, job.generation]
+    );
   store.db.run('INSERT INTO feedback_match VALUES(?,?)', [
     correlation(store, job.id, job.token, job.sender, job.target, message, at),
     store.now,
   ]);
   store.db.run(
     `UPDATE delivery_intent SET accepted=?,providerId=?,state=CASE WHEN state='abandoned' THEN state ELSE 'submitted' END,
- reason=CASE WHEN canceled IS NULL THEN NULL ELSE 'after-handoff' END WHERE id=?`,
+ reason=CASE WHEN state='abandoned' THEN 'late' WHEN canceled IS NULL THEN NULL ELSE 'after-handoff' END WHERE id=?`,
     [at, message, job.id]
   );
   return true;
@@ -285,15 +291,21 @@ export function cleanSubscriptions(store: Store, journal: Journal) {
   const { db, now } = store;
   db.transaction(() => {
     recoverLeases(store);
-    db.run(
+    const retired = db.all<{ generation: string }>(
       `UPDATE enrollment SET withdrawn=?,lookup=NULL,manage=NULL WHERE id IN (
       SELECT m.id FROM enrollment m JOIN page_identity i ON m.page=i.page JOIN pages p ON p.id=m.page
-      WHERE m.withdrawn IS NULL AND (m.binding<>i.binding OR p.state<>'active') LIMIT 100)`,
+      WHERE m.withdrawn IS NULL AND (m.binding<>i.binding OR p.state<>'active') LIMIT 100) RETURNING generation`,
       [now]
     );
-    db.run(
-      'DELETE FROM destination WHERE generation IN (SELECT generation FROM enrollment WHERE withdrawn IS NOT NULL)'
+    for (const { generation } of retired) {
+      cancel(store, 'generation', generation, 'binding');
+      db.run('DELETE FROM report_consent WHERE generation=?', [generation]);
+      db.run('DELETE FROM destination WHERE generation=?', [generation]);
+    }
+    const pending = db.all<{ id: string }>(
+      `DELETE FROM challenge WHERE id IN (SELECT c.id FROM challenge c JOIN page_identity i ON c.page=i.page JOIN pages p ON p.id=c.page WHERE c.binding<>i.binding OR p.state<>'active' LIMIT 100) RETURNING id`
     );
+    for (const { id } of pending) cancel(store, 'challenge', id, 'binding');
     db.run('DELETE FROM challenge WHERE expires<=?', [now]);
     db.run('DELETE FROM subscriber_limit WHERE at<=?', [now - day]);
     db.run('DELETE FROM preference WHERE generation IN (SELECT generation FROM enrollment WHERE withdrawn<=?)', [
@@ -307,7 +319,7 @@ export function cleanSubscriptions(store: Store, journal: Journal) {
     db.run('DELETE FROM feedback_match WHERE at<?', [now - 90 * day]);
     db.run('DELETE FROM unmatched WHERE at<?', [now - 30 * day]);
     db.run('DELETE FROM feedback WHERE received<?', [now - 30 * day]);
-    db.run('DELETE FROM removal WHERE reviewed IS NOT NULL AND applied<?', [now - 90 * day]);
+    db.run("DELETE FROM removal WHERE (reviewed IS NOT NULL OR action='unsubscribe') AND applied<?", [now - 90 * day]);
   });
   journal.current();
   journal.db.run('DELETE FROM landing WHERE expires<=?', [now]);

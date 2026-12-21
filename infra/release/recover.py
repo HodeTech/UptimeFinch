@@ -33,6 +33,7 @@ def quarantine(db):
     # Preserve evidence and unresolved reservations. A checkpoint grants no send authority.
     db.execute("DELETE FROM challenge")
     db.execute("DELETE FROM destination")
+    db.execute("DELETE FROM report_consent")
     db.execute("UPDATE enrollment SET withdrawn=coalesce(withdrawn,unixepoch()*1000),lookup=NULL,manage=NULL")
     db.execute("DELETE FROM sender_vote")
     db.execute("UPDATE sender_control SET paused='restore-'||lower(hex(randomblob(16)))")
@@ -56,7 +57,7 @@ def approve(db, digest):
             OR EXISTS(SELECT 1 FROM letters WHERE state='queued' OR payload IS NOT NULL)
             OR EXISTS(SELECT 1 FROM challenge) OR EXISTS(SELECT 1 FROM destination)
             OR EXISTS(SELECT 1 FROM enrollment WHERE withdrawn IS NULL OR lookup IS NOT NULL OR manage IS NOT NULL)
-            OR EXISTS(SELECT 1 FROM sender_control WHERE paused IS NULL)
+            OR NOT EXISTS(SELECT 1 FROM sender_control WHERE paused IS NOT NULL)
             OR EXISTS(SELECT 1 FROM delivery_intent WHERE state IN ('pending','leased','held','submitting'))
             OR EXISTS(SELECT 1 FROM promotions WHERE revoked IS NULL)
             OR EXISTS(SELECT 1 FROM pages WHERE verified!=0 OR checked!=0)""").fetchone() != (0,):

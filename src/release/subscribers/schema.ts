@@ -15,7 +15,7 @@ export const subscriptions: Migration = {
   version: 5,
   name: 'subscriber-consent',
   sql: `
-CREATE TABLE sender_control(id INTEGER PRIMARY KEY CHECK(id=1),anchor TEXT NOT NULL,cursor INTEGER DEFAULT 0,paused TEXT,witness TEXT);
+CREATE TABLE sender_control(id INTEGER PRIMARY KEY CHECK(id=1),anchor TEXT NOT NULL,cursor INTEGER DEFAULT 0,paused TEXT,witness TEXT,sender TEXT,handoff TEXT,accounting INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE subscriber_limit(bucket TEXT,at INTEGER);
 CREATE INDEX limit_window ON subscriber_limit(bucket,at);
 CREATE INDEX limit_cleanup ON subscriber_limit(at);
@@ -53,11 +53,13 @@ CREATE INDEX deliveries_order ON delivery_intent(generation,report,seq);
 CREATE INDEX deliveries_event ON delivery_intent(page,seq,state);
 CREATE INDEX deliveries_gc ON delivery_intent(expires);
 CREATE TABLE tenant_turn(domain TEXT PRIMARY KEY REFERENCES platforms,turn INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX tenant_order ON tenant_turn(turn,domain);
 CREATE TRIGGER tenant_queued AFTER INSERT ON delivery_intent BEGIN INSERT OR IGNORE INTO tenant_turn(domain) VALUES(NEW.domain); END;
 CREATE TABLE usage_entry(intent TEXT PRIMARY KEY,domain TEXT NOT NULL REFERENCES platforms,period TEXT NOT NULL,reserved INTEGER NOT NULL,accepted INTEGER,receipt TEXT UNIQUE);
 CREATE INDEX usage_month ON usage_entry(domain,period,accepted);
 CREATE INDEX usage_unresolved ON usage_entry(domain) WHERE accepted IS NULL;
 CREATE TABLE feedback(account TEXT,region TEXT,event TEXT,kind TEXT NOT NULL,occurred INTEGER NOT NULL,received INTEGER NOT NULL,intent TEXT,matched INTEGER NOT NULL,PRIMARY KEY(account,region,event));
+CREATE TABLE report_consent(generation TEXT NOT NULL REFERENCES enrollment(generation) ON DELETE CASCADE,report INTEGER NOT NULL,seq INTEGER NOT NULL,keys TEXT NOT NULL,PRIMARY KEY(generation,report,seq));
 CREATE TABLE feedback_match(digest TEXT PRIMARY KEY,at INTEGER NOT NULL);
 CREATE INDEX match_expiry ON feedback_match(at);
 CREATE TABLE unmatched(account TEXT,region TEXT,event TEXT,body TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(account,region,event));

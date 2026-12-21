@@ -492,8 +492,15 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
       await page.goto('https://status.example.com/?lang=' + code);
-      await page.click('a[href^="' + subscriberOrigin + '"]');
+      const subscribeLink = page.locator('a[href^="' + subscriberOrigin + '"]');
+      await subscribeLink.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForURL(subscriberOrigin + '/**');
       assert.equal(await page.getAttribute('html', 'lang'), code);
+      if (width === 320 && code === 'de') {
+        await page.evaluate("document.documentElement.style.fontSize = '200%'");
+        await layout();
+      }
       await page.check('[name=mode][value=selected]');
       await page.check('[name=incident]');
       await page.locator('[name=key]').first().check();

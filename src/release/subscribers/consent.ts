@@ -4,7 +4,7 @@ import { check, day, email, field, minute, type Store } from '../core.ts';
 import { identity, services } from '../identity.ts';
 import { authorized, getPage } from '../publication.ts';
 import type { Language } from '../public.ts';
-import { cancel, guarded, proof, type Journal } from './journal.ts';
+import { senderIdentity, cancel, guarded, proof, type Journal } from './journal.ts';
 
 export const origin = 'https://subscribe.uptimefinch.com';
 export interface Choices {
@@ -65,14 +65,12 @@ export function choices(info: PageInfo, f: URLSearchParams): Choices {
     maintenance = field(f, 'maintenance') === 'on';
   check(field(f, 'policy') === '1' && info.settings.languages.includes(locale) && (incident || maintenance));
   check(
-    (mode === 'all' && keys.length === 0) ||
-      (mode === 'selected' &&
-        keys.length > 0 &&
-        keys.length <= 50 &&
-        new Set(keys).size === keys.length &&
-        keys.every((key) => info.catalog.some((x) => x.publicKey === key)))
+    (mode === 'all' || (mode === 'selected' && keys.length > 0)) &&
+      keys.length <= 50 &&
+      new Set(keys).size === keys.length &&
+      keys.every((key) => info.catalog.some((x) => x.publicKey === key))
   );
-  return { all: mode === 'all', keys: keys.sort(), incident, maintenance, locale, policy: '1' };
+  return { all: mode === 'all', keys: mode === 'all' ? [] : keys.sort(), incident, maintenance, locale, policy: '1' };
 }
 export function validChoices(info: PageInfo, c: Choices) {
   return (
@@ -85,13 +83,6 @@ export function preference(store: Store, generation: string) {
   return store.db.get<Preference>('SELECT * FROM preference WHERE generation=? ORDER BY version DESC LIMIT 1', [
     generation,
   ])!;
-}
-export function permits(c: Choices, category: 'incident' | 'maintenance', keys: string[]) {
-  return c[category] && (c.all || keys.some((k) => c.keys.includes(k)));
-}
-export function senderIdentity(store: Store) {
-  const s = store.config.subscribers!;
-  return [s.account, s.region, s.from].join('/');
 }
 export function target(store: Store, address: string) {
   return store.hash('suppression/' + senderIdentity(store), email(address));

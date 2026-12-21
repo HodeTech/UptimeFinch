@@ -4,7 +4,7 @@ import type { Language } from '../public.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { PublicationEvent } from '../identity.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { guarded, proof, type Journal } from './journal.ts';
+import { guarded, proof, senderIdentity, type Journal } from './journal.ts';
 import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
   origin,
@@ -12,7 +12,6 @@ import {
   intendedGeneration,
   preference,
   qualified,
-  senderIdentity,
   target,
   validChoices,
   type Choices,
@@ -60,12 +59,7 @@ export function fanout(store: Store) {
       // then require actual acceptance before sending a follow-up to that audience.
       const eligible = new Set(keys);
       if (e.kind === 'resolved' || e.revision > 1) {
-        const previous = db.all<{ key: string }>(
-          `SELECT DISTINCT k.value AS key FROM delivery_intent d,json_each(d.eligibleKeys) k
-          WHERE d.generation=? AND d.report=? AND d.seq<? AND (d.accepted IS NOT NULL OR d.state IN ('pending','leased','submitting','held','uncertain'))`,
-          [member.generation, e.report, e.seq]
-        );
-        for (const row of previous) eligible.add(row.key);
+        for (const key of priorKeys(store, member.generation, e, true)) eligible.add(key);
       }
       const frozen = intersect([...eligible], JSON.parse(member.choices), e.category);
       if (!frozen.length) continue;
@@ -111,12 +105,42 @@ function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: str
   if (allowed.some((k) => keys.includes(k))) return true;
   return (
     (e.kind === 'resolved' || e.revision > 1) &&
-    !!store.db.get(
-      `SELECT 1 FROM delivery_intent d,json_each(d.eligibleKeys) k
-   WHERE d.generation=? AND d.report=? AND d.seq<? AND d.accepted IS NOT NULL AND k.value IN (SELECT value FROM json_each(?))`,
-      [job.generation, e.report, e.seq, JSON.stringify(allowed)]
-    )
+    priorKeys(store, job.generation!, e, false).some((k) => allowed.includes(k))
   );
+}
+// Inherited scope must be traceable to a direct match. A permission gap ends
+// that match even when a later revision grants the same key again.
+function priorKeys(store: Store, generation: string, e: PublicationEvent, provisional: boolean) {
+  return store.db
+    .all<{ key: string }>(
+      `WITH recipients(seq,keys) AS (
+    SELECT seq,keys FROM report_consent WHERE generation=? AND report=? AND seq<?
+    UNION ALL SELECT seq,eligibleKeys FROM delivery_intent WHERE ? AND generation=? AND report=? AND seq<?
+      AND state IN ('pending','leased','submitting','held','uncertain'))
+    SELECT DISTINCT k.value AS key FROM recipients d
+    JOIN publication_event source ON source.page=? AND source.seq=d.seq, json_each(d.keys) k
+    WHERE source.binding=? AND source.category=?
+    AND k.value IN (SELECT value FROM json_each(source.scope))
+    AND NOT EXISTS(SELECT 1 FROM preference v WHERE v.generation=? AND v.boundary>=d.seq AND v.boundary<?
+      AND (json_extract(v.choices,?) IS NOT 1 OR (json_extract(v.choices,'$.all') IS NOT 1 AND
+        k.value NOT IN (SELECT value FROM json_each(v.choices,'$.keys')))))`,
+      [
+        generation,
+        e.report,
+        e.seq,
+        Number(provisional),
+        generation,
+        e.report,
+        e.seq,
+        e.page,
+        e.binding,
+        e.category,
+        generation,
+        e.seq,
+        '$.' + e.category,
+      ]
+    )
+    .map((x) => x.key);
 }
 function message(store: Store, job: Intent, info: PageInfo) {
   const { db } = store;
@@ -215,6 +239,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
   const labels = copy(locale);
+  if (job.challenge) lines.push(labels.afterConfirmation);
   lines.push(
     labels.preferences + ' ' + link('preferences'),
     labels.unsubscribe + ' ' + link('unsubscribe'),
@@ -273,6 +298,8 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     )
       return withhold(store, job, 'rate', 1000);
     if (!reserve(store, job, info.contract.plan)) return withhold(store, job, 'capacity', minute);
+    journal.db.run('INSERT OR REPLACE INTO last_handoff VALUES(1,?)', [job.token]);
+    db.run('UPDATE sender_control SET handoff=?', [job.token]);
     journal.db.run('INSERT INTO pace VALUES(?,?)', [job.token, now]);
     check(
       db.run(

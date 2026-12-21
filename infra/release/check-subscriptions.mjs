@@ -77,110 +77,147 @@ if (process.argv.includes('--stopped')) {
   });
   gateway.listen('/run/uf-subscriber/gateway.sock');
   await once(gateway, 'listening');
-  const now = Date.now(),
-    until = now + 1296000000;
-  const iv = randomBytes(12),
-    cipher = createCipheriv(
-      'aes-256-gcm',
-      hkdfSync('sha256', Buffer.from(cfg.secret), Buffer.alloc(0), Buffer.from('factor/publisher'), 32),
-      iv
+  for (const [index, domain] of ['example.com', 'example.net'].entries()) {
+    const site = 'status.' + domain,
+      publisher = 'publisher' + index,
+      page = 'public' + index;
+    const now = Date.now(),
+      until = now + 1296000000;
+    const iv = randomBytes(12),
+      cipher = createCipheriv(
+        'aes-256-gcm',
+        hkdfSync('sha256', Buffer.from(cfg.secret), Buffer.alloc(0), Buffer.from('factor/' + publisher), 32),
+        iv
+      );
+    const sealed = Buffer.concat([cipher.update('C'.repeat(32)), cipher.final()]);
+    const factor = [
+      'v1',
+      iv.toString('base64url'),
+      cipher.getAuthTag().toString('base64url'),
+      sealed.toString('base64url'),
+    ].join('.');
+    const session = key(),
+      token = key();
+    db.exec('BEGIN IMMEDIATE');
+    db.prepare("INSERT INTO principals VALUES(?,'management',?,?,0)").run(
+      publisher,
+      publisher + '@example.invalid',
+      factor
     );
-  const sealed = Buffer.concat([cipher.update('C'.repeat(32)), cipher.final()]);
-  const factor = [
-    'v1',
-    iv.toString('base64url'),
-    cipher.getAuthTag().toString('base64url'),
-    sealed.toString('base64url'),
-  ].join('.');
-  const session = key(),
-    token = key();
-  db.exec('BEGIN IMMEDIATE');
-  db.prepare("INSERT INTO principals VALUES('publisher','management','staff@example.invalid',?,0)").run(factor);
-  db.prepare("INSERT INTO sessions VALUES(?,'publisher',?,?,?,NULL)").run(hash(session), token, now, until);
-  db.prepare("INSERT INTO trial_history VALUES('qualified','example.com',?)").run(now);
-  db.prepare("INSERT INTO platforms VALUES('example.com','publisher','launch',?,?)").run(until, until);
-  db.prepare(
-    "INSERT INTO pages(id,owner,domain,host,settings,state,proof,verified,checked,updated,dirty) VALUES('public','publisher','example.com',?,?,'active','proof',?,?,?,1)"
-  ).run(
-    site,
-    JSON.stringify({
-      host: site,
-      title: 'Controlled',
-      primary: 'en',
-      languages: ['en'],
-      services: ['Web', 'API'],
-      plan: 'launch',
-      version: 1,
-      color: 'forest',
-    }),
-    now,
-    now,
-    now
-  );
-  db.exec('COMMIT');
-  async function untilReady(fn) {
-    for (let i = 0; i < 100; i++) {
-      if (fn()) return;
-      await wait(75);
+    db.prepare('INSERT INTO sessions VALUES(?,?,?,?,?,NULL)').run(hash(session), publisher, token, now, until);
+    db.prepare('INSERT INTO trial_history VALUES(?,?,?)').run(publisher, domain, now);
+    db.prepare("INSERT INTO platforms VALUES(?,?,'launch',?,?)").run(domain, publisher, until, until);
+    db.prepare(
+      "INSERT INTO pages(id,owner,domain,host,settings,state,proof,verified,checked,updated,dirty) VALUES(?,?,?,?,?,'active','proof',?,?,?,1)"
+    ).run(
+      page,
+      publisher,
+      domain,
+      site,
+      JSON.stringify({
+        host: site,
+        title: 'Controlled',
+        primary: 'en',
+        languages: ['en'],
+        services: ['Web', 'API'],
+        plan: 'launch',
+        version: 1,
+        color: 'forest',
+      }),
+      now,
+      now,
+      now
+    );
+    db.exec('COMMIT');
+    async function untilReady(fn) {
+      for (let i = 0; i < 100; i++) {
+        if (fn()) return;
+        await wait(75);
+      }
+      throw Error('Subscriber checkpoint timeout');
     }
-    throw Error('Subscriber checkpoint timeout');
+    const clean = () => !db.prepare('SELECT dirty FROM pages WHERE id=?').get(page).dirty;
+    await untilReady(clean);
+    const status = await http(site, '/');
+    assert.equal(status.status, 200);
+    assert.ok(!status.cookie);
+    const link = status.html.match(/href="https:\/\/subscribe\.uptimefinch\.com([^"]+)"/u)[1].replaceAll('&amp;', '&');
+    const form = await http(subscriber, link);
+    assert.equal(form.status, 200);
+    assert.match(form.headers['cache-control'], /no-store/u);
+    const { alias, binding } = db.prepare('SELECT * FROM page_identity WHERE page=?').get(page);
+    const submit = await http(subscriber, '/p/' + alias + '/requests', {
+      binding,
+      email: 'reader@example.invalid',
+      incident: 'on',
+      ...(index
+        ? { mode: 'all' }
+        : {
+            mode: 'selected',
+            key: db.prepare("SELECT publicKey FROM service WHERE page=? AND label='Web'").get(page).publicKey,
+          }),
+      locale: 'en',
+      policy: '1',
+    });
+    assert.equal(submit.status, 303);
+    await untilReady(() => messages.length === 2 * index + 1);
+    const confirmation = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
+    const landing = await http(subscriber, confirmation.pathname + confirmation.search);
+    assert.equal(landing.status, 303);
+    assert.match(landing.headers['referrer-policy'], /no-referrer/u);
+    assert.match(landing.headers['cache-control'], /no-store/u);
+    const review = await http(subscriber, landing.headers.location, null, landing.cookie);
+    assert.equal(review.status, 200);
+    assert.equal(db.prepare('SELECT count(*) n FROM enrollment').get().n, index);
+    assert.equal((await http(subscriber, '/confirm', { csrf: csrf(review.html) }, landing.cookie)).status, 303);
+    async function publish(extra, repeat = false) {
+      const fields = {
+        id: page,
+        csrf: token,
+        claim: alias,
+        operation: key().slice(0, 24),
+        action: 'publish',
+        version: db.prepare('SELECT version FROM pages WHERE id=?').get(page).version,
+        kind: 'incident',
+        service: 'Web',
+        text_en: 'Service delay ' + domain,
+        notify: 'on',
+        ...extra,
+      };
+      for (let n = 0; n < (repeat ? 2 : 1); n++) {
+        const post = await http(portal, '/manage', fields, '__Host-uf-session=' + session);
+        assert.equal(post.status, 303);
+      }
+      await untilReady(
+        () => clean() && !db.prepare('SELECT 1 FROM fanout WHERE page=? AND finished IS NULL').get(page)
+      );
+    }
+    if (!index) {
+      await publish({ service: 'API' });
+      assert.equal(db.prepare('SELECT count(*) n FROM delivery_intent WHERE seq IS NOT NULL').get().n, 0);
+    }
+    await publish({ affected: 'API' });
+    const accepted = () =>
+      db.prepare('SELECT count(*) n FROM usage_entry WHERE accepted IS NOT NULL AND domain=?').get(domain).n;
+    await untilReady(() => accepted() === 2);
+    assert.equal(messages.length, 2 * (index + 1));
+    assert.ok(messages.at(-1).text.includes('Service delay ' + domain));
+    if (!index) {
+      const remove = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+\/unsubscribe[^\s]+/u)[0]);
+      writeFileSync(file, remove.pathname + remove.search, { mode: 0o600 });
+    } else {
+      const notice = db.prepare('SELECT id FROM notices WHERE page=?').get(page).id;
+      await publish({ action: 'correct', notice, text_en: 'Correction for ' + domain }, true);
+      await untilReady(() => accepted() === 3);
+      assert.equal(messages.length, 5);
+      assert.ok(messages.at(-1).text.includes('Correction for ' + domain));
+    }
+    assert.equal(db.prepare('SELECT count(*) n FROM publication_receipt WHERE page=?').get(page).n, 2);
+    assert.equal(db.prepare('SELECT count(*) n FROM destination').get().n, index + 1);
   }
-  const clean = () => !db.prepare("SELECT dirty FROM pages WHERE id='public'").get().dirty;
-  await untilReady(clean);
-  const status = await http(site, '/');
-  assert.equal(status.status, 200);
-  assert.ok(!status.cookie);
-  const link = status.html.match(/href="https:\/\/subscribe\.uptimefinch\.com([^"]+)"/u)[1].replaceAll('&amp;', '&');
-  const form = await http(subscriber, link);
-  assert.equal(form.status, 200);
-  assert.match(form.headers['cache-control'], /no-store/u);
-  const { alias, binding } = db.prepare('SELECT * FROM page_identity').get();
-  const submit = await http(subscriber, '/p/' + alias + '/requests', {
-    binding,
-    email: 'reader@example.invalid',
-    incident: 'on',
-    mode: 'all',
-    locale: 'en',
-    policy: '1',
-  });
-  assert.equal(submit.status, 303);
-  await untilReady(() => messages.length === 1);
-  const confirmation = new URL(messages[0].text.match(/https:\/\/subscribe[^\s]+/u)[0]);
-  const landing = await http(subscriber, confirmation.pathname + confirmation.search);
-  assert.equal(landing.status, 303);
-  const review = await http(subscriber, landing.headers.location, null, landing.cookie);
-  assert.equal(review.status, 200);
-  assert.equal(db.prepare('SELECT count(*) n FROM enrollment').get().n, 0);
-  assert.equal((await http(subscriber, '/confirm', { csrf: csrf(review.html) }, landing.cookie)).status, 303);
-  const post = await http(
-    portal,
-    '/manage',
-    {
-      id: 'public',
-      csrf: token,
-      claim: alias,
-      operation: key().slice(0, 24),
-      action: 'publish',
-      version: '1',
-      kind: 'incident',
-      service: 'Web',
-      affected: 'API',
-      text_en: 'Service delay',
-      notify: 'on',
-    },
-    '__Host-uf-session=' + session
-  );
-  assert.equal(post.status, 303);
-  await untilReady(
-    () =>
-      messages.length === 2 && db.prepare('SELECT count(*) n FROM usage_entry WHERE accepted IS NOT NULL').get().n === 2
-  );
-  assert.ok(messages[1].text.includes('Service delay'));
-  const remove = new URL(messages[1].text.match(/https:\/\/subscribe[^\s]+\/unsubscribe[^\s]+/u)[0]);
-  writeFileSync(file, remove.pathname + remove.search, { mode: 0o600 });
-  assert.equal(db.prepare('SELECT count(*) n FROM publication_receipt').get().n, 1);
-  assert.equal(db.prepare('SELECT count(*) n FROM destination').get().n, 1);
   gateway.close();
-  console.log('Packaged TLS enrollment, scanner, confirmation, publisher, one notice and two accepted units passed.');
+  console.log(
+    'Packaged TLS scanner, two tenants, scoped enrollment, two notices, one correction and five accepted units passed.'
+  );
 }
 db.close();

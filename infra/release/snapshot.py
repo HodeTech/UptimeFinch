@@ -35,7 +35,7 @@ def copy_and_verify(source, dest):
                      "publication_event", "publication_receipt", "projection_switch", "publication_command"})
     if len(migrations) >= 5:
         required.update({"sender_control", "subscriber_limit", "challenge", "enrollment", "destination", "preference",
-                         "removal", "fanout", "delivery_intent", "tenant_turn", "usage_entry", "feedback", "feedback_match", "unmatched", "sender_vote"})
+                         "removal", "fanout", "delivery_intent", "tenant_turn", "usage_entry", "feedback", "feedback_match", "report_consent", "unmatched", "sender_vote"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables or not required.issubset(tables):
         raise ValueError("Missing production tables or recovery hold")

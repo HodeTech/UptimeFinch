@@ -48,10 +48,14 @@ export function deliveryReport(c: Context, store: Store, page: string, contract:
     [page, binding]
   );
   const stats = db.all<{ seq: number; state: string; reason: string; n: number }>(
-    `SELECT seq,state,reason,count(*) n FROM delivery_intent WHERE page=? AND seq>=? GROUP BY seq,state,reason`,
+    `SELECT seq,CASE WHEN state='abandoned' AND accepted IS NOT NULL THEN CASE WHEN reason IN ('hard','soft','complaint') THEN 'failed' WHEN delivered IS NOT NULL THEN 'confirmed' ELSE 'submitted' END ELSE state END state,reason,count(*) n FROM delivery_intent WHERE page=? AND seq>=? GROUP BY 1,2,3`,
     [page, reports.at(-1)?.seq ?? 0]
   );
   const remedy: Record<string, string> = {
+    late: tr(
+      'Late acceptance after permanent cancellation. Never resend.',
+      'Kalıcı iptalden sonra kabul bildirildi. Yeniden göndermeyin.'
+    ),
     translation: tr('Review the missing language before expiry.', 'Süre dolmadan eksik çeviriyi inceleyin.'),
     capacity: tr(
       'Monthly limit reached. Review the plan with the owner.',
@@ -207,7 +211,7 @@ export function decisions(admin: Hono, store: Store) {
       } else {
         check(
           action === 'resume' &&
-            db.get('SELECT 1 FROM sender_control WHERE paused=?', [item]) &&
+            db.get('SELECT 1 FROM sender_control WHERE paused=? AND accounting=0', [item]) &&
             !db.get("SELECT 1 FROM delivery_intent WHERE state='uncertain'"),
           409
         );
@@ -220,7 +224,9 @@ export function decisions(admin: Hono, store: Store) {
 export function controls(c: Context, store: Store, user: Actor) {
   const { db } = store,
     tr = t(c);
-  const paused = db.get<{ paused: string | null }>('SELECT paused FROM sender_control')?.paused;
+  const control = db.get<{ paused: string | null; accounting: number }>('SELECT paused,accounting FROM sender_control');
+  const paused = control?.paused;
+  const gap = control?.accounting;
   const pending = db.all<{ id: string; started: number }>(
     "SELECT id,started FROM delivery_intent WHERE state='uncertain' ORDER BY started,id LIMIT 25"
   );
@@ -242,10 +248,10 @@ export function controls(c: Context, store: Store, user: Actor) {
         button(label, key, true),
       user
     );
-  if (!pending.length && !paused && !privacy.length && !adjustments.length) return '';
+  if (!gap && !pending.length && !paused && !privacy.length && !adjustments.length) return '';
   return `<section><h2>${tr('Subscriber decisions', 'Abone işlemleri')}</h2><p>${tr('Sign in within five minutes. Two operators must independently approve permanent cancellation and then separately restore sending. Unresolved usage remains reserved.', 'Son beş dakika içinde giriş yapın. İki operatör kalıcı iptali ve ardından gönderimin yeniden açılmasını ayrı ayrı onaylamalıdır. Belirsiz kullanım kotadan ayrılır.')}</p>
  ${pending.map((x) => stamp(x.started) + action(x.id, 'abandon', tr('Cancel permanently without resend', 'Tekrar göndermeden kalıcı olarak iptal et'))).join('')}
- ${paused && !pending.length ? action(paused, 'resume', tr('Restore sending', 'Gönderimi yeniden aç')) : ''}
+ ${gap ? tr('Reconcile post-checkpoint usage offline before restoring sending.', 'Gönderimi açmadan önce yedek sonrasındaki kullanımı çevrimdışı doğrulayın.') : paused && !pending.length ? action(paused, 'resume', tr('Restore sending', 'Gönderimi yeniden aç')) : ''}
  ${adjustments.map((x) => stamp(x.started) + action(x.id, 'adjust', tr('Confirm documented non-acceptance and release reservation', 'Belgelenmiş reddi onayla ve kotayı serbest bırak'))).join('')}
  ${privacy.map((x) => stamp(x.at) + action(x.receipt, 'erased', tr('Live data deleted · confirm backup reconciliation', 'Canlı veri silindi · yedek mutabakatını doğrula'))).join('')}</section>`;
 }

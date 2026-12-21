@@ -1,4 +1,4 @@
-import { Journal, reconcile } from './subscribers/journal.ts';
+import { Journal, reconcile, senderMatches } from './subscribers/journal.ts';
 import { gateway } from './subscribers/gateway.ts';
 import { fanout, runDelivery } from './subscribers/worker.ts';
 import { cleanSubscriptions } from './subscribers/ledger.ts';
@@ -33,17 +33,35 @@ const apps = portals(store, metrics),
 let journal: Journal | undefined;
 let visitor: ReturnType<typeof subscriptions> | undefined;
 const journalDir = process.env.UF_JOURNAL;
-if (journalDir?.startsWith('/')) {
+let registryReady = false;
+function connectRegistry() {
+  if (!journalDir?.startsWith('/')) return;
   try {
-    journal = new Journal(journalDir + '/revocations.sqlite', store.clock, !db.get('SELECT 1 FROM sender_control'));
+    if (!journal) {
+      journal = new Journal(journalDir + '/revocations.sqlite', store.clock, !db.get('SELECT 1 FROM sender_control'));
+      // A readable registry can still accept removal while reconciliation is held.
+      visitor = subscriptions(store, journal, () => held() || !registryReady);
+    }
     reconcile(store, journal);
-    visitor = subscriptions(store, journal, held);
+    registryReady = senderMatches(store);
   } catch {
+    registryReady = false;
     metrics.observe('subscriber_hold', () => new Response(null, { status: 503 }));
   }
 }
+function registryHealthy() {
+  if (!journalDir && !subscribers) return true;
+  try {
+    journal?.current();
+    return !!journal && registryReady && senderMatches(store);
+  } catch {
+    return false;
+  }
+}
+connectRegistry();
 await bind('subscriptions', (req) => {
   if (req.headers.get('host') !== new URL(origin).host) return new Response(null, { status: 404 });
+  if (!visitor) connectRegistry();
   if (!visitor)
     return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
   return metrics.route('subscribe', visitor, req);
@@ -85,19 +103,20 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
   }
   setTimeout(() => void run(), delay).unref();
 }
-if (journal && visitor) {
-  const registry = journal;
+if (journalDir) {
   if (subscribers) {
     const transport = gateway(subscribers);
-    schedule('audience', 500, () => (fanout(store) ? 'queued' : 'idle'));
-    schedule('subscriber', Math.ceil(1000 / subscribers.rate), () => runDelivery(store, registry, transport, held));
+    schedule('audience', 500, () => (registryReady && fanout(store) ? 'queued' : 'idle'));
+    schedule('subscriber', Math.ceil(1000 / subscribers.rate), () =>
+      journal && registryReady ? runDelivery(store, journal, transport, held) : 'idle'
+    );
   }
   schedule('revocations', 1500, () => {
-    reconcile(store, registry);
-    return 'idle';
+    connectRegistry();
+    return registryReady ? 'idle' : 'failed';
   });
   schedule('retention', 60000, () => {
-    cleanSubscriptions(store, registry);
+    if (journal) cleanSubscriptions(store, journal);
     return 'idle';
   });
 }
@@ -110,10 +129,18 @@ schedule('housekeeping', 60000, () => {
   return 'done';
 });
 const sample = () =>
-  metrics.sample({ ...gauges(store), worker_failures_total: failures, writes_paused: Number(held()) });
+  metrics.sample({
+    ...gauges(store),
+    worker_failures_total: failures,
+    subscriber_registry_hold: Number(!registryHealthy()),
+    writes_paused: Number(held()),
+  });
 sample();
 setInterval(sample, 15000).unref();
-await monitor(() => !!db.get('SELECT 1'));
+await monitor(() => {
+  if (!registryReady && held()) connectRegistry();
+  return !!db.get('SELECT 1') && registryHealthy();
+});
 shutdown(
   () => {
     journal?.db.close();
