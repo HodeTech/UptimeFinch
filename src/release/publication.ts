@@ -152,12 +152,12 @@ export function messages(store: Store, id: string): Notice[] {
   return store.db
     .all<Omit<Notice, 'translations' | 'stale'> & { translations: string; stale: string; affected: string }>(
       `WITH chosen(id) AS (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30)
-      UNION SELECT (SELECT s.notice FROM notice_scope s JOIN notices h ON h.page=s.page AND h.id=s.notice
-        WHERE s.page=a.page AND s.publicKey=a.publicKey AND h.kind<>'notice' ORDER BY s.notice DESC LIMIT 1)
+      UNION SELECT (SELECT s.notice FROM notice_scope s
+        WHERE s.page=a.page AND s.publicKey=a.publicKey AND s.isState=1 ORDER BY s.notice DESC LIMIT 1)
         FROM service a WHERE a.page=? AND a.retiredAt IS NULL)
       SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,json_group_array(a.label) affected
-      FROM chosen JOIN notices n ON n.page=? AND n.id=chosen.id JOIN notice_scope s ON s.page=n.page AND s.notice=n.id
-      JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey AND a.retiredAt IS NULL
+      FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id CROSS JOIN notice_scope s ON s.page=n.page AND s.notice=n.id
+      CROSS JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey AND a.retiredAt IS NULL
       GROUP BY n.id ORDER BY n.id DESC`,
       [id, id, id]
     )
@@ -313,11 +313,12 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         ]).changes,
         503
       );
-      db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
-        row.id,
-        entry.version,
-        row.verified,
-      ]);
+      if (snapshot.expires === Math.min(contract.until, row.verified + day))
+        db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
+          row.id,
+          entry.version,
+          row.verified,
+        ]);
     });
   } finally {
     rmSync(temp, { force: true });

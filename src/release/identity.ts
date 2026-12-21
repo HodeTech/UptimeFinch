@@ -44,19 +44,22 @@ CREATE TABLE service(serviceId INTEGER PRIMARY KEY,page TEXT NOT NULL REFERENCES
 CREATE UNIQUE INDEX active_service ON service(page,label) WHERE retiredAt IS NULL;
 CREATE TABLE legacy_service(page TEXT,label TEXT,publicKey TEXT NOT NULL,PRIMARY KEY(page,label),FOREIGN KEY(page,publicKey) REFERENCES service(page,publicKey));
 CREATE UNIQUE INDEX notice_owner ON notices(page,id);
-CREATE TABLE notice_scope(page TEXT NOT NULL,notice INTEGER NOT NULL,publicKey TEXT NOT NULL,FOREIGN KEY(page,notice) REFERENCES notices(page,id),PRIMARY KEY(page,notice,publicKey),FOREIGN KEY(page,publicKey) REFERENCES service(page,publicKey));
-CREATE INDEX scope_latest ON notice_scope(page,publicKey,notice DESC);
+CREATE TABLE notice_scope(page TEXT NOT NULL,notice INTEGER NOT NULL,publicKey TEXT NOT NULL,isState INTEGER NOT NULL,FOREIGN KEY(page,notice) REFERENCES notices(page,id),PRIMARY KEY(page,notice,publicKey),FOREIGN KEY(page,publicKey) REFERENCES service(page,publicKey));
+CREATE INDEX scope_latest ON notice_scope(page,publicKey,notice DESC) WHERE isState=1;
 CREATE TABLE publication_event(page TEXT NOT NULL,eventId INTEGER NOT NULL,revision INTEGER NOT NULL,binding INTEGER NOT NULL,seq INTEGER NOT NULL,approvedAt INTEGER NOT NULL,actor TEXT NOT NULL,scope TEXT NOT NULL,kind TEXT NOT NULL,report INTEGER NOT NULL,category TEXT NOT NULL,notify INTEGER NOT NULL CHECK(notify IN (0,1)),schemaVersion INTEGER NOT NULL DEFAULT 1,FOREIGN KEY(page,eventId) REFERENCES notices(page,id),FOREIGN KEY(page,report) REFERENCES notices(page,id),PRIMARY KEY(page,eventId,revision),UNIQUE(page,seq),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
 CREATE INDEX event_reports ON publication_event(page,binding,report,seq);
 CREATE TRIGGER immutable_event BEFORE UPDATE ON publication_event BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
 CREATE TABLE publication_receipt(page TEXT,seq INTEGER,at INTEGER NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(page,seq),FOREIGN KEY(page,seq) REFERENCES publication_event(page,seq));
+CREATE TRIGGER retain_event BEFORE DELETE ON publication_event BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
+CREATE TRIGGER retain_receipt BEFORE DELETE ON publication_receipt BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
+CREATE TRIGGER immutable_receipt BEFORE UPDATE ON publication_receipt BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
 CREATE TABLE projection_switch(page TEXT PRIMARY KEY REFERENCES pages,binding INTEGER NOT NULL,version INTEGER NOT NULL,payload TEXT NOT NULL,sequences TEXT NOT NULL,started INTEGER NOT NULL);
 CREATE TABLE publication_command(page TEXT,actor TEXT,operation TEXT,digest TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(page,actor,operation));
 INSERT INTO host_claim(page,host) SELECT id,host FROM pages WHERE state='active' ORDER BY id;
 INSERT INTO page_identity(page,binding,allocated) SELECT page,binding,(SELECT count(*) FROM notices WHERE page=c.page) FROM host_claim c;
 INSERT INTO service(page,label) SELECT p.id,s.value FROM pages p,json_each(p.settings,'$.services') s WHERE p.state='active';
 INSERT INTO legacy_service SELECT page,label,publicKey FROM service;
-INSERT INTO notice_scope SELECT n.page,n.id,s.publicKey FROM notices n LEFT JOIN legacy_service s ON n.page=s.page AND n.service=s.label;
+INSERT INTO notice_scope SELECT n.page,n.id,s.publicKey,n.kind<>'notice' FROM notices n LEFT JOIN legacy_service s ON n.page=s.page AND n.service=s.label;
 INSERT INTO publication_event(page,eventId,revision,binding,seq,approvedAt,actor,scope,kind,report,category,notify)
 SELECT n.page,n.id,1,i.binding,row_number() OVER(PARTITION BY n.page ORDER BY n.id),n.edited,'migration',json_array(s.publicKey),n.kind,n.id,CASE n.kind WHEN 'maintenance' THEN 'maintenance' ELSE 'incident' END,0
 FROM notices n JOIN page_identity i ON i.page=n.page JOIN notice_scope s ON s.page=n.page AND s.notice=n.id;
@@ -136,15 +139,17 @@ export function approvePublication(
   );
   const { kind } = db.get<{ kind: Kind }>('SELECT kind FROM notices WHERE page=? AND id=?', [page, eventId])!;
   const scope = prior?.scope ?? JSON.stringify(keys);
-  if (!prior) for (const key of keys!) db.run('INSERT INTO notice_scope VALUES(?,?,?)', [page, eventId, key]);
+  if (!prior)
+    for (const key of keys!)
+      db.run('INSERT INTO notice_scope VALUES(?,?,?,?)', [page, eventId, key, Number(kind !== 'notice')]);
   let source = prior;
   if (kind === 'resolved' && !prior) {
     // A correction changes copy. The original notice order determines which report is active.
     const reports = db.all<PublicationEvent>(
-      `SELECT e.* FROM json_each(?) k JOIN publication_event e ON e.page=? AND e.binding=? AND e.revision=1
-      AND e.eventId=(SELECT s.notice FROM notice_scope s JOIN notices n ON n.id=s.notice
-      WHERE s.page=e.page AND s.publicKey=k.value AND n.kind<>'notice' AND s.notice<? ORDER BY s.notice DESC LIMIT 1)`,
-      [scope, page, binding, eventId]
+      `SELECT e.* FROM json_each(?) k CROSS JOIN publication_event e
+        WHERE e.page=? AND e.binding=? AND e.revision=1 AND e.eventId=(
+          SELECT s.notice FROM notice_scope s WHERE s.page=? AND s.publicKey=k.value AND s.isState=1 AND s.notice<? ORDER BY s.notice DESC LIMIT 1)`,
+      [scope, page, binding, page, eventId]
     );
     source = reports[0];
     if (reports.length !== keys!.length || reports.some((x) => x.report !== source?.report || x.kind === 'resolved')) {
@@ -153,7 +158,18 @@ export function approvePublication(
       source = undefined;
     }
   }
-  if (notify && ((prior && prior.binding !== binding) || (kind === 'resolved' && prior?.report === eventId)))
+  if (
+    notify &&
+    prior &&
+    (prior.binding !== binding ||
+      (kind === 'resolved' && prior.report === eventId) ||
+      db.get('SELECT 1 FROM publication_event WHERE page=? AND eventId IN (?,?) AND revision=1 AND binding<>?', [
+        page,
+        eventId,
+        prior.report,
+        binding,
+      ]))
+  )
     throw new AppError(422, 'invalid', 'No current report', { detail: { key: 'report' } });
   const report = source?.report ?? eventId;
   const category = source?.category ?? (kind === 'maintenance' ? 'maintenance' : 'incident');

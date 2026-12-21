@@ -157,7 +157,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
   const fields = revision(r) + editor(c, s, true) + button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
-    `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${form(c, '/manage', revision(r) + select('key', tr('Service', 'Hizmet'), Object.fromEntries(services(store, r.id).map((x) => [x.publicKey, x.label]))) + input('label', tr('New name', 'Yeni ad'), '', 'required maxlength="64"') + button(tr('Rename', 'Yeniden adlandır'), 'rename'), user)}</details>
+    `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${form(c, '/manage', revision(r) + hidden('operation', randomToken(18)) + hidden('claim', identity(store, r.id).alias) + select('key', tr('Service', 'Hizmet'), Object.fromEntries(services(store, r.id).map((x) => [x.publicKey, x.label]))) + input('label', tr('New name', 'Yeni ad'), '', 'required maxlength="64"') + button(tr('Rename', 'Yeniden adlandır'), 'rename'), user)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
     form(c, '/manage', fields, user) +
     dns(c, r)
@@ -482,9 +482,10 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         check(contract && role !== 'viewer', 403);
         check((contract.until > store.now && authorized(store, r)) || action === 'remove', 403);
         const claim = identity(store, id).alias;
-        if (f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
-        if (f.has('notify') || f.has('affected')) check(f.has('operation'));
-        if ((action === 'publish' || action === 'correct') && f.has('operation')) {
+        if (action === 'rename') check(role === 'owner', 403);
+        if (action === 'rename' || f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
+        if (action === 'rename' || f.has('notify') || f.has('affected')) check(f.has('operation'));
+        if ((action === 'rename' || action === 'publish' || action === 'correct') && f.has('operation')) {
           const operation = field(f, 'operation');
           check(/^[\w-]{24}$/u.test(operation));
           const canonical = [...f]
@@ -499,7 +500,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           );
           if (prior) {
             check(prior.digest === digest, 409);
-            return 'updates';
+            return action === 'rename' ? 'design' : 'updates';
           }
           db.run('INSERT INTO publication_command VALUES(?,?,?,?,?)', [id, user.id, operation, digest, store.now]);
         }

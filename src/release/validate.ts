@@ -54,8 +54,14 @@ try {
       (h.host IS NOT p.host OR json_array_length(p.settings,'$.services')<>(SELECT count(*) FROM service s WHERE s.page=p.id AND retiredAt IS NULL)
       OR EXISTS (SELECT value FROM json_each(p.settings,'$.services') EXCEPT SELECT label FROM service WHERE page=p.id AND retiredAt IS NULL))`,
     `SELECT 1 FROM page_identity i WHERE visible<>coalesce((SELECT max(seq) FROM publication_receipt WHERE page=i.page),0)
+      OR allocated<>(SELECT count(*) FROM publication_event WHERE page=i.page)
       OR allocated<>coalesce((SELECT max(seq) FROM publication_event WHERE page=i.page),0)`,
+    `SELECT 1 FROM publication_receipt WHERE length(digest)<>64 OR digest GLOB '*[^0-9a-f]*'`,
     `SELECT 1 FROM notices n WHERE NOT EXISTS (SELECT 1 FROM publication_event e WHERE e.page=n.page AND e.eventId=n.id)`,
+    `SELECT 1 FROM notices n WHERE NOT EXISTS (SELECT 1 FROM notice_scope s JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey
+      WHERE s.page=n.page AND s.notice=n.id AND a.retiredAt IS NULL AND a.label=n.service)`,
+    `SELECT 1 FROM notice_scope s JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey WHERE a.retiredAt IS NOT NULL`,
+    `SELECT 1 FROM notice_scope s JOIN notices n ON n.page=s.page AND n.id=s.notice WHERE s.isState<>(n.kind<>'notice')`,
     `SELECT 1 FROM publication_event e JOIN notices n ON n.id=e.eventId WHERE e.schemaVersion<>1 OR e.page<>n.page OR e.kind<>n.kind OR
       NOT EXISTS(SELECT 1 FROM notices r WHERE r.page=e.page AND r.id=e.report) OR
       json_array_length(e.scope)=0 OR EXISTS (SELECT value FROM json_each(e.scope) EXCEPT SELECT publicKey FROM notice_scope WHERE page=e.page AND notice=e.eventId)

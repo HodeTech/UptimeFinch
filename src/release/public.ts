@@ -372,7 +372,7 @@ function renderReports(s: Snapshot, l: Language) {
     .join('');
   const report = (
     n: Notice
-  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n.affected?.join(' · ') ?? n.service)}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
+  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n === lead ? ordered.filter((name) => latest.get(name) === lead).join(' · ') : (n.affected?.join(' · ') ?? n.service))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
     <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
   const remaining = s.items.filter((n) => n !== lead);
   const published = first?.at;

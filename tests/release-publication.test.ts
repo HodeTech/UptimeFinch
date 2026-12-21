@@ -92,7 +92,8 @@ test('explicit rename retains audience, replacement does not, interrupted file s
   assert.equal((await write(1, 'publish', message)).status, 303);
   assert.equal((await write(1, 'publish', { ...message, text_en: ' Network interruption ' })).status, 303);
   assert.equal((await write(1, 'publish', { ...message, text_en: 'Changed' })).status, 409);
-  assert.equal((await write(2, 'rename', { key: web.publicKey, label: 'Site' })).status, 303);
+  const rename = { key: web.publicKey, label: 'Site', operation: 'b'.repeat(24), claim: message.claim };
+  for (let i = 0; i < 2; i++) assert.equal((await write(2, 'rename', rename)).status, 303);
   assert.equal(services(store, 'p').find((x) => x.label === 'Site')!.publicKey, web.publicKey);
   assert.throws(() =>
     publishOne(store, dir, () => {
@@ -109,8 +110,10 @@ test('explicit rename retains audience, replacement does not, interrupted file s
   assert.equal((await write(3, 'remove', { principal: member.principal })).status, 303);
   assert.equal(store.db.all('SELECT * FROM members').length, 0);
   advance(60001);
+  store.db.run('UPDATE platforms SET until=until+100000');
+  store.db.run('UPDATE pages SET verified=?', [store.now]);
   publishOne(store, dir);
-  store.db.run('UPDATE pages SET dirty=1');
+  assert.ok(store.db.get('SELECT 1 FROM pages WHERE dirty=1'));
   publishOne(store, dir);
   assert.equal(store.db.all('SELECT * FROM publication_receipt').length, 1);
   assert.equal(
@@ -153,6 +156,7 @@ test('partial resolutions and old corrections keep the active service and report
   publishOne(store, dir);
   const html = await (await reader(dir, store.clock).request('https://' + settings.host)).text();
   assert.match(html, /Reported incident · API/u);
+  assert.match(html, /<h3>API<\/h3>/u);
   assert.equal((await post(3, 'maintenance', 'API')).status, 303);
   assert.equal((await post(4, 'incident', 'Web', { notice: '1', action: 'correct' })).status, 303);
   assert.equal((await post(5, 'resolved', 'API', { notify: 'on', affected: 'Web' })).status, 422);
@@ -165,4 +169,9 @@ test('partial resolutions and old corrections keep the active service and report
   store.db.run('UPDATE pages SET verified=verified+?', [day]);
   assert.notEqual(identity(store, 'p').alias, claim);
   assert.equal((await post(7, 'incident', 'API', { notify: 'on' })).status, 409);
+  const correction = { claim: identity(store, 'p').alias, action: 'correct', notice: '1' };
+  assert.equal((await post(7, 'incident', 'Web', correction)).status, 303);
+  assert.equal((await post(8, 'incident', 'Web', { ...correction, notify: 'on' })).status, 422);
+  assert.throws(() => store.db.run('DELETE FROM publication_event'));
+  assert.throws(() => store.db.run("UPDATE publication_receipt SET digest='invalid'"));
 });
