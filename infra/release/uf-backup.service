@@ -1,0 +1,19 @@
+[Unit]
+Description=Encrypted UptimeFinch online backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/uptimefinch/backup.env
+ExecStart=/usr/local/lib/uptimefinch/backup.sh
+TimeoutStartSec=15min
+CacheDirectory=uf-backup
+Environment=RESTIC_CACHE_DIR=/var/cache/uf-backup
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/backups/uptimefinch /run
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=idle

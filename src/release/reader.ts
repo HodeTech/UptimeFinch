@@ -1,0 +1,10 @@
+import { reader } from './public.ts';
+import { bind, hosts, metrics, monitor, shared, shutdown } from './runtime.ts';
+import { accessSync, constants } from 'node:fs';
+accessSync(shared, constants.R_OK | constants.X_OK);
+const app = reader(shared, Date.now, hosts);
+await bind('public', (req) => metrics.route('reader', app, req));
+metrics.sample();
+setInterval(() => metrics.sample(), 15000).unref();
+await monitor(() => true);
+shutdown(() => {});

@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect local UptimeFinch service metrics
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/uptimefinch/metrics.sh
+TimeoutStartSec=10s
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/prometheus/node-exporter
+NoNewPrivileges=yes

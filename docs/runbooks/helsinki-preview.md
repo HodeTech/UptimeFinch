@@ -22,20 +22,9 @@ The UptimeFinch test reader selects the `relavium-review.localhost` fixture and 
 4. Start the reader on loopback port 18792 and check it with `Host: relavium-review.localhost`. The commercial installer in the [portal runbook](helsinki-commercial.md) enables the three dedicated Caddy hosts after the loopback checks, validates the full configuration and verifies a TLS authentication challenge for each hostname.
 5. Run the external readback below. If it fails, restore or withdraw the UptimeFinch snippet and validate the full Caddy configuration before reloading it. Production hosts require separate activation.
 
-## Publish to Helsinki test
+## Retired publishing route
 
-[Helsinki test · UptimeFinch reader](../../.github/workflows/helsinki-test.yml) publishes only on maintainer dispatch from the current `development` HEAD. The workflow file must also be present on the default branch, `Master`. Land it there through normal review before the first dispatch. Pull requests validate and package without deployment credentials. Update the `helsinki-test` environment for the renamed receiver using its existing `TEST_DEPLOY_HOST`, `TEST_KNOWN_HOSTS` and `TEST_DEPLOY_KEY` settings. [GitHub dispatch requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
-
-Install the reviewed Caddy snippet before dispatch. Check for `X-UptimeFinch-Proxy: loopback-v1` on the reader's 401. Caddy replaces `X-Real-IP` with the network peer. Only the synthetic reader accepts the receiver's direct loopback request without this header, in a single rate bucket. A trusted-proxy writer rejects missing client metadata. The host-owned `/opt/relavium-previews` and Caddy import paths remain shared infrastructure names. Do not rename sibling services during a product upgrade.
-
-As `cemililik`, start the [Actions workflow](https://github.com/HodeTech/UptimeFinch/actions/workflows/helsinki-test.yml) on `development` or use the CLI.
-
-```sh
-gh workflow run helsinki-test.yml --repo HodeTech/UptimeFinch --ref development
-gh run list --repo HodeTech/UptimeFinch --workflow helsinki-test.yml --event workflow_dispatch --limit 3
-```
-
-The workflow verifies the exact branch head and bundle digest, checks HTTPS authentication, transfers the bundle to the restricted receiver, and repeats anonymous HTTPS checks. The receiver restarts only `uptimefinch-preview.service`. Keep operator credentials and Basic Auth passwords out of Actions. The artifact expires after seven days. The reader package has the synthetic snapshot, bindings, bulletin and clock.
+The manual preview dispatch has been retired. This document preserves past operating context. Current releases follow the [production runbook](cx33-production.md).
 
 ## Rehearse the package locally
 

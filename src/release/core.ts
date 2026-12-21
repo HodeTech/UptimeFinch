@@ -1,3 +1,4 @@
+import { failure, current, effect } from './telemetry.ts';
 import { commercial } from './schema.ts';
 import { isIP } from 'node:net';
 import type { Context, Hono } from 'hono';
@@ -83,7 +84,7 @@ CREATE TABLE budget(bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER);
 CREATE INDEX budget_expiry ON budget(expires);
 CREATE TABLE events(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,entity TEXT,at INTEGER);
 CREATE INDEX event_history ON events(entity,seq);
-CREATE TABLE letters(id TEXT PRIMARY KEY,kind TEXT,recipient TEXT,reference TEXT,payload TEXT,state TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,due INTEGER,expires INTEGER);
+CREATE TABLE letters(id TEXT PRIMARY KEY,kind TEXT,trace TEXT,recipient TEXT,reference TEXT,payload TEXT,state TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,due INTEGER,expires INTEGER);
 CREATE INDEX letters_due ON letters(state,due);
 CREATE INDEX letters_expiry ON letters(expires);
 CREATE INDEX letters_ref ON letters(reference);
@@ -143,6 +144,7 @@ export class Store {
     return this.config.staff.find((s) => s.email === address);
   }
   event(actor: string, action: string, entity: string) {
+    effect(action);
     this.db.run('INSERT INTO events(actor,action,entity,at) VALUES(?,?,?,?)', [actor, action, entity, this.now]);
   }
   limit(scope: string, value: string, max: number, period = 15 * minute) {
@@ -166,9 +168,10 @@ export class Store {
       'mail/' + id,
       JSON.stringify({ from: this.config.from, to: [email(recipient)], subject, text })
     );
-    this.db.run('INSERT INTO letters(id,kind,recipient,reference,payload,due,expires) VALUES(?,?,?,?,?,?,?)', [
+    this.db.run('INSERT INTO letters(id,kind,trace,recipient,reference,payload,due,expires) VALUES(?,?,?,?,?,?,?,?)', [
       id,
       kind,
+      current()?.id ?? null,
       this.hash('recipient', recipient),
       reference,
       payload,
@@ -267,6 +270,7 @@ export function page(c: Context, surface: Surface, title: string, content: strin
 export function protect(app: Hono, surface: Surface) {
   const host = new URL(origins[surface]).host;
   app.onError((e, c) => {
+    failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
     const signIn = surface !== 'site' && (code === 401 || code === 403);
@@ -290,7 +294,7 @@ export function protect(app: Hono, surface: Surface) {
         c,
         surface,
         tr('Action needs attention', 'İşlem tamamlanamadı'),
-        `<p role="alert">${message}</p>` +
+        `<p role="alert">${message}</p>${current() ? '<p><code>' + current()!.id + '</code></p>' : ''}` +
           link(
             c,
             surface === 'site'

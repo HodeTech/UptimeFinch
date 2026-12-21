@@ -1,0 +1,130 @@
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { request } from 'node:http';
+import { setTimeout as wait } from 'node:timers/promises';
+import { once } from 'node:events';
+const dir = mkdtempSync(tmpdir() + '/uf-'),
+  root = process.argv[2] ?? 'artifacts/production';
+const rev = readFileSync(root + '/REVISION', 'utf8').trim();
+const key = () => randomBytes(32).toString('base64url');
+const staff = {
+  name: 'Alice',
+  email: 'alice@example.test',
+  roles: ['operations', 'review', 'sales', 'support', 'integrations'],
+  factor: 'A'.repeat(32),
+};
+const children = [];
+let logs = '';
+for (const name of ['state', 'public', 'writer', 'reader', 'private']) mkdirSync(dir + '/' + name);
+writeFileSync(
+  dir + '/private/production.json',
+  JSON.stringify({ from: 'mail@uptimefinch.com', secret: key(), mailKey: 're_' + key(), staff: [staff] }),
+  { mode: 0o600 }
+);
+writeFileSync(dir + '/hosts.json', '["status.example.com"]');
+writeFileSync(dir + '/private/hosts.json', '["status.example.com"]');
+writeFileSync(dir + '/hold', '');
+function get(socket, host, path = '/', body) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        socketPath: dir + '/' + socket + '.sock',
+        path,
+        method: body ? 'POST' : 'GET',
+        headers: {
+          host,
+          origin: 'https://' + host,
+          'x-real-ip': '192.0.2.2',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+      },
+      (res) => {
+        let text = '';
+        res.on('data', (c) => {
+          text += c;
+        });
+        res.on('end', () => resolve({ text, status: res.statusCode, headers: res.headers }));
+      }
+    );
+    req.on('error', reject);
+    req.setTimeout(3000, () => req.destroy(Error('timeout')));
+    req.end(body);
+  });
+}
+async function start(name) {
+  const proc = spawn(process.execPath, ['--enable-source-maps', root + '/' + name + '.mjs'], {
+    env: {
+      RUNTIME_DIRECTORY: dir + '/' + name,
+      CREDENTIALS_DIRECTORY: dir + (name === 'writer' ? '/private' : ''),
+      UF_PUBLIC: dir + '/public',
+      STATE_DIRECTORY: dir + '/state',
+      UF_CONTROL: dir,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  proc.stdout.on('data', (chunk) => {
+    logs += chunk;
+  });
+  proc.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  children.push(proc);
+  for (let i = 0; i < 100 && !existsSync(dir + '/' + name + '/monitor.sock') && proc.exitCode === null; i++)
+    await wait(50);
+  assert.equal(proc.exitCode, null);
+  const ready = await get(name + '/monitor', 'localhost', '/ready');
+  assert.equal(ready.text, rev);
+  assert.equal(ready.status, 200);
+}
+async function stop(proc) {
+  if (proc.exitCode !== null) return;
+  const done = once(proc, 'exit');
+  proc.kill('SIGTERM');
+  await done;
+}
+try {
+  await start('reader');
+  await start('writer');
+  const portal = 'writer/portals';
+  const admin = await get(portal, 'admin.uptimefinch.com', '/signin');
+  assert.match(admin.text, /Staff sign-in/);
+  assert.ok(admin.headers['x-request-id']);
+  assert.equal((await get(portal, 'example.net', '/signin')).status, 404);
+  assert.equal((await get(portal, 'admin.uptimefinch.com', '/metrics')).status, 404);
+  const site = 'uptimefinch.com',
+    management = 'management.uptimefinch.com';
+  assert.equal((await get(portal, site, '/contact', 'bad=value')).status, 503);
+  assert.match((await get(portal, management, '/signup?lang=tr')).text, /Paketinizi seçin/);
+  assert.equal((await get(portal, management, '/ui/portal.css')).status, 200);
+  assert.equal((await get(portal, management, '/help?email=private@example.test')).status, 401);
+  assert.match((await get('writer/monitor', 'localhost', '/metrics')).text, /uptimefinch_duration_seconds_bucket/);
+  // Exercise a rejected request with no deliverable job.
+  rmSync(dir + '/hold');
+  assert.equal((await get(portal, site, '/contact', 'message=private@example.test')).status, 400);
+  writeFileSync(dir + '/hold', '');
+  assert.equal((await get('reader/public', 'status.example.com')).status, 404);
+  writeFileSync(
+    dir + '/public/status.example.com.json',
+    JSON.stringify({
+      host: 'status.example.com',
+      title: 'Independent',
+      color: 'forest',
+      primary: 'de',
+      languages: ['de'],
+      services: ['API'],
+      items: [],
+      expires: Date.now() + 60000,
+    })
+  );
+  await stop(children[1]);
+  assert.match((await get('reader/public', 'status.example.com')).text, /Dienststatus/);
+  assert.equal((await get('reader/public', 'admin.uptimefinch.com')).status, 404);
+  await start('writer');
+  assert.ok(logs.includes('management_help_read'));
+  assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
+  console.log('Production archive boot, isolation, maintenance, telemetry, reader continuity and restart passed.');
+} finally {
+  await Promise.all(children.map(stop));
+  rmSync(dir, { recursive: true, force: true });
+}

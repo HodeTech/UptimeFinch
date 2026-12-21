@@ -1,9 +1,11 @@
+import { current, failure, effect } from './telemetry.ts';
 import { notifyStaff } from './contact.ts';
 import type { Duty, Store } from './core.ts';
 import { minute } from './core.ts';
 interface Letter {
   id: string;
   kind: string;
+  trace?: string;
   recipient: string;
   reference: string;
   payload: string;
@@ -35,6 +37,9 @@ export async function deliver(store: Store, send: Delivery, preferAccess = true)
     [store.now + minute, store.now, store.now, Number(preferAccess)]
   );
   if (!job) return 'idle';
+  const trace = current();
+  if (trace && job.trace && /^[a-f0-9-]{36}$/u.test(job.trace)) trace.parent = job.trace;
+  effect(job.kind);
   let state = 'held';
   let payload = '',
     to = '';
@@ -43,7 +48,8 @@ export async function deliver(store: Store, send: Delivery, preferAccess = true)
       payload = store.open('mail/' + job.id, job.payload);
       to = JSON.parse(payload).to[0];
     }
-  } catch {
+  } catch (e) {
+    failure(e);
     payload = '';
   }
   if (!payload || !to || store.hash('recipient', to) !== job.recipient) {
@@ -71,7 +77,8 @@ export async function deliver(store: Store, send: Delivery, preferAccess = true)
   else {
     try {
       state = await send(job.id, payload);
-    } catch {
+    } catch (e) {
+      failure(e);
       state = 'retry';
     }
   }

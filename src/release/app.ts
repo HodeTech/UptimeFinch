@@ -6,9 +6,11 @@ import { account, cookie, link, page, protect, t, url, type Store } from './core
 import { setup } from './setup.ts';
 import { overview, workspaces } from './workspaces.ts';
 import { promotions } from './promotions.ts';
+import { diagnostics } from './diagnostics.ts';
+import type { Telemetry } from './telemetry.ts';
 import { help } from './help.ts';
 
-export function portals(store: Store) {
+export function portals(store: Store, metrics?: Telemetry) {
   const admin = new Hono(),
     management = new Hono(),
     site = new Hono();
@@ -61,7 +63,7 @@ export function portals(store: Store) {
             c,
             surface,
             tr('Operations', 'Operasyonlar'),
-            `<div class="grid">${cards}${contact ? `<section><h2>${tr('Contact requests', 'İletişim talepleri')}</h2><p>${tr('Review new messages, assign an owner and follow up.', 'Yeni mesajları inceleyin, üstlenin ve takip edin.')}</p>${link(c, '/inbox', tr('Open inbox', 'Mesajları aç'), true)}</section>` : ''}</div>`,
+            `<div class="grid">${cards}${metrics && actor.roles.includes('operations') ? `<section><h2>${tr('Diagnostics', 'Tanılama')}</h2><p>${tr('Requests, queues and errors', 'İstekler, kuyruklar ve hatalar')}</p>${link(c, '/diagnostics', tr('Service health', 'Sistem sağlığı'), true)}</section>` : ''}${contact ? `<section><h2>${tr('Contact requests', 'İletişim talepleri')}</h2><p>${tr('Review new messages, assign an owner and follow up.', 'Yeni mesajları inceleyin, üstlenin ve takip edin.')}</p>${link(c, '/inbox', tr('Open inbox', 'Mesajları aç'), true)}</section>` : ''}</div>`,
             actor
           )
         );
@@ -70,6 +72,7 @@ export function portals(store: Store) {
     });
   }
   management.get('/help', (c) => help(c, store));
+  if (metrics) diagnostics(admin, store, metrics);
   inbox(admin, store);
   return { site, management, admin };
 }

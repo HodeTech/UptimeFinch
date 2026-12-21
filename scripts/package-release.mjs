@@ -1,0 +1,70 @@
+import { build } from 'esbuild';
+import { cpSync, writeFileSync, readdirSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+const root = 'artifacts/production';
+const rev = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+if (!/^[0-9a-f]{40}$/.test(rev)) throw Error('Invalid Git revision');
+rmSync(root, { recursive: true, force: true });
+mkdirSync(root, { recursive: true });
+cpSync('artifacts/release-site', root + '/site', { recursive: true });
+writeFileSync(root + '/REVISION', rev + '\n');
+const { portalFiles } = await import('../src/web/portal-assets.ts');
+writeFileSync(root + '/portal-assets.json', JSON.stringify(portalFiles()));
+for (const name of ['writer', 'reader']) {
+  const built = await build({
+    entryPoints: ['src/release/' + name + '.ts'],
+    bundle: true,
+    metafile: true,
+    platform: 'node',
+    target: 'node22.23',
+    format: 'esm',
+    sourcemap: 'linked',
+    sourcesContent: false,
+    legalComments: 'eof',
+    outfile: root + '/' + name + '.mjs',
+    define: { PACKAGED_PORTAL: 'true' },
+    banner: { js: "import {createRequire as load} from 'node:module';const require=load(import.meta.url);" },
+  });
+  if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
+    throw Error('Non-production dependencies');
+}
+for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core']) {
+  const dir = 'node_modules/' + name;
+  const license = readdirSync(dir).find((f) => /^licen[sc]e(?:\..*)?$/iu.test(f));
+  if (!license && name === 'qrcode-generator') {
+    const mit = readFileSync('node_modules/hono/LICENSE', 'utf8');
+    const header = readFileSync(dir + '/dist/qrcode.mjs', 'utf8')
+      .split('\n')
+      .slice(0, 14)
+      .join('\n');
+    writeFileSync(
+      root + '/LICENSE-qrcode-generator',
+      header + '\n\n' + mit.slice(mit.indexOf('Permission is hereby granted'))
+    );
+    continue;
+  }
+  if (!license) throw Error('Missing license for ' + name);
+  cpSync(join(dir, license), root + '/LICENSE-' + name.replace(/[@/]/gu, '-'));
+}
+const files = readdirSync(root, { recursive: true, withFileTypes: true });
+const manifest = [];
+for (const f of files) {
+  if (f.isDirectory()) continue;
+  if (!f.isFile()) throw Error('Unexpected link');
+  const path = join(f.parentPath, f.name).slice(root.length + 1);
+  if (!/^[a-zA-Z0-9_./-]+$/u.test(path) || /\.(?:test|sqlite|env|ts)$|^site\/setup-/u.test(path))
+    throw Error('Unexpected file ' + path);
+  const content = readFileSync(root + '/' + path);
+  if (
+    /\.(?:m?js|html|css)$/u.test(path) &&
+    /(?:\.test\b(?!(?:\(|\s*=))|test-(?:admin|management|status)\.uptimefinch|private test|synthetic mailbox|localhost:\d+)/iu.test(
+      content.toString()
+    )
+  )
+    throw Error('Unexpected preview marker in ' + path);
+  manifest.push(createHash('sha256').update(content).digest('hex') + '  ' + path);
+}
+writeFileSync(root + '/SHA256SUMS', manifest.sort().join('\n') + '\n');
+console.log('Built ' + rev + ' with ' + manifest.length + ' files');

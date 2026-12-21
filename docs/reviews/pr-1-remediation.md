@@ -51,7 +51,7 @@
 
 The in-process reader replay sampled 360 paced requests over three seconds across 100 synthetic addresses. Steady p95 was 0.68 ms on this workstation. The OS cache was uncontrolled. Network, TLS, real client latency and host capacity remain unmeasured.
 
-The [workflow](../../.github/workflows/helsinki-test.yml) runs local qualification, rehearsals, browser checks, package checks, static validators and an isolated installer exercise. A pull request has no deployment step with credentials. Manual dispatch publishes only the reader. The commercial portals require separate operator installation and [hosted readback](../runbooks/helsinki-preview.md#verify-after-a-change).
+The historical PR #1 workflow ran local qualification, rehearsals, browser checks, package checks, static validators and an isolated installer exercise. A pull request has no deployment step with credentials. The original reader dispatch has been retired. The commercial portals require separate operator installation and [hosted readback](../runbooks/helsinki-preview.md#verify-after-a-change).
 
 ## CI and SonarCloud follow-up
 

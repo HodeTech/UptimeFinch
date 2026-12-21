@@ -1,3 +1,4 @@
+import { failure } from './telemetry.ts';
 import { hostnameFromHostHeader } from '../domain/domains.ts';
 import { Hono } from 'hono';
 import { readFile } from 'node:fs/promises';
@@ -150,6 +151,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       const language = c.req.query('lang') as Language;
       return c.html(renderSnapshot(s, s.languages.includes(language) ? language : s.primary));
     } catch (e) {
+      failure(e);
       return (e as NodeJS.ErrnoException).code === 'ENOENT' ? c.notFound() : c.text('Unavailable', 503);
     }
   });

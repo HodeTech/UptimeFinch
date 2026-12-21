@@ -1,0 +1,55 @@
+(uf_guard) {
+	header {
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	request_body {
+		max_size 180KB
+	}
+}
+(uf_portal) {
+	reverse_proxy unix//run/uf-writer/portals.sock {
+		header_up Host {host}
+		header_up X-Real-IP {http.request.remote.host}
+		header_up -Authorization
+		transport http {
+			response_header_timeout 15s
+		}
+	}
+}
+www.uptimefinch.com {
+	redir https://uptimefinch.com{uri} permanent
+}
+uptimefinch.com {
+	import uf_guard
+	encode zstd gzip
+	@dynamic path /contact /ui/*
+	handle @dynamic {
+		import uf_portal
+	}
+	handle {
+		root * /opt/uptimefinch/current/site
+		header Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+		file_server
+	}
+}
+management.uptimefinch.com, admin.uptimefinch.com {
+	import uf_guard
+	header X-Robots-Tag "noindex, nofollow"
+	import uf_portal
+}
+(uf_status) {
+	import uf_guard
+	encode zstd gzip
+	reverse_proxy unix//run/uf-reader/public.sock {
+		header_up Host {host}
+		header_up -Cookie
+		header_up -Authorization
+		transport http {
+			response_header_timeout 5s
+		}
+	}
+}
+import /etc/uptimefinch/sites/*.caddy

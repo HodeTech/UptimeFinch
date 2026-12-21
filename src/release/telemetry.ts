@@ -1,0 +1,193 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
+import type { Hono } from 'hono';
+import { AppError } from '../lib/errors.ts';
+
+type Trace = { id: string; failure?: string; source?: string; effects: string[]; parent?: string };
+const context = new AsyncLocalStorage<Trace>();
+export const current = () => context.getStore();
+export function effect(action: string) {
+  const trace = current();
+  if (trace && /^[a-z_]{1,30}$/u.test(action) && trace.effects.length < 5) trace.effects.push(action);
+}
+export function failure(e: unknown) {
+  const trace = current();
+  if (!trace) return;
+  const err = e as { code?: unknown; stack?: unknown };
+  trace.failure =
+    e instanceof AppError
+      ? e.code
+      : typeof err?.code === 'string' && /^ERR_SQLITE_[A-Z_]+$|^E(?:NOENT|ACCES|IO|NOSPC|TIMEDOUT)$/u.test(err.code)
+        ? err.code
+        : 'internal';
+  // Never forward stack text, paths, exception messages, queries, headers or form values.
+  if (typeof err?.stack === 'string')
+    trace.source = err.stack
+      .split('\n')
+      .slice(1)
+      .map((l) => l.match(/\/((?:release\/)?[a-z-]+\.(?:ts|mjs):\d+:\d+)\)?$/u)?.[1])
+      .filter(Boolean)
+      .slice(0, 4)
+      .join(' ');
+}
+const paths = new Set([
+  '/',
+  '/signin',
+  '/signup',
+  '/access',
+  '/verify',
+  '/logout',
+  '/contact',
+  '/inbox',
+  '/reviews',
+  '/promotions',
+  '/redeem',
+  '/setup',
+  '/page',
+  '/manage',
+  '/help',
+  '/customers',
+  '/diagnostics',
+]);
+const buckets = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, Infinity];
+type Row = { count: number; total: number; hits: number[]; errors: number; rejections: number };
+export class Telemetry {
+  private rows = new Map<string, Row>();
+  private lag = monitorEventLoopDelay({ resolution: 25 });
+  private last = performance.eventLoopUtilization();
+  private gauges: Record<string, number> = {};
+  private recent: string[] = [];
+  constructor(
+    private readonly revision: string,
+    private readonly output = (line: string) => console.log(line)
+  ) {
+    this.lag.enable();
+  }
+  close() {
+    this.lag.disable();
+  }
+  sample(gauges: Record<string, number> = {}) {
+    const cpu = process.cpuUsage();
+    const mem = process.memoryUsage();
+    const utilization = performance.eventLoopUtilization(this.last);
+    this.last = performance.eventLoopUtilization();
+    this.gauges = {
+      ...gauges,
+      rss_bytes: mem.rss,
+      heap_bytes: mem.heapUsed,
+      cpu_seconds_total: (cpu.user + cpu.system) / 1e6,
+      event_loop_p99_seconds: this.lag.percentile(99) / 1e9,
+      event_loop_fraction: utilization.utilization,
+    };
+    this.lag.reset();
+  }
+  private finish(trace: Trace, name: string, start: number, status: number | string) {
+    const seconds = (performance.now() - start) / 1000;
+    const row = this.rows.get(name) ?? { count: 0, total: 0, hits: buckets.map(() => 0), errors: 0, rejections: 0 };
+    this.rows.set(name, row);
+    row.count++;
+    row.total += seconds;
+    buckets.forEach((le, i) => {
+      if (seconds <= le) row.hits[i] = row.hits[i]! + 1;
+    });
+    const error =
+      typeof status === 'number' ? status >= 500 : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
+    if (error) row.errors++;
+    const warning = typeof status === 'number' ? status >= 400 : ['queued', 'canceled'].includes(status);
+    if (warning && !error) row.rejections++;
+    if (error || warning || seconds > 1) {
+      this.recent.unshift(`${new Date().toISOString()} ${name} ${status} · ${trace.id}`);
+      this.recent.length = Math.min(this.recent.length, 30);
+    }
+    if (status !== 'idle' && (!name.startsWith('reader_') || error || warning || seconds > 1 || row.count % 100 === 1))
+      this.output(
+        JSON.stringify({
+          at: new Date().toISOString(),
+          revision: this.revision,
+          level: error ? 'error' : warning || seconds > 1 ? 'warn' : 'info',
+          operation: name,
+          status,
+          ms: Math.round(seconds * 1000),
+          ...trace,
+        })
+      );
+  }
+  async observe(name: string, fn: () => Promise<Response>) {
+    const trace: Trace = { id: randomUUID(), effects: [] },
+      start = performance.now();
+    return context.run(trace, async () => {
+      let status = 503;
+      try {
+        const res = await fn();
+        status = res.status;
+        res.headers.set('X-Request-Id', trace.id);
+        res.headers.set('Server-Timing', 'app;dur=' + (performance.now() - start).toFixed(1));
+        return res;
+      } catch (e) {
+        failure(e);
+        return new Response('Unavailable · ' + trace.id, {
+          status: 503,
+          headers: { 'X-Request-Id': trace.id, 'Cache-Control': 'no-store' },
+        });
+      } finally {
+        this.finish(trace, name, start, status);
+      }
+    });
+  }
+  route(surface: string, app: Hono, req: Request) {
+    const path = new URL(req.url).pathname;
+    const label = paths.has(path) ? path.slice(1) || 'home' : path.startsWith('/ui/') ? 'asset' : 'other';
+    const method = req.method === 'POST' ? 'write' : 'read';
+    return this.observe(surface + '_' + label + '_' + method, async () => app.fetch(req));
+  }
+  async task(name: string, fn: () => Promise<string> | string) {
+    const trace: Trace = { id: randomUUID(), effects: [] },
+      start = performance.now();
+    return context.run(trace, async () => {
+      let state = 'failed';
+      try {
+        state = await fn();
+        return state;
+      } catch (e) {
+        failure(e);
+        return state;
+      } finally {
+        this.finish(trace, name, start, state);
+      }
+    });
+  }
+  dashboard() {
+    return {
+      rows: Array.from(this.rows, ([name, r]) => ({
+        name,
+        count: r.count,
+        average: Math.round((1000 * r.total) / r.count),
+        errors: r.errors,
+        rejected: r.rejections,
+      })),
+      gauges: this.gauges,
+      recent: this.recent,
+      revision: this.revision,
+    };
+  }
+  metrics() {
+    const lines = ['# TYPE uptimefinch_duration_seconds histogram'];
+    for (const [name, r] of this.rows) {
+      const labels = `operation="${name}"`;
+      buckets.forEach((b, i) =>
+        lines.push(
+          `uptimefinch_duration_seconds_bucket{${labels},le="${Number.isFinite(b) ? b : '+Inf'}"} ${r.hits[i]}`
+        )
+      );
+      lines.push(
+        `uptimefinch_duration_seconds_sum{${labels}} ${r.total}`,
+        `uptimefinch_duration_seconds_count{${labels}} ${r.count}`,
+        `uptimefinch_errors_total{${labels}} ${r.errors}`,
+        `uptimefinch_rejections_total{${labels}} ${r.rejections}`
+      );
+    }
+    for (const [k, v] of Object.entries(this.gauges)) if (Number.isFinite(v)) lines.push(`uptimefinch_${k} ${v}`);
+    return lines.join('\n') + '\n';
+  }
+}

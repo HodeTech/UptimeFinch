@@ -1,0 +1,45 @@
+[Unit]
+Description=UptimeFinch portal writer and notification worker
+After=network-online.target
+Wants=network-online.target
+StartLimitBurst=4
+StartLimitIntervalSec=60
+
+[Service]
+User=uf-writer
+Group=uf-gateway
+SupplementaryGroups=uf-public
+WorkingDirectory=/opt/uptimefinch/current
+ExecStart=/opt/uptimefinch/node --enable-source-maps --disable-warning=ExperimentalWarning --max-old-space-size=512 /opt/uptimefinch/current/writer.mjs
+LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
+LoadCredential=production.json:/etc/uptimefinch/production.json
+StateDirectory=uf-writer
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/uf-public
+Environment=UF_CONTROL=/etc/uptimefinch/control
+Environment=UF_PUBLIC=/var/lib/uf-public
+RuntimeDirectory=uf-writer
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
+LimitCORE=0
+UMask=0077
+MemoryMax=1024M
+CPUQuota=125%
+TasksMax=80
+
+[Install]
+WantedBy=multi-user.target
