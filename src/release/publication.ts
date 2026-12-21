@@ -128,7 +128,7 @@ export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,version=version+1,updated=? WHERE id=?', [store.now, id]);
   store.event(actor.id, action, id);
 }
-export const authorized = (store: Store, r: PageRecord) =>
+export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
 export function publishOne(store: Store, dir: string) {
   const row = store.db.get<PageRecord>("SELECT * FROM pages WHERE dirty=1 AND state='active' ORDER BY updated LIMIT 1");
@@ -137,7 +137,7 @@ export function publishOne(store: Store, dir: string) {
   check(contract, 503);
   if (!authorized(store, row) || contract.until <= store.now) {
     rmSync(dir + '/' + row.host + '.json', { force: true });
-    store.db.run('UPDATE pages SET dirty=0,verified=0,checked=0 WHERE id=?', [row.id]);
+    store.db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
     return true;
   }
   const items = messages(store, row.id).map((n) => ({
@@ -174,6 +174,9 @@ export function publishOne(store: Store, dir: string) {
 }
 export const recordName = (domain: string) => '_uptimefinch.' + domain;
 export async function verifyDomain(store: Store, r: PageRecord) {
+  return (await probe(store, r)) === true;
+}
+async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
   if (!store.config.hosts?.includes(r.host)) return false;
   if (store.config.prove) return store.config.prove(r.domain, r.host, r.proof);
   const resolver = new Resolver({ timeout: 2000, tries: 2 });
@@ -187,8 +190,8 @@ export async function verifyDomain(store: Store, r: PageRecord) {
       edges.length === 1 &&
       edges[0]!.toLowerCase() === 'edge.uptimefinch.com'
     );
-  } catch {
-    return false;
+  } catch (e) {
+    return ['ENOTFOUND', 'ENODATA'].includes((e as NodeJS.ErrnoException).code ?? '') ? false : null;
   }
 }
 export async function refreshOne(store: Store) {
@@ -197,11 +200,11 @@ export async function refreshOne(store: Store) {
     [store.now, store.now - day / 4, store.now - 15 * 60000]
   );
   if (!r) return 'idle';
-  const valid = await verifyDomain(store, r);
+  const valid = await probe(store, r);
   const allowed = !!store.config.hosts?.includes(r.host);
   store.db.run(
     'UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1 WHERE id=? AND version=?',
-    [store.now, Number(valid && allowed), store.now, Number(allowed), r.id, r.version]
+    [store.now, Number(valid === true && allowed), store.now, Number(valid === null && allowed), r.id, r.version]
   );
   return valid ? 'verified' : 'unconfirmed';
 }

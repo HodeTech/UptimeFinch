@@ -205,13 +205,14 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
             const key = field(f, 'notice');
             const prior = messages(store, id).find((m) => String(m.id) === key);
             check(prior, 409);
-            if (settings.languages.some((l) => values[l] !== prior.translations[l])) {
+            const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
+            if (changed) {
               for (const l of locales)
                 if (!settings.languages.includes(l) && values[l] === prior.translations[l]) delete values[l];
             }
             db.run('UPDATE notices SET translations=?,edited=? WHERE page=? AND id=?', [
               JSON.stringify(values),
-              store.now,
+              changed ? store.now : prior.edited,
               id,
               key,
             ]);
@@ -278,6 +279,30 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       check(role !== 'viewer', 403);
       const tr = t(c),
         settings = action === 'settings';
+      if (action === 'remove' || action === 'member') {
+        const message =
+          String(r.version) !== field(f, 'version')
+            ? tr('The page has changed. Reload team access.', 'Sayfa değişti. Ekip erişimini yeniden açın.')
+            : e.status === 409
+              ? tr(
+                  'Seat limit reached. Remove a seat before adding another.',
+                  'Koltuk sınırına ulaşıldı. Önce bir erişimi kaldırın.'
+                )
+              : tr(
+                  'Enter a verified account other than your own.',
+                  'Kendi hesabınız dışında doğrulanmış bir hesap girin.'
+                );
+        return c.html(
+          page(
+            c,
+            'management',
+            tr('Team access', 'Ekip erişimi'),
+            `<p role="alert">${message}</p>` + link(c, '/page?id=' + id + '&tab=team', tr('Team', 'Ekip'), true),
+            user
+          ),
+          e.status as 422
+        );
+      }
       const fields = settings
         ? ['host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
         : ['service', 'kind', ...locales.map((k) => 'text_' + k)];
@@ -331,7 +356,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
                 )
                 .map(
                   (p) =>
-                    `<p>${p.host} · DNS ${date(p.verified)} · ${p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi')}</p>`
+                    `<p>${p.host} · DNS ${p.verified ? date(p.verified) : tr('Unconfirmed', 'Doğrulanmadı')} · ${r.until <= store.now ? tr('Expired', 'Süresi doldu') : !authorized(store, p) ? tr('Suspended', 'Askıda') : p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi')}</p>`
                 )
                 .join('')}</section>`
           )

@@ -106,10 +106,13 @@ const words = {
     'Informe manual · UTC',
   ],
 } as const;
+const dates = new Map(
+  locales.map((l) => [l, new Intl.DateTimeFormat(l, { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' })])
+);
 export function renderSnapshot(s: Snapshot, l: Language) {
   const w = words[l],
     kind = (m: Notice) => w[4 + kinds.indexOf(m.kind)],
-    date = (ms: number) => new Date(ms).toLocaleString(l, { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
+    date = dates.get(l)!.format;
   const services = s.services
     .map((name) => {
       const last = s.items.find((m) => m.service === name && m.kind !== 'notice');

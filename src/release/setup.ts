@@ -91,6 +91,31 @@ function start(c: Context, user: Actor, s: Setup, id: string, version: string, e
     error ? 422 : 200
   );
 }
+function planConflict(c: Context, store: Store, owner: string, s: Setup, domain: string, review = false) {
+  const term = store.db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [domain]);
+  if (!term) return '';
+  const tr = t(c);
+  if (term.owner !== owner)
+    return review
+      ? tr(
+          'Domain belongs to another account. Request a correction.',
+          'Alan adı başka bir hesaba ait. Düzeltme isteyin.'
+        )
+      : '';
+  const name = PLANS[term.plan].name;
+  if (term.until <= store.now)
+    return tr('Renew service before adding a page.', 'Sayfa eklemeden önce hizmeti yenileyin.');
+  if (s.plan !== term.plan)
+    return tr('Use the existing domain plan', 'Mevcut alan adı paketini kullanın') + ' · ' + name;
+  if (
+    store.db.get("SELECT 1 FROM pages WHERE domain=? AND state='active' LIMIT 1 OFFSET ?", [
+      domain,
+      PLANS[term.plan].pages - 1,
+    ])
+  )
+    return tr('Page limit reached', 'Sayfa sınırına ulaşıldı') + ' · ' + name;
+  return '';
+}
 function notify(store: Store, r: PageRecord) {
   const person = store.db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
   store.enqueue(
@@ -174,6 +199,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       );
     }
     const { settings: s, domain } = config;
+    const conflict = planConflict(c, store, user.id, s, domain);
+    if (conflict) return start(c, user, s, id, version, conflict);
     if (action === 'edit') return start(c, user, s, id, version);
     const document = JSON.stringify(s),
       stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
@@ -311,6 +338,11 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           ),
           ok ? 200 : 422
         );
+    }
+    if (action === 'approve') {
+      const conflict = planConflict(c, store, r.owner, JSON.parse(r.settings) as Setup, r.domain, true);
+      if (conflict)
+        return c.html(page(c, 'admin', conflict, link(c, '/reviews?id=' + id, tr('Review', 'İncele')), user), 409);
     }
     db.transaction(() => {
       const { r, settings } = getPage(store, id, undefined, version);

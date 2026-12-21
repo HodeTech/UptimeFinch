@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { publishOne } from '../src/release/publication.ts';
+import { reader } from '../src/release/public.ts';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { portals } from '../src/release/app.ts';
@@ -18,6 +22,8 @@ const store = new Store(':memory:', {
   from: 'sender@example.test',
   staff: [{ ...staff, roles: [...staff.roles] }],
 });
+const dir = mkdtempSync(tmpdir() + '/uf-ui-');
+const status = reader(dir, store.clock, store.config.hosts);
 const apps = portals(store);
 const browser = await chromium.launch({
   executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
@@ -33,6 +39,14 @@ try {
     const req = route.request(),
       u = new URL(req.url());
     const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
+    if (u.origin === 'https://status.example.com') {
+      const response = await status.request(u.href);
+      return route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    }
     if (!surface) return route.abort();
     if (
       surface === 'site' &&
@@ -156,17 +170,33 @@ try {
       await page.fill('[name=text_tr]', 'Bakım');
       await page.fill('[name=text_de]', 'Wartung');
       await submit('/manage', 'publish');
+      await page.locator('section:has(button[value=correct]) summary').first().click();
+      const correction = page.locator('form:has(button[value=correct])');
+      await correction.locator('summary').click();
+      await correction.locator('[name=text_es]').fill('Mantenimiento');
+      await submit('/manage', 'correct');
       for (const tab of ['design', 'team', 'term']) {
         await page.click('a[href*="tab=' + tab + '"]');
         await page.waitForURL((u) => u.searchParams.get('tab') === tab);
         await page.waitForLoadState('load');
+        if (tab === 'design') {
+          await page.check('[name=show_es]');
+          await submit('/manage', 'settings');
+        }
         await layout();
       }
       await submit('/logout');
+      assert.ok(publishOne(store, dir));
+      await page.goto('https://status.example.com/?lang=es');
+      await layout();
+      assert.match(await page.innerText('article'), /Mantenimiento/u);
+      await page.click('a[lang=de]');
+      assert.match(await page.innerText('article'), /Wartung/u);
     }
   }
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
   await browser.close();
   store.db.close();
+  rmSync(dir, { recursive: true, force: true });
 }

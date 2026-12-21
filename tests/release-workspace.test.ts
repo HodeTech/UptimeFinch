@@ -336,3 +336,35 @@ test('per-account cap still leaves capacity for a different principal', async (t
   assert.equal((await preview(code, third)).status, 422);
   assert.equal((await (await confirm(code, second, other))()).status, 303);
 });
+
+test('withdrawn sites back off without blocking renewal of another domain', async (t) => {
+  const { activate, advance, store } = await workspace(t);
+  const first = await activate(),
+    second = await activate('status.example.org');
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  while (publishOne(store, dir)) {}
+  store.config.prove = async (_domain, host) => host !== setup.host;
+  advance(day / 3);
+  const results = [];
+  for (let i = 0; i < 3; i++) {
+    results.push(await refreshOne(store));
+    publishOne(store, dir);
+  }
+  assert.deepEqual(results.sort(), ['idle', 'unconfirmed', 'verified']);
+  assert.equal(getPage(store, first).r.verified, 0);
+  assert.equal(getPage(store, second).r.verified, store.now);
+});
+test('additional pages show the existing plan and a preview cannot outlive fresh sign-in', async (t) => {
+  const { owner, issue, preview, advance } = await campaigns(t);
+  const apply = await owner.post('/setup', {
+    action: 'import',
+    document: JSON.stringify({ ...setup, plan: 'launch', host: 'other.example.com' }),
+  });
+  assert.equal(apply.status, 422);
+  assert.match(await apply.text(), /existing domain plan · Team/u);
+  const code = await issue();
+  advance(9 * minute);
+  const quote = await preview(code);
+  assert.match(await quote.text(), /00:10:00 UTC/u);
+});

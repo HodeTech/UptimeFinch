@@ -9,7 +9,7 @@ For each step commit the implementation, run two fresh independent review rounds
 | Work | Acceptance | Progress |
 | --- | --- | --- |
 | S1 · Site, identity and contact | Consistent compact hero system and six finch scenes, price handoff, bilingual portal entry and help, verified accounts with MFA, private staff login, topic-routed inbox and durable mail. Prove invalid submissions, limits, claim, resolution, reopening and mail retry. | Both reviews complete |
-| S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Pending |
+| S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Both reviews complete |
 | S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Pending |
 
 ## Baseline and decisions
@@ -20,7 +20,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Continue S2 after the S1 second-round corrections.
+Continue with S3 packaging, observability and operations after S2 review.
 
 ## S1 working record
 
@@ -37,3 +37,5 @@ Additional S1 keyboard corrections 7a536d4. Implemented guided and bounded JSON 
 Initial checks passed on 219 tests, 13 website checks and Brave using simulated DNS and mail including setup, approval, updates and settings. Real DNS, TLS and delivery remain external checks. Next run two independent review rounds for S2.
 
 S2 implementation 1f80c14. First round found a native file control collision, repeated campaign issuance, preview timing, expired publications, stale draft translations, access after host removal, list pagination and input recovery issues. Fixed them and clarified plan scope and base pricing. The runner must pass the same exact approved host list to reader and writer, restart both on change, and withdraw at the proxy first. Browser now selects a real JSON file before entering edit and confirming. Type checks, lint, Brave and 23 focused tests passed. Next run S2 round two.
+
+S2 round one fixes ecd280b. Round two fixed DNS scheduling fairness and prompt withdrawal of confirmed invalid proofs, clarified publication state, seat and plan conflicts, promotion deadlines, Scale base pricing and FAQ terms. Cached locale formatters. A private translation no longer changes the public correction date. Verified type checks, lint, 25 focused tests, 13 site checks and a Brave round trip from file selection to a German and Spanish public update. The local qualification and database comparison ran successfully on ecd280b. Hosted comparison remains unverified.

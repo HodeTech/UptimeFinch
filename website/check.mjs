@@ -106,6 +106,7 @@ test('Release build contains six real destinations per locale with a same-origin
     const page=readFileSync(new URL('../artifacts/release-site/'+file+'.html',import.meta.url),'utf8');
     assert.doesNotMatch(page,/mailto:|localhost|\.test\b|info@|private test|test verisi/iu);
     assert.ok(page.includes('https://management.uptimefinch.com/signin?lang='+(i?'tr':'en')));
+    if(['pricing','faq'].includes(pair[0])) assert.match(page,i?/platform alan adı başına/iu:/per platform domain/iu);
     if(pair[0]==='contact') {
       assert.match(page, /method="post" action="\/contact\?lang=/);
       assert.doesNotMatch(page,/type="file"|multipart/);

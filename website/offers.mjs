@@ -1,4 +1,4 @@
-// Capacity per organization, except for components, which are counted per page.
+// Capacity per platform domain, except for components, which are counted per page.
 // Keep these in sync with docs/product/commercialization.md.
 export const trialDays = 15;
 export const plans = [

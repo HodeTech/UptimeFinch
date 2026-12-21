@@ -59,11 +59,11 @@ function utc(raw: string) {
 function fresh(user: Actor, store: Store) {
   check(store.now - user.issued < 10 * minute, 401);
 }
-function summary(c: Context, r: Grant) {
+function summary(c: Context, r: Grant, plan: Plan) {
   const tr = t(c);
   return r.kind === 'days'
     ? `+${r.amount} ${tr('days of service • access until', 'gün kullanım • bitiş')} ${date(r.until)}`
-    : `${r.amount}% · ${tr('First month, base price before tax', 'Vergi öncesi ilk ay taban fiyatı')} $${(r.quoteCents! / 100).toFixed(2)} · ${tr('No payment taken. No extension.', 'Ödeme alınmadı. Süre değişmedi.')}`;
+    : `${r.amount}% · ${tr('First month, base price before tax', 'Vergi öncesi ilk ay taban fiyatı')} $${(r.quoteCents! / 100).toFixed(2)}${plan === 'scale' ? '+' : ''} · ${tr('No payment taken. No extension.', 'Ödeme alınmadı. Süre değişmedi.')}`;
 }
 export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
   const tr = t(c),
@@ -71,7 +71,7 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
       'SELECT g.*,p.kind,p.amount FROM grants g JOIN promotions p ON g.promotion=p.id WHERE domain=?',
       [r.domain]
     );
-  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${applied ? `<p>${date(applied.at)} · ${summary(c, applied)}</p>` : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` + form(c, '/redeem', revision(r) + input('code', tr('Promotion code', 'Kampanya kodu'), '', 'type="password" maxlength="64" required autocomplete="off"') + button(tr('Check offer', 'Teklifi incele'), 'preview'), user)}</section>`;
+  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${applied ? `<p>${date(applied.at)} · ${summary(c, applied, JSON.parse(r.settings).plan)}</p>` : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` + form(c, '/redeem', revision(r) + input('code', tr('Promotion code', 'Kampanya kodu'), '', 'type="password" maxlength="64" required autocomplete="off"') + button(tr('Check offer', 'Teklifi incele'), 'preview'), user)}</section>`;
 }
 export function promotions(admin: Hono, management: Hono, store: Store) {
   const { db } = store;
@@ -287,7 +287,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         c,
         'management',
         tr('Confirm promotion', 'Kampanyayı doğrulayın'),
-        `<p>${r.domain} · ${PLANS[contract.plan].name} · ${summary(c, grant)}${contract.plan === 'scale' && p.kind === 'percent' ? '+' : ''}</p><p>${tr('Apply before', 'Son onay zamanı')} · ${date(Math.min(p.ends, grant.at + 5 * minute))}</p>${p.kind === 'days' ? '<p>' + tr('Estimated end date. Days start at confirmation or the end of current service, whichever is later.', 'Tahmini bitiştir. Ek günler onay anında veya mevcut hizmetin bitişinde, hangisi daha geçse o zaman başlar.') + '</p>' : ''}<p>${tr('This uses your one promotion for this platform.', 'Bu işlem platformun tek kampanya hakkını kullanır.')}</p>` +
+        `<p>${r.domain} · ${PLANS[contract.plan].name} · ${summary(c, grant, contract.plan)}</p><p>${tr('Apply before', 'Son onay zamanı')} · ${new Date(Math.min(p.ends, grant.at + 5 * minute, user.issued + 10 * minute)).toISOString().slice(0, 19).replace('T', ' ')} UTC · ${tr('After signing in again, enter the code again.', 'Tekrar giriş yaptıktan sonra kodu yeniden girin.')}</p>${p.kind === 'days' ? '<p>' + tr('Estimated end date. Days start at confirmation or the end of current service, whichever is later.', 'Tahmini bitiştir. Ek günler onay anında veya mevcut hizmetin bitişinde, hangisi daha geçse o zaman başlar.') + '</p>' : ''}<p>${tr('This uses your one promotion for this platform.', 'Bu işlem platformun tek kampanya hakkını kullanır.')}</p>` +
           form(
             c,
             '/redeem',
