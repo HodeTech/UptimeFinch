@@ -22,28 +22,43 @@ import {
   type Choices,
   type PageInfo,
 } from './consent.ts';
-import { applyRemoval, senderMatches, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
+import { applyRemoval, available, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
 import { feedback, type Feedback } from './ledger.ts';
 import { copy, fields, screen, style, summary } from './views.ts';
 export { origin };
 type Action = 'confirm' | 'preferences' | 'unsubscribe' | 'deletion';
 const key = (action: Action) => '__Host-uf-' + action;
-const language = (c: Context, enabled = locales) => {
+const language = (c: Context, enabled = locales, primary = enabled[0]!) => {
   const value = c.req.query('lang') as Language;
-  return enabled.includes(value) ? value : enabled[0]!;
+  return enabled.includes(value) ? value : primary;
 };
 const path = (route: string, l: Language) => '/' + route + '?lang=' + l;
-function begin(c: Context, journal: Journal, action: Action, digest: string) {
-  const nonce = randomToken();
-  journal.db.run('INSERT INTO landing VALUES(?,?,?,?)', [
-    sha256Hex(nonce),
-    digest,
-    action,
-    journal.clock() + 10 * minute,
-  ]);
+function saveLanding(journal: Journal, action: Action, digest: string) {
+  journal.current();
+  return journal.db.transaction(() => {
+    check(
+      !journal.db.get('SELECT 1 FROM landing WHERE digest=? AND action=? AND expires>? LIMIT 1 OFFSET 15', [
+        digest,
+        action,
+        journal.clock(),
+      ]),
+      429
+    );
+    const nonce = randomToken();
+    journal.db.run('INSERT INTO landing VALUES(?,?,?,?)', [
+      sha256Hex(nonce),
+      digest,
+      action,
+      journal.clock() + 10 * minute,
+    ]);
+    return nonce;
+  });
+}
+function issue(c: Context, action: Action, nonce: string) {
   setCookie(c, key(action), nonce, { path: '/', secure: true, httpOnly: true, sameSite: 'Lax', maxAge: 600 });
 }
 function session(c: Context, journal: Journal, action: Action) {
+  journal.current();
   const nonce = getCookie(c, key(action)) ?? '';
   const entry = journal.db.get<{ digest: string }>(
     'SELECT digest FROM landing WHERE session=? AND action=? AND expires>?',
@@ -59,7 +74,7 @@ const preferenceFields = ['mode', 'key', 'locale', 'incident', 'maintenance', 'p
 const back = (info: PageInfo, l: Language) =>
   `<a href="https://${info.r.host}/?lang=${l}" rel="noreferrer">← ${copy(l).back}</a>`;
 function localeNav(info: PageInfo, l: Language, url: string) {
-  return `<nav>${info.settings.languages.map((x) => `<a lang="${x}" hreflang="${x}" href="${url}lang=${x}"${x === l ? ' aria-current="page"' : ''}>${languages[x]}</a>`).join('')}</nav>`;
+  return `<nav aria-label="${copy(l).language}">${info.settings.languages.map((x) => `<a lang="${x}" hreflang="${x}" href="${url}lang=${x}"${x === l ? ' aria-current="page"' : ''}>${languages[x]}</a>`).join('')}</nav>`;
 }
 function enroll(info: PageInfo, l: Language, f = new URLSearchParams(), invalid = false) {
   const { alias, binding } = info.scope;
@@ -99,9 +114,35 @@ function landing(c: Context, journal: Journal, action: Action, validate: (digest
     check(c.req.queries('proof')?.length === 1 && /^[a-f0-9]{64}$/u.test(raw), 410);
     const digest = sha256Hex(raw);
     validate(digest);
-    begin(c, journal, action, digest);
+    issue(c, action, saveLanding(journal, action, digest));
     return c.redirect(path(action, language(c)), 303);
   }
+}
+function confirmLanding(store: Store, journal: Journal, digest: string) {
+  let nonce = '';
+  confirm(store, journal, digest, (generation) => {
+    nonce = saveLanding(journal, 'preferences', sha256Hex(proof(store, 'preferences', generation)));
+  });
+  return nonce;
+}
+function nextSteps(c: Context, l: Language, store?: Store) {
+  if (store)
+    try {
+      const alias = c.req.param('page') ?? c.req.query('page') ?? '';
+      const scope = store.db.get<{ binding: number }>('SELECT binding FROM page_identity WHERE alias=?', [alias]);
+      if (scope) {
+        const info = resolve(store, alias, String(scope.binding));
+        return (
+          back(info, l) +
+          (available(store)
+            ? ` <a href="/p/${info.scope.alias}/subscribe?binding=${scope.binding}&amp;lang=${l}">${copy(l).subscribe}</a>`
+            : '')
+        );
+      }
+    } catch {
+      /* No unverified return hosts. */
+    }
+  return `<a href="https://uptimefinch.com/${l === 'tr' ? 'tr.html' : ''}" rel="noreferrer">UptimeFinch</a>`;
 }
 export function removals(getJournal: () => Journal, store?: Store, held: () => boolean = () => false) {
   const app = new Hono();
@@ -120,7 +161,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
               ? w.invalid
               : w.expired;
     if (code === 429 || code === 503) c.header('Retry-After', code === 429 ? '3600' : '60');
-    return c.html(screen(l, msg, ''), code as 422);
+    return c.html(screen(l, msg, nextSteps(c, l, store)), code as 422);
   });
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store, private');
@@ -143,7 +184,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
   app.get('/subscriber.css', (c) => c.body(style, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
   app.get('/removed', (c) => {
     const l = language(c);
-    return c.html(screen(l, copy(l).removed, ''));
+    return c.html(screen(l, copy(l).removed, nextSteps(c, l, store)));
   });
   for (const action of ['unsubscribe', 'deletion'] as const) {
     app.get('/' + action, (c) => {
@@ -186,40 +227,33 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
 export function subscribe(store: Store, journal: Journal, held: () => boolean = () => false) {
   const app = removals(() => journal, store, held);
   function open() {
-    check(
-      !held() &&
-        store.config.subscribers &&
-        senderMatches(store) &&
-        !store.config.subscribers.paused &&
-        !store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL'),
-      503
-    );
+    check(!held() && available(store), 503);
   }
   app.get('/p/:page/subscribe', (c) => {
     open();
     const info = resolve(store, c.req.param('page'), c.req.query('binding') ?? '');
-    return c.html(enroll(info, language(c, info.settings.languages)));
+    return c.html(enroll(info, language(c, info.settings.languages, info.settings.primary)));
   });
   app.post('/p/:page/requests', async (c) => {
     const f = await body(c);
     open();
     networkLimit(store, ip(c));
-    strict(f, [...preferenceFields, 'email', 'binding']);
-    const info = resolve(store, c.req.param('page'), field(f, 'binding'));
-    const l = language(c, info.settings.languages);
+    const info = resolve(store, c.req.param('page'), f.get('binding') ?? '');
+    const l = language(c, info.settings.languages, info.settings.primary);
     try {
+      strict(f, [...preferenceFields, 'email', 'binding']);
       requestProof(store, journal, info, envelopeAddress(field(f, 'email')), choices(info, f));
     } catch (e) {
       if (e instanceof AppError && e.status === 422) return c.html(enroll(info, l, f, true), 422);
       throw e;
     }
-    return c.redirect(path('check', l), 303);
+    return c.redirect(path('check', l) + '&page=' + info.scope.alias, 303);
   });
   for (const route of ['check', 'updated', 'paused'] as const)
     app.get('/' + route, (c) => {
       const l = language(c),
         w = copy(l);
-      return c.html(screen(l, w[route], route === 'check' ? '<p>' + w.expiry + '</p>' : ''));
+      return c.html(screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store)));
     });
   app.get('/confirm', (c) => {
     open();
@@ -228,7 +262,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     const { digest, csrf } = session(c, journal, 'confirm');
     const row = pending(store, digest),
       info = pageInfo(store, row.page, row.binding);
-    const l = language(c, info.settings.languages),
+    const l = language(c, info.settings.languages, info.settings.primary),
       w = copy(l),
       v = JSON.parse(row.choices) as Choices;
     check(validChoices(info, v), 410);
@@ -248,8 +282,8 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     strict(f, ['csrf']);
     const { csrf, digest } = session(c, journal, 'confirm');
     check(safeEqualText(field(f, 'csrf'), csrf), 403);
-    const generation = confirm(store, journal, digest);
-    begin(c, journal, 'preferences', sha256Hex(proof(store, 'preferences', generation)));
+    const nonce = confirmLanding(store, journal, digest);
+    issue(c, 'preferences', nonce);
     return c.redirect(path('preferences', language(c)) + '&confirmed=1', 303);
   });
   app.get('/preferences', (c) => {
@@ -260,25 +294,32 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     const { digest, csrf } = session(c, journal, 'preferences');
     const { info } = managed(store, digest);
     return c.html(
-      edit(store, digest, csrf, language(c, info.settings.languages), undefined, c.req.query('confirmed') === '1')
+      edit(
+        store,
+        digest,
+        csrf,
+        language(c, info.settings.languages, info.settings.primary),
+        undefined,
+        c.req.query('confirmed') === '1'
+      )
     );
   });
   app.post('/preferences', async (c) => {
     const f = await body(c);
     check(!held(), 503);
-    strict(f, [...preferenceFields, 'version', 'csrf']);
     const { digest, csrf } = session(c, journal, 'preferences');
     check(safeEqualText(field(f, 'csrf'), csrf), 403);
     const l = language(c);
     try {
-      return c.redirect(path(change(store, journal, digest, f), l), 303);
+      strict(f, [...preferenceFields, 'version', 'csrf']);
+      const { info } = managed(store, digest);
+      return c.redirect(path(change(store, journal, digest, f), l) + '&page=' + info.scope.alias, 303);
     } catch (e) {
       if (e instanceof AppError && e.status === 422) return c.html(edit(store, digest, csrf, l, f), 422);
       throw e;
     }
   });
   app.post('/events', async (c) => {
-    check(!held(), 503);
     check(!c.req.header('content-encoding') && c.req.header('content-type') === 'application/json', 415);
     const raw = await readText(c, 8192);
     const time = c.req.header('x-event-time') ?? '',

@@ -22,7 +22,7 @@ metadata = staff_file.stat()
 if metadata.st_uid != 0 or metadata.st_mode & 0o077 or metadata.st_size > 131072:
     raise ValueError("Expected a private, root-owned staff directory up to 128 KiB")
 directory = json.loads(staff_file.read_text(encoding="utf-8"))
-roles = {"sales", "support", "integrations", "review", "promotions", "operations"}
+roles = {"sales", "support", "integrations", "review", "promotions", "operations", "privacy"}
 if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")
 seen = set()
@@ -30,11 +30,18 @@ identities = set()
 certificates = set()
 assigned = set()
 def valid_staff(person):
-    if not isinstance(person, dict) or set(person) != {"email", "name", "roles", "identity", "certificate"}:
+    if not isinstance(person, dict) or set(person) - {"privacyDomains"} != {"email", "name", "roles", "identity", "certificate"}:
         return False
     if (not isinstance(person["identity"], str) or not re.fullmatch(r"[a-z0-9_-]{3,64}", person["identity"])
             or not isinstance(person["certificate"], str) or not re.fullmatch(r"[a-f0-9]{64}", person["certificate"])
             or person["identity"] in identities or person["certificate"] in certificates):
+        return False
+    if isinstance(person["roles"], list) and "privacy" in person["roles"]:
+        domains = person.get("privacyDomains")
+        if ("operations" not in person["roles"] or not isinstance(domains, list) or not domains
+                or any(not isinstance(x, str) or not re.fullmatch(r"[a-z0-9.-]{3,238}", x) for x in domains)):
+            return False
+    elif "privacyDomains" in person:
         return False
     email = person["email"]
     name = person["name"]
@@ -58,7 +65,7 @@ for person in directory:
     person["factor"] = base64.b32encode(secrets.token_bytes(20)).decode()
 if sum("review" in person["roles"] for person in directory) < 2:
     raise ValueError("Two independent reviewers required")
-if roles - {"promotions"} - assigned:
+if roles - {"promotions", "privacy"} - assigned:
     raise ValueError("Missing mandatory duties")
 key = getpass.getpass("Resend sending key: ")
 if not re.fullmatch(r"re_[A-Za-z0-9_-]{20,200}", key):

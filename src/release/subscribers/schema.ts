@@ -67,3 +67,38 @@ CREATE INDEX feedback_age ON feedback(received);
 CREATE TABLE sender_vote(action TEXT,item TEXT,identity TEXT,principal TEXT,credential TEXT,at INTEGER,PRIMARY KEY(action,item,identity));
 `,
 };
+
+// Keep deployed migration checksums stable. Freshness gates publication, never ownership.
+export const continuity: Migration = {
+  version: 6,
+  name: 'subscriber-continuity',
+  sql: `
+DROP TRIGGER reclaim;
+CREATE TRIGGER reclaim AFTER UPDATE OF host,owner,proof,domain ON pages
+WHEN NEW.state='active' AND OLD.state='active' AND (NEW.host<>OLD.host OR NEW.owner<>OLD.owner OR NEW.proof<>OLD.proof OR NEW.domain<>OLD.domain)
+BEGIN
+INSERT INTO host_claim(page,host) VALUES(NEW.id,NEW.host);
+UPDATE page_identity SET binding=last_insert_rowid(),alias='p'||lower(hex(randomblob(16))) WHERE page=NEW.id;
+UPDATE pages SET dirty=1,version=version+1 WHERE id=NEW.id;
+END;
+CREATE TABLE publication_skip(page TEXT,seq INTEGER,reason TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(page,seq),FOREIGN KEY(page,seq) REFERENCES publication_event(page,seq));
+INSERT INTO publication_skip SELECT e.page,e.seq,'superseded',e.approvedAt FROM publication_event e JOIN page_identity i USING(page)
+WHERE e.seq<=i.visible AND NOT EXISTS(SELECT 1 FROM publication_receipt r WHERE r.page=e.page AND r.seq=e.seq);
+CREATE TRIGGER immutable_skip BEFORE UPDATE ON publication_skip BEGIN SELECT RAISE(ABORT,'immutable outcome'); END;
+CREATE TRIGGER retain_skip BEFORE DELETE ON publication_skip BEGIN SELECT RAISE(ABORT,'immutable outcome'); END;
+ALTER TABLE sender_control ADD COLUMN suppression_scope TEXT NOT NULL DEFAULT 'subscriber';
+UPDATE sender_control SET suppression_scope=sender WHERE sender IS NOT NULL;
+ALTER TABLE removal ADD COLUMN domain TEXT;
+ALTER TABLE removal ADD COLUMN page TEXT;
+ALTER TABLE removal ADD COLUMN purpose TEXT;
+ALTER TABLE removal ADD COLUMN evidence TEXT;
+UPDATE removal SET (domain,page)=(SELECT p.domain,m.page FROM enrollment m JOIN pages p ON p.id=m.page WHERE m.generation=removal.generation);
+CREATE TABLE restricted_review(kind TEXT,reference TEXT,at INTEGER,actor TEXT,disposition TEXT,evidence TEXT,PRIMARY KEY(kind,reference));
+CREATE TABLE restored_usage(intent TEXT PRIMARY KEY REFERENCES usage_entry(intent),evidence TEXT,at INTEGER);
+CREATE TABLE usage_archive(intent TEXT PRIMARY KEY REFERENCES usage_entry(intent),at INTEGER);
+INSERT INTO usage_archive SELECT u.intent,u.accepted FROM usage_entry u WHERE u.accepted IS NOT NULL AND NOT EXISTS(SELECT 1 FROM delivery_intent d WHERE d.id=u.intent);
+CREATE TRIGGER archive_usage BEFORE DELETE ON delivery_intent WHEN OLD.accepted IS NOT NULL
+BEGIN INSERT OR IGNORE INTO usage_archive VALUES(OLD.id,OLD.accepted); END;
+CREATE INDEX outcome_review ON delivery_intent(state,created,id);
+`,
+};

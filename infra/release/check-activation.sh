@@ -84,7 +84,10 @@ echo "$*" >>/tmp/services
 SH
 cat >/tmp/bin/curl <<'SH'
 #!/bin/bash
-if [[ $* == *ready* ]]; then cat /opt/uptimefinch/current/REVISION; fi
+if [[ $* == *ready* ]]; then
+  echo "$*" >>/tmp/probes
+  cat /opt/uptimefinch/current/REVISION
+fi
 if [[ $* == *https://* ]]; then
   if [[ -e /tmp/fail ]]; then exit 22; fi
   if [[ $* == *admin.uptimefinch.com* ]]; then
@@ -99,7 +102,8 @@ cat >/tmp/bin/caddy <<'SH'
 echo '{"admin":{"disabled":true}}'
 SH
 chmod 755 /tmp/bin/{curl,systemctl,caddy}
-sed -e 's|^export PATH=|export PATH=/tmp/bin:|' -e 's|^root=/usr/local/lib/uptimefinch|root=/fixture|' /fixture/activate.sh >/tmp/activate
+sed -e 's|^export PATH=|export PATH=/tmp/bin:|' -e 's|^root=/usr/local/lib/uptimefinch|root=/fixture|' \
+  -e 's|uf-writer:uf-gateway:700|1201:1301:700|; s|%U:%G:%a|%u:%g:%a|' /fixture/activate.sh >/tmp/activate
 sha=$(tar -xOf /package.tar REVISION)
 digest=$(sha256sum /package.tar|cut -d' ' -f1)
 send() {
@@ -108,9 +112,24 @@ send() {
 confirm() {
   printf 'confirm %s %s\n' "$sha" "$digest" | bash /tmp/activate
 }
+reject_directory() {
+  if send 2>/tmp/reason; then echo 'Accepted unsafe journal path' >&2; exit 1; fi
+  grep -q 'Missing or unsafe withdrawal journal directory' /tmp/reason
+  [[ ! -e /tmp/services && ! -e $control/deploying ]]
+}
+reject_directory
+mkdir -m 0700 /var/lib/uf-journal
+reject_directory
+chown 1201:1301 /var/lib/uf-journal
+chmod 0750 /var/lib/uf-journal
+reject_directory
+chmod 0700 /var/lib/uf-journal
 touch /tmp/fail
 if send; then echo 'First failure accepted' >&2; exit 1; fi
 [[ -f $control/hold && -f $control/initialize && ! -e $control/enrolled && ! -L /opt/uptimefinch/current ]]
+grep -qx 'stop uf-writer uf-reader uf-withdrawal' /tmp/services
+grep -qx 'reset-failed uf-reader uf-writer uf-withdrawal' /tmp/services
+grep -q '/run/uf-withdrawal/monitor.sock http://localhost/ready' /tmp/probes
 rm /tmp/fail
 send
 [[ -f $control/initialize && ! -e $control/enrolled && -s $control/deploying ]]
@@ -141,10 +160,11 @@ if send; then echo 'Incorrect approval after failure' >&2; exit 1; fi
 [[ $(readlink /opt/uptimefinch/current) == "$prior" && -f $control/hold ]]
 [[ ! -e $control/deploying ]]
 [[ $(grep -cx 'start uf-writer' /tmp/services) == 2 ]]
-[[ $(grep -cx 'restart uf-withdrawal' /tmp/services) == 2 ]]
+grep -qx 'start uf-withdrawal' /tmp/services
 copies=(/var/backups/uptimefinch/pre-*/platform.sqlite)
 [[ ${#copies[@]} == 2 && $(stat -c '%u:%a' "${copies[0]}") == 0:600 ]]
 printf 'incompatible\n' > "$prior/SCHEMA"
+rm "$prior/withdrawal.mjs"
 printf '%s %s\n' "${prior##*/}" "$digest" >"$control/deploying"
 : >/tmp/services
 if send; then echo 'Incompatible rollback accepted' >&2; exit 1; fi
@@ -152,6 +172,13 @@ if send; then echo 'Incompatible rollback accepted' >&2; exit 1; fi
 [[ $(cat "$control/deploying") == "${prior##*/} $digest" ]]
 [[ $(grep -cx 'start uf-writer' /tmp/services) == 1 ]]
 grep -qx 'start uf-reader' /tmp/services
+# First upgrade rolled back to a build without the independent removal process.
+grep 'uf-withdrawal' /tmp/services > /tmp/withdrawal-steps
+diff -u - /tmp/withdrawal-steps <<'STEPS'
+restart uf-withdrawal
+stop uf-writer uf-reader uf-withdrawal
+reset-failed uf-reader uf-writer uf-withdrawal
+STEPS
 rm /tmp/fail
 send
 [[ $(readlink /opt/uptimefinch/current) == "/opt/uptimefinch/releases/$sha" ]]

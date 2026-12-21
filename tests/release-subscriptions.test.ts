@@ -1,3 +1,21 @@
+import { minute } from '../src/release/core.ts';
+import { fanout, start } from '../src/release/subscribers/worker.ts';
+import {
+  claim,
+  feedback,
+  finish,
+  usage,
+  cleanSubscriptions,
+  acceptedUsage,
+  type Feedback,
+  type Intent,
+} from '../src/release/subscribers/ledger.ts';
+import { proof, reconcile } from '../src/release/subscribers/journal.ts';
+import { hmacSha256Hex } from '../src/lib/crypto.ts';
+import { removals } from '../src/release/subscribers/routes.ts';
+import { portals } from '../src/release/app.ts';
+import { Telemetry } from '../src/release/telemetry.ts';
+import { reader } from '../src/release/public.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -5,9 +23,11 @@ import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
 import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { identity, services } from '../src/release/identity.ts';
-import { publishOne } from '../src/release/publication.ts';
+import { refreshOne, publishOne } from '../src/release/publication.ts';
 import { day } from '../src/release/core.ts';
-import { Journal } from '../src/release/subscribers/journal.ts';
+import { target } from '../src/release/subscribers/consent.ts';
+import { inspect } from '../src/release/subscribers/recovery.ts';
+import { available, Journal } from '../src/release/subscribers/journal.ts';
 import { subscribe, origin } from '../src/release/subscribers/routes.ts';
 import { runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
 
@@ -34,6 +54,7 @@ async function setup(t: TestContext) {
     rate: 10,
     recipients: [sha256Hex(address.toLowerCase())],
   };
+  reconcile(store, journal);
   store.config.hosts = [];
   for (const page of ['a', 'b']) {
     const domain = page + '.example.com',
@@ -99,25 +120,6 @@ test('verification requires a deliberate action for a single current challenge',
   assert.equal(sent[0]?.to, address);
   assert.equal(db.all('SELECT * FROM enrollment').length, 0);
 });
-
-import { minute } from '../src/release/core.ts';
-import { fanout, start } from '../src/release/subscribers/worker.ts';
-import {
-  claim,
-  feedback,
-  finish,
-  usage,
-  cleanSubscriptions,
-  acceptedUsage,
-  type Feedback,
-  type Intent,
-} from '../src/release/subscribers/ledger.ts';
-import { proof, reconcile } from '../src/release/subscribers/journal.ts';
-import { hmacSha256Hex } from '../src/lib/crypto.ts';
-import { removals } from '../src/release/subscribers/routes.ts';
-import { portals } from '../src/release/app.ts';
-import { Telemetry } from '../src/release/telemetry.ts';
-import { reader } from '../src/release/public.ts';
 
 type Env = Awaited<ReturnType<typeof setup>>;
 function form(env: Env, path: string, fields: Record<string, string> | URLSearchParams, cookie = '', ip = '192.0.2.2') {
@@ -246,7 +248,11 @@ test('five locale reader and no-script forms, scope validation, network and hidd
       requestLink(env, 'a', { email: i === 8 ? 'ineligible@example.invalid' : i % 2 ? address.toLowerCase() : address })
     )
   );
-  assert.ok(responses.every((x) => x.status === 303 && x.headers.get('location') === '/check?lang=en'));
+  assert.ok(
+    responses.every(
+      (x) => x.status === 303 && x.headers.get('location') === '/check?lang=en&page=' + identity(env.store, 'a').alias
+    )
+  );
   assert.equal((await requestLink(env)).status, 429);
   assert.equal(env.db.all('SELECT * FROM challenge').length, 1);
   assert.equal(env.db.all('SELECT * FROM delivery_intent').length, 3);
@@ -283,7 +289,7 @@ test('replacement, preview, expiry, replay, hidden destinations and narrowing or
     { csrf, version: '2', locale: 'fr', policy: '1', mode: 'all', incident: 'on' },
     manage
   );
-  assert.equal(wide.headers.get('location'), '/check?lang=en');
+  assert.equal(wide.headers.get('location'), '/check?lang=en&page=' + identity(env.store, 'a').alias);
   assert.equal(env.db.all('SELECT * FROM preference').length, 2);
   assert.ok(!JSON.stringify(env.db.all('SELECT * FROM destination')).includes(address));
   assert.equal(await env.pump(), 'submitted');
@@ -477,6 +483,9 @@ test('a missing journal holds removal and delivery without a success receipt', a
   await publish(env);
   fanout(env.store);
   rmSync(env.journal.db.path);
+  const { alias, binding } = identity(env.store, 'a');
+  assert.equal((await env.app.request(origin + '/p/' + alias + '/subscribe?binding=' + binding)).status, 503);
+  assert.throws(() => new Journal(env.journal.db.path, env.store.clock));
   assert.equal((await form(env, '/deletion', { csrf }, token)).status, 503);
   await assert.rejects(() => env.pump());
   assert.equal(env.sent.length, 1);
@@ -582,9 +591,17 @@ test('journal commit failure rolls back activation, verification mail retains ma
  CREATE TRIGGER fail AFTER INSERT ON capability BEGIN INSERT INTO fail_commit VALUES('absent'); END;`);
   assert.equal((await form(env, '/confirm', { csrf: ctx.csrf }, ctx.token)).status, 503);
   assert.equal(db.all('SELECT * FROM enrollment').length, 0);
-  journal.db.exec('DROP TRIGGER fail');
+  journal.db.exec(
+    "DROP TRIGGER fail;CREATE TRIGGER fail_landing BEFORE INSERT ON landing BEGIN SELECT RAISE(ABORT,'landing failed');END;"
+  );
+  assert.equal((await form(env, '/confirm', { csrf: ctx.csrf }, ctx.token)).status, 503);
+  assert.equal(db.all('SELECT * FROM enrollment').length, 0);
+  assert.equal(db.all('SELECT * FROM challenge').length, 1);
+  journal.db.exec('DROP TRIGGER fail_landing');
   assert.equal((await form(env, '/confirm', { csrf: ctx.csrf }, ctx.token)).status, 303);
-  env.advance(15 * minute);
+  const active = await openLink(env, mailLink(env.sent[0]!, 'preferences'));
+  env.advance(10 * minute);
+  assert.equal((await env.app.request(origin + '/preferences', { headers: { cookie: active.token } })).status, 410);
   await openLink(env, mailLink(env.sent[0]!, 'preferences'));
   const link = await openLink(env, mailLink(env.sent[0]!, 'unsubscribe'));
   assert.equal((await form(env, '/unsubscribe', { csrf: link.csrf }, link.token)).status, 303);
@@ -697,16 +714,15 @@ test('only continuous permission carries a previous recipient across a long-runn
       await enroll(env, 'a', { mode: 'selected', key: web!.publicKey });
     }
     db.run('UPDATE platforms SET until=?', [store.now + 40 * day]);
-    for (let i = 0; i < 64; i++) {
-      env.advance(day / 2);
-      db.run("UPDATE pages SET verified=? WHERE id='a'", [store.now]);
-    }
+    env.advance(32 * day);
+    db.run("UPDATE pages SET verified=? WHERE id='a'", [store.now]);
     cleanSubscriptions(store, journal);
     assert.equal(db.all('SELECT id FROM delivery_intent').length, 0);
     env.owner = await env.signIn('management', 'owner@one.test', 'team', env.owner.key);
     await publish(env, 'a', { service: 'API', kind: 'resolved' });
     assert.equal(fanout(store), gap ? 0 : 1);
     assert.equal(await env.pump(), gap ? 'idle' : 'submitted');
+    if (!gap) assert.match(env.sent.at(-1)!.text, /Web · API/u);
   }
 });
 test('retirement removes obsolete challenges, addresses and leased notices in a single cleanup', async (t) => {
@@ -717,7 +733,7 @@ test('retirement removes obsolete challenges, addresses and leased notices in a 
   fanout(store);
   const lease = claim(store)!;
   await requestLink(env);
-  db.run("UPDATE pages SET verified=0 WHERE id='a'");
+  db.run("UPDATE pages SET verified=0,proof='replacement' WHERE id='a'");
   cleanSubscriptions(store, journal);
   assert.equal(db.all('SELECT id FROM challenge').length, 0);
   assert.equal(db.all('SELECT * FROM destination').length, 0);
@@ -814,4 +830,196 @@ test('a journaled cancellation prevents a definitively refused notice retry with
   const counts = usage(store, lease.domain, 'launch');
   assert.equal(counts.accepted, 1);
   assert.equal(counts.reserved, 0);
+});
+test('DNS outage suspends access without changing the claim, proof replacement retires it', async (t) => {
+  const env = await setup(t),
+    { store, db, journal } = env;
+  const m = await enroll(env);
+  const { alias, binding } = identity(store, 'a');
+  const link = origin + '/p/' + alias + '/subscribe?binding=' + binding;
+  store.config.hosts = ['status.a.example.com'];
+  env.advance(11 * minute);
+  store.config.prove = async () => false;
+  assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.equal((await env.app.request(link)).status, 404);
+  publishOne(store, env.dir);
+  env.advance(2 * day);
+  cleanSubscriptions(store, journal);
+  assert.ok(db.get('SELECT 1 FROM destination WHERE generation=?', [m.generation]));
+  store.config.prove = async () => true;
+  assert.equal(await refreshOne(store), 'verified');
+  publishOne(store, env.dir);
+  assert.equal(identity(store, 'a').alias, alias);
+  assert.equal((await env.app.request(link)).status, 200);
+  db.run("UPDATE pages SET proof='another' WHERE id='a'");
+  assert.equal((await env.app.request(link)).status, 404);
+  cleanSubscriptions(store, journal);
+  assert.equal(db.get('SELECT 1 FROM destination'), undefined);
+});
+test('registry, sender, configuration and platform holds block both link projection and fanout', async (t) => {
+  const env = await setup(t),
+    { store, db } = env;
+  await enroll(env);
+  await publish(env);
+  const { alias, binding } = identity(store, 'a');
+  const url = origin + '/p/' + alias + '/subscribe?binding=' + binding;
+  const config = store.config.subscribers!;
+  for (const hold of ['settings', 'platform', 'accounting', 'paused', 'identity']) {
+    config.paused = hold === 'settings';
+    store.onHold = () => hold === 'platform';
+    config.region = hold === 'identity' ? 'us' : 'eu';
+    db.run('UPDATE sender_control SET paused=?,accounting=?', [
+      hold === 'paused' ? 'paused' : null,
+      Number(hold === 'accounting'),
+    ]);
+    db.run("UPDATE pages SET dirty=1 WHERE id='a'");
+    publishOne(store, env.dir);
+    const res = await reader(env.dir, store.clock).request('https://status.a.example.com/');
+    assert.doesNotMatch(await res.text(), /subscribe\.uptimefinch/u);
+    assert.equal((await env.app.request(url)).status, 503);
+    assert.equal(fanout(store), 0);
+  }
+  assert.equal(db.all('SELECT * FROM delivery_intent WHERE seq IS NOT NULL').length, 0);
+  config.region = 'eu';
+  assert.ok(available(store));
+  assert.equal(fanout(store), 1);
+});
+test('extra fields keep subscriber input, stale versions and wrong CSRF cannot update a preference', async (t) => {
+  const env = await setup(t);
+  const { alias, binding } = identity(env.store, 'a');
+  env.db.run("UPDATE pages SET settings=json_set(settings,'$.primary','de') WHERE id='a'");
+  const enrollPage = await env.app.request(origin + '/p/' + alias + '/subscribe?binding=' + binding);
+  assert.match(await enrollPage.text(), /html lang="de"/u);
+  const invalid = await requestLink(env, 'a', { extra: 'x' });
+  assert.equal(invalid.status, 422);
+  assert.ok((await invalid.text()).includes(address));
+  const m = await enroll(env);
+  const edit = { csrf: m.csrf, version: '1', locale: 'es', policy: '1', incident: 'on', mode: 'all' };
+  const f = new URLSearchParams(edit);
+  f.append('locale', 'en');
+  const r = await form(env, '/preferences', f, m.manage);
+  assert.equal(r.status, 422);
+  const html = await r.text();
+  assert.match(html, /value="es" selected/u);
+  assert.equal(extract(html, 'csrf'), m.csrf);
+  assert.equal((await form(env, '/preferences', { ...edit, csrf: 'bad' }, m.manage)).status, 403);
+  assert.equal((await form(env, '/preferences', edit, m.manage)).status, 303);
+  assert.equal((await form(env, '/preferences', edit, m.manage)).status, 409);
+});
+test('suppression remains effective on key rotation and identity drift and during revocation backlog', async (t) => {
+  const env = await setup(t),
+    { store, journal, db } = env;
+  await enroll(env);
+  const mail = env.sent[0]!,
+    s = store.config.subscribers!;
+  s.key = randomToken();
+  assert.ok(available(store));
+  db.run("UPDATE sender_control SET accounting=1,paused='paused'");
+  for (let i = 0; i < 101; i++)
+    journal.db.run("INSERT INTO revocation(receipt,generation,action,at) VALUES(?,?,'one-click',?)", [
+      randomToken(),
+      randomToken(),
+      store.now,
+    ]);
+  assert.equal(feedback(store, journal, event(env, mail, 'hard')), 'matched');
+  assert.ok(journal.blocked(mail.target));
+  reconcile(store, journal);
+  db.run('UPDATE sender_control SET accounting=0,paused=NULL');
+  for (const k of ['region', 'account', 'from'] as const) {
+    const prior = s[k];
+    s[k] = 'changed';
+    assert.equal(available(store), false);
+    assert.ok(journal.blocked(target(store, address)));
+    s[k] = prior;
+  }
+});
+test('journal schema drift cannot be accepted on reopen', async (t) => {
+  const env = await setup(t);
+  env.journal.db.exec('DROP TRIGGER witness_removal');
+  assert.throws(() => new Journal(env.journal.db.path, env.store.clock));
+});
+test('publication readback classifies every event even outside the 30 message window', async (t) => {
+  const env = await setup(t),
+    { store, db } = env;
+  for (let i = 1; i <= 31; i++) {
+    const res = await env.owner.post('/manage', {
+      id: 'a',
+      version: String(i),
+      claim: identity(store, 'a').alias,
+      operation: randomToken(18),
+      action: 'publish',
+      notify: 'on',
+      kind: 'incident',
+      service: 'Web',
+      text_en: 'Issue ' + i,
+      text_tr: 'Olay',
+      text_fr: 'Incident',
+      text_de: 'Problem',
+      text_es: 'Problema',
+    });
+    assert.equal(res.status, 303);
+  }
+  assert.ok(publishOne(store, env.dir));
+  assert.equal(db.all('SELECT * FROM publication_receipt').length, 30);
+  assert.ok(db.get("SELECT * FROM publication_skip WHERE seq=1 AND reason='superseded'"));
+  assert.equal(identity(store, 'a').visible, 31);
+  assert.equal(db.get('SELECT * FROM fanout WHERE seq=1'), undefined);
+});
+test('expired enrollments retain deletion scope and require fresh independent privacy evidence', async (t) => {
+  const env = await setup(t),
+    { store, db, journal } = env;
+  const m = await enroll(env);
+  const removal = journal.revoke('deletion', sha256Hex(proof(store, 'deletion', m.generation)));
+  reconcile(store, journal);
+  env.advance(91 * day);
+  cleanSubscriptions(store, journal);
+  assert.equal(db.get('SELECT * FROM enrollment'), undefined);
+  const telemetry = new Telemetry('test', () => {});
+  t.after(() => telemetry.close());
+  const { admin } = portals(store, telemetry);
+  const [first, second] = env.staff;
+  first!.roles.push('operations');
+  const a = await env.signIn('admin', first!.email),
+    b = await env.signIn('admin', second!.email);
+  const post = (x: typeof a, purpose = 'backup-erasure') =>
+    admin.request('https://admin.uptimefinch.com/sender', {
+      method: 'POST',
+      headers: { cookie: x.token, origin: 'https://admin.uptimefinch.com' },
+      body: new URLSearchParams({
+        item: removal.receipt,
+        csrf: x.csrf,
+        action: 'erased',
+        evidence: sha256Hex('independent test evidence'),
+        purpose,
+      }),
+    });
+  assert.equal((await post(a)).status, 403);
+  for (const staff of env.staff) {
+    staff.roles.push('privacy');
+    staff.privacyDomains = ['b.example.com'];
+  }
+  assert.equal((await post(a)).status, 403);
+  for (const staff of env.staff) staff.privacyDomains = ['a.example.com'];
+  assert.equal((await post(a, '')).status, 403);
+  assert.equal((await post(a)).status, 303);
+  assert.equal((await post(a)).status, 409);
+  assert.equal((await post(b)).status, 303);
+  cleanSubscriptions(store, journal);
+  assert.ok(db.get("SELECT 1 FROM removal WHERE reviewer=? AND page='a' AND reviewed IS NOT NULL", [b.principal]));
+  assert.ok(db.get("SELECT 1 FROM events WHERE action='backup_reconciled'"));
+  env.advance(91 * day);
+  cleanSubscriptions(store, journal);
+  assert.equal(db.get('SELECT 1 FROM removal'), undefined);
+});
+test('a gap requires a verifiable handoff chain and a proposal bound to journal progress', async (t) => {
+  const env = await setup(t),
+    { store, db, journal } = env;
+  await enroll(env);
+  db.run('UPDATE sender_control SET handoff=NULL');
+  reconcile(store, journal);
+  const plan = inspect(store, journal);
+  assert.equal(plan.rows[0]?.outcome, 'accepted');
+  journal.db.run('DELETE FROM handoffs');
+  assert.throws(() => inspect(store, journal));
+  assert.equal(available(store), false);
 });

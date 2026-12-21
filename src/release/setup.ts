@@ -39,8 +39,8 @@ import {
 } from './publication.ts';
 export const date = (n: number) => new Date(n).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 export const revision = (r: PageRecord) => hidden('id', r.id) + hidden('version', r.version);
-export function select(key: string, label: string, choices: Record<string, string>, value = '') {
-  return `<label>${esc(label)}<select name="${key}">${Object.entries(choices)
+export function select(key: string, label: string, choices: Record<string, string>, value = '', attrs = '') {
+  return `<label>${esc(label)}<select name="${key}"${attrs}>${Object.entries(choices)
     .map(([k, v]) => `<option value="${esc(k)}" ${value === k ? 'selected' : ''}>${esc(v)}</option>`)
     .join('')}</select></label>`;
 }
@@ -76,7 +76,7 @@ function serviceFields(c: Context, s: Setup, invalid: string) {
   const limits = Object.fromEntries(Object.entries(PLANS).map(([key, p]) => [key, p.components]));
   return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
     <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
-      <textarea name="services"${invalid || ' aria-describedby="service-help service-limit"'} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
+      <textarea name="services"${invalid} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
     <div id="service-limit"><small>${tr('Unique names, up to 64 characters each. Use the same names in all languages.', 'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.')}</small>
     <output data-limits="${esc(JSON.stringify(limits))}">${Object.values(PLANS)
       .map((p) => p.name + ' ' + p.components)
@@ -86,34 +86,34 @@ function serviceFields(c: Context, s: Setup, invalid: string) {
 }
 export function editor(c: Context, s: Setup, active = false, issue?: string, host = 'status.example.com') {
   const tr = t(c);
-  const invalid = (key: string) => (key === issue ? ' aria-invalid="true" aria-describedby="setup-error"' : '');
+  const invalid = (key: string, help = '') => {
+    const ids = [key === issue ? 'setup-error' : '', help].filter(Boolean).join(' ');
+    return (key === issue ? ' aria-invalid="true"' : '') + (ids ? ` aria-describedby="${ids}"` : '');
+  };
   const address = active
     ? hidden('host', s.host) + hidden('plan', s.plan)
     : input(
         'host',
         tr('Public address', 'Yayın adresi'),
         s.host,
-        'required placeholder="' +
-          esc(host) +
-          '" maxlength="238"' +
-          (invalid('host') || ' aria-describedby="host-guide"')
+        'required placeholder="' + esc(host) + '" maxlength="238"' + invalid('host', 'host-guide')
       ) +
       `<small id="host-guide">${tr('Use a free subdomain of your invited domain, without https:// or a path.', 'Davetinizdeki alan adının boş bir alt alanını yazın. https:// veya sayfa yolu eklemeyin.')}</small>`;
   const guidance = active
     ? ''
     : `<details class="domain-tip"><summary>${tr('Which address can I use?', 'Hangi adresi kullanabilirim?')}</summary><p>${tr('Pick an unused address such as', 'Kullanılmayan bir alt alan adı seçin. Örnek')} <b>${esc(host)}</b>. ${tr('You will get two DNS records after submitting. Leave your main website unchanged.', 'Başvuru sonrası iki DNS kaydı alacaksınız. Ana sitenizin kayıtlarını değiştirmeyin.')}</p></details>`;
   const identity = `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
-   ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}
+   ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"' + invalid('title'))}
    ${address}${guidance}
-   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color)}</div>`;
+   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
   const parts = [
     [tr('Page details', 'Sayfa bilgileri'), identity],
     [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'))],
-    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services'))],
+    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'))],
   ];
   const steps = parts.map(([title], i) => `<li><span>${i + 1}</span>${title}</li>`).join('');
   return `<script defer src="/ui/setup.js"></script><div class="editor" data-guided="${!active}">
-    <ol class="progress" hidden>${steps}<li><span>4</span>${tr('Review', 'Önizleme')}</li></ol>
+    <p id="field-error" aria-live="assertive" hidden></p><ol class="progress" hidden>${steps}<li><span>4</span>${tr('Review', 'Önizleme')}</li></ol>
     ${parts.map(([title, body], i) => `<section data-step="${i}"><h2 tabindex="-1">${title}</h2>${body}</section>`).join('')}
     <div class="row switch-step" hidden><button class="secondary" type="button" data-back>← ${tr('Back', 'Geri')}</button><button type="button" data-next>${tr('Continue', 'Devam et')} →</button></div>
   </div>`;
@@ -139,7 +139,7 @@ function start(
   s: Setup,
   id: string,
   version: string,
-  correction?: { error?: string; fields: URLSearchParams; key?: string }
+  correction?: { status?: 429 | 409; error?: string; fields: URLSearchParams; key?: string }
 ) {
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
@@ -184,15 +184,13 @@ function start(
     ${error && localeFields.get('retry') === mode ? hidden('retry', mode) : ''}
     <button type="submit" class="secondary" name="action" value="translate" formnovalidate formaction="/setup?lang=${tr('tr', 'en')}">${tr('Türkçe', 'English')}</button>
   </span>`;
-  const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
+  const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport && !correction?.status ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
       c,
       'management',
       tr('Set up a status page', 'Durum sayfasını kurun'),
-      (error
-        ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
-        : '') +
+      (error ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong></p>` : '') +
         `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + hidden('plan', s.plan) + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import') + changeLanguage('import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
@@ -223,7 +221,7 @@ function start(
         ]) +
         '</div>'
     ),
-    error ? 422 : 200
+    correction?.status ?? (error ? 422 : 200)
   );
 }
 function planConflict(c: Context, store: Store, owner: string, s: Setup, domain: string, review = false) {
@@ -267,7 +265,7 @@ function notify(store: Store, r: PageRecord) {
     'Application updated / Başvurunuz güncellendi\n' + origins.management + '/'
   );
 }
-function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
+export function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
   const l = lang(c);
   return {
     title: field(f, 'title').slice(0, 64),
@@ -280,7 +278,7 @@ function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
     color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
   };
 }
-function setupProblem(c: Context, key?: string) {
+export function setupProblem(c: Context, key?: string) {
   const tr = t(c);
   if (key === 'languages')
     return tr('Include the default language in your selection.', 'Varsayılan dili seçiminize ekleyin.');
@@ -469,7 +467,9 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       return start(c, user, settings, id, String(r.version));
     }
     const choices = c.req.queries('plan') ?? [];
-    const selected = choices.length === 1 && Object.hasOwn(PLANS, choices[0]!) ? (choices[0] as Plan) : user.plan;
+    const contract = db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [user.id, user.scope]);
+    const selected =
+      contract?.plan ?? (choices.length === 1 && Object.hasOwn(PLANS, choices[0]!) ? (choices[0] as Plan) : user.plan);
     return start(
       c,
       user,
@@ -488,7 +488,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     );
   });
   management.post('/setup', async (c) => {
-    store.limit('setup', account(c, store, 'management').id, 60);
+    account(c, store, 'management');
     const f = await body(c, 160000),
       user = account(c, store, 'management', f),
       id = field(f, 'id'),
@@ -501,75 +501,96 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       const { r, role } = getPage(store, id, user, version);
       check(role === 'owner' && r.state !== 'active', 403);
     }
-    if (action === 'translate') {
-      const retry = field(f, 'retry');
-      if (retry === 'preview' || retry === 'import') {
-        const current = new URLSearchParams(f);
-        current.set('action', retry);
-        const checked = validateSubmission(c, store, user, current);
-        if ('response' in checked) return checked.response;
+    try {
+      store.limit('setup', user.id, 60);
+      if (action === 'translate') {
+        const retry = field(f, 'retry');
+        if (retry === 'preview' || retry === 'import') {
+          const current = new URLSearchParams(f);
+          current.set('action', retry);
+          const checked = validateSubmission(c, store, user, current);
+          if ('response' in checked) return checked.response;
+        }
+        return start(c, user, setupDraft(c, f, user), id, version, { fields: f });
       }
-      return start(c, user, setupDraft(c, f, user), id, version, { fields: f });
-    }
-    const result = validateSubmission(c, store, user, f);
-    if ('response' in result) return result.response;
-    const { s, domain } = result;
-    if (action === 'edit') return start(c, user, s, id, version);
-    const document = JSON.stringify(s),
-      stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
-    if (action === 'preview' || action === 'import') {
-      return c.html(
-        page(
-          c,
-          'management',
-          tr('Review your application', 'Başvurunuzu inceleyin'),
-          `<p class="eyebrow">${tr('Step 4 of 4 · Review', 'Adım 4 / 4 · Önizleme')}</p> <p>${tr('After submission we will show the DNS records. Your page stays private until two reviewers approve it.', 'Başvuruyu gönderdiğinizde DNS kayıtlarını göreceksiniz. İki yetkili onaylayana kadar sayfanız yayımlanmaz.')}</p>` +
-            details(c, s) +
-            form(
-              c,
-              '/setup',
-              hidden('id', id) +
-                hidden('version', version) +
-                hidden('document', document) +
-                hidden('stamp', stamp) +
-                button(tr('Edit', 'Düzenle'), 'edit', true) +
-                button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
-              user
-            ),
-          user,
-          false,
-          `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
-        )
-      );
-    }
-    check(action === 'submit' && stamp === field(f, 'stamp'), 409);
-    store.limit('submission', user.id, 15);
-    const key = id || randomToken(18);
-    db.transaction(() => {
-      check(!db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, user.id]), 409);
-      check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
-      const proof =
-        db.get<{ proof: string }>('SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1', [
-          domain,
-          user.id,
-        ])?.proof ?? 'uf-' + randomToken();
-      if (id) {
-        const { r, role } = getPage(store, id, user, version);
-        check(role === 'owner' && r.state !== 'active', 403);
-        db.run(
-          "UPDATE pages SET settings=?,host=?,domain=?,proof=?,state='submitted',reason='',updated=?,version=version+1 WHERE id=?",
-          [document, s.host, domain, proof, store.now, key]
-        );
-      } else {
-        check(!db.get("SELECT 1 FROM pages WHERE owner=? AND state<>'active' LIMIT 1 OFFSET 19", [user.id]), 429);
-        db.run(
-          "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES(?,?,?,?,?,'submitted',?,?)",
-          [key, user.id, domain, s.host, document, proof, store.now]
+      const result = validateSubmission(c, store, user, f);
+      if ('response' in result) return result.response;
+      const { s, domain } = result;
+      if (action === 'edit') return start(c, user, s, id, version);
+      const document = JSON.stringify(s),
+        stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
+      if (action === 'preview' || action === 'import') {
+        return c.html(
+          page(
+            c,
+            'management',
+            tr('Review your application', 'Başvurunuzu inceleyin'),
+            `<p class="eyebrow">${tr('Step 4 of 4 · Review', 'Adım 4 / 4 · Önizleme')}</p> <p>${tr('After submission we will show the DNS records. Your page stays private until two reviewers approve it.', 'Başvuruyu gönderdiğinizde DNS kayıtlarını göreceksiniz. İki yetkili onaylayana kadar sayfanız yayımlanmaz.')}</p>` +
+              details(c, s) +
+              form(
+                c,
+                '/setup',
+                hidden('id', id) +
+                  hidden('version', version) +
+                  hidden('document', document) +
+                  hidden('stamp', stamp) +
+                  button(tr('Edit', 'Düzenle'), 'edit', true) +
+                  button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
+                user
+              ),
+            user,
+            false,
+            `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
+          )
         );
       }
-      store.event(user.id, 'submit', key);
-    });
-    return c.redirect(url(c, '/page?id=' + key), 303);
+      check(action === 'submit' && stamp === field(f, 'stamp'), 409);
+      store.limit('submission', user.id, 15);
+      const key = id || randomToken(18);
+      db.transaction(() => {
+        check(!db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, user.id]), 409);
+        check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
+        const proof =
+          db.get<{ proof: string }>(
+            'SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1',
+            [domain, user.id]
+          )?.proof ?? 'uf-' + randomToken();
+        if (id) {
+          const { r, role } = getPage(store, id, user, version);
+          check(role === 'owner' && r.state !== 'active', 403);
+          db.run(
+            "UPDATE pages SET settings=?,host=?,domain=?,proof=?,state='submitted',reason='',updated=?,version=version+1 WHERE id=?",
+            [document, s.host, domain, proof, store.now, key]
+          );
+        } else {
+          check(!db.get("SELECT 1 FROM pages WHERE owner=? AND state<>'active' LIMIT 1 OFFSET 19", [user.id]), 429);
+          db.run(
+            "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES(?,?,?,?,?,'submitted',?,?)",
+            [key, user.id, domain, s.host, document, proof, store.now]
+          );
+        }
+        store.event(user.id, 'submit', key);
+      });
+      return c.redirect(url(c, '/page?id=' + key), 303);
+    } catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 429 && error.status !== 409)) throw error;
+      const fields = new URLSearchParams(f);
+      if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+      return start(c, user, setupDraft(c, fields, user), id, version, {
+        fields,
+        status: error.status,
+        error:
+          error.status === 429
+            ? tr(
+                'Request limit reached. Wait before retrying and check your pending applications.',
+                'İstek sınırına ulaşıldı. Tekrar denemeden önce bekleyin ve bekleyen başvurularınızı kontrol edin.'
+              )
+            : tr(
+                'Review the address and preview your application again.',
+                'Adresi kontrol edin ve başvurunuzu tekrar önizleyin.'
+              ),
+      });
+    }
   });
   admin.get('/reviews', (c) => {
     const user = account(c, store, 'admin'),

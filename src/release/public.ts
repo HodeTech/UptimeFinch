@@ -346,9 +346,21 @@ function renderReports(s: Snapshot, l: Language) {
   const active = latest.get(ordered[0]!);
   const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
   const first = lead ?? s.items[0];
-  const affected = ordered.filter((name) => priority(name) < 2).slice(1);
+  const affected = ordered.filter((name) => priority(name) < 2 && latest.get(name) !== lead);
+  const counted = (n: number, other: boolean) => {
+    const singular = {
+      en: ['Update', 'Other affected service'],
+      tr: ['Duyuru', 'Etkilenen diğer hizmet'],
+      de: ['Meldung', 'Weiterer betroffener Dienst'],
+      fr: ['Publication', 'Autre service concerné'],
+      es: ['Aviso', 'Otro servicio afectado'],
+    };
+    const label =
+      new Intl.PluralRules(l).select(n) === 'one' ? singular[l][Number(other)] : other ? description[l][1] : w[1];
+    return label + ' (' + new Intl.NumberFormat(l).format(n) + ')';
+  };
   const others = affected.length
-    ? `<details class="additional"><summary>${description[l][1]} (${affected.length})</summary>${affected.map((name) => `<a href="#n-${latest.get(name)!.id}">${esc(name)} · ${tag(latest.get(name)!)}</a>`).join('')}</details>`
+    ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${affected.map((name) => `<a href="#n-${latest.get(name)!.id}">${esc(name)} · ${tag(latest.get(name)!)}</a>`).join('')}</details>`
     : '';
   const summary = lead
     ? h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(ordered[0]!)
@@ -366,7 +378,7 @@ function renderReports(s: Snapshot, l: Language) {
         (n, i) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC · #${rows.length - i}</a>`
       );
       const detail = rows.length
-        ? `<details class="calendar"><summary aria-label="${w[1]} (${rows.length}) · ${esc(name)}">${w[1]} (${rows.length})</summary>${links.join('')}</details>`
+        ? `<details class="calendar"><summary aria-label="${counted(rows.length, false)} · ${esc(name)}">${counted(rows.length, false)}</summary>${links.join('')}</details>`
         : '';
       return `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`;
     })
@@ -405,7 +417,7 @@ export function renderSnapshot(s: Snapshot, l: Language) {
     <style>body{--accent:${colors[s.color]}}${readerCss}</style></head><body>
     <a class="skip" href="#main">${w[0]} ↓</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
     <nav aria-label="${w[0]}"><a href="#main">${h[0]}</a><a href="#services">${h[1]}</a>${s.items.length ? `<a href="#updates">${w[1]}</a>` : ''}${subscribe}</nav>
-    ${s.languages.length > 1 ? `<nav aria-label="${languages[l]}">${languageLinks}</nav>` : ''}</div></header>
+    ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1"><h1>${title}</h1>${renderReports(s, l)}</main>
     <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;
 }

@@ -1,4 +1,4 @@
-import { subscriptions, type Sender } from './subscribers/schema.ts';
+import { continuity, subscriptions, type Sender } from './subscribers/schema.ts';
 import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
 import { auditLegacy, publicationSchema } from './identity.ts';
@@ -21,7 +21,7 @@ export const origins = {
   admin: 'https://admin.uptimefinch.com',
 };
 export type Surface = keyof typeof origins;
-export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations'] as const;
+export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations', 'privacy'] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
   const [local, domain] = email(address).split('@');
@@ -41,12 +41,14 @@ export interface Staff {
   name: string;
   factor: string;
   roles: Duty[];
+  privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
   const { staff, mailKey, from, subscribers: s } = settings;
   if (s !== undefined) {
     check(
-      s.mode === 'qualification' &&
+      process.env.UF_DISPOSABLE === '1' &&
+        s?.mode === 'qualification' &&
         email(s.from) === s.from &&
         s.from.endsWith('@alerts.uptimefinch.com') &&
         [s.account, s.region].every((x) => typeof x === 'string' && /^[a-z0-9_-]{1,48}$/u.test(x)) &&
@@ -61,6 +63,7 @@ export function productionSettings(settings: Settings & { mailKey: string }) {
         Array.isArray(s.recipients) &&
         s.recipients.length > 0 &&
         s.recipients.length <= 100 &&
+        new Set(s.recipients).size === s.recipients.length &&
         s.recipients.every((x) => typeof x === 'string' && /^[a-f0-9]{64}$/u.test(x)) &&
         (s.paused === undefined || typeof s.paused === 'boolean')
     );
@@ -157,6 +160,7 @@ export const migrationsForRelease = [
   { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
   publicationSchema,
   subscriptions,
+  continuity,
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -182,7 +186,7 @@ function validateInvitations(invitations: readonly Invitation[], staff: readonly
 }
 export const releaseSchema =
   "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
-function checkSchema(db: Database, migrations: Migration[]) {
+export function checkSchema(db: Database, migrations: Migration[]) {
   const reference = new Database(':memory:', migrations, Date.now);
   try {
     check(JSON.stringify(db.all(releaseSchema)) === JSON.stringify(reference.all(releaseSchema)), 503);
@@ -192,6 +196,8 @@ function checkSchema(db: Database, migrations: Migration[]) {
 }
 export class Store {
   readonly db: Database;
+  registry?: import('./subscribers/journal.ts').Journal;
+  onHold = () => false;
   constructor(
     file: string,
     readonly config: Settings,
@@ -213,7 +219,12 @@ export class Store {
           /^[A-Z2-7]{32}$/u.test(s.factor) &&
           Array.isArray(s.roles) &&
           s.roles.length &&
-          s.roles.every((r) => duties.includes(r))
+          s.roles.every((r) => duties.includes(r)) &&
+          (!s.roles.includes('privacy') ||
+            (s.roles.includes('operations') &&
+              Array.isArray(s.privacyDomains) &&
+              s.privacyDomains.length &&
+              s.privacyDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x))))
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
     validateInvitations(config.customers ?? [], staff);
@@ -325,7 +336,10 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
     portal === 'management'
       ? store.config.customers?.find((x) => x.access === 'owner' && x.email === actor.email)?.domain
       : undefined;
-  return { ...actor, scope, roles: person?.roles ?? [] };
+  const contract = scope
+    ? store.db.get<{ plan: Plan }>('SELECT plan FROM platforms WHERE owner=? AND domain=?', [actor.id, scope])
+    : undefined;
+  return { ...actor, plan: contract?.plan ?? actor.plan, scope, roles: person?.roles ?? [] };
 }
 export const field = (f: URLSearchParams, key: string) => {
   check(f.getAll(key).length <= 1, 400);
@@ -445,6 +459,11 @@ function errorMessage(c: Context, code: number) {
         'Service unavailable. Check the saved result before retrying.',
         'Hizmete ulaşılamıyor. Tekrarlamadan önce sonucu kontrol edin.'
       );
+    case 403:
+      return tr(
+        'You do not have permission for this action. Check your role and refresh the page.',
+        'Bu işlem için yetkiniz yok. Rolünüzü kontrol edin ve sayfayı yenileyin.'
+      );
     case 401:
       return tr('Sign in to continue.', 'Devam etmek için giriş yapın.');
     default:
@@ -468,7 +487,7 @@ export function protect(app: Hono, surface: Surface) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
-    const signIn = surface !== 'site' && (code === 401 || code === 403);
+    const signIn = surface !== 'site' && code === 401;
     const trace = current();
     const reference = trace ? `<p><code>${trace.id}</code></p>` : '';
     const label = signIn ? tr('Sign in', 'Giriş yap') : tr('Return', 'Geri dön');

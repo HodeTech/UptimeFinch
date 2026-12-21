@@ -4,7 +4,7 @@ Description=Collect local UptimeFinch service metrics
 [Service]
 Type=oneshot
 ExecStart=/usr/local/lib/uptimefinch/metrics.sh
-TimeoutStartSec=10s
+TimeoutStartSec=22s
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict

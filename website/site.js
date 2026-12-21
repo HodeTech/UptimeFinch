@@ -158,14 +158,19 @@ if (demo) {
     const reports = demo.querySelectorAll('.report');
     const buttons = demo.querySelectorAll('.scenarios button');
     const state = demo.querySelectorAll('.state')[2];
-    const today = demo.querySelector('.days i:last-child');
+    const today = demo.querySelector('.days li:last-child');
+    const label = today.querySelector('time span');
     buttons.forEach((button,index)=>button.addEventListener('click',()=>{
       reports.forEach((report,i)=>{report.hidden = index!==i});
       buttons.forEach((item,i)=>item.setAttribute('aria-pressed',String(i===index)));
       const report = reports[index];
       state.textContent = report.dataset.label;
       state.dataset.kind = report.dataset.kind;
-      today.dataset.kind = index===0?'maintenance':'incident';
+      // The incident takes precedence over a same-day resolution.
+      const mark = reports[index === 0 ? 0 : 1];
+      today.dataset.kind = mark.dataset.kind;
+      label.textContent = mark.dataset.label;
+      today.title = today.textContent;
       if (demo.getBoundingClientRect().top < 0) demo.scrollIntoView({block:'start'});
     }));
   } else {

@@ -4,7 +4,7 @@ import { check, day, email, field, minute, type Store } from '../core.ts';
 import { identity, services } from '../identity.ts';
 import { authorized, getPage } from '../publication.ts';
 import type { Language } from '../public.ts';
-import { senderIdentity, cancel, guarded, proof, type Journal } from './journal.ts';
+import { available, cancel, guarded, proof, type Journal } from './journal.ts';
 
 export const origin = 'https://subscribe.uptimefinch.com';
 export interface Choices {
@@ -85,7 +85,10 @@ export function preference(store: Store, generation: string) {
   ])!;
 }
 export function target(store: Store, address: string) {
-  return store.hash('suppression/' + senderIdentity(store), email(address));
+  const scope =
+    store.db.get<{ suppression_scope: string }>('SELECT suppression_scope FROM sender_control')?.suppression_scope ??
+    'subscriber';
+  return store.hash('suppression/' + scope, email(address));
 }
 export function qualified(store: Store, address: string) {
   const cfg = store.config.subscribers;
@@ -124,12 +127,7 @@ function reserveChallenge(
 ) {
   const { db, now } = store;
   const { r, scope } = info;
-  if (
-    !store.config.subscribers ||
-    store.config.subscribers.paused ||
-    db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')
-  )
-    return;
+  check(available(store), 503);
   const lookup = store.hash('address/' + r.id, email(address));
   if (
     !qualified(store, address) ||
@@ -212,7 +210,7 @@ function revision(store: Store, info: PageInfo, generation: string, choices: Cho
     );
   }
 }
-export function confirm(store: Store, journal: Journal, digest: string) {
+export function confirm(store: Store, journal: Journal, digest: string, landing?: (generation: string) => void) {
   return guarded(store, journal, () => {
     const { db, now } = store;
     const row = pending(store, digest);
@@ -231,7 +229,8 @@ export function confirm(store: Store, journal: Journal, digest: string) {
     check(existing || capacity.used < capacity.limit, 409);
     const generation = intendedGeneration(store, row);
     check(!existing || existing.generation === generation, 410);
-    journal.register(store, generation);
+    check(available(store), 503);
+    journal.register(store, generation, info.r.domain, info.r.id);
     check(journal.removable(store, generation), 410);
     if (!existing) {
       if (current) {
@@ -258,6 +257,7 @@ export function confirm(store: Store, journal: Journal, digest: string) {
       "UPDATE delivery_intent SET state='withheld',reason='confirmed' WHERE challenge=? AND state IN ('pending','leased','held')",
       [row.id]
     );
+    landing?.(generation);
     return generation;
   });
 }
@@ -301,12 +301,7 @@ export function change(store: Store, journal: Journal, digest: string, f: URLSea
         invalidate();
         revision(store, info, row.generation, reduced, store.now);
       }
-      if (
-        !store.config.subscribers ||
-        store.config.subscribers.paused ||
-        store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')
-      )
-        return 'paused';
+      if (!available(store)) return 'paused';
       reserveChallenge(store, journal, info, address, next, row.generation);
       return 'check';
     }

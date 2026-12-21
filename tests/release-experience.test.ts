@@ -171,10 +171,10 @@ test('Multiple simultaneous incidents prioritize recency and keep older service 
     'en'
   );
   assert.ok(html.indexOf('id="n-2"') < html.indexOf('id="n-1"'));
-  assert.match(html, /Other affected services \(1\)/u);
+  assert.match(html, /Other affected service \(1\)/u);
   assert.match(html, /href="#history"/u);
   assert.equal(html.match(/class="days"/gu)?.length, 1);
-  assert.match(html, /aria-label="Updates \(1\) · API"/u);
+  assert.match(html, /aria-label="Update \(1\) · API"/u);
 });
 
 test('An expired review link is never mistaken for an inbox ticket and an ambiguous plan is dropped', async (t) => {

@@ -162,6 +162,7 @@ if (process.argv.includes('--stopped')) {
     assert.equal(submit.status, 303);
     await untilReady(() => messages.length === 2 * index + 1);
     const confirmation = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
+    if(index)writeFileSync('/tmp/old-confirm',confirmation.pathname+confirmation.search,{mode:0o600});
     const landing = await http(subscriber, confirmation.pathname + confirmation.search);
     assert.equal(landing.status, 303);
     assert.match(landing.headers['referrer-policy'], /no-referrer/u);

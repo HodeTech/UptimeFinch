@@ -143,7 +143,8 @@ export function help(c: Context, store: Store) {
   const search = `<form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}
     <input name="q" type="search" maxlength="80" placeholder="${tr('Try DNS or services', 'DNS veya hizmetler')}" value="${esc(q)}"></label>
     <button>${tr('Search', 'Ara')}</button></form>`;
-  const clear = q ? link(c, '/help', tr('Clear search', 'Aramayı temizle')) : '';
+  const chapter = article?.[0] ?? chapters.find(([id]) => id === requested)?.[0];
+  const clear = q ? link(c, chapter ? '/help?topic=' + chapter : '/help', tr('Clear search', 'Aramayı temizle')) : '';
   const topics = tr('Chapters', 'Konular');
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
@@ -155,7 +156,7 @@ export function help(c: Context, store: Store) {
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');
-  const localeLink = `<a hreflang="${alternate}" href="/help?lang=${alternate}${article ? '&amp;topic=' + article[0] : ''}">${tr('Türkçe', 'English')}</a>`;
+  const localeLink = `<a hreflang="${alternate}" href="/help?lang=${alternate}${chapter ? '&amp;topic=' + chapter : ''}${q ? '&amp;q=' + esc(encodeURIComponent(q)) : ''}">${tr('Türkçe', 'English')}</a>`;
   return c.html(
     page(
       c,

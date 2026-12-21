@@ -4,7 +4,7 @@ import type { Language } from '../public.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { PublicationEvent } from '../identity.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { guarded, proof, senderIdentity, type Journal } from './journal.ts';
+import { available, guarded, proof, senderIdentity, type Journal } from './journal.ts';
 import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
   origin,
@@ -38,6 +38,7 @@ export interface Envelope {
 }
 export type Transport = (envelope: Envelope) => Promise<Result>;
 export function fanout(store: Store) {
+  if (!available(store)) return 0;
   const { db, now } = store;
   return db.transaction(() => {
     const e = db.get<Event>(`SELECT e.*,p.domain,f.cursor,r.at FROM fanout f JOIN publication_event e USING(page,seq)
@@ -220,6 +221,11 @@ function message(store: Store, job: Intent, info: PageInfo) {
     if (!current) return 'withdrawal';
     const choices = JSON.parse(current.choices) as Choices;
     if (!stillEligible(store, job, e, keys)) return 'preferences';
+    if (e.kind === 'resolved' || e.revision > 1) {
+      for (const k of priorKeys(store, generation, e, false))
+        if ((JSON.parse(job.eligibleKeys) as string[]).includes(k) && intersect([k], choices, e.category).length)
+          keys.push(k);
+    }
     locale = choices.locale;
     const text = JSON.parse(e.translations)[locale];
     if (!info.settings.languages.includes(locale) || !text || JSON.parse(e.stale).includes(locale))
@@ -277,8 +283,7 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
       [lease.id, lease.token, now, now]
     );
     if (!job) return 'stale';
-    if (held() || !config || config.paused || db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL'))
-      return withhold(store, job, 'paused', minute);
+    if (held() || !config || !available(store)) return withhold(store, job, 'paused', minute);
     let info: PageInfo;
     try {
       info = pageInfo(store, job.page, job.binding);
@@ -298,6 +303,10 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     )
       return withhold(store, job, 'rate', 1000);
     if (!reserve(store, job, info.contract.plan)) return withhold(store, job, 'capacity', minute);
+    journal.db.run(
+      'INSERT INTO handoffs(token,previous,intent,domain,sender,started) VALUES(?,(SELECT token FROM last_handoff),?,?,?,?)',
+      [job.token, job.id, job.domain, senderIdentity(store), now]
+    );
     journal.db.run('INSERT OR REPLACE INTO last_handoff VALUES(1,?)', [job.token]);
     db.run('UPDATE sender_control SET handoff=?', [job.token]);
     journal.db.run('INSERT INTO pace VALUES(?,?)', [job.token, now]);
@@ -314,6 +323,7 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
 export async function runDelivery(store: Store, journal: Journal, send: Transport, held: () => boolean = () => false) {
   if (held() || !store.config.subscribers || store.config.subscribers.paused) return 'idle';
   if (store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')) return 'idle';
+  check(available(store), 503);
   const lease = store.db.transaction(() => claim(store));
   if (!lease) return 'idle';
   const mail = start(store, journal, lease, held);

@@ -1,6 +1,7 @@
 import { readFileSync, lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { verifyMigrations } from '../db/database.ts';
+import { sha256Hex } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import { check, productionSettings, releaseSchema, Store, migrationsForRelease, type Settings } from './core.ts';
 
@@ -51,6 +52,31 @@ try {
   );
   check(db.prepare('SELECT 1 FROM sender_control WHERE id=1 AND length(anchor)=64').get());
   for (const invalid of [
+    `SELECT 1 FROM sender_control WHERE accounting NOT IN (0,1) OR cursor IS NULL OR cursor<0 OR anchor GLOB '*[^a-f0-9]*' OR
+    length(witness)<>64 OR length(handoff)<>43 OR suppression_scope='' OR (accounting=1 AND paused IS NULL)`,
+    `SELECT 1 FROM usage_entry u LEFT JOIN delivery_intent d ON d.id=u.intent WHERE
+     u.intent IS NULL OR u.reserved<=0 OR u.period IS NOT strftime('%Y-%m',coalesce(u.accepted,u.reserved)/1000,'unixepoch')
+     OR (u.accepted IS NULL)<>(u.receipt IS NULL) OR length(u.receipt)<>64 OR u.receipt GLOB '*[^a-f0-9]*'
+     OR (d.id IS NULL AND (u.accepted IS NULL OR (NOT EXISTS(SELECT 1 FROM usage_archive a WHERE a.intent=u.intent AND a.at=u.accepted)
+      AND NOT EXISTS(SELECT 1 FROM restored_usage a WHERE a.intent=u.intent AND length(a.evidence)=64))))`,
+    `SELECT 1 FROM delivery_intent d WHERE (generation IS NOT NULL AND (json_type(eligibleKeys) IS NOT 'array' OR json_array_length(eligibleKeys) NOT BETWEEN 1 AND 50
+    OR EXISTS(SELECT value FROM json_each(d.eligibleKeys) EXCEPT SELECT publicKey FROM service WHERE page=d.page)
+    OR json_array_length(eligibleKeys)<>(SELECT count(DISTINCT value) FROM json_each(d.eligibleKeys))))
+    OR channel<>'email' OR attempts<0 OR (attempts>0 AND reason IS NOT 'restore' AND (sender IS NULL OR target IS NULL))
+    OR length(target)<>64 OR target GLOB '*[^0-9a-f]*' OR sender NOT LIKE '%/%/%@alerts.uptimefinch.com'`,
+    `SELECT 1 FROM fanout f JOIN publication_event e USING(page,seq) WHERE e.notify<>1 OR cursor<0 OR turn<0 OR
+    (finished IS NULL AND cursor>0 AND NOT EXISTS(SELECT 1 FROM enrollment m WHERE m.id=f.cursor AND m.page=f.page AND m.binding=e.binding))`,
+    `SELECT 1 FROM publication_event e JOIN page_identity i USING(page) LEFT JOIN publication_receipt r USING(page,seq) LEFT JOIN publication_skip k USING(page,seq)
+   WHERE (e.seq<=i.visible AND (r.seq IS NULL)=(k.seq IS NULL)) OR (k.seq IS NOT NULL AND (e.seq>i.visible OR k.reason<>'superseded'))`,
+    `SELECT 1 FROM removal WHERE action NOT IN ('unsubscribe','one-click','deletion') OR at<=0 OR applied<=0
+   OR (reviewed IS NULL)<>(reviewer IS NULL) OR (page IS NULL)<>(domain IS NULL)
+   OR (page IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pages WHERE id=removal.page))
+   OR (evidence IS NOT NULL AND (purpose IS NOT 'backup-erasure' OR length(evidence)<>64 OR reviewed IS NULL))`,
+    `SELECT 1 FROM sender_vote WHERE action IS NULL OR action NOT IN ('accounting','rotate','erased','adjust','abandon','resume') OR item IS NULL OR identity IS NULL
+    OR NOT EXISTS(SELECT 1 FROM principals WHERE id=sender_vote.principal AND portal='admin') OR length(credential) IS NOT 64 OR at IS NULL OR at<=0`,
+    `SELECT 1 FROM subscriber_limit WHERE length(bucket) IS NOT 64 OR bucket GLOB '*[^a-f0-9]*' OR at IS NULL OR at<=0`,
+    `SELECT 1 FROM feedback_match WHERE length(digest) IS NOT 64 OR digest GLOB '*[^a-f0-9]*' OR at<=0`,
+    `SELECT 1 FROM feedback f LEFT JOIN unmatched u USING(account,region,event) WHERE f.matched NOT IN (0,1) OR (f.matched=0)<>(u.event IS NOT NULL)`,
     `SELECT 1 FROM enrollment m LEFT JOIN destination d USING(generation) WHERE
      (m.withdrawn IS NULL AND (d.sealed IS NULL OR m.lookup IS NULL OR m.manage IS NULL OR NOT EXISTS(SELECT 1 FROM preference v WHERE v.generation=m.generation))) OR
      (m.withdrawn IS NOT NULL AND (d.sealed IS NOT NULL OR m.lookup IS NOT NULL OR m.manage IS NOT NULL))`,
@@ -81,6 +107,41 @@ try {
       OR EXISTS (SELECT publicKey FROM notice_scope WHERE page=e.page AND notice=e.eventId EXCEPT SELECT value FROM json_each(e.scope))`,
   ])
     check(!db.prepare(invalid).get());
+  for (const row of db.prepare('SELECT * FROM unmatched').iterate()) {
+    const tag = [row.account, row.region, row.event].join('/');
+    const raw = key.open('quarantine/' + tag, String(row.body));
+    const pairs = JSON.parse(raw);
+    const event = Object.fromEntries(pairs);
+    check(
+      pairs.length === 10 &&
+        Object.keys(event).length === 10 &&
+        JSON.stringify(Object.entries(event).sort()) === raw &&
+        event.account === row.account &&
+        event.region === row.region &&
+        event.event === row.event &&
+        [event.event, event.attempt, event.intent, event.target, event.message].every(
+          (v) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,128}$/u.test(v)
+        ) &&
+        Number.isSafeInteger(event.acceptedAt) &&
+        Number.isSafeInteger(event.at) &&
+        event.acceptedAt <= event.at &&
+        ['accepted', 'delivered', 'hard', 'soft', 'complaint'].includes(event.kind)
+    );
+    check(
+      db
+        .prepare(
+          'SELECT 1 FROM feedback WHERE account=? AND region=? AND event=? AND kind=? AND occurred=? AND matched=0'
+        )
+        .get(event.account, event.region, event.event, event.kind, event.at)
+    );
+  }
+  for (const row of db
+    .prepare(
+      "SELECT d.sender,d.providerId,u.receipt FROM delivery_intent d JOIN usage_entry u ON u.intent=d.id WHERE d.accepted IS NOT NULL AND d.reason IS NOT 'restore'"
+    )
+    .iterate()) {
+    check(row.providerId && row.receipt === sha256Hex(JSON.stringify([row.sender, row.providerId])));
+  }
   for (const [scope, sql] of [
     ['challenge/', 'SELECT id,destination sealed,page,lookup FROM challenge'],
     [

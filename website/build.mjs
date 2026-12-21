@@ -97,7 +97,7 @@ function header(t, tr, page,selected) {
       <details class="language">
         <summary aria-label="${t('Language, English', 'Dil, Türkçe')}">${icon('globe')}${tr ? 'TR' : 'EN'}${icon('chevron')}</summary>
         <div class="options">
-          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
+          ${[false, true].map((turkish) => `<a hreflang="${turkish?'tr':'en'}" lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
       ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
@@ -115,8 +115,8 @@ function tour(t, urls) {
       t('Review the impact in plain language. Share what people can still do, and give them a time for the next update.', 'Etkilenen işlemleri sade bir dille anlatın. Kullanıcıların neler yapabildiğini ve bir sonraki duyurunun saatini belirtin.')],
     urls.release ? ['check', t('Confirm the recovery','Çözümü duyurun'),
       t('Post a resolution on the same page. Include the time of recovery and tell customers if they need to retry.', 'Çözümü aynı sayfada yayımlayın. Hizmetin ne zaman düzeldiğini ve kullanıcının işlemi tekrarlaması gerekip gerekmediğini yazın.')] :
-    ['bell',t('Notify the right people','İlgili kişilere haber verin'),
-      t('Let people follow the services they use. When uploads recover, send the all-clear to the people waiting for it.', 'Herkes kullandığı hizmetleri takip edebilir. Yükleme sorunu çözüldüğünde, haber bekleyen abonelere bilgi verin.')],
+    ['bell',t('Preview a subscriber email','Abone e-postasını önizleyin'),
+      t('Choose services to see a sample message when uploads recover. This preview sends no email.', 'Yükleme sorunu çözüldüğünde abonelere nasıl bilgi verileceğini görmek için hizmet seçin. Bu önizleme e-posta göndermez.')],
   ];
   return `<section id="how" class="tour wrap" aria-labelledby="tour-title">
     <div>
@@ -156,6 +156,10 @@ function tour(t, urls) {
 function landing(t, urls) {
   return `<main id="main">
     <section class="hero wrap" aria-labelledby="headline">
+      <picture class="landscape">
+        <source media="(max-width: 42rem)" srcset="assets/in-flight.webp">
+        <img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high">
+      </picture>
       <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
       <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
       <div class="hero-actions">
@@ -210,13 +214,14 @@ function render(tr, page,selected) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
+  <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#fffaef">
   ${release?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">
-  <link rel="alternate" hreflang="en" href="${links(false)[page]}">
-  <link rel="alternate" hreflang="tr" href="${links(true)[page]}">
+  <link rel="alternate" hreflang="en" href="${destinationFor(false,page,selected)}">
+  <link rel="alternate" hreflang="tr" href="${destinationFor(true,page,selected)}">
   <link rel="icon" href="assets/brand/uptimefinch-symbol-full.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/newsreader-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
@@ -225,7 +230,6 @@ function render(tr, page,selected) {
 ${interior ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
-  ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
   ${header(t,tr,page,selected)}
   ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">

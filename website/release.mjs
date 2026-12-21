@@ -19,7 +19,6 @@ const trial = (t) =>
     `One ${trialDays}-day trial per customer and platform. Two reviewers confirm setup before the trial starts. No automatic charge.`,
     `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre iki yetkilinin onayından sonra başlar. Otomatik ödeme alınmaz.`
   );
-const scope = (t) => t('Invite-only access · Manual status updates', 'Davetle katılım · Manuel durum duyuruları');
 const details = (t) => [
   [
     t('What can we publish?', 'Neler yayımlayabiliriz?'),
@@ -208,21 +207,29 @@ export function manualDemo(t) {
     ['web', t('Web app', 'Web uygulaması'), t('Resolved', 'Çözüldü'), 'resolved'],
     ['cloud', t('File uploads', 'Dosya yükleme'), t('Resolved', 'Çözüldü'), 'resolved'],
   ];
-  const days = Array.from(
-    { length: 30 },
-    (_, i) =>
-      `<i data-kind="${{ 3: 'maintenance', 11: 'incident', 12: 'resolved', 23: 'resolved', 29: 'incident' }[i] || 'none'}"></i>`
-  );
+  const calendar = t('30-day notice calendar', '30 günlük duyuru takvimi');
+  const date = new Intl.DateTimeFormat(t('en-GB', 'tr-TR'), {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  });
+  const marks = { 3: 'maintenance', 11: 'incident', 12: 'resolved', 23: 'resolved', 29: 'incident' };
+  const labels = Object.fromEntries(scenarios.map(([label, kind]) => [kind, label]));
+  labels.none = t('No report', 'Bildirim yok');
+  const days = Array.from({ length: 30 }, (_, i) => {
+    const day = new Date(Date.UTC(2026, 5, 12 - (29 - i)));
+    const kind = marks[i] ?? 'none';
+    const label = date.format(day) + ' · ' + labels[kind];
+    return `<li data-kind="${kind}" title="${label}"><time class="sr" datetime="${day.toISOString().slice(0, 10)}">${date.format(day)} · <span>${labels[kind]}</span></time></li>`;
+  });
   return `<section class="demo manual-demo" id="demo" aria-label="${t('Example status page', 'Örnek durum sayfası')}">
     <div class="demo-content">
       <div class="summary"><div aria-live="polite" aria-atomic="true" class="reports">${reports.join('')}</div>
       <a class="follow" href="#how" aria-label="${t('How it works', 'Nasıl çalışır?')}">${icon('feather')}${t('How it works', 'Nasıl çalışır?')}</a></div>
       ${services.map(([glyph, name, label, kind]) => `<div class="service"><div class="row"><h3>${icon(glyph)}${name}</h3><span class="state" data-kind="${kind}">${label}</span></div></div>`).join('')}
-      <div class="days" aria-hidden="true">${days.join('')}</div>
+      <ol class="days" role="list" aria-label="${calendar}">${days.join('')}</ol>
       <div class="scale">
-        <span>${t('30-day notice calendar', '30 günlük duyuru takvimi')}</span>
+        <span>${calendar} · ${t('14 May – 12 Jun', '14 May – 12 Haz')} 2026 UTC</span>
         <span class="legend">${scenarios.map(([label, kind]) => `<span data-kind="${kind}">${label}</span>`).join('')}</span>
-      </div><p class="calendar-note">${t('Only reported days are marked. Incidents stay marked after resolution.', 'Yalnızca bildirim yapılan günler işaretlenir. Çözülen olayların işareti kalır.')}</p>
+      </div><p class="calendar-note">${t('Marks show example reports. A blank day means no report. An incident stays marked if resolved the same day.', 'İşaretler örnek duyuruları gösterir. Boş günlerde duyuru yoktur. Aynı gün çözülen olayların işareti kalır.')}</p>
     </div>
     <div class="controls js"><strong>${icon('tune')}${t('Explore the timeline', 'Olayın akışı')}</strong><div class="scenarios" role="group" aria-label="${t('Select a report', 'Duyuru seçin')}">
       ${scenarios.map(([name], i) => `<button type="button" aria-pressed="${i === 2}">${name}</button>`).join('')}

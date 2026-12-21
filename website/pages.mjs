@@ -25,11 +25,11 @@ export function why(t, urls, benefits) {
     [ 'globe', t('Reach people during a sign-in failure', 'Giriş sorunu yaşayanlara ulaşın'),
       t('A public status page runs separately from your app. A customer locked out of their account can still read your last published update.', 'Durum sayfası uygulamanızdan bağımsız çalışır. Hesabına giriş yapamayan bir müşteri de son duyurunuzu okuyabilir.') ],
     [ 'pulse', t('Separate an outage from a gap in data', 'Ölçüm eksikliği ile kesintiyi ayırın'),
-      t('If measurements stop, the page shows “Unknown” and the last verified time. The history keeps a record of the gap, even after checks resume.', 'Ölçüm kesildiğinde sayfa “Bilinmiyor” durumunu ve son doğrulama saatini gösterir. Ölçümler yeniden başladığında da eksik dönem geçmişte görünür.') ],
+      t('In this example, the page shows “Unknown” when measurements stop. The gap remains visible after checks resume. Automatic monitoring is planned.', 'Bu örnekte ölçüm kesildiğinde sayfa “Bilinmiyor” durumunu gösterir. Ölçümler yeniden başladığında da eksik dönem geçmişte görünür. Otomatik izleme planlanıyor.') ],
     [ 'feather', t('Give support and engineering the same answer', 'Destek ve mühendislik aynı bilgiyi paylaşsın'),
       t('Your team can review a draft before publishing. Put customer impact, a workaround and the next check-in time together in English and Turkish.', 'Ekibiniz duyuruyu yayımlamadan önce inceleyebilir. Sorunun etkisini, geçici çözümü ve bir sonraki duyurunun saatini Türkçe ve İngilizce paylaşın.') ],
     [ 'bell', t('Keep updates relevant', 'Yalnızca ilgili kişilere haber verin'),
-      t('A developer watching the API can opt in to API updates without getting every notice about the web app. Subscribers choose a language and can leave at any time.', 'API’yi izleyen bir geliştirici sadece API bildirimlerini alabilir. Aboneler dili kendileri seçer ve istedikleri zaman abonelikten çıkabilir.') ],
+      t('We plan to let subscribers choose a language and follow specific services. A developer could then receive API updates alone.', 'Abonelerin dil ve hizmet seçebilmesini planlıyoruz. Örneğin bir geliştirici yalnızca API bildirimlerini alabilecek.') ],
   ];
   const stories = [
     [ 'SaaS', t('Can I open yesterday’s files?', 'Dünkü dosyaları açabilir miyim?'),

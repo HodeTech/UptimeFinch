@@ -22,7 +22,7 @@ def validate(db):
 def validate_release(stage):
     # Only the trusted release installed separately can run.
     subprocess.run(["/opt/uptimefinch/node", "/opt/uptimefinch/current/validate.mjs"],
-                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve())},
+                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve()), "UF_DISPOSABLE": os.getenv("UF_DISPOSABLE","")},
                    cwd=stage, check=True, timeout=300)
 
 

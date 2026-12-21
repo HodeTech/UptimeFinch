@@ -1,3 +1,4 @@
+import { available } from './subscribers/journal.ts';
 import { AppError } from '../lib/errors.ts';
 import { Resolver } from 'node:dns/promises';
 import { identity, services } from './identity.ts';
@@ -231,7 +232,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract) {
     color: s.color,
     languages: s.languages,
     services: s.services,
-    subscribe: !!store.config.subscribers && !store.config.subscribers.paused,
+    subscribe: available(store),
     page: id.alias,
     binding: id.binding,
     items,
@@ -304,8 +305,15 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       const sequences = JSON.parse(entry.sequences) as number[];
       for (const seq of sequences)
         db.run('INSERT INTO publication_receipt VALUES(?,?,?,?)', [row.id, seq, entry.started, digest]);
-      if (sequences.length)
+      if (sequences.length) {
+        // Resolve every gap within this switch, including revisions outside the reader's bounded history.
+        db.run(
+          `INSERT INTO publication_skip SELECT e.page,e.seq,'superseded',? FROM publication_event e JOIN page_identity i USING(page)
+          WHERE e.page=? AND e.seq>i.visible AND e.seq<=? AND NOT EXISTS(SELECT 1 FROM publication_receipt r WHERE r.page=e.page AND r.seq=e.seq)`,
+          [entry.started, row.id, sequences.at(-1)!]
+        );
         db.run('UPDATE page_identity SET visible=max(visible,?) WHERE page=?', [sequences.at(-1)!, row.id]);
+      }
       check(
         db.run('DELETE FROM projection_switch WHERE page=? AND binding=? AND version=?', [
           row.id,
@@ -314,7 +322,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         ]).changes,
         503
       );
-      if (snapshot.expires === Math.min(contract.until, row.verified + day))
+      if (snapshot.subscribe === available(store) && snapshot.expires === Math.min(contract.until, row.verified + day))
         db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
           row.id,
           entry.version,

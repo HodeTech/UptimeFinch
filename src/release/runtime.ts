@@ -63,9 +63,13 @@ export async function bind(name: string, fetch: (req: Request) => Response | Pro
   chmodSync(socket, name === 'monitor' ? 0o600 : 0o660);
   servers.push(server);
 }
-export async function monitor(healthy: () => boolean) {
+export async function monitor(healthy: () => boolean, subscriberReady?: () => boolean) {
   const app = new Hono();
-  app.get('/ready', (c) => c.text(revision, healthy() ? 200 : 503));
+  app.get('/ready', (c) => {
+    if (subscriberReady) c.header('X-Subscriber-Ready', subscriberReady() ? 'yes' : 'no');
+    return c.text(revision, healthy() ? 200 : 503);
+  });
+  if (subscriberReady) app.get('/ready/subscribers', (c) => c.text(revision, subscriberReady() ? 200 : 503));
   app.get('/metrics', (c) => c.text(metrics.metrics()));
   await bind('monitor', (r) => app.fetch(r));
 }

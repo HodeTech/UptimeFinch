@@ -76,7 +76,7 @@ footer nav { justify-content: center }
 .tier h2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font: 670 1.6rem/1.25 "DM Sans",sans-serif; letter-spacing: -.04em }
 .tier h2 small { color: var(--pine); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
 .tier p { margin-top: .72rem; min-height: 3.25rem }
-.amount { display: flex; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
+.amount { display: flex; flex-wrap: wrap; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
 .amount span { font: 400 clamp(3.5rem, 4.4vw, 4.8rem)/1 var(--serif); letter-spacing: -.055em }
 .tier ul { padding: 1.45rem 0 1.85rem; margin: 0; border-top: 1px solid var(--line); list-style: none; display: grid; gap: .8rem }
 .tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
@@ -208,7 +208,6 @@ footer nav { justify-content: center }
   .tier li { gap: .4rem; font-size: .94rem }
   .amount { font-size: .94rem }
   .amount span { font-size: clamp(3rem,5.8vw,3.65rem) }
-  .amount {white-space:nowrap}
   .pilot-pricing .tier .button {padding-inline:.45rem;font-size:.92rem}
   .finder, .reasons { gap: 5% }
   .page-intro h1 { font-size: 5.85vw }
@@ -270,18 +269,18 @@ footer nav { justify-content: center }
   .tier h2 { font-size: 1.45rem }
   .letter-actions { gap: .6rem }
   .letter-actions button { justify-content: center; width: 100%; padding-inline: 1rem }
-  .letter .split { grid-template-columns: 1fr }
+  .letter .split { grid-template-columns: minmax(0,1fr) }
   .contact .button { font-size: .95rem; padding-inline: 1.05rem }
   footer .wrap { justify-content: center }
   footer nav { column-gap: 1.4rem }
   .mast nav { flex-wrap: wrap; row-gap: 0 }
 }
 @media (max-width: 25rem) {
-  .finder .split { grid-template-columns: 1fr }
+  .finder .split { grid-template-columns: minmax(0,1fr) }
   .tier li { font-size: .955rem }
   .quick-links a { font-size: .9rem }
   .contact .address { flex-direction: column; align-items: center }
-  .contact .button { min-width: 12rem }
+  .contact .button { min-width: min(12rem, 100%) }
   .recipient { font-size: 1rem }
   .suggestion { padding: .9rem }
   .interior main .search-box input { font-size: .92rem }
@@ -329,3 +328,20 @@ footer nav { justify-content: center }
 form fieldset {min-width:0; margin:0; padding:0; border:none;}
 .letter fieldset:disabled { opacity: .7 }
 .letter :disabled { cursor: not-allowed }
+
+@container (max-width: 50em) {
+  .tiers, .stories, .correspondence, .finder, .reasons, .answers .faq {
+    grid-template-columns: minmax(0,1fr); gap: 1.5rem;
+  }
+  .mailbox { padding: 0; border: 0 }
+}
+@container (max-width: 18em) {
+  .page-intro h1, .interior h2 { font-size: 1.85rem }
+  .stories, .story-list article, .interior .answers, .correspondence, .interior .pilot-pricing .tier { padding: .6rem }
+  .amount span { font-size: 2.5rem }
+  .comparison tr { grid-template-columns: minmax(0,1fr) }
+  .comparison td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem }
+  .interior main :is(input, select, textarea) { padding-inline: .35rem }
+  .interior main select { padding-right: 1.5rem }
+  .select .icon { right: .25rem }
+}

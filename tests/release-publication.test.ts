@@ -1,4 +1,6 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +22,22 @@ const settings = {
   color: 'forest',
   services: ['Web', 'API'],
 };
+function qualify(t: TestContext, store: Store) {
+  store.config.subscribers = {
+    mode: 'qualification',
+    from: 'updates@alerts.uptimefinch.com',
+    account: 'sandbox',
+    region: 'eu',
+    key: randomToken(),
+    callback: randomToken(),
+    daily: 10000,
+    rate: 10,
+    recipients: [sha256Hex('recipient@example.invalid')],
+  };
+  const journal = new Journal(':memory:', store.clock, true);
+  t.after(() => journal.db.close());
+  assert.ok(reconcile(store, journal));
+}
 function seed(db: Database, owner: string, now: number) {
   db.run("INSERT INTO platforms VALUES('example.com',?,'team',?,?)", [owner, now + day, now + day]);
   db.run(
@@ -74,6 +92,7 @@ test('explicit rename retains audience, replacement does not, interrupted file s
   const owner = await signIn('management', 'owner@one.test');
   store.config.hosts = [settings.host];
   seed(store.db, owner.principal, store.now);
+  qualify(t, store);
   const dir = mkdtempSync(tmpdir() + '/uf-page-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const [web] = services(store, 'p').filter((x) => x.label === 'Web');
@@ -135,6 +154,7 @@ test('partial resolutions and old corrections keep the active service and report
   const owner = await signIn('management', 'owner@one.test');
   store.config.hosts = [settings.host];
   seed(store.db, owner.principal, store.now);
+  qualify(t, store);
   const dir = mkdtempSync(tmpdir() + '/uf-both-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const claim = identity(store, 'p').alias;
@@ -167,6 +187,8 @@ test('partial resolutions and old corrections keep the active service and report
   assert.equal(latest?.report, 3);
   assert.equal(latest.category, 'maintenance');
   store.db.run('UPDATE pages SET verified=verified+?', [day]);
+  assert.equal(identity(store, 'p').alias, claim);
+  store.db.run("UPDATE pages SET proof='new-proof'");
   assert.notEqual(identity(store, 'p').alias, claim);
   assert.equal((await post(7, 'incident', 'API', { notify: 'on' })).status, 409);
   const correction = { claim: identity(store, 'p').alias, action: 'correct', notice: '1' };
@@ -174,4 +196,40 @@ test('partial resolutions and old corrections keep the active service and report
   assert.equal((await post(8, 'incident', 'Web', { ...correction, notify: 'on' })).status, 422);
   assert.throws(() => store.db.run('DELETE FROM publication_event'));
   assert.throws(() => store.db.run("UPDATE publication_receipt SET digest='invalid'"));
+});
+
+test('publishing checks current subscriber availability and preserves explicit choices on validation errors', async (t) => {
+  const { store, signIn } = release(t);
+  const owner = await signIn('management', 'owner@one.test');
+  store.config.hosts = [settings.host];
+  seed(store.db, owner.principal, store.now);
+  qualify(t, store);
+  const form = async () => (await owner.get('/page?id=p')).text();
+  assert.match(await form(), /name="notify"/u);
+  const fields = {
+    id: 'p',
+    action: 'publish',
+    version: '1',
+    kind: 'incident',
+    service: 'Web',
+    text_en: 'Incident',
+    notify: 'on',
+    claim: identity(store, 'p').alias,
+    operation: 'q'.repeat(24),
+  };
+  const invalid = await owner.post('/manage', { ...fields, text_en: '' });
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /name="notify" checked/u);
+  store.db.run("UPDATE sender_control SET paused='pause'");
+  assert.doesNotMatch(await form(), /name="notify"/u);
+  const blocked = await owner.post('/manage', fields);
+  assert.equal(blocked.status, 422);
+  assert.match(await blocked.text(), /Email is paused/u);
+  assert.equal(store.db.all('SELECT * FROM publication_command').length, 0);
+  store.db.run('UPDATE sender_control SET paused=NULL');
+  assert.equal((await owner.post('/manage', fields)).status, 303);
+  store.config.subscribers!.paused = true;
+  assert.doesNotMatch(await form(), /name="notify"/u);
+  assert.equal((await owner.post('/manage', fields)).status, 303);
+  assert.equal(store.db.all('SELECT * FROM publication_event').length, 1);
 });

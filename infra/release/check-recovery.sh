@@ -9,6 +9,7 @@ cp /fixture/* /tmp/host-tools/
 cd /tmp/host-tools
 printf 'test-only\n' > sudoers
 sed -i 's|/etc/uptimefinch/|/tmp/config/|g; s|/usr/local/lib/uptimefinch|/tmp/host-tools|g' checkpoint.sh
+sed -i 's|uf-writer:uf-gateway:700|1201:1301:700|; s|%U:%G:%a|%u:%g:%a|' checkpoint.sh
 sed -i 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|; s|/etc/uptimefinch/uptimefinch.caddy|/edge.caddy|; s|/etc/systemd/system|/fixture|; s|/usr/local/sbin/uf-activate|/fixture/activate.sh|' host.py
 sed -i 's|/opt/uptimefinch/node|/usr/local/bin/node|' recover.py host.py
 cp /tmp/credentials/*.json /tmp/config/
@@ -26,6 +27,9 @@ copy_checkpoint() {
 chmod 0644 /tmp/config/backup.env
 if copy_checkpoint; then exit 1; fi
 chmod 0600 /tmp/config/backup.env
+chmod 0750 /var/lib/uf-journal
+if copy_checkpoint; then exit 1; fi
+chmod 0700 /var/lib/uf-journal
 # Simulate an unused coupon, a stale access challenge and a held message.
 setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I - <<'SQL'
 import sqlite3
@@ -96,6 +100,18 @@ for statement in [
     "UPDATE grants SET promotion=NULL",
     "UPDATE notices SET service='Missing'",
     "DELETE FROM sender_control",
+    "UPDATE usage_entry SET period='1900-01'",
+    "UPDATE usage_entry SET receipt='broken' WHERE rowid=1",
+    "INSERT INTO usage_entry SELECT 'missing',domain,period,reserved,NULL,NULL FROM usage_entry LIMIT 1",
+    "UPDATE delivery_intent SET eligibleKeys='{}' WHERE generation IS NOT NULL",
+    "UPDATE delivery_intent SET target='broken'",
+    "UPDATE delivery_intent SET sender='broken'",
+    "UPDATE fanout SET cursor=-1",
+    "INSERT INTO subscriber_limit VALUES('bad',-1)",
+    "INSERT INTO feedback_match VALUES('bad',1)",
+    "INSERT INTO unmatched VALUES('sandbox','eu','event','plaintext',1)",
+    "INSERT INTO sender_vote(action) VALUES('bad')",
+    "INSERT INTO removal(receipt,generation,action,at,applied) VALUES ('bad','bad','bad',0,0)",
     "UPDATE delivery_intent SET reason='permanent' WHERE id='adjusted'",
     "UPDATE destination SET sealed='broken'",
     "UPDATE contacts SET body='broken'",
@@ -134,7 +150,7 @@ assert subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL).ret
 output = sqlite3.connect("prepared/platform.sqlite")
 assert output.execute("SELECT dirty FROM pages WHERE id='pending-page'").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM destination").fetchone() == (0,)
-assert output.execute("SELECT count(*) FROM enrollment WHERE withdrawn IS NOT NULL AND lookup IS NULL").fetchone() == (2,)
+assert output.execute("SELECT count(*) FROM enrollment WHERE withdrawn IS NOT NULL AND lookup IS NULL AND manage IS NULL").fetchone() == (2,)
 assert output.execute("SELECT count(*) FROM sender_control WHERE paused IS NOT NULL").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM challenges").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM contacts").fetchone() == (1,)
@@ -156,3 +172,32 @@ PY
 cp prepared/platform.sqlite /recovery/quarantined
 cp approved/platform.sqlite /recovery/database
 echo 'Private checkpoint, host inventory, rejection, interrupted recovery, quarantine and retry passed.'
+
+# Run the approved copy with the same independent, live withdrawal journal.
+# Simulate a later accepted handoff for which the platform checkpoint has no row.
+cd /opt/uptimefinch/current
+export STATE_DIRECTORY=/var/lib/uf-rehearsal CREDENTIALS_DIRECTORY=/tmp/credentials RUNTIME_DIRECTORY=/run/uf-writer
+install -d -o 1201 -g 1301 -m 0700 "$STATE_DIRECTORY"
+install -o 1201 -g 1301 -m 0600 /recovery/database "$STATE_DIRECTORY/platform.sqlite"
+setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I - <<'PY'
+import sqlite3
+db = sqlite3.connect('/var/lib/uf-journal/revocations.sqlite')
+with db:
+    db.execute("""INSERT INTO handoffs SELECT ?,token,?,'example.net','sandbox/eu/updates@alerts.uptimefinch.com',
+        unixepoch()*1000,'accepted',?,unixepoch()*1000 FROM last_handoff""", ('h'*43,'i'*43,'e'*64))
+    db.execute('UPDATE last_handoff SET token=?',('h'*43,))
+db.close()
+PY
+setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs >/tmp/restored.log 2>&1 &
+restored=$!
+trap 'kill "$restored" 2>/dev/null || true' EXIT
+for ((i=0;i<60;i++)); do
+  if curl -qfs --unix-socket /run/uf-writer/monitor.sock http://localhost/ready >/dev/null; then break; fi
+  sleep .1
+done
+curl -qfs --unix-socket /run/uf-withdrawal/monitor.sock http://localhost/ready >/dev/null
+setpriv --reuid=1201 --regid=1301 --groups=1303 node /fixture/check-restored.mjs
+kill "$restored"
+wait "$restored"
+trap - EXIT
+if grep -Eq 'reader@example.invalid|proof=[0-9a-f]{64}' /tmp/restored.log; then exit 1; fi

@@ -81,7 +81,13 @@ function accessHelp(c: Context, portal: Portal) {
       : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`;
   return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
-function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
+function start(
+  c: Context,
+  portal: Portal,
+  offer?: Plan,
+  intent?: Plan,
+  retry?: { status: 429 | 422; fields: URLSearchParams }
+) {
   const tr = t(c);
   const staff = portal === 'admin';
   const customerHeading = offer
@@ -103,18 +109,20 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
           'E-postanıza gelen tek kullanımlık kodu girin. Ardından doğrulayıcınızla onaylayın.'
         );
   const choice = offer ?? intent;
-  const selected = choice
-    ? `<p><span class="tag">${PLANS[choice].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
+  const selected = offer
+    ? `<p><span class="tag">${PLANS[offer].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
     : '';
+  const ticket = staff ? (retry?.fields.get('ticket') ?? c.req.query('ticket') ?? '') : '';
   const fields =
     hidden('plan', offer ?? '') +
     hidden('intent', intent ?? '') +
-    hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') +
+    hidden('ticket', ticket) +
     input(
       'email',
       tr('Work email', 'İş e-postası'),
-      '',
-      'type="email" maxlength="254" required autocomplete="username"'
+      retry?.fields.get('email')?.slice(0, 254) ?? '',
+      'type="email" maxlength="254" required autocomplete="username"' +
+        (retry?.status === 422 ? ' aria-invalid="true" aria-describedby="access-error"' : '')
     ) +
     button(tr('Email my code', 'Kod gönder'));
   const customerLink = offer
@@ -128,10 +136,19 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
       : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
   const content =
     `<p class="eyebrow">${tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${selected}<p>${context}</p>` +
+    (retry
+      ? `<p id="access-error" role="alert" tabindex="-1" autofocus>${retry.status === 422 ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.') : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.')}</p>`
+      : '') +
     form(c, '/access', fields) +
     (staff ? '' : customerLink) +
     accessHelp(c, portal);
-  return c.html(page(c, portal, heading, content, undefined, true));
+  const target = offer ? '/signup' : '/signin';
+  const query = choice ? '&amp;plan=' + choice : /^[\w-]{24}$/u.test(ticket) ? '&amp;ticket=' + ticket : '';
+  const alternate = tr('tr', 'en');
+  const locale = retry
+    ? `<a hreflang="${alternate}" href="${target}?lang=${alternate}${query}">${tr('Türkçe', 'English')}</a>`
+    : undefined;
+  return c.html(page(c, portal, heading, content, undefined, true, locale), retry?.status ?? 200);
 }
 function verificationPath(row: Challenge) {
   if (row.ticket) return '/verify?id=' + row.ticket;
@@ -209,13 +226,22 @@ export function access(app: Hono, store: Store, portal: Portal) {
       return start(c, portal, plan(values[0]!));
     });
   app.post('/access', async (c) => {
-    store.limit('access-ip', ip(c), 15);
     const f = await body(c, 1024),
-      to = email(field(f, 'email')),
       offer = field(f, 'plan');
     const intent = field(f, 'intent');
     if (intent) check(!staff && !offer && plan(intent));
     if (offer) check(!staff && plan(offer));
+    let to: string;
+    try {
+      store.limit('access-ip', ip(c), 15);
+      to = email(field(f, 'email'));
+    } catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 429)) throw error;
+      return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, {
+        status: error.status,
+        fields: f,
+      });
+    }
     const nonce = randomToken(),
       digest = sha256Hex(nonce),
       code = String(randomInt(10000000, 100000000));
@@ -334,7 +360,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         randomToken(),
         store.now,
         store.now + 30 * minute,
-        row.plan,
+        existing ? null : row.plan,
       ]);
       store.event(id, 'login', id);
     });

@@ -34,6 +34,7 @@ fi
 install -d -o root -g root -m 0755 "$home" "$home/.ssh"
 install -d -m 0755 "$lib" "$etc" "$etc/sites" "$etc/control" /opt/uptimefinch /opt/uptimefinch/releases
 install -d -m 0700 /var/backups/uptimefinch
+[[ ! -L /var/lib/uf-journal ]]
 install -d -m 0700 -o uf-writer -g uf-gateway /var/lib/uf-journal
 install -d -m 2750 -o uf-writer -g uf-public /var/lib/uf-public
 install -m 0755 "$1" /opt/uptimefinch/node

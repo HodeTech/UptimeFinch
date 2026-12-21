@@ -30,6 +30,7 @@ for name in ("uf-withdrawal.service", "uf-reader.service", "uf-writer.service", 
 host = Path("host")
 database = Path("platform.sqlite")
 manifest = host / "inventory.json"
+inventory_version = 2
 
 
 def digest(path):
@@ -62,12 +63,20 @@ elif sys.argv[1:] != ["verify"]:
 
 if host.is_symlink() or not host.is_dir():
     raise ValueError("Missing private host inventory")
+if sys.argv[1] == "verify":
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError("Missing host recovery inventory")
+    saved = json.loads(manifest.read_text())
+    if saved.get("version") == 1:
+        raise SystemExit("Host inventory v1 predates withdrawal. Use the trusted matching pre-upgrade recovery tools in isolation.")
+    if saved.get("version") != inventory_version:
+        raise SystemExit("Unsupported host inventory version")
 contents = {name: digest(host / name) for name in (*files, *private)}
 contents[database.name] = digest(database)
-inventory = {"version": 1, "sha256": contents}
+inventory = {"version": inventory_version, "sha256": contents}
 if sys.argv[1] == "capture":
     manifest.write_text(json.dumps(inventory, sort_keys=True))
-elif manifest.is_symlink() or json.loads(manifest.read_text()) != inventory:
+elif saved != inventory:
     raise ValueError("Host recovery inventory mismatch")
 for name in ("REVISION", "SCHEMA", "SHA256SUMS"):
     if contents[name] != digest(release / name):
@@ -78,5 +87,7 @@ if generated != (host / approved_name).read_bytes():
     raise ValueError("Restored customer routes do not match the approved hosts")
 if sys.argv[1] == "capture":
     # Catch mispaired keys or a concurrent incompatible rollout before advancing backup freshness.
-    subprocess.run(["/opt/uptimefinch/node", release / "validate.mjs"],
-                   env={"CREDENTIALS_DIRECTORY": str(host.resolve())}, check=True, timeout=300)
+    env = {"CREDENTIALS_DIRECTORY": str(host.resolve())}
+    if os.environ.get("UF_DISPOSABLE") == "1":
+        env["UF_DISPOSABLE"] = "1"
+    subprocess.run(["/opt/uptimefinch/node", release / "validate.mjs"], env=env, check=True, timeout=300)

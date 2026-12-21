@@ -1,3 +1,4 @@
+import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
@@ -24,7 +25,7 @@ import {
   type Actor,
   type Store,
 } from './core.ts';
-import { languages, locales, kinds, type Kind, type Notice, type Setup } from './public.ts';
+import { colors, languages, locales, kinds, type Kind, type Notice, type Setup } from './public.ts';
 import {
   getPage,
   messages,
@@ -37,7 +38,7 @@ import {
   type PageRecord,
   type Contract,
 } from './publication.ts';
-import { date, details, dns, editor, revision, select } from './setup.ts';
+import { date, details, dns, editor, revision, select, setupDraft, setupProblem } from './setup.ts';
 import { benefit } from './promotions.ts';
 
 function stateName(c: Context, r: PageRecord) {
@@ -49,8 +50,8 @@ function stateName(c: Context, r: PageRecord) {
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
-  const rows = store.db.all<PageRecord>(
-    'SELECT id,host,state,updated FROM pages WHERE owner=? OR id IN (SELECT page FROM members WHERE principal=?) ORDER BY updated DESC',
+  const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'>>(
+    'SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?) ORDER BY p.updated DESC',
     [user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
@@ -72,7 +73,7 @@ export function overview(c: Context, store: Store, user: Actor) {
       .map(
         (r) => `<section class="record platform" data-state="${r.state}">
     <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
-    <span class="tag">${stateName(c, r)}</span></section>`
+    <span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span></section>`
       )
       .join('')
   );
@@ -82,46 +83,120 @@ function terms(c: Context, store: Store, term: Contract) {
     remaining = Math.max(0, Math.ceil((term.trialEnd - store.now) / day));
   return `<div class="metrics"><div>${tr('Plan', 'Paket')}<strong>${PLANS[term.plan].name}</strong></div><div>${tr('Trial days left', 'Kalan deneme günü')}<strong>${remaining}</strong></div><div>${tr('Service until', 'Hizmet bitişi')}<strong>${date(term.until)}</strong></div></div>`;
 }
-function messageFields(c: Context, s: Setup, n?: Notice) {
+interface Draft {
+  fields: URLSearchParams;
+  issue?: string;
+  stale: boolean;
+}
+function draftButton(c: Context, draft: Draft | undefined, action: string, text: string) {
+  return draft?.stale
+    ? `<button name="review" value="${action}" formnovalidate>${t(c)('Compare with current version', 'Güncel sürümle karşılaştır')}</button>`
+    : button(text, action);
+}
+function invalid(draft: Draft | undefined, key: string) {
+  return draft?.issue === key ? ' aria-invalid="true" aria-describedby="setup-error"' : '';
+}
+function checked(draft: Draft | undefined, key: string) {
+  return draft?.fields.get(key) === 'on' ? ' checked' : '';
+}
+function messageFields(c: Context, s: Setup, n?: Notice, draft?: Draft) {
   const tr = t(c);
   const block = (l: keyof typeof languages, required: boolean) =>
-    `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}>${esc(n?.translations[l] ?? '')}</textarea></label>` +
+    `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
     (n?.stale?.includes(l)
-      ? `<label><input type="checkbox" name="confirm_${l}"> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
+      ? `<label><input type="checkbox" name="confirm_${l}"${checked(draft, 'confirm_' + l)}> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
       : '');
   return (
     s.languages.map((l) => block(l, true)).join('') +
     (s.languages.length < 5
-      ? `<details><summary>${tr('Prepare additional languages', 'Diğer dilleri hazırlayın')}</summary>${locales
+      ? `<details${draft ? ' open' : ''}><summary>${tr('Prepare additional languages', 'Diğer dilleri hazırlayın')}</summary>${locales
           .filter((l) => !s.languages.includes(l))
           .map((l) => block(l, false))
           .join('')}</details>`
       : '')
   );
 }
-function audience(c: Context, claim: string, correction = false) {
+function audience(c: Context, enabled: boolean, correction: boolean, draft?: Draft) {
   const tr = t(c);
+  if (!enabled)
+    return `<p>${tr('Subscriber email is paused. This update will appear only on the page.', 'Abone e-postaları duraklatıldı. Bu duyuru yalnızca sayfada görünür.')}</p>`;
+  return `<label><input type="checkbox" name="notify"${checked(draft, 'notify')}${invalid(draft, 'notify')}> ${correction ? tr('Notify subscribers of this correction', 'Bu düzeltmeyi abonelere bildir') : tr('Notify matching incident or maintenance subscribers', 'İlgili olay veya bakım abonelerine bildir')}</label>
+<small>${tr('Only after publication and sender approval. Announcements and translations are page only.', 'Yayın ve gönderim onayından sonra iletilir. Genel duyurular ve çeviriler yalnızca sayfada görünür.')}</small>`;
+}
+function command(r: PageRecord, claim: string, draft?: Draft) {
   return (
-    hidden('claim', claim) +
-    hidden('operation', randomToken(18)) +
-    `<label><input type="checkbox" name="notify"> ${correction ? tr('Notify subscribers of this correction', 'Bu düzeltmeyi abonelere bildir') : tr('Notify matching incident or maintenance subscribers', 'İlgili olay veya bakım abonelerine bildir')}</label>
-<small>${tr('Only after publication and sender approval. Announcements and translations are page only.', 'Yayın ve gönderim onayından sonra iletilir. Genel duyurular ve çeviriler yalnızca sayfada görünür.')}</small>`
+    revision(r) +
+    hidden('operation', draft?.fields.get('operation') ?? randomToken(18)) +
+    hidden('claim', draft?.fields.get('claim') ?? claim)
   );
 }
-function timeline(c: Context, claim: string, r: PageRecord, s: Setup, items: Notice[], user: Actor, write: boolean) {
+function servicePicker(c: Context, key: 'service' | 'key', choices: Record<string, string>, draft?: Draft) {
+  const tr = t(c);
+  const value = draft?.fields.get(key) ?? '';
+  // A retired service must never silently select the first remaining option.
+  const missing = draft && !Object.hasOwn(choices, value);
+  return select(
+    key,
+    tr('Service', 'Hizmet'),
+    missing ? { '': tr('Choose a current service', 'Güncel bir hizmet seçin'), ...choices } : choices,
+    missing ? '' : value,
+    ' required' + invalid(draft, key)
+  );
+}
+function updateNames(c: Context) {
+  const tr = t(c);
+  return {
+    incident: tr('Incident', 'Olay'),
+    maintenance: tr('Maintenance', 'Bakım'),
+    resolved: tr('Resolved', 'Çözüldü'),
+    notice: tr('Announcement', 'Duyuru'),
+  };
+}
+function updateForm(
+  c: Context,
+  user: Actor,
+  r: PageRecord,
+  s: Setup,
+  claim: string,
+  enabled: boolean,
+  n?: Notice,
+  draft?: Draft
+) {
+  const tr = t(c);
+  const f = draft?.fields;
+  let fields = command(r, claim, draft);
+  if (n) fields += hidden('notice', n.id);
+  else {
+    const affected = f?.getAll('affected') ?? [];
+    fields +=
+      '<div class="pair">' +
+      servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, k])), draft) +
+      select('kind', tr('Update type', 'Duyuru türü'), updateNames(c), f?.get('kind') ?? '', invalid(draft, 'kind')) +
+      '</div>';
+    if (s.services.length > 1)
+      fields += `<details${affected.length ? ' open' : ''}><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${s.services.map((label) => `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(label)}</label>`).join('')}</details>`;
+  }
+  fields += messageFields(c, s, n, draft);
+  if (n?.kind !== 'notice') fields += audience(c, enabled, !!n, draft);
+  fields += n
+    ? draftButton(c, draft, 'correct', tr('Update publication', 'Yayını güncelle'))
+    : draftButton(c, draft, 'publish', tr('Publish', 'Yayımla'));
+  return form(c, '/manage', fields, user);
+}
+function timeline(
+  c: Context,
+  claim: string,
+  r: PageRecord,
+  s: Setup,
+  items: Notice[],
+  user: Actor,
+  write: boolean,
+  enabled: boolean
+) {
   const tr = t(c),
-    names = {
-      incident: tr('Incident', 'Olay'),
-      maintenance: tr('Maintenance', 'Bakım'),
-      resolved: tr('Resolved', 'Çözüldü'),
-      notice: tr('Announcement', 'Duyuru'),
-    };
-  const extra =
-    s.services.length > 1
-      ? `<details><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${s.services.map((label) => `<label><input type="checkbox" name="affected" value="${esc(label)}"> ${esc(label)}</label>`).join('')}</details>`
-      : '';
+    names = updateNames(c);
   const compose = write
-    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${form(c, '/manage', revision(r) + '<div class="pair">' + select('service', tr('Service', 'Hizmet'), Object.fromEntries(s.services.map((k) => [k, k]))) + select('kind', tr('Update type', 'Duyuru türü'), names) + '</div>' + extra + messageFields(c, s) + audience(c, claim) + button(tr('Publish', 'Yayımla'), 'publish'), user)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, claim, enabled)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
@@ -133,9 +208,7 @@ function timeline(c: Context, claim: string, r: PageRecord, s: Setup, items: Not
             write
               ? `<details><summary>${tr('Correct or translate', 'Düzelt veya çevir')} · ${Object.keys(n.translations)
                   .map((k) => k.toUpperCase())
-                  .join(
-                    ' · '
-                  )}</summary>${form(c, '/manage', revision(r) + hidden('notice', n.id) + messageFields(c, s, n) + (n.kind === 'notice' ? hidden('operation', randomToken(18)) : audience(c, claim, true)) + button(tr('Update publication', 'Yayını güncelle'), 'correct'), user)}</details>`
+                  .join(' · ')}</summary>${updateForm(c, user, r, s, claim, enabled, n)}</details>`
               : ''
           }</section>`
       )
@@ -143,14 +216,31 @@ function timeline(c: Context, claim: string, r: PageRecord, s: Setup, items: Not
     '</div></div>'
   );
 }
-function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: Contract) {
+function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: Contract, draft?: Draft) {
   const tr = t(c),
     labels: Record<string, string> = { viewer: tr('Read only', 'Okuyucu'), editor: tr('Publisher', 'Yayıncı') };
   const members = store.db.all<{ id: string; email: string; role: string }>(
     'SELECT p.id,p.email,m.role FROM members m JOIN principals p ON m.principal=p.id WHERE page=?',
     [r.id]
   );
-  return `<section><h2>${tr('Page access', 'Sayfa erişimi')}</h2><p>${tr('Use a registered, verified account. Publishers can publish or correct messages. Only the owner manages access, settings and promotions.', 'Kayıtlı, doğrulanmış bir hesap kullanın. Yayıncılar duyuru ekler veya düzeltir. Erişim, ayarlar ve kampanyalar yalnızca hesap sahibine açıktır.')}</p>${members.map((m) => form(c, '/manage', revision(r) + hidden('principal', m.id) + esc(m.email) + ' · ' + labels[m.role] + ' ' + button(tr('Remove', 'Kaldır'), 'remove', true), user)).join('')}${term.until > store.now && authorized(store, r) ? form(c, '/manage', revision(r) + input('email', tr('Team email', 'Ekip üyesinin e-postası'), '', 'type="email" required') + select('role', tr('Access', 'Erişim'), labels) + button(tr('Save access', 'Erişimi kaydet'), 'member'), user) : ''}<small>${tr('Seats per platform', 'Platform başına koltuk')} · ${PLANS[term.plan].staff}</small></section>`;
+  return `<section><h2>${tr('Page access', 'Sayfa erişimi')}</h2><p>${tr('Use a registered, verified account. Publishers can publish or correct messages. Only the owner manages access, settings and promotions.', 'Kayıtlı, doğrulanmış bir hesap kullanın. Yayıncılar duyuru ekler veya düzeltir. Erişim, ayarlar ve kampanyalar yalnızca hesap sahibine açıktır.')}</p>${members.map((m) => form(c, '/manage', revision(r) + hidden('principal', m.id) + esc(m.email) + ' · ' + labels[m.role] + ' ' + button(tr('Remove', 'Kaldır'), 'remove', true), user)).join('')}${term.until > store.now && authorized(store, r) ? form(c, '/manage', revision(r) + input('email', tr('Team email', 'Ekip üyesinin e-postası'), draft?.fields.get('email') ?? '', 'type="email" required' + invalid(draft, 'email')) + select('role', tr('Access', 'Erişim'), labels, draft?.fields.get('role') ?? '') + button(tr('Save access', 'Erişimi kaydet'), 'member'), user) : ''}<small>${tr('Seats per platform', 'Platform başına koltuk')} · ${PLANS[term.plan].staff}</small></section>`;
+}
+function renameForm(c: Context, store: Store, user: Actor, r: PageRecord, draft?: Draft) {
+  const tr = t(c);
+  return form(
+    c,
+    '/manage',
+    command(r, identity(store, r.id).alias, draft) +
+      servicePicker(c, 'key', Object.fromEntries(services(store, r.id).map((x) => [x.publicKey, x.label])), draft) +
+      input(
+        'label',
+        tr('New name', 'Yeni ad'),
+        draft?.fields.get('label') ?? '',
+        'required maxlength="64"' + invalid(draft, 'label')
+      ) +
+      draftButton(c, draft, 'rename', tr('Rename', 'Yeniden adlandır')),
+    user
+  );
 }
 function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, live: boolean) {
   if (!live) return details(c, s) + dns(c, r);
@@ -158,7 +248,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
   const fields = revision(r) + editor(c, s, true) + button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
-    `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${form(c, '/manage', revision(r) + hidden('operation', randomToken(18)) + hidden('claim', identity(store, r.id).alias) + select('key', tr('Service', 'Hizmet'), Object.fromEntries(services(store, r.id).map((x) => [x.publicKey, x.label]))) + input('label', tr('New name', 'Yeni ad'), '', 'required maxlength="64"') + button(tr('Rename', 'Yeniden adlandır'), 'rename'), user)}</details>
+    `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${renameForm(c, store, user, r)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
     form(c, '/manage', fields, user) +
     dns(c, r)
@@ -182,7 +272,7 @@ function publicationStatus(c: Context, store: Store, r: PageRecord, contract: Co
 function snapshotStatus(
   c: Context,
   store: Store,
-  contract: Contract,
+  contract: Pick<Contract, 'until'>,
   p: Pick<PageRecord, 'host' | 'verified' | 'dirty'>
 ) {
   const tr = t(c);
@@ -191,11 +281,21 @@ function snapshotStatus(
   return p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi');
 }
 
+function reject(key: string, status = 422): never {
+  throw new AppError(status, 'invalid', 'Invalid workspace change', { detail: { key } });
+}
 function noticeTranslations(f: URLSearchParams, settings: Setup) {
   const values: Notice['translations'] = {};
   for (const l of locales) {
     const raw = field(f, 'text_' + l).replaceAll('\r\n', '\n');
-    if (raw.trim() || settings.languages.includes(l)) values[l] = clean(raw, 1500);
+    if (raw.trim() || settings.languages.includes(l)) {
+      try {
+        values[l] = clean(raw, 1500);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 422) throw error;
+        reject('text_' + l);
+      }
+    }
   }
   return values;
 }
@@ -211,14 +311,14 @@ function saveNotice(
   const { db } = store;
   const values = noticeTranslations(f, settings);
   const notify = field(f, 'notify') === 'on';
-  check(!f.has('notify') || notify);
+  if (f.has('notify') && (!notify || !available(store))) reject('paused');
   if (action === 'correct') {
     const key = field(f, 'notice');
     const prior = messages(store, id).find((m) => String(m.id) === key);
     check(prior, 409);
     const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
     const correction = values[settings.primary] !== prior.translations[settings.primary];
-    check(!notify || (correction && prior.kind !== 'notice'));
+    if (notify && (!correction || prior.kind === 'notice')) reject('notify');
     if (correction) approvePublication(store, id, prior.id, actor, notify);
     const stale = new Set(prior.stale ?? []);
     for (const l of locales) {
@@ -238,13 +338,14 @@ function saveNotice(
   }
   const service = field(f, 'service'),
     kind = field(f, 'kind') as Kind;
-  check(settings.services.includes(service) && kinds.includes(kind));
-  check(!notify || kind !== 'notice');
+  if (!settings.services.includes(service)) reject('service');
+  if (!kinds.includes(kind)) reject('kind');
+  if (notify && kind === 'notice') reject('notify');
   const scope = [...new Set([service, ...f.getAll('affected')])];
   const catalog = services(store, id);
   const keys = scope.map((label) => {
     const match = catalog.find((x) => x.label === label);
-    check(match);
+    if (!match) reject('service');
     return match.publicKey;
   });
   const inserted = db.run('INSERT INTO notices(page,service,kind,translations,at,edited) VALUES(?,?,?,?,?,?)', [
@@ -260,7 +361,7 @@ function saveNotice(
 
 function renameService(store: Store, r: PageRecord, settings: Setup, f: URLSearchParams) {
   const entry = services(store, r.id).find((x) => x.publicKey === field(f, 'key'));
-  check(entry);
+  if (!entry) reject('key');
   const label = oneLine(field(f, 'label'));
   const { settings: updated } = validate({
     ...settings,
@@ -274,16 +375,19 @@ function renameService(store: Store, r: PageRecord, settings: Setup, f: URLSearc
 function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLSearchParams) {
   const { db } = store;
   const { id } = r;
+  if (field(f, 'host') !== r.host || field(f, 'plan') !== contract.plan) reject('contract');
+  if (!Object.hasOwn(colors, field(f, 'color'))) reject('color');
   const { settings: s } = fromFields(f);
-  check(s.host === r.host && s.plan === contract.plan && allTranslations(s.languages, messages(store, id)));
-  check(
-    db
+  if (!allTranslations(s.languages, messages(store, id))) reject('translations');
+  if (
+    !db
       .all<{ service: string }>(
         'SELECT DISTINCT a.label service FROM notice_scope n JOIN service a ON n.page=a.page AND n.publicKey=a.publicKey WHERE n.page=?',
         [id]
       )
       .every((n) => s.services.includes(n.service))
-  );
+  )
+    reject('history');
   synchronize(store, id, s.services);
   db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
 }
@@ -323,84 +427,193 @@ function teamError(c: Context, stale: boolean, status: number) {
   return tr('Enter a verified account other than your own.', 'Kendi hesabınız dışında doğrulanmış bir hesap girin.');
 }
 
-function manageError(
+function feedback(c: Context, action: string, status: number, key?: string): [string, string?] {
+  const tr = t(c);
+  if (status === 429)
+    return [
+      tr('Too many edits. Wait before trying again.', 'Çok fazla düzenleme yaptınız. Yeniden denemeden önce bekleyin.'),
+    ];
+  if (key === 'projection')
+    return [
+      tr(
+        'Publication is in progress. Try again once it finishes.',
+        'Yayın devam ediyor. Tamamlandıktan sonra tekrar deneyin.'
+      ),
+    ];
+  if (key === 'operation')
+    return [
+      tr(
+        'This operation was already used. Compare your draft with the current page.',
+        'Bu işlem daha önce kullanıldı. Taslağı güncel sayfayla karşılaştırın.'
+      ),
+    ];
+  if (action === 'member' || action === 'remove')
+    return [teamError(c, key === 'version', status), status === 422 ? 'email' : undefined];
+  if (status === 409)
+    return [
+      tr(
+        'The page changed. Compare your draft with the current page before making a new edit.',
+        'Sayfa değişti. Yeniden düzenlemeden önce taslağı güncel sayfayla karşılaştırın.'
+      ),
+    ];
+  if (key === 'key') return [tr('Choose a current service.', 'Güncel bir hizmet seçin.'), key];
+  if (action === 'rename')
+    return [
+      tr(
+        'Choose a unique service name of up to 64 characters.',
+        'En fazla 64 karakterlik, benzersiz bir hizmet adı seçin.'
+      ),
+      'label',
+    ];
+  if (key === 'contract')
+    return [tr('The page address and plan cannot be changed here.', 'Sayfa adresi ve paket buradan değiştirilemez.')];
+  if (key === 'history')
+    return [
+      tr(
+        'Keep services with published history. Use Rename to change a name.',
+        'Yayın geçmişi olan hizmetleri koruyun. Adını değiştirmek için Yeniden adlandır seçeneğini kullanın.'
+      ),
+      'services',
+    ];
+  if (key === 'translations')
+    return [
+      tr(
+        'Complete all visible translations before adding a language.',
+        'Dil eklemeden önce görünen tüm çevirileri tamamlayın.'
+      ),
+      'languages',
+    ];
+  if (key === 'color') return [tr('Choose a listed color.', 'Listeden bir renk seçin.'), key];
+  if (action === 'settings')
+    return key
+      ? [setupProblem(c, key), key === 'service-name' ? 'services' : key]
+      : [tr('Enter a product name of up to 64 characters.', 'En fazla 64 karakterlik bir ürün adı girin.'), 'title'];
+  if (key === 'report')
+    return [
+      tr(
+        'Resolve one open incident or maintenance at a time. Select services from that report only.',
+        'Her seferinde tek bir açık olay veya bakımı sonlandırın. Yalnızca o bildirime ait hizmetleri seçin.'
+      ),
+      action === 'correct' ? 'notify' : 'service',
+    ];
+  if (key === 'paused')
+    return [
+      tr(
+        'Email is paused. Retry without email or wait for delivery to resume.',
+        'E-posta gönderimi duraklatıldı. E-postasız tekrar deneyin veya gönderimin açılmasını bekleyin.'
+      ),
+    ];
+  if (key === 'notify')
+    return [
+      tr(
+        'Announcements and translation-only changes cannot send email.',
+        'Genel duyurular ve yalnızca çeviri değişiklikleri e-posta gönderemez.'
+      ),
+      key,
+    ];
+  if (key?.startsWith('text_'))
+    return [
+      languages[key.slice(5) as keyof typeof languages] +
+        ' · ' +
+        tr(
+          'Enter 1–1500 characters without tabs or control characters.',
+          'Sekme veya denetim karakteri kullanmadan 1–1500 karakter girin.'
+        ),
+      key,
+    ];
+  return [tr('Choose a listed service and update type.', 'Listeden bir hizmet ve duyuru türü seçin.'), key];
+}
+
+function manageDraft(
   c: Context,
+  store: Store,
   f: URLSearchParams,
   user: Actor,
-  r: PageRecord,
   action: string,
-  status: 409 | 422,
-  issue?: unknown
+  status: 200 | 409 | 422 | 429,
+  key?: string
 ) {
-  const { id } = r;
+  const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
+  const update = action === 'correct' || action === 'publish';
+  check(contract && (role === 'owner' || (update && role === 'editor')), 403);
+  check(action === 'remove' || (contract.until > store.now && authorized(store, r)), 403);
   const tr = t(c);
-  if (action === 'remove' || action === 'member') {
-    const message = teamError(c, String(r.version) !== field(f, 'version'), status);
-    return c.html(
-      page(
-        c,
-        'management',
-        tr('Team access', 'Ekip erişimi'),
-        `<p role="alert" autofocus tabindex="-1">${message}</p>` +
-          link(c, '/page?id=' + id + '&tab=team', tr('Team', 'Ekip'), true),
-        user
-      ),
-      status
-    );
+  const comparing = status === 200;
+  // Only an explicit comparison may prepare a fresh revision. It never publishes.
+  const original = comparing ? r : { ...r, version: Number(field(f, 'version')) };
+  const [message, issue] = comparing
+    ? [
+        tr(
+          'Nothing was saved. Review the latest version and your draft before submitting.',
+          'Değişiklik kaydedilmedi. Göndermeden önce son sürümü ve taslağınızı kontrol edin.'
+        ),
+      ]
+    : feedback(c, action, status, key);
+  const draft = { fields: f, issue, stale: key === 'version' };
+  let current = '';
+  if (comparing) {
+    if (action !== 'settings') {
+      check(field(f, 'claim') === identity(store, r.id).alias, 409);
+      f.delete('operation');
+      f.delete('notify');
+      for (const l of locales) f.delete('confirm_' + l);
+    }
+    current = `<h2>${tr('Current version', 'Güncel sürüm')}</h2>` + details(c, settings);
   }
-  const settings = action === 'settings' || action === 'rename';
-  const fields = settings
-    ? ['label', 'host', 'title', 'services', 'primary', 'color', ...locales.map((k) => 'show_' + k)]
-    : ['service', 'kind', ...locales.map((k) => 'text_' + k)];
-  const labels: Record<string, string> = {
-    label: tr('New name', 'Yeni ad'),
-    title: tr('Product name', 'Ürün adı'),
-    host: tr('Address', 'Adres'),
-    services: tr('Services', 'Hizmetler'),
-    primary: tr('Default language', 'Varsayılan dil'),
-    color: tr('Accent', 'Vurgu rengi'),
-    service: tr('Service', 'Hizmet'),
-    kind: tr('Type', 'Tür'),
-  };
-  for (const l of locales) {
-    labels['show_' + l] = languages[l];
-    labels['text_' + l] = languages[l];
-  }
-  const draft = fields
-    .filter((k) => f.has(k))
-    .map((k) => `<label>${labels[k]}<textarea rows="2" readonly>${esc(field(f, k))}</textarea></label>`)
-    .join('');
-  const reason =
-    issue === 'report'
-      ? tr(
-          'Resolve one open incident or maintenance at a time. Select services from that report only.',
-          'Her seferinde tek bir açık olay veya bakımı sonlandırın. Yalnızca o bildirime ait hizmetleri seçin.'
+  let content = '',
+    tab = 'updates';
+  if (update) {
+    const prior =
+      action === 'correct' ? messages(store, r.id).find((n) => String(n.id) === field(f, 'notice')) : undefined;
+    const claim = identity(store, r.id).alias;
+    if (comparing) {
+      const item = prior ?? messages(store, r.id)[0];
+      if (item)
+        current += `<section><h3>${esc(item.service)} · ${updateNames(c)[item.kind]} · ${date(item.edited)}</h3>${Object.entries(
+          item.translations
         )
-      : action === 'rename'
-        ? tr(
-            'Choose a unique service name of up to 64 characters.',
-            'En fazla 64 karakterlik, benzersiz bir hizmet adı seçin.'
-          )
-        : f.has('notify')
-          ? tr(
-              'Review the audience. Announcements and translation-only changes cannot send email.',
-              'Alıcıları kontrol edin. Genel duyurular ve yalnızca çeviri değişiklikleri e-posta gönderemez.'
-            )
-          : '';
-  const choices = f.getAll('affected').map(esc).join(', ');
+          .map(([l, value]) => `<p class="verbatim" lang="${esc(l)}">${esc(value)}</p>`)
+          .join('')}</section>`;
+    }
+    if (action === 'correct' && !prior) {
+      content = form(
+        c,
+        '/manage',
+        command(original, claim, draft) +
+          hidden('notice', field(f, 'notice')) +
+          messageFields(c, settings, undefined, draft),
+        user
+      );
+    } else content = updateForm(c, user, original, settings, claim, available(store), prior, draft);
+  } else if (action === 'settings' || action === 'rename') {
+    tab = 'design';
+    const values = { ...setupDraft(c, f, user), host: r.host, plan: contract.plan };
+    content =
+      action === 'rename'
+        ? renameForm(c, store, user, original, draft)
+        : form(
+            c,
+            '/manage',
+            revision(original) +
+              editor(c, values, true, issue) +
+              draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
+            user
+          );
+  } else {
+    tab = 'team';
+    content = personnel(c, store, original, user, contract, draft);
+  }
   return c.html(
     page(
       c,
       'management',
-      status === 409 ? tr('This page changed', 'Sayfa değişti') : tr('Review the fields', 'Alanları kontrol edin'),
-      `<p role="alert" autofocus tabindex="-1">${reason || tr('Nothing was saved. Compare your draft with the current page and complete all selected translations.', 'Değişiklik kaydedilmedi. Taslağınızı güncel sayfayla karşılaştırın ve seçilen tüm çevirileri tamamlayın.')} v${r.version}</p>${f.has('notify') ? `<p>${tr('Email requested', 'E-posta talep edildi')}</p>` : ''}${choices ? `<p>${tr('Additional affected services', 'Etkilenen diğer hizmetler')} · ${choices}</p>` : ''}` +
-        link(
-          c,
-          '/page?id=' + id + '&tab=' + (settings ? 'design' : 'updates'),
-          tr('Current page', 'Güncel sayfa'),
-          true
-        ) +
-        draft,
+      status === 409 || comparing
+        ? tr('Review this change', 'Değişikliği inceleyin')
+        : tr('Review the fields', 'Alanları kontrol edin'),
+      `<p id="setup-error" role="alert" autofocus tabindex="-1">${message} v${r.version}</p>` +
+        link(c, '/page?id=' + r.id + '&tab=' + tab, tr('Current page', 'Güncel sayfa'), true) +
+        (comparing ? current + `<h2>${tr('Your draft', 'Taslağınız')}</h2>` : '') +
+        content,
       user
     ),
     status
@@ -432,7 +645,11 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
-    if (role !== 'viewer') tabs.delivery = tr('Email delivery', 'E-posta teslimatı');
+    const enabled = role !== 'viewer' && available(store);
+    if (role !== 'viewer')
+      tabs.delivery = enabled
+        ? tr('Email delivery', 'E-posta teslimatı')
+        : tr('Email delivery paused', 'E-posta teslimatı duraklatıldı');
     if (owner)
       Object.assign(tabs, {
         design: tr('Page settings', 'Sayfa ayarları'),
@@ -468,7 +685,8 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           s,
           messages(store, r.id),
           user,
-          live && role !== 'viewer'
+          live && role !== 'viewer',
+          enabled
         );
     }
     const status = publicationStatus(c, store, r, contract, live);
@@ -476,12 +694,16 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
     return c.html(page(c, 'management', s.title, header + nav + content, user));
   });
   management.post('/manage', async (c) => {
-    store.limit('manage', account(c, store, 'management').id, 120);
+    account(c, store, 'management');
     const f = await body(c, 120000),
       user = account(c, store, 'management', f),
       id = field(f, 'id'),
-      action = field(f, 'action');
+      review = field(f, 'review'),
+      action = review || field(f, 'action');
+    if (review) check(!f.has('action') && ['publish', 'correct', 'rename', 'settings'].includes(review), 400);
     try {
+      store.limit('manage', user.id, 120);
+      if (review) return manageDraft(c, store, f, user, action, 200);
       const tab = db.transaction(() => {
         const { r, role, contract, settings } = getPage(store, id, user);
         check(contract && role !== 'viewer', 403);
@@ -504,13 +726,14 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
             [id, user.id, operation]
           );
           if (prior) {
-            check(prior.digest === digest, 409);
+            if (prior.digest !== digest) reject('operation', 409);
             return action === 'rename' ? 'design' : 'updates';
           }
           db.run('INSERT INTO publication_command VALUES(?,?,?,?,?)', [id, user.id, operation, digest, store.now]);
         }
-        if (action !== 'remove') check(!db.get('SELECT 1 FROM projection_switch WHERE page=?', [id]), 409);
-        check(String(r.version) === field(f, 'version'), 409);
+        if (action !== 'remove' && db.get('SELECT 1 FROM projection_switch WHERE page=?', [id]))
+          reject('projection', 409);
+        if (String(r.version) !== field(f, 'version')) reject('version', 409);
         let target = 'updates';
         if (action === 'publish' || action === 'correct') {
           saveNotice(store, user.id, id, f, settings, action);
@@ -532,10 +755,16 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       });
       return c.redirect(url(c, '/page?id=' + id + '&tab=' + tab), 303);
     } catch (e) {
-      if (!(e instanceof AppError) || (e.status !== 409 && e.status !== 422)) throw e;
-      const { role, r } = getPage(store, id, user);
-      check(role !== 'viewer', 403);
-      return manageError(c, f, user, r, action, e.status, e.detail?.key);
+      if (!(e instanceof AppError) || (e.status !== 409 && e.status !== 422 && e.status !== 429)) throw e;
+      return manageDraft(
+        c,
+        store,
+        f,
+        user,
+        action,
+        e.status,
+        typeof e.detail?.key === 'string' ? e.detail.key : undefined
+      );
     }
   });
   admin.get('/customers', (c) => {

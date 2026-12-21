@@ -141,7 +141,7 @@ export function pricing(t, urls) {
   const format = new Intl.NumberFormat(t('en-US','tr-TR')).format;
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
-      t('Monthly prices per platform domain in USD, before tax. Every plan includes English, Turkish, German, French and Spanish.', 'Platform alan adı başına aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir. Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca tüm paketlere dahildir.'),
+      t('Proposed monthly prices per platform domain in USD, before tax. Automatic monitoring and subscriber email are planned. The limits below are estimates.', 'Önerilen aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir. Otomatik izleme ve abone e-postaları planlanıyor. Aşağıdaki sınırlar tahminidir.'),
       `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
     <div class="wrap inset">
       <div class="trial-strip">

@@ -1,6 +1,7 @@
 [Unit]
 Description=UptimeFinch independent subscriber removal
 After=local-fs.target
+ConditionPathExists=/opt/uptimefinch/current/withdrawal.mjs
 
 [Service]
 User=uf-writer
@@ -11,7 +12,8 @@ LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
 Environment=UF_JOURNAL=/var/lib/uf-journal
 Environment=UF_PUBLIC=/var/lib/uf-public
 ReadWritePaths=/var/lib/uf-journal
-InaccessiblePaths=-/var/lib/uf-writer -/var/lib/uf-public -/run/uf-writer
+InaccessiblePaths=-/var/lib/uf-writer -/var/lib/uf-public -/run/uf-writer -/run/uf-subscriber -/var/lib/uf-checkpoint -/var/lib/uf-backup -/var/backups/uptimefinch
+ProtectProc=invisible
 RuntimeDirectory=uf-withdrawal
 RuntimeDirectoryMode=0750
 Restart=on-failure

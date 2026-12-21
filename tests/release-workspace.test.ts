@@ -165,7 +165,7 @@ test('a recoverable setup error keeps the existing page, draft and correction fi
   assert.equal(result.status, 422);
   const text = await result.text();
   assert.match(text, /farklı hizmet adları/u);
-  assert.match(text, /name="services" aria-invalid="true" aria-describedby="setup-error"/u);
+  assert.match(text, /name="services" aria-invalid="true" aria-describedby="setup-error service-help service-limit"/u);
   const form = text.split('action="/setup?lang=en">')[1]!.split('</form>')[0]!;
   assert.equal(get(form, 'id'), id);
   assert.equal(get(form, 'title'), fields.title);
@@ -621,4 +621,166 @@ test('A second reviewer must see the current vote before completing a decision',
   assert.match(await result.text(), /No vote was recorded/);
   assert.equal(db.all('SELECT * FROM approvals').length, 1);
   assert.equal(db.all('SELECT * FROM platforms').length, 0);
+});
+
+test('publish and correct errors preserve editable translations, selections and original concurrency tokens', async (t) => {
+  const { owner, activate, db, store, advance } = await workspace(t);
+  const id = await activate();
+  const currentPage = await (await owner.get('/page?id=' + id)).text();
+  assert.match(currentPage, /Email delivery paused/u);
+  assert.doesNotMatch(currentPage, /name="notify"/u);
+  const draft = {
+    id,
+    version: '2',
+    action: 'publish',
+    claim: get(currentPage, 'claim'),
+    operation: get(currentPage, 'operation'),
+    kind: 'maintenance',
+    service: 'Web',
+    affected: 'API',
+    text_en: '<draft> & text',
+    text_tr: '',
+    text_fr: 'Brouillon',
+  };
+  const invalid = await owner.post('/manage', draft);
+  assert.equal(invalid.status, 422);
+  const html = await invalid.text();
+  assert.doesNotMatch(html, /readonly|<draft>/u);
+  assert.match(html, /name="text_tr"[^>]*aria-invalid="true"/u);
+  assert.match(html, /name="text_en"[^>]*>&lt;draft&gt; &amp; text/u);
+  assert.match(html, /name="text_fr"[^>]*>Brouillon/u);
+  assert.match(html, /name="affected" value="API" checked/u);
+  assert.match(html, /value="maintenance" selected/u);
+  for (const key of ['version', 'claim', 'operation'] as const) assert.equal(get(html, key), draft[key]);
+  const fixed = { ...draft, text_tr: 'Taslak' };
+  assert.equal((await owner.post('/manage', { ...fixed, notify: 'on' })).status, 422);
+  assert.equal((await owner.post('/manage', fixed)).status, 303);
+  const stale = await owner.post('/manage', { ...fixed, operation: 's'.repeat(24) });
+  assert.equal(stale.status, 409);
+  const conflict = await stale.text();
+  assert.equal(get(conflict, 'version'), '2');
+  assert.equal(get(conflict, 'operation'), 's'.repeat(24));
+  assert.match(conflict, /name="text_tr"[^>]*>Taslak/u);
+  assert.match(conflict, /name="review" value="publish"/u);
+  const reviewFields = { ...fixed, operation: get(conflict, 'operation'), review: 'publish', text_tr: 'Karşılaştır' };
+  const review = await owner.post(
+    '/manage',
+    Object.fromEntries(Object.entries(reviewFields).filter(([key]) => key !== 'action'))
+  );
+  assert.equal(review.status, 200);
+  const preview = await review.text();
+  assert.equal(get(preview, 'version'), '3');
+  assert.notEqual(get(preview, 'operation'), get(conflict, 'operation'));
+  assert.match(preview, /Current version[\s\S]*Taslak[\s\S]*Your draft[\s\S]*Karşılaştır/u);
+  assert.match(preview, /name="action" value="publish"/u);
+  assert.equal(db.all('SELECT * FROM publication_command').length, 1);
+  const correction = {
+    ...draft,
+    action: 'correct',
+    notice: '1',
+    version: '3',
+    operation: 'c'.repeat(24),
+    text_en: 'Correction',
+  };
+  const rejected = await owner.post('/manage', correction);
+  assert.equal(rejected.status, 422);
+  const correctionHtml = await rejected.text();
+  assert.equal(get(correctionHtml, 'notice'), '1');
+  assert.match(correctionHtml, /name="text_en"[^>]*>Correction/u);
+  assert.match(correctionHtml, /value="correct"/u);
+  assert.equal(db.all('SELECT * FROM notices').length, 1);
+  db.run('UPDATE budget SET hits=120 WHERE bucket=?', [store.hash('manage', owner.principal)]);
+  const limited = await owner.post('/manage', { ...correction, text_tr: 'Düzeltme' });
+  assert.equal(limited.status, 429);
+  assert.match(await limited.text(), /name="text_tr"[^>]*>Düzeltme/u);
+  advance(15 * minute);
+  const fresh = {
+    ...fixed,
+    version: get(preview, 'version'),
+    operation: get(preview, 'operation'),
+    text_tr: 'Karşılaştır',
+  };
+  assert.equal((await owner.post('/manage', { ...fresh, review: 'publish' })).status, 400);
+  assert.equal((await owner.post('/manage', fresh)).status, 303);
+  assert.equal(db.all('SELECT * FROM notices').length, 2);
+});
+
+test('settings and rename errors identify the failure and keep editable fields', async (t) => {
+  const { owner, activate } = await workspace(t);
+  const id = await activate();
+  assert.equal(
+    (
+      await owner.post('/manage', {
+        id,
+        version: '2',
+        action: 'publish',
+        kind: 'incident',
+        service: 'API',
+        text_en: 'Problem',
+        text_tr: 'Sorun',
+      })
+    ).status,
+    303
+  );
+  const fields = {
+    id,
+    version: '3',
+    title: 'Changed title',
+    plan: 'team',
+    host: setup.host,
+    color: 'ocean',
+    action: 'settings',
+    services: 'Web',
+    primary: 'en',
+    show_en: 'on',
+    show_tr: 'on',
+  };
+  const history = await owner.post('/manage', fields);
+  assert.equal(history.status, 422);
+  const html = await history.text();
+  assert.match(html, /Keep services with published history/u);
+  assert.match(html, /name="services" aria-invalid="true"[^>]*>Web/u);
+  assert.match(html, /name="title" value="Changed title"/u);
+  assert.match(html, /value="ocean" selected/u);
+  const locked = await owner.post('/manage', { ...fields, plan: 'scale' });
+  assert.match(await locked.text(), /address and plan cannot be changed/u);
+  const design = await (await owner.get('/page?id=' + id + '&tab=design')).text();
+  const key = design.match(/<option value="([^"]+)"[^>]*>API<\/option>/u)![1]!;
+  const rename = await owner.post('/manage', {
+    id,
+    version: '3',
+    action: 'rename',
+    claim: get(design, 'claim'),
+    operation: get(design, 'operation'),
+    key,
+    label: 'Web',
+  });
+  assert.equal(rename.status, 422);
+  const retry = await rename.text();
+  assert.match(retry, /name="label" value="Web"[^>]*aria-invalid="true"/u);
+  assert.equal(get(retry, 'operation'), get(design, 'operation'));
+  assert.ok(retry.includes('value="' + key + '" selected'));
+});
+
+test('an active platform controls setup defaults and the overview separates approval from publication', async (t) => {
+  const { owner, activate, store, db, signIn, advance } = await workspace(t);
+  await activate();
+  advance(minute);
+  const again = await signIn('management', 'owner@one.test', '', owner.key, 'scale');
+  assert.match(await (await again.get('/setup?plan=launch')).text(), /value="team" selected/u);
+  const home = async () => (await again.get('/')).text();
+  assert.match(await home(), /Approved · Team · Publication queued/u);
+  store.config.hosts = [];
+  assert.match(await home(), /Approved · Team · Suspended/u);
+  db.run('UPDATE platforms SET until=?', [store.now]);
+  assert.match(await home(), /Approved · Team · Expired/u);
+  for (let i = 0; i < 60; i++) store.limit('setup', owner.principal, 100);
+  const limited = await again.post('/setup', {
+    action: 'preview',
+    title: 'Draft after limit',
+    services: 'Mail',
+    plan: 'team',
+  });
+  assert.equal(limited.status, 429);
+  assert.match(await limited.text(), /name="title" value="Draft after limit"/u);
 });

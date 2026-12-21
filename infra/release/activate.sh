@@ -18,6 +18,11 @@ prior=$(readlink "$base/current" || true)
 [[ -z $prior || $prior =~ ^/opt/uptimefinch/releases/[0-9a-f]{40}$ ]]
 pending=/etc/uptimefinch/control/deploying
 control=/etc/uptimefinch/control
+[[ -d /var/lib/uf-journal && ! -L /var/lib/uf-journal &&
+   $(stat -c '%U:%G:%a' /var/lib/uf-journal) == uf-writer:uf-gateway:700 ]] || {
+  echo 'Missing or unsafe withdrawal journal directory. Check ownership and mode before activation.' >&2
+  exit 1
+}
 if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
@@ -74,12 +79,12 @@ rollback() {
   if (( BASH_SUBSHELL > 0 )); then exit 1; fi
   set +e
   touch "$hold" || exit 1
-  systemctl stop uf-writer uf-reader
+  systemctl stop uf-writer uf-reader uf-withdrawal || exit 1
+  systemctl reset-failed uf-reader uf-writer uf-withdrawal
   if [[ -n $prior ]]; then
     switch_release "$prior" || exit 1
-    systemctl reset-failed uf-reader uf-writer
     systemctl start uf-reader
-    if [[ -f "$prior/withdrawal.mjs" ]]; then systemctl restart uf-withdrawal; fi
+    if [[ -f "$prior/withdrawal.mjs" ]]; then systemctl start uf-withdrawal; fi
     if cmp -s "$prior/SCHEMA" "$dest/SCHEMA"; then systemctl start uf-writer; fi
   else
     rm -f "$base/current"

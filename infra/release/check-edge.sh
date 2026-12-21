@@ -7,7 +7,7 @@ for path in /run /tmp /var/lib; do
   [[ $(findmnt -n -o FSTYPE --mountpoint "$path") == tmpfs ]]
 done
 cd /opt/uptimefinch/current
-export UF_JOURNAL=/var/lib/uf-journal UF_CONTROL=/tmp/controls UF_PUBLIC=/tmp/public STATE_DIRECTORY=/var/lib/uf-writer
+export UF_DISPOSABLE=1 UF_JOURNAL=/var/lib/uf-journal UF_CONTROL=/tmp/controls UF_PUBLIC=/tmp/public STATE_DIRECTORY=/var/lib/uf-writer
 mkdir /tmp/controls
 touch /tmp/controls/initialize /tmp/controls/hold
 install -d -o 1201 -g 1301 -m 0750 /run/uf-writer /run/uf-withdrawal
@@ -32,21 +32,53 @@ FINGERPRINT=$fingerprint node --input-type=module <<'JS'
 import {randomBytes,createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 const key=()=>randomBytes(32).toString('base64url');
-writeFileSync('/tmp/credentials/production.json',JSON.stringify({subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review','operations'],factor:'B'.repeat(32)}]}));
+writeFileSync('/tmp/credentials/production.json',JSON.stringify({subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review','privacy'],privacyDomains:['example.net','example.com'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review','operations','privacy'],privacyDomains:['example.net','example.com'],factor:'B'.repeat(32)}]}));
 writeFileSync('/tmp/public/status.example.com.json',JSON.stringify({host:'status.example.com',title:'Offline',version:1,color:'forest',primary:'fr',languages:['fr'],services:['API'],items:[],expires:Date.now()+60000}));
 JS
 chown 1201:1303 /tmp/public/status.example.com.json
 chmod 0640 /tmp/public/status.example.com.json
 printf '{\n local_certs\n skip_install_trust\n admin off\n https_port 9443\n http_port 9080\n}\n' >/tmp/Caddyfile
-sed 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|' /edge.caddy >> /tmp/Caddyfile
+# Enable real access logging on all three origins. Only the control should appear.
+sed -e 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|' \
+  -e '/^\(subscribe\|admin\|management\)\.uptimefinch\.com {/a\  log' /edge.caddy >> /tmp/Caddyfile
 if printf '{}' | python3 -I /fixture/check-admin.py 2>/dev/null; then exit 1; fi
 HOME=/tmp/edge XDG_DATA_HOME=/tmp/edge setpriv --reuid=1203 --regid=1203 --groups=1301,1302 \
   /caddy adapt --config /tmp/Caddyfile --validate 2>/tmp/adapt.log | python3 -I /fixture/check-admin.py
 
 umask 077
+# A qualification configuration without explicit disposable mode must fail
+# before creating platform or journal state. Use the same UID and credentials.
+if RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/tmp/credentials env -u UF_DISPOSABLE \
+  timeout 5 setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs >/tmp/writer-denied.log 2>&1; then
+  exit 1
+else
+  [[ $? == 1 && ! -e $STATE_DIRECTORY/platform.sqlite && ! -e $UF_JOURNAL/revocations.sqlite ]]
+fi
 RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/tmp/credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs > /tmp/writer.log 2>&1 &
 writer=$!
-RUNTIME_DIRECTORY=/run/uf-withdrawal CREDENTIALS_DIRECTORY=/tmp setpriv --reuid=1201 --regid=1301 --clear-groups node withdrawal.mjs >/tmp/removal.log 2>&1 &
+# Check production unit directives. Simulate the filesystem restrictions with Node
+# permissions in this container, where systemd mount namespaces are unavailable.
+unit=/fixture/uf-withdrawal.service
+grep -qxF 'ConditionPathExists=/opt/uptimefinch/current/withdrawal.mjs' "$unit"
+grep -qxF 'ProtectProc=invisible' "$unit"
+grep -qxF 'RestrictAddressFamilies=AF_UNIX' "$unit"
+grep -qxF 'ReadWritePaths=/var/lib/uf-journal' "$unit"
+[[ $(grep '^LoadCredential=' "$unit") == LoadCredential=hosts.json:/etc/uptimefinch/hosts.json ]]
+for path in /var/lib/uf-{writer,public,checkpoint,backup} /run/uf-{writer,subscriber} /var/backups/uptimefinch; do
+  grep -Eq "^InaccessiblePaths=.*-$path( |$)" "$unit"
+done
+sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --permission
+  --allow-fs-read="$PWD" --allow-fs-read=/tmp/hosts.json --allow-fs-read="$UF_JOURNAL" --allow-fs-write="$UF_JOURNAL"
+  --allow-fs-read=/run/uf-withdrawal --allow-fs-write=/run/uf-withdrawal)
+"${sandbox[@]}" --input-type=module <<'DENIED'
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+for (const f of ['/tmp/credentials/production.json','/var/lib/uf-writer/platform.sqlite',
+                 '/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
+  assert.throws(() => readFileSync(f), {code:'ERR_ACCESS_DENIED'});
+}
+DENIED
+RUNTIME_DIRECTORY=/run/uf-withdrawal CREDENTIALS_DIRECTORY=/tmp "${sandbox[@]}" withdrawal.mjs >/tmp/removal.log 2>&1 &
 removal=$!
 RUNTIME_DIRECTORY=/run/uf-reader CREDENTIALS_DIRECTORY=/tmp setpriv --reuid=1202 --regid=1302 --groups=1303 node reader.mjs > /tmp/reader.log 2>&1 &
 reader=$!
@@ -63,7 +95,22 @@ for ((i=0;i<40;i++)); do
   if fetch management.uptimefinch.com /signin 2>/dev/null; then break; fi
   sleep .25
 done
-trap 'tail -n 8 /tmp/{writer,reader,edge}.log >&2' ERR
+trap 'tail -n 8 /tmp/{writer,reader,removal}.log >&2' ERR
+for unit in writer withdrawal reader; do
+  socket="/run/uf-$unit/monitor.sock"
+  for ((i=0;i<40;i++)); do
+    if curl -qfs --max-time 2 --unix-socket "$socket" http://localhost/ready -o /tmp/revision; then break; fi
+    sleep .1
+  done
+  [[ $i -lt 40 && $(stat -c %a "$socket") == 600 && $(cat /tmp/revision) == "$(cat REVISION)" ]]
+done
+subscriber_status() {
+  curl -qsS --max-time 2 --unix-socket /run/uf-writer/monitor.sock http://localhost/ready/subscribers -o /dev/null -w '%{http_code}'
+}
+[[ $(subscriber_status) == 503 ]]
+mkdir /tmp/export
+TEXTFILE_DIRECTORY=/tmp/export bash /fixture/metrics.sh
+[[ $(grep -c '^uptimefinch_service_up.* 1$' /tmp/export/uptimefinch.prom) == 3 ]]
 # Trust just this disposable instance's CA. Include the runtime listener check.
 ca=/tmp/edge/caddy/pki/authorities/local/root.crt
 openssl verify -CAfile "$ca" "$ca"
@@ -81,7 +128,9 @@ if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com
 fi
 grep -qi 'certificate required' /tmp/denial
 rm /tmp/controls/hold /tmp/controls/initialize
-fetch management.uptimefinch.com /signin
+[[ $(subscriber_status) == 200 ]]
+fetch management.uptimefinch.com '/signin?control=ACCESS_LOG_TEST'
+grep -q 'ACCESS_LOG_TEST' /tmp/edge.log
 grep -q 'Welcome back' /tmp/result
 fetch admin.uptimefinch.com /signin
 grep -q 'Staff sign-in' /tmp/result
@@ -124,6 +173,10 @@ mkdir -m 0700 /tmp/db-copy
   if python3 -I /fixture/snapshot.py unused 2>/dev/null; then exit 1; fi
   [[ ! -e unused && ! -e platform.sqlite ]]
   python3 -I /fixture/snapshot.py
+  CREDENTIALS_DIRECTORY=/tmp/credentials node --disable-warning=ExperimentalWarning /opt/uptimefinch/current/validate.mjs
+  if CREDENTIALS_DIRECTORY=/tmp/credentials env -u UF_DISPOSABLE node /opt/uptimefinch/current/validate.mjs 2>/dev/null; then
+    exit 1
+  fi
   python3 -I - <<'CHECK_DEVICE'
 import sqlite3
 db = sqlite3.connect("platform.sqlite")
@@ -134,10 +187,53 @@ CHECK_DEVICE
 )
 kill "$writer"
 wait "$writer"
+# Leave a listening writer socket that hangs, then returns 503. Send one
+# control to the writer for each case and count all requests it received.
+rm -f /run/uf-writer/subscriptions.sock
+setpriv --reuid=1201 --regid=1301 --clear-groups node --input-type=module <<'STUB' &
+import {createServer} from 'node:http';
+import {appendFileSync,chmodSync,existsSync} from 'node:fs';
+const path='/run/uf-writer/subscriptions.sock';
+createServer((req,res)=>{
+  appendFileSync('/run/uf-writer/calls','writer\n');
+  if (existsSync('/run/uf-writer/503')) res.writeHead(503).end();
+}).listen(path,()=>chmodSync(path,0o660));
+STUB
+stub=$!
+for ((i=0;i<40;i++)); do
+  [[ -S /run/uf-writer/subscriptions.sock ]] && break
+  sleep .05
+done
+for status in 000 503; do
+  if [[ $status == 503 ]]; then touch /run/uf-writer/503; fi
+  code=$(curl -qs --max-time 1 --connect-to subscribe.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
+    https://subscribe.uptimefinch.com/p/test/subscribe -o /tmp/result -w '%{http_code}' || [[ $? == 28 ]])
+  [[ $code == "$status" ]]
+  fetch subscribe.uptimefinch.com /subscriber.css
+  fetch subscribe.uptimefinch.com /removed
+  for action in unsubscribe deletion; do
+    code=$(curl -qs --max-time 3 --connect-to subscribe.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
+      "https://subscribe.uptimefinch.com/$action?proof=PRIVATE_PROOF" -o /tmp/result -w '%{http_code}')
+    [[ $code == 410 ]]
+  done
+done
+[[ $(wc -l </run/uf-writer/calls) == 2 ]]
+kill "$stub"
+wait "$stub" || [[ $? == 143 ]]
+rm -f /run/uf-writer/subscriptions.sock
 subscriber_test --stopped
+mv "$UF_JOURNAL/revocations.sqlite" "$UF_JOURNAL/hidden"
+TEXTFILE_DIRECTORY=/tmp/export bash /fixture/metrics.sh 2>/dev/null
+grep -qxF 'uptimefinch_service_up{component="withdrawal"} 0' /tmp/export/uptimefinch.prom
+grep -q '^uptimefinch_withdrawal_last_error_seconds' /tmp/export/uptimefinch.prom
+mv "$UF_JOURNAL/hidden" "$UF_JOURNAL/revocations.sqlite"
 if grep -Eq 'reader@example.invalid|proof=[0-9a-f]{64}' /tmp/{writer,reader,removal,edge}.log; then exit 1; fi
 bash /fixture/check-recovery.sh
 code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')
 [[ $code == 502 ]]
-if grep -q PRIVATE_VALUE /tmp/edge.log; then exit 1; fi
+if grep -Eq 'PRIVATE_VALUE|PRIVATE_PROOF' /tmp/edge.log; then exit 1; fi
+mkdir -p /tmp/legacy/host
+printf '{"version":1,"sha256":{}}\n' >/tmp/legacy/host/inventory.json
+if (cd /tmp/legacy && python3 -I /fixture/host.py verify 2>/tmp/reason); then exit 1; fi
+grep -q 'Host inventory v1 predates withdrawal' /tmp/reason
 echo 'Caddy TLS, process isolation, website, contact, admin, management and public routes passed.'

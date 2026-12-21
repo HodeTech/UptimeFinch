@@ -17,4 +17,11 @@ await monitor(() => {
   }
 });
 
+setInterval(() => {
+  try {
+    journal?.cleanup();
+  } catch {
+    metrics.observe('withdrawal_cleanup', () => new Response(null, { status: 503 }));
+  }
+}, 60000).unref();
 shutdown(() => journal?.db.close());

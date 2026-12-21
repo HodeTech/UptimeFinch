@@ -8,6 +8,7 @@ export function gauges(store: Store) {
   const { db, now } = store;
   const counts = db.get<Record<string, number>>(
     `SELECT
+   (SELECT count(*) FROM delivery_intent WHERE state='failed') subscriber_failed,
    (SELECT count(*) FROM delivery_intent WHERE state='uncertain') subscriber_uncertain,
    (SELECT count(*) FROM feedback WHERE matched=0) subscriber_quarantined,
    (SELECT count(*) FROM usage_entry WHERE accepted IS NOT NULL) subscriber_accepted,
@@ -39,6 +40,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
       subscriber_registry_hold: tr('Subscriber journal or sender on hold', 'Abonelik günlüğü veya gönderici beklemede'),
+      subscriber_failed: tr('Failed submissions', 'Başarısız gönderimler'),
       subscriber_uncertain: tr('Uncertain submissions', 'Belirsiz gönderimler'),
       subscriber_quarantined: tr('Unmatched receipts', 'Eşleşmeyen makbuzlar'),
       subscriber_accepted: tr('Subscriber emails accepted', 'Kabul edilen abone iletileri'),

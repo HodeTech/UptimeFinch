@@ -45,6 +45,7 @@ uptimefinch.com {
 }
 admin.uptimefinch.com {
 	import uf_guard
+	log_skip
 	tls {
 		client_auth {
 			mode require_and_verify
@@ -70,11 +71,7 @@ subscribe.uptimefinch.com {
 	header X-Robots-Tag "noindex, nofollow"
 	@removal path /unsubscribe /deletion /removed /subscriber.css
 	handle @removal {
-		reverse_proxy unix//run/uf-writer/subscriptions.sock unix//run/uf-withdrawal/removal.sock {
-			lb_policy first
-			fail_duration 5s
-			max_fails 1
-			lb_try_duration 2s
+		reverse_proxy unix//run/uf-withdrawal/removal.sock {
 			import uf_writer_headers
 			header_up -X-UF-Client
 		}

@@ -1,21 +1,23 @@
 import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
-import { Journal } from '../src/release/subscribers/journal.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { runDelivery } from '../src/release/subscribers/worker.ts';
 import { sha256Hex } from '../src/lib/crypto.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
 import { reader, renderSnapshot, type Kind } from '../src/release/public.ts';
-import { chromium } from 'playwright-core';
+import { chromium, type Browser } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { portals } from '../src/release/app.ts';
 import { Store, origins, type Surface } from '../src/release/core.ts';
 import { randomToken, generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
 import { deliver } from '../src/release/mail.ts';
 
+const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome';
+accessSync(executablePath, constants.X_OK);
 const staff = {
   email: 'alice@example.test',
   name: 'Alice',
@@ -33,8 +35,6 @@ const store = new Store(':memory:', {
     { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
   ],
 });
-const dir = mkdtempSync(tmpdir() + '/uf-ui-');
-const status = reader(dir, store.clock, store.config.hosts);
 const monitor = new Telemetry('synthetic');
 const apps = portals(store, monitor);
 const journal = new Journal(':memory:', store.clock, true);
@@ -49,13 +49,18 @@ store.config.subscribers = {
   daily: 100,
   rate: 5,
 };
+assert.ok(reconcile(store, journal));
 const visitor = subscribe(store, journal);
-const browser = await chromium.launch({
-  executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
-  headless: true,
-  args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
-});
+const files = readdirSync('artifacts/release-site').filter((name) => name.endsWith('.html'));
+const dir = mkdtempSync(tmpdir() + '/uf-ui-');
+let browser: Browser | undefined;
 try {
+  const status = reader(dir, store.clock, store.config.hosts);
+  browser = await chromium.launch({
+    executablePath,
+    headless: true,
+    args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
+  });
   const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(4500);
   const bad: (number | string)[] = [];
@@ -79,9 +84,7 @@ try {
     }
     if (
       surface === 'site' &&
-      /^\/(contact(?:-team)?\.html|(?:index|tr|pricing|fiyatlar|faq|sss|why|neden|brand|marka|iletisim)\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(
-        u.pathname
-      )
+      (files.includes(u.pathname.slice(1)) || /^\/((?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname))
     ) {
       return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
     }
@@ -167,6 +170,35 @@ try {
     assert.deepEqual(bad, []);
     await layout();
   };
+  const originalViewport = page.viewportSize()!;
+  assert.equal(files.length, 18); // Six destinations and three invitation variants per locale.
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
+    for (const file of files) {
+      await page.goto(origins.site + '/' + file);
+      if (file === 'index.html' || file === 'tr.html') {
+        const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
+        const downloads = await page.evaluate<string[]>(
+          "performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\\.webp$/.test(name))"
+        );
+        assert.deepEqual(downloads, [origins.site + '/assets/' + image]);
+      }
+      await layout();
+      await page.evaluate("document.documentElement.style.fontSize = '200%'");
+      assert.equal(await page.evaluate('getComputedStyle(document.documentElement).fontSize'), '32px');
+      await layout();
+      if (width === 320) await accessibility();
+      await page.locator('.language summary').click();
+      await layout();
+      for (const locale of ['en', 'tr']) {
+        const bounds = await page.locator('.language a[lang=' + locale + ']').boundingBox();
+        assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, file + ' language menu');
+      }
+    }
+  }
+  console.log(files.length + ' static pages passed at 100% and 200% text, 320px and 1280px.');
+  await page.setViewportSize(originalViewport);
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setScriptExecutionDisabled', { value: true });
   await page.goto(origins.site + '/pricing.html');
@@ -181,8 +213,18 @@ try {
     await layout();
     await capture('site-' + file);
     if (file === 'tr') {
-      await page.locator('.scenarios button').nth(1).click();
-      assert.match(await page.innerText('.reports'), /Kısmi aksama/u);
+      await page.emulateMedia({ forcedColors: 'active' });
+      const calendar = page.getByRole('list', { name: '30 günlük duyuru takvimi' });
+      assert.equal(await calendar.getByRole('listitem').count(), 30);
+      for (const [index, label] of ['Bakım', 'Olay', 'Olay'].entries()) {
+        await page.locator('.scenarios button').nth(index).click();
+        if (index === 1) assert.match(await page.innerText('.reports'), /Kısmi aksama/u);
+        const last = calendar.getByRole('listitem').last();
+        assert.equal(await last.getAttribute('title'), '12 Haz 2026 · ' + label);
+        assert.equal(await last.textContent(), '12 Haz 2026 · ' + label);
+      }
+      await layout();
+      await page.emulateMedia({ forcedColors: 'none' });
     }
     if (file === 'fiyatlar') {
       await accessibility();
@@ -301,7 +343,11 @@ try {
       await page.waitForURL('**/help?lang=tr&q=*');
       assert.match(await page.innerText('.chapter'), /Hizmetleri belirleme/u);
       await page.click('a[hreflang=en]');
-      await page.waitForURL('**/help?lang=en&topic=services');
+      await page.waitForURL('**/help?lang=en&topic=services&q=hizmetleri');
+      assert.equal(await page.inputValue('[type=search]'), 'hizmetleri');
+      await page.getByRole('link', { name: 'Clear search' }).click();
+      assert.equal(new URL(page.url()).searchParams.get('topic'), 'services');
+      assert.equal(await page.inputValue('[type=search]'), '');
       assert.match(await page.innerText('.chapter'), /Choosing services/u);
       await page.click('.primary-nav a[href^="/?"]');
       await page.click('main a[href^="/setup"]');
@@ -355,7 +401,10 @@ try {
       await page.uncheck('main [name=show_tr]');
       await page.click('[data-next]');
       assert.ok(await page.isDisabled('main [name=primary]'));
+      assert.ok(await page.isVisible('#field-error'));
+      assert.equal(await page.innerText('#field-error'), 'En az bir dil seçin.');
       await page.check('main [name=show_tr]');
+      assert.ok(await page.isHidden('#field-error'));
       await page.check('main [name=show_de]');
       await capture('languages');
       await accessibility();
@@ -608,9 +657,12 @@ try {
   console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
-  await browser.close();
-  journal.db.close();
-  monitor.close();
-  store.db.close();
-  rmSync(dir, { recursive: true, force: true });
+  try {
+    await browser?.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    journal.db.close();
+    monitor.close();
+    store.db.close();
+  }
 }

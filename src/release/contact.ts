@@ -82,6 +82,7 @@ export function receive(site: Hono, store: Store) {
       return contactDraft(c, await body(c, 40000), true);
     }
     const data = await body(c, 40000);
+    let issue = 'email';
     try {
       const keys = ['subject', 'plan', 'email', 'website', 'message'];
       check(
@@ -91,7 +92,9 @@ export function receive(site: Hono, store: Store) {
       const to = email(field(data, 'email')),
         topic = field(data, 'subject') as Ticket['topic'],
         offer = field(data, 'plan');
+      issue = 'subject';
       check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
+      issue = 'message';
       const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
       const [role] = topics[topic];
       store.limit('contact-mail', to, 4, 60 * minute);
@@ -124,11 +127,12 @@ export function receive(site: Hono, store: Store) {
       );
     } catch (error) {
       if (!(error instanceof AppError) || ![422, 429].includes(error.status)) throw error;
-      return contactDraft(c, data, error.status === 429);
+      return contactDraft(c, data, error.status === 429, issue);
     }
   });
 }
-function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
+function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue?: string) {
+  const attrs = (key: string) => (!limited && issue === key ? ' aria-invalid="true" aria-describedby="problem"' : '');
   const tr = t(c);
   if (limited) c.header('Retry-After', '3600');
   const note = limited
@@ -136,10 +140,12 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
         'Please try again in one hour. Copy the draft before leaving.',
         'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.'
       )
-    : tr(
-        'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
-        'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
-      );
+    : issue === 'subject'
+      ? tr('Choose a listed topic.', 'Listeden bir konu seçin.')
+      : tr(
+          'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
+          'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
+        );
   const options = Object.entries(topics)
     .map(
       ([key, row]) =>
@@ -158,9 +164,9 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
           'email',
           tr('Email', 'E-posta'),
           data.get('email')?.slice(0, 254),
-          'type="email" maxlength="254" required aria-describedby="problem"'
+          'type="email" maxlength="254" required' + attrs('email')
         ) +
-        `<label>${tr('Topic', 'Konu')}<select name="subject">${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message" aria-describedby="problem">${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
+        `<label>${tr('Topic', 'Konu')}<select name="subject"${attrs('subject')}>${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message"${attrs('message')}>${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
     );
   return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), limited ? 429 : 422);
 }

@@ -6,6 +6,33 @@ function enhance(editor) {
   const fields = form.elements;
   const locales = [...editor.querySelectorAll('[data-locale]')];
   const primary = fields.primary;
+  const summary = editor.querySelector('#field-error');
+  let marked;
+  function clearError() {
+    if (!marked) return;
+    marked.removeAttribute('aria-invalid');
+    const ids = (marked.getAttribute('aria-describedby') || '').split(' ').filter((id) => id && id !== summary.id);
+    if (ids.length) marked.setAttribute('aria-describedby', ids.join(' '));
+    else marked.removeAttribute('aria-describedby');
+    summary.hidden = true;
+    marked = undefined;
+  }
+  function explain(field) {
+    clearError();
+    marked = field;
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute(
+      'aria-describedby',
+      [field.getAttribute('aria-describedby'), summary.id].filter(Boolean).join(' ')
+    );
+    summary.hidden = false;
+    summary.textContent = field.validationMessage;
+    field.focus();
+  }
+  editor.addEventListener('input', () => {
+    if (marked?.validity.valid) clearError();
+  });
+  editor.addEventListener('invalid', (event) => explain(event.target), true);
   const all = [...primary.options];
   function syncLanguages() {
     const previous = primary.value;
@@ -13,6 +40,7 @@ function enhance(editor) {
     primary.replaceChildren(...all.filter((option) => selected.includes(option.value)));
     primary.disabled = selected.length === 0;
     primary.value = selected.includes(previous) ? previous : selected[0] || '';
+    if (marked === locales[0] && selected.length) clearError();
     locales[0].setCustomValidity(selected.length ? '' : text('Select at least one language.', 'En az bir dil seçin.'));
   }
   for (const box of locales) box.addEventListener('change', syncLanguages);
@@ -40,6 +68,7 @@ function enhance(editor) {
       error = text('Limit each name to 64 characters.', 'Her ad en fazla 64 karakter olabilir.');
     else if (normalized.size !== names.length) error = text('Remove duplicate names.', 'Tekrarlanan adları kaldırın.');
     services.setCustomValidity(error);
+    if (marked === services && !error) clearError();
     output.value = names.length + ' / ' + limit;
     for (const button of examples.querySelectorAll('button')) {
       button.disabled = names.length >= limit || normalized.has(button.dataset.example.toLowerCase());
@@ -71,6 +100,7 @@ function enhance(editor) {
   progress.hidden = controls.hidden = false;
   let index = 0;
   function show(i, focus = true) {
+    clearError();
     index = i;
     panels.forEach((panel, n) => {
       panel.hidden = n !== index;
@@ -87,7 +117,7 @@ function enhance(editor) {
   }
   function advance() {
     const invalid = panels[index].querySelector(':invalid:not(fieldset)');
-    if (invalid) invalid.reportValidity();
+    if (invalid) explain(invalid);
     else if (index < panels.length - 1) show(index + 1);
   }
   back.addEventListener('click', () => show(index - 1));
@@ -105,7 +135,7 @@ function enhance(editor) {
     if (invalid !== -1) {
       event.preventDefault();
       show(invalid);
-      form.reportValidity();
+      explain(panels[invalid].querySelector(':invalid:not(fieldset)'));
     }
   });
   const intro = document.querySelector('.setup-intro');

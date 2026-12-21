@@ -5,13 +5,13 @@ import type { Transport } from './worker.ts';
 import type { Result } from './ledger.ts';
 
 // Dedicated local gateway. No customer delivery adapter or account API key is available here.
-export function gateway(sender: Sender): Transport {
+export function gateway(sender: Sender, socketPath = '/run/uf-subscriber/gateway.sock', timeout = 10000): Transport {
   return (mail) =>
     new Promise((resolve) => {
       const unknown = () => resolve({ result: 'unknown' });
       const req = request(
         {
-          socketPath: '/run/uf-subscriber/gateway.sock',
+          socketPath,
           method: 'POST',
           path: '/v1/email',
           headers: {
@@ -19,14 +19,17 @@ export function gateway(sender: Sender): Transport {
             Authorization: 'Bearer ' + sender.key,
             'Idempotency-Key': mail.intent,
           },
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(timeout),
         },
         (res) => {
           let value = '';
           res.on('error', unknown);
           res.on('data', (chunk) => {
             value += chunk;
-            if (value.length > 2048) res.destroy();
+            if (Buffer.byteLength(value) > 2048) {
+              unknown();
+              res.destroy();
+            }
           });
           res.on('close', () => {
             if (!res.complete) unknown();
@@ -35,10 +38,25 @@ export function gateway(sender: Sender): Transport {
             try {
               if (res.statusCode !== 200) return unknown();
               const answer = parseStrictJson(value, 2048, 2) as Result;
-              if (answer.result === 'refused' || answer.result === 'accepted') return resolve(answer);
+              const n = Object.keys(answer).length;
+              if (
+                answer.result === 'accepted' &&
+                n === 3 &&
+                typeof answer.message === 'string' &&
+                /^[a-zA-Z0-9_-]{1,128}$/u.test(answer.message) &&
+                Number.isSafeInteger(answer.at) &&
+                answer.at > 0
+              )
+                return resolve(answer);
+              if (answer.result === 'refused' && n === 1) return resolve(answer);
               if (
                 answer.result === 'temporary' &&
-                (answer.retryAfter === undefined || (Number.isSafeInteger(answer.retryAfter) && answer.retryAfter >= 0))
+                ((answer.retryAfter === undefined && n === 1) ||
+                  (n === 2 &&
+                    Number.isSafeInteger(answer.retryAfter) &&
+                    answer.retryAfter !== undefined &&
+                    answer.retryAfter >= 0 &&
+                    answer.retryAfter <= 86400000))
               )
                 return resolve(answer);
             } catch {

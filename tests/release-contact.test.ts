@@ -183,3 +183,33 @@ test('plan intent on sign-in alone cannot enroll a new account', async (t) => {
   assert.equal((await request('management', '/access', { email: 'new@one.test', intent: 'team' })).status, 200);
   assert.equal(await deliver(store, async () => 'held'), 'idle');
 });
+
+test('validation and throttling keep an editable email and route the language link to the correct first step', async (t) => {
+  const { request } = release(t);
+  for (const offer of [true, false]) {
+    const draft = await request('management', '/access', {
+      email: 'invalid',
+      plan: offer ? 'scale' : '',
+      intent: offer ? '' : 'scale',
+    });
+    assert.equal(draft.status, 422);
+    const html = await draft.text();
+    assert.match(html, /name="email" value="invalid"[^>]*aria-invalid="true"/u);
+    assert.ok(html.includes('href="/' + (offer ? 'signup' : 'signin') + '?lang=tr&amp;plan=scale"'));
+    assert.doesNotMatch(html, /href="\/verify/u);
+  }
+  for (let i = 0; i < 13; i++) await request('management', '/access', { email: 'invalid' });
+  const limited = await request('management', '/access', { plan: 'launch', email: 'synthetic@example.invalid' });
+  assert.equal(limited.status, 429);
+  const html = await limited.text();
+  assert.match(html, /name="email" value="synthetic@example.invalid"/u);
+  assert.match(html, /name="plan" value="launch"/u);
+  assert.doesNotMatch(html, /aria-invalid/u);
+  for (const field of ['email', 'message', 'subject'] as const) {
+    const invalid = await request('site', '/contact', { ...message, [field]: 'bad' });
+    assert.equal(invalid.status, 422);
+    const result = await invalid.text();
+    assert.match(result, new RegExp('name="' + field + '"[^>]*aria-invalid="true"'));
+    assert.equal(result.match(/aria-invalid/gu)?.length, 1);
+  }
+});
