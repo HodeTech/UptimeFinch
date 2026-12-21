@@ -1,6 +1,6 @@
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
-import { check, day, minute, type Store } from '../core.ts';
+import { check, compareEntries, day, minute, type Store } from '../core.ts';
 import { continuity, cancel, senderIdentity, guarded, type Journal } from './journal.ts';
 
 export interface Intent {
@@ -230,7 +230,7 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
   );
   const { db, now } = store;
   const key = [event.account, event.region, event.event];
-  const canonical = JSON.stringify(Object.entries(event).sort());
+  const canonical = JSON.stringify(Object.entries(event).sort(compareEntries));
   const tag = key.join('/');
   return guarded(
     store,

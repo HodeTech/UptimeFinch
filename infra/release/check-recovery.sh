@@ -12,7 +12,7 @@ sed -i 's|/etc/uptimefinch/|/tmp/config/|g; s|/usr/local/lib/uptimefinch|/tmp/ho
 sed -i 's|uf-writer:uf-gateway:700|1201:1301:700|; s|%U:%G:%a|%u:%g:%a|' checkpoint.sh
 sed -i 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|; s|/etc/uptimefinch/uptimefinch.caddy|/edge.caddy|; s|/etc/systemd/system|/fixture|; s|/usr/local/sbin/uf-activate|/fixture/activate.sh|' host.py
 sed -i 's|/opt/uptimefinch/node|/usr/local/bin/node|' recover.py host.py
-cp /tmp/credentials/*.json /tmp/config/
+cp /run/uf-test-credentials/*.json /tmp/config/
 printf 'RESTIC_REPOSITORY=synthetic\n' >/tmp/config/backup.env
 printf 'synthetic\n' >/tmp/config/backup.password
 cp /tmp/config/*.json /tmp/config/backup.env /tmp/Caddyfile /tmp/backup-creds/
@@ -176,7 +176,7 @@ echo 'Private checkpoint, host inventory, rejection, interrupted recovery, quara
 # Run the approved copy with the same independent, live withdrawal journal.
 # Simulate a later accepted handoff for which the platform checkpoint has no row.
 cd /opt/uptimefinch/current
-export STATE_DIRECTORY=/var/lib/uf-rehearsal CREDENTIALS_DIRECTORY=/tmp/credentials RUNTIME_DIRECTORY=/run/uf-writer
+export STATE_DIRECTORY=/var/lib/uf-rehearsal CREDENTIALS_DIRECTORY=/run/uf-test-credentials RUNTIME_DIRECTORY=/run/uf-writer
 install -d -o 1201 -g 1301 -m 0700 "$STATE_DIRECTORY"
 install -o 1201 -g 1301 -m 0600 /recovery/database "$STATE_DIRECTORY/platform.sqlite"
 setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I - <<'PY'

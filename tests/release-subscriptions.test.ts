@@ -1,4 +1,4 @@
-import { minute } from '../src/release/core.ts';
+import { compareEntries, compareText, minute } from '../src/release/core.ts';
 import { fanout, start } from '../src/release/subscribers/worker.ts';
 import {
   claim,
@@ -98,6 +98,37 @@ async function setup(t: TestContext) {
     });
   return { ...env, db, journal, owner, app, pump, sent, dir };
 }
+test('removal links use one page alias and a configured locale on the independent service', async (t) => {
+  const { store, journal } = await setup(t);
+  const app = removals(() => journal);
+  const { alias } = identity(store, 'a');
+  const rendered = async (query: string) => (await app.request(origin + '/removed?' + query)).text();
+  assert.ok((await rendered('lang=tr&page=' + alias)).includes(`href="/p/${alias}/status?lang=tr"`));
+  for (const query of ['page=' + alias + '&page=' + alias, 'page=wrong-format', 'page=', 'lang=unknown']) {
+    const html = await rendered(query);
+    assert.ok(!html.includes('href="/p/'));
+    assert.ok(html.includes('href="https://uptimefinch.com/"'));
+  }
+});
+
+test('command and feedback order preserves stored UTF-16 keys and entry boundaries', () => {
+  const fields = [
+    ['text_en', 'Z'],
+    ['event', 'b'],
+    ['event', 'A'],
+    ['at', 10],
+    ['attempt', '0123'],
+  ];
+  assert.deepEqual(fields.sort(compareEntries), [
+    ['at', 10],
+    ['attempt', '0123'],
+    ['event', 'A'],
+    ['event', 'b'],
+    ['text_en', 'Z'],
+  ]);
+  assert.deepEqual(['ä', 'A', 'a', 'Z', '10', '2', 'A'].sort(compareText), ['10', '2', 'A', 'A', 'Z', 'a', 'ä']);
+});
+
 test('verification requires a deliberate action for a single current challenge', async (t) => {
   const { store, app, pump, sent, db } = await setup(t);
   const { alias, binding } = identity(store, 'a');

@@ -1,6 +1,6 @@
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
-import { check, day, email, field, minute, type Store } from '../core.ts';
+import { check, compareText, day, email, field, minute, type Store } from '../core.ts';
 import { identity, services } from '../identity.ts';
 import { authorized, getPage } from '../publication.ts';
 import type { Language } from '../public.ts';
@@ -70,7 +70,7 @@ export function choices(info: PageInfo, f: URLSearchParams): Choices {
       new Set(keys).size === keys.length &&
       keys.every((key) => info.catalog.some((x) => x.publicKey === key))
   );
-  return { all: mode === 'all', keys: mode === 'all' ? [] : keys.sort(), incident, maintenance, locale, policy: '1' };
+  return { all: mode === 'all', keys: mode === 'all' ? [] : keys.sort(compareText), incident, maintenance, locale, policy: '1' };
 }
 export function validChoices(info: PageInfo, c: Choices) {
   return (

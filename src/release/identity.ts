@@ -13,7 +13,7 @@ export function auditLegacy(db: Database) {
     pages++;
     const labels = (JSON.parse(String(row.settings)) as Setup).services;
     if (!Array.isArray(labels) || !labels.length || labels.some((x) => typeof x !== 'string' || !x.trim()))
-      throw Error('Invalid service list');
+      throw new Error('Invalid service list');
     const names = new Set(labels.map((name) => name.normalize('NFC').toLowerCase()));
     ambiguous += labels.length - names.size;
     mapped += labels.length;
@@ -103,7 +103,7 @@ export interface PublicationEvent {
 }
 export function identity(store: Store, page: string) {
   const row = store.db.get<Identity>('SELECT * FROM page_identity WHERE page=?', [page]);
-  if (!row) throw Error('Missing page identity');
+  if (!row) throw new Error('Missing page identity');
   return row;
 }
 export function services(store: Store, page: string) {

@@ -13,7 +13,7 @@ assert.ok(
 );
 const db = new DatabaseSync('/var/lib/uf-rehearsal/platform.sqlite');
 db.exec('PRAGMA busy_timeout=5000');
-const cfg = JSON.parse(readFileSync('/tmp/credentials/production.json'));
+const cfg = JSON.parse(readFileSync('/run/uf-test-credentials/production.json'));
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const digest = (scope, value) =>
   createHmac('sha256', cfg.secret)
@@ -61,7 +61,7 @@ assert.equal((await send(subscriber, path)).status, 503);
 assert.equal((await send(subscriber, '/p/' + alias + '/requests', null, { binding })).status, 503);
 const proof = (action) => '/' + action + '?proof=' + digest('subscriber/' + action, generation);
 assert.equal((await send(subscriber, proof('preferences'))).status, 410);
-assert.equal((await send(subscriber, readFileSync('/tmp/old-confirm', 'utf8'))).status, 503);
+assert.equal((await send(subscriber, readFileSync('/run/uf-subscriber/old-confirm', 'utf8'))).status, 503);
 const landing = await send(removal, proof('deletion'));
 assert.equal(landing.status, 303);
 const form = await send(removal, '/deletion', null, null, landing.cookie);
@@ -113,7 +113,7 @@ for (const actor of actors)
 assert.ok(deletion().reviewed && one("SELECT 1 FROM events WHERE action='backup_reconciled'"));
 for (const actor of actors) assert.equal(await vote(actor, 'resume', control().paused), 303);
 assert.equal(control().paused, null);
-assert.equal((await send(subscriber, readFileSync('/tmp/old-confirm', 'utf8'))).status, 410);
+assert.equal((await send(subscriber, readFileSync('/run/uf-subscriber/old-confirm', 'utf8'))).status, 410);
 assert.equal((await send(subscriber, proof('preferences'))).status, 410);
 assert.equal((await send(subscriber, path)).status, 404);
 assert.equal(one("SELECT 1 FROM delivery_intent WHERE state IN ('pending','leased','submitting')"), undefined);

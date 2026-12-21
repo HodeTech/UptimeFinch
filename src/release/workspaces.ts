@@ -12,6 +12,8 @@ import {
   button,
   check,
   clean,
+  compareEntries,
+  compareText,
   day,
   email,
   field,
@@ -729,8 +731,10 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           const canonical = [...f]
             .filter(([k]) => k !== 'csrf' && k !== 'affected')
             .map(([k, v]) => [k, k.startsWith('text_') ? v.trim().normalize('NFC').replaceAll('\r\n', '\n') : v])
-            .sort();
-          const affected = [...new Set(f.getAll('affected'))].filter((label) => label !== f.get('service')).sort();
+            .sort(compareEntries);
+          const affected = [...new Set(f.getAll('affected'))]
+            .filter((label) => label !== f.get('service'))
+            .sort(compareText);
           const digest = sha256Hex(JSON.stringify([claim, canonical, affected]));
           const prior = db.get<{ digest: string }>(
             'SELECT digest FROM publication_command WHERE page=? AND actor=? AND operation=?',

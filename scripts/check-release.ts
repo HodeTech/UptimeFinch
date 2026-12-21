@@ -1,7 +1,6 @@
 import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { runDelivery } from '../src/release/subscribers/worker.ts';
-import { sha256Hex } from '../src/lib/crypto.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
@@ -13,7 +12,7 @@ import { chromium, type Browser } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { portals } from '../src/release/app.ts';
 import { Store, origins, type Surface } from '../src/release/core.ts';
-import { randomToken, generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
+import { randomToken, generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { deliver } from '../src/release/mail.ts';
 
 const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome';

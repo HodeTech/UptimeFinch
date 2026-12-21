@@ -101,7 +101,7 @@ export interface Settings {
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
 }
 export interface Actor {
-  scope?: string | undefined;
+  scope?: string;
   id: string;
   email: string;
   portal: Surface;
@@ -361,6 +361,15 @@ export async function body(c: Context, limit = 16384) {
     415
   );
   return readForm(c, limit);
+}
+// Persisted command digests and feedback use UTF-16 code unit order. Keep
+// the original comma-joined representation of entry pairs across upgrades.
+export function compareText(a: string, b: string) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+export function compareEntries(a: readonly unknown[], b: readonly unknown[]) {
+  return compareText(a.join(','), b.join(','));
 }
 export function ip(c: Context) {
   const address = c.req.header('x-real-ip') ?? '';

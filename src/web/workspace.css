@@ -9,10 +9,9 @@
 .live .eyebrow {font-size:.76rem;letter-spacing:.095em;text-transform:uppercase;color:var(--primary);font-weight:680}
 .live :is(button,.button):disabled {opacity:.6;cursor:default}
 .live .lead {max-width:64ch;line-height:1.65}
-.live main:has(.entry) {margin-block:auto}
+.live main:has(.entry) {margin-block:auto;max-width:68rem}
 .live .entry {grid-template-columns:minmax(0,1fr) minmax(0,.85fr)}
  .live .entry::after {background-image:url(refuge.webp);background-position:6% center;grid-row:1;grid-column:1;border-radius:1.2rem 0 0 1.2rem}
-.live main:has(.entry) {max-width:68rem}
 .live .entry:not(:has([role=img]))>div {align-self:center}
 .live .entry:not(:has([role=img])) {min-height:32rem}
 .live .entry:has([role=img]) svg {background:white}

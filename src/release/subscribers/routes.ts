@@ -29,8 +29,8 @@ export { origin };
 type Action = 'confirm' | 'preferences' | 'unsubscribe' | 'deletion';
 const key = (action: Action) => '__Host-uf-' + action;
 const language = (c: Context, enabled = locales, primary = enabled[0]!) => {
-  const value = c.req.query('lang') as Language;
-  return enabled.includes(value) ? value : primary;
+  const value = c.req.query('lang');
+  return enabled.find((locale) => locale === value) ?? primary;
 };
 const path = (route: string, l: Language) => '/' + route + '?lang=' + l;
 function saveLanding(journal: Journal, action: Action, digest: string) {
@@ -111,9 +111,15 @@ function edit(store: Store, digest: string, csrf: string, l: Language, input?: U
     localeNav(info, l, '/preferences?') + back(info, l)
   );
 }
+function pageAlias(c: Context) {
+  const pages = c.req.queries('page');
+  const value = pages?.length === 1 ? pages[0] : undefined;
+  return value && /^p[a-f0-9]{32}$/u.test(value) ? encodeURIComponent(value) : '';
+}
 function aliasParameter(c: Context, html = false) {
-  const alias = c.req.query('page') ?? '';
-  return /^p[a-f0-9]{32}$/u.test(alias) ? (html ? '&amp;' : '&') + 'page=' + alias : '';
+  const alias = pageAlias(c);
+  if (!alias) return '';
+  return (html ? '&amp;' : '&') + 'page=' + alias;
 }
 function landing(c: Context, journal: Journal, action: Action, validate: (digest: string) => void) {
   const raw = c.req.query('proof');
@@ -133,12 +139,13 @@ function confirmLanding(store: Store, journal: Journal, digest: string) {
   return nonce;
 }
 function nextSteps(c: Context, l: Language, store?: Store) {
-  if (!store && aliasParameter(c)) {
-    return `<a href="/p/${c.req.query('page')}/status?lang=${l}" rel="noreferrer">${copy(l).back}</a>`;
+  const page = pageAlias(c);
+  if (!store && page) {
+    return `<a href="/p/${page}/status?lang=${l}" rel="noreferrer">${copy(l).back}</a>`;
   }
   if (store)
     try {
-      const alias = c.req.param('page') ?? c.req.query('page') ?? '';
+      const alias = c.req.param('page') ?? page;
       const scope = store.db.get<{ binding: number }>('SELECT binding FROM page_identity WHERE alias=?', [alias]);
       if (scope) {
         const info = resolve(store, alias, String(scope.binding));

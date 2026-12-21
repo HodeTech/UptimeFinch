@@ -22,7 +22,7 @@ async function http(host, path, form, cookie = '') {
         servername: host,
         method: form ? 'POST' : 'GET',
         path,
-        ca: readFileSync('/tmp/uf-ca'),
+        ca: readFileSync('/run/uf-test-credentials/ca.pem'),
         headers: {
           host,
           cookie,
@@ -49,7 +49,7 @@ async function http(host, path, form, cookie = '') {
 const csrf = (html) => html.match(/name="csrf" value="([^"]+)"/u)[1];
 const db = new DatabaseSync('/var/lib/uf-writer/platform.sqlite');
 db.exec('PRAGMA busy_timeout=3000');
-const file = '/tmp/uf-visitor';
+const file = '/run/uf-subscriber/visitor';
 if (process.argv.includes('--stopped')) {
   const path = readFileSync(file, 'utf8');
   const landing = await http(subscriber, path);
@@ -64,7 +64,7 @@ if (process.argv.includes('--stopped')) {
   assert.equal((await http(site, '/')).status, 200);
   console.log('Independent TLS removal and reader passed with writer stopped.');
 } else {
-  const cfg = JSON.parse(readFileSync('/tmp/credentials/production.json'));
+  const cfg = JSON.parse(readFileSync('/run/uf-test-credentials/production.json'));
   const messages = [];
   const gateway = createServer(async (req, res) => {
     assert.ok(req.headers.authorization === 'Bearer ' + cfg.subscribers.key);
@@ -134,7 +134,7 @@ if (process.argv.includes('--stopped')) {
         if (fn()) return;
         await wait(75);
       }
-      throw Error('Subscriber checkpoint timeout');
+      throw new Error('Subscriber checkpoint timeout');
     }
     const clean = () => !db.prepare('SELECT dirty FROM pages WHERE id=?').get(page).dirty;
     await untilReady(clean);
@@ -209,7 +209,7 @@ if (process.argv.includes('--stopped')) {
     assert.ok(messages.at(-1).text.includes('Service delay ' + domain));
     if (!index) {
       const remove = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+\/unsubscribe[^\s]+/u)[0]);
-      writeFileSync(file, remove.pathname + remove.search, { mode: 0o600 });
+      writeFileSync(file, remove.pathname + remove.search, { mode: 0o600, flag: 'wx' });
     } else {
       const notice = db.prepare('SELECT id FROM notices WHERE page=?').get(page).id;
       await publish({ action: 'correct', notice, text_en: 'Correction for ' + domain }, true);
@@ -239,7 +239,7 @@ if (process.argv.includes('--stopped')) {
   for (let i = 0; i < 100 && messages.length < 6; i++) await wait(75);
   assert.equal(messages.length, 6);
   const fresh = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
-  writeFileSync('/tmp/old-confirm', fresh.pathname + fresh.search, { mode: 0o600 });
+  writeFileSync('/run/uf-subscriber/old-confirm', fresh.pathname + fresh.search, { mode: 0o600, flag: 'wx' });
   const old = await http(subscriber, fresh.pathname + fresh.search);
   assert.equal(old.status, 303);
   assert.equal((await http(subscriber, old.headers.location, null, old.cookie)).status, 200);

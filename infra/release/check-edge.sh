@@ -12,11 +12,12 @@ mkdir /tmp/controls
 touch /tmp/controls/initialize /tmp/controls/hold
 install -d -o 1201 -g 1301 -m 0750 /run/uf-writer /run/uf-withdrawal
 install -d -o 1202 -g 1302 -m 0750 /run/uf-reader
-install -d -o 1201 -g 1301 -m 0700 /run/uf-subscriber /tmp/credentials /var/lib/uf-writer /var/lib/uf-journal
+install -d -o 1201 -g 1301 -m 0500 /run/uf-test-credentials
+install -d -o 1201 -g 1301 -m 0700 /run/uf-subscriber /var/lib/uf-writer /var/lib/uf-journal
 install -d -o 1201 -g 1303 -m 2750 /tmp/public
 install -d -o 1203 -g 1203 -m 0700 /tmp/edge
 printf '["status.example.com","status.example.net"]\n' >/tmp/hosts.json
-cp /tmp/hosts.json /tmp/credentials/
+cp /tmp/hosts.json /run/uf-test-credentials/
 # Generate the test workforce CA and one client credential in this isolated tmpfs only.
 umask 077
 openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -days 1 -subj /CN=offline-staff-ca \
@@ -32,9 +33,12 @@ FINGERPRINT=$fingerprint node --input-type=module <<'JS'
 import {randomBytes,createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 const key=()=>randomBytes(32).toString('base64url');
-writeFileSync('/tmp/credentials/production.json',JSON.stringify({subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review','privacy'],privacyDomains:['example.net','example.com'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review','operations','privacy'],privacyDomains:['example.net','example.com'],factor:'B'.repeat(32)}]}));
+writeFileSync('/run/uf-test-credentials/production.json',JSON.stringify({subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review','privacy'],privacyDomains:['example.net','example.com'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review','operations','privacy'],privacyDomains:['example.net','example.com'],factor:'B'.repeat(32)}]}));
 writeFileSync('/tmp/public/status.example.com.json',JSON.stringify({host:'status.example.com',title:'Offline',version:1,color:'forest',primary:'fr',languages:['fr'],services:['API'],items:[],expires:Date.now()+60000}));
 JS
+chown 1201:1301 /run/uf-test-credentials/production.json
+chmod 0400 /run/uf-test-credentials/production.json
+setpriv --reuid=1203 --regid=1203 --groups=1301,1302 test ! -r /run/uf-test-credentials/production.json
 chown 1201:1303 /tmp/public/status.example.com.json
 chmod 0640 /tmp/public/status.example.com.json
 printf '{\n local_certs\n skip_install_trust\n admin off\n https_port 9443\n http_port 9080\n}\n' >/tmp/Caddyfile
@@ -48,13 +52,13 @@ HOME=/tmp/edge XDG_DATA_HOME=/tmp/edge setpriv --reuid=1203 --regid=1203 --group
 umask 077
 # A qualification configuration without explicit disposable mode must fail
 # before creating platform or journal state. Use the same UID and credentials.
-if RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/tmp/credentials env -u UF_DISPOSABLE \
+if RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentials env -u UF_DISPOSABLE \
   timeout 5 setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs >/tmp/writer-denied.log 2>&1; then
   exit 1
 else
   [[ $? == 1 && ! -e $STATE_DIRECTORY/platform.sqlite && ! -e $UF_JOURNAL/revocations.sqlite ]]
 fi
-RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/tmp/credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs > /tmp/writer.log 2>&1 &
+RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs > /tmp/writer.log 2>&1 &
 writer=$!
 # Check production unit directives. Simulate the filesystem restrictions with Node
 # permissions in this container, where systemd mount namespaces are unavailable.
@@ -73,7 +77,7 @@ sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --
 "${sandbox[@]}" --input-type=module <<'DENIED'
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-for (const f of ['/tmp/credentials/production.json','/var/lib/uf-writer/platform.sqlite',
+for (const f of ['/run/uf-test-credentials/production.json','/var/lib/uf-writer/platform.sqlite',
                  '/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
   assert.throws(() => readFileSync(f), {code:'ERR_ACCESS_DENIED'});
 }
@@ -160,8 +164,8 @@ for email in op peer; do
 done
 fetch uptimefinch.com /contact -H 'Origin: https://uptimefinch.com' -d 'email=visitor%40example.test&message=Local+delivery+check&website=&plan=team&subject=plans'
 grep -q 'Message received' /tmp/result
-cp "$ca" /tmp/uf-ca
-chmod 0644 /tmp/uf-ca
+cp "$ca" /run/uf-test-credentials/ca.pem
+chmod 0644 /run/uf-test-credentials/ca.pem
 subscriber_test() {
  setpriv --reuid=1201 --regid=1301 --groups=1303 node --disable-warning=ExperimentalWarning /fixture/check-subscriptions.mjs "$@"
 }
@@ -188,8 +192,8 @@ mkdir -m 0700 /tmp/db-copy
   if python3 -I /fixture/snapshot.py unused 2>/dev/null; then exit 1; fi
   [[ ! -e unused && ! -e platform.sqlite ]]
   python3 -I /fixture/snapshot.py
-  CREDENTIALS_DIRECTORY=/tmp/credentials node --disable-warning=ExperimentalWarning /opt/uptimefinch/current/validate.mjs
-  if CREDENTIALS_DIRECTORY=/tmp/credentials env -u UF_DISPOSABLE node /opt/uptimefinch/current/validate.mjs 2>/dev/null; then
+  CREDENTIALS_DIRECTORY=/run/uf-test-credentials node --disable-warning=ExperimentalWarning /opt/uptimefinch/current/validate.mjs
+  if CREDENTIALS_DIRECTORY=/run/uf-test-credentials env -u UF_DISPOSABLE node /opt/uptimefinch/current/validate.mjs 2>/dev/null; then
     exit 1
   fi
   python3 -I - <<'CHECK_DEVICE'

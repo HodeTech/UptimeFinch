@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { verifyMigrations } from '../db/database.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
-import { check, productionSettings, releaseSchema, Store, migrationsForRelease, type Settings } from './core.ts';
+import { check, compareEntries, productionSettings, releaseSchema, Store, migrationsForRelease, type Settings } from './core.ts';
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
@@ -116,7 +116,7 @@ try {
     check(
       pairs.length === 10 &&
         Object.keys(event).length === 10 &&
-        JSON.stringify(Object.entries(event).sort()) === raw &&
+        JSON.stringify(Object.entries(event).sort(compareEntries)) === raw &&
         event.account === row.account &&
         event.region === row.region &&
         event.event === row.event &&
