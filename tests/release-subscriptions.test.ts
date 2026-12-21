@@ -10,7 +10,8 @@ import {
   type Feedback,
   type Intent,
 } from '../src/release/subscribers/ledger.ts';
-import { proof, reconcile } from '../src/release/subscribers/journal.ts';
+import { Database } from '../src/db/database.ts';
+import { available, Journal, journalMigrations, proof, reconcile } from '../src/release/subscribers/journal.ts';
 import { hmacSha256Hex } from '../src/lib/crypto.ts';
 import { removals } from '../src/release/subscribers/routes.ts';
 import { portals } from '../src/release/app.ts';
@@ -27,7 +28,6 @@ import { refreshOne, publishOne } from '../src/release/publication.ts';
 import { day } from '../src/release/core.ts';
 import { target } from '../src/release/subscribers/consent.ts';
 import { restoreUnits, inspect } from '../src/release/subscribers/recovery.ts';
-import { available, Journal } from '../src/release/subscribers/journal.ts';
 import { subscribe, origin } from '../src/release/subscribers/routes.ts';
 import { runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
 
@@ -931,6 +931,55 @@ test('suppression remains effective on key rotation and identity drift and durin
     assert.equal(available(store), false);
     assert.ok(journal.blocked(target(store, address)));
     s[k] = prior;
+  }
+});
+test('upgrade a populated v1 journal with a pending deletion, retaining its scope, witness and suppression', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal, dir } = env;
+  const { generation } = await enroll(env);
+  const other = await enroll(env, 'b');
+  const path = dir + '/legacy';
+  const legacy = new Database(path, journalMigrations.slice(0, 1), store.clock);
+  const contact = target(store, address);
+  const receipt = randomToken(18);
+  try {
+    legacy.run('ATTACH DATABASE ? AS source', [journal.db.path]);
+    for (const table of ['marker', 'capability', 'last_handoff', 'progress']) {
+      legacy.exec('INSERT INTO main.' + table + ' SELECT * FROM source.' + table);
+    }
+    legacy.run("INSERT INTO suppression VALUES(?,'hard',?)", [contact, store.now]);
+    legacy.run("INSERT INTO revocation(receipt,generation,action,at) VALUES(?,?,'deletion',?)", [
+      receipt,
+      generation,
+      store.now,
+    ]);
+  } finally {
+    legacy.close();
+  }
+  const upgraded = new Journal(path, store.clock);
+  try {
+    assert.equal(upgraded.anchor, journal.anchor);
+    assert.equal(reconcile(store, upgraded), true);
+    assert.equal(upgraded.blocked(contact), true);
+    assert.ok(
+      upgraded.db.get("SELECT 1 FROM withdrawal_scope WHERE generation=? AND domain='a.example.com' AND page='a'", [
+        generation,
+      ])
+    );
+    assert.ok(db.get("SELECT 1 FROM removal WHERE receipt=? AND domain='a.example.com' AND page='a'", [receipt]));
+    assert.ok(!db.get('SELECT 1 FROM destination WHERE generation=?', [generation]));
+    assert.ok(db.get('SELECT 1 FROM destination WHERE generation=?', [other.generation]));
+    assert.ok(upgraded.removable(store, other.generation));
+    assert.ok(db.get('SELECT 1 FROM sender_control WHERE accounting=0 AND cursor=1'));
+  } finally {
+    upgraded.db.close();
+  }
+  const reopened = new Journal(path, store.clock);
+  try {
+    assert.equal(reconcile(store, reopened), true);
+    assert.equal(db.all('SELECT * FROM removal').length, 1);
+  } finally {
+    reopened.db.close();
   }
 });
 test('journal schema drift cannot be accepted on reopen', async (t) => {

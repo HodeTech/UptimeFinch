@@ -52,7 +52,8 @@ CREATE INDEX review_suppression ON suppression(at);
 CREATE INDEX review_withdrawal ON revocation(at);
 `,
 };
-export const journalFingerprint = sha256Hex(JSON.stringify([schema, hardening]));
+export const journalMigrations = [schema, hardening];
+export const journalFingerprint = sha256Hex(JSON.stringify(journalMigrations));
 export type Removal = 'unsubscribe' | 'deletion' | 'one-click';
 export function proof(store: Store, action: Removal | 'preferences' | 'confirm', id: string) {
   return store.hash('subscriber/' + action, id);
@@ -76,7 +77,7 @@ export class Journal {
   ) {
     const initial = file === ':memory:' ? undefined : lstatSync(file, { bigint: true, throwIfNoEntry: false });
     check(initialize || initial?.isFile(), 503);
-    const migrations = [schema, hardening];
+    const migrations = journalMigrations;
     this.db = new Database(
       file,
       migrations,
