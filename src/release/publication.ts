@@ -63,7 +63,14 @@ export function validate(v: unknown) {
     Array.isArray(raw.services) && raw.services.length > 0 && raw.services.length <= PLANS[offer].components,
     'services'
   );
-  const services = raw.services.map((n) => oneLine(n, 64));
+  const services = raw.services.map((n) => {
+    try {
+      return oneLine(n, 64);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 422) throw error;
+      throw new AppError(422, 'invalid', 'Invalid service name', { detail: { key: 'service-name' } });
+    }
+  });
   valid(new Set(services.map((s) => s.toLowerCase())).size === services.length, 'services');
   const list = raw.languages;
   valid(

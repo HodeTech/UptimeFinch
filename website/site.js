@@ -154,7 +154,23 @@ function enablePreview(demo) {
 
 const demo = document.querySelector('.demo');
 if (demo) {
-  enableScenarios(demo);
-  if (demo.querySelector('dialog')) enablePreview(demo);
+  if (demo.classList.contains('manual-demo')) {
+    const reports = demo.querySelectorAll('.report');
+    const buttons = demo.querySelectorAll('.scenarios button');
+    const state = demo.querySelectorAll('.state')[2];
+    const today = demo.querySelector('.days i:last-child');
+    buttons.forEach((button,index)=>button.addEventListener('click',()=>{
+      reports.forEach((report,i)=>{report.hidden = index!==i});
+      buttons.forEach((item,i)=>item.setAttribute('aria-pressed',String(i===index)));
+      const report = reports[index];
+      state.textContent = report.dataset.label;
+      state.dataset.kind = report.dataset.kind;
+      today.dataset.kind = index===0?'maintenance':'incident';
+      if (demo.getBoundingClientRect().top < 0) demo.scrollIntoView({block:'start'});
+    }));
+  } else {
+    enableScenarios(demo);
+    enablePreview(demo);
+  }
 }
 root.classList.add('ready');

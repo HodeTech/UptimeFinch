@@ -54,7 +54,7 @@ export function portals(store: Store, metrics?: Telemetry) {
           .filter(([role]) => actor.roles.includes(role))
           .map(
             ([, path, title, copy]) =>
-              `<section><h2>${title}</h2><p>${copy}</p>${link(c, path, tr('Open', 'Aç'), true)}</section>`
+              `<section><h2>${title}</h2><p>${copy}</p>${link(c, path, tr('Open ' + title.toLowerCase(), title + ' ekranını aç'), true)}</section>`
           )
           .join('');
         const contact = actor.roles.some((r) => ['sales', 'support', 'integrations'].includes(r));

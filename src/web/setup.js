@@ -22,18 +22,20 @@ function enhance(editor) {
   const lines = () =>
     services.value
       .split(/\r?\n/u)
-      .map((line) => line.trim().replace(/\s+/gu, ' '))
+      .map((line) => line.trim().normalize('NFC'))
       .filter(Boolean);
   const examples = editor.querySelector('.examples');
   examples.hidden = false;
   function count() {
     const names = lines();
-    const normalized = new Set(names.map((name) => name.toLowerCase()));
+    const normalized = new Set(names.map((name) => name.replace(/\s+/gu, ' ').toLowerCase()));
     const limit = limits[fields.plan.value];
     let error = '';
     if (!names.length) error = text('Enter at least one service.', 'En az bir hizmet girin.');
     else if (names.length > limit)
       error = text('Remove a service or choose a larger plan.', 'Hizmet sayısını azaltın veya paketi büyütün.');
+    else if (names.some((name) => /[\p{Cc}\p{Cf}\p{Cs}\uFFFD\u2028\u2029]/u.test(name)))
+      error = text('Remove tabs and control characters.', 'Sekme ve denetim karakterlerini kaldırın.');
     else if (names.some((n) => n.length > 64))
       error = text('Limit each name to 64 characters.', 'Her ad en fazla 64 karakter olabilir.');
     else if (normalized.size !== names.length) error = text('Remove duplicate names.', 'Tekrarlanan adları kaldırın.');
@@ -46,7 +48,7 @@ function enhance(editor) {
   examples.addEventListener('click', (event) => {
     const example = event.target.closest('button')?.dataset.example;
     if (!example) return;
-    services.value = [...lines(), example].join('\n');
+    services.value += (services.value && !services.value.endsWith('\n') ? '\n' : '') + example;
     count();
     services.focus();
   });
@@ -106,9 +108,19 @@ function enhance(editor) {
       form.reportValidity();
     }
   });
+  const intro = document.querySelector('.setup-intro');
+  const translate = document.querySelector('header form[action^="/setup"]');
+  translate.addEventListener('formdata', ({ formData }) => {
+    // Submit only this form's current inputs. Never put draft content in a URL or browser storage.
+    for (const input of translate.querySelectorAll('input')) formData.delete(input.name);
+    for (const [key, value] of new FormData(form)) formData.set(key, value);
+    formData.set('step', String(index));
+    formData.set('document', intro.querySelector('#contents').value);
+    formData.set('expanded', intro.querySelector('details').open ? '1' : '0');
+  });
   show(
     Math.max(
-      0,
+      Number(intro.dataset.resume),
       panels.findIndex((panel) => panel.querySelector('[aria-invalid=true]'))
     ),
     false

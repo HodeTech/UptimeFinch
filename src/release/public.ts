@@ -116,27 +116,27 @@ const dates = new Map(
 const activity = {
   en: [
     'Published activity',
-    '30 days to the last update. Only visible reports are marked. This is not an uptime measurement.',
+    '30 days to the last update. Only visible reports are marked. Incidents stay marked after resolution. Uptime is not measured.',
     'Read update',
   ],
   tr: [
     'Duyuru takvimi',
-    'Son duyuruyla biten 30 gün. İşaretler yalnızca görünen duyuruları gösterir. Çalışma süresi ölçülmez.',
+    'Son duyuruyla biten 30 gün. İşaretler yalnızca görünen duyuruları gösterir. Çözülen olayların işareti kalır. Çalışma süresi ölçülmez.',
     'Duyuruya git',
   ],
   de: [
     'Meldungskalender',
-    '30 Tage bis zur letzten Meldung. Markiert sind nur sichtbare Meldungen. Die Verfügbarkeit wird nicht gemessen.',
+    '30 Tage bis zur letzten Meldung. Markiert sind nur sichtbare Meldungen. Behobene Störungen bleiben markiert. Die Verfügbarkeit wird nicht gemessen.',
     'Zur Meldung',
   ],
   fr: [
     'Calendrier des publications',
-    '30 jours jusqu’à la dernière publication. Seules les publications visibles sont indiquées. La disponibilité n’est pas mesurée.',
+    '30 jours jusqu’à la dernière publication. Seules les publications visibles sont indiquées. Les incidents résolus restent marqués. La disponibilité n’est pas mesurée.',
     'Voir la publication',
   ],
   es: [
     'Calendario de avisos',
-    '30 días hasta el último aviso. Solo se marcan los avisos visibles. No se mide la disponibilidad.',
+    '30 días hasta el último aviso. Solo se marcan los avisos visibles. Los incidentes resueltos siguen marcados. No se mide la disponibilidad.',
     'Ver aviso',
   ],
 } as const;
@@ -181,6 +181,9 @@ const readerCss = `
  .incident{--tone:#b74b31}.maintenance{--tone:#ae741c}.resolved{--tone:#26735b}.notice{--tone:#486b95}
  .calendar{border-top:1px solid #dce4de;padding-top:1.25rem}
  .calendar h3{color:var(--accent)}
+ .calendar summary{color:var(--accent);font-weight:600;cursor:pointer;padding:.65rem 0}
+ .calendar a{display:block;border-top:1px solid #e3e9e5;padding:.6rem 0;text-decoration:none}
+ .calendar a:hover{text-decoration:underline}
  .days{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:clamp(2px,.45vw,6px);margin:.75rem 0 .4rem}
  .days i{height:1.65rem;background:var(--tone,#e4eae6);border-radius:3px}
  .calendar small{display:block;margin-top:.55rem}
@@ -207,6 +210,11 @@ function calendar(items: Notice[], l: Language) {
     const old = marks.get(slot);
     if (!old || kinds.indexOf(item.kind) < kinds.indexOf(old)) marks.set(slot, item.kind);
   }
+  const events = items.filter((n) => Math.floor(n.at / day) >= start);
+  const links = events.map(
+    (n) =>
+      `<a href="#n-${n.id}"><span class="kind ${n.kind}">${words[l][4 + kinds.indexOf(n.kind)]}</span> ${esc(n.service)} · ${dates.get(l)!.format(n.at)} UTC</a>`
+  );
   const cells = Array.from({ length: 30 }, (_, i) => {
     const kind = marks.get(i);
     return kind
@@ -214,7 +222,8 @@ function calendar(items: Notice[], l: Language) {
       : '<i></i>';
   });
   return `<div class="calendar"><h3>${activity[l][0]}</h3><div class="days" aria-hidden="true">${cells.join('')}</div>
-    <div class="range"><span>${label(start * day)}</span><span>${label(first.at)}</span></div><small>${activity[l][1]}</small></div>`;
+    <div class="range"><span>${label(start * day)}</span><span>${label(first.at)}</span></div><small>${activity[l][1]}</small>
+    <details><summary>${words[l][1]} (${events.length})</summary>${links.join('')}</details></div>`;
 }
 export function renderSnapshot(s: Snapshot, l: Language) {
   const w = words[l],

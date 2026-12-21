@@ -444,3 +444,18 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   footer .wrap { gap: .8rem }
   .legend span { gap: .23rem }
 }
+
+.manual-demo [data-kind=resolved] { --signal:#276e58;--soft:#e4f1ea;--text:#235b48 }
+.manual-demo [data-kind=incident] { --signal:#ae4b35;--soft:#faece6;--text:#933522 }
+.manual-demo [data-kind=maintenance] { --signal:#9d691e;--soft:#fff2d8;--text:#7f4f0a }
+.manual-demo [data-kind=none] { --signal:#a2ada6;--text:var(--muted) }
+.manual-demo .report .explanation {max-width:52ch}
+.manual-demo .service {margin:0;padding-block:.9rem;border-bottom:1px solid var(--line)}
+.manual-demo .days {display:flex;gap:clamp(2px,.4vw,6px);margin-top:1.2rem}
+.manual-demo .days i {height:1.6rem;border-radius:3px;flex:1;background:var(--signal)}
+.manual-demo .days i[data-kind=none] {background:#e4eae6}
+.manual-demo .scale {display:block;margin-top:.7rem;line-height:1.5}
+@media(max-width:42rem) {
+  .manual-demo .row {flex-wrap:wrap;gap:.3rem}
+  .manual-demo .scenarios {flex-wrap:wrap}
+}

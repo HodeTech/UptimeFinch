@@ -144,7 +144,7 @@
  .live .progress li:not([aria-current]) {display:none}
  .live .progress {display:block;margin:.6rem 0}
  .live .progress span::after {content:" / 4";white-space:pre}
- .live .progress span {padding-inline:.6rem}
+ .live .progress span {display:inline-flex;align-items:center;padding-inline:.65rem}
  .live .setup-intro p {font-size:.94rem}
  .live .setup-intro details {margin:0}
  .live .workspace-tabs a {flex:1 1 40%;text-align:center;background:white;border-radius:.45rem .45rem 0 0}
@@ -166,6 +166,5 @@
  .dns-line small {display:block;margin-top:.55rem}
  .live .utilities {gap:.75rem}
  .live .portal-bar:has(form) .utilities {width:100%;justify-content:space-between}
- .live .portal-bar:has(form) .utilities form {order:2}
  .live .portal-bar:has(form) .utilities a {font-size:.83rem}
 }

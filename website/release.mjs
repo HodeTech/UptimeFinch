@@ -114,7 +114,7 @@ function pricing(t, urls) {
     return `<article class="tier tier-${id}" id="${id}"><h2>${name}</h2><p>${audience(t)[id]}</p><div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
     <ul>${list}</ul><a href="${urls.invite(id)}" class="button">${t('Request an invite', 'Davet iste')} · ${name}</a></article>`;
   });
-  return `<main id="main">${intro(t('Plans & <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), scope(t))}<div class="wrap inset"><div class="trial-strip"><strong>${t('Indicative pricing in USD', 'USD cinsinden önerilen fiyatlar')}</strong><p>${trial(t)}</p></div><div class="tiers" id="compare">${cards.join('')}</div></div>${featured(t, urls)}${closing(t, urls, false)}</main>`;
+  return `<main id="main">${intro(t('Plans & <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), scope(t))}<div class="wrap inset"><div class="trial-strip"><strong>${t('Estimated USD per platform domain', 'Platform alan adı başına tahmini ücret (USD)')}</strong><p>${trial(t)}</p></div><div class="tiers" id="compare">${cards.join('')}</div></div>${featured(t, urls)}${closing(t, urls, false)}</main>`;
 }
 function benefits(t) {
   const reasons = [
@@ -150,3 +150,70 @@ function audience(t) {
   };
 }
 export const livePages = { pricing, why: (t, urls) => why(t, urls, benefits(t)), faq: guide };
+
+// The public product records notices, not continuous measurements.
+export function manualDemo(t) {
+  const scenarios = [
+    [
+      t('Maintenance', 'Bakım'),
+      'maintenance',
+      t('Scheduled maintenance', 'Planlı bakım'),
+      '09:00',
+      t(
+        'File uploads will pause for ten minutes at 10:00 UTC. Existing files will remain available.',
+        'Saat 10.00 UTC’de dosya yüklemeye on dakika ara verilecek. Mevcut dosyalara erişebileceksiniz.'
+      ),
+    ],
+    [
+      t('Incident', 'Olay'),
+      'incident',
+      t('Partial disruption', 'Kısmi aksama'),
+      '10:10',
+      t(
+        'Uploads are still delayed. You can open and share existing files. Next update by 10:40 UTC.',
+        'Yeni dosyaların yüklenmesi hâlâ gecikiyor. Mevcut dosyaları açabilir ve paylaşabilirsiniz. Bir sonraki duyuru en geç 10.40 UTC’de.'
+      ),
+    ],
+    [
+      t('Resolved', 'Çözüldü'),
+      'resolved',
+      t('Uploads restored', 'Dosya yükleme normale döndü'),
+      '10:32',
+      t(
+        'Uploads are back to normal. Queued transfers will finish automatically.',
+        'Dosyalar yeniden normal hızda yükleniyor. Sıradaki aktarımlar otomatik olarak tamamlanacak.'
+      ),
+    ],
+  ];
+  const reports = scenarios.map(
+    (
+      [name, kind, heading, time, detail],
+      i
+    ) => `<div class="report" data-kind="${kind}" data-label="${name}" ${i === 2 ? '' : 'hidden'}>
+    <div class="badge">${icon(['tune', 'alert', 'check'][i])}</div>
+    <div><h2>${heading}</h2><p>${t('Example · Manual update', 'Örnek · Manuel duyuru')} · ${t('12 Jun', '12 Haz')} 2026, ${time} UTC</p></div>
+    <p class="explanation">${detail}</p></div>`
+  );
+  const services = [
+    ['api', 'API', t('No report', 'Bildirim yok'), 'none'],
+    ['web', t('Web app', 'Web uygulaması'), t('Resolved', 'Çözüldü'), 'resolved'],
+    ['cloud', t('File uploads', 'Dosya yükleme'), t('Resolved', 'Çözüldü'), 'resolved'],
+  ];
+  const days = Array.from(
+    { length: 30 },
+    (_, i) =>
+      `<i data-kind="${{ 3: 'maintenance', 11: 'incident', 12: 'resolved', 23: 'resolved', 29: 'incident' }[i] || 'none'}"></i>`
+  );
+  return `<section class="demo manual-demo" id="demo" aria-label="${t('Example status page', 'Örnek durum sayfası')}">
+    <div class="demo-content">
+      <div class="summary"><div aria-live="polite" aria-atomic="true" class="reports">${reports.join('')}</div>
+      <a class="follow" href="#how" aria-label="${t('How it works', 'Nasıl çalışır?')}">${icon('feather')}${t('How it works', 'Nasıl çalışır?')}</a></div>
+      ${services.map(([glyph, name, label, kind]) => `<div class="service"><div class="row"><h3>${icon(glyph)}${name}</h3><span class="state" data-kind="${kind}">${label}</span></div></div>`).join('')}
+      <div class="days" aria-hidden="true">${days.join('')}</div>
+      <div class="scale">${t('30-day notice calendar · Only reported days are marked.', '30 günlük duyuru takvimi · Yalnızca bildirim yapılan günler işaretli.')}</div>
+    </div>
+    <div class="controls js"><strong>${icon('tune')}${t('Explore the timeline', 'Olayın akışı')}</strong><div class="scenarios" role="group" aria-label="${t('Select a report', 'Duyuru seçin')}">
+      ${scenarios.map(([name], i) => `<button type="button" aria-pressed="${i === 2}">${name}</button>`).join('')}
+    </div></div>
+  </section>`;
+}

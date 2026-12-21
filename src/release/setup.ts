@@ -78,7 +78,9 @@ function serviceFields(c: Context, s: Setup, invalid: string) {
     <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
       <textarea name="services"${invalid || ' aria-describedby="service-help service-limit"'} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
     <div id="service-limit"><small>${tr('Unique names, up to 64 characters each. Use the same names in all languages.', 'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.')}</small>
-    <output data-limits="${esc(JSON.stringify(limits))}">${tr('Limit', 'Sınır')} · ${limits[s.plan]}</output></div>
+    <output data-limits="${esc(JSON.stringify(limits))}">${Object.values(PLANS)
+      .map((p) => p.name + ' ' + p.components)
+      .join(' · ')}</output></div>
     <div class="examples" hidden><strong>${tr('Add an example', 'Örnek ekle')}</strong>${examples.map((name) => `<button type="button" class="secondary" data-example="${name}">+ ${name}</button>`).join('')}</div>
     <details><summary>${tr('How should I group services?', 'Hizmetleri nasıl gruplamalıyım?')}</summary><p>${tr('List features that can have separate incidents. Combine internal components under a public name. Keep private URLs, keys and personal data out of this list.', 'Birbirinden bağımsız aksayabilen işlemleri ayrı yazın. İç bileşenleri müşterinizin bildiği tek bir ad altında toplayın. İç ağ adresleri, anahtar veya kişisel veri eklemeyin.')}</p></details>`;
 }
@@ -138,14 +140,17 @@ function start(
   s: Setup,
   id: string,
   version: string,
-  correction?: { error: string; fields: URLSearchParams; key?: string }
+  correction?: { error?: string; fields: URLSearchParams; key?: string }
 ) {
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
   const error = correction?.error;
   const isImport = correction?.fields.get('action') === 'import';
-  const retryAction = isImport ? 'import' : 'preview';
-  const draft = isImport ? correction.fields.get('document')?.slice(0, 32768) : undefined;
+  const translating = correction?.fields.get('action') === 'translate';
+  const step =
+    translating && ['1', '2'].includes(field(correction.fields, 'step')) ? field(correction.fields, 'step') : '0';
+  const draft = isImport || translating ? correction.fields.get('document')?.slice(0, 32768) : undefined;
+  const expanded = isImport || (translating && correction.fields.get('expanded') === '1');
   const invited = ownedScope(store, user.email);
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
   const example = error
@@ -174,7 +179,7 @@ function start(
       (error
         ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
         : '') +
-        `<div class="setup-intro"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
+        `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
           '/setup',
@@ -185,20 +190,38 @@ function start(
         ),
       user,
       false,
-      correction
-        ? translateDraft(c, user, '/setup', retryAction, correction.fields, [
-            'id',
-            'version',
-            'document',
-            'plan',
-            'host',
-            'title',
-            'primary',
-            'color',
-            'services',
-            ...locales.map((k) => 'show_' + k),
-          ])
-        : undefined
+      translateDraft(
+        c,
+        user,
+        '/setup',
+        'translate',
+        correction?.fields ??
+          new URLSearchParams({
+            id,
+            version,
+            title: s.title,
+            host: s.host,
+            primary: s.primary,
+            plan: s.plan,
+            color: s.color,
+            services: s.services.join('\n'),
+            ...Object.fromEntries(s.languages.map((k) => ['show_' + k, 'on'])),
+          }),
+        [
+          'id',
+          'version',
+          'title',
+          'host',
+          'primary',
+          'plan',
+          'color',
+          'services',
+          'document',
+          'step',
+          'expanded',
+          ...locales.map((k) => 'show_' + k),
+        ]
+      )
     ),
     error ? 422 : 200
   );
@@ -265,6 +288,11 @@ function setupProblem(c: Context, key?: string) {
   if (key === 'languages')
     return tr('Include the default language in your selection.', 'Varsayılan dili seçiminize ekleyin.');
   if (key === 'host') return tr('Enter a valid public address.', 'Geçerli bir yayın adresi girin.');
+  if (key === 'service-name')
+    return tr(
+      'Use plain names up to 64 characters, without tabs or control characters.',
+      'Sekme veya denetim karakteri içermeyen, en fazla 64 karakterlik adlar yazın.'
+    );
   if (key === 'services')
     return tr('Use unique service names within the plan limit.', 'Paket sınırını aşmadan farklı hizmet adları girin.');
   return tr('Invalid setup', 'Geçersiz kurulum');
@@ -370,7 +398,7 @@ function validateSubmission(c: Context, store: Store, user: Actor, f: URLSearchP
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
     const key = typeof e.detail?.key === 'string' ? e.detail.key : undefined;
-    return fail(setupDraft(c, f, user), setupProblem(c, key), key);
+    return fail(setupDraft(c, f, user), setupProblem(c, key), key === 'service-name' ? 'services' : key);
   }
   const { settings: s } = config;
   const domain = namespace(store, user.email, s.host, config.domain);
@@ -442,6 +470,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       const { r, role } = getPage(store, id, user, version);
       check(role === 'owner' && r.state !== 'active', 403);
     }
+    if (action === 'translate') return start(store, c, user, setupDraft(c, f, user), id, version, { fields: f });
     const result = validateSubmission(c, store, user, f);
     if ('response' in result) return result.response;
     const { s, domain } = result;

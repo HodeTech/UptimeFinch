@@ -1,4 +1,4 @@
-import { livePages, featured } from './release.mjs';
+import { livePages, featured, manualDemo } from './release.mjs';
 import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -161,7 +161,7 @@ function landing(t, urls) {
         <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${example(t,release) + tour(t,urls) + (release ? featured(t,urls) : faq(t,urls))}
+    ${(release ? manualDemo(t) : example(t)) + tour(t,urls) + (release ? featured(t,urls) : faq(t,urls))}
     ${closing(t, urls)}
   </main>`;
 }

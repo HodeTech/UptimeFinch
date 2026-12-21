@@ -33,8 +33,10 @@ test('The reader keeps missing information neutral, links a report and never inf
     },
     'en'
   );
-  assert.match(html, /href="#n-2"/);
-  assert.doesNotMatch(html, /href="#n-3"/);
+  const reports = html.slice(html.indexOf('<ul>'), html.indexOf('</ul>'));
+  assert.match(reports, /href="#n-2"/);
+  assert.doesNotMatch(reports, /href="#n-3"/);
+  assert.match(html, /<summary>Updates \(3\)<\/summary><a href="#n-3"/);
   assert.match(html, /<i class="incident"/);
   assert.ok(html.includes('&lt;a&gt; &amp; notice'));
   assert.equal(html.match(/<i class="incident"/g)?.length, 1);
