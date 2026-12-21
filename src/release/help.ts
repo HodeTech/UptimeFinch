@@ -78,6 +78,30 @@ export function help(c: Context, store: Store) {
       ),
     ],
     [
+      'people',
+      tr('Team permissions', 'Ekip yetkileri'),
+      tr(
+        'Open an approved page and choose Team. Ask the teammate to register with their work address and finish authenticator setup. Add the exact verified address. The seat limit includes the owner and counts each account once across the platform.',
+        'Onaylanan sayfada Ekip sekmesini açın. Ekip arkadaşınız iş adresiyle kaydolup doğrulayıcı kurulumunu bitirdikten sonra doğrulanmış adresini ekleyin. Koltuk sayısına sahip dahildir. Aynı hesap platformda bir kez sayılır.'
+      ),
+      tr(
+        'Viewers can read updates. Publishers can also create and correct messages. Save the address again to change access. Remove access on every page when someone leaves.',
+        'Okuyucu duyuruları görür. Yayıncı ayrıca mesaj yayımlar ve düzeltir. Yetki değiştirmek için adresi tekrar kaydedin. Ayrılan kişinin erişimini tüm sayfalardan kaldırın.'
+      ),
+    ],
+    [
+      'translations',
+      tr('Add a new language', 'Yeni dil ekleme'),
+      tr(
+        'Open Updates and expand Correct or translate on each visible update. Use Prepare additional languages to save a translation for the new language. It stays private until you include that language in Page settings and publish the change.',
+        'Duyurular sekmesinde görünen her duyurunun Düzelt veya çevir bölümünü açın. Diğer dilleri hazırlayın alanından yeni çeviriyi kaydedin. Sayfa ayarlarında dili seçip yayımlayana kadar çeviri gizli kalır.'
+      ),
+      tr(
+        'The page includes the latest 30 updates plus the last status of each service. Product and service names are shared across languages. You may append services. Preserve names referenced by past updates.',
+        'Son 30 duyuru ile her hizmetin son durumu gösterilir. Ürün ve hizmet isimleri diller arasında ortaktır. Hizmet ekleyebilirsiniz. Geçmiş duyurularda kullanılan isimleri koruyun.'
+      ),
+    ],
+    [
       'support',
       tr('Troubleshooting', 'Sorun giderme'),
       tr(
@@ -103,7 +127,7 @@ export function help(c: Context, store: Store) {
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
-      `<div class="manual"><aside><form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}<input name="q" type="search" maxlength="80" value="${esc(q)}"></label><button>${tr('Search', 'Ara')}</button></form><nav aria-label="${tr('Chapters','Konular')}">${matches.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>${q ? link(c, '/help', tr('Clear filters', 'Filtreyi temizle')) : ''}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></aside><div>${matches.map(([id, name, ...body]) => `<section tabindex="-1" id="${id}"><h2>${name}</h2>${body.map((p) => `<p>${p}</p>`).join('')}</section>`).join('') || tr('No matching topics.', 'Eşleşen konu yok.')}</div></div>`,
+      `<div class="manual"><aside><form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}<input name="q" type="search" maxlength="80" value="${esc(q)}"></label><button>${tr('Search', 'Ara')}</button></form><nav aria-label="${tr('Chapters', 'Konular')}">${matches.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>${q ? link(c, '/help', tr('Clear filters', 'Filtreyi temizle')) : ''}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></aside><div>${matches.map(([id, name, ...body]) => `<section tabindex="-1" id="${id}"><h2>${name}</h2>${body.map((p) => `<p>${p}</p>`).join('')}</section>`).join('') || tr('No matching topics.', 'Eşleşen konu yok.')}</div></div>`,
       user
     )
   );

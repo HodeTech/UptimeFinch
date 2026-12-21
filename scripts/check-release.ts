@@ -12,6 +12,8 @@ const staff = {
   roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
 };
 const store = new Store(':memory:', {
+  hosts: ['status.example.com'],
+  prove: async () => true,
   secret: randomToken(),
   from: 'sender@example.test',
   staff: [{ ...staff, roles: [...staff.roles] }],
@@ -61,11 +63,11 @@ try {
     await page.evaluate('document.fonts.ready');
     assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), new URL(page.url()).pathname);
   }
-  async function submit(path: string) {
+  async function submit(path: string, action = '') {
     await Promise.all([
       page.waitForNavigation(),
       page
-        .locator('form[action^="' + path + '"] button')
+        .locator('form[action^="' + path + '"] button' + (action ? '[value="' + action + '"]' : ''))
         .first()
         .click(),
     ]);
@@ -110,7 +112,36 @@ try {
     await submit('/verify');
     await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
     await layout();
-    await submit('/logout');
+    if (!admin) {
+      await page.goto(origins.management + '/setup?lang=tr');
+      await layout();
+      await page.fill('[name=title]', 'Acme');
+      await page.fill('[name=host]', 'status.example.com');
+      await page.check('[name=show_de]');
+      await submit('/setup', 'preview');
+      await submit('/setup', 'submit');
+      assert.match(await page.innerText('h1'), /İncelemede/u);
+    } else {
+      await page.goto(origins.admin + '/reviews?lang=tr');
+      await page.click('a[href^="/reviews?id="]');
+      await submit('/reviews', 'approve');
+      for (const route of ['/customers', '/promotions']) {
+        await page.goto(origins.admin + route + '?lang=tr');
+        if (route === '/promotions') await page.locator('summary').first().click();
+        await layout();
+      }
+      await submit('/logout');
+      await page.goto(origins.management + '/?lang=tr');
+      await page.click('a[href^="/page?id="]');
+      await page.fill('[name=text_tr]', 'Bakım');
+      await page.fill('[name=text_de]', 'Wartung');
+      await submit('/manage', 'publish');
+      for (const tab of ['design', 'team', 'term']) {
+        await page.click('a[href*="tab=' + tab + '"]');
+        await layout();
+      }
+      await submit('/logout');
+    }
   }
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {

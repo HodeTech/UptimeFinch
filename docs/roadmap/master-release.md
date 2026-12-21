@@ -29,3 +29,9 @@ Implemented an allowlisted production site build, six compact scenes, real conta
 S1 implementation 93b133e. Round one reviewed identity and contact independently. Corrected native form origin handling, expired sessions, localization during verification, inquiry links across sign-in, ownership, resubmission after closure, notification duty changes, disabled offline forms and indexed pagination. Checks passed on 211 tests, 13 site checks and Brave at 375 px using isolated request interception. No provider traffic. Next run a fresh second round.
 
 Round one fixes 7ac1d19. Round two independently reviewed the UI, identity and mail systems. Corrected list ownership, mail lease completion, held jobs, queue priorities, plan intent, support topic, multilingual retry paths, MFA attempt budget, multiline input and list query cost. Brave, 13 site checks and 213 application tests passed. The S3 worker must vary priority so time-critical codes and other mail both progress. A production mail receipt, real staff setup and external reachability remain launch checks.
+
+## S2 working record
+
+Additional S1 keyboard corrections 7a536d4. Implemented guided and bounded JSON setup, independent review with current DNS and host approval, a single 15-day term per registrable platform domain, role-limited workspaces and five visitor languages. Added manual updates, corrections, appearance, team access, promotion management, confirmation and an isolated public reader. The owner reuses the same plan and term for additional pages on the same domain. A percentage records a first-month quote only. No processor has been supplied. Free days are a separate grant. One grant per platform. Distinct people count verified accounts.
+
+Initial checks passed on 219 tests, 13 website checks and Brave using simulated DNS and mail including setup, approval, updates and settings. Real DNS, TLS and delivery remain external checks. Next run two independent review rounds for S2.

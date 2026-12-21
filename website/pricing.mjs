@@ -96,7 +96,7 @@ function comparison(t, fields, format) {
   );
   return `<section class="comparison" id="compare">
     <h2>${t('Compare <em>plans.</em>', 'Paketleri <em>karşılaştırın.</em>')}</h2>
-    <p>${t('All proposed plans include English and Turkish pages, planned maintenance, service-specific email, a separate backup bulletin, a JSON status feed and multi-factor sign-in for staff.', 'Tüm paketlerde Türkçe ve İngilizce sayfalar, planlı bakım, hizmete özel e-posta, ayrı bir yedek duyuru sayfası, JSON durum verisi ve ekip üyeleri için çok faktörlü giriş planlanıyor.')}</p>
+    <p>${t('All proposed plans include status pages in five languages, planned maintenance, service-specific email, a separate backup bulletin, a JSON status feed and multi-factor sign-in for staff.', 'Tüm paketlerde beş dilde durum sayfaları, planlı bakım, hizmete özel e-posta, ayrı bir yedek duyuru sayfası, JSON durum verisi ve ekip üyeleri için çok faktörlü giriş planlanıyor.')}</p>
     <table>
       <caption class="sr">${t('Proposed capacity and support by plan', 'Paketlere göre öngörülen kapasite ve destek')}</caption>
       <thead><tr><th scope="col">${t('Features and limits','Özellikler ve sınırlar')}</th>${plans.map(p=>`<th scope="col">${p.name}</th>`).join('')}</tr></thead>
@@ -121,7 +121,7 @@ export function pricing(t, urls) {
     <div class="wrap inset">
       <div class="trial-strip">
         <strong>${t(`${trialDays} days free on every plan`, `Her pakette ${trialDays} gün ücretsiz deneme`)}</strong>
-        <p>${urls.local ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Each customer can try a platform once. The clock starts when your approved workspace is ready. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
+        <p>${urls.local ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Each customer can try a platform once. The clock starts when your workspace is approved and activated. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, çalışma alanınız onaylanıp etkinleştirildiğinde başlar. Otomatik ödeme alınmaz.')}</p>
       </div>
       ${highlights(t, urls, format)}
       ${estimator(t, urls, fields)}

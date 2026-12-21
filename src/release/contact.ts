@@ -211,7 +211,7 @@ export function inbox(app: Hono, store: Store) {
         c,
         'admin',
         tr('Inquiries', 'İletişim kutusu'),
-        `<nav class="row" aria-label="${tr('Status','Durum')}">${link(c, '/inbox', tr('Open', 'Açık'), !closed)} ${link(c, '/inbox?closed=1', tr('Closed', 'Kapalı'), closed)}</nav>` +
+        `<nav class="row" aria-label="${tr('Status', 'Durum')}">${link(c, '/inbox', tr('Open', 'Açık'), !closed)} ${link(c, '/inbox?closed=1', tr('Closed', 'Kapalı'), closed)}</nav>` +
           (rows
             .slice(0, 25)
             .map(
@@ -219,9 +219,10 @@ export function inbox(app: Hono, store: Store) {
                 `<section class="record"><div>${link(c, '/inbox?id=' + r.id, label(r) + ' · ' + r.id.slice(-6))}<p>${stamp(r)}</p></div><span>${owner(r)} · ${state(r)}</span></section>`
             )
             .join('') || `<p>${tr('No inquiries in this view.', 'Bu görünümde mesaj yok.')}</p>`) +
-          `<nav class="pager" aria-label="${tr('Pages','Sayfalar')}">`+
+          `<nav class="pager" aria-label="${tr('Pages', 'Sayfalar')}">` +
           (rows.length && (back ? more : cursor) ? jump(rows[0]!, 'after', tr('Previous', 'Önceki')) : '') +
-          (rows.length && (back ? cursor : more) ? jump(rows.at(-1)!, 'before', tr('Next', 'Sonraki')) : '')+'</nav>',
+          (rows.length && (back ? cursor : more) ? jump(rows.at(-1)!, 'before', tr('Next', 'Sonraki')) : '') +
+          '</nav>',
         user
       )
     );

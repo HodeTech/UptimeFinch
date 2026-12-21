@@ -54,6 +54,10 @@ export function chooser(c: Context) {
     )
     .join('')}</div>`;
 }
+function accessHelp(c: Context, portal: Portal) {
+  const tr = t(c);
+  return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${portal === 'admin' ? tr('For lost devices contact your administrator.', 'Cihaz kaybında yöneticinize başvurun.') : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`}</p></details>`;
+}
 function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
   const tr = t(c);
   const staff = portal === 'admin';
@@ -76,7 +80,8 @@ function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
       c,
       portal,
       heading,
-      `${offer ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>` : ''}<p>${context}</p>${form(c, '/access', hidden('plan', offer ?? '') + hidden('intent', intent ?? '') + hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') + input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') + button(tr('Email my code', 'Kod gönder')))}${staff ? '' : offer ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın')) : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'))}`,
+      `${offer ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>` : ''}<p>${context}</p>${form(c, '/access', hidden('plan', offer ?? '') + hidden('intent', intent ?? '') + hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') + input('email', tr('Work email', 'İş e-postası'), '', 'type="email" maxlength="254" required autocomplete="username"') + button(tr('Email my code', 'Kod gönder')))}${staff ? '' : offer ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın')) : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'))}` +
+        accessHelp(c, portal),
       undefined,
       true
     )
@@ -106,7 +111,8 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
       row.enrollment
         ? tr('Two-step verification', 'İki adımlı doğrulama')
         : tr('Check your email', 'E-postanızı kontrol edin'),
-      `${retry ? '<p role="alert">' + tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.') + '</p>' : ''}<div>${help}</div>${form(c, '/verify' + (row.ticket ? '?id=' + row.ticket : row.plan ? '?plan=' + row.plan : ''), input('code', tr('Verification code', 'Doğrulama kodu'), '', `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`) + button(tr('Verify', 'Doğrula')))}${link(c, row.plan ? (row.register ? '/signup?plan=' : '/signin?plan=') + row.plan : '/signin' + (row.ticket ? '?ticket=' + row.ticket : ''), tr('Start again', 'Tekrar başla'))}`,
+      `${retry ? '<p role="alert">' + tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.') + '</p>' : ''}<div>${help}</div>${form(c, '/verify' + (row.ticket ? '?id=' + row.ticket : row.plan ? '?plan=' + row.plan : ''), input('code', tr('Verification code', 'Doğrulama kodu'), '', `autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`) + button(tr('Verify', 'Doğrula')))}${link(c, row.plan ? (row.register ? '/signup?plan=' : '/signin?plan=') + row.plan : '/signin' + (row.ticket ? '?ticket=' + row.ticket : ''), tr('Start again', 'Tekrar başla'))}` +
+        accessHelp(c, portal),
       undefined,
       true
     ),

@@ -28,11 +28,11 @@ export function resend(key: string): Delivery {
     return response.status === 429 || response.status >= 500 ? 'retry' : 'held';
   };
 }
-export async function deliver(store: Store, send: Delivery,preferAccess=true) {
+export async function deliver(store: Store, send: Delivery, preferAccess = true) {
   const { db } = store;
   const job = db.get<Letter>(
     `UPDATE letters SET attempts=attempts+1,due=? WHERE id=(SELECT id FROM letters WHERE state='queued' AND due<=? AND expires>? ORDER BY (kind='access')= ? DESC, due LIMIT 1) RETURNING *`,
-    [store.now + minute, store.now, store.now,Number(preferAccess)]
+    [store.now + minute, store.now, store.now, Number(preferAccess)]
   );
   if (!job) return 'idle';
   let state = 'held';
@@ -61,7 +61,12 @@ export async function deliver(store: Store, send: Delivery,preferAccess=true) {
   const allowed =
     job.kind === 'access'
       ? challenge?.email === to && !!challenge && (challenge.portal === 'management' || !!store.person(to!))
-      : job.kind === 'contact' && ticket && store.person(to!)?.roles.includes(ticket.role);
+      : job.kind === 'decision'
+        ? !!db.get(
+            "SELECT 1 FROM pages a JOIN principals p ON a.owner=p.id WHERE p.email=? AND a.id=? AND a.state IN ('active','changes') AND a.decision=?",
+            [to, job.reference.slice(0, 24), job.reference.slice(25)]
+          )
+        : job.kind === 'contact' && ticket && store.person(to!)?.roles.includes(ticket.role);
   if (!allowed) state = 'canceled';
   else {
     try {

@@ -1,0 +1,270 @@
+import type { Hono, Context } from 'hono';
+import { randomToken, safeEqualText } from '../lib/crypto.ts';
+import { PLANS, type Plan } from '../domain/plans.ts';
+import { escapeHtml as esc } from '../web/html.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  day,
+  email,
+  field,
+  form,
+  hidden,
+  input,
+  ip,
+  link,
+  minute,
+  page,
+  t,
+  url,
+  type Store,
+  type Actor,
+} from './core.ts';
+import { getPage, oneLine, type PageRecord } from './publication.ts';
+import { date, offers, revision, select } from './setup.ts';
+
+interface Campaign {
+  id: string;
+  label: string;
+  kind: 'days' | 'percent';
+  amount: number;
+  plan: Plan | null;
+  recipient: string | null;
+  starts: number;
+  ends: number;
+  maxUses: number;
+  maxPeople: number;
+  perPerson: number;
+  issuer: string;
+  revoked: number | null;
+}
+interface Grant {
+  quoteCents: number | null;
+  until: number;
+  at: number;
+  amount: number;
+  kind: Campaign['kind'];
+}
+function number(raw: string, max = 10000) {
+  check(/^[1-9]\d{0,4}$/u.test(raw) && Number(raw) <= max);
+  return Number(raw);
+}
+function utc(raw: string) {
+  const value = Date.parse(raw + 'Z');
+  check(Number.isFinite(value) && new Date(value).toISOString().slice(0, 16) === raw);
+  return value;
+}
+function fresh(user: Actor, store: Store) {
+  check(store.now - user.issued < 10 * minute, 401);
+}
+function summary(c: Context, r: Grant) {
+  const tr = t(c);
+  return r.kind === 'days'
+    ? `+${r.amount} ${tr('days of service • access until', 'gün kullanım • bitiş')} ${date(r.until)}`
+    : `${r.amount}% · ${tr('First monthly quote', 'İlk ay teklifi')} $${(r.quoteCents! / 100).toFixed(2)} · ${tr('No payment taken. No extension.', 'Ödeme alınmadı. Süre değişmedi.')}`;
+}
+export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
+  const tr = t(c),
+    applied = store.db.get<Grant>(
+      'SELECT g.*,p.kind,p.amount FROM grants g JOIN promotions p ON g.promotion=p.id WHERE domain=?',
+      [r.domain]
+    );
+  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${applied ? `<p>${date(applied.at)} · ${summary(c, applied)}</p>` : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` + form(c, '/redeem', revision(r) + input('code', tr('Promotion code', 'Kampanya kodu'), '', 'type="password" maxlength="64" required autocomplete="off"') + button(tr('Check offer', 'Teklifi incele'), 'preview'), user)}</section>`;
+}
+export function promotions(admin: Hono, management: Hono, store: Store) {
+  const { db } = store;
+  admin.get('/promotions', (c) => {
+    const user = account(c, store, 'admin'),
+      tr = t(c);
+    check(user.roles.includes('promotions'), 403);
+    const cursor = c.req.query('after') ?? '';
+    const count = (name: string, label: string) =>
+      input(name, label, '1', 'type="number" min="1" max="10000" required');
+    const create = `<details><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${form(c, '/promotions', input('label', tr('Internal name', 'İç kullanım adı')) + `<div class="grid">${select('kind', tr('Benefit', 'Avantaj'), { days: tr('Free days', 'Ücretsiz gün'), percent: tr('First month discount (%)', 'İlk ay indirimi (%)') })}${input('amount', tr('Days (1–365) or percent (1–100)', 'Gün (1–365) veya yüzde (1–100)'), '', 'type="number" min="1" max="365" required')}${select('plan', tr('Plan', 'Paket'), { '': tr('All', 'Tümü'), ...offers })}${input('recipient', tr('Only this email (optional)', 'Sadece bu e-posta (isteğe bağlı)'), '', 'type="email"')}${input('starts', tr('Valid from UTC', 'Başlangıç UTC'), '', 'type="datetime-local" required')}${input('ends', tr('Expires UTC', 'Bitiş UTC'), '', 'type="datetime-local" required')}${count('uses', tr('Total uses', 'Toplam kullanım'))}${count('people', tr('Distinct accounts', 'Farklı hesap sayısı'))}${count('per', tr('Uses per account', 'Hesap başına kullanım'))}</div>` + button(tr('Issue code', 'Kod üret'), 'issue'), user)}</details>`;
+    const campaigns = db.all<Campaign & { uses: number; people: number }>(
+      'SELECT p.*,count(g.domain) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN grants g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
+      [cursor]
+    );
+    return c.html(
+      page(
+        c,
+        'admin',
+        tr('Promotions', 'Kampanyalar'),
+        create +
+          campaigns
+            .slice(0, 50)
+            .map(
+              (p) =>
+                `<section><h2>${esc(p.label)}</h2><p>${p.amount}${p.kind === 'days' ? tr(' days', ' gün') : '%'} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ?? tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${p.revoked !== null ? tr('Revoked', 'İptal edildi') : p.ends <= store.now ? tr('Expired', 'Süresi doldu') : `<details><summary>${tr('Stop new redemptions', 'Yeni kullanımları durdur')}</summary>${form(c, '/promotions', hidden('id', p.id) + button(tr('Revoke permanently', 'Kalıcı olarak iptal et'), 'revoke', true), user)}</details>`}</section>`
+            )
+            .join('') +
+          (campaigns.length > 50 ? link(c, '/promotions?after=' + campaigns[49]!.id, tr('Next', 'Sonraki')) : ''),
+        user
+      )
+    );
+  });
+  admin.post('/promotions', async (c) => {
+    const f = await body(c),
+      user = account(c, store, 'admin', f),
+      action = field(f, 'action'),
+      tr = t(c);
+    check(user.roles.includes('promotions'), 403);
+    fresh(user, store);
+    store.limit('issue', user.id, 30);
+    if (action === 'revoke') {
+      const id = field(f, 'id');
+      db.transaction(() => {
+        check(
+          db.run('UPDATE promotions SET revoked=? WHERE id=? AND revoked IS NULL AND ends>?', [
+            store.now,
+            id,
+            store.now,
+          ]).changes,
+          409
+        );
+        store.event(user.id, 'revoke', id);
+      });
+      return c.redirect(url(c, '/promotions'), 303);
+    }
+    const kind = field(f, 'kind'),
+      offer = field(f, 'plan'),
+      recipient = field(f, 'recipient') ? email(field(f, 'recipient')) : null;
+    check(
+      action === 'issue' &&
+        ['days', 'percent'].includes(kind) &&
+        (!offer || Object.hasOwn(PLANS, offer)) &&
+        (!recipient || !store.person(recipient))
+    );
+    const amount = number(field(f, 'amount'), kind === 'percent' ? 100 : 365),
+      uses = number(field(f, 'uses')),
+      people = number(field(f, 'people')),
+      per = number(field(f, 'per'));
+    check(people <= uses && per <= uses && uses <= people * per && (!recipient || people === 1));
+    const starts = utc(field(f, 'starts')),
+      ends = utc(field(f, 'ends'));
+    check(starts < ends && ends > store.now && ends - starts <= 366 * day);
+    const code = 'UF-' + randomToken(24),
+      id = randomToken(18);
+    db.transaction(() => {
+      db.run('INSERT INTO promotions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)', [
+        id,
+        store.hash('code', code),
+        oneLine(field(f, 'label')),
+        kind,
+        amount,
+        offer || null,
+        recipient,
+        starts,
+        ends,
+        uses,
+        people,
+        per,
+        user.id,
+      ]);
+      store.event(user.id, 'issue', id);
+    });
+    return c.html(
+      page(
+        c,
+        'admin',
+        tr('Save this code now', 'Kodu şimdi kaydedin'),
+        `<section><p>${tr('Shown only once. Share securely with the intended recipient.', 'Yalnızca bir kez gösterilir. İlgili kişiye güvenli şekilde iletin.')}</p><code>${code}</code></section>` +
+          link(c, '/promotions', tr('All promotions', 'Tüm kampanyalar')),
+        user
+      ),
+      201
+    );
+  });
+  management.post('/redeem', async (c) => {
+    const f = await body(c, 2048),
+      user = account(c, store, 'management', f),
+      tr = t(c);
+    const id = field(f, 'id'),
+      action = field(f, 'action');
+    fresh(user, store);
+    store.limit('redeem', user.id, 12);
+    store.limit('redeem-ip', ip(c), 40);
+    const result = db.transaction(() => {
+      const { role, r, contract } = getPage(store, id, user, field(f, 'version'));
+      check(role === 'owner' && contract && !store.person(user.email), 403);
+      const preview = action === 'preview';
+      check(preview || action === 'apply');
+      const p = preview
+        ? db.get<Campaign>('SELECT * FROM promotions WHERE digest=?', [store.hash('code', field(f, 'code').trim())])
+        : db.get<Campaign>('SELECT * FROM promotions WHERE id=?', [field(f, 'promotion')]);
+      check(p);
+      const at = preview ? store.now : Number(field(f, 'at'));
+      const grant: Grant = {
+        at,
+        kind: p.kind,
+        amount: p.amount,
+        until: p.kind === 'days' ? Math.max(contract.until, at) + p.amount * day : contract.until,
+        quoteCents:
+          p.kind === 'percent' ? Math.round((PLANS[contract.plan].monthlyCents * (100 - p.amount)) / 100) : null,
+      };
+      const stamp = store.hash('apply', JSON.stringify([user.id, user.csrf, r.id, r.domain, p.id, grant]));
+      if (!preview) {
+        check(
+          Number.isSafeInteger(at) &&
+            at <= store.now &&
+            store.now - at < 5 * minute &&
+            safeEqualText(stamp, field(f, 'stamp')),
+          409
+        );
+      }
+      check(
+        !p.revoked &&
+          p.starts <= store.now &&
+          store.now < p.ends &&
+          (!p.plan || contract.plan === p.plan) &&
+          (!p.recipient || p.recipient === user.email)
+      );
+      check(!db.get('SELECT 1 FROM grants WHERE domain=?', [r.domain]), 409);
+      const totals = db.get<{ uses: number; people: number; mine: number }>(
+        'SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine FROM grants WHERE promotion=?',
+        [user.id, p.id]
+      )!;
+      check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
+      if (preview) return { r, p, grant, stamp };
+      db.run('INSERT INTO grants VALUES(?,?,?,?,?,?)', [
+        r.domain,
+        p.id,
+        user.id,
+        store.now,
+        grant.quoteCents,
+        grant.until,
+      ]);
+      db.run('UPDATE platforms SET until=? WHERE domain=?', [grant.until, r.domain]);
+      db.run("UPDATE pages SET version=version+1,dirty=1,updated=? WHERE domain=? AND state='active'", [
+        store.now,
+        r.domain,
+      ]);
+      store.event(user.id, 'redeem', p.id);
+      return null;
+    });
+    if (!result) return c.redirect(url(c, '/page?id=' + id + '&tab=term'), 303);
+    const { r, p, grant, stamp } = result;
+    return c.html(
+      page(
+        c,
+        'management',
+        tr('Confirm promotion', 'Kampanyayı doğrulayın'),
+        `<p>${r.domain} · ${summary(c, grant)}</p><p>${tr('This uses your one promotion for this platform.', 'Bu işlem platformun tek kampanya hakkını kullanır.')}</p>` +
+          form(
+            c,
+            '/redeem',
+            revision(r) +
+              hidden('promotion', p.id) +
+              hidden('stamp', stamp) +
+              hidden('at', grant.at) +
+              button(tr('Apply promotion', 'Kampanyayı uygula'), 'apply'),
+            user
+          ) +
+          link(c, '/page?id=' + id + '&tab=term', tr('Cancel', 'Vazgeç')),
+        user
+      )
+    );
+  });
+}
