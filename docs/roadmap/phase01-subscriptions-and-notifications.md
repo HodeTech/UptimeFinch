@@ -4,11 +4,13 @@
 
 **Outcome.** A visitor can follow a whole page or selected services, confirm their address, receive one appropriate update and stop future deliveries without an account. A publisher can explain the outcome for each event without seeing the subscriber list.
 
-**Starting point.** The packaged [reader](../../src/release/public.ts) displays manual updates. [Account mail](../../src/release/mail.ts) handles access and operations. The separate [consent](../../src/services/consent.ts), [delivery](../../src/services/delivery.ts) and [suppression](../../src/services/suppression.ts) implementations supply reusable behavior and tests. Integrate production paths through [the release build](../../scripts/package-release.mjs). Keep local identities, sinks and fixtures outside it.
+**21 December 2026 · Local engineering complete.** [Phase 01 evidence](../evidence/phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Packaged interface](../reference/delivery.md#release-package). All five checks cover the local release with intercepted transport. P1-UAT, P4-INCIDENT and P6-PRIVACY remain open.
+
+**Starting point at `6b5ea4a`.** The packaged [reader](../../src/release/public.ts) displays manual updates. [Account mail](../../src/release/mail.ts) handles access and operations. The separate [consent](../../src/services/consent.ts), [delivery](../../src/services/delivery.ts) and [suppression](../../src/services/suppression.ts) implementations supply reusable behavior and tests. Integrate production paths through [the release build](../../scripts/package-release.mjs). Keep local identities, sinks and fixtures outside it.
 
 ## Engineering contract
 
-These are proposed release interfaces. Follow the [shared conventions](current.md#technical-conventions). Extend [schema migrations](../../src/release/core.ts), [publication](../../src/release/publication.ts), [portal routing](../../src/release/app.ts), [worker scheduling](../../src/release/writer.ts), [edge routes](../../infra/release/uptimefinch.caddy) and [diagnostics](../../src/release/diagnostics.ts). Do not give the anonymous reader database or mail access.
+The following engineering contract records the phase requirements. Follow the [shared conventions](current.md#technical-conventions). Extend [schema migrations](../../src/release/core.ts), [publication](../../src/release/publication.ts), [portal routing](../../src/release/app.ts), [worker scheduling](../../src/release/writer.ts), [edge routes](../../infra/release/uptimefinch.caddy) and [diagnostics](../../src/release/diagnostics.ts). Do not give the anonymous reader database or mail access.
 
 **Request boundary.** Render a link to a controlled, dedicated subscription origin with a public page key and binding generation. Resolve the active tenant and page there, render the form and submit on that same origin. Keep the reader’s custom host free of write cookies. Add the origin to the deploy inventory, proxy, origin checks, CSP, production config validation and smoke tests. Keep subscription writes on the sole writer via a separate surface. For independent removal during writer outages use a separately durable withdrawal journal and stop all dispatch if current suppression cannot be checked. Reconcile the journal before resuming.
 
@@ -31,7 +33,7 @@ For a resolution or correction include earlier recipients only while their origi
 
 ### F01-01 · Freeze the release baseline and page identity
 
-- [ ] A service rename preserves consent, and a replacement or failed projection cannot trigger mail.
+- [x] A service rename preserves consent, and a replacement or failed projection cannot trigger mail.
 
 **Integration inputs** Pilot baseline · **Regression starting point** [release-workspace](../../tests/release-workspace.test.ts) · [publication](../../tests/publication.test.ts)
 
@@ -51,7 +53,7 @@ In parallel start the hosted comparison and custody work in [06](phase06-continu
 
 ### F01-02 · Enroll and verify
 
-- [ ] Only a confirmed, unexpired proof for the intended page activates one enrollment.
+- [x] Only a confirmed, unexpired proof for the intended page activates one enrollment.
 
 **Integration inputs** [F01-01](#f01-01--freeze-the-release-baseline-and-page-identity) · **Regression starting point** [journey-delivery](../../tests/journey-delivery.test.ts) · [release-contact](../../tests/release-contact.test.ts)
 
@@ -65,7 +67,7 @@ Persist pending and confirmed generations, policy, scope, proof expiry and times
 
 ### F01-03 · Preferences, unsubscribe and deletion
 
-- [ ] A withdrawal remains effective across retries, domain reuse and backup recovery.
+- [x] A withdrawal remains effective across retries, domain reuse and backup recovery.
 
 **Integration inputs** [F01-02](#f01-02--enroll-and-verify) · **Regression starting point** [delivery-recovery](../../tests/delivery-recovery.test.ts) · [journey-safeguards](../../tests/journey-safeguards.test.ts)
 
@@ -79,7 +81,7 @@ Reverify a new destination or wider scope. Apply reductions immediately. Provide
 
 ### F01-04 · Freeze the audience and run the delivery worker
 
-- [ ] An approved revision queues one eligible notice per matching enrollment and channel.
+- [x] An approved revision queues one eligible notice per matching enrollment and channel.
 
 **Integration inputs** [F01-03](#f01-03--preferences-unsubscribe-and-deletion) · **Regression starting point** [journey-delivery](../../tests/journey-delivery.test.ts) · [delivery-recovery](../../tests/delivery-recovery.test.ts)
 
@@ -93,7 +95,7 @@ Follow the [delivery ledger](../reference/delivery.md#delivery-ledger) for retry
 
 ### F01-05 · Provider feedback, quotas and reconciliation
 
-- [ ] Usage and feedback reconcile after provider failure, without duplicate sends.
+- [x] Usage and feedback reconcile after provider failure, without duplicate sends.
 
 **Integration inputs** [F01-04](#f01-04--freeze-the-audience-and-run-the-delivery-worker) · **Regression starting point** [delivery-recovery](../../tests/delivery-recovery.test.ts) · [commercial-agreements](../../tests/commercial-agreements.test.ts)
 

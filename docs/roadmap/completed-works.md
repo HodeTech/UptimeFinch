@@ -4,6 +4,17 @@
 
 **Through 21 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
+## Phase 01 · 21 December 2026
+
+[Local release evidence](../evidence/phase01-subscriptions.md) · [Five completed items](phase01-subscriptions-and-notifications.md) · [Recovery](../runbooks/delivery.md)
+
+| Step | Implementation → first review → fresh review | Observed outcome |
+| --- | --- | --- |
+| F01-01 | `2334718` → `767fa41` → `9097cef` | Scoped keys, generation changes, explicit approval, readback and interrupted projection recovery. |
+| F01-02–05 | `dee2f3d` → `554a009` → `7d6d024`, fixture corrections and tests through `d15a471` | Five-language enrollment, preferences, independent removal, bounded delivery, feedback, two-person decisions and metering in the package. |
+
+The controlled two-tenant run recorded two challenges, two applicable notices and one correction. No external effects. Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources). Owner acceptance and real sender qualification remain open.
+
 ## Packaged pilot and user experience
 
 | Delivered | Result and scope | Evidence |

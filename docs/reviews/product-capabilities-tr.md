@@ -1,6 +1,8 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**21 Aralık 2026 · development · uygulama sürümü `cb73af1`**
+**21 Aralık 2026 · development · İlk değerlendirme `cb73af1`, abonelik güncellemesi `a6b4395`**
+
+[Faz 01 yerel doğrulaması](../evidence/phase01-subscriptions.md) iki müşteride beş dilde kullanılabilen kayıt ve tercih yönetimini, yazıcı kapalıyken çıkışı ve bildirim kotasını kapsıyor. Gönderim yalnızca izinli sentetik adreslerle denendi. Aşağıdaki ilk değerlendirme ve öncelikler `cb73af1` sürümüne aittir. Özel kurulum değişmedi.
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Bir kesintiyi otomatik tespit etme, ilgili abonelere bildirme ve sonrasında ölçülmüş hizmet geçmişi gösterme zinciri henüz tamamlanmadı. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
@@ -30,8 +32,8 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 | Önerilen özellik | Launch | Team | Scale | Yayın paketindeki durum |
 | --- | --- | --- | --- | --- |
-| Doğrulanmış ziyaretçi aboneliği | 250 | 2.000 | 10.000 | Yok. Ziyaretçinin abone olma, tercih yönetme ve ayrılma akışı bağlı değil. |
-| Aylık abone e-postası | 1.500 | 10.000 | 60.000 | Yok. Hesap ve başvuru bildirimleri bu kapasiteyi karşılamıyor. |
+| Doğrulanmış ziyaretçi aboneliği | 250 | 2.000 | 10.000 | Yerel pakette sayfa veya hizmet seçimi, doğrulama, tercih yönetimi ve çıkış çalışıyor. |
+| Aylık abone e-postası | 1.500 | 10.000 | 60.000 | Yerel pakette doğrulama ve bildirim kabulü bir kez sayılıyor. Hesap ve başvuru e-postaları hariç. |
 | Otomatik HTTP kontrol hedefi | 3 | 8 | 25 | Yok. DNS sahiplik kontrolü hizmet sağlığı ölçmez. |
 | Toplu ölçüm serisi | 5 | 15 | 40 | Yok. Müşteri ölçümleri için canlı veri alımı ve gösterimi bağlı değil. |
 | Günlük ölçüm geçmişi | 90 gün | 90 gün | 90 gün | Yok. Ziyaretçinin gördüğü şerit elle yayımlanmış kayıtlardan oluşur. |

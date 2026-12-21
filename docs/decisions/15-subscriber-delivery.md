@@ -19,3 +19,11 @@ Reserve platform capacity and commit the attempt before I/O. A lost reply occupi
 A timestamp cannot order two actions at the same instant. A label cannot distinguish a replacement. A writer-only removal queue fails during a restore. A separate journal adds a failure mode and requires reconciliation across stores. Commit the restrictive decision first, tolerate repeated application and never assume an atomic commit across WAL databases. Keep public reads independent throughout. Reassess physical isolation, durable off-host copies, queue latency and paid providers at the [hosted gates](../roadmap/current.md#acceptance-register).
 
 Reviewed against ADR-03, ADR-04, ADR-13, ADR-14, the draft v1 and the continuity and delivery runbooks. This extends the packaged manual surface only. No v1, M1, BYOK or Portal producer change. Install the compatible reader and recovery tools first. Stop sending and enrollment on discrepancy. Preserve revocation and deletion, recheck receipts in quarantine and use a compatible corrective writer after new writes. An older checkpoint alone cannot restore authority.
+
+## Review outcome · 21 December 2026
+
+[Two implementation steps and four review rounds](../evidence/phase01-subscriptions.md) support the local design. The subscriber protocol is internal v1. The platform migrates through v4 and v5. A separate journal v1 is required. Hosted acceptance remains proposed.
+
+A journal commit precedes activation. Compare the writer's journal marker, latest recorded witness, revocation cursor, handoff token and pinned sending identity. A missed handoff across a restore blocks ordinary resumption. Keep a restricted connection between an accepted report and an active generation beyond short-lived transport metadata. Require uninterrupted matching permission from the original publication. Expire that connection on withdrawal. This allows a long incident to close without keeping the message body or reusing revoked consent.
+
+Adjustments require separate evidence and a new two-person decision. A late acceptance still counts once. The permanent cancellation continues to prohibit a repeat. These controls add a second durable store, per-attempt writes and reconciliation work. [Recovery](../runbooks/delivery.md#packaged-recovery) preserves independent removal while any ambiguity is investigated.

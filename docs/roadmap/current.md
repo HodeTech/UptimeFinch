@@ -1,17 +1,17 @@
 # UptimeFinch · Current work
 
-**21 December 2026 · Next action [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity).** Freeze the candidate, identify stable publication and service IDs and begin the packaged subscription journey. Local development in progress. Hosted acceptance remains open.
+**21 December 2026 · Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).** Register and approve measurement sources. Phase 01 passed locally with intercepted delivery. Hosted acceptance remains open.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deffered-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
-**2026-12-21 · Messaging · In progress from `6b5ea4a`.** F01-01 will rehearse v3 mapping and interrupted readback. F01-02–05 follow together with controlled transport and independent withdrawal. [Decision and rollback](../decisions/15-subscriber-delivery.md). P1-UAT still requires a promoted revision.
+**2026-12-21 · Messaging · Local review complete.** [Phase 01 evidence](../evidence/phase01-subscriptions.md) · [Decision and rollback](../decisions/15-subscriber-delivery.md). P1-UAT requires the exact promoted revision. The private pilot remains unchanged.
 
 ## Where we stand
 
 | Scope | Last recorded state | Pending action |
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
-| Development | S5/S6 reviewed locally through `cb73af1`, roadmap baseline at `273c9f3`. | New PR, hosted checks, coverage import, owner review and UAT of the exact candidate. |
+| Development | S5/S6 and [phase 01](../evidence/phase01-subscriptions.md) reviewed locally through `d15a471`. | New PR, hosted checks, coverage import, owner review and UAT of the exact candidate. |
 | Earlier implementations | Local monitoring, subscriber delivery, portfolio and payment scenarios have [separate evidence](completed-works.md). | Integrate and prove the behavior in the [actual package](../../scripts/package-release.mjs). A simulator or a former deployment cannot close a hosted requirement. |
 | Commercial acceptance | 19 open decisions across six evidence stages. | Keep subscription mail, paid access and customer opening under their own approvals. |
 
@@ -21,14 +21,14 @@ Each of the 40 work items has a completion test in its phase file. Review relate
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
-| [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 0/5 | **Next.** Verified preferences, withdrawal and delivery reconciliation. |
-| [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 0/6 | Planned. Two observers, incident alerts, archive, public JSON and revision feed. |
+| [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Local package verified](../evidence/phase01-subscriptions.md). Real dispatch held. |
+| [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 0/6 | **Next.** Two observers, incident alerts, archive, public JSON and revision feed. |
 | [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 0/5 | Planned. Logos, themes, templates, publication approval and timed maintenance. |
 | [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | Planned. Signup, activation, invitations, SSO, private pages, licenses, support and exit. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 0/5 | Planned. Catalog, sponsor and payment lifecycle with controlled transport. Seller and processor inputs pending. |
 | [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | Planned. Start comparisons early. External acceptance held pending evidence and authority. |
 
-**Parallel work.** Begin [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) issuer and recovery analysis, [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) offer decisions, [F05-03](phase05-billing-and-commercial-operations.md#f05-03--implement-checkout-and-event-reconciliation) provider discovery and [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements)–[F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) infrastructure preparation with phase 01. Follow stable contracts for independent work. Preserve the approved pilot while runtime selection is open. Re-estimate after comparison and UAT. [Older effort estimates](../evidence/pilot-register.md#original-pilot-estimates) describe a smaller scope.
+**Parallel work.** [Local discovery and dependencies](../evidence/phase01-subscriptions.md#parallel-discovery) cover [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) issuer and recovery analysis, [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) offer decisions, [F05-03](phase05-billing-and-commercial-operations.md#f05-03--implement-checkout-and-event-reconciliation) provider discovery and [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements)–[F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) infrastructure preparation. Follow stable contracts for independent work. Preserve the approved pilot while runtime selection is open. Re-estimate after comparison and UAT. [Older effort estimates](../evidence/pilot-register.md#original-pilot-estimates) describe a smaller scope.
 
 **Order of external evidence.** Hosted candidate → Relavium and first period → LearnStack and first period → provider sandbox → paid Team → wider availability. Engineering phase 05 does not wait for sandbox or settlement. [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) owns that decision after J15. A failed observation holds the affected decision and dependent stages. Within the hosted stage the register also holds later requirement groups behind the first incomplete group. Independent engineering may continue. The [offline register](../../src/journey/qualification.ts) preserves the original stage order and [runbook](../runbooks/journey.md#quality-and-release-evidence).
 
@@ -44,8 +44,8 @@ Proposed capacities from [offers](../../website/offers.mjs) and [domain plans](.
 | Services per page | 15 | 35 | 50 | Enforced |
 | Visitor languages | 5 | 5 | 5 | EN, TR, DE, FR, ES |
 | One trial per customer and platform | 15 days | 15 days | 15 days | First page approval today. Usable readiness in [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once). |
-| Verified subscriptions | 250 | 2,000 | 10,000 | Target in 01 |
-| Accepted subscriber emails per month | 1,500 | 10,000 | 60,000 | Target in 01 |
+| Verified subscriptions | 250 | 2,000 | 10,000 | Enforced in controlled qualification |
+| Accepted subscriber emails per month | 1,500 | 10,000 | 60,000 | Enforced in controlled qualification |
 | HTTPS targets / aggregate series | 3 / 5 | 8 / 15 | 25 / 40 | Target in 02 |
 | Daily measurements / editorial archive | 90 / 90 days | 90 / up to 365 days | 90 / up to 365 days | Target in 02 |
 
@@ -110,7 +110,7 @@ Each phase distinguishes the installed release, reference implementations and pr
 
 ### Migration and rollback sequence
 
-1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) currently ends at v3 and includes the [v2 schema](../../src/release/schema.ts). Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
+1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) now ends at [v5](../../src/release/subscribers/schema.ts) and includes the [v2 schema](../../src/release/schema.ts). Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
 2. Change [restore validation](../../src/release/validate.ts), [archive](../../infra/release/archive.py), [snapshot](../../infra/release/snapshot.py) and [recovery](../../infra/release/recover.py) checks with the new schema and file inventory. Test supported older snapshots in isolation. Reject unknown versions and unverified mappings. Stop on unmatched counts, conflicts or unresolved ownership.
 3. Prepare compatible readers and validators first. Backfill in resumable batches with effects disabled. Compare projected and stored results for two tenants. Enable one reviewed scope, check actual readback and recovery, then widen deliberately. The [package](../../scripts/package-release.mjs) builds writer, reader and offline validator separately and excludes tests, fixtures, scripts and `src/journey` dependencies.
 4. On mismatch stop the affected commands and workers. Before the first new write use only a build compatible with the actual schema. Afterwards prefer a compatible corrective build. Restore in quarantine if needed and reconcile later writes, withdrawals, revocations and external receipts before resumption. Record the last safe generation and independent release decision.

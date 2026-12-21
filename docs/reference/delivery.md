@@ -20,7 +20,43 @@ Every message identifies product, incident, stage, time, public link, preference
 
 Use a separately verified sending domain, provider authentication records, no attachments and a bounded plain-text alternative. Isolate staging with a local sink and no production permission. Set delivery pace below approved rolling daily and per-second quotas. Preserve unsubscribe capacity during spikes. A public feed is a second-product option for polling published revisions. Defer outbound webhooks and chat until destination proof, replay protection, recipient scope, rate limits and channel-specific revocation are tested. Internal responder alerts need their own independent channel.
 
+## Release package
+
+[ADR-15](../decisions/15-subscriber-delivery.md) · [Observed local results](../evidence/phase01-subscriptions.md) · [Delivery recovery](../runbooks/delivery.md#packaged-recovery)
+
+The public file contains a page alias, binding and optional enrollment link. It contains no visitor records or proof. Enrollment uses `https://subscribe.uptimefinch.com` with server-rendered forms and no portal login. An enabled page can offer English, Turkish, German, French and Spanish. The page's visible service labels are shared across languages. Only stable public keys cross the form boundary. There is no group entity in this release.
+
+### Browser protocol v1
+
+| Operation | Inputs and result |
+| --- | --- |
+| GET `/p/{alias}/subscribe` | Current `binding` and optional `lang`. A missing or retired claim returns 404. |
+| POST `/p/{alias}/requests` | Form fields `binding`, `email`, `mode`, repeated `key`, `incident` or `maintenance` set to `on`, `locale` and `policy=1`. Explicit `all` includes future services. `selected` requires at least one current key. Redirect to the generic receipt. |
+| GET then POST `/confirm` | A valid 24-hour challenge starts a ten-minute, action-specific browser context. A clean redirect strips the proof. Review the scope, then POST the form token. A scanner GET leaves membership unchanged. |
+| GET then POST `/preferences` | Present the action proof, then the form token and preference version. Reductions take effect immediately. Additions require a new email. For a changed destination remove the old enrollment and confirm the new one separately. |
+| GET then POST `/unsubscribe` or `/deletion` | An action proof scopes the session to one generation. The browser submits the form token. Repeated removal remains safe across re-enrollment. The mail client uses its distinct one-click proof and `List-Unsubscribe=One-Click`, receiving 204 after durable append. |
+
+Use the exact same origin for browser POST. Responses are private and uncached. Credential landings suppress referrers. Send neither proof nor address in locale links, diagnostics or access logs. Preserve valid choices on a 422. A superseded version or exhausted seat limit yields 409. An expired link yields 410. The network budget of ten enrollment requests per hour returns 429. The three challenges per page and folded address in a rolling day remain private. A journal outage returns 503. A successful removal receipt does not promise recall after handoff.
+
+### Qualification and callbacks
+
+Omitting `subscribers` in the [writer settings](../../src/release/core.ts) disables enrollment and subscriber dispatch. Use only a disposable isolated environment for the optional `qualification` mode. Configure a separate account, region, sender under `alerts.uptimefinch.com`, distinct gateway and callback credentials and two operations identities. Restrict `recipients` to at most 100 SHA-256 hex digests of folded synthetic addresses ending in `.invalid`. Choose a rate of 1–10 per second and daily cap of 1–60,000. The `paused` flag stops new requests and sending. Changing the sender identity requires reconciliation of existing suppression, receipts and proofs. Credential rotation alone leaves that identity unchanged.
+
+The [local gateway](../../src/release/subscribers/gateway.ts) uses a dedicated Unix socket at `/run/uf-subscriber/gateway.sock`. POST `/v1/email` carries a bearer credential and the intent as idempotency key. A successful HTTP 200 reply reports `accepted` with opaque message and UTC millisecond acceptance time, definitive `refused`, or `temporary` with optional minimum `retryAfter` in milliseconds. Ambiguous replies, including timeouts, become uncertain. The [interceptor](../../infra/release/check-subscriptions.mjs) lives outside the package.
+
+POST `/events` takes uncompressed JSON up to 8,192 bytes and requires `X-Event-Time` in UTC milliseconds within five minutes. `X-Event-Signature` is the hexadecimal HMAC-SHA256 of that timestamp, a dot and the exact JSON text using the callback key. The [feedback record](../../src/release/subscribers/ledger.ts) contains account, region, event, intent, attempt, target, message, kind, acceptedAt and at. Use opaque tags, never a raw destination. Accept kinds `accepted`, `delivered`, `soft`, `hard` and `complaint`. A matched or already applied receipt gets 200. An unmatched one gets 202, with its encrypted correlation evidence held for review. Repeat the same event with fresh authentication after reconciliation. A browser session supplies no callback authority.
+
+### Capacity, ordering and retention
+
+Each platform shares its seats and UTC monthly email allowance across pages. Count one verified enrollment per page and address on the active claim. Reserve one unit for each challenge or notice at attempt start. A definitive refusal frees the reservation. An uncertain attempt keeps it across month boundaries. A correlated acceptance charges its original UTC month once. `acceptedUsage` exposes domain, period and count for phase 05. Exclude account and inquiry email. No payment operation is connected.
+
+Select the earliest unfinished revision per page and advance in batches of 100. Rotate tenants for due work. A lease lasts one minute. A possible handoff blocks later work for that report and generation. At dispatch verify the actual public revision, binding, author, continuous scope, current language, removal capability and sender suppression. Missing translation holds until expiry. A manual correction requires a new explicit choice. See the [ledger rules](#delivery-ledger) for backoff and staleness.
+
+Expire challenges at 24 hours, browser contexts at ten minutes and rolling counters after their window. Clean terminal intent detail 30 days after expiry and feedback detail after 30 days. Keep only a keyed receipt match for late feedback for 90 days. Keep report matching keys with active consent, separate from transport detail. Erase the encrypted destination on applied withdrawal. Expire withdrawn consent and ordinary platform removal copies after 90 days. Unresolved reservations, pending privacy reviews and restricted independent suppression and withdrawal records require explicit disposition. Review the latter every 90 days. Follow the [retention proposal](../architecture/data.md#retention-proposal) before using any customer data.
+
 ## Local implementation and recovery
+
+The following sections describe the separate synthetic reference service and its archive commands. For the packaged writer follow [packaged recovery](../runbooks/delivery.md#packaged-recovery).
 
 The synthetic service accepts only test addresses. The local sink simulates handoff. No provider acceptance, billing or production delivery is implied.
 
