@@ -2,14 +2,14 @@
 
 **21 December 2026 · Next action [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity).** Freeze the candidate, identify stable publication and service IDs and begin the packaged subscription journey. This is a planning update. No new phase has been implemented or accepted.
 
-[Completed work](completed-works.md) · [Deferred findings](deffered-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
+[End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deffered-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
 ## Where we stand
 
 | Scope | Last recorded state | Pending action |
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
-| Development | S5/S6 reviewed locally through `cb73af1`, documentation at `12efe2a`. | New PR, hosted checks, coverage import, owner review and UAT of the exact candidate. |
+| Development | S5/S6 reviewed locally through `cb73af1`, roadmap baseline at `273c9f3`. | New PR, hosted checks, coverage import, owner review and UAT of the exact candidate. |
 | Earlier implementations | Local monitoring, subscriber delivery, portfolio and payment scenarios have [separate evidence](completed-works.md). | Integrate and prove the behavior in the [actual package](../../scripts/package-release.mjs). A simulator or a former deployment cannot close a hosted requirement. |
 | Commercial acceptance | 19 open decisions across six evidence stages. | Keep subscription mail, paid access and customer opening under their own approvals. |
 
@@ -28,7 +28,7 @@ Each of the 40 work items has a completion test in its phase file. Review relate
 
 **Parallel work.** Begin [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) issuer and recovery analysis, [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) offer decisions, [F05-03](phase05-billing-and-commercial-operations.md#f05-03--implement-checkout-and-event-reconciliation) provider discovery and [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements)–[F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) infrastructure preparation with phase 01. Follow stable contracts for independent work. Preserve the approved pilot while runtime selection is open. Re-estimate after comparison and UAT. [Older effort estimates](../evidence/pilot-register.md#original-pilot-estimates) describe a smaller scope.
 
-**Order of external evidence.** Hosted candidate → Relavium and first period → LearnStack and first period → provider sandbox → paid Team → wider availability. Engineering phase 05 does not wait for sandbox or settlement. [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) owns that decision after J15. A failed check holds only the affected work and its dependents. The [offline register](../../src/journey/qualification.ts) preserves the original stage order and [runbook](../runbooks/journey.md#quality-and-release-evidence).
+**Order of external evidence.** Hosted candidate → Relavium and first period → LearnStack and first period → provider sandbox → paid Team → wider availability. Engineering phase 05 does not wait for sandbox or settlement. [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) owns that decision after J15. A failed observation holds the affected decision and dependent stages. Within the hosted stage the register also holds later requirement groups behind the first incomplete group. Independent engineering may continue. The [offline register](../../src/journey/qualification.ts) preserves the original stage order and [runbook](../runbooks/journey.md#quality-and-release-evidence).
 
 ## Offer boundaries
 
@@ -47,7 +47,16 @@ Proposed capacities from [offers](../../website/offers.mjs) and [domain plans](.
 | HTTPS targets / aggregate series | 3 / 5 | 8 / 15 | 25 / 40 | Target in 02 |
 | Daily measurements / editorial archive | 90 / 90 days | 90 / up to 365 days | 90 / up to 365 days | Target in 02 |
 
-Keep proposed rows out of the hosted feature promises until verified. The existing activity strip shows manual reports. R14 feed, R15 private audiences and advanced branding now have explicit engineering work. Other expansion decisions have an owner at [F06-11](phase06-continuity-and-production-acceptance.md#f06-11--approve-each-offer-and-decide-extensions).
+| Proposed capability after qualification | Launch | Team | Scale | Gate |
+| --- | --- | --- | --- | --- |
+| Verified email, history, maintenance, current JSON and independent bulletin | Included | Included | Included | 01–03 and 06. V1 JSON has a narrower locale contract than HTML. |
+| Branding | Logo and palette | Shared theme and badge controls | Page variants | F03-01 |
+| Publishing | Authorized direct publish | Templates and approvals | Team plus scoped evidence export | F03-04 and F04-08 |
+| Feed and reporting | Basic publication outcome | Feed, usage and delivery reports | Team plus approved export | F02-06 and R14 |
+| SAML and restricted reader | No | No | Subject to R15, one private page within the ten | F04-05 |
+| Support | Published business hours | Prioritized, guided onboarding | Negotiated commitments | F04-07 and F06-11 |
+
+Use the [commercial proposal](../product/commercialization.md) for packaging and the five-language requirement above for visitor pages. F05-01 must reconcile the older bilingual wording with all five supported locales before a catalog is approved. A contract with fewer enabled visitor languages still requires complete copy for every enabled language. Keep proposed rows out of the hosted feature promises until verified. The existing activity strip shows manual reports. R14 feed, R15 private audiences and advanced branding now have explicit engineering work. Other expansion decisions have an owner at [F06-11](phase06-continuity-and-production-acceptance.md#f06-11--approve-each-offer-and-decide-extensions).
 
 ## Acceptance register
 
@@ -75,13 +84,42 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 | P7-TEAM | Open | Paid authority, J16 and actual economics | [F06-10](phase06-continuity-and-production-acceptance.md#f06-10--limited-paid-team-pilot) · Release owner |
 | P7-ROLLOUT | Open | Per-offer qualification, terms, support, signup and trial readbacks | [F06-11](phase06-continuity-and-production-acceptance.md#f06-11--approve-each-offer-and-decide-extensions) · Product |
 
+## Technical conventions
+
+### How to start a work item
+
+Each phase distinguishes the installed release, reference implementations and proposed changes. Names in a proposed record describe data that must survive a retry or restore. They do not assert an existing route, table or vendor. Check the linked sources at the chosen SHA. Resolve an incompatible accepted contract through a reviewed decision and versioned migration before activation.
+
+- **Integration inputs** name the minimum outputs for the full verification case. Design, local fixtures and supplier discovery can run earlier. Start F01-01, F04-01 and F06-01 from the pilot baseline. Follow the linked IDs to the exact prerequisite task. A dependency on an interface does not require its public launch.
+- **Regression starting point** links to the closest existing tests. Run a focused file with `node --disable-warning=ExperimentalWarning --import tsx --test tests/release-workspace.test.ts`, substituting the linked path. Add a failing test for the new operation, a packaged integration test and a negative case for another scope. A reference test alone cannot demonstrate the new behavior.
+- **Verification case** supplies a reproducible example. Exercise it with fixed clocks and synthetic actors. Record the input revision, observable result, persisted changes, number of external effects and post-recovery state. Apply the [common checks](#implementation-and-review) and phase exit criteria to the integrated result. Each checkbox describes one outcome. An external observation remains open in the [register](#acceptance-register) until separately verified.
+- **Progress** uses the phase table above and one line per active or blocked task here. Include ID, owner, state, starting SHA, missing input, next test, date and evidence link. When the task meets its checkbox, move its result to completed work and update the phase count. A hosted decision can still be open after the engineering task closes.
+
+### Shared operation rules
+
+| Boundary | Required implementation and review |
+| --- | --- |
+| Identity | Resolve authenticated principal, grant version, environment, organization, stable platform and page on the server. Narrow further by resource. Scope foreign keys, uniqueness, lookups, audit and jobs accordingly. Page and service identities survive renames. Host binding generation fences proofs, cache keys and publication. Never transfer authority by matching labels, addresses or aliases. |
+| Commands | Bind operation ID to actor, scope, action and normalized content. Recheck current authority before looking up a receipt. An identical retry returns that receipt. Reject different content under the same key. Compare expected revision on a new command. Commit state, immutable decision, receipt and pending effect together. A denied or conflicting attempt leaves business state unchanged. |
+| Effects | Claim by tenant, deadline and lease generation. Check current rights, state, scope and cancellation again. Perform network I/O outside the write transaction. Record a correlated result under the same lease or reconcile a late receipt. Hold ambiguous handoffs. Distinguish accepted work, externally confirmed outcome and independent readback in the UI and diagnostics. |
+| Values | Use an injected UTC clock, integer milliseconds internally and whole-second UTC `Z` timestamps where [v1](../reference/contracts.md#common-rules) requires them. Use inclusive start and exclusive end for service intervals. M1 cutoffs follow their explicit inclusive rules. Represent money in integer minor units with currency and approved rounding. Never sum currencies implicitly. |
+| Forms and APIs | Validate size, content type, origin, field set, structure and semantic scope on the server. Bind browser writes to session or action proof with request-forgery protection. Redirect successful forms to a safe receipt. Preserve safe input and focus the error summary on failure. Keep credentials and sensitive submissions out of URLs and logs. Use the [v1 error contract](../reference/contracts.md#failure-and-evolution) for v1 clients. Make retries explicit for 409/412 conflicts and 429/503 delays. |
+| Reads | Authorize before filters, counts and pagination. Use stable indexed ordering with an ID tiebreaker and bounded pages. Check current visibility, scope and generation on resume and download. Test empty, end, stale cursor, concurrent changes and inaccessible rows. Public projections contain only reviewed fields. Minimize audit data and apply the [retention rules](../architecture/data.md#retention-proposal). |
+
+### Migration and rollback sequence
+
+1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) currently ends at v3 and includes the [v2 schema](../../src/release/schema.ts). Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
+2. Change [restore validation](../../src/release/validate.ts), [archive](../../infra/release/archive.py), [snapshot](../../infra/release/snapshot.py) and [recovery](../../infra/release/recover.py) checks with the new schema and file inventory. Test supported older snapshots in isolation. Reject unknown versions and unverified mappings. Stop on unmatched counts, conflicts or unresolved ownership.
+3. Prepare compatible readers and validators first. Backfill in resumable batches with effects disabled. Compare projected and stored results for two tenants. Enable one reviewed scope, check actual readback and recovery, then widen deliberately. The [package](../../scripts/package-release.mjs) builds writer, reader and offline validator separately and excludes tests, fixtures, scripts and `src/journey` dependencies.
+4. On mismatch stop the affected commands and workers. Before the first new write use only a build compatible with the actual schema. Afterwards prefer a compatible corrective build. Restore in quarantine if needed and reconcile later writes, withdrawals, revocations and external receipts before resumption. Record the last safe generation and independent release decision.
+
 ## Implementation and review
 
 1. Select the earliest ready unchecked item in a phase. Record owner, starting revision, date, state and the next verifiable action here when execution begins. Group related rows in a reversible delivery. Split when rollback or external authority differs. Use [owner decisions](../reviews/owner.md) and [standards](../standards/README.md).
 2. On `development` review relevant contracts first. For a changed accepted decision write and review a successor ADR. Keep domain operations separate from storage and HTML, share typed server-rendered components, document versioned HTTP behavior and justify new dependencies against cost, maintenance, performance and recovery.
 3. Exercise success, denial, concurrent change, retry, rollback and an unaffected tenant. Check scoped roles, field visibility, redaction, query counts and [performance budgets](../architecture/operations.md#production-performance-budgets). Cover desktop, mobile, EN/TR portals, enabled visitor locales, keyboard, zoom, slow and no-script paths, validation and preserved input. Use synthetic data until the specific real effect is approved.
 4. Run `npm run check`, `npm run coverage`, `npm run check:ui` and `npm run check:release` as applicable. For website work run `node website/build.mjs` and `node --test website/check.mjs`. Verify the clean release with `npm run build:production` and `bash infra/release/verify.sh`. Record skipped checks and reasons. Commit the change, run an independent review, verify and commit fixes, then repeat with fresh reviewers. Validate the corrected revision before moving on.
-5. Check the phase row only for its stated outcome. Add a dated summary in [completed work](completed-works.md) and link the redacted [change record](../templates/change.md) under `docs/evidence/`. Keep hosted acceptance open until a [release record](../templates/release.md) identifies the revision, environment, scope, owner, independent reviewer, observations, expiry and reversal. Update the status and next action here in the same change. Route new out-of-phase findings to [deferred tasks](deffered-tasks.md).
+5. Check the phase row only for its stated outcome. Add a dated summary in [completed work](completed-works.md) and link the redacted [change record](../templates/change.md) under `docs/evidence/`. Keep hosted acceptance open until a [release record](../templates/release.md) identifies the revision, environment, scope, owner, independent reviewer, observations, expiry and reversal. Record R14–R16 separately in the [expanded scope](../evidence/verification.md#expanded-scope) decisions. The offline checklist covers R01–R13. Update the status and next action here in the same change. Route new out-of-phase findings to [deferred tasks](deffered-tasks.md).
 
 ## Traceability
 
