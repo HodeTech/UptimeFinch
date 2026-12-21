@@ -153,6 +153,38 @@ function budget(rate: number, burst: number, capacity: number) {
 }
 type Rendered = { html: string; tag: string };
 type Projection = { snapshot: Snapshot; views: Map<Language, Rendered> };
+function validItems(s: Snapshot) {
+  return (
+    Array.isArray(s.items) &&
+    s.items.length <= 80 &&
+    s.items.every(
+      (n) =>
+        n &&
+        Number.isSafeInteger(n.id) &&
+        n.id > 0 &&
+        kinds.includes(n.kind) &&
+        s.services.includes(n.service) &&
+        Number.isSafeInteger(n.at) &&
+        Number.isSafeInteger(n.edited) &&
+        n.edited >= n.at &&
+        s.languages.every((l) => typeof n.translations?.[l] === 'string' && !!n.translations[l]?.trim())
+    )
+  );
+}
+function validContent(s: Snapshot) {
+  return (
+    Number.isSafeInteger(s.version) &&
+    s.version > 0 &&
+    typeof s.title === 'string' &&
+    !!s.title.trim() &&
+    Array.isArray(s.services) &&
+    s.services.length > 0 &&
+    s.services.length <= 50 &&
+    new Set(s.services).size === s.services.length &&
+    s.services.every((v) => typeof v === 'string' && !!v.trim()) &&
+    validItems(s)
+  );
+}
 function snapshots(directory: string) {
   const cache = new Map<string, Promise<Projection>>();
   return async (host: string) => {
@@ -172,7 +204,9 @@ function snapshots(directory: string) {
           !Object.hasOwn(colors, snapshot.color) ||
           !Array.isArray(snapshot.languages) ||
           !snapshot.languages.includes(snapshot.primary) ||
-          !snapshot.languages.every((l) => locales.includes(l))
+          new Set(snapshot.languages).size !== snapshot.languages.length ||
+          !snapshot.languages.every((l) => locales.includes(l)) ||
+          !validContent(snapshot)
         )
           throw new Error('Invalid snapshot');
         return { snapshot, views: new Map<Language, Rendered>() };
@@ -190,6 +224,18 @@ const unavailable = {
   fr: 'État actuel inconnu',
   es: 'Estado actual desconocido',
 };
+function admittedHost(raw: string, hosts?: readonly string[]) {
+  const host = hostnameFromHostHeader(raw);
+  if (
+    !host ||
+    (raw.includes(':') && !raw.endsWith(':443')) ||
+    (hosts && !hosts.includes(host)) ||
+    !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(host) ||
+    host.length > 238
+  )
+    return;
+  return host;
+}
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[]) {
   const app = new Hono();
   const load = snapshots(directory),
@@ -208,15 +254,8 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
   });
   app.get('/', async (c) => {
     const raw = c.req.header('host') ?? new URL(c.req.url).host;
-    const host = hostnameFromHostHeader(raw);
-    if (
-      !host ||
-      (raw.includes(':') && !raw.endsWith(':443')) ||
-      (hosts && !hosts.includes(host)) ||
-      !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(host) ||
-      host.length > 238
-    )
-      return c.notFound();
+    const host = admittedHost(raw, hosts);
+    if (!host) return c.notFound();
     const now = Date.now();
     let client;
     try {

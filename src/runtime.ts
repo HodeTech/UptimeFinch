@@ -45,9 +45,10 @@ export function createRuntime(config: AppConfig) {
   function failure(envId: string, id: string, action: string, pageId?: string) {
     const key = `${envId}:${id}:${pageId ?? ''}`;
     if (config.clock() < (failures.get(key) ?? 0)) return;
+    const environmentType=envId?'environment':'registry';
     failures.set(key, config.clock() + 60_000);
     audit.record({ scope: envId ? { envId, pageId } : {}, actor: { type: 'system', id }, action,
-      targetType: pageId ? 'page' : envId ? 'environment' : 'registry', targetId: pageId || envId || 'registry', outcome: 'denied' }, 'registry');
+      targetType: pageId ? 'page' : environmentType, targetId: pageId || envId || 'registry', outcome: 'denied' }, 'registry');
   }
   function flushProjections(): void {
     const now = config.clock();

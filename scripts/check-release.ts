@@ -1,3 +1,4 @@
+import axe from 'axe-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
@@ -56,7 +57,9 @@ try {
     }
     if (
       surface === 'site' &&
-      /^\/(contact\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname)
+      /^\/(contact(?:-team)?\.html|pricing\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(
+        u.pathname
+      )
     ) {
       return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
     }
@@ -92,6 +95,19 @@ try {
         ))
     );
   };
+  let scans = 0;
+  const accessibility = async () => {
+    await page.evaluate(axe.source);
+    const violations = await page.evaluate(async () => {
+      const api = (globalThis as unknown as { axe: typeof axe }).axe;
+      const result = await api.run({
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      });
+      return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)]);
+    });
+    assert.deepEqual(violations, [], new URL(page.url()).pathname + ' ' + JSON.stringify(violations));
+    scans++;
+  };
   const submit = async (path: string, action = '') => {
     await Promise.all([
       page.waitForNavigation(),
@@ -108,6 +124,15 @@ try {
     assert.deepEqual(bad, []);
     await layout();
   };
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setScriptExecutionDisabled', { value: true });
+  await page.goto(origins.site + '/pricing.html');
+  await page.click('a[href="contact-team.html"]');
+  await page.waitForURL('**/contact-team.html');
+  assert.equal(await page.inputValue('[name=plan]'), 'team');
+  assert.equal(await page.inputValue('[name=subject]'), 'plans');
+  await client.send('Emulation.setScriptExecutionDisabled', { value: false });
+  await client.detach();
   await page.goto(origins.site + '/contact.html');
   await page.fill('[name=email]', 'customer@example.test');
   await page.fill('[name=message]', 'A question about prices');
@@ -143,6 +168,7 @@ try {
     await submit('/verify');
     await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
     await layout();
+    await accessibility();
     if (!admin) {
       await page.goto(origins.management + '/setup?lang=tr');
       await layout();
@@ -156,6 +182,11 @@ try {
       await page.locator('#contents:valid').waitFor();
       assert.deepEqual(JSON.parse(await page.inputValue('#contents')), JSON.parse(json));
       await submit('/setup', 'import');
+      for (const target of ['en', 'tr']) {
+        await submit('/setup?lang=' + target, 'import');
+        assert.equal(await page.getAttribute('html', 'lang'), target);
+        assert.deepEqual(JSON.parse(await page.locator('main [name=document]').inputValue()), JSON.parse(json));
+      }
       await submit('/setup', 'edit');
       await page.fill('[name=title]', 'Acme');
       await page.fill('[name=host]', 'status.example.com');
@@ -186,13 +217,15 @@ try {
       const correction = page.locator('form:has(button[value=correct])');
       await correction.locator('summary').click();
       await correction.locator('[name=text_es]').fill('Mantenimiento');
+      await correction.locator('[name=text_en]').fill('Maintenance window');
+      await correction.locator('[name=text_fr]').fill('Entretien');
       await submit('/manage', 'correct');
       for (const tab of ['design', 'team', 'term']) {
         await page.click('a[href*="tab=' + tab + '"]');
         await page.waitForURL((u) => u.searchParams.get('tab') === tab);
         await page.waitForLoadState('load');
         if (tab === 'design') {
-          await page.check('[name=show_es]');
+          for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
           await submit('/manage', 'settings');
         }
         await layout();
@@ -202,8 +235,19 @@ try {
       await page.goto('https://status.example.com/?lang=es');
       await layout();
       assert.match(await page.innerText('article'), /Mantenimiento/u);
-      await page.click('a[lang=de]');
-      assert.match(await page.innerText('article'), /Wartung/u);
+      await accessibility();
+      for (const [locale, label] of Object.entries({
+        de: 'Wartung',
+        en: 'Maintenance window',
+        fr: 'Entretien',
+        tr: 'Bakım',
+      })) {
+        await page.click('a[lang=' + locale + ']');
+        assert.equal(await page.getAttribute('html', 'lang'), locale);
+        assert.ok((await page.innerText('article')).includes(label));
+        await accessibility();
+        await layout();
+      }
     }
   }
   for (const width of [320, 1280]) {
@@ -216,11 +260,13 @@ try {
     ]) {
       await page.goto(path);
       await layout();
+      await accessibility();
       await page.keyboard.press('Tab');
       assert.ok(await page.evaluate('document.activeElement.matches(\'a[href="#main"]\')'));
     }
   }
   assert.deepEqual(bad, []);
+  console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
   await browser.close();

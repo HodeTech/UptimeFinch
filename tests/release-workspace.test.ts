@@ -106,9 +106,37 @@ test('strict setup, independent review, revalidation and platform terms survive 
   );
   const customer = await signIn('management', 'other@one.test');
   assert.equal((await customer.get('/page?id=' + id)).status, 403);
-  assert.equal((await approve(await apply('other.example.com', customer))).status, 409);
+  const blocked = await customer.post('/setup', {
+    action: 'import',
+    document: JSON.stringify({ ...setup, host: 'other.example.com' }),
+  });
+  assert.equal(blocked.status, 422);
+  assert.match(await blocked.text(), /existing platform owner/u);
   assert.equal(db.all('SELECT 1 FROM platforms').length, 1);
   assert.equal(getPage(store, id).contract?.trialEnd, store.now + 15 * day);
+});
+test('review captures one trial instant and a damaged setup cannot block withdrawal', async (t) => {
+  const { activate, store } = await workspace(t);
+  let instant = store.now;
+  Object.defineProperty(store, 'clock', { value: () => ++instant });
+  const id = await activate();
+  assert.equal(
+    store.db.get<{ duration: number }>(
+      'SELECT trialEnd-started AS duration FROM platforms JOIN trial_history USING(domain)'
+    )?.duration,
+    15 * day
+  );
+  const dir = mkdtempSync(tmpdir() + '/uf-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.ok(publishOne(store, dir));
+  const file = dir + '/' + setup.host + '.json';
+  assert.ok(readFileSync(file, 'utf8'));
+  store.db.run("UPDATE pages SET settings='{' WHERE id=?", [id]);
+  instant += 11 * minute;
+  store.config.prove = async () => false;
+  assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.ok(publishOne(store, dir));
+  assert.throws(() => readFileSync(file), { code: 'ENOENT' });
 });
 test('concurrent correction during DNS validation invalidates the old decision', async (t) => {
   const { apply, approve, owner, store } = await workspace(t);
@@ -150,6 +178,10 @@ test('permission checks, complete visible languages, atomic publication and inde
   }
   const file = dir + '/' + setup.host + '.json';
   writeFileSync(file, JSON.stringify({ ...JSON.parse(snapshot), languages: ['en', 'unknown'] }));
+  assert.equal((await read.request(url)).status, 503);
+  const partial = JSON.parse(snapshot);
+  delete partial.items[0].translations.tr;
+  writeFileSync(file, JSON.stringify(partial));
   assert.equal((await read.request(url)).status, 503);
   writeFileSync(file, snapshot);
   assert.equal((await read.request('https://other.example.com/')).status, 404);

@@ -5,7 +5,8 @@ set -euo pipefail
 [[ $("$1" --version) == v22.23.1 ]]
 here=$(cd "$(dirname "$0")" && pwd)
 for tool in caddy restic curl python3 sudo visudo ssh-keygen; do command -v "$tool" >/dev/null; done
-deploy_key=$(python3 -I "$here/deploy-key.py" "$2")
+[[ -f "$2" && ! -L "$2" ]]
+deploy_key=$(python3 -I "$here/deploy-key.py" < "$2")
 ssh-keygen -lf - <<< "$deploy_key" >/dev/null
 caddy adapt --config /etc/caddy/Caddyfile --validate | python3 -I "$here/check-admin.py"
 home=/var/lib/uf-deploy

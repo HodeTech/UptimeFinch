@@ -49,6 +49,15 @@ function parseSample(line: string, now: number) {
 }
 
 // Linux host counters only. Do not put account names, request data or process lists into samples.
+function sampleRates(prev:Sample,s:Sample,holds:Set<string>){
+  const {gap,ticks}=counterDelta(prev,s);
+  if(gap>interval+60_000) holds.add('sample-gap');
+  if(gap<interval-60_000 || ticks<1000){
+    holds.add('insufficient-sample');
+    return {wait:0,steal:0};
+  }
+  return {wait:(100*(s.wait-prev.wait))/ticks,steal:(100*(s.steal-prev.steal))/ticks};
+}
 export function summarizeWindow(input: string, now: number, baseline: boolean) {
   const rows = input.trim().split('\n');
   if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new Error('invalid sample set');
@@ -65,14 +74,9 @@ export function summarizeWindow(input: string, now: number, baseline: boolean) {
     const s = parseSample(line, now);
     first ??= s.at;
     if (prev) {
-      const { gap, ticks } = counterDelta(prev, s);
-      if (gap > interval + 60_000) holds.add('sample-gap');
-      // Require a full interval within the same one-minute tolerance and at least 0.1% precision.
-      if (gap < interval - 60_000 || ticks < 1000) holds.add('insufficient-sample');
-      else {
-        peakWait = Math.max(peakWait, (100 * (s.wait - prev.wait)) / ticks);
-        peakSteal = Math.max(peakSteal, (100 * (s.steal - prev.steal)) / ticks);
-      }
+      const rates=sampleRates(prev,s,holds);
+      peakWait=Math.max(peakWait,rates.wait);
+      peakSteal=Math.max(peakSteal,rates.steal);
     }
     available = Math.min(available, s.available);
     free = Math.min(free, s.free);

@@ -25,6 +25,15 @@ process.umask(0o077);
 const root = resolve('data/journey');
 const inbox = join(root, 'test-inbox');
 mkdirSync(inbox, { recursive: true, mode: 0o700 });
+function purgeInbox() {
+  for (const item of readdirSync(inbox, { withFileTypes: true })) {
+    if (!item.isFile() || !item.name.endsWith('.json')) continue;
+    const file = join(inbox, item.name);
+    const age = Date.now() - lstatSync(file).mtimeMs;
+    if (age > 600000 && (age > 30 * 86400000 || Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')), 'code')))
+      unlinkSync(file);
+  }
+}
 function privateKey(name: string) {
   const file = join(root, name + '.key');
   if (!existsSync(file)) {
@@ -138,13 +147,7 @@ if (action === 'sponsor') {
           nextPurge = Date.now() + 60000;
           ops.purge();
           desk.purge();
-          for (const item of readdirSync(inbox, { withFileTypes: true })) {
-            if (!item.isFile() || !item.name.endsWith('.json')) continue;
-            const file = join(inbox, item.name);
-            const age = Date.now() - lstatSync(file).mtimeMs;
-            if (age > 600000 && (age > 30 * 86400000 || Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')), 'code')))
-              unlinkSync(file);
-          }
+          purgeInbox();
         }
       }
     } catch {

@@ -35,7 +35,7 @@ def quarantine(db):
     db.execute("UPDATE letters SET state='held' WHERE state='queued'")
     db.execute("UPDATE letters SET payload=NULL")
     db.execute("UPDATE promotions SET revoked=unixepoch()*1000 WHERE revoked IS NULL")
-    db.execute("UPDATE pages SET verified=0,checked=0,dirty=1,retry=0")
+    db.execute("UPDATE pages SET verified=0,checked=0,dirty=(state='active'),retry=0")
     db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore','database',unixepoch()*1000)")
 
 

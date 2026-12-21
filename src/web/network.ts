@@ -9,7 +9,7 @@ export function networkKey(address: string) {
   const [head, tail] = new URL('https://[' + address + ']/').hostname.slice(1, -1).split('::');
   const left = head ? head.split(':') : [],
     right = tail ? tail.split(':') : [];
-  const words = [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right];
+  const words = [...left, ...Array.from({ length: 8 - left.length - right.length }, () => '0'), ...right];
   if (words.slice(0, 6).join(':') === '0:0:0:0:0:ffff')
     return words
       .slice(6)

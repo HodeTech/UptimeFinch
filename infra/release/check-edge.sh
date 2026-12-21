@@ -33,7 +33,7 @@ import {randomBytes} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 const key=()=>randomBytes(32).toString('base64url');
 writeFileSync('/tmp/credentials/production.json',JSON.stringify({secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review'],factor:'B'.repeat(32)}]}));
-writeFileSync('/tmp/public/status.example.com.json',JSON.stringify({host:'status.example.com',title:'Offline',color:'forest',primary:'fr',languages:['fr'],services:['API'],items:[],expires:Date.now()+60000}));
+writeFileSync('/tmp/public/status.example.com.json',JSON.stringify({host:'status.example.com',title:'Offline',version:1,color:'forest',primary:'fr',languages:['fr'],services:['API'],items:[],expires:Date.now()+60000}));
 JS
 chown 1201:1303 /tmp/public/status.example.com.json
 chmod 0640 /tmp/public/status.example.com.json

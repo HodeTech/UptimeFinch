@@ -1,5 +1,5 @@
 import { livePages,sample } from './release.mjs';
-import { cpSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { icon } from './icons.mjs';
@@ -48,12 +48,15 @@ const approvedAssets=[
 ];
 for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js']) {
   if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
-  cpSync(file, `${destination}/${file}`);
+  const copy=`${destination}/${file}`;
+  cpSync(file,copy);
+  chmodSync(copy,0o644);
+  utimesSync(copy,946684800,946684800);
 }
 
 rmSync(`${destination}/assets/uptimefinch-brand.zip`, { force: true });
-execFileSync('/usr/bin/zip', ['-q', '-X', '-r', 'uptimefinch-brand.zip', 'brand', 'fonts'], {
-  cwd: destination+'/assets', env: { LC_ALL: 'C' },
+execFileSync('/usr/bin/zip', ['-q','-X','-0','uptimefinch-brand.zip', ...approvedAssets.filter(path=>/^assets\/(?:brand|fonts)\//u.test(path)).map(path=>path.slice(7)).sort()], {
+  cwd: destination+'/assets', env: { LC_ALL: 'C',TZ:'UTC' },
 });
 
 const links = tr => ({
@@ -66,7 +69,11 @@ const links = tr => ({
   brand: tr ? 'marka.html' : 'brand.html',
 });
 
-function header(t, tr, page) {
+function destinationFor(tr,page,selected) {
+  const file=links(tr)[page];
+  return selected ? file.replace('.html','-'+selected+'.html') : file;
+}
+function header(t, tr, page,selected) {
   const urls = links(tr);
   const root = page === 'home' ? '' : urls.home;
   const nav = [
@@ -88,7 +95,7 @@ function header(t, tr, page) {
       <details class="language">
         <summary aria-label="${t('Language, English', 'Dil, Türkçe')}">${icon('globe')}${tr ? 'TR' : 'EN'}${icon('chevron')}</summary>
         <div class="options">
-          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${links(turkish)[page]}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
+          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
       ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
@@ -159,13 +166,15 @@ function landing(t, urls) {
 
 const renderers = { home: landing, why, pricing, faq: faqPage, contact: contactPage, brand: identity };
 
-function render(tr, page) {
+function render(tr, page,selected) {
   const t = (en, turkish) => tr ? turkish : en;
   const lang = t('en','tr');
   const urls = links(tr);
   const plan = plans.find(({ id }) => id === page);
   urls.local = journey;
   urls.release = release;
+  urls.selected = selected;
+  urls.invite = id=>destinationFor(tr,'contact',id);
   if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
@@ -209,7 +218,7 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
-  ${header(t,tr,page)}
+  ${header(t,tr,page,selected)}
   ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
@@ -232,5 +241,10 @@ for (const tr of [false, true]) {
     const html = render(tr, page);
     if (release && /\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
     writeFileSync(`${destination}/${file}`, html);
+    if (release && page==='contact') {
+      for (const {id} of plans) {
+        writeFileSync(`${destination}/${destinationFor(tr,page,id)}`,render(tr,page,id));
+      }
+    }
   }
 }

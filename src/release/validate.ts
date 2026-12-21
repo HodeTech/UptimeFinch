@@ -2,12 +2,14 @@ import { readFileSync, lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { verifyMigrations } from '../db/database.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
-import { check, productionStaff, Store, migrationsForRelease, type Settings } from './core.ts';
+import { check, productionSettings, Store, migrationsForRelease, type Settings } from './core.ts';
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
-const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 6) as Settings;
-productionStaff(config.staff);
+const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 6) as Settings & {
+  mailKey: string;
+};
+productionSettings(config);
 const key = new Store(':memory:', config);
 const file = 'platform.sqlite';
 check(lstatSync(file).isFile());
@@ -25,14 +27,14 @@ try {
   check(
     !db
       .prepare(
-        "SELECT 1 FROM pages p LEFT JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND (a.owner IS NOT p.owner OR json_extract(p.settings,'$.host') IS NOT p.host OR json_extract(p.settings,'$.plan') IS NOT a.plan)"
+        "SELECT 1 FROM pages p LEFT JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND (a.owner IS NOT p.owner OR substr(p.host,-length(p.domain)-1)<>'.'||p.domain OR json_extract(p.settings,'$.host') IS NOT p.host OR json_extract(p.settings,'$.plan') IS NOT a.plan)"
       )
       .get()
   );
   check(
     !db
       .prepare(
-        'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain WHERE t.started IS NULL OR a.trialEnd<>t.started+1296000000'
+        'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain LEFT JOIN grants g ON g.domain=a.domain WHERE a.until<>COALESCE(g.until,a.trialEnd) OR t.started IS NULL OR a.trialEnd<>t.started+1296000000'
       )
       .get()
   );

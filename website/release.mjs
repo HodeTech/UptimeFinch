@@ -68,16 +68,44 @@ function pricing(t, urls) {
       t(`Services per page · ${components}`, `Sayfa başına hizmet · ${components}`),
       'EN · TR · DE · FR · ES',
     ];
+    const list = features.map((text) => `<li>${icon('check')}${text}</li>`).join('');
     return `<article class="tier tier-${id}" id="${id}"><h2>${name}</h2><div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
-    <ul>${features.map((text) => `<li>${icon('check')}${text}</li>`).join('')}</ul><a href="${urls.contact}?plan=${id}" class="button">${t('Request an invite', 'Davet iste')} · ${name}</a></article>`;
+    <ul>${list}</ul><a href="${urls.invite(id)}" class="button">${t('Request an invite', 'Davet iste')} · ${name}</a></article>`;
   });
   return `<main id="main">${intro(t('Pilot pricing', 'Pilot fiyatları'), scope(t))}<div class="wrap inset"><div class="trial-strip"><strong>${t('Indicative pricing in USD', 'USD cinsinden önerilen fiyatlar')}</strong><p>${trial(t)}</p></div><div class="tiers">${cards.join('')}</div></div>${questions(t)}${closing(t, urls, false)}</main>`;
+}
+function why(t, urls) {
+  const reasons = [
+    [
+      t('A familiar address', 'Tanıdık bir adres'),
+      t(
+        'Give customers one address on your domain to bookmark. Visitors can read updates without an account.',
+        'Müşterilerinize kendi alan adınızda kaydedebilecekleri tek bir adres verin. Ziyaretçiler hesap açmadan duyuruları okuyabilir.'
+      ),
+    ],
+    [
+      t('One update for every audience', 'Her dilde eksiksiz bilgi'),
+      t(
+        'Choose the languages you support. Before publication we check that your team has supplied each translation.',
+        'Desteklediğiniz dilleri seçin. Yayın öncesinde ekibinizin her dil için metin girdiğini kontrol ederiz.'
+      ),
+    ],
+    [
+      t('Clear responsibility', 'Belirli yetkiler'),
+      t(
+        'Assign publishing roles and let other teammates follow along with read-only access.',
+        'Yayın rollerini atayın. Diğer ekip üyeleriniz değişiklikleri salt okuma erişimiyle izleyebilir.'
+      ),
+    ],
+  ];
+  const sections = reasons.map(([title, text]) => `<h2>${title}</h2><p>${text}</p>`).join('');
+  return `<main id="main">${intro(t('One place for updates', 'Tüm duyurular tek yerde'), scope(t))}<section class="wrap inset pilot">${sections}</section>${closing(t, urls)}</main>`;
 }
 function guide(t, urls, title) {
   return `<main id="main">${intro(title, t('Share service updates on your own domain in up to five languages. Each visitor sees the latest message from your team.', 'Kendi alan adınızda beş dile kadar hizmet duyuruları paylaşın. Ziyaretçileriniz ekibinizin son açıklamalarını görsün.'))}${questions(t)}${closing(t, urls)}</main>`;
 }
 export const livePages = {
   pricing,
-  why: (t, urls) => guide(t, urls, t('One place for updates', 'Tüm duyurular tek yerde')),
+  why,
   faq: (t, urls) => guide(t, urls, t('Common questions', 'Sık sorulan sorular')),
 };

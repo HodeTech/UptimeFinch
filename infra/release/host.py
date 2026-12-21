@@ -12,10 +12,11 @@ import sys
 lib = Path(__file__).resolve().parent
 release = Path("/opt/uptimefinch/current")
 private = ("production.json", "hosts.json", "backup.env", "Caddyfile")
+approved_name = "approved.caddy"
 files = {
     "staff-ca.pem": Path("/etc/uptimefinch/staff-ca.pem"),
     "uptimefinch.caddy": Path("/etc/uptimefinch/uptimefinch.caddy"),
-    "approved.caddy": Path("/etc/uptimefinch/sites/approved.caddy"),
+    approved_name: Path("/etc/uptimefinch/sites/approved.caddy"),
     "uf-activate": Path("/usr/local/sbin/uf-activate"),
     **{name: release / name for name in ("REVISION", "SCHEMA", "SHA256SUMS")},
 }
@@ -32,7 +33,7 @@ manifest = host / "inventory.json"
 
 
 def digest(path):
-    if path.is_symlink() or not path.is_file() or (not path.stat().st_size and path.name != "approved.caddy"):
+    if path.is_symlink() or not path.is_file() or (not path.stat().st_size and path.name != approved_name):
         raise ValueError("Expected a regular host file")
     with path.open("rb") as src:
         return hashlib.file_digest(src, "sha256").hexdigest()
@@ -70,7 +71,7 @@ for name in ("REVISION", "SCHEMA", "SHA256SUMS"):
         raise ValueError("Install the trusted release matching the backup before validation")
 with (host / "hosts.json").open("rb") as approved:
     generated = subprocess.check_output([sys.executable, "-I", lib / "admit.py"], stdin=approved)
-if generated != (host / "approved.caddy").read_bytes():
+if generated != (host / approved_name).read_bytes():
     raise ValueError("Restored customer routes do not match the approved hosts")
 if sys.argv[1] == "capture":
     # Catch mispaired keys or a concurrent incompatible rollout before advancing backup freshness.

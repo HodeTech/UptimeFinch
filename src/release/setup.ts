@@ -44,9 +44,18 @@ export function select(key: string, label: string, choices: Record<string, strin
     .join('')}</select></label>`;
 }
 export const offers = Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, v.name]));
+function colorNames(c: Context) {
+  const tr = t(c);
+  return {
+    forest: tr('Forest', 'Orman'),
+    ocean: tr('Ocean', 'Okyanus'),
+    plum: tr('Plum', 'Erik'),
+    graphite: tr('Graphite', 'Grafit'),
+  };
+}
 export function editor(c: Context, s: Setup, active = false) {
   const tr = t(c);
-  return `<section><h2>${tr('1 · Page identity', '1 · Sayfa kimliği')}</h2><div class="grid">${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}${active ? hidden('host', s.host) + hidden('plan', s.plan) : input('host', tr('Public address', 'Yayın adresi'), s.host, 'required placeholder="status.example.com" maxlength="238"') + select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent', 'Vurgu rengi'), { forest: tr('Forest', 'Orman'), ocean: tr('Ocean', 'Okyanus'), plum: tr('Plum', 'Erik'), graphite: tr('Graphite', 'Grafit') }, s.color)}</div>
+  return `<section><h2>${tr('1 · Page identity', '1 · Sayfa kimliği')}</h2><div class="grid">${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}${active ? hidden('host', s.host) + hidden('plan', s.plan) : input('host', tr('Public address', 'Yayın adresi'), s.host, 'required placeholder="status.example.com" maxlength="238"') + select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent', 'Vurgu rengi'), colorNames(c), s.color)}</div>
  <h2>${tr('2 · Languages', '2 · Diller')}</h2><fieldset><legend>${tr('Show translations for', 'Ziyaretçilerin seçebileceği diller')}</legend><div class="row">${locales.map((k) => `<label><input type="checkbox" name="show_${k}" ${s.languages.includes(k) ? 'checked' : ''}> ${languages[k]}</label>`).join('')}</div></fieldset>
  ${select('primary', tr('Default • include it above', 'Varsayılan • yukarıda da işaretleyin'), languages, s.primary)}
  <h2>${tr('3 · Services', '3 · Hizmetler')}</h2><label>${tr('One public service name per line', 'Her satıra bir hizmet adı')}<textarea name="services" rows="4" maxlength="3300" required>${esc(s.services.join('\n'))}</textarea></label>
@@ -56,28 +65,39 @@ export function editor(c: Context, s: Setup, active = false) {
    .map((p) => p.name + ' ' + p.components)
    .join(' · ')}</small></section>`;
 }
-export function details(s: Setup) {
-  return `<section><h2>${esc(s.title)}</h2><p>${esc(s.host)} · ${PLANS[s.plan].name} · ${esc(s.color)}</p><p>${s.languages.map((l) => languages[l] + (s.primary === l ? ' ★' : '')).join(' · ')}</p><ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
+export function details(c: Context, s: Setup) {
+  return `<section><h2>${esc(s.title)}</h2><p>${esc(s.host)} · ${PLANS[s.plan].name} · ${esc(colorNames(c)[s.color])}</p><p>${s.languages.map((l) => languages[l] + (s.primary === l ? ' ★' : '')).join(' · ')}</p><ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
 }
 export function dns(c: Context, r: PageRecord) {
   const tr = t(c);
   return `<section><h2>${tr('Verify ownership', 'Sahipliği doğrulayın')}</h2><p>${tr('Add both records in DNS. Keep them in place. Ask the operator to activate HTTPS before approval.', 'İki DNS kaydını ekleyin ve yayında tutun. Onay öncesi operatörden HTTPS etkinleştirmesini isteyin.')}</p><pre>TXT     ${recordName(r.domain)}\n        ${r.proof}\nCNAME   ${r.host}\n        edge.uptimefinch.com</pre></section>`;
 }
-function start(c: Context, user: Actor, s: Setup, id: string, version: string, error = '', draft?: string) {
+function start(
+  store: Store,
+  c: Context,
+  user: Actor,
+  s: Setup,
+  id: string,
+  version: string,
+  error = '',
+  draft?: string
+) {
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
+  const invited = store.config.customers?.find((x) => x.email === user.email)?.domain;
+  const exampleHost = invited ? 'status.' + invited : 'status.example.com';
   const example = error
     ? {
         version: 1,
         title: 'Acme',
-        host: 'status.example.com',
+        host: exampleHost,
         plan: s.plan,
         color: 'forest',
         languages: ['en'],
         primary: 'en',
         services: ['API'],
       }
-    : { ...s, title: s.title || 'Acme', host: s.host || 'status.example.com' };
+    : { ...s, title: s.title || 'Acme', host: s.host || exampleHost };
   const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document"  required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
@@ -96,15 +116,21 @@ function start(c: Context, user: Actor, s: Setup, id: string, version: string, e
 }
 function planConflict(c: Context, store: Store, owner: string, s: Setup, domain: string, review = false) {
   const term = store.db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [domain]);
-  if (!term) return '';
   const tr = t(c);
-  if (term.owner !== owner)
+  if (
+    (term && term.owner !== owner) ||
+    store.db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, owner])
+  )
     return review
       ? tr(
           'Domain belongs to another account. Request a correction.',
           'Alan adı başka bir hesaba ait. Düzeltme isteyin.'
         )
-      : '';
+      : tr(
+          'Ask the existing platform owner to add this page. Leave DNS records unchanged.',
+          'Bu sayfayı mevcut platform sahibinin eklemesini isteyin. DNS kayıtlarını değiştirmeyin.'
+        );
+  if (!term) return '';
   const name = PLANS[term.plan].name;
   if (term.until <= store.now)
     return tr('Renew service before adding a page.', 'Sayfa eklemeden önce hizmeti yenileyin.');
@@ -149,8 +175,7 @@ function namespace(store: Store, address: string, host: string, root: string) {
         x.email === address && (x.domain === root || x.domain.endsWith('.' + root)) && host.endsWith('.' + x.domain)
     )
     .sort((a, b) => b.domain.length - a.domain.length)[0];
-  check(scope, 403);
-  return scope.domain;
+  return scope?.domain;
 }
 function trialKey(store: Store, address: string, r: PageRecord) {
   const matches = store.config.customers?.filter((x) => x.email === address && x.domain === r.domain);
@@ -199,6 +224,38 @@ function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: strin
   store.event(user.id, 'review_vote', r.id);
   return !!previous;
 }
+function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) {
+  const tr = t(c);
+  try {
+    clean(field(f, 'reason'), 500, 4);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status !== 422) throw error;
+    return c.html(
+      page(
+        c,
+        'admin',
+        tr('Request changes', 'Düzeltme iste'),
+        details(c, JSON.parse(r.settings)) +
+          `<p role="alert" id="reason-error">${tr('Write 4–500 characters.', '4–500 karakter yazın.')}</p>` +
+          form(
+            c,
+            '/reviews',
+            revision(r) +
+              input(
+                'reason',
+                tr('Reason', 'Neden'),
+                field(f, 'reason'),
+                'required autofocus minlength="4" maxlength="500" aria-invalid="true" aria-describedby="reason-error"'
+              ) +
+              button(tr('Request changes', 'Düzeltme iste'), 'changes'),
+            user
+          ),
+        user
+      ),
+      422
+    );
+  }
+}
 export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/ui/import.js', (c) =>
@@ -217,9 +274,10 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     if (id) {
       const { r, settings, role } = getPage(store, id, user);
       check(role === 'owner' && r.state !== 'active', 403);
-      return start(c, user, settings, id, String(r.version));
+      return start(store, c, user, settings, id, String(r.version));
     }
     return start(
+      store,
       c,
       user,
       {
@@ -255,6 +313,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       if (!(e instanceof AppError)) throw e;
       const key = e.detail?.key;
       return start(
+        store,
         c,
         user,
         setupDraft(c, f, user),
@@ -266,9 +325,21 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     }
     const { settings: s } = config;
     const domain = namespace(store, user.email, s.host, config.domain);
+    if (!domain)
+      return start(
+        store,
+        c,
+        user,
+        s,
+        id,
+        version,
+        tr('Use a subdomain of the domain in your invitation.', 'Davetinizdeki alan adının bir alt alanını kullanın.'),
+        action === 'import' ? field(f, 'document') : undefined
+      );
     const conflict = planConflict(c, store, user.id, s, domain);
-    if (conflict) return start(c, user, s, id, version, conflict);
-    if (action === 'edit') return start(c, user, s, id, version);
+    if (conflict)
+      return start(store, c, user, s, id, version, conflict, action === 'import' ? field(f, 'document') : undefined);
+    if (action === 'edit') return start(store, c, user, s, id, version);
     const document = JSON.stringify(s),
       stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
     if (action === 'preview' || action === 'import') {
@@ -277,7 +348,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           c,
           'management',
           tr('Review your application', 'Başvurunuzu inceleyin'),
-          details(s) +
+          details(c, s) +
             form(
               c,
               '/setup',
@@ -289,7 +360,9 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                 button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
               user
             ),
-          user
+          user,
+          false,
+          `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
         )
       );
     }
@@ -297,6 +370,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     store.limit('submission', user.id, 15);
     const key = id || randomToken(18);
     db.transaction(() => {
+      check(!db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, user.id]), 409);
       check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
       const proof =
         db.get<{ proof: string }>('SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1', [
@@ -355,13 +429,20 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     }
     const { r, settings } = getPage(store, id);
     const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
+    const voteStatus = db.get('SELECT 1 FROM approvals WHERE page=? AND version=? AND at>?', [
+      r.id,
+      r.version,
+      store.now - 10 * minute,
+    ])
+      ? tr('First approval received.', 'İlk onay alındı.')
+      : '';
     return c.html(
       page(
         c,
         'admin',
         tr('Review application', 'Başvuruyu inceleyin'),
         `<p>${esc(owner.email)} · ${date(r.updated)} · v${r.version}</p>` +
-          details(settings) +
+          details(c, settings) +
           dns(c, r) +
           (r.state === 'submitted'
             ? form(
@@ -370,7 +451,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                 revision(r) +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
                   button(tr('Record approval', 'Onay ver'), 'approve') +
-                  `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${db.get('SELECT 1 FROM approvals WHERE page=? AND version=? AND at>?', [r.id, r.version, store.now - 10 * minute]) ? tr('First approval received.', 'İlk onay alındı.') : ''}</p>`,
+                  `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
                 user
               ) +
               form(
@@ -405,35 +486,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     check(mailbox(owner.email) !== mailbox(user.email), 403);
     check(store.now - user.issued < 10 * minute, 401);
     if (action === 'changes') {
-      try {
-        clean(field(f, 'reason'), 500, 4);
-      } catch (error) {
-        if (!(error instanceof AppError) || error.status !== 422) throw error;
-        return c.html(
-          page(
-            c,
-            'admin',
-            tr('Request changes', 'Düzeltme iste'),
-            details(JSON.parse(r.settings)) +
-              `<p role="alert" id="reason-error">${tr('Write 4–500 characters.', '4–500 karakter yazın.')}</p>` +
-              form(
-                c,
-                '/reviews',
-                revision(r) +
-                  input(
-                    'reason',
-                    tr('Reason', 'Neden'),
-                    field(f, 'reason'),
-                    'required autofocus minlength="4" maxlength="500" aria-invalid="true" aria-describedby="reason-error"'
-                  ) +
-                  button(tr('Request changes', 'Düzeltme iste'), 'changes'),
-                user
-              ),
-            user
-          ),
-          422
-        );
-      }
+      const invalid = correction(c, r, user, f);
+      if (invalid) return invalid;
     }
     if (action !== 'changes') {
       check(['approve', 'check'].includes(action));
@@ -473,13 +527,14 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         const lineage = trialKey(store, owner.email, r);
         if (!recordApproval(store, user, r, lineage)) return;
         const term = db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [r.domain]);
-        const until = store.now + 15 * day;
+        const started = store.now;
+        const until = started + 15 * day;
         if (term) {
           check(term.owner === r.owner && term.plan === settings.plan && term.until > store.now, 409);
           check(db.get('SELECT 1 FROM trial_history WHERE domain=? AND lineage=?', [r.domain, lineage]), 409);
         } else {
           check(!db.get('SELECT 1 FROM trial_history WHERE domain=? OR lineage=?', [r.domain, lineage]), 409);
-          db.run('INSERT INTO trial_history VALUES(?,?,?)', [lineage, r.domain, store.now]);
+          db.run('INSERT INTO trial_history VALUES(?,?,?)', [lineage, r.domain, started]);
           db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [r.domain, r.owner, settings.plan, until, until]);
         }
         check(

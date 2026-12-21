@@ -154,7 +154,7 @@ try {
     dir + '/public/status.example.com.json',
     JSON.stringify({
       host: 'status.example.com',
-      title: 'Independent',
+      title: 'Independent',version:1,
       color: 'forest',
       primary: 'de',
       languages: ['de'],

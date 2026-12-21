@@ -872,6 +872,8 @@ export class Pages {
     if (retain) {
       this.nextRetention = this.ops.now + 60 * minute;
       try {
+        this.db.run(`UPDATE page_proposals SET payload='' WHERE payload<>'' AND kind IN ('article','appearance','import')
+          AND (expires<=? OR id IN (SELECT id FROM contracts WHERE state='closed'))`,[this.ops.now - 30*86400000]);
         this.runtime.audit.retain();
         this.runtime.archives.retainRetired();
       } catch {

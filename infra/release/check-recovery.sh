@@ -32,6 +32,8 @@ import sqlite3
 db = sqlite3.connect("/var/lib/uf-writer/platform.sqlite")
 assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 with db:
+    db.execute("INSERT INTO principals VALUES('staff','admin','staff@example.test','unused',0)")
+    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','example.net','status.example.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
     db.execute("INSERT INTO letters(id,state) VALUES('previous','held')")
@@ -72,6 +74,17 @@ unit = asset.read_bytes()
 asset.unlink()
 reject()
 asset.write_bytes(unit)
+settings = Path("host/production.json")
+valid = settings.read_bytes()
+data = json.loads(valid)
+del data["mailKey"]
+settings.write_text(json.dumps(data))
+inventory["sha256"]["production.json"] = hashlib.sha256(settings.read_bytes()).hexdigest()
+manifest.write_text(json.dumps(inventory))
+reject()
+settings.write_bytes(valid)
+inventory["sha256"]["production.json"] = hashlib.sha256(valid).hexdigest()
+manifest.write_text(json.dumps(inventory))
 for statement in [
     "UPDATE authority SET stamp=hex(randomblob(32))",
     "UPDATE contacts SET body='broken'",
@@ -108,6 +121,7 @@ subprocess.run(["python3", "-I", recover], check=True)
 assert db.read_bytes() == original
 assert subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL).returncode
 output = sqlite3.connect("prepared/platform.sqlite")
+assert output.execute("SELECT dirty FROM pages WHERE id='pending-page'").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM challenges").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM contacts").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM letters WHERE state='queued' OR payload IS NOT NULL").fetchone() == (0,)

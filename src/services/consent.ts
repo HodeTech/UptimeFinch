@@ -476,7 +476,7 @@ export class Consent {
         if (row.active) {
           this.recordRemoval(proof.envId, proof.pageId, row.id, row.generation, at);
           db.run(`UPDATE subscriptions SET active=0,revoked_at=?,purge_at=?,contact_cipher=NULL
-            WHERE id=? AND generation=? AND active=1`, [at, at, row.id, row.generation]);
+            WHERE id=? AND generation=? AND active=1`, [at, remove ? at : at + 90 * DAY_MS, row.id, row.generation]);
           db.run('UPDATE consent_generations SET revoked_at=? WHERE subscription_id=? AND generation=?', [at, row.id, row.generation]);
           db.run(`UPDATE delivery_intents SET state='cancelled',updated_at=?,
             reason=CASE WHEN reason='release-refusal' THEN reason ELSE 'withdrawal' END
@@ -492,6 +492,7 @@ export class Consent {
             WHERE subscription_id=? AND state<>'dispatching'`, [row.id]);
         }
         if (remove) {
+          db.run('UPDATE subscriptions SET purge_at=? WHERE id=? AND generation=? AND purge_at>?',[at,row.id,row.generation,at]);
           const requestId = `erasure-${randomUUID()}`;
           if (db.run('INSERT OR IGNORE INTO privacy_requests (id,page_id,subscription_id,generation,requested_at) VALUES (?,?,?,?,?)',
             [requestId, proof.pageId, row.id, row.generation, at]).changes) {

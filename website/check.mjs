@@ -116,7 +116,12 @@ function checkReleasePage(name, file, lang) {
   if (name === 'pricing') {
     assert.equal(page.match(/EN · TR · DE · FR · ES/g)?.length, plans.length);
     for (const {id} of plans) {
-      assert.ok(page.includes((lang==='tr'?'iletisim':'contact')+'.html?plan='+id));
+      const file=(lang==='tr'?'iletisim':'contact')+'-'+id+'.html';
+      assert.ok(page.includes('href="'+file+'"'));
+      const form=readFileSync(new URL('../artifacts/release-site/'+file,import.meta.url),'utf8');
+      assert.ok(form.includes('<option value="'+id+'" selected>'));
+      assert.ok(form.includes('<option value="plans" selected>'));
+      assert.ok(form.includes('href="'+(lang==='tr'?'contact':'iletisim')+'-'+id+'.html"'));
     }
   }
 }

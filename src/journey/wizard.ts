@@ -41,7 +41,7 @@ async function upload(c: Context, authorize: (fields: URLSearchParams) => void) 
   const text = await readText(c, 70 * 1024);
   // Browser forms put the hidden token before the file. Check the bounded prefix before
   // multipart decoding and verify the exact parsed field again before accepting content.
-  const csrf = /\r\ncontent-disposition: form-data; name="csrf"\r\n\r\n([A-Za-z0-9_-]+)\r\n/iu.exec(text.slice(0, 4096))?.[1];
+  const csrf = /\r\ncontent-disposition: form-data; name="csrf"\r\n\r\n([a-z0-9_-]+)\r\n/iu.exec(text.slice(0, 4096))?.[1];
   ensure(csrf);
   authorize(new URLSearchParams({ csrf }));
   const parts = await new Response(text, { headers: { 'content-type': content } }).formData().catch(() => {

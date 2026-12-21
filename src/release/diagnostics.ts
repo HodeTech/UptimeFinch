@@ -10,8 +10,8 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
-   (SELECT count(*) FROM pages WHERE dirty=1) AS publication_backlog,
-   (SELECT count(*) FROM pages WHERE dirty=1 AND retry>0) AS publication_retrying,
+   (SELECT count(*) FROM pages WHERE state='active' AND dirty=1) AS publication_backlog,
+   (SELECT count(*) FROM pages WHERE state='active' AND dirty=1 AND retry>0) AS publication_retrying,
    (SELECT count(*) FROM pages p JOIN platforms a ON a.domain=p.domain WHERE state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=?) AS dns_stale,
    (SELECT count(*) FROM contacts WHERE closed IS NULL) AS inquiries_open,
    (SELECT count(*) FROM pages WHERE state='submitted') AS applications_open,
@@ -27,9 +27,27 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       tr = t(c);
     check(user.roles.includes('operations'), 403);
     const { rows, recent, gauges, revision } = m.dashboard();
+    const labels: Record<string, string> = {
+      mail_queued: tr('Queued messages', 'Sıradaki e-postalar'),
+      mail_retrying: tr('Retrying messages', 'Yeniden denenen e-postalar'),
+      mail_unconfirmed: tr('Unconfirmed messages', 'Teslimi belirsiz e-postalar'),
+      publication_backlog: tr('Pending publications', 'Yayın bekleyenler'),
+      publication_retrying: tr('Retrying publications', 'Yeniden denenen yayınlar'),
+      dns_stale: tr('Overdue DNS checks', 'Geciken DNS kontrolleri'),
+      inquiries_open: tr('Open inquiries', 'Açık iletiler'),
+      applications_open: tr('Open applications', 'Açık başvurular'),
+      mail_lag_seconds: tr('Mail delay (s)', 'Posta gecikmesi (sn)'),
+      oldest_inquiry_seconds: tr('Oldest open inquiry (s)', 'En eski açık ileti (sn)'),
+      rss_bytes: tr('Resident memory (bytes)', 'Yerleşik bellek (bayt)'),
+      heap_bytes: tr('Heap in use (bytes)', 'Kullanılan öbek (bayt)'),
+      cpu_seconds_total: tr('CPU time (s)', 'İşlemci süresi (sn)'),
+      event_loop_p99_seconds: tr('Event loop p99 (s)', 'Olay döngüsü p99 (sn)'),
+      event_loop_fraction: tr('Event loop utilization', 'Olay döngüsü kullanım oranı'),
+    };
     const readings = Object.entries(gauges)
       .map(
-        ([name, value]) => `<section><small>${esc(name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`
+        ([name, value]) =>
+          `<section><small title="${esc(name)}">${esc(labels[name] ?? name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`
       )
       .join('');
     const operations = rows

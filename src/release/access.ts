@@ -193,12 +193,12 @@ export function access(app: Hono, store: Store, portal: Portal) {
       enrollment: null,
     };
     const person = store.person(to);
+    const customer = offer
+      ? store.config.customers?.some((row) => row.email === to)
+      : !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to]);
     const allowed = staff
       ? !!person && device(c, person)
-      : (offer
-          ? store.config.customers?.some((row) => row.email === to)
-          : !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to])) &&
-        !store.config.staff.some((s) => mailbox(s.email) === mailbox(to));
+      : customer && !store.config.staff.some((s) => mailbox(s.email) === mailbox(to));
     db.transaction(() => {
       db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(

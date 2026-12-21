@@ -120,7 +120,7 @@ function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: C
   return `<section><h2>${tr('Page access', 'Sayfa erişimi')}</h2><p>${tr('Use a registered, verified account. Publishers can publish or correct messages. Only the owner manages access, settings and promotions.', 'Kayıtlı, doğrulanmış bir hesap kullanın. Yayıncılar duyuru ekler veya düzeltir. Erişim, ayarlar ve kampanyalar yalnızca hesap sahibine açıktır.')}</p>${members.map((m) => form(c, '/manage', revision(r) + hidden('principal', m.id) + esc(m.email) + ' · ' + labels[m.role] + ' ' + button(tr('Remove', 'Kaldır'), 'remove', true), user)).join('')}${term.until > store.now && authorized(store, r) ? form(c, '/manage', revision(r) + input('email', tr('Team email', 'Ekip üyesinin e-postası'), '', 'type="email" required') + select('role', tr('Access', 'Erişim'), labels) + button(tr('Save access', 'Erişimi kaydet'), 'member'), user) : ''}<small>${tr('Seats per platform', 'Platform başına koltuk')} · ${PLANS[term.plan].staff}</small></section>`;
 }
 function design(c: Context, user: Actor, r: PageRecord, s: Setup, live: boolean) {
-  if (!live) return details(s) + dns(c, r);
+  if (!live) return details(c,s) + dns(c, r);
   const tr = t(c);
   const fields = revision(r) + editor(c, s, true) + button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
@@ -322,7 +322,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           `<p>${r.state === 'changes' ? esc(r.reason) : tr('We are reviewing your application. We will email you as soon as the review is complete.', 'Başvurunuz inceleniyor. İnceleme sonuçlanınca size e-postayla haber vereceğiz.')}</p>` +
             link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true) +
             dns(c, r) +
-            details(s),
+            details(c,s),
           user
         )
       );

@@ -1,6 +1,6 @@
 import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
-import { check, productionStaff, Store, type Settings, type Surface, origins } from './core.ts';
+import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals } from './app.ts';
 import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
@@ -8,9 +8,9 @@ import { gauges } from './diagnostics.ts';
 
 const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
-const { staff, secret, from, mailKey, customers = [] } = config('production.json') as Settings & { mailKey: string };
-check(typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com'));
-productionStaff(staff);
+const settings = config('production.json') as Settings & { mailKey: string };
+productionSettings(settings);
+const { staff, secret, from, mailKey, customers = [] } = settings;
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);

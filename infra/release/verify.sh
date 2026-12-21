@@ -10,10 +10,17 @@ import pathlib
 import tarfile
 
 base = pathlib.Path("artifacts/production")
+def canonical(item):
+    item.mtime = item.uid = item.gid = 0
+    item.mode = 0o644
+    item.uname = item.gname = ""
+    return item
+
+
 with tarfile.open("artifacts/production.tar", "w", format=tarfile.USTAR_FORMAT) as tar:
     for path in sorted(base.rglob("*")):
         if path.is_file():
-            tar.add(path, arcname=str(path.relative_to(base)), recursive=False)
+            tar.add(path, arcname=str(path.relative_to(base)), recursive=False, filter=canonical)
 PY
 digest=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
 revision=$(git rev-parse HEAD)

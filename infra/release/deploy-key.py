@@ -1,14 +1,13 @@
 #!/usr/bin/python3
 """Emit exactly one canonical OpenSSH public key, without options or comments."""
 import base64
-from pathlib import Path
 import re
 import sys
 
-path = Path(sys.argv[1])
-if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
+data = sys.stdin.buffer.read(8193)
+if len(sys.argv) != 1 or len(data) > 8192:
     raise SystemExit("Expected a regular Ed25519 public key file")
-key = re.fullmatch(rb"ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [ -~]+)?\n?", path.read_bytes())
+key = re.fullmatch(rb"ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [ -~]+)?\n?", data)
 if not key:
     raise SystemExit("Expected one Ed25519 public key")
 blob = base64.b64decode(key[1], validate=True)

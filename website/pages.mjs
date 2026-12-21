@@ -71,9 +71,9 @@ export function why(t, urls) {
   </main>`;
 }
 
-function select(id, label, options) {
+function select(id, label, options,selected) {
   return `<label>${label}<span class="select">
-    <select id="${id}" name="${id}">${options.map(([key, text]) => `<option value="${key}">${text}</option>`).join('')}</select>${icon('chevron')}
+    <select id="${id}" name="${id}">${options.map(([key, text]) => `<option value="${key}"${key===selected?" selected":""}>${text}</option>`).join('')}</select>${icon('chevron')}
   </span></label>`;
 }
 
@@ -108,8 +108,8 @@ export function contactPage(t, urls) {
         <label>${t('Your email address' ,'E-posta adresiniz')}<input name="email" type="email" autocomplete="email" maxlength="254" pattern=".+@.+[.].+" required></label>
         <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
-          ${select('subject', t('Topic','Konu'), subjects)}
-          ${select('plan', t('Plan', 'Paket'), choices)}
+          ${select('subject', t('Topic','Konu'), subjects,urls.selected?'plans':undefined)}
+          ${select('plan', t('Plan', 'Paket'), choices,urls.selected)}
         </div>
         <label for="message">${t('Your message', 'Mesajınız')}</label>
         <textarea required rows="5" id="message" name="message" minlength="10" maxlength="3000" aria-describedby="advice" placeholder="${t('What would you like to discuss?', 'Neyi görüşmek istersiniz?')}"></textarea>

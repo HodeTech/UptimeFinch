@@ -554,6 +554,24 @@ test('expired handoffs cannot finalize or release their reservation even without
   assert.ok(f.db.get('SELECT 1 FROM send_authority WHERE enabled=0'));
 });
 
+test('a deferred quota failure cannot expose a lease or trigger the handoff', async (t) => {
+  const f = fixture(t);
+  const registry = f.stores.registry;
+  registry.run(`INSERT INTO commercial_agreements (org_id,id,catalog,plan,kind,state,period)
+    VALUES ('review','account',?,'launch','paid-fixture','active','2026-12')`, [PLAN_CATALOG]);
+  f.verify();
+  await notice(f);
+  f.delivery.plan(envId);
+  registry.exec(`CREATE TABLE required_claim(id INTEGER PRIMARY KEY);
+    CREATE TABLE pending_claim(id INTEGER REFERENCES required_claim(id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TRIGGER fail_claim AFTER INSERT ON mail_reservations BEGIN INSERT INTO pending_claim VALUES(1); END`);
+  let calls = 0;
+  assert.equal(f.delivery.dispatch(envId, () => { calls++; return {state:'rejected'}; }),0);
+  assert.equal(calls,0);
+  assert.ok(f.db.get("SELECT 1 FROM delivery_intents WHERE state='pending' AND attempts=0"));
+  assert.equal(registry.get("SELECT 1 FROM mail_reservations WHERE message_id LIKE 'notice-%'"), undefined);
+});
+
 test('a refused intent keeps a retryable reservation release until the registry commit succeeds', async (t) => {
   const f = fixture(t);
   const registry = f.stores.registry;
@@ -590,6 +608,9 @@ test('scheduled retention scrubs revoked identities before expiring the minimize
   const f = fixture(t);
   const first = f.verify();
   assert.ok(f.consent.withdraw(first));
+  f.archives.maintain(envId);
+  assert.ok(f.db.get('SELECT 1 FROM subscriptions WHERE purge_at>revoked_at AND contact_cipher IS NULL'));
+  assert.ok(f.consent.requestDeletion(first));
   f.archives.maintain(envId);
   assert.ok(f.db.get(`SELECT 1 FROM subscriptions WHERE address_digest='retired:'||id AND management_digest IS NULL
     AND withdrawal_digest IS NULL AND purge_at IS NULL`));

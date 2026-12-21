@@ -160,7 +160,7 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
           data.get('email')?.slice(0, 254),
           'type="email" maxlength="254" required aria-describedby="problem"'
         ) +
-        `<label>${tr('Topic', 'Konu')}<select name="subject">${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message" aria-describedby="problem">${esc(data.get('message')?.slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
+        `<label>${tr('Topic', 'Konu')}<select name="subject">${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message" aria-describedby="problem">${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
     );
   return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), limited ? 429 : 422);
 }

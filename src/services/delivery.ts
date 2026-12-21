@@ -249,7 +249,10 @@ export class Delivery {
     for (let index = 0; index < limit; index += 1) {
       let claimed: { row: LedgerRow; message: SinkMessage } | 'skipped' | undefined;
       try {
-        claimed = this.stores.registry.transaction(() => this.stores.getActiveEnvironmentInfo(envId) && db.transaction(() => this.claim(db, envId)));
+        // Commit the idempotent quota reservation before making the lease visible.
+        // Never wait on the registry while holding the environment writer.
+        claimed = db.transaction(() => this.stores.registry.transaction(
+          () => this.stores.getActiveEnvironmentInfo(envId) && this.claim(db, envId), false));
       } catch {
         this.hold(envId, 'suppression-unavailable');
         break;
@@ -261,37 +264,45 @@ export class Delivery {
       catch { result = { state: 'uncertain' }; }
       const { row } = claimed;
       const refused = this.stores.registry.transaction(() => db.transaction(() => {
-        const current = this.stores.config.clock();
-        const fence = [row.id, row.attempts, row.lease_until, current];
-        const owner = "id=? AND state='dispatching' AND attempts=? AND lease_until=? AND lease_until>?";
-        const finalize = (values: string, params: (string | number)[]) =>
-          db.run(`UPDATE delivery_intents SET ${values},updated_at=? WHERE ${owner}`, [...params, current, ...fence]).changes;
-        let release = false;
-        if (result.state === 'submitted' && isContractId(result.receipt) && !db.get('SELECT id FROM delivery_intents WHERE receipt=? AND id<>?', [result.receipt, row.id])) {
-          if (!finalize("state='submitted',receipt=?,lease_until=NULL", [result.receipt])) return false;
-          this.reconcileFeedback(db, envId, row.id, result.receipt);
-        } else if (result.state === 'temporary' && row.attempts <= RETRIES.length) {
-          const delay = RETRIES[row.attempts - 1]! * MINUTE_MS;
-          const due = Math.max(current + delay + randomInt(Math.floor(delay / 5) + 1), Number.isSafeInteger(result.retryAfter) ? result.retryAfter! : 0);
-          if (!finalize("state=?,due_at=?,lease_until=NULL,reason='release-refusal'", [due < row.expires_at ? 'pending' : 'expired', due])) return false;
-          release = true;
-        } else if (result.state === 'rejected' || result.state === 'temporary') {
-          if (!finalize("state='rejected',lease_until=NULL,reason='release-refusal'", [])) return false;
-          release = true;
-        } else {
-          if (!finalize("state='uncertain',reason='receipt-unconfirmed'", [])) return false;
-          this.hold(envId, 'uncertain-handoff');
-        }
-        db.run(`INSERT OR IGNORE INTO notice_cleanup SELECT i.id,0 FROM delivery_intents i
-          JOIN subscriptions s ON s.id=i.subscription_id WHERE i.id=? AND (s.active=0 OR s.enrollment_epoch<>i.enrollment_epoch)`, [row.id]);
-        return release;
+        return this.finishAttempt(db,envId,row,result);
       }));
       if (refused) this.releaseRefusals(db, info.orgId);
-      if (row.lease_until !== null && row.lease_until <= this.stores.config.clock()) this.expireHandoffs(envId);
+      if ((row.lease_until ?? Infinity) <= this.stores.config.clock()) this.expireHandoffs(envId);
       processed += 1;
     }
     cleanNotices(db, this.sink);
     return processed;
+  }
+
+  private acceptableReceipt(db:Database,row:LedgerRow,receipt:string) {
+    return isContractId(receipt) && !db.get('SELECT id FROM delivery_intents WHERE receipt=? AND id<>?', [receipt,row.id]);
+  }
+
+  private finishAttempt(db:Database,envId:string,row:LedgerRow,result:SendResult){
+    const current = this.stores.config.clock();
+    const fence = [row.id, row.attempts, row.lease_until, current];
+    const owner = "id=? AND state='dispatching' AND attempts=? AND lease_until=? AND lease_until>?";
+    const finalize = (values: string, params: (string | number)[]) =>
+      db.run(`UPDATE delivery_intents SET ${values},updated_at=? WHERE ${owner}`, [...params, current, ...fence]).changes;
+    let release = false;
+    if (result.state === 'submitted' && this.acceptableReceipt(db,row,result.receipt)) {
+      if (!finalize("state='submitted',receipt=?,lease_until=NULL", [result.receipt])) return false;
+      this.reconcileFeedback(db, envId, row.id, result.receipt);
+    } else if (result.state === 'temporary' && row.attempts <= RETRIES.length) {
+      const delay = RETRIES[row.attempts - 1]! * MINUTE_MS;
+      const due = retryAt(current, delay, result.retryAfter);
+      if (!finalize("state=?,due_at=?,lease_until=NULL,reason='release-refusal'", [due < row.expires_at ? 'pending' : 'expired', due])) return false;
+      release = true;
+    } else if (result.state === 'rejected' || result.state === 'temporary') {
+      if (!finalize("state='rejected',lease_until=NULL,reason='release-refusal'", [])) return false;
+      release = true;
+    } else {
+      if (!finalize("state='uncertain',reason='receipt-unconfirmed'", [])) return false;
+      this.hold(envId, 'uncertain-handoff');
+    }
+    db.run(`INSERT OR IGNORE INTO notice_cleanup SELECT i.id,0 FROM delivery_intents i
+      JOIN subscriptions s ON s.id=i.subscription_id WHERE i.id=? AND (s.active=0 OR s.enrollment_epoch<>i.enrollment_epoch)`, [row.id]);
+    return release;
   }
 
   // Commit refusals first. A failed registry commit leaves a retryable marker and cannot free an uncertain handoff.
@@ -419,4 +430,8 @@ export class Delivery {
     }
   }
 
+}
+
+function retryAt(now:number,delay:number,retryAfter?:number) {
+  return Math.max(now+delay+randomInt(Math.floor(delay/5)+1),Number.isSafeInteger(retryAfter)?retryAfter!:0);
 }

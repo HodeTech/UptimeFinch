@@ -21,7 +21,8 @@ export type Surface = keyof typeof origins;
 export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations'] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
-  return email(address).replace(/\+[^@]*@/u, '@');
+  const [local, domain] = email(address).split('@');
+  return local!.split('+')[0] + '@' + domain;
 }
 export interface Invitation {
   email: string;
@@ -37,7 +38,11 @@ export interface Staff {
   factor: string;
   roles: Duty[];
 }
-export function productionStaff(staff: readonly Staff[]) {
+export function productionSettings(settings: Settings & { mailKey: string }) {
+  const { staff, mailKey, from } = settings;
+  check(
+    typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com')
+  );
   check(
     staff.every((s) => /^[a-z0-9_-]{3,64}$/u.test(s.identity ?? '') && /^[a-f0-9]{64}$/u.test(s.certificate ?? '')) &&
       new Set(staff.map((s) => s.certificate)).size === staff.length &&
@@ -306,7 +311,9 @@ function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
   const alternate = t(c)('tr', 'en');
   if (c.req.method !== 'GET') {
-    const target = ['/access', '/verify'].includes(c.req.path) ? '/verify' : '/';
+    const target = ['/access', '/verify'].includes(c.req.path)
+      ? '/verify'
+      : (portalPages[surface].find((route) => route === c.req.path) ?? '/');
     return target + '?lang=' + alternate;
   }
   const path = portalPages[surface].find((route) => route === c.req.path) ?? '/';
@@ -323,14 +330,24 @@ function accountNav(c: Context, surface: Surface, user?: Actor) {
     form(c, '/logout', button(tr('Sign out', 'Çıkış yap'), '', true), user)
   );
 }
-export function page(c: Context, surface: Surface, title: string, content: string, user?: Actor, entry = false) {
+export function page(
+  c: Context,
+  surface: Surface,
+  title: string,
+  content: string,
+  user?: Actor,
+  entry = false,
+  localeControl?: string
+) {
   const tr = lang(c) === 'tr',
     translate = t(c);
   const name = portalName(c, surface);
   const alternate = languageLink(c, surface);
   const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
   const nav = accountNav(c, surface, user);
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a></nav></div></header>`;
+  const locale =
+    localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}${locale}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
   const policy = `<p><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></p>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;

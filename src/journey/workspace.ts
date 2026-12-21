@@ -782,6 +782,28 @@ function articleFromForm(form: URLSearchParams, f: FieldReader): Article {
     ...(f('begins') ? { begins: f('begins'), ends: f('ends') } : {}),
   };
 }
+function proposeManifest(pages: Pages,id:string,s:Session,revision:number,document:string){
+      ensure(Buffer.byteLength(document) <= 65536, 413);
+      let m;
+      try {
+        m = parseOnboardingManifest(document);
+      } catch {
+        return { document };
+      }
+      const { page } = pages.target(id);
+      try {
+        pages.propose(
+          id,
+          s,
+          'appearance',
+          revision,
+          JSON.stringify({ ...m.page.titles, document, brand: page.brand_name, locale: pages.locale(id) })
+        );
+      } catch (error) {
+        if (error instanceof AppError && error.status === 422) return { document };
+        throw error;
+      }
+}
 function proposeChange(
   pages: Pages,
   id: string,
@@ -808,28 +830,7 @@ function proposeChange(
     }
     case 'manifest': {
       pages.ops.require(id, s.subject, ['admin', 'owner', 'operator']);
-      const document = f('document');
-      ensure(Buffer.byteLength(document) <= 65536, 413);
-      let m;
-      try {
-        m = parseOnboardingManifest(document);
-      } catch {
-        return { document };
-      }
-      const { page } = pages.target(id);
-      try {
-        pages.propose(
-          id,
-          s,
-          'appearance',
-          revision,
-          JSON.stringify({ ...m.page.titles, document, brand: page.brand_name, locale: pages.locale(id) })
-        );
-      } catch (error) {
-        if (error instanceof AppError && error.status === 422) return { document };
-        throw error;
-      }
-      break;
+      return proposeManifest(pages,id,s,revision,f('document'));
     }
     case 'appearance':
       pages.propose(
@@ -1101,7 +1102,7 @@ export function mountWorkspace(
         break;
       default: {
         const correction = proposeChange(pages, id, s, action, form, copy);
-        if (correction?.document !== undefined) {
+        if (correction && 'document' in correction) {
           const { page, form: retry, t } = ui;
           return c.html(page(t('Check the manifest', 'Belgeyi kontrol edin'),
             `<p role="alert">${t('Check the JSON and edit only titles or service labels. The saved page is unchanged.',

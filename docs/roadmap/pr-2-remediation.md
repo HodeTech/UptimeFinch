@@ -26,3 +26,20 @@ The manual HTML reader keeps unknown hosts at 404. Admitted missing, damaged or 
 The private journey retains separate custody. Receipt retries, delivery leases, retention, paid page inheritance, corrections, review queues and fallback URLs have synthetic regression coverage. The consent lookup now folds local-part case while mail preserves spelling. Historical irreversible digests require separate reconciliation. Retention values in the private simulation require privacy approval before use elsewhere.
 
 CI pins offline tool and image inputs and requires a clean tree. Mapped local line coverage has a 90% floor on instrumented source. This is separate from hosted new-code coverage. Automatic Sonar analysis alone does not import LCOV. Preview deployment is retired. No CI step reopens Helsinki access or sends external mail.
+
+## First independent review
+
+The implementation commit 5a1404e passed local qualification (253 tests, 13 web checks, 22,920 of 24,766 mapped lines), the two isolated Linux exercises and GitHub Validate and package (50765200570). The hosted Sonar security grade was C. Its GitHub annotations included key file handling, redirects and code clarity. Recheck on the corrected head. Do not transfer the earlier quality result or the historical count of browser views to this revision.
+
+Three independent reviews covered release behavior and copy, private journey and delivery, and host operations and CI. The corrections address a drifting trial timestamp, conflicting pending owners, invalid content and withdrawal, recovery configuration checks, reproducible archives, quota commit order, stable renewal scope, consent and proposal retention, and form context. Added failure cases at commit time, a real no-script pricing handoff and automated axe checks for the release browser. The integrated unit run now has 256 tests.
+
+### Operational boundaries to review before opening
+
+| Target | First host | Decision still needed |
+| --- | --- | --- |
+| Managed identity and workforce WebAuthn | Prequalified email, one-time code, TOTP. Workforce also needs a device certificate and separate reviewers. | Prove non-exportable enrollment, termination and recovery with the operator. Require owner approval of the assurance model. |
+| Self-service organization, terms receipt, invitations and recovery | Operator-reviewed lineage and domain enrollment, terms link, existing account membership. No automated recovery. | Record acceptance and recovery under reviewed operator procedures. No public registration. |
+| Idle sessions and attempts | 30-minute absolute session lifetime, fresh approval under 10 minutes, seven attempts per challenge, five code deliveries per recipient per 15 minutes. | Confirm the policy and the target idle timeout before broader use. |
+| Mail and retention | Up to eight tries within 23 hours, earlier expiry for verification, then operator reconciliation. Event retention 365 days. | Approve retention and verify provider handling on the selected host. |
+| Multi-region reader and sustained capacity | Separate process on one host with shared power, disk and network. Synthetic timings do not establish end-to-end objectives. | Require shared-host review, load and continuity evidence before admitting a product. |
+| Managed storage and billing | ADR 14 scopes SQLite to the bounded single writer. ADR 13 remains the comparative target. No live collection or automated probes. | Obtain owner disposition, restore evidence and commercial provider approval separately. |

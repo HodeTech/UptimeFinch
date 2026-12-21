@@ -58,13 +58,13 @@ touch /etc/uptimefinch/sites/approved.caddy
 control=/etc/uptimefinch/control
 touch "$control/initialize"
 ssh-keygen -qt ed25519 -N '' -f /tmp/synthetic
-key=$(python3 -I /fixture/deploy-key.py /tmp/synthetic.pub)
+key=$(python3 -I /fixture/deploy-key.py < /tmp/synthetic.pub)
 ssh-keygen -lf - <<< "$key" >/dev/null
 printf '%s' "$key" >/tmp/one
-[[ $(python3 -I /fixture/deploy-key.py /tmp/one) == "$key" ]]
+[[ $(python3 -I /fixture/deploy-key.py < /tmp/one) == "$key" ]]
 for extra in "$key" $'\r' $'\n'; do
   printf '%s\n%s' "$key" "$extra" >/tmp/bad
-  if python3 -I /fixture/deploy-key.py /tmp/bad 2>/dev/null; then exit 1; fi
+  if python3 -I /fixture/deploy-key.py < /tmp/bad 2>/dev/null; then exit 1; fi
 done
 # A previously user-owned authorized_keys inode must be replaced even when hard linked.
 home=/var/lib/uf-deploy

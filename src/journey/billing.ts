@@ -260,7 +260,7 @@ export class Billing {
     const party = this.apps.term(id).party;
     return this.db
       .all<{ id: string }>(
-        `SELECT r.id FROM reservations r LEFT JOIN contracts c ON c.id=r.id
+        `SELECT r.id FROM reservations r JOIN terms t ON r.id=t.id LEFT JOIN contracts c ON c.id=r.id
       WHERE r.party=? AND COALESCE(c.state,'')<>'closed' ORDER BY r.id`,
         [party]
       )
@@ -457,8 +457,9 @@ export class Billing {
       for (const key of ids)
         this.db.run("UPDATE orders SET status='cancelled' WHERE id=? AND status='quoted'", [key]);
       this.db.run("UPDATE contracts SET state='ending',grace=NULL WHERE source=? AND state<>'closed'", [o.invoice]);
-    } else if (current.until === o.period_start) {
-      this.db.run("UPDATE contracts SET grace=NULL WHERE source=? AND state='active'", [current.source]);
+    } else {
+      this.db.run(`UPDATE contracts SET grace=NULL WHERE state='active' AND until=?
+        AND id IN (SELECT id FROM invoice_accounts WHERE invoice=?)`, [o.period_start,o.invoice]);
     }
     return { ...o, status: 'cancelled' };
   }

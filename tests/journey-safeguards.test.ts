@@ -102,6 +102,27 @@ test('A staged measured workspace needs a fresh observer check before activation
   assert.equal(apps.history.get('SELECT 1 FROM consumed'), undefined);
 });
 
+test('A staged reservation cannot block the active account at renewal', async (t) => {
+  const { activate, billing, apps, runtime, submit } = await setup(t);
+  const a = await activate('payer.test', 'team');
+  const first = billing.quote(a.id, a.owner);
+  billing.accept(a.id, first.invoice, a.owner);
+  assert.equal(billing.simulate(a.id, first.invoice, 'settled', 1), 'applied');
+  const b = submit(a.owner, 'staged.test');
+  apps.attest(b.id, b.version, b.domain, apps.term(a.id).party, b.id, 'pass');
+  apps.approve(b.id, b.version, b.digest, apps.evidence(b)!, 'first', 'second');
+  runtime.registry.addPlacementSlot('extension');
+  apps.db.exec("CREATE TRIGGER hold BEFORE INSERT ON terms BEGIN SELECT RAISE(ABORT,'hold'); END");
+  assert.throws(() => apps.place(b.id, 'second'), /hold/u);
+  apps.db.exec('DROP TRIGGER hold');
+  apps.reopen(b.id, b.version, 'second');
+  const renewal = billing.quote(a.id, a.owner);
+  billing.accept(a.id, renewal.invoice, a.owner);
+  assert.equal(billing.simulate(a.id, renewal.invoice, 'settled', 1), 'applied');
+  assert.equal(billing.state(a.id).source, renewal.invoice);
+  assert.equal(apps.db.get('SELECT 1 FROM terms WHERE id=?', [b.id]), undefined);
+});
+
 test('An additional sponsored page shares the original deadline, usage and independent bulletin', async (t) => {
   const { activate, billing, ops, apps, advance, clock, runtime, submit, session, pages } = await setup(t);
   const initial = await activate('sponsor.test', 'scale');
@@ -119,7 +140,9 @@ test('An additional sponsored page shares the original deadline, usage and indep
   assert.equal(apps.term(initial.id).start, apps.term(second.id).start);
   assert.equal(ops.usage(initial.id).pages, 2);
   const { m, scope } = pages.target(second.id);
-  const binding = apps.db.get<{ fallback_url: string }>('SELECT fallback_url FROM host_bindings WHERE page_id=?', [scope.pageId]);
+  const binding = apps.db.get<{ fallback_url: string }>('SELECT fallback_url FROM host_bindings WHERE page_id=?', [
+    scope.pageId,
+  ]);
   assert.equal(binding?.fallback_url, m.page.fallbackUrl);
   assert.equal(new URL(binding!.fallback_url).port, '8900');
   const s = await session(initial);
@@ -137,13 +160,20 @@ test('A private article and editable manifest survive failed validation', async 
   const { owner } = await team();
   const app = management(apps, pages);
   const headers = { origin, cookie: 'finch-account-local=' + owner.raw };
-  const post = (fields: Record<string, string>) => app.request(origin + '/workspace', {
-    method: 'POST', headers,
-    body: new URLSearchParams({ id: one.id, revision: '0', csrf: owner.csrf, ...fields }),
-  });
+  const post = (fields: Record<string, string>) =>
+    app.request(origin + '/workspace', {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams({ id: one.id, revision: '0', csrf: owner.csrf, ...fields }),
+    });
   const article = await post({
-    action: 'article', key: 'main', report: 'new', stage: 'investigating', next: 'invalid',
-    en: 'Temporary interruption', tr: 'Geçici kesinti',
+    action: 'article',
+    key: 'main',
+    report: 'new',
+    stage: 'investigating',
+    next: 'invalid',
+    en: 'Temporary interruption',
+    tr: 'Geçici kesinti',
   });
   assert.equal(article.status, 303);
   const location = article.headers.get('location')!;
@@ -165,9 +195,14 @@ test('Witness confirmation and audit roll back together and a customer cannot re
     advance(minute);
     const origin = 'http://127.0.0.1:8788';
     return office.request(origin + '/office', {
-      method: 'POST', headers: { origin, cookie: 'finch-desk-local=' + tokens[index] },
+      method: 'POST',
+      headers: { origin, cookie: 'finch-desk-local=' + tokens[index] },
       body: new URLSearchParams({
-        action, request, tab: 'seats', code: code(index), csrf: index ? second.csrf : first.csrf,
+        action,
+        request,
+        tab: 'seats',
+        code: code(index),
+        csrf: index ? second.csrf : first.csrf,
       }),
     });
   };
@@ -237,7 +272,15 @@ test('Journey retention removes old private data and preserves eligibility and a
   assert.throws(() => apps.accounts.account(draft.owner));
   assert.ok(!apps.accounts.account(one.owner).factor);
   assert.equal(apps.accounts.account(active.owner).email, active.email);
-  for (const table of ['team_requests', 'cases', 'conversations', 'submissions', 'proofs', 'account_mail', 'journey_audit'])
+  for (const table of [
+    'team_requests',
+    'cases',
+    'conversations',
+    'submissions',
+    'proofs',
+    'account_mail',
+    'journey_audit',
+  ])
     assert.ok(!apps.db.get('SELECT 1 FROM ' + table), table);
   assert.ok(apps.history.get('SELECT 1 FROM consumed WHERE id=?', [one.id]));
 });
@@ -246,9 +289,12 @@ test('Bulletin withdrawal promotes staged private custody and resumes after an i
   const cwd = mkdtempSync(join(tmpdir(), 'journey-bulletin-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const id = ref();
-  const command = (action: string) => spawnSync(process.execPath,
-    ['--import', import.meta.resolve('tsx'), resolve('scripts/journey-bulletin.ts'), action, id],
-    { cwd, encoding: 'utf8' });
+  const command = (action: string) =>
+    spawnSync(
+      process.execPath,
+      ['--import', import.meta.resolve('tsx'), resolve('scripts/journey-bulletin.ts'), action, id],
+      { cwd, encoding: 'utf8' }
+    );
   const enroll = command('enroll');
   assert.equal(enroll.status, 0, enroll.stderr);
   const file = join(cwd, 'data/journey/customer/bulletin/custody', id + '.json');

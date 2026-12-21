@@ -149,13 +149,16 @@ export function publishOne(store: Store, dir: string) {
 }
 function project(store: Store, dir: string, row: PageRecord) {
   check(canonicalizeHostname(row.host) === row.host, 503);
-  const { settings: s, contract } = getPage(store, row.id);
-  check(contract, 503);
-  if (!authorized(store, row) || contract.until <= store.now) {
+  const contract = store.db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [
+    row.owner,
+    row.domain,
+  ]);
+  if (!authorized(store, row) || !contract || contract.until <= store.now) {
     rmSync(dir + '/' + row.host + '.json', { force: true });
     store.db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
     return true;
   }
+  const { settings: s } = getPage(store, row.id);
   const items = messages(store, row.id).map(({ stale: _private, ...n }) => ({
     ...n,
     translations: Object.fromEntries(

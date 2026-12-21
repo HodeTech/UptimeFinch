@@ -13,6 +13,14 @@ export interface Migration {
   sql: string;
 }
 
+function preparePath(filePath:string){
+    const memory = filePath === ':memory:';
+    const info = memory ? undefined : fs.lstatSync(filePath, { throwIfNoEntry: false });
+    if (info && (!info.isFile() || info.size < 100)) throw new Error('invalid existing SQLite file');
+    if (info && info.mode & 0o077) fs.chmodSync(filePath, 0o600);
+    if (!memory && !info) fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  return {memory,info};
+}
 export class Database {
   readonly path: string;
   readonly raw: DatabaseSync;
@@ -28,11 +36,7 @@ export class Database {
     initialize?: (db: Database) => void
   ) {
     this.path = filePath;
-    const memory = filePath === ':memory:';
-    const info = memory ? undefined : fs.lstatSync(filePath, { throwIfNoEntry: false });
-    if (info && (!info.isFile() || info.size < 100)) throw new Error('invalid existing SQLite file');
-    if (info && info.mode & 0o077) fs.chmodSync(filePath, 0o600);
-    if (!memory && !info) fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    const {memory,info}=preparePath(filePath);
     // Publish only a closed, complete rollback-journal database. Never replace a competing initializer.
     const staging = !memory && !info ? fs.mkdtempSync(path.join(path.dirname(filePath), '.init-')) : undefined;
     const target = staging ? path.join(staging, 'store.sqlite') : filePath;
