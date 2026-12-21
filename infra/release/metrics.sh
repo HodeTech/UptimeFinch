@@ -6,7 +6,7 @@ exporter=${TEXTFILE_DIRECTORY:-/var/lib/prometheus/node-exporter}
 [[ -d $exporter ]]
 tmp=$(mktemp "$exporter/.uptimefinch.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-for unit in reader writer; do
+for unit in reader writer withdrawal; do
   if result=$(curl -qfsS --max-time 3 --unix-socket "/run/uf-$unit/monitor.sock" http://localhost/metrics); then
     printf 'uptimefinch_service_up{component="%s"} 1\n' "$unit" >> "$tmp"
     printf '%s\n' "$result" | sed "s/uptimefinch_/uptimefinch_${unit}_/g" >> "$tmp"

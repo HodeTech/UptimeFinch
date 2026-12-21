@@ -450,6 +450,16 @@ test('last unit, refusal, backoff, crash before dispatch and separate dual decis
   assert.equal(await env.pump(), 'idle');
   assert.equal((await action(b, 'resume')).status, 303);
   assert.equal((await action(a, 'resume')).status, 303);
+  env.advance(33 * day);
+  cleanSubscriptions(store, journal);
+  assert.equal(usage(store, next.domain, 'launch').reserved, 1);
+  assert.equal((await action(a, 'adjust')).status, 401);
+  const firstOperator = await env.signIn('admin', env.staff[0]!.email);
+  const second = await env.signIn('admin', env.staff[1]!.email);
+  assert.equal((await action(firstOperator, 'adjust')).status, 303);
+  assert.equal((await action(firstOperator, 'adjust')).status, 409);
+  assert.equal((await action(second, 'adjust')).status, 303);
+  assert.equal(usage(store, next.domain, 'launch').reserved, 0);
   assert.equal(db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [next.id])!.state, 'abandoned');
 });
 test('a missing journal holds removal and delivery without a success receipt', async (t) => {
@@ -556,4 +566,99 @@ test('permission loss, sender hold, audience restriction and proof generation pr
   assert.equal(await env.pump(), 'idle');
   assert.equal(db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [job.id])?.reason, 'expired');
   assert.equal(env.sent.length, 2);
+});
+test('journal commit failure rolls back activation, verification mail retains management and removal after landing expires', async (t) => {
+  const env = await setup(t);
+  const ctx = await challenge(env);
+  const { journal, db } = env;
+  journal.db.exec(`CREATE TABLE fail_commit(id TEXT REFERENCES marker(id) DEFERRABLE INITIALLY DEFERRED);
+ CREATE TRIGGER fail AFTER INSERT ON capability BEGIN INSERT INTO fail_commit VALUES('absent'); END;`);
+  assert.equal((await form(env, '/confirm', { csrf: ctx.csrf }, ctx.token)).status, 503);
+  assert.equal(db.all('SELECT * FROM enrollment').length, 0);
+  journal.db.exec('DROP TRIGGER fail');
+  assert.equal((await form(env, '/confirm', { csrf: ctx.csrf }, ctx.token)).status, 303);
+  env.advance(15 * minute);
+  await openLink(env, mailLink(env.sent[0]!, 'preferences'));
+  const link = await openLink(env, mailLink(env.sent[0]!, 'unsubscribe'));
+  assert.equal((await form(env, '/unsubscribe', { csrf: link.csrf }, link.token)).status, 303);
+  assert.equal(db.all('SELECT * FROM destination').length, 0);
+});
+test('restart drains the 101st independent withdrawal before permitting new handoffs', async (t) => {
+  const env = await setup(t);
+  const { store, journal, db } = env;
+  const m = await enroll(env);
+  await publish(env);
+  fanout(store);
+  journal.db.transaction(() => {
+    for (let i = 0; i < 100; i++)
+      journal.db.run("INSERT INTO revocation(receipt,generation,action,at) VALUES(?,?,'unsubscribe',?)", [
+        randomToken(),
+        randomToken(),
+        store.now,
+      ]);
+  });
+  journal.revoke('deletion', sha256Hex(proof(store, 'deletion', m.generation)));
+  assert.equal(reconcile(store, journal), false);
+  assert.equal(reconcile(store, journal), true);
+  assert.equal(db.all('SELECT * FROM removal').length, 101);
+  assert.equal(db.all('SELECT * FROM destination').length, 0);
+  assert.equal(await env.pump(), 'idle');
+});
+test('late authenticated complaint survives intent retention and rejects an older journal with the same marker', async (t) => {
+  const env = await setup(t);
+  const { store, journal, db } = env;
+  await enroll(env);
+  const complaint = event(env, env.sent[0]!, 'complaint');
+  env.advance(32 * day);
+  cleanSubscriptions(store, journal);
+  assert.equal(db.all('SELECT * FROM delivery_intent').length, 0);
+  const path = env.dir + '/prior';
+  journal.db.run('VACUUM INTO ?', [path]);
+  const old = new Journal(path, store.clock);
+  t.after(() => old.db.close());
+  assert.equal(feedback(store, journal, complaint), 'matched');
+  assert.equal(journal.blocked(complaint.target), true);
+  assert.equal(old.blocked(complaint.target), false);
+  assert.throws(() => reconcile(store, old));
+  assert.equal(reconcile(store, journal), true);
+});
+test('a mixed edit removes permission immediately and reapproval never revives an older audience', async (t) => {
+  const env = await setup(t);
+  const { store, db } = env;
+  const [web, api] = services(store, 'a');
+  const m = await enroll(env, 'a', { mode: 'selected', key: web!.publicKey });
+  await publish(env);
+  const edit = await form(
+    env,
+    '/preferences',
+    { version: '1', policy: '1', csrf: m.csrf, mode: 'selected', key: api!.publicKey, incident: 'on', locale: 'en' },
+    m.manage
+  );
+  assert.equal(edit.status, 303);
+  assert.deepEqual(
+    JSON.parse(db.get<{ choices: string }>('SELECT choices FROM preference WHERE version=2')!.choices).keys,
+    []
+  );
+  const replacement = await challenge(env, 'a', { mode: 'selected', key: web!.publicKey });
+  assert.equal((await form(env, '/confirm', { csrf: replacement.csrf }, replacement.token)).status, 303);
+  assert.equal(fanout(store), 1);
+  assert.equal(await env.pump(), 'preferences');
+  assert.equal(env.sent.length, 2);
+});
+test('an uncertain opening keeps a provisional resolution ordered until acceptance', async (t) => {
+  const env = await setup(t);
+  const { store, journal } = env;
+  await enroll(env, 'a', { mode: 'selected', key: services(store, 'a')[0]!.publicKey });
+  await publish(env, 'a', { affected: 'API' });
+  assert.equal(fanout(store), 1);
+  const lease = claim(store)!;
+  const mail = start(store, journal, lease, () => false);
+  assert.ok(typeof mail !== 'string');
+  finish(store, lease.id, lease.token, { result: 'unknown' });
+  await publish(env, 'a', { service: 'API', kind: 'resolved' });
+  assert.equal(fanout(store), 1);
+  assert.equal(await env.pump(), 'idle');
+  assert.equal(feedback(store, journal, event(env, mail)), 'matched');
+  assert.equal(await env.pump(), 'submitted');
+  assert.equal(await env.pump(), 'idle');
 });

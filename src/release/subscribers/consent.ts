@@ -59,6 +59,7 @@ export function resolve(store: Store, alias: string, binding: string) {
 export function choices(info: PageInfo, f: URLSearchParams): Choices {
   const mode = field(f, 'mode'),
     locale = field(f, 'locale') as Language;
+  check(['incident', 'maintenance'].every((key) => !f.has(key) || field(f, key) === 'on'));
   const keys = f.getAll('key'),
     incident = field(f, 'incident') === 'on',
     maintenance = field(f, 'maintenance') === 'on';
@@ -132,6 +133,12 @@ function reserveChallenge(
 ) {
   const { db, now } = store;
   const { r, scope } = info;
+  if (
+    !store.config.subscribers ||
+    store.config.subscribers.paused ||
+    db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')
+  )
+    return;
   const lookup = store.hash('address/' + r.id, email(address));
   if (
     !qualified(store, address) ||
@@ -139,6 +146,11 @@ function reserveChallenge(
     !throttle(store, 'page/' + lookup, 3, day)
   )
     return;
+  previous ??=
+    db.get<{ generation: string }>(
+      'SELECT generation FROM enrollment WHERE page=? AND binding=? AND lookup=? AND withdrawn IS NULL',
+      [r.id, scope.binding, lookup]
+    )?.generation ?? null;
   const prior = db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [r.id, lookup]);
   if (prior) cancel(store, 'challenge', prior.id, 'replaced');
   const id = randomToken(),
@@ -178,6 +190,9 @@ export function pending(store: Store, digest: string) {
   check(row, 410);
   return row;
 }
+export function intendedGeneration(store: Store, row: Challenge) {
+  return row.previous ?? store.hash('generation', row.id);
+}
 function revision(store: Store, info: PageInfo, generation: string, choices: Choices, submitted: number) {
   check(!store.db.get('SELECT 1 FROM projection_switch WHERE page=?', [info.r.id]), 503);
   const previous = preference(store, generation);
@@ -194,7 +209,7 @@ function revision(store: Store, info: PageInfo, generation: string, choices: Cho
       `UPDATE delivery_intent SET state='withheld',canceled=?,reason='preferences'
    WHERE generation=? AND state IN ('pending','leased','held') AND NOT EXISTS(
    SELECT 1 FROM publication_event e WHERE e.page=delivery_intent.page AND e.seq=delivery_intent.seq AND
-   (CASE e.category WHEN 'maintenance' THEN ? ELSE ? END)=1 AND (? OR EXISTS(SELECT 1 FROM json_each(e.scope) WHERE value IN (SELECT value FROM json_each(?)))))`,
+   (CASE e.category WHEN 'maintenance' THEN ? ELSE ? END)=1 AND (? OR EXISTS(SELECT 1 FROM json_each(delivery_intent.eligibleKeys) WHERE value IN (SELECT value FROM json_each(?)))))`,
       [
         store.now,
         generation,
@@ -223,8 +238,10 @@ export function confirm(store: Store, journal: Journal, digest: string) {
     if (row.previous) check(existing?.generation === row.previous, 410);
     const capacity = slot(store, info);
     check(existing || capacity.used < capacity.limit, 409);
-    const generation = existing?.generation ?? randomToken();
+    const generation = intendedGeneration(store, row);
+    check(!existing || existing.generation === generation, 410);
     journal.register(store, generation);
+    check(journal.removable(store, generation), 410);
     if (!existing) {
       if (current) {
         cancel(store, 'generation', current.generation, 'binding');
@@ -273,15 +290,36 @@ export function change(store: Store, journal: Journal, digest: string, f: URLSea
       row.generation,
     ])!;
     const address = store.open('destination/' + row.generation, sealed);
-    const prior = store.db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [
-      row.page,
-      row.lookup,
-    ]);
-    if (prior) cancel(store, 'challenge', prior.id, 'preferences');
+    function invalidate() {
+      const prior = store.db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [
+        row.page,
+        row.lookup,
+      ]);
+      if (prior) cancel(store, 'challenge', prior.id, 'preferences');
+    }
     if (expands) {
+      const reduced: Choices = {
+        ...next,
+        locale: c.locale,
+        all: c.all && next.all,
+        keys: next.all ? c.keys : next.keys.filter((x) => c.all || c.keys.includes(x)),
+        incident: c.incident && next.incident,
+        maintenance: c.maintenance && next.maintenance,
+      };
+      if (JSON.stringify(c) !== JSON.stringify(reduced)) {
+        invalidate();
+        revision(store, info, row.generation, reduced, store.now);
+      }
+      if (
+        !store.config.subscribers ||
+        store.config.subscribers.paused ||
+        store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')
+      )
+        return 'paused';
       reserveChallenge(store, journal, info, address, next, row.generation);
       return 'check';
     }
+    invalidate();
     revision(store, info, row.generation, next, store.now);
     return 'updated';
   });

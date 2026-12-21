@@ -9,7 +9,7 @@ import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
   origin,
   pageInfo,
-  permits,
+  intendedGeneration,
   preference,
   qualified,
   senderIdentity,
@@ -56,27 +56,30 @@ export function fanout(store: Store) {
     let count = 0;
     for (const member of batch) {
       if (!member.choices) continue;
-      let match = permits(JSON.parse(member.choices), e.category, keys);
-      if (!match && (e.kind === 'resolved' || e.revision > 1)) {
-        match =
-          !!db.get(
-            `SELECT 1 FROM delivery_intent d JOIN publication_event old USING(page,seq)
-       WHERE d.generation=? AND d.report=? AND d.seq<? AND d.accepted IS NOT NULL AND old.category=?
-       AND EXISTS(SELECT 1 FROM json_each(old.scope) WHERE value IN (SELECT value FROM json_each(?,'$.keys')))`,
-            [member.generation, e.report, e.seq, e.category, member.choices]
-          ) && (JSON.parse(member.choices) as Choices)[e.category];
+      // Earlier matching deliveries may still be in flight. Queue provisionally,
+      // then require actual acceptance before sending a follow-up to that audience.
+      const eligible = new Set(keys);
+      if (e.kind === 'resolved' || e.revision > 1) {
+        const previous = db.all<{ key: string }>(
+          `SELECT DISTINCT k.value AS key FROM delivery_intent d,json_each(d.eligibleKeys) k
+          WHERE d.generation=? AND d.report=? AND d.seq<? AND (d.accepted IS NOT NULL OR d.state IN ('pending','leased','submitting','held','uncertain'))`,
+          [member.generation, e.report, e.seq]
+        );
+        for (const row of previous) eligible.add(row.key);
       }
-      if (!match) continue;
+      const frozen = intersect([...eligible], JSON.parse(member.choices), e.category);
+      if (!frozen.length) continue;
       const canceled = member.withdrawn !== null;
       count += db.run(
-        `INSERT INTO delivery_intent(id,domain,page,binding,generation,seq,report,due,created,expires,state,reason)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(page,seq,generation,channel) DO NOTHING`,
+        `INSERT INTO delivery_intent(id,domain,page,binding,generation,eligibleKeys,seq,report,due,created,expires,state,reason)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(page,seq,generation,channel) DO NOTHING`,
         [
           randomToken(),
           e.domain,
           e.page,
           e.binding,
           member.generation,
+          JSON.stringify(frozen),
           e.seq,
           e.report,
           now,
@@ -94,12 +97,42 @@ export function fanout(store: Store) {
     return count;
   });
 }
+function intersect(keys: string[], c: Choices, category: 'incident' | 'maintenance') {
+  return c[category] ? keys.filter((key) => c.all || c.keys.includes(key)) : [];
+}
+function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[]) {
+  let allowed = JSON.parse(job.eligibleKeys) as string[];
+  for (const row of store.db.raw
+    .prepare('SELECT choices FROM preference WHERE generation=? AND boundary>=?')
+    .iterate(job.generation, job.seq)) {
+    allowed = intersect(allowed, JSON.parse(String(row.choices)), e.category);
+    if (!allowed.length) return false;
+  }
+  if (allowed.some((k) => keys.includes(k))) return true;
+  return (
+    (e.kind === 'resolved' || e.revision > 1) &&
+    !!store.db.get(
+      `SELECT 1 FROM delivery_intent d,json_each(d.eligibleKeys) k
+   WHERE d.generation=? AND d.report=? AND d.seq<? AND d.accepted IS NOT NULL AND k.value IN (SELECT value FROM json_each(?))`,
+      [job.generation, e.report, e.seq, JSON.stringify(allowed)]
+    )
+  );
+}
 function message(store: Store, job: Intent, info: PageInfo) {
   const { db } = store;
   const s = store.config.subscribers!;
   const base = 'https://' + info.r.host + '/';
   let to: string, locale: Language, lines: string[], stage: string;
   const headers: Record<string, string> = {};
+  let generation = job.generation!;
+  const link = (action: 'preferences' | 'unsubscribe' | 'deletion' | 'one-click') =>
+    origin +
+    '/' +
+    (action === 'one-click' ? 'unsubscribe' : action) +
+    '?proof=' +
+    proof(store, action, generation) +
+    '&lang=' +
+    locale;
   if (job.challenge) {
     const pending = db.get<Challenge>('SELECT * FROM challenge WHERE id=? AND page=? AND binding=? AND expires>?', [
       job.challenge,
@@ -108,6 +141,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
       store.now,
     ]);
     if (!pending) return 'replaced';
+    generation = intendedGeneration(store, pending);
     const choices = JSON.parse(pending.choices) as Choices;
     if (!validChoices(info, choices)) return 'scope';
     locale = choices.locale;
@@ -120,7 +154,6 @@ function message(store: Store, job: Intent, info: PageInfo) {
       base,
     ];
   } else {
-    const generation = job.generation!;
     const entry = db.get<{ sealed: string }>(
       `SELECT d.sealed FROM enrollment m JOIN destination d USING(generation)
     WHERE m.page=? AND m.generation=? AND m.binding=? AND m.withdrawn IS NULL`,
@@ -148,24 +181,21 @@ function message(store: Store, job: Intent, info: PageInfo) {
       ])
     )
       return 'superseded';
+    if (
+      !db.get(
+        `SELECT 1 FROM notices n WHERE n.page=? AND n.id=? AND (id IN (SELECT id FROM notices WHERE page=n.page ORDER BY id DESC LIMIT 30)
+      OR EXISTS(SELECT 1 FROM notice_scope s WHERE s.page=n.page AND s.notice=n.id AND s.isState=1 AND NOT EXISTS(
+      SELECT 1 FROM notice_scope later WHERE later.page=s.page AND later.publicKey=s.publicKey AND later.isState=1 AND later.notice>s.notice)))`,
+        [job.page, e.eventId]
+      )
+    )
+      return 'superseded';
     const keys = JSON.parse(e.scope) as string[];
     if (!keys.every((x) => info.catalog.some((s) => s.publicKey === x))) return 'retired';
     const current = preference(store, generation);
     if (!current) return 'withdrawal';
     const choices = JSON.parse(current.choices) as Choices;
-    if (!permits(choices, e.category, keys)) {
-      if (
-        !choices[e.category] ||
-        !(e.kind === 'resolved' || e.revision > 1) ||
-        !db.get(
-          `SELECT 1 FROM delivery_intent d JOIN publication_event old USING(page,seq)
-        WHERE d.generation=? AND d.report=? AND d.seq<? AND d.accepted IS NOT NULL AND old.category=?
-        AND EXISTS(SELECT 1 FROM json_each(old.scope) WHERE value IN (SELECT value FROM json_each(?)))`,
-          [generation, e.report, e.seq, e.category, JSON.stringify(choices.keys)]
-        )
-      )
-        return 'preferences';
-    }
+    if (!stillEligible(store, job, e, keys)) return 'preferences';
     locale = choices.locale;
     const text = JSON.parse(e.translations)[locale];
     if (!info.settings.languages.includes(locale) || !text || JSON.parse(e.stale).includes(locale))
@@ -173,14 +203,6 @@ function message(store: Store, job: Intent, info: PageInfo) {
     to = store.open('destination/' + generation, entry.sealed);
     const w = copy(locale);
     stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
-    const link = (action: 'preferences' | 'unsubscribe' | 'deletion' | 'one-click') =>
-      origin +
-      '/' +
-      (action === 'one-click' ? 'unsubscribe' : action) +
-      '?proof=' +
-      proof(store, action, generation) +
-      '&lang=' +
-      locale;
     lines = [
       info.catalog
         .filter((x) => keys.includes(x.publicKey))
@@ -188,13 +210,16 @@ function message(store: Store, job: Intent, info: PageInfo) {
         .join(' · '),
       text,
       base + '?lang=' + locale + '#n-' + e.eventId,
-      w.preferences + ' ' + link('preferences'),
-      w.unsubscribe + ' ' + link('unsubscribe'),
-      w.deletion + ' ' + link('deletion'),
     ];
     headers['List-Unsubscribe'] = '<' + link('one-click') + '>';
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
+  const labels = copy(locale);
+  lines.push(
+    labels.preferences + ' ' + link('preferences'),
+    labels.unsubscribe + ' ' + link('unsubscribe'),
+    labels.deletion + ' ' + link('deletion')
+  );
   if (!qualified(store, to)) return 'qualification';
   const subject = info.settings.title + ' · ' + stage;
   return {
@@ -238,6 +263,7 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     }
     if (info.r.dirty || db.get('SELECT 1 FROM projection_switch WHERE page=?', [job.page]))
       return withhold(store, job, 'projection', 1000);
+    if (job.generation && !journal.removable(store, job.generation)) return withhold(store, job, 'withdrawal', minute);
     const mail = message(store, job, info);
     if (typeof mail === 'string') return withhold(store, job, mail, mail === 'translation' ? minute : 0);
     if (journal.blocked(mail.target)) return withhold(store, job, 'suppressed');

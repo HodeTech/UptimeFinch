@@ -1,6 +1,20 @@
 import type { Context, Hono } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { account, body, button, check, field, form, hidden, minute, t, url, type Store, type Actor } from '../core.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  field,
+  form,
+  hidden,
+  day,
+  minute,
+  t,
+  url,
+  type Store,
+  type Actor,
+} from '../core.ts';
 import type { Contract } from '../publication.ts';
 import { identity } from '../identity.ts';
 import { usage } from './ledger.ts';
@@ -54,6 +68,22 @@ export function deliveryReport(c: Context, store: Store, page: string, contract:
       'İletimden sonra iptal edildi. Geri alınamaz.'
     ),
   };
+  for (const reason of ['authority', 'binding', 'retired', 'superseded'])
+    remedy[reason] = tr(
+      'Check the current publication and its authority.',
+      'Güncel yayını ve yayın yetkisini kontrol edin.'
+    );
+  for (const reason of ['withdrawal', 'preferences', 'suppressed', 'qualification'])
+    remedy[reason] = tr('Recipient permissions prevent delivery.', 'Alıcı izinleri gönderimi engelliyor.');
+  for (const reason of ['refused', 'temporary', 'soft', 'hard', 'complaint'])
+    remedy[reason] = tr(
+      'Review delivery with operations before any further action.',
+      'İşlem yapmadan önce operasyon ekibiyle teslimatı inceleyin.'
+    );
+  remedy.expired = tr('Expired after two hours.', 'İki saat sonra süresi doldu.');
+  remedy.permanent = tr('Permanently canceled.', 'Kalıcı olarak iptal edildi.');
+  remedy.adjusted = remedy.permanent!;
+  remedy.rate = tr('Waiting for sending capacity.', 'Gönderim kapasitesi bekleniyor.');
   const timeline = reports
     .map((e) => {
       const rows = stats.filter((x) => x.seq === e.seq);
@@ -76,9 +106,11 @@ export function deliveryReport(c: Context, store: Store, page: string, contract:
           ? ''
           : !e.finished
             ? tr('Selecting recipients', 'Alıcılar belirleniyor')
-            : !rows.length
-              ? tr('No matching subscriptions', 'Eşleşen abonelik yok')
-              : '';
+            : !rows.length && e.at < now - 30 * day
+              ? tr('Delivery detail retention ended.', 'Gönderim ayrıntılarının saklama süresi doldu.')
+              : !rows.length
+                ? tr('No matching subscriptions', 'Eşleşen abonelik yok')
+                : '';
       return `<article><h3>#${e.eventId} · v${e.revision} · ${state}</h3><small>${stamp(e.at ?? e.approvedAt)}</small><p>${result} ${Object.entries(
         counts
       )
@@ -152,6 +184,20 @@ export function decisions(admin: Hono, store: Store) {
         store.event(user.id, 'backup_reconciled', item);
         return;
       }
+      if (action === 'adjust') {
+        check(
+          db.get(
+            "SELECT 1 FROM delivery_intent d JOIN usage_entry u ON u.intent=d.id WHERE d.id=? AND d.state='abandoned' AND u.accepted IS NULL",
+            [item]
+          ),
+          409
+        );
+        if (vote(store, user, action, item)) {
+          db.run('DELETE FROM usage_entry WHERE intent=? AND accepted IS NULL', [item]);
+          db.run("UPDATE delivery_intent SET reason='adjusted' WHERE id=?", [item]);
+        }
+        return;
+      }
       if (action === 'abandon') {
         check(db.get("SELECT 1 FROM delivery_intent WHERE id=? AND state='uncertain'", [item]), 409);
         if (vote(store, user, action, item)) {
@@ -178,6 +224,9 @@ export function controls(c: Context, store: Store, user: Actor) {
   const pending = db.all<{ id: string; started: number }>(
     "SELECT id,started FROM delivery_intent WHERE state='uncertain' ORDER BY started,id LIMIT 25"
   );
+  const adjustments = db.all<{ id: string; started: number }>(
+    "SELECT id,started FROM delivery_intent d JOIN usage_entry u ON u.intent=d.id WHERE d.state='abandoned' AND u.accepted IS NULL ORDER BY started,id LIMIT 25"
+  );
   const privacy = db.all<{ receipt: string; at: number }>(
     "SELECT receipt,at FROM removal WHERE action='deletion' AND reviewed IS NULL ORDER BY at,receipt LIMIT 25"
   );
@@ -193,9 +242,10 @@ export function controls(c: Context, store: Store, user: Actor) {
         button(label, key, true),
       user
     );
-  if (!pending.length && !paused && !privacy.length) return '';
+  if (!pending.length && !paused && !privacy.length && !adjustments.length) return '';
   return `<section><h2>${tr('Subscriber decisions', 'Abone işlemleri')}</h2><p>${tr('Sign in within five minutes. Two operators must independently approve permanent cancellation and then separately restore sending. Unresolved usage remains reserved.', 'Son beş dakika içinde giriş yapın. İki operatör kalıcı iptali ve ardından gönderimin yeniden açılmasını ayrı ayrı onaylamalıdır. Belirsiz kullanım kotadan ayrılır.')}</p>
  ${pending.map((x) => stamp(x.started) + action(x.id, 'abandon', tr('Cancel permanently without resend', 'Tekrar göndermeden kalıcı olarak iptal et'))).join('')}
  ${paused && !pending.length ? action(paused, 'resume', tr('Restore sending', 'Gönderimi yeniden aç')) : ''}
+ ${adjustments.map((x) => stamp(x.started) + action(x.id, 'adjust', tr('Confirm documented non-acceptance and release reservation', 'Belgelenmiş reddi onayla ve kotayı serbest bırak'))).join('')}
  ${privacy.map((x) => stamp(x.at) + action(x.receipt, 'erased', tr('Live data deleted · confirm backup reconciliation', 'Canlı veri silindi · yedek mutabakatını doğrula'))).join('')}</section>`;
 }

@@ -2,7 +2,7 @@ import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { check, day, minute, type Store } from '../core.ts';
 import { senderIdentity } from './consent.ts';
-import type { Journal } from './journal.ts';
+import { guarded, type Journal } from './journal.ts';
 
 export interface Intent {
   id: string;
@@ -13,6 +13,7 @@ export interface Intent {
   challenge: string | null;
   seq: number | null;
   report: number | null;
+  eligibleKeys: string;
   created: number;
   state: string;
   reason: string | null;
@@ -99,6 +100,17 @@ export type Result =
   | { result: 'accepted'; message: string; at: number }
   | { result: 'temporary'; retryAfter?: number }
   | { result: 'refused' | 'unknown' };
+function correlation(
+  store: Store,
+  id: string,
+  token: string,
+  sender: string,
+  target: string,
+  message: string,
+  at: number
+) {
+  return store.hash('feedback-proof', JSON.stringify([id, token, sender, target, message, at]));
+}
 export function accept(store: Store, job: Intent, message: string, at: number) {
   if (
     !Number.isSafeInteger(at) ||
@@ -112,6 +124,15 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
   if (!['submitting', 'uncertain', 'abandoned'].includes(job.state)) return false;
   const receipt = sha256Hex(JSON.stringify([job.sender, message]));
   if (store.db.get('SELECT 1 FROM usage_entry WHERE receipt=?', [receipt])) return false;
+  if (job.state === 'abandoned' && job.reason === 'adjusted') {
+    store.db.run('INSERT OR IGNORE INTO usage_entry(intent,domain,period,reserved) VALUES(?,?,?,?)', [
+      job.id,
+      job.domain,
+      period(at),
+      job.started,
+    ]);
+    store.event('sender', 'adjustment_reconciled', job.id);
+  }
   check(
     store.db.run('UPDATE usage_entry SET period=?,accepted=?,receipt=? WHERE intent=? AND accepted IS NULL', [
       period(at),
@@ -121,6 +142,10 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
     ]).changes,
     503
   );
+  store.db.run('INSERT INTO feedback_match VALUES(?,?)', [
+    correlation(store, job.id, job.token, job.sender, job.target, message, at),
+    store.now,
+  ]);
   store.db.run(
     `UPDATE delivery_intent SET accepted=?,providerId=?,state=CASE WHEN state='abandoned' THEN state ELSE 'submitted' END,
  reason=CASE WHEN canceled IS NULL THEN NULL ELSE 'after-handoff' END WHERE id=?`,
@@ -188,22 +213,39 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
       event.at <= store.now + minute
   );
   const { db, now } = store;
-  return db.transaction(() => {
-    if (
-      db.get('SELECT 1 FROM feedback WHERE account=? AND region=? AND event=?', [
-        event.account,
-        event.region,
-        event.event,
-      ])
-    )
-      return 'duplicate';
+  const key = [event.account, event.region, event.event];
+  const canonical = JSON.stringify(Object.entries(event).sort());
+  const tag = key.join('/');
+  return guarded(store, journal, () => {
+    const existing = db.get<{ matched: number }>(
+      'SELECT matched FROM feedback WHERE account=? AND region=? AND event=?',
+      key
+    );
+    if (existing?.matched) return 'duplicate';
+    if (existing) {
+      const row = db.get<{ body: string }>('SELECT body FROM unmatched WHERE account=? AND region=? AND event=?', key);
+      check(row && store.open('quarantine/' + tag, row.body) === canonical, 409);
+      db.run('DELETE FROM feedback WHERE account=? AND region=? AND event=?', key);
+    }
     const job = db.get<Intent>('SELECT * FROM delivery_intent WHERE id=? AND token=? AND sender=? AND target=?', [
       event.intent,
       event.attempt,
       senderIdentity(store),
       event.target,
     ]);
-    const matched = !!job && accept(store, job, event.message, event.acceptedAt);
+    const matched = job
+      ? accept(store, job, event.message, event.acceptedAt)
+      : !!db.get('SELECT 1 FROM feedback_match WHERE digest=?', [
+          correlation(
+            store,
+            event.intent,
+            event.attempt,
+            senderIdentity(store),
+            event.target,
+            event.message,
+            event.acceptedAt
+          ),
+        ]);
     db.run('INSERT INTO feedback VALUES(?,?,?,?,?,?,?,?)', [
       event.account,
       event.region,
@@ -214,18 +256,26 @@ export function feedback(store: Store, journal: Journal, event: Feedback) {
       matched ? event.intent : null,
       Number(matched),
     ]);
-    if (!matched) return 'quarantined';
+    if (!matched) {
+      db.run('INSERT OR IGNORE INTO unmatched VALUES(?,?,?,?,?)', [
+        ...key,
+        store.seal('quarantine/' + tag, canonical),
+        now,
+      ]);
+      return 'quarantined';
+    }
+    db.run('DELETE FROM unmatched WHERE account=? AND region=? AND event=?', key);
     if (event.kind === 'delivered')
       db.run(
         `UPDATE delivery_intent SET delivered=coalesce(delivered,?),state=CASE WHEN state='submitted' THEN 'confirmed' ELSE state END WHERE id=?`,
-        [event.at, job.id]
+        [event.at, event.intent]
       );
     if (['complaint', 'hard', 'soft'].includes(event.kind)) {
-      journal.db.transaction(() => journal.suppress(job.target, event.kind, event.message, event.at));
+      journal.suppress(event.target, event.kind, event.message, event.at);
       db.run(
         `UPDATE delivery_intent SET state=CASE WHEN state='abandoned' THEN state ELSE 'failed' END,
       reason=CASE WHEN reason='complaint' THEN reason ELSE ? END WHERE id=?`,
-        [event.kind, job.id]
+        [event.kind, event.intent]
       );
     }
     return 'matched';
@@ -235,15 +285,27 @@ export function cleanSubscriptions(store: Store, journal: Journal) {
   const { db, now } = store;
   db.transaction(() => {
     recoverLeases(store);
+    db.run(
+      `UPDATE enrollment SET withdrawn=?,lookup=NULL,manage=NULL WHERE id IN (
+      SELECT m.id FROM enrollment m JOIN page_identity i ON m.page=i.page JOIN pages p ON p.id=m.page
+      WHERE m.withdrawn IS NULL AND (m.binding<>i.binding OR p.state<>'active') LIMIT 100)`,
+      [now]
+    );
+    db.run(
+      'DELETE FROM destination WHERE generation IN (SELECT generation FROM enrollment WHERE withdrawn IS NOT NULL)'
+    );
     db.run('DELETE FROM challenge WHERE expires<=?', [now]);
     db.run('DELETE FROM subscriber_limit WHERE at<=?', [now - day]);
     db.run('DELETE FROM preference WHERE generation IN (SELECT generation FROM enrollment WHERE withdrawn<=?)', [
       now - 90 * day,
     ]);
     db.run('DELETE FROM enrollment WHERE withdrawn<=?', [now - 90 * day]);
-    db.run("DELETE FROM delivery_intent WHERE expires<? AND state NOT IN ('leased','uncertain','submitting')", [
-      now - 30 * day,
-    ]);
+    db.run(
+      "DELETE FROM delivery_intent WHERE expires<? AND state NOT IN ('leased','uncertain','submitting') AND (state<>'abandoned' OR accepted IS NOT NULL OR (reason='adjusted' AND started<?))",
+      [now - 30 * day, now - 90 * day]
+    );
+    db.run('DELETE FROM feedback_match WHERE at<?', [now - 90 * day]);
+    db.run('DELETE FROM unmatched WHERE at<?', [now - 30 * day]);
     db.run('DELETE FROM feedback WHERE received<?', [now - 30 * day]);
     db.run('DELETE FROM removal WHERE reviewed IS NOT NULL AND applied<?', [now - 90 * day]);
   });

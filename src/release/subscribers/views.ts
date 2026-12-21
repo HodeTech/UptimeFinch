@@ -105,6 +105,13 @@ const strings = {
     'Demande enregistrée. Les envois pour cet abonnement sont arrêtés.',
     'Solicitud registrada. Los envíos de esta suscripción se han detenido.',
   ],
+  paused: [
+    'Sending is paused. Reductions apply now. Try additions later.',
+    'Gönderim duraklatıldı. Kısıtlamalar hemen uygulanır. Eklemeleri daha sonra deneyin.',
+    'Versand pausiert. Einschränkungen gelten sofort. Erweiterungen später erneut versuchen.',
+    'Envoi suspendu. Les restrictions sont immédiates. Réessayez les ajouts plus tard.',
+    'Envío en pausa. Las reducciones ya se aplican. Reintenta las ampliaciones más tarde.',
+  ],
   updated: [
     'Preferences saved',
     'Tercihler kaydedildi',

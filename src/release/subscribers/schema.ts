@@ -15,7 +15,7 @@ export const subscriptions: Migration = {
   version: 5,
   name: 'subscriber-consent',
   sql: `
-CREATE TABLE sender_control(id INTEGER PRIMARY KEY CHECK(id=1),anchor TEXT NOT NULL,cursor INTEGER DEFAULT 0,paused TEXT);
+CREATE TABLE sender_control(id INTEGER PRIMARY KEY CHECK(id=1),anchor TEXT NOT NULL,cursor INTEGER DEFAULT 0,paused TEXT,witness TEXT);
 CREATE TABLE subscriber_limit(bucket TEXT,at INTEGER);
 CREATE INDEX limit_window ON subscriber_limit(bucket,at);
 CREATE INDEX limit_cleanup ON subscriber_limit(at);
@@ -39,12 +39,13 @@ CREATE INDEX fanout_due ON fanout(turn,page,seq) WHERE finished IS NULL;
 CREATE TRIGGER queue_audience AFTER INSERT ON publication_receipt WHEN EXISTS(SELECT 1 FROM publication_event WHERE page=NEW.page AND seq=NEW.seq AND notify=1)
 BEGIN INSERT INTO fanout(page,seq) VALUES(NEW.page,NEW.seq); END;
 CREATE TABLE delivery_intent(id TEXT PRIMARY KEY,domain TEXT NOT NULL REFERENCES platforms,page TEXT NOT NULL REFERENCES pages,binding INTEGER NOT NULL,
- generation TEXT,challenge TEXT,seq INTEGER,report INTEGER,channel TEXT NOT NULL DEFAULT 'email',state TEXT NOT NULL DEFAULT 'pending',
+ generation TEXT,challenge TEXT,eligibleKeys TEXT,seq INTEGER,report INTEGER,channel TEXT NOT NULL DEFAULT 'email',state TEXT NOT NULL DEFAULT 'pending',
  reason TEXT,due INTEGER NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,token TEXT,started INTEGER,lease INTEGER,
  sender TEXT,target TEXT,providerId TEXT,accepted INTEGER,delivered INTEGER,canceled INTEGER,
  UNIQUE(page,seq,generation,channel),UNIQUE(challenge),UNIQUE(sender,providerId),
  CHECK((generation IS NULL AND challenge IS NOT NULL AND seq IS NULL) OR (generation IS NOT NULL AND seq IS NOT NULL AND challenge IS NULL)),
  FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding),FOREIGN KEY(page,seq) REFERENCES publication_receipt(page,seq));
+CREATE INDEX claim_due ON delivery_intent(domain,due,id) WHERE state IN ('pending','held');
 CREATE INDEX deliveries_due ON delivery_intent(domain,state,due,id);
 CREATE INDEX deliveries_work ON delivery_intent(state,due,id);
 CREATE INDEX deliveries_lease ON delivery_intent(state,lease);
@@ -57,6 +58,9 @@ CREATE TABLE usage_entry(intent TEXT PRIMARY KEY,domain TEXT NOT NULL REFERENCES
 CREATE INDEX usage_month ON usage_entry(domain,period,accepted);
 CREATE INDEX usage_unresolved ON usage_entry(domain) WHERE accepted IS NULL;
 CREATE TABLE feedback(account TEXT,region TEXT,event TEXT,kind TEXT NOT NULL,occurred INTEGER NOT NULL,received INTEGER NOT NULL,intent TEXT,matched INTEGER NOT NULL,PRIMARY KEY(account,region,event));
+CREATE TABLE feedback_match(digest TEXT PRIMARY KEY,at INTEGER NOT NULL);
+CREATE INDEX match_expiry ON feedback_match(at);
+CREATE TABLE unmatched(account TEXT,region TEXT,event TEXT,body TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(account,region,event));
 CREATE INDEX feedback_age ON feedback(received);
 CREATE TABLE sender_vote(action TEXT,item TEXT,identity TEXT,principal TEXT,credential TEXT,at INTEGER,PRIMARY KEY(action,item,identity));
 `,

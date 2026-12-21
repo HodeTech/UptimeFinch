@@ -213,7 +213,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     }
     return c.redirect(path('check', l), 303);
   });
-  for (const route of ['check', 'updated'] as const)
+  for (const route of ['check', 'updated', 'paused'] as const)
     app.get('/' + route, (c) => {
       const l = language(c),
         w = copy(l);
@@ -252,7 +252,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
   });
   app.get('/preferences', (c) => {
     check(!held(), 503);
-    reconcile(store, journal);
+    check(reconcile(store, journal), 503);
     const next = landing(c, journal, 'preferences', (d) => managed(store, d));
     if (next) return next;
     const { digest, csrf } = session(c, journal, 'preferences');

@@ -72,7 +72,7 @@ export function productionSettings(settings: Settings & { mailKey: string }) {
     staff.every((s) => /^[a-z0-9_-]{3,64}$/u.test(s.identity ?? '') && /^[a-f0-9]{64}$/u.test(s.certificate ?? '')) &&
       new Set(staff.map((s) => s.certificate)).size === staff.length &&
       new Set(staff.map((s) => s.identity)).size === staff.length &&
-      staff.some((s) => s.roles.includes('operations')) &&
+      staff.filter((x) => x.roles.includes('operations')).length >= (s ? 2 : 1) &&
       staff.filter((s) => s.roles.includes('review')).length >= 2
   );
 }

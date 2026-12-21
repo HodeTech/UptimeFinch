@@ -7,5 +7,14 @@ if (!directory?.startsWith('/')) throw Error('Withdrawal storage required');
 let journal: Journal | undefined;
 const app = removals(() => (journal ??= new Journal(directory + '/revocations.sqlite', Date.now)));
 await bind('removal', (req) => metrics.route('withdrawal', app, req));
-await monitor(() => true);
+await monitor(() => {
+  try {
+    journal ??= new Journal(directory + '/revocations.sqlite', Date.now);
+    journal.current();
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 shutdown(() => journal?.db.close());

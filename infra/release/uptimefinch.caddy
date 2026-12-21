@@ -72,6 +72,8 @@ subscribe.uptimefinch.com {
 	handle @removal {
 		reverse_proxy unix//run/uf-writer/subscriptions.sock unix//run/uf-withdrawal/removal.sock {
 			lb_policy first
+			fail_duration 5s
+			max_fails 1
 			lb_try_duration 2s
 			import uf_writer_headers
 			header_up -X-UF-Client

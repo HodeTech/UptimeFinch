@@ -15,6 +15,11 @@ CREATE INDEX generation_proofs ON capability(generation);
 CREATE TABLE revocation(seq INTEGER PRIMARY KEY,receipt TEXT UNIQUE NOT NULL,generation TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL,UNIQUE(generation,action));
 CREATE TABLE suppression(target TEXT PRIMARY KEY,reason TEXT NOT NULL,at INTEGER NOT NULL);
 CREATE TABLE bounce(target TEXT,receipt TEXT,at INTEGER,PRIMARY KEY(target,receipt));
+CREATE TABLE progress(token TEXT UNIQUE NOT NULL);
+CREATE TRIGGER witness_removal AFTER INSERT ON revocation BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
+CREATE TRIGGER witness_suppression AFTER INSERT ON suppression BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
+CREATE TRIGGER witness_bounce AFTER INSERT ON bounce BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
+CREATE TRIGGER witness_access AFTER INSERT ON capability BEGIN INSERT INTO progress VALUES(lower(hex(randomblob(32)))); END;
 CREATE TABLE pace(token TEXT PRIMARY KEY,at INTEGER);
 CREATE INDEX pace_window ON pace(at);
 `,
@@ -59,6 +64,13 @@ export class Journal {
         generation,
         action,
       ]);
+  }
+  removable(store: Store, generation: string) {
+    return (
+      (['unsubscribe', 'deletion', 'one-click'] as const).every(
+        (action) => this.lookup(action, sha256Hex(proof(store, action, generation))) === generation
+      ) && !this.db.get('SELECT 1 FROM revocation WHERE generation=?', [generation])
+    );
   }
   lookup(action: Removal, digest: string) {
     this.current();
@@ -112,15 +124,15 @@ export function cancel(store: Store, where: 'generation' | 'challenge', id: stri
 }
 function apply(store: Store, item: Withdrawal) {
   const { db, now } = store;
-  const row = db.get<{ lookup: string; page: string }>(
+  const row = db.get<{ lookup: string; page: string; binding: number }>(
     'SELECT * FROM enrollment WHERE generation=? AND withdrawn IS NULL',
     [item.generation]
   );
   if (row) {
-    const pending = db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [
-      row.page,
-      row.lookup,
-    ]);
+    const pending = db.get<{ id: string }>(
+      'DELETE FROM challenge WHERE page=? AND lookup=? AND binding=? RETURNING id',
+      [row.page, row.lookup, row.binding]
+    );
     if (pending) cancel(store, 'challenge', pending.id, 'withdrawal');
     db.run('UPDATE enrollment SET lookup=NULL,manage=NULL,withdrawn=? WHERE generation=?', [item.at, item.generation]);
     db.run('DELETE FROM destination WHERE generation=?', [item.generation]);
@@ -135,26 +147,46 @@ function apply(store: Store, item: Withdrawal) {
   ]);
   db.run('UPDATE sender_control SET cursor=?', [item.seq]);
 }
-// Lock order is journal then platform. A revocation commits independently before reconciliation.
-export function reconcile(store: Store, journal: Journal) {
-  journal.current();
-  const { db } = store;
-  const anchor = store.hash('subscriber-journal', journal.anchor);
-  const state = db.get<{ anchor: string; cursor: number }>('SELECT * FROM sender_control');
-  if (!state) db.run('INSERT INTO sender_control(id,anchor) VALUES(1,?)', [anchor]);
-  else check(state.anchor === anchor, 503);
-  const cursor = state?.cursor ?? 0;
-  const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;
-  check(head >= cursor, 503);
-  const batch = journal.db.all<Withdrawal>('SELECT * FROM revocation WHERE seq>? ORDER BY seq LIMIT 100', [cursor]);
-  db.transaction(() => {
-    for (const row of batch) apply(store, row);
-  });
-  check(cursor + batch.length === head, 503);
+function witness(store: Store, journal: Journal) {
+  const last = journal.db.get<{ token: string }>('SELECT token FROM progress ORDER BY rowid DESC LIMIT 1');
+  if (last) store.db.run('UPDATE sender_control SET witness=? WHERE witness IS NOT ?', [last.token, last.token]);
 }
-export function guarded<T>(store: Store, journal: Journal, fn: () => T) {
+// A revocation commits independently before reconciliation. One bounded batch per turn.
+export function reconcile(store: Store, journal: Journal) {
   return journal.db.transaction(() => {
-    reconcile(store, journal);
-    return store.db.transaction(fn);
+    journal.current();
+    const { db } = store;
+    const anchor = store.hash('subscriber-journal', journal.anchor);
+    const state = db.get<{ anchor: string; cursor: number; witness: string | null }>('SELECT * FROM sender_control');
+    if (!state) db.run('INSERT INTO sender_control(id,anchor) VALUES(1,?)', [anchor]);
+    else check(state.anchor === anchor, 503);
+    if (state?.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
+    const cursor = state?.cursor ?? 0;
+    const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;
+    check(head >= cursor, 503);
+    const batch = journal.db.all<Withdrawal>('SELECT * FROM revocation WHERE seq>? ORDER BY seq LIMIT 100', [cursor]);
+    db.transaction(() => {
+      witness(store, journal);
+      for (const [index, row] of batch.entries()) {
+        check(row.seq === cursor + index + 1, 503);
+        apply(store, row);
+      }
+    });
+    return cursor + batch.length === head;
   });
+}
+// Journal changes (including removal capabilities and pacing) commit first. The
+// independent process never takes a platform lock. No provider I/O in either transaction.
+export function guarded<T>(store: Store, journal: Journal, fn: () => T) {
+  check(reconcile(store, journal), 503);
+  return store.db.transaction(() =>
+    journal.db.transaction(() => {
+      journal.current();
+      const cursor = store.db.get<{ cursor: number }>('SELECT cursor FROM sender_control')!.cursor;
+      check(!journal.db.get('SELECT 1 FROM revocation WHERE seq>?', [cursor]), 503);
+      const result = fn();
+      witness(store, journal);
+      return result;
+    })
+  );
 }

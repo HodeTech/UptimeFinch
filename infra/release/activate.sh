@@ -79,6 +79,7 @@ rollback() {
     switch_release "$prior" || exit 1
     systemctl reset-failed uf-reader uf-writer
     systemctl start uf-reader
+    if [[ -f "$prior/withdrawal.mjs" ]]; then systemctl restart uf-withdrawal; fi
     if cmp -s "$prior/SCHEMA" "$dest/SCHEMA"; then systemctl start uf-writer; fi
   else
     rm -f "$base/current"
