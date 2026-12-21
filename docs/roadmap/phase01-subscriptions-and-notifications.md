@@ -4,7 +4,9 @@
 
 **Outcome.** A visitor can follow a whole page or selected services, confirm their address, receive one appropriate update and stop future deliveries without an account. A publisher can explain the outcome for each event without seeing the subscriber list.
 
-**21 December 2026 · Local engineering complete.** [Phase 01 evidence](../evidence/phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Packaged interface](../reference/delivery.md#release-package). All five checks cover the local release with intercepted transport. P1-UAT, P4-INCIDENT and P6-PRIVACY remain open.
+**21 December 2026 · Local engineering complete.** [Phase 01 evidence](../evidence/phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Packaged interface](../reference/delivery.md#release-package). All five checks cover the local release with intercepted transport. P1-UAT remains open.
+
+**22 December · Provider work paused.** [HodeMail migration](../integrations/hodemail.md) is planned for existing Resend account mail and future subscriber delivery. P4-INCIDENT and P6-PRIVACY are blocked pending sender evidence. The five local outcomes remain complete.
 
 **Starting point at `6b5ea4a`.** The packaged [reader](../../src/release/public.ts) displays manual updates. [Account mail](../../src/release/mail.ts) handles access and operations. The separate [consent](../../src/services/consent.ts), [delivery](../../src/services/delivery.ts) and [suppression](../../src/services/suppression.ts) implementations supply reusable behavior and tests. Integrate production paths through [the release build](../../scripts/package-release.mjs). Keep local identities, sinks and fixtures outside it.
 

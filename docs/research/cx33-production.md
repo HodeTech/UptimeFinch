@@ -2,6 +2,8 @@
 
 Planning date 21 December 2026. Helsinki, one primary writer, two initial customers and manual incident publishing. Prices exclude tax, exchange fees, engineering and on-call time. EUR and USD are independent monthly budgets. Confirm the existing VM price, regional availability, data processing agreements, region, quotas and billing thresholds in each account before ordering. Nothing has been purchased.
 
+**22 December 2026 · Mail budget revision.** The [HodeMail decision](../reviews/owner.md#email-delivery--22-december-2026) removes the earlier $20/month Resend purchase assumption. The infrastructure subtotals below exclude mail. Confirm HodeMail’s allocated costs and any existing commitments separately. This revision assumes neither a free service nor a cancellation.
+
 ## Recommendation
 
 Use the existing CX33 for the first controlled Relavium onboarding if it passes the capacity and isolation checks below. Publish the website and three separate origins through the existing HTTPS edge. Keep each customer's approved public domain on the shared read path. No VM or application instance per customer. Give the writer a private database and durable mail queue. The public reader only sees completed publications. Keep a second recovery copy outside the host and a monitor outside Helsinki from day one.
@@ -16,12 +18,12 @@ Before a paid launch move to a dedicated CX33 if other products share the machin
 | [Primary IPv4](https://docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing/) | One for all origins via SNI | €0.50 | Reuse existing address and IPv6 if already configured. |
 | [VM backups](https://docs.hetzner.com/cloud/billing/faq/) | 20% of VM price | €1.70 | Recovery convenience. Check other applications on a shared disk before enabling. |
 | [Backblaze B2](https://www.backblaze.com/cloud-storage/pricing) | EU bucket, 100 GB average retained at $6.95/TB/30 days | $0.70 | Encrypted, separate recovery credentials, retention lock and deletion protection. Budget before allowances. |
-| [Resend](https://resend.com/changelog/pay-as-you-go-pricing) | Transactional Pro, up to 50,000 emails | $20 | Verify sender, set a budget alert, monitor bounces. Each staff recipient counts independently. Disable automatic overage until approved. |
+| [HodeMail](../integrations/hodemail.md) | Account and subscriber traffic, measured separately | Pending | No new mail purchase. Obtain volume, provider, operations and recovery allocations before approval. |
 | [Grafana Cloud](https://grafana.com/pricing/) | Start within free allowance, 14 days, up to 50 GB per signal and 10k active series | $0 | Export only approved aggregates and scrubbed events. Confirm regional limits and external probe allowance. |
 | DNS, HTTPS, DB, queue | Existing DNS, Caddy ACME, Node and SQLite WAL | €0 incremental | Domain registration already covered. Include renewals in the domain account. |
 
-* Existing primary with IPv4 and backups already paid for adds **$20.70/month**, plus any usage charges. If backups are absent add €1.70. Full replacement budget is **€10.69 + $20.70/month**, or €128.28 + $248.40/year at constant rates.
-* Add a second EU CX23 for read-only recovery at €5.49 plus €0.50 IPv4. Rebuild it from public snapshots and infrastructure code. The two-machine envelope is **€16.68 + $20.70/month** before replication traffic, DNS failover and external alerting costs. Automatic failover requires a separate deployment and exercise.
+* Existing primary with IPv4 and backups already paid for adds **$0.70/month** before mail and usage charges. If backups are absent add €1.70. Full replacement subtotal is **€10.69 + $0.70/month**, or €128.28 + $8.40/year at constant rates.
+* Add a second EU CX23 for read-only recovery at €5.49 plus €0.50 IPv4. Rebuild it from public snapshots and infrastructure code. The two-machine subtotal is **€16.68 + $0.70/month** before mail, replication traffic, DNS failover and external alerting costs. Automatic failover requires a separate deployment and exercise.
 * If resource limits persist, replace the primary with a CX43 at €15.99 plus €3.20 backups and €0.50 IPv4. This makes the primary **€19.69/month**. Revisit managed PostgreSQL only when write contention, multi-writer placement or recovery requirements justify the operational change.
 
 Usage examples are estimates. Two customers, 40 sign-ins a day, 20 inquiries a day routed to three employees and 10 account notices a day consume about 3,300 messages per 30 days before retries. A single 2,000-person notification to five events adds 10,000 deliveries. Reprice broadcasts before enabling them. Budget object reads, restore egress, excess log ingestion, payment processing, SMS and any paid monitoring separately.

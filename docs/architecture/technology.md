@@ -2,7 +2,7 @@
 
 **For the platform owner · Evidence checked 2026-12-19.** Which dependencies carry risk? Choose the smallest managed control plane that passes the acceptance drills. Vendor facts link below. All choices and performance thresholds remain proposals. See [prices and allowances](../research/cost.md).
 
-For the 2026-12-21 production comparison see [the proposed choices and triggers](../decisions/13-production-runtime.md) and [production design](production.md). The options below retain their original date and scope.
+For the 2026-12-21 production comparison see [the proposed choices and triggers](../decisions/13-production-runtime.md) and [production design](production.md). The options below retain their original date and scope. Under the [22 December HodeMail decision](../reviews/owner.md#email-delivery--22-december-2026), SES and SNS are downstream considerations for HodeMail. No direct UptimeFinch provisioning is planned.
 
 ## Runtime and page
 

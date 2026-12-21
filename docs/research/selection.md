@@ -35,5 +35,5 @@ Excluded from full designs are repository scheduling (timing), stale or restrict
 | --- | --- |
 | Build | Product graph, redaction and mappings, M1 evaluator, correction trail, editorial access checks, bilingual public HTML and JSON, consent, outbox, audience and tenant audit. HodeTech owns behavior and fixtures. |
 | Reuse | Maintained HTTP, identity and provider clients after version, license and runtime checks. Use a static renderer and platform primitives. Avoid forks. |
-| Integrate | Two operator-managed runners, existing independent staff identity, managed storage and queues, SES feedback, Grafana self-checks and manual AWS bulletin. Test supported contracts and replacement paths. |
+| Integrate | Two operator-managed runners, existing independent staff identity, managed storage and queues, [HodeMail feedback after the hold](../integrations/hodemail.md), Grafana self-checks and manual AWS bulletin. Test supported contracts and replacement paths. |
 | Defer | Gatus substitution until timing fidelity proven, hosted monitor ingestion until export qualified, public feeds until demand, paid model calls until capped, external SaaS until operational and legal review. |

@@ -2,6 +2,8 @@
 
 **Planning model · 2026-12-20 · USD before tax.** Estimates size a pooled commercial deployment and a supported staging environment. Public tariff inputs were checked on the date above. Workload, staffing allocations and unit engineering costs are assumptions. No provider quotation or measured production invoice exists. The earlier [pilot model](cost.md) remains the narrow qualification baseline. Its $15 planning allowance excludes several commercial costs below.
 
+**22 December 2026 · [HodeMail decision](../reviews/owner.md#email-delivery--22-december-2026).** The dated SES assumptions below are comparison inputs only. Recalculate the mail allocation with HodeMail before relying on these totals.
+
 ## Hosting options
 
 | Candidate | Comparable deployment | Two sponsored workspaces per month |

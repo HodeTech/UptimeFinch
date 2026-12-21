@@ -1,19 +1,21 @@
 # UptimeFinch · Current work
 
-**21 December 2026 · Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).** Register and approve measurement sources. Phase 01 passed locally with intercepted delivery. Hosted acceptance remains open.
+**22 December 2026 · Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).** Register and approve measurement sources. Phase 01 passed locally with intercepted delivery. Hosted acceptance remains open.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deffered-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
 **2026-12-21 · Messaging · Local review complete.** [Phase 01 evidence](../evidence/phase01-subscriptions.md) · [Decision and rollback](../decisions/15-subscriber-delivery.md). P1-UAT requires the exact promoted revision. The private pilot remains unchanged.
+
+**22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. PR review and unrelated engineering can proceed.
 
 ## Where we stand
 
 | Scope | Last recorded state | Pending action |
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
-| Development | S5/S6 and [phase 01](../evidence/phase01-subscriptions.md) reviewed locally through `d15a471`. | New PR, hosted checks, coverage import, owner review and UAT of the exact candidate. |
+| Development | S5/S6 and [phase 01](../evidence/phase01-subscriptions.md) reviewed locally through `e73ed97`. | New PR, hosted checks, coverage import, owner review and UAT of the exact candidate. |
 | Earlier implementations | Local monitoring, subscriber delivery, portfolio and payment scenarios have [separate evidence](completed-works.md). | Integrate and prove the behavior in the [actual package](../../scripts/package-release.mjs). A simulator or a former deployment cannot close a hosted requirement. |
-| Commercial acceptance | 19 open decisions across six evidence stages. | Keep subscription mail, paid access and customer opening under their own approvals. |
+| Commercial acceptance | 19 outstanding decisions across six evidence stages, including two blocked on mail. | Keep subscription mail, paid access and customer opening under their own approvals. |
 
 ## Delivery phases
 
@@ -72,14 +74,14 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers | [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) with [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Integration |
 | P3-REVIEW | Open | Participant remediation and activation J06–J07 | [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Operations |
 | P4-CONTROL | Open | Real domain custody, privileged recovery, grants and J08–J09 | [F06-03](phase06-continuity-and-production-acceptance.md#f06-03--deliver-independent-public-reads) with [F04-04](phase04-customer-and-support-operations.md#f04-04--manage-invitations-and-roles) · Identity |
-| P4-INCIDENT | Open | Multi-service maintenance, publication and confirmed preference delivery J10 | [F03-05](phase03-branding-and-publishing.md#f03-05--schedule-maintenance) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Communications |
+| P4-INCIDENT | Blocked | [HodeMail subscriber delivery](../integrations/hodemail.md#qualification-and-reversal) pending. Repeat J10 with multi-service maintenance, publication and confirmed preferences. | [F03-05](phase03-branding-and-publishing.md#f03-05--schedule-maintenance) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Communications |
 | P4-USABILITY | Open | Hosted EN/TR participants, degraded paths and assistive technology | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) · Design |
 | P5-OPS | Open | Authorized portfolios, support and provider-independent J11–J13 | [F04-07](phase04-customer-and-support-operations.md#f04-07--resolve-support-cases-across-both-portals) with [F05-04](phase05-billing-and-commercial-operations.md#f05-04--deliver-customer-and-finance-screens) · Operations |
 | P5-FINANCE | Open | External invoice documents, settlement and reconciliation | [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) · Finance |
 | P5-EXIT | Open | Assisted migration, ownership recovery, consent transfer and exit J14 | [F04-08](phase04-customer-and-support-operations.md#f04-08--migrate-export-and-leave-safely) · Privacy |
 | P6-RUNTIME | Open | Staging impact, reversal, assurance, isolation, cost and R02/R11/R12 | [F06-02](phase06-continuity-and-production-acceptance.md#f06-02--integrate-the-chosen-store-deployment-and-recovery-boundaries) with [F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) · Platform |
 | P6-CONTINUITY | Open | Independent reader, bulletin, duty coverage and R01/R03–R07/R09/R10 | [F06-04](phase06-continuity-and-production-acceptance.md#f06-04--publish-an-independent-backup-status-page) with [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) · Reliability |
-| P6-PRIVACY | Open | Processor approval, separate sender decisions and R08 | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Privacy |
+| P6-PRIVACY | Blocked | [HodeMail sender evidence](../integrations/hodemail.md#qualification-and-reversal) pending. Review processor approval, both senders and R08. | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Privacy |
 | P6-RELAVIUM | Open | Funded Scale, actual paired revisions, H1–H7, opening and first period | [F06-07](phase06-continuity-and-production-acceptance.md#f06-07--relavium-first) · Relavium owner |
 | P6-LEARNSTACK | Open | Separate funding, approved cohort, R13, opening, first period and J15 | [F06-08](phase06-continuity-and-production-acceptance.md#f06-08--learnstack-second) · LearnStack owner |
 | P7-PROVIDER | Open | Seller and provider contract, authoritative sandbox lifecycle and rollback | [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) · Finance |

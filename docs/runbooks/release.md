@@ -2,6 +2,8 @@
 
 **For release owners.** Is a candidate safe to expose? Require the [matrix](../evidence/verification.md) for the intended release. This guide grants no rollout authority. The [CX33 release procedure](cx33-production.md) covers the current artifact, approvals, operator configuration and rollback. Hosted acceptance is pending.
 
+**22 December 2026 · Mail hold.** Review the [HodeMail handoff](../integrations/hodemail.md) before assessing any sender change. The [acceptance register](../roadmap/current.md#acceptance-register) tracks the affected decisions.
+
 - **Prepare.** Name decision makers, scope, candidate versions, policy and mapping. Confirm previous compatible readers, backup, emergency publisher, outside monitors, mail quota, duty handover and staged test sink. Record gates in the [release record](../templates/release.md).
 - **Rehearse.** Introduce additive storage changes first. Read old and new fixtures, shadow evaluation without sending, then test a small scoped projection. Compare public revisions and expiry from both regions. Test denied roles, deletion after restore, language, interruption, primary loss and rollback.
 - **Decide.** Hold on incompatible fields, stale response marked healthy, unverified recovery, unsafe disclosure, unresolved consent, missing publisher or any failed mandatory gate. Obtain explicit authority by environment. Portal retains its own opening decision.

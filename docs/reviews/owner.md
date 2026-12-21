@@ -10,6 +10,10 @@
 - $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown.
 - **Implementation delegation · 2026-12-19.** The owner delegated decision-making and implementation authority for all planned tasks ST-00-01 through ST-06-03 on the repository `development` branch. The delegation covers local source code, tests, synthetic fixtures, documentation and review evidence. External provisioning, paid services, live probes, real notices, real personal data, public deployment and opening still require separate authorization. See the [implementation plan](../roadmap/current.md#implementation-and-review).
 
+## Email delivery · 22 December 2026
+
+The owner selected HodeTech’s HodeMail as the future email service and paused email work pending its readiness. Migrate existing Resend account and operational mail when work resumes. Use HodeMail for subscriber delivery as well. Keep the current installation unchanged and subscriber traffic limited to offline qualification. Other work and PR review can proceed. The [migration handoff](../integrations/hodemail.md) records the dependencies. This direction grants no authority for purchase, provisioning, live traffic or production cutover.
+
 ## Open questions and recommended defaults
 
 Production acceptance of every recommendation below still awaits disposition; the local build dispositions below adapt or defer them for synthetic implementation. [Architecture records](../decisions/README.md) remain Proposed unless marked Accepted with dated evidence. The service owner should record acceptance, amendment or rejection with date and evidence.

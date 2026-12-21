@@ -2,6 +2,8 @@
 
 **For messaging operators.** Who can receive this update? Intersect the reviewed page audience with verified consent at publication and again just before each send. A queued job grants no authority. See [notification recovery](../runbooks/delivery.md).
 
+**22 December 2026 · Email work paused.** [HodeMail](../integrations/hodemail.md) is the planned service for account and subscriber mail. The release still uses Resend for account and operational mail. The gateway and callback below describe the local subscriber fixture. HodeMail integration and sender qualification remain pending.
+
 ## Enrollment
 
 Use a same-origin, rate-limited page form. Offer explicit page-wide or selected active component keys, incident and maintenance preferences, language and clearly stated use. No preselection across products. A group selection expands to visible keys at confirmation. Newly added keys require consent unless page-wide. Record policy revision, submitted and verified time and scope. Give the same response for new, existing and suppressed addresses.

@@ -1,6 +1,6 @@
 # Draft · delayed or uncertain notifications
 
-**For the delivery operator.** Can the next email safely leave? Require a current grant, consent and a known prior outcome. Requires a delivery ledger, provider event access and an isolated sink. The [release package](../reference/delivery.md#release-package) supports intercepted qualification only. External subscriber mail remains held.
+**For the delivery operator.** Can the next email safely leave? Require a current grant, consent and a known prior outcome. Requires a delivery ledger, provider event access and an isolated sink. The [release package](../reference/delivery.md#release-package) supports intercepted qualification only. External subscriber mail remains held. Follow the [HodeMail handoff](../integrations/hodemail.md) for the paused migration. Never forward unresolved Resend jobs to HodeMail.
 
 1. Scope the alert to product, update and channel. Compare due age, outbox progress, quota, hard bounces, complaints and feedback freshness. Check the public timeline. Escalate sustained failure to the communications owner for a delivery-delay notice.
 2. Pause affected consumers if suppression, receipt or recipient scope is uncertain. Keep revocation open. Record leased IDs and counts privately. A queue timeout alone is insufficient reason to send again.

@@ -6,6 +6,8 @@
 
 **Packaged pilot.** [Feature inventory in Turkish](reviews/product-capabilities-tr.md) · [Delivery and review history](evidence/master-release.md) · [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) · [Capacity and budget](research/cx33-production.md)
 
+**Email delivery.** [HodeMail decision](reviews/owner.md#email-delivery--22-december-2026) · [Paused migration and contract comparison](integrations/hodemail.md)
+
 **Visitor subscriptions.** [Local verification](evidence/phase01-subscriptions.md) · [ADR-15](decisions/15-subscriber-delivery.md) · [Interface and quotas](reference/delivery.md#release-package) · [Delivery and restoration](runbooks/delivery.md)
 
 **Engineering.** [Local A1–A5 evidence](evidence/production-evidence.md) · [Original IDs in the current plan](roadmap/current.md#traceability) · [Runtime proposal](decisions/13-production-runtime.md) · [First writer](decisions/14-cx33-release.md) · [Operating budgets](architecture/operations.md)

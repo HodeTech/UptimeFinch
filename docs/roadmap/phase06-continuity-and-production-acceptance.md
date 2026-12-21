@@ -4,7 +4,7 @@
 
 **Outcome.** Customers can read and operators can communicate during an outage. A lost writer, credential or provider can be recovered safely. Each audience and offer has its own evidence, accountable owner and reversal decision.
 
-Start runtime comparison, issuer evaluation, sender eligibility, custody, capacity sampling and independent bulletin design alongside phase 01. Use phase 01–05 outputs for the integrated candidate. Follow the [evidence register](../../src/journey/qualification.ts) in order. It checks submitted evidence and cannot authorize release. The [verification matrix](../evidence/verification.md) defines R, H and J cases. Record separate decisions for the private candidate, each sponsor, provider, paid pilot and general availability.
+Start runtime comparison, issuer evaluation, custody, capacity sampling and independent bulletin design alongside phase 01. Email work is on hold under the [22 December decision](../reviews/owner.md#email-delivery--22-december-2026). Use phase 01–05 outputs for the integrated candidate. Follow the [evidence register](../../src/journey/qualification.ts) in order. It checks submitted evidence and cannot authorize release. The [verification matrix](../evidence/verification.md) defines R, H and J cases. Record separate decisions for the private candidate, each sponsor, provider, paid pilot and general availability.
 
 ## Engineering contract
 
@@ -48,7 +48,9 @@ Test a clean installation, old and new code during migration, interrupted schema
 
 Separate staging and production identities, networks, secrets, data, build authority and limits. For shared CX33 staging, measure a 72-hour baseline and 72 hours of co-tenancy. Check CPU steal, memory, disk latency, backups, restart, upgrade and neighboring latency against the [shared-host protocol](../runbooks/shared-journey.md). Its fixture allowance cannot size production or PostgreSQL. Use isolated infrastructure for destructive recovery and load exercises. Verify operator authority, host inventory, alert routes, deployment switch, clean immutable artifact, restricted receiver, schema checks, readback and rollback under the [Master procedure](../runbooks/cx33-production.md). Keep test identities and fixture data outside production.
 
-Before changing shared DNS or Caddy, identify all affected sites, verify owner authorization and capture a reversal for each. Prepare the real mail domain, two distinct staff devices, a separate backup destination and operator access. Confirm production checks on the reviewed Master SHA, test an interrupted activation and remove holds only after external readback.
+Before changing shared DNS or Caddy, identify all affected sites, verify owner authorization and capture a reversal for each. Prepare two distinct staff devices, a separate backup destination and operator access. Confirm production checks on the reviewed Master SHA, test an interrupted activation and remove holds only after external readback. Leave mail domain setup on hold.
+
+**Messaging and Identity · Planned, paused.** Resume the [HodeMail migration](../integrations/hodemail.md#work-to-resume) after the owner restarts email work and the relevant contract is reviewed. Replace the Resend account path and integrate the separate subscriber transport. Verify scoped templates, receipt reconciliation, deployment configuration and reversal with synthetic fixtures before requesting hosted evidence.
 
 **Verification case.** Exercise clean initialization, missing state, failed migration before writes, interrupted restart, a lost promotion acknowledgement and a rollback after writes. Verify the deployment switch, approved SHA and both dispatch actor checks in the workflow. Only a reviewed Master package may be promoted. Capture every write hold and its explicit release.
 
@@ -113,6 +115,8 @@ Keep these inputs as restricted references on the affected release record. An ab
 - [ ] Release owners accept scoped hosted evidence and document any held effects.
 
 **Integration inputs** [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation), [F02-06](phase02-monitoring-history-and-api.md#f02-06--ship-the-public-json-api-and-revision-feed), [F03-05](phase03-branding-and-publishing.md#f03-05--schedule-maintenance), [F04-05](phase04-customer-and-support-operations.md#f04-05--implement-enterprise-sso-and-private-status-pages), [F04-08](phase04-customer-and-support-operations.md#f04-08--migrate-export-and-leave-safely), [F05-05](phase05-billing-and-commercial-operations.md#f05-05--measure-cost-and-rehearse-financial-recovery), [F06-05](#f06-05--prove-diagnostics-backup-load-and-recovery) · **Regression starting point** [journey-qualification](../../tests/journey-qualification.test.ts) · [release-review](../../tests/release-review.test.ts)
+
+**Sender qualification on hold.** Use the [HodeMail acceptance and reversal cases](../integrations/hodemail.md#qualification-and-reversal) when authorized. Repeat J10 and R08 with the approved revisions. Existing Resend evidence and local transport checks cannot qualify either HodeMail sender.
 
 For the integrated candidate collect the 52 hosted observations. Use the pre-opening R12 disposition here and reserve the real opening receipt for the next stage. For R05 obtain paired evidence in advance without activating the sponsor. Include ownership transfer, tenant support and approved proof for both senders. Verify user outcomes on the dynamic hosted pages.
 
