@@ -2,13 +2,15 @@
 
 **21 December 2026 UTC · Local engineering passed. Hosted release on hold.** [Phase contract](../roadmap/phase01-subscriptions-and-notifications.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Delivery rules](../reference/delivery.md#release-package) · [Recovery](../runbooks/delivery.md#packaged-recovery)
 
+[PR #3 remediation](pr-3-remediation.md) supersedes the implementation details below for the current candidate. These measurements and review steps describe the earlier revisions.
+
 ## Scope and comparison
 
 Messaging owns publication and delivery. Privacy owns consent and deletion. Product owns the walkthrough. The assignment authorized implementation on `development` and synthetic checks. The baseline was `6b5ea4a33b0fe8b427704ceaa6b67d0d4ca43b5c`. The latest packaged comparison used `a6b4395a3e76fef42bb4f98d883a2c9f7b7785f0`. Additional regression tests at `d15a4711fca8798c87233106cf4c56695256329b` leave the release sources unchanged. The branch includes [S5 and S6](master-release.md#s5--post-merge-experience-review--2026-12-21). The last recorded private CX33 release is Master `87787ee`. Neither that installation nor the earlier Helsinki environment was changed.
 
 | Boundary | Baseline | Candidate and evidence |
 | --- | --- | --- |
-| Platform schema | v3 `9dd2ea2cc73cc5837d38088c8899722ef6986c20b193579277a3d3db9e20b2d2` | v4 publication identity and v5 subscriber consent. Package fingerprint `6b4accd9ae2aa578909988781661471c12dc13ae6df9d51b505d33a8590276d7`. Independent withdrawal journal v1. These are local fingerprints. |
+| Platform schema | v3 `9dd2ea2cc73cc5837d38088c8899722ef6986c20b193579277a3d3db9e20b2d2` | v4 publication identity and v5 subscriber consent. Platform schema fingerprint `6b4accd9ae2aa578909988781661471c12dc13ae6df9d51b505d33a8590276d7`. Independent withdrawal journal v1. These are local fingerprints. |
 | Manual producer → reader | Names and a manual activity strip | An internal v1 event carries binding, report, revision, category, scope, approval, order and explicit audience choice. The reader accepts the earlier single-service shape. The writer resolves stable keys to service labels. The new projection adds affected services, alias, binding and an optional subscription link. Old readers cannot be assumed to interpret multi-service snapshots. |
 | Reader → subscription origin | No packaged enrollment | Same five visitor languages. A public subscription link appears only with configured, unpaused qualification. No customer host cookies, database access or mail access for the reader. |
 | Writer → subscriber gateway | Account and inquiry mail only | Distinct queue, identity, credentials, limits, socket and controls. One billable unit per unique accepted challenge or notice. No provider traffic, invoice or account-mail charge. |
@@ -38,12 +40,12 @@ Each review round used three independent reviewers. The second round for each st
 
 | Method | Observation |
 | --- | --- |
-| `npm run check`, `npm run coverage` | Type checking and lint passed. 294 tests including 20 subscriber-specific tests. Local LCOV mapped 26,485 of 28,271 lines in 111 files. |
+| `npm run check`, `npm run coverage` | Type checking and lint passed. 294 tests including 20 subscriber-specific tests. Local LCOV for loaded, mapped TypeScript modules only covered 26,485 of 28,271 lines in 111 files. |
 | `npm run check:release` | 54 automated accessibility scans passed with local Chromium. |
 | `npm run check:ui` | EN/TR journeys passed across three plans at 320 and 1280 pixels. |
 | `node website/build.mjs` and `node --test website/check.mjs` | 13 site tests passed. |
 | `npm run build:production` and `bash infra/release/verify.sh` | Clean archive, isolated Linux processes, local Caddy TLS, customer routes, writer outage, recovery and activation rollback passed. The activation fixture simulates systemd and external readback. |
-| Local Node 22.23.1 and in-memory SQLite | 100,000 single-service notices, 20 warm calls to `messages`, about 0.15 ms per call. With 10,000 synthetic enrollments, 101 fanout turns including the final empty batch took about 2.7 ms p95 per turn. For 25 successive claims p95 was about 0.69 ms. Selecting the next eligible job by indexed tenant turn reduced mean claim time from about 4.4 to 0.5 ms in this fixture. |
+| Informal observation on Node 22.23.1 and in-memory SQLite, no retained benchmark script or independent reproduction | 100,000 single-service notices, 20 warm calls to `messages`, about 0.15 ms per call. With 10,000 synthetic enrollments, 101 fanout turns including the final empty batch took about 2.7 ms p95 per turn. For 25 successive claims p95 was about 0.69 ms. Selecting the next eligible job by indexed tenant turn reduced mean claim time from about 4.4 to 0.5 ms in this fixture. |
 
 The public reader uses the current service state and the latest 30 notices. Fanout reads up to 100 enrollments with an indexed consent lookup and one insert per eligible member. Follow-ups also look up prior matching permission per candidate. Delivery uses a single leased intent per turn. The local timings exclude disk, transport, representative concurrent tenants and network latency. Hosted [performance budgets](../architecture/operations.md#production-performance-budgets) and paid capacity remain unverified.
 

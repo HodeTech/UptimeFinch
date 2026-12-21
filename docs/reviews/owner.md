@@ -12,6 +12,8 @@
 
 ## Email delivery · 22 December 2026
 
+The decision was recorded at 2026-12-21 22:17 UTC, corresponding to 2026-12-22 01:17 in Istanbul. References to 22 December for this decision use Istanbul time.
+
 The owner selected HodeTech’s HodeMail as the future email service and paused email work pending its readiness. Migrate existing Resend account and operational mail when work resumes. Use HodeMail for subscriber delivery as well. Keep the current installation unchanged and subscriber traffic limited to offline qualification. Other work and PR review can proceed. The [migration handoff](../integrations/hodemail.md) records the dependencies. This direction grants no authority for purchase, provisioning, live traffic or production cutover.
 
 ## Open questions and recommended defaults
@@ -21,7 +23,7 @@ Production acceptance of every recommendation below still awaits disposition; th
 | Decision | Recommended default | Alternative and impact | Latest decision point |
 | --- | --- | --- | --- |
 | D01 · Authority and staffing | Approve qualification only, two generalists plus reviewers. Assign lead and backup publisher. | One engineer extends readiness to about 23–36 weeks. No staffed fallback blocks opening. | Scope before ST-00-01, coverage before ST-05-03 |
-| D02 · Hosting and spend | Test edge design at $13.23/month, reapprove any forecast above $15. | Portable $26.23 pilot gives more database control. Managed probes raise monthly cost. | Before provisioning or ST-01-01 |
+| D02 · Hosting and spend | The original $13.23/month edge estimate excludes HodeMail. Reprice delivery and reapprove any forecast above $15. | Portable $26.23 pilot gives more database control. Managed probes raise monthly cost. | Before provisioning or ST-01-01 |
 | D03 · Independent identity and host | Verify controlled zone, existing independent multifactor issuer and preannounced provider bulletin with separate factors. | New identity seats, owned fallback zone or paid distribution need quotes and independent recovery proof. | Before ST-01-03 and host work ST-04-04 |
 | D04 · Contract and visibility | Adopt v1 after fixture review, manual website until marker approved, HTML history and minimal current API, publish only cleared family keys. | Sixth check and machine-readable history add validation. At one minute a sixth target adds 86,400 events/month, still under modeled allowances. | P01-03 fixture agreement, final projection before P10-04 |
 | D05 · Measurement | Test M1 with two votes, minimum 20 eligible outcomes and visible gaps. Hold public numeric claims until approved. | More locations or longer aggregation could improve coverage at additional cost or slower detection. | Test baseline ST-00-03, operational choice P10-02 |

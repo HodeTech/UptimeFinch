@@ -8,7 +8,7 @@ Start runtime comparison, issuer evaluation, custody, capacity sampling and inde
 
 ## Engineering contract
 
-Use the [shared conventions](current.md#technical-conventions) and [release procedure](../runbooks/release.md). The writer, anonymous reader and offline validator are separate entry points. A public bulletin needs a separate failure domain. Select its service and trust model using the [continuity runbook](../runbooks/continuity.md), with a new scoped design record if custody, data flow or recovery responsibilities change.
+Use the [shared conventions](current.md#technical-conventions) and [release procedure](../runbooks/release.md). The writer, anonymous reader, independent [withdrawal process](../../src/release/withdrawal.ts) and offline validator are separate entry points. The withdrawal journal stays outside platform restores. A public bulletin needs a separate failure domain. Select its service and trust model using the [continuity runbook](../runbooks/continuity.md), with a new scoped design record if custody, data flow or recovery responsibilities change.
 
 | Deliverable | Technical starting point | Evidence to retain |
 | --- | --- | --- |
@@ -204,4 +204,4 @@ Check [all 19 acceptance rows](current.md#acceptance-register) and the [release 
 
 Stop affected writes, jobs, sales or delivery on disclosure, false health, lost scope, stale evidence, unverified consent, cost overrun or unavailable duty coverage. Preserve unaffected tenants, independent publishing, privacy actions and earned rights. Restore the compatible reader and map, reconcile external receipts, review with accountable owners and retest before resumption.
 
-**Trace.** A1.1–A1.4, A2.1–A2.3, A3.1–A3.3, A4.1–A4.4, A5.1–A5.4 · J01–J16, R01–R16, H1–H7. [Common checks](current.md#implementation-and-review)
+**Trace.** P6-RUNTIME, P6-RELAVIUM, P6-LEARNSTACK · A1.1–A1.4, A2.1–A2.3, A3.1–A3.3, A4.1–A4.4, A5.1–A5.4 · J01–J16, R01–R16, H1–H7. [Common checks](current.md#implementation-and-review)

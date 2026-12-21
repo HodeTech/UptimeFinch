@@ -2,7 +2,7 @@
 
 **For everyone joining UptimeFinch.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
 
-**Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deffered-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
+**Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deferred-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
 
 **Packaged pilot.** [Feature inventory in Turkish](reviews/product-capabilities-tr.md) · [Delivery and review history](evidence/master-release.md) · [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) · [Capacity and budget](research/cx33-production.md)
 

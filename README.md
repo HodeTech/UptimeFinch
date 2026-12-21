@@ -1,8 +1,10 @@
 # UptimeFinch by HodeTech
 
+**Email hold · 22 December 2026, Istanbul.** [Owner decision](docs/reviews/owner.md#email-delivery--22-december-2026) and [HodeMail handoff](docs/integrations/hodemail.md). Keep provider integration, migration, qualification with a provider and real notices paused. Subscriber exercises use an isolated synthetic sink. Preserve existing account mail settings.
+
 UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
-**[Current roadmap](docs/roadmap/current.md)** · [Six implementation phases](docs/roadmap/current.md#delivery-phases) · [Completed work](docs/roadmap/completed-works.md) · [Deferred findings](docs/roadmap/deffered-tasks.md)
+**[Current roadmap](docs/roadmap/current.md)** · [Six implementation phases](docs/roadmap/current.md#delivery-phases) · [Completed work](docs/roadmap/completed-works.md) · [Deferred findings](docs/roadmap/deferred-tasks.md)
 
 **CX33 production candidate · 2026-12-21.** [Implementation and review log](docs/evidence/master-release.md) · [How to deploy and onboard Relavium](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). The release build contains the hosted website, management and staff portals, account mail, a separate public status reader and [subscriber delivery with independent withdrawal](docs/evidence/phase01-subscriptions.md). Subscriber delivery is disabled by default and limited to controlled synthetic qualification. Production promotion requires the reviewed Master merge and host preparation.
 

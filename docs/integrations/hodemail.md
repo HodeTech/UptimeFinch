@@ -30,3 +30,7 @@ Reviewed UptimeFinch `e73ed97bc1100fbadc31828be4318696e29c9d9d` and the HodeMail
 - **Cutover and rollback** — Freeze one class, reconcile its old queue and outstanding receipts, then give one transport exclusive responsibility for new work. Preserve the original route for reconciliation. On mismatch stop that class. Never send an uncertain item through another provider. Revert only with reviewed authority and compatible state. Retire Resend credentials after all old outcomes and recovery dependencies are accounted for.
 
 **Evidence boundary.** This is a document comparison and proposed handoff. No paired API fixtures, service calls, sender qualification or production acceptance were performed. [Phase 01 results](../evidence/phase01-subscriptions.md) cover the local transport only.
+
+### Continuity at migration
+
+Preserve the original suppression namespace and journal, including folded-address digests from the legacy sender. A credential change leaves the identity pin intact. An account, region or From change requires [separate reconciliation](../runbooks/delivery.md#sender-and-checkpoint-decisions). Drain and compare old feedback, recover missing units and prove continued suppression before moving any identity. The local protocol and its disposable-mode switch grant no authority to connect a provider.

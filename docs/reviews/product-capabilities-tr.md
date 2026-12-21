@@ -2,7 +2,7 @@
 
 **21 Aralık 2026 · development · İlk değerlendirme `cb73af1`, abonelik güncellemesi `a6b4395`**
 
-[Faz 01 yerel doğrulaması](../evidence/phase01-subscriptions.md) iki müşteride beş dilde kullanılabilen kayıt ve tercih yönetimini, yazıcı kapalıyken çıkışı ve bildirim kotasını kapsıyor. Gönderim yalnızca izinli sentetik adreslerle denendi. Aşağıdaki ilk değerlendirme ve öncelikler `cb73af1` sürümüne aittir. Özel kurulum değişmedi.
+[Faz 01 yerel doğrulaması](../evidence/phase01-subscriptions.md) iki müşteride beş dilde kullanılabilen kayıt ve tercih yönetimini, yazıcı kapalıyken çıkışı ve bildirim kotasını kapsıyor. Yalnızca izin listesindeki sentetik adresler kullanıldı. Yerel test sunucusu iletileri kabul etti. Dış sağlayıcıya veya gerçek alıcıya e-posta gönderilmedi. [22 Aralık 2026 tarihli kararla](owner.md#email-delivery--22-december-2026) e-posta çalışmaları duraklatıldı. Mevcut Resend bağlantılarının taşınması ve abone gönderimleri [HodeMail](../integrations/hodemail.md) hazır olduğunda değerlendirilecek. Aşağıdaki ilk değerlendirme ve öncelikler `cb73af1` sürümüne aittir. Özel kurulum değişmedi.
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Bir kesintiyi otomatik tespit etme, ilgili abonelere bildirme ve sonrasında ölçülmüş hizmet geçmişi gösterme zinciri henüz tamamlanmadı. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
@@ -28,7 +28,7 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 ## Referans görseldeki diğer satırlar
 
-`artifacts/finch-qa/pricing1300.png` önceki ticari öneriyi gösteriyor. Aşağıdaki sayıların bir bölümü yapılandırmada tanımlı. Müşterinin kullanabildiği kapasiteyi yalnızca çalışan akış ve uygulanmış sınır birlikte olduğunda tanıtmalıyız.
+Önceki ticari önerinin güncel karşılığı [paket tablosunda](../../website/offers.mjs) yer alıyor. Aşağıdaki sayıların bir bölümü yapılandırmada tanımlı. Müşterinin kullanabildiği kapasiteyi yalnızca çalışan akış ve uygulanmış sınır birlikte olduğunda tanıtmalıyız.
 
 | Önerilen özellik | Launch | Team | Scale | Yayın paketindeki durum |
 | --- | --- | --- | --- | --- |
@@ -53,10 +53,10 @@ Referanstaki hizmet bazlı bildirim, bağımsız yedek duyuru sayfası ve ileri 
 | [Müşteri girişi](../../src/release/access.ts) | Davetli hesap, e-posta kodu, ilk kayıtta doğrulayıcı QR kodu ve sonraki girişlerde tek kullanımlık kod. Seçilen paket kurulum yolculuğunda korunur. | Müşterinin ve platformun önceden işletmeci tarafından tanımlanması gerekiyor. Açık kayıt yok. Yönetici tek başına panelden yeni bir müşteri tanımlayamıyor. |
 | [Kurulum ve inceleme](../../src/release/setup.ts) | Adım adım kurulum veya doğrulanan JSON, önizleme, düzeltme, yeniden başvuru, TXT ve CNAME kontrolü, on dakika içinde iki farklı yetkilinin aynı sürümü onaylaması. | Gerçek alan adı, HTTPS ve yayın iznini işletmeci hazırlamalı. JSON sayfa ayarlarını taşır. Uygulama telemetrisini bağlamaz. |
 | [Yönetim Paneli](../../src/release/workspaces.ts) | Rehber, sayfa ve ekip yönetimi. Sahip, yayıncı ve görüntüleyici erişimi. Kayıtlı hesaba rol atama. Hizmet bazlı olay, bakım, çözüm, genel duyuru ve düzeltme. | Otomatik kullanıcı daveti, tam yayın onay süreci ve zamanlanmış bakım başlangıç/bitiş işlemleri eksik. |
-| [Ziyaretçi sayfası](../../src/release/public.ts) | EN, TR, DE, FR, ES arasından müşteri seçim yapar. Varsayılan dil seçilenlerden biridir. Yeni yayında tüm seçili dillerin metni gerekir. Eşzamanlı olaylar, diğer etkilenen hizmetler, tarih ve duyuru bağlantıları JavaScript olmadan okunur. | Çeviriyi müşteri sağlar. Son yayın tarihiyle biten 30 günlük şeritte boş bir gün ölçüm veya kesintisiz çalışma kanıtı sayılmaz. Abonelik ve herkese açık JSON akışı yok. |
+| [Ziyaretçi sayfası](../../src/release/public.ts) | EN, TR, DE, FR, ES arasından müşteri seçim yapar. Varsayılan dil seçilenlerden biridir. Yeni yayında tüm seçili dillerin metni gerekir. Eşzamanlı olaylar, diğer etkilenen hizmetler, tarih ve duyuru bağlantıları JavaScript olmadan okunur. | Çeviriyi müşteri sağlar. Son yayın tarihiyle biten 30 günlük şeritte boş bir gün ölçüm veya kesintisiz çalışma kanıtı sayılmaz. Abonelik ve tercih yönetimi yerel pakette doğrulandı. Canlı abone gönderimi kapalı. Herkese açık JSON akışı henüz yok. |
 | [Admin Portalı](../../src/release/navigation.ts) | Yetkiye göre başvurular, platformlar, kalan deneme süresi, bitiş ve DNS durumu, kampanyalar, sistem sağlığı. İletişim kutusunda sorumlu, geçen süre, işlem geçmişi, bekletme, kapatma ve yeniden açma. | Çalışan için ayrı cihaz sertifikası ve ön kayıtlı doğrulayıcı gerekir. Normal girişte QR üretilmez. Tam müşteri hesabı yaşam döngüsü, finans ve müşteriyle karşılıklı destek yazışması eksik. |
 | [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Serbest deneme düzenleme, otomatik tahsilat, yenileme, fatura, iade, başarısız ödeme takibi ve kalıcı ücretsiz Scale hakkı yok. |
-| [İşletim](../runbooks/cx33-production.md) | Tek SQLite yazıcısı, ayrı okuma süreci, yayın kopyaları, günlükler, ölçümler, tanılama, yedekleme ve geri dönüş araçları var. | Tek sunucu kaybına karşı bağımsız hizmet sürekliliği, dış izleme ve gerçek ortamda yedekten dönüş kanıtı gerekiyor. |
+| [İşletim](../runbooks/cx33-production.md) | Platform veritabanı için tek SQLite yazıcısı, ayrı okuma süreci, bağımsız abonelikten çıkış ve silme hizmeti, yayın kopyaları, günlükler, metrikler, tanılama, yedekleme ve geri dönüş araçları var. | Tek sunucu kaybına karşı bağımsız hizmet sürekliliği, dış izleme ve gerçek ortamda yedekten dönüş kanıtı gerekiyor. |
 
 ## Ürün kararı ve öncelikler
 
