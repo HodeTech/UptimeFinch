@@ -17,5 +17,6 @@
 | [ADR-11](11-customer-applications-and-trials.md) | Applicant authority, independent review, platform matching and one bounded trial |
 | [ADR-12](12-journey-candidate.md) | Isolated customer journey candidate, local QR and placement mapping |
 | [ADR-13](13-production-runtime.md) | Proposed portable production runtime, operating boundaries and decision criteria for comparison with edge hosting |
+| [ADR-14](14-cx33-release.md) | Production package and single-host operating limits |
 
 Use a successor for changed accepted decisions. Link validation outcomes in the [implementation plan](../roadmap/implementation-plan.md), [implementation evidence](../roadmap/implementation-evidence.md) and [task register](../roadmap/tasks.md).

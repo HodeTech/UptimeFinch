@@ -1,0 +1,23 @@
+# CX33 delivery log
+
+**2026-12-21 · development · start c69a39b · target Master.** Resume here after any handoff. Work stays on development. The owner will review the PR before merge and deployment. Keep real domains, credentials, payment, staff, mail and host access out of repository data. [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
+
+## Procedure
+
+For each step commit the implementation, run two fresh independent review rounds against the committed changes, check findings, commit corrections and record evidence here. Check git status and log for a commit made just before a handoff. Do not mark any hosted acceptance complete from local exercises.
+
+| Work | Acceptance | Progress |
+| --- | --- | --- |
+| S1 · Site, identity and contact | Consistent compact hero system and six finch scenes, price handoff, bilingual portal entry and help, verified accounts with MFA, private staff login, topic-routed inbox and durable mail. Prove invalid submissions, limits, claim, resolution, reopening and mail retry. | Started |
+| S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Pending |
+| S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Pending |
+
+## Baseline and decisions
+
+Reference builds include local inboxes, pre-created staff, fictional domains, mock billing and fixed public data. Keep regression tests and their isolated entry points available to contributors. A production artifact must exclude these entry points and defaults. Previous Helsinki testing cannot authorize a production rollout. No operator profile, real mail route, processor or production deployment environment was available during planning.
+
+Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only. Reuse the task index, keyboard search, related actions and troubleshooting pattern. Maintain English and Turkish for operating screens. The status page adds German, French and Spanish. Customer languages are independent of the operator interface.
+
+## Next checkpoint
+
+Start S1. Record implementation commit, reviews, checks and any external prerequisites before proceeding.
