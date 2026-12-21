@@ -2,7 +2,7 @@
 
 **For everyone joining UptimeFinch.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
 
-For the latest implementation use [P1–P7 progress](roadmap/README.md), the [local journey runbook](runbooks/journey.md) and [observed results](roadmap/journey-evidence.md). The [interface review](reviews/portal-experience.md) covers both versions of the site and the private portals. The installed Helsinki test is tracked independently.
+**Current release.** [Master delivery and review log](roadmap/master-release.md) → [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) → [Capacity and budget](research/cx33-production.md). The [P1–P7 checklist](roadmap/commercial-readiness.md) still tracks hosted acceptance and provider dependencies.
 
 **Production engineering** · [Progress, evidence and open work](roadmap/production-evidence.md) → [A1–A5 delivery sequence](roadmap/production-architecture.md) → [runtime decision proposal](decisions/13-production-runtime.md) → [target architecture](architecture/production.md) → [operating budgets](architecture/operations.md) → [19 open commercial requirements](roadmap/production-architecture.md#commercial-traceability).
 
@@ -28,7 +28,7 @@ For the latest implementation use [P1–P7 progress](roadmap/README.md), the [lo
 | Customer onboarding and platform | [Customer request runbook](runbooks/commercial-onboarding.md) → [administration standard](product/commercial-operations.md) → [commercial deployment](architecture/commercial-deployment.md) → [run the commercial portals locally](runbooks/local-commercial.md) |
 | Platform and privacy | [Boundaries](architecture/overview.md) → [vendor constraints](architecture/technology.md) → [records](architecture/data.md) → [permissions](reference/access.md) → [ADR index](decisions/README.md) |
 | UAT reviewer | [Test journeys](runbooks/helsinki-uat.md) → [Verified release](reviews/helsinki-uat-2026-12-20.md) → [Current checklist](roadmap/README.md#current-delivery-checklist) |
-| Relavium operator | [Test addresses and availability](runbooks/helsinki-preview.md#test-addresses) → [Manual test publication](runbooks/helsinki-preview.md#publish-to-helsinki-test) → [Helsinki CX33 hosting review](reviews/relavium-hosting.md) → [Portal handoff](integrations/relavium.md) → [site loss and recovery](runbooks/continuity.md) |
+| Relavium operator | [Customer walkthrough](runbooks/cx33-production.md#4-relavium-walkthrough) → [Helsinki CX33 hosting review](reviews/relavium-hosting.md) → [Portal handoff](integrations/relavium.md) → [Site loss and recovery](runbooks/continuity.md) |
 | Responder | [Incident](runbooks/incident.md) → [state transitions](reference/states.md) → [coverage and recovery](runbooks/continuity.md) → [objectives](architecture/operations.md) |
 | Messaging owner | [Enrollment and delivery](reference/delivery.md) → [delayed notifications](runbooks/delivery.md) → [incident record](templates/incident.md) |
 | Delivery lead | [Phases and effort](roadmap/README.md) → [implementation plan](roadmap/implementation-plan.md) → [tasks](roadmap/tasks.md) → [risk register](roadmap/risks.md) → [evidence matrix](roadmap/verification.md) → [release](runbooks/release.md) |

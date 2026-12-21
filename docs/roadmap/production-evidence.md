@@ -6,7 +6,7 @@
 
 - Use [the local customer journey](../runbooks/journey.md) for plan handoff, account verification, application, approval and private operation. Use only fictional identities. The default application runs on SQLite. The identity adapter requires an explicit test composition.
 - Use [the comparison](../runbooks/production-comparison.md) for disposable database and recovery checks. Keep the existing writer. [ADR-13](../decisions/13-production-runtime.md) remains proposed.
-- Reuse the existing CX33 for the [private test package](../runbooks/shared-journey.md) **only after admission**. The synthetic application and bulletin use separate units and local sockets. Customer, workforce and reader routes share one application process. Neither this package nor the fixed Helsinki export proves independent service continuity.
+- The earlier shared-host proposal has been superseded by the [production delivery plan](master-release.md). Keep all rehearsal data separate from the new installation.
 
 ## Review history
 

@@ -4,6 +4,8 @@
 
 **Engineering progress · 2026-12-21.** The [A1–A5 evidence record](production-evidence.md) covers local implementation, repeatable checks and the next external decisions. All 19 acceptance rows remain open. The [cross-reference](production-architecture.md#commercial-traceability) maps the stable IDs on the 19 open rows below to engineering deliverables. Preserve those IDs when a row closes. Record acceptance here with its evidence and scope.
 
+The [production release log](master-release.md) tracks the latest implementation. Customer intake, role-based contact, manual publication, workspace controls, a first-month quote and separate service grants are available in the release candidate. Hosted proof, real delivery, billing and acceptance remain tracked below.
+
 ## Work packages
 
 Use seven customer outcomes in order. Each phase reuses tested capabilities. Do not reopen the [25 pilot tasks](tasks.md) or [five commercial deliveries](commercial-implementation.md#local-review-evidence). An existing fixture provides a starting point, never an automatic production pass. Retain current UAT while the new path is gated. Build with isolated fixtures before provider access. Keep site signup links disabled outside an authorized test until the complete downstream path is ready.

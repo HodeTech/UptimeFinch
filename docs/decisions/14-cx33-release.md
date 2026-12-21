@@ -12,6 +12,12 @@ Use distinct origins with host-only sessions, explicit organization membership, 
 
 One machine is a failure domain. The first installation requires operator backups, independent monitoring and a separate recovery path. Run external reads and capacity measurements before claiming service levels. Reconsider the store before a second writer, an unmet lock or recovery budget or stronger tenant storage boundaries. A promotion can record a commercial concession. It cannot settle a charge. Payment integrations, external monitoring, emergency service and wider launch remain subject to the [commercial checklist](../roadmap/commercial-readiness.md).
 
+## Review disposition
+
+The first-host scope uses a short-lived email challenge with a separate TOTP factor. Admin identities and roles are operator-provisioned and remain separate from customers. An authenticated principal with an approved registrable platform domain owns its trial, plan and one commercial grant. Team members are named verified accounts and never inherit commercial rights. The reader receives public text, service names, language choices, brand presentation, expiry and a revision. The writer controls publication. A single machine still shares failure of the host, network and disk.
+
+The [implementation log](../roadmap/master-release.md) tracks browser, database, process and recovery evidence. Keep the broader runtime choice open until representative hosting, identity, operational burden and recovery requirements have been checked. This decision does not authorize a paid launch.
+
 ## Release and reversal
 
 Validate the specific immutable build, route ownership, provider and staff configuration before switching traffic. Stop or restore the compatible previous application on failure. Never replay email, coupon consumption, domain ownership or subscription grants from a stale checkpoint. Keep a disputed domain closed. Reconcile effects before resuming writes. Retain prior releases and independent encrypted backups. The owner controls merge and deployment.

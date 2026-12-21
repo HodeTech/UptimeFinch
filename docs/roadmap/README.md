@@ -1,10 +1,10 @@
 # UptimeFinch roadmap
 
-**2026-12-21 · Engineering in progress.** See [the A1–A5 plan](production-architecture.md) and [local builds, review fixes and tests](production-evidence.md). All five phase exits remain open. The [runtime proposal](../decisions/13-production-runtime.md) awaits hosted comparison. The application still uses SQLite.
+**2026-12-21 · CX33 release candidate.** Use the [current implementation and independent review log](master-release.md), [production runbook](../runbooks/cx33-production.md) and [monthly costs](../research/cx33-production.md). The new release uses one SQLite writer and an independent public reader. [A1–A5 engineering work](production-evidence.md) and wider deployment decisions remain separately tracked.
 
-**Next work.** Platform and reliability need an authorized Linux baseline for the [shared CX33 rehearsal](../runbooks/shared-journey.md) and separate environments for the [hosted comparison](../runbooks/production-comparison.md). Owner UAT on the existing previews, issuer evaluation and payment provider discovery can run in parallel.
+**Next work.** Review the development PR, prepare the host and verified staff and email configuration, prove backup and alert handling and approve the specific Master deployment. Complete the Relavium walkthrough using real DNS ownership before broader onboarding.
 
-**Private test baseline · 2026-12-20.** The [verified release](../reviews/helsinki-uat-2026-12-20.md) runs `ec6216f` on all three test services. Start [user acceptance testing](../runbooks/helsinki-uat.md) with synthetic accounts. Production and paid release decisions remain open.
+**Historical baseline.** [PR #1 hosted checks](../reviews/helsinki-uat-2026-12-20.md) covered a different installation. The old dispatch workflow has been retired.
 
 ## Current delivery checklist
 
@@ -18,7 +18,7 @@
 
 The active checklist has **19 open rows**. Two remain in P1, one in P2, two in P3, three each in P4 and P5, five in P6 and three in P7. Each row groups related acceptance work. A check mark scoped to a fixture does not close hosted acceptance.
 
-**Open acceptance work.** Record [owner UAT](../runbooks/helsinki-uat.md), verify the PR coverage import, qualify a separate dynamic environment and close the remaining customer and operator acceptance cases. Keep live pilot, payment and public availability decisions separate. See [the single implementation checklist](commercial-readiness.md#delivery-phases) for owners, dependencies, completed baselines and exit conditions.
+**Open acceptance work.** Record [owner acceptance on the new build](../runbooks/cx33-production.md), check the PR coverage import, and complete the remaining hosted and commercial evidence. [P1–P7](commercial-readiness.md#delivery-phases) tracks the broader requirements and external dependencies.
 
 ## Production engineering phases
 
@@ -105,5 +105,3 @@ Two experienced generalists, each delivering four focused person-days per week. 
 With unlimited role availability, one longest chain is ST-00-02 → ST-01-01 → ST-02-01 → ST-02-02 → ST-03-02 → ST-03-03 → ST-05-01 → ST-05-03 → ST-05-04. It takes 32–52 focused days before contingency. That is a lower bound. The two-person capacity estimate above governs the plan. Run bilingual page work, consent, host proof, archive validation and producer fixtures alongside where dependencies permit.
 
 Start domain, recovery custody, issuer and email eligibility review at validation. Missing approvals, a delayed Portal candidate, unavailable qualified routes or lack of an independent publisher can dominate elapsed time. Record blocked evidence without substituting a demo. Never assume simultaneous launches.
-
-[CX33 release plan and active implementation log](master-release.md)

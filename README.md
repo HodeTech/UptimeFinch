@@ -2,7 +2,7 @@
 
 UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 
-**Private UAT · 2026-12-20.** PR #1 merged. The Helsinki reader, customer management and HodeTech back office run `ec6216f`. [Test the release](docs/runbooks/helsinki-uat.md) · [Deployment evidence](docs/reviews/helsinki-uat-2026-12-20.md) · [Completed and pending work](docs/roadmap/README.md)
+**CX33 production candidate · 2026-12-21.** [Implementation and review log](docs/roadmap/master-release.md) · [How to deploy and onboard Relavium](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). The release build contains the hosted website, management and staff portals, mail worker and a separate public status reader. Production promotion requires the reviewed Master merge and host preparation.
 
 **Local reference implementation.** The eight local roadmap steps cover measurement and intake, independent reading and publication, consent, delivery, fallback, restore, qualification and repeatable product onboarding. The [local evidence register](docs/roadmap/implementation-evidence.md) records the tests and reviews. The [task register](docs/roadmap/tasks.md) covers 25 pilot tasks. The [verification matrix](docs/roadmap/verification.md) tracks production acceptance.
 
@@ -16,7 +16,7 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 - Working on Relavium? Read the [Portal handoff v0.2](docs/integrations/relavium.md) and [interface draft](docs/reference/contracts.md). Both teams can use fixtures independently.
 - Making the decision? Read the [owner brief](docs/reviews/owner.md), [comparisons](docs/research/selection.md) and [monthly arithmetic](docs/research/cost.md).
-- Testing on Helsinki CX33? See the [test addresses, availability and cutover guide](docs/runbooks/helsinki-preview.md). The data is synthetic.
+- Running the release locally? Use `npm run build:production` and `bash infra/release/verify.sh` with Docker. The archived [Helsinki baseline](docs/reviews/helsinki-uat-2026-12-20.md) covers the earlier installation.
 - Preparing to build? Follow the [product requirements](docs/product/requirements.md), [architecture](docs/architecture/overview.md), [implementation plan](docs/roadmap/implementation-plan.md) and run `npm run check` after `npm ci --ignore-scripts`.
 - Reviewing failure response? Start with [continuity](docs/runbooks/continuity.md) and [paper walkthroughs](docs/reviews/review.md).
 

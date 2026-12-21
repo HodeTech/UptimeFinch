@@ -47,3 +47,13 @@ S2 second-round fixes 21af151. Implemented separate reader and writer units, a p
 S3 implementation acf1c63. Round one corrected first-use enrollment, recovery preparation, DNS reproof under hold, rollback and schema guards, confirmed external revision before unpausing, worker drain, missing hold storage, private error handling at Caddy, retries and first-error metrics. The network-disabled rehearsal now covers real local Caddy TLS, separate service users, offline backup recovery, delayed mail acknowledgement, first install, absent state, rollback and confirmation. Activation exercises use simulated systemd and curl. The local regression suites, coverage, Playwright and journey restart passed. Next run S3 round two and finish the documentation index.
 
 S3 first-round fixes 7ac4468. Round two found rollback pause persistence, incompatible migration history, invalid snapshot acceptance, staff input drift and monitoring gaps for paused writes and retired hosts. Added prefix checks before migrating, evidence for negative restarts, stricter snapshot and enrollment checks, restoration of rollback flags and a ten-minute pause alarm. The alert fired in an isolated rule exercise. Private GitHub billing declined the required-reviewer rule. Created the production environment with a Master-only branch policy. Deployment requires an exact merged SHA from the owner via manual dispatch and a repository enable switch. The switch, deployment credentials, actual server enrollment and opening remain outstanding. A new push to Master runs checks automatically.
+
+## Handoff
+
+| Delivery | Initial | Round one | Round two |
+| --- | --- | --- | --- |
+| Site, entry, contact and guide | 93b133e | 7ac1d19 | a4245cc and 7a536d4 |
+| Status pages, access and campaigns | 1f80c14 | ecd280b | 21af151 |
+| Operations and CI/CD | acf1c63 | 7ac4468 | a2c7bc0 |
+
+Resume with the current development → Master PR and check its exact commit and hosted results in GitHub. The new code supersedes preview deployment for this release. The original 29 local commits already on development at intake are part of the PR. Follow [production enrollment and approval](../runbooks/cx33-production.md) and the [purchase and admission plan](../research/cx33-production.md) before any activation. The package only provides manual status publication. Subscription delivery, live measurement, payment settlement and automatic failover have separate acceptance criteria. Do not infer their availability from the marketing comparison or historical local candidates.
