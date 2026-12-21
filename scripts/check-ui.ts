@@ -365,7 +365,8 @@ try {
   await call('Input.insertText', { text: 'incorrect-fixture-password' });
   await keyStroke('Enter', 'Enter', 13, '\r');
   await expectBrowserState('document.querySelector("#auth-error")?.textContent', 'Check your staff email and password.');
-  assert.equal(await evaluate('document.activeElement?.id'), 'auth-error');
+  // Chromium can expose the alert text before applying native autofocus.
+  await expectBrowserState('document.activeElement?.id', 'auth-error');
   assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-describedby")'), 'auth-error');
   assert.equal(await evaluate('document.querySelector("#password").getAttribute("aria-invalid")'), 'true');
   assert.equal(await evaluate('document.querySelector("#email").value'), alternate.email);
