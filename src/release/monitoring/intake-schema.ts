@@ -27,7 +27,7 @@ CREATE TABLE observer_run(
  PRIMARY KEY(page,binding,series,region,slot),
  FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
 CREATE INDEX interrupted_run ON observer_run(region,started) WHERE result IS NULL AND reason IS NULL;
-CREATE INDEX probe_schedule ON source_registration(ends,starts) WHERE json_extract(source,'$.kind')='probe';
+CREATE INDEX probe_schedule ON source_registration(ends,starts,page,binding);
 CREATE INDEX run_expiry ON observer_run(slot);
 
 CREATE TABLE observation_queue(

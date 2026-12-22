@@ -177,8 +177,8 @@ export function evaluateOne(store: Store): string {
   const { db, now } = store;
   if (store.onHold()) return 'idle';
   const job = db.get<Pick<Cursor, 'page' | 'binding' | 'generation'>>(
-    `SELECT c.page,c.binding,c.generation FROM m1_cursor c
- JOIN page_identity i USING(page,binding) JOIN pages p ON p.id=c.page
+    `SELECT c.page,c.binding,c.generation FROM m1_cursor c INDEXED BY m1_schedule
+ CROSS JOIN page_identity i USING(page,binding) CROSS JOIN pages p ON p.id=c.page
  WHERE c.due<=? AND p.state='active' ORDER BY c.turn,c.due,c.binding LIMIT 1`,
     [now]
   );
