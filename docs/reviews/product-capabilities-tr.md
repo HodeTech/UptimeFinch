@@ -1,6 +1,15 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**23 Aralık 2026 · İstanbul · Master `31ce2da` · [PR #5 ve doğrulama sonuçları](../evidence/phase03-publishing.md#merge-and-verification).** İlk üç fazdaki 16 geliştirme işi Master dalına alındı. [Yol haritasında](../roadmap/current.md#delivery-phases) 24 iş kaldı. Sırada müşteri ve çalışan kimliklerinin ayrılması var. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+**23 Aralık 2026 · İstanbul · Master `31ce2da` · [PR #5 ve doğrulama sonuçları](../evidence/phase03-publishing.md#merge-and-verification).** İlk üç fazdaki 16 iş Master dalında. Faz 04 ile birlikte 40 işin 24’ü yerelde uygulandı. Kalan 16 iş [Faz 05 ve 06’da](../roadmap/current.md#delivery-phases). Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+
+## Faz 04 · development dalında PR incelemesine hazır
+
+[İki adım ve dört inceleme turunda](../evidence/phase04-operations.md) sekiz işin yerel doğrulaması yapıldı.
+
+- Müşteri kendi başvurusunu oluşturabilir veya ekip yardımıyla başlayabilir. Onay ve özel çalışma alanına erişim tamamlandığında 360 saatlik deneme başlar. Herkese açık yayın ayrıca onaylanır.
+- Ekip davetleri ve roller ayrı yönetilir. Scale ekip girişi ve özel sayfa okuyucusu farklı SAML akışları kullanır. Canlı kimlik sağlayıcısı ve kurumsal katılımcı kabulü bekliyor.
+- Süre düzeltmesi iki yetkili gerektirir. Müşteri destek yazışmasını indirebilir. Ekip içi notlar bu dosyaya girmez.
+- Geçmiş aktarımı ölçümleri değiştirmez. Geri alma, sonradan düzenlenen kayıtları korur. Kapatılan alanın eski bir yedekle açılması engellenir.
 
 ## Faz 03 · Master paketinde markalama, yayın ve planlı bakım
 
@@ -90,7 +99,7 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-**Sıradaki geliştirme [F04-01 · Müşteri ve çalışan kimliklerini ayırma](../roadmap/phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity).** Hesap taşıma, oturum ayrımı ve erişimi geri kazanma ilk doğrulama konuları.
+**Sıradaki geliştirme [F05-01 · Teklif kataloğunu onaylama ve sürümleme](../roadmap/phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog).** Fiyat, haklar ve geçerlilik tarihleri sürüme bağlanacak. Gerçek tahsilat ve e-posta gönderimi kapalı.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
 2. **Ölçüm, arşiv ve süreklilik.** Faz 02 paketinde 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, bakım takviminin sunucuda doğrulanması ve bağımsız yedek yayın için kabul koşulları sürüyor.

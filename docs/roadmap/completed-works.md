@@ -4,6 +4,17 @@
 
 **Through 22 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
+## Phase 04 · 22 December 2026
+
+**Local engineering complete · F04-01 through F04-08 · PR pending.** [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). Isolated exercises used synthetic issuers, customers and staff. The pilot and Master remain unchanged.
+
+| Tasks | Verified outcome | Implementation and two review fixes |
+| --- | --- | --- |
+| F04-01–04 | Realm-bound accounts, assisted and self-service applications, private placement, team grants and ownership transfer | `4fd60d8` → `6f64599` → `877999f` |
+| F04-05–08 | Separate Scale staff and reader SAML, deadlines, cases, history, exports and fenced retirement | `f968613` → `2208c50` → `f8a3b24` |
+
+696 tests and the local package rehearsal passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) is the next engineering task. Keep provider work paused and R15 open.
+
 ## Phase 03 · 22 December 2026
 
 **Complete and merged · F03-01 through F03-05.** [PR 5](../evidence/phase03-publishing.md#merge-and-verification) merged `fdf1a3f` into Master at `31ce2da`. [Scope, reviews, observed checks and reversal](../evidence/phase03-publishing.md) · [ADR-17](../decisions/17-branding-and-editorial.md).

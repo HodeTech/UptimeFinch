@@ -108,8 +108,20 @@ These [pinned migration lists](../../tests/release-contract-docs.test.ts) are SH
 | Platform | 10 | `63130a15487fa93d897ab66b7cfcb2524adac4557132e166f454820bc9143a0c` |
 | Platform | 11 | `bfe8ba3323d04fcc9ce7297131c8fecd4be57f778e74148b1dde41f0e96fbe04` |
 | Platform | 12 | `fcf26da9e908a4079d42d0180000819cbe07236e2beede52d2eead5fd8e203bc` |
+| Platform | 13 | `3d44fb25c68abf899d9c6f6bce401cf7df75cbee501287ab52237de8fc97b3ea` |
+| Platform | 14 | `a55b66e63540baecf5fe12a3204c306e3a04325129ac59fcec41ac1e4aafa210` |
 | Independent journal | 2 | `8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a` |
 | Independent journal | 3 | `8c9bfde5593b165d960e7973ebf7264d15f9f35f221884dddf0bb00db951775a` |
 | Independent journal | 4 | `49e182a79014a1c8e6276b6996925e52e4e79de641b260b45d2e12e052e0b033` |
 
 For inventory v3 verify the installed files against the independently retained manifest before running any validator. Reject omitted or changed entries, extra files, links and unrecognized versions. Compare `REVISION`, `SCHEMA`, `JOURNAL` and `SHA256SUMS`. Check both retention gauges under Operations. A delay over 900 seconds for five minutes raises a warning. Investigate unsealed slots, inactive bindings, pending revisions and cleanup throughput before increasing a batch size. Do not delete evidence owed to a retained calculation.
+
+## Customer operations rehearsal
+
+**Isolated copies only · [Phase 04](../evidence/phase04-operations.md).** Keep the installed pilot, mail configuration, edge routes and DNS unchanged. Use [the packaged harness](../../scripts/check-production.mjs) inside the local Docker verification. The normal release site keeps the invitation buttons. For separate local checks `node website/build.mjs --release --applications` writes `artifacts/applications-site`. Keep that directory outside the distributed site.
+
+1. Use synthetic credentials, an isolated runtime and a disposable writer. Only this exercise uses `operations: true` with `UF_DISPOSABLE=1`. Keep `UF_CUSTOMER_LEDGER` in its own private directory with mode 0700 outside the state tree. Preserve the subscriber journal independently. The one-time `initialize-customer-ledger` control is for a verified new exercise. Remove it after initialization. Never use it to fix a missing, mismatched or stale ledger.
+2. Keep the runtime-only inbox and ownership fixtures in `qualification.sqlite` outside backups and public output. The adapter accepts synthetic codes for test or invalid addresses and exact short-lived proof records for example domains. Destroy fixtures at shutdown. The private reader uses an isolated socket. Do not expose it at the public proxy. Hosted OIDC, SAML metadata, device rollout, mail and enterprise participants still require review.
+3. Record versions, tenant counts, active seat reservations, trial origins, grant beneficiaries, pending decisions, host claims, restrictions and closure receipts before a rehearsal. Check the platform fingerprint and journal separately. A v12 copy can be validated against its original invariants. Keep controls paused through migration. Check the independent ledger and private data separately from the platform checkpoint.
+4. Quarantine a restored writer, discard sessions, pending authority and downloadable grants, hold private bindings and preserve sender restrictions. Replay independent retirements before reproof. Reconcile trial consumption and reminders. A lost local commit can resume only the exact witnessed placement under current authority. Stop on contradictory ownership, a newer independent revision or missing custody evidence. Obtain a compatible reconciled checkpoint before resuming. Keep independent removal serving.
+5. Compare the restored owner view, an unrelated tenant, the former public host and all restricted read paths. Verify that retired aliases, withdrawn addresses and consumed downloads remain unavailable. Compare later translation edits before reversing an import. For a binding replacement require new approval and audience grants. Keep a compatible corrective build available. Never downgrade a written store or disable the control by removing the ledger.

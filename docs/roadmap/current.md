@@ -8,7 +8,7 @@
 
 **Phase 03 · Complete and merged.** [Two deliveries and four reviews](../evidence/phase03-publishing.md) cover branding, language changes, report timelines, approval and scheduled maintenance. All 10 PR threads closed. The PR passed validation and its quality gate. Qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) before considering a hosted rollout.
 
-**Phase 04 · In progress · 22 December 2026 UTC · Identity and Operations.** Start at `0abb8dd` with [ADR-18](../decisions/18-customer-operations.md). Deliver F04-01–04 together to verify identity, application, private readiness and team grants. Then deliver F04-05–08 to verify restricted access, term corrections, support and retirement. First checks cover a shared email across two issuers and termination during approval. Hosted issuers and participants remain unverified.
+**Phase 04 · Ready for PR review · 22 December 2026 UTC · Identity and Operations.** [F04-01–08](../evidence/phase04-operations.md) went through two deliveries and four review rounds on `development`, starting at `0abb8dd`. Review the [local decisions](../decisions/18-customer-operations.md) and [recovery limits](../runbooks/cx33-production.md#customer-operations-rehearsal). The next engineering item is [F05-01 · Approve and version the catalog](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog). Hosted issuers, customer participants and commercial approval are still open.
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
@@ -18,19 +18,19 @@
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
 | Master | PR head `fdf1a3f` and merge `31ce2da` have identical trees. [Master validation](../evidence/phase03-publishing.md#merge-and-verification) produced `release-51169300009-1`. Deployment was skipped. | Investigate the cancelled Master SonarCloud analysis. Qualify journal v4 before activation. |
-| Earlier implementations | The [portfolio and payment scenarios](completed-works.md) have local reference implementations. | Integrate them into the [release package](../../scripts/package-release.mjs) in phases 04 and 05. Verify hosted behavior separately. |
+| Development | [Customer operations](../evidence/phase04-operations.md) through `f8a3b24`. Opt-in qualification with isolated synthetic data. | Review the PR and validate the merge. Payment scenarios still use the reference implementation. |
 | Commercial acceptance | 19 outstanding decisions across six evidence stages. 16 open and 3 blocked. | P1-UAT needs Master analysis, verified PR coverage import, triage and owner UAT. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
 ## Delivery phases
 
-**16 of 40 engineering items merged into Master (40%).** The remaining 24 belong to phases 04–06. Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
+**24 of 40 engineering items implemented locally (60%).** Master includes 16 from phases 01–03. Eight are awaiting review on `development`. Phases 05–06 have 16 planned items. Track commercial acceptance separately in the [register](#acceptance-register) below.
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
 | [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Complete and merged](../evidence/pr-3-remediation.md#merge-and-verification). Real dispatch held. |
 | [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 6/6 | [Complete and merged](../evidence/pr-4-remediation.md#merge-and-verification). Hosted observation and named consumer acceptance remain open. |
 | [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 5/5 | [Complete and merged](../evidence/phase03-publishing.md#merge-and-verification). Hosted migration and participant testing remain open. |
-| [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | In progress. Identity separation, signup, activation, invitations, SSO, private pages, licenses, support and exit. |
+| [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 8/8 | [Locally verified](../evidence/phase04-operations.md). PR review pending. Public entry, hosted identity, R15 and live operations remain held. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 0/5 | Planned. Catalog, sponsor and payment lifecycle with controlled transport. Seller and processor inputs pending. |
 | [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | Planned. Start comparisons early. External acceptance held pending evidence and authority. |
 
@@ -52,10 +52,10 @@ Proposed capacities from [offers](../../website/offers.mjs) and [domain plans](.
 | --- | ---: | ---: | ---: | --- |
 | Price | $19 | $59 | $199+ | Estimate only |
 | Pages and verified addresses | 1 | 3 | 10 | Enforced |
-| Seats including owner | 3 | 10 | 25 | Enforced for existing accounts |
+| Seats including owner | 3 | 10 | 25 | Pilot per domain. New admissions count members and pending recipients once across the verified organization pool. |
 | Services per page | 15 | 35 | 50 | Enforced |
 | Visitor languages | 5 | 5 | 5 | EN, TR, DE, FR, ES |
-| One trial per customer and platform | 15 days | 15 days | 15 days | First page approval today. Usable readiness in [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once). |
+| One trial per customer and platform | 15 days | 15 days | 15 days | Pilot starts at first page approval. [New admissions](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) start at usable private readiness. |
 | Verified subscriptions | 250 | 2,000 | 10,000 | Enforced in controlled qualification |
 | Accepted subscriber emails per month | 1,500 | 10,000 | 60,000 | Enforced in controlled qualification |
 | HTTPS targets / aggregate series | 3 / 5 | 8 / 15 | 25 / 40 | Enforced in local registration |
@@ -122,7 +122,7 @@ Each phase distinguishes the installed release, reference implementations and pr
 
 ### Migration and rollback sequence
 
-1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) includes [v6 subscriptions](../../src/release/subscribers/schema.ts), v7 monitoring, [v8 public history](../../src/release/reader-data/archive-schema.ts) and v9 [monitoring](../../src/release/monitoring/review-schema.ts) and [publication continuity](../../src/release/reader-data/review-schema.ts). [Appearance and publishing](../architecture/data.md#release-store--phase-03) add v10 through v12 in Master `31ce2da`. The independent [withdrawal journal](../../src/release/subscribers/journal.ts) advances from v3 to v4 with a separate compatibility check. Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
+1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) includes [v6 subscriptions](../../src/release/subscribers/schema.ts), v7 monitoring, [v8 public history](../../src/release/reader-data/archive-schema.ts) and v9 [monitoring](../../src/release/monitoring/review-schema.ts) and [publication continuity](../../src/release/reader-data/review-schema.ts). [Appearance and publishing](../architecture/data.md#release-store--phase-03) add v10 through v12 in Master `31ce2da`. [Customer operations](../architecture/data.md#release-store--phase-04) add v13 and v14 on `development`. The independent [withdrawal journal](../../src/release/subscribers/journal.ts) advances from v3 to v4 with a separate compatibility check. Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
 2. Change [restore validation](../../src/release/validate.ts), [archive](../../infra/release/archive.py), [snapshot](../../infra/release/snapshot.py) and [recovery](../../infra/release/recover.py) checks with the new schema and file inventory. Test supported older snapshots in isolation. Reject unknown versions and unverified mappings. Stop on unmatched counts, conflicts or unresolved ownership.
 3. Prepare compatible readers and validators first. Backfill in resumable batches with effects disabled. Compare projected and stored results for two tenants. Enable one reviewed scope, check actual readback and recovery, then widen deliberately. The [package](../../scripts/package-release.mjs) builds writer, reader, independent withdrawal process and offline validator separately. Preserve the journal independently of platform checkpoints. The build isolates the entry points and excludes tests, fixtures, scripts and `src/journey` dependencies.
 4. On mismatch stop the affected commands and workers. Before the first new write use only a build compatible with the actual schema. Afterwards prefer a compatible corrective build. Restore in quarantine if needed and reconcile later writes, withdrawals, revocations and external receipts before resumption. Record the last safe generation and independent release decision.

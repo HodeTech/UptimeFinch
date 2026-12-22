@@ -4,6 +4,19 @@
 
 The [commercial matrix](../product/portal-workspaces.md) adds applicant, billing and separate workforce controls. Before approval the applicant can only view, correct and resubmit their own proposal. The [initial membership procedure](../product/portal-workspaces.md#first-owner-and-seat-management) precedes ordinary privilege changes. The local invitation rehearsal below remains specific to synthetic staff.
 
+## Customer operations
+
+**22 December 2026 UTC · [Phase 04 qualification](../evidence/phase04-operations.md).** The [pilot](../decisions/14-cx33-release.md) stays invitation-only. In an isolated exercise a new applicant can use Management. An applicant owns a draft, never a live workspace by implication. The session idle limit is 15 minutes. The absolute limit is eight hours, shortened by upstream expiry. A sensitive command requires verification less than five minutes old. The service rechecks both session and authority after asynchronous work.
+
+| Identity | Sign-in and authority | Recovery or denial |
+| --- | --- | --- |
+| Unmigrated applicant | Synthetic email challenge, authenticator and optional passkey for reverification | Single-use applicant recovery only while individually eligible. A managed identity uses custody review. |
+| Customer and workforce OIDC | Separate origins, clients, issuers, redirects and verified subjects. Only injected offline transport is accepted. | A migration requires two independent custodians. No email matching or fallback. Keep the workforce certificate and independent replacement factor. |
+| Scale team SAML | [Reviewed metadata](../../src/release/accounts/enterprise.ts), an existing dedicated member, verified domain and two custody decisions. Use `/sso/start` on Management with a signed MFA assertion and `ufRole=staff`. | Check the exact issuer, persistent NameID, audience, recipient, destination, request and browser. A staff link cannot become owner or take another platform. Renew metadata or a subject through review. No implicit private-page grant. |
+| Restricted audience | An owner proposes a separate binding on `/restricted`. A reviewer checks proof and pins. Each viewer grant is explicit, at most 90 days and bounded by the term. A custodian can withdraw the binding only. | Independent origin, no shared cache. Check grants on direct attachment, page and each approved file. A new binding needs new grants. Ending management sessions cancels pending authority. Suspension, recovery or retirement holds active bindings. |
+
+New team reservations count distinct people across a verified organization pool. Opening requires coverage for two administrators, two custodians and distinct primary and backup publishers. Duties may overlap. Membership alone grants no finance, case assignment, restricted audience or publication decision. See the [grant matrix](../roadmap/phase04-customer-and-support-operations.md#proposed-grant-matrix).
+
 ## Local page roles
 
 In the [Phase 03 package](../evidence/phase03-publishing.md) the owner manages the page's team, brand and language set. A publisher (`editor`) or owner may use the simple publisher and the reviewed workflow. A responder may prepare and submit a private draft or cancel their own draft. A viewer can read the workspace and published history. Private updates and templates are excluded. Responders can inspect drafts on their assigned page but may edit only their own. Neither role can publish, administer templates or open the delivery tab. A setup reviewer has no publication rights through that role. Team and Scale require a current publisher distinct from the author for both approval and publication. The same publisher may do both. On Launch the author submits the preview. A current publisher, including an authorized author, can then publish it.
