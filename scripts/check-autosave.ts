@@ -39,7 +39,9 @@ export async function checkAutosave(source: Page, path: string) {
       await output.filter({ hasText: warning }).waitFor();
       await message.fill('Second edit');
       await page.clock.fastForward(2600);
+      // A retry shows "Saving privately" synchronously, before fetch reaches the route handler.
       if (status === 422) await output.filter({ hasText: warning }).waitFor();
+      else await output.filter({ hasNotText: 'Saving privately' }).waitFor();
       assert.equal(calls, status === 422 ? 2 : 1);
       assert.equal(await message.inputValue(), 'Second edit');
       assert.equal(await draft.locator('[name=version]').inputValue(), '0');

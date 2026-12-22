@@ -328,11 +328,13 @@ test('A branded 50-service page stays inside the 32 KiB compressed HTML budget',
 });
 
 test('subscription recovery guidance appears only on pages with temporarily paused enrollment', async (t) => {
-  const { get, s, save, dir } = fixture(t);
+  const { s, save, dir } = fixture(t);
   const app = reader(dir, () => now, [s.host], () => false);
   const url = 'https://' + s.host + '/?lang=en';
   assert.match(await (await app.request(url)).text(), /Subscriptions are unavailable/u);
   delete s.subscribe;
   save();
-  assert.doesNotMatch(await (await get('/?lang=en')).text(), /Subscriptions are unavailable|subscribe\.uptimefinch/u);
+  const response = await app.request(url);
+  assert.equal(response.status, 200);
+  assert.doesNotMatch(await response.text(), /Subscriptions are unavailable|subscribe\.uptimefinch/u);
 });
