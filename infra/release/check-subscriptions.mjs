@@ -101,7 +101,6 @@ async function previewLogo(page, session, token) {
 }
 const csrf = (html) => html.match(/name="csrf" value="([^"]+)"/u)[1];
 const db = new DatabaseSync('/var/lib/uf-writer/platform.sqlite');
-db.function('uptimefinch_now', () => Math.floor(Date.now() / 1000));
 db.exec('PRAGMA busy_timeout=3000');
 const file = '/run/uf-subscriber/visitor';
 if (process.argv.includes('--stopped')) {

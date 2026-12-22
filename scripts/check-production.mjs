@@ -182,7 +182,6 @@ try {
   assert.equal(db.prepare('SELECT state FROM letters').get().state, 'accepted');
   db.close();
   const seed = new DatabaseSync(dir + '/state/platform.sqlite');
-  seed.function('uptimefinch_now', () => Math.floor(Date.now() / 1000));
   const now = Date.now(),
     until = now + 3600000;
   seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test','unused',0)").run();

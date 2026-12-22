@@ -19,7 +19,8 @@ END;
 -- Capture the counts before detach_calendar removes jobs and templates.
 CREATE TRIGGER retire_claim BEFORE UPDATE OF binding ON page_identity WHEN OLD.binding<>NEW.binding BEGIN
  INSERT INTO editorial_retirement
- SELECT OLD.page,OLD.binding,uptimefinch_now()*1000,
+ -- This trigger also runs during offline recovery with trusted_schema off.
+ SELECT OLD.page,OLD.binding,unixepoch()*1000,
    (SELECT count(*) FROM maintenance_job WHERE page=OLD.page AND binding=OLD.binding),
    (SELECT count(*) FROM editorial_template WHERE page=OLD.page AND binding=OLD.binding)
  WHERE EXISTS(SELECT 1 FROM editorial_report WHERE page=OLD.page AND binding=OLD.binding)
