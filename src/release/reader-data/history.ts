@@ -234,6 +234,20 @@ function reportHtml(
       <a href="${link}">${w.permalink}</a></div></article>`;
 }
 
+function reportList(
+  s: Published,
+  w: Copy,
+  result: ReturnType<typeof selectHistory>,
+  render: (report: PublicReport) => string
+) {
+  const { filters, reports, detail, before, after } = result;
+  let body = `<h2 id="reports" class="heading">${w.reports}</h2>`;
+  if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
+  if (reports.length) body += reports.map(render).join('');
+  else body += `<p class="sheet">${s.data.truncated ? w.noMatch : w.empty}</p>`;
+  return body + reportPaging(filters.locale, w, filters, before, after);
+}
+
 function reportPaging(l: Language, w: Copy, f: Filters, before?: string, after?: string) {
   if (!before && !after) return '';
   const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
@@ -256,7 +270,8 @@ export function history(
   query: URLSearchParams,
   rows?: Edition[]
 ): { body: string; status: 200 | 400 | 404; title?: string; localize?: (language: Language) => URLSearchParams } {
-  const { filters: f, status, reports, before, after, detail, errors } = selectHistory(s, l, now, query);
+  const result = selectHistory(s, l, now, query);
+  const { filters: f, status, reports, detail, errors } = result;
   const w = copy(l),
     time = clock(l, f.tz);
   let body = `<h1>${w.history}</h1>`;
@@ -269,11 +284,7 @@ export function history(
   const localize = (language: Language) => localizedPage(s, query, f, language, now);
   if (f.view === 'measured') return { status, body, localize };
   const labels = new Map(s.data.components.map((c) => [c.key, serviceLabel(s, c, l)]));
-  body += `<h2 id="reports" class="heading">${w.reports}</h2>`;
-  if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
-  if (reports.length) body += reports.map((r) => reportHtml(l, w, f, labels, time, r, now)).join('');
-  else body += `<p class="sheet">${s.data.truncated ? w.noMatch : w.empty}</p>`;
-  body += reportPaging(l, w, f, before, after);
+  body += reportList(s, w, result, (r) => reportHtml(l, w, f, labels, time, r, now));
   const report = detail ? reports[0] : undefined;
   if (report && rows?.length) {
     body += timeline(rows, l, now, time, labels);

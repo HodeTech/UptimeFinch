@@ -72,6 +72,12 @@ function webpChunk(bytes: Buffer, offset: number, seen: Set<string>) {
   return { name, length, data, next };
 }
 
+function webpSize(frame?: ReturnType<typeof dimensions>, canvas?: ReturnType<typeof dimensions>) {
+  valid(frame);
+  if (canvas) valid(frame.width === canvas.width && frame.height === canvas.height);
+  return frame;
+}
+
 // WebP extended headers describe a canvas independently of the compressed
 // frame. Bound both, require an exact match, and reject animation or extra data.
 export function webpRaster(bytes: Buffer) {
@@ -97,6 +103,5 @@ export function webpRaster(bytes: Buffer) {
     }
     offset = next;
   }
-  valid(frame && (!canvas || (frame.width === canvas.width && frame.height === canvas.height)));
-  return { ...frame, bytes };
+  return { ...webpSize(frame, canvas), bytes };
 }
