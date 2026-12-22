@@ -7,6 +7,7 @@ import { button, check, field, hidden, input, t, url, type Actor, type Store } f
 import { languages, locales, type Language } from '../public.ts';
 import { select } from '../setup.ts';
 import { interval } from './calendar.ts';
+import { sameKeys } from './policy.ts';
 import type { scope } from './engine.ts';
 import { renderTemplate, templates, templateExists } from './templates.ts';
 import type { Candidate, Report } from './types.ts';
@@ -111,8 +112,18 @@ function defaultSend(candidate: Candidate, now: number, prior?: Candidate) {
     (candidate.change === 'correction' &&
       ((!clearedExpired && candidate.until !== prior.until) || candidate.next !== prior.next)) ||
     (candidate.reason === 'confirmed-impact' && prior.reason !== 'confirmed-impact') ||
-    candidate.keys.slice().sort().join() !== prior.keys.slice().sort().join()
+    !sameKeys(candidate, prior)
   );
+}
+
+function setWindow(candidate: Candidate, f: URLSearchParams, apply: boolean) {
+  const zone = field(f, 'zone'),
+    start = field(f, 'start'),
+    end = field(f, 'end');
+  const startOffset = field(f, 'startOffset'),
+    endOffset = field(f, 'endOffset');
+  if (!apply && (!start || !end)) candidate.draftWindow = { zone, start, end, startOffset, endOffset };
+  else candidate.interval = interval(zone, start, end, startOffset, endOffset);
 }
 
 export function candidateFrom(
@@ -153,15 +164,7 @@ export function candidateFrom(
   if (impact) candidate.impact = impact;
   const until = time(f, 'until');
   if (until) candidate.until = until;
-  if (isWork(stage)) {
-    const zone = field(f, 'zone'),
-      start = field(f, 'start'),
-      end = field(f, 'end');
-    const startOffset = field(f, 'startOffset'),
-      endOffset = field(f, 'endOffset');
-    if (!apply && (!start || !end)) candidate.draftWindow = { zone, start, end, startOffset, endOffset };
-    else candidate.interval = interval(zone, start, end, startOffset, endOffset);
-  }
+  if (isWork(stage)) setWindow(candidate, f, apply);
   const ref = templateRef(field(f, apply ? 'template' : 'pin'));
   if (ref) candidate.template = ref;
   if (apply) {

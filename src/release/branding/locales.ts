@@ -94,7 +94,7 @@ function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
   const canonical = [...f]
     .filter(([k]) => k !== 'csrf')
     .map(([k, v]) => [k, /^s[a-f0-9]{32}_/u.test(k) ? v.trim().normalize('NFC') : v]);
-  const digest = sha256Hex(JSON.stringify(canonical.sort(compareEntries)));
+  const digest = sha256Hex(JSON.stringify(canonical.toSorted(compareEntries)));
   const redirect = (receipt: number) =>
     c.redirect(url(c, '/languages?id=' + encodeURIComponent(r.id) + '&receipt=' + receipt), 303);
   const saved = store.db.get<{ digest: string; revision: number }>(

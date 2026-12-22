@@ -17,11 +17,10 @@
 .live .entry:has([role=img]) svg {background:white}
 .live .entry a,.live .entry summary {font-size:.9rem}
 .live .entry .tag {margin-right:.6rem}
-.live .entry details {border-top:var(--rule);padding-top:.75rem}
+.live .entry details {border-top:var(--rule);padding-top:.75rem;margin-bottom:0}
 .live .entry h1 {font-size:clamp(2.1rem,3vw,2.8rem)}
 .live .entry .eyebrow {margin-block:1rem .6rem}
 .live .entry form + a {font-weight:580}
-.live .entry details {margin-bottom:0}
 .live .entry input[inputmode] {font-size:1.2rem;font-weight:600}
 .live .entry:has([role=img]) {display:block;max-width:32rem;margin:auto}
 .live .entry:has([role=img])::after {content:none}

@@ -74,15 +74,19 @@ try {
   page.setDefaultTimeout(4500);
   const bad: (number | string)[] = [];
   let destination = '';
+  function readerClient(current: typeof page) {
+    const width = current.viewportSize()?.width;
+    if (current !== page) return width === 320 ? '198.51.100.2' : '203.0.113.3';
+    if (width === 320) return '192.0.2.2';
+    return width === 1280 ? '192.0.2.3' : '192.0.2.1';
+  }
   await page.context().route('**/*', async (route) => {
     const req = route.request(),
       u = new URL(req.url());
     const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
     if (u.origin === 'https://status.example.com') {
       // Each device has its own synthetic client budget. Exercise the real reader limits.
-      const current=req.frame().page();
-      const device=current.viewportSize()?.width;
-      const client=current===page?'192.0.2.'+(device===320?2:device===1280?3:1):device===320?'198.51.100.2':'203.0.113.3';
+      const client = readerClient(req.frame().page());
       const response = await status.request(u.href,{headers:{'x-real-ip':client}});
       if (!response.ok) bad.push(response.status);
       return route.fulfill({
@@ -185,6 +189,15 @@ try {
     await page.evaluate("document.documentElement.style.fontSize=''");
     await page.setViewportSize(previous);
   };
+  const submitted = async () => {
+    if (destination) {
+      const next = destination;
+      destination = '';
+      await page.goto(next);
+    }
+    assert.deepEqual(bad, []);
+    await layout();
+  };
   const submit = async (path: string, action = '') => {
     await Promise.all([
       page.waitForNavigation(),
@@ -193,13 +206,7 @@ try {
         .first()
         .click(),
     ]);
-    if (destination) {
-      const next = destination;
-      destination = '';
-      await page.goto(next);
-    }
-    assert.deepEqual(bad, []);
-    await layout();
+    await submitted();
   };
   const originalViewport = page.viewportSize()!;
   assert.equal(files.length, 18); // Six destinations and three invitation variants per locale.
@@ -617,6 +624,15 @@ try {
           await layout();
           await accessibility();
           await enlarged();
+          if (route === '/templates') {
+            await page.fill('#template-editor [name=name]', 'Example ' + locale);
+            for (const field of await page.locator('#template-editor textarea').all()) await field.fill('Example message');
+            await page.check('#template-editor [name=review]');
+            await Promise.all([page.waitForNavigation(), page.press('#template-editor [name=name]', 'Enter')]);
+            await submitted();
+            assert.equal(new URL(page.url()).searchParams.get('receipt'), '1');
+            assert.equal(await page.locator('html').getAttribute('lang'), locale);
+          }
         }
         await page.click('#new-maintenance');
         await page.locator('#draft input[name=zone]').fill('Europe/Istanbul');

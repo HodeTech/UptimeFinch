@@ -106,7 +106,8 @@ export function templateView(
   const toggle =
     status === 409
       ? undefined
-      : `<button class="secondary" form="template-editor" name="action" value="language" formnovalidate formaction="/templates?lang=${alternate}" lang="${alternate}">${languages[alternate]}</button>`;
+      : '<input type="submit" hidden form="template-editor" name="action" value="save">' +
+        `<button class="secondary" form="template-editor" name="action" value="language" formnovalidate formaction="/templates?lang=${alternate}" lang="${alternate}">${languages[alternate]}</button>`;
   return c.html(
     page(
       c,

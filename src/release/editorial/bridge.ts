@@ -87,17 +87,12 @@ export function deliveryState(store: Store, page: string, notice: number) {
     event?.notify &&
     !event.skipped &&
     (!event.visible || db.get('SELECT 1 FROM fanout WHERE page=? AND seq=? AND finished IS NULL', [page, event.seq]));
-  const state = uncertain
-    ? 'uncertain'
-    : event?.skipped
-      ? 'superseded'
-      : planning
-        ? 'planning'
-        : pending
-          ? 'pending'
-          : !event?.notify
-            ? 'off'
-            : 'finished';
+  let state = 'finished';
+  if (uncertain) state = 'uncertain';
+  else if (event?.skipped) state = 'superseded';
+  else if (planning) state = 'planning';
+  else if (pending) state = 'pending';
+  else if (!event?.notify) state = 'off';
   return { visible: event?.visible ?? null, state, pending: pending + Number(!!planning), uncertain };
 }
 function supersede(store: Store, page: string, notice: number, c: Candidate) {

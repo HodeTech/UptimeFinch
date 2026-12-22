@@ -319,7 +319,7 @@ async function reviewedWindow(db, writer) {
   });
   await author('submit', 1, vote);
   await reviewer('approve', 2, vote);
-  await author('publish', 3, vote);
+  await reviewer('publish', 3, vote);
   const ready = (stage) =>
     db
       .prepare(

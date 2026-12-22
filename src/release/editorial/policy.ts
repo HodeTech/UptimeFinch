@@ -25,7 +25,7 @@ const instant = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= 25340230
 export function plain(text: string, max: number) {
   valid(
     typeof text === 'string' &&
-      !/[<>]|\/\/|\b(?:https?|ftp|sftp|file|data|javascript|mailto|tel|sms|blob|ws|wss):/iu.test(text),
+      !/[<>]|\/\/|\b(?:https?|ftp|sftp|file|data|javascript|mailto|tel|sms|blob|ws|wss):\S/iu.test(text),
     'text'
   );
   return clean(text, max);
@@ -50,11 +50,12 @@ export function draft(c: Candidate, catalog: Service[]) {
       c.keys.every((k) => catalog.some((x) => x.publicKey === k)),
     'keys'
   );
+  const supported: readonly string[] = locales;
   valid(
     c.text &&
       typeof c.text === 'object' &&
       !Array.isArray(c.text) &&
-      Object.keys(c.text).every((l) => locales.some((x) => x === l)),
+      Object.keys(c.text).every((l) => supported.includes(l)),
     'text'
   );
   for (const l of locales) {
@@ -95,7 +96,7 @@ function schedule(c: Candidate, previous: Candidate | undefined, now: number) {
     if (c.change === 'update') check(sameKeys(c, previous), 409);
   }
 }
-function sameKeys(c: Candidate, old: Candidate) {
+export function sameKeys(c: Candidate, old: Candidate) {
   return c.keys.length === old.keys.length && c.keys.every((k) => old.keys.includes(k));
 }
 function changedImpactOrTiming(c: Candidate, old: Candidate, now: number) {
@@ -176,8 +177,7 @@ export function ready(
   // author left the revision type at Update. This also preserves the pending
   // delivery guard for silent translations.
   if (
-    old &&
-    c.stage === old.stage &&
+    c.stage === old?.stage &&
     !changedImpactOrTiming(c, old, now) &&
     c.text[s.primary] === old.text[s.primary] &&
     !(c.reason === 'confirmed-impact' && old.reason !== 'confirmed-impact')

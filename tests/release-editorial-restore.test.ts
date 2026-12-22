@@ -73,7 +73,7 @@ test('withdrawal scrubs earlier drafts and fences replay before and after the fi
   execute(store, reviewer, { page, report, version: 2, operation: randomToken(18), action: 'approve' });
   checkpoint('approved');
   const publish: Command = { page, report, version: 3, operation: randomToken(18), action: 'publish' };
-  execute(store, owner, publish);
+  execute(store, reviewer, publish);
   checkpoint('published');
   checkpoint('mismatched');
   execute(store, owner, {

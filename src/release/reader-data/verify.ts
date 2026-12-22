@@ -1,9 +1,8 @@
 import { validateThreads } from '../editorial/timeline.ts';
 import { validStage } from '../editorial/display.ts';
-import type { Published } from './types.ts';
+import type { Published, ReaderData } from './types.ts';
 import type { Snapshot } from '../public.ts';
 import { serviceLabel } from './display.ts';
-import type { ReaderData } from './types.ts';
 
 const timestamp = (at: number) => Number.isSafeInteger(at) && at >= 0 && at <= 8640000000000000;
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
@@ -132,6 +131,7 @@ export function screened(s: Snapshot) {
   }
 }
 function validData(s: Snapshot) {
+  const enabled: readonly string[] = s.languages;
   const d = s.data;
   if (!d) return d === undefined && s.brand === undefined && s.labels === undefined;
   if (
@@ -184,7 +184,7 @@ function validData(s: Snapshot) {
         dictionary(r.translations) &&
         (r.original === undefined || (s.languages.includes(r.original) && !!r.translations[r.original])) &&
         Object.entries(r.translations).every(
-          ([l, v]) => s.languages.some((lang) => lang === l) && typeof v === 'string' && !!v.trim() && v.length <= 1500
+          ([l, v]) => enabled.includes(l) && typeof v === 'string' && !!v.trim() && v.length <= 1500
         )
       );
     })
@@ -198,7 +198,7 @@ function validData(s: Snapshot) {
         Array.isArray(n.current) &&
         unique(n.current) &&
         n.current.every((label) => n.affected?.includes(label)) &&
-        Object.keys(n.translations).every((k) => s.languages.some((lang) => lang === k))
+        Object.keys(n.translations).every((k) => enabled.includes(k))
     )
   )
     return false;

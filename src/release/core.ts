@@ -612,6 +612,11 @@ function returnPath(c: Context, surface: Surface, signIn: boolean) {
     return '/signin?plan=' + intent;
   return '/signin';
 }
+function apiErrorCode(code: number) {
+  if (code === 401) return 'auth';
+  if (code === 403) return 'scope';
+  return code === 503 ? 'unavailable' : 'invalid';
+}
 export function protect(app: Hono, surface: Surface) {
   const host = new URL(origins[surface]).host;
   app.onError((e, c) => {
@@ -621,7 +626,7 @@ export function protect(app: Hono, surface: Surface) {
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {
-          error: code === 401 ? 'auth' : code === 403 ? 'scope' : code === 503 ? 'unavailable' : 'invalid',
+          error: apiErrorCode(code),
           reference: e instanceof AppError ? e.reference : 'ref-' + randomToken(12),
         },
         code as 403

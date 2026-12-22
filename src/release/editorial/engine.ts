@@ -147,7 +147,8 @@ function act(store: Store, r: Report, info: Scope, actor: string, cmd: Command) 
     e.deadline = store.now + 15 * minute;
   } else if (action === 'publish') {
     check(e.state === (independent ? 'approved' : 'submitted'), 409);
-    if (independent) check(e.reviewer && e.reviewer !== e.author && e.approved !== undefined, 403);
+    if (independent)
+      check(actor !== e.author && e.reviewer && e.reviewer !== e.author && e.approved !== undefined, 403);
     preflight(store, r, info, e, row);
     publish(store, r, e, actor);
     e.state = 'published';
@@ -184,10 +185,10 @@ function act(store: Store, r: Report, info: Scope, actor: string, cmd: Command) 
 }
 function compareWire(r: Report, w: ValidatedEditorialCommandV1) {
   const c = r.draft?.candidate;
-  const expected = w.action === 'correct' ? 'correction' : w.action === 'translate' ? 'translation' : 'update';
+  const changes = { draft: 'update', publish: 'update', correct: 'correction', translate: 'translation' } as const;
   check(
     c &&
-      c.change === expected &&
+      c.change === changes[w.action] &&
       c.stage === w.stage &&
       c.text[w.lang] === w.text &&
       c.reason === w.reason &&

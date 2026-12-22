@@ -104,6 +104,10 @@ export function choices(info: PageInfo, f: URLSearchParams): Choices {
     policy: '1',
   };
 }
+export function checkConfirmation(info: PageInfo, c: Choices) {
+  check(!info.r.dirty || info.settings.languages.length > 0, 503);
+  check(validChoices(info, c), 410);
+}
 export function validChoices(info: PageInfo, c: Choices) {
   return (
     c.policy === '1' &&
@@ -250,7 +254,8 @@ export function confirm(store: Store, journal: Journal, digest: string, landing?
     const address = store.open('challenge/' + row.id, row.destination);
     const c = JSON.parse(row.choices) as Choices;
     check(!db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [row.page]), 503);
-    check(validChoices(info, c) && qualified(store, address) && !journal.blocked(target(store, address)), 410);
+    checkConfirmation(info, c);
+    check(qualified(store, address) && !journal.blocked(target(store, address)), 410);
     const current = db.get<Member>('SELECT * FROM enrollment WHERE page=? AND lookup=? AND withdrawn IS NULL', [
       row.page,
       row.lookup,

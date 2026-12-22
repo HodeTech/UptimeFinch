@@ -18,7 +18,7 @@ import {
   pending,
   requestProof,
   resolve,
-  validChoices,
+  checkConfirmation,
   type Choices,
   type PageInfo,
 } from './consent.ts';
@@ -75,7 +75,11 @@ const preferenceFields = ['mode', 'key', 'locale', 'incident', 'maintenance', 'p
 const back = (info: PageInfo, l: Language) =>
   `<a href="https://${info.r.host}/?lang=${l}" rel="noreferrer">← ${copy(l).back}</a>`;
 function localeNav(info: PageInfo, l: Language, url: string) {
-  return `<nav aria-label="${copy(l).language}">${info.settings.languages.map((x) => `<a lang="${x}" hreflang="${x}" href="${url}lang=${x}"${x === l ? ' aria-current="page"' : ''}>${languages[x]}</a>`).join('')}</nav>`;
+  const links = info.settings.languages.map(
+    (x) =>
+      `<a lang="${x}" hreflang="${x}" href="${url}lang=${x}"${x === l ? ' aria-current="page"' : ''}>${languages[x]}</a>`
+  );
+  return `<nav aria-label="${copy(l).language}">${links.join('')}</nav>`;
 }
 function enroll(info: PageInfo, l: Language, f = new URLSearchParams(), invalid = false) {
   const { alias, binding } = info.scope;
@@ -104,10 +108,12 @@ function edit(store: Store, digest: string, csrf: string, l: Language, input?: U
         `<a href="/${x}?proof=${proof(store, x, row.generation)}&amp;lang=${l}&amp;page=${info.scope.alias}&amp;site=${sha256Hex(info.r.host)}">${w[x]}</a>`
     )
     .join('');
+  const success = confirmed ? `<p role="status">${w.confirmed}</p>` : '';
+  const notice = held ? `<p role="status">${w.replacement}</p>` : '';
   return screen(
     l,
     w.preferences,
-    `${confirmed ? `<p role="status">${w.confirmed}</p>` : ''}${summary(info, c, l)}${held ? `<p role="status">${w.replacement}</p>` : ''}<p>${w.wider}</p>
+    `${success}${summary(info, c, l)}${notice}<p>${w.wider}</p>
  <form method="post" action="${path('preferences', l)}&amp;page=${info.scope.alias}">${hidden('csrf', csrf)}${hidden('version', latest.version)}${held ? hidden('replacement', held) : ''}${fields(info, l, f, true, !!input)}</form>
  <footer>${links}</footer>`,
     info.brand,
@@ -307,7 +313,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     const l = language(c, info.settings.languages, info.settings.primary),
       w = copy(l),
       v = JSON.parse(row.choices) as Choices;
-    check(validChoices(info, v), 410);
+    checkConfirmation(info, v);
     return c.html(
       screen(
         l,

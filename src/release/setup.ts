@@ -165,6 +165,15 @@ export function dns(c: Context, r: PageRecord) {
   return `<section class="dns"><h2>${tr('Verify ownership', 'Alan adınızı doğrulayın')}</h2><p>${tr('Ask your DNS administrator to add both records and keep them in place. HTTPS must be active before approval.', 'DNS yöneticinizden iki kaydı da eklemesini ve yayında tutmasını isteyin. Onay öncesinde HTTPS etkin olmalıdır.')}</p>
   ${records.map(([type, name, value]) => `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`).join('')}</section>`;
 }
+function resumeSetup(fields = new URLSearchParams()) {
+  const isImport = fields.get('action') === 'import';
+  const translating = fields.get('action') === 'translate';
+  const current = translating ? field(fields, 'step') : '';
+  const step = ['1', '2'].includes(current) ? current : '0';
+  const draft = isImport || translating ? fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
+  const expanded = isImport || (translating && fields.get('expanded') === '1');
+  return { isImport, step, draft, expanded };
+}
 function start(
   c: Context,
   user: Actor,
@@ -176,13 +185,7 @@ function start(
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
   const error = correction?.error;
-  const isImport = correction?.fields.get('action') === 'import';
-  const translating = correction?.fields.get('action') === 'translate';
-  const step =
-    translating && ['1', '2'].includes(field(correction.fields, 'step')) ? field(correction.fields, 'step') : '0';
-  const draft =
-    isImport || translating ? correction.fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
-  const expanded = isImport || (translating && correction.fields.get('expanded') === '1');
+  const { isImport, step, draft, expanded } = resumeSetup(correction?.fields);
   const invited = user.scope;
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
   // Draft inputs may be incomplete. The copyable template must stay valid independently.
@@ -482,6 +485,77 @@ function freshReviewer(c: Context, store: Store, f: URLSearchParams) {
   check(store.now - actor.issued < 10 * minute, 401);
   return actor;
 }
+function checkSetupVersion(c: Context, store: Store, user: Actor, f: URLSearchParams) {
+  const id = field(f, 'id');
+  if (!id) return;
+  const version = field(f, 'version'),
+    action = field(f, 'action'),
+    tr = t(c);
+  c.set('editingPage', true);
+  const { r, role, settings } = getPage(store, id, user);
+  check(role === 'owner' && r.state !== 'active', 403);
+  if (String(r.version) !== version) {
+    const fields = new URLSearchParams(f);
+    if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+    fields.set('version', String(r.version));
+    return start(c, user, setupDraft(c, fields, user), id, String(r.version), {
+      fields,
+      current: settings,
+      status: 409,
+      error: tr(
+        'The application has changed. Compare the current version with your draft and preview again before submitting.',
+        'Başvuru değişti. Taslağınızı güncel sürümle karşılaştırın ve göndermeden önce tekrar önizleyin.'
+      ),
+    });
+  }
+}
+function translateSetup(c: Context, store: Store, user: Actor, f: URLSearchParams) {
+  const retry = field(f, 'retry');
+  if (retry === 'preview' || retry === 'import') {
+    const current = new URLSearchParams(f);
+    current.set('action', retry);
+    const checked = validateSubmission(c, store, user, current);
+    if ('response' in checked) return checked.response;
+  }
+  return start(c, user, setupDraft(c, f, user), field(f, 'id'), field(f, 'version'), { fields: f });
+}
+function setupFailure(c: Context, user: Actor, f: URLSearchParams, status: 409 | 429) {
+  const id = field(f, 'id'),
+    version = field(f, 'version'),
+    action = field(f, 'action'),
+    tr = t(c);
+  const fields = new URLSearchParams(f);
+  if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+  return start(c, user, setupDraft(c, fields, user), id, version, {
+    fields,
+    status,
+    error:
+      status === 429
+        ? tr(
+            'Request limit reached. Wait before retrying and check your pending applications.',
+            'İstek sınırına ulaşıldı. Tekrar denemeden önce bekleyin ve bekleyen başvurularınızı kontrol edin.'
+          )
+        : tr(
+            'Review the address and preview your application again.',
+            'Adresi kontrol edin ve başvurunuzu tekrar önizleyin.'
+          ),
+  });
+}
+function ownershipResult(c: Context, user: Actor, id: string, ok: boolean) {
+  const tr = t(c);
+  return c.html(
+    page(
+      c,
+      'admin',
+      ok
+        ? tr('Ownership confirmed', 'Sahiplik doğrulandı')
+        : tr('Check the configured host, TXT and CNAME', 'Tanımlı adresi, TXT ve CNAME kayıtlarını kontrol edin'),
+      link(c, '/reviews?id=' + id, tr('Review', 'İncele')),
+      user
+    ),
+    ok ? 200 : 422
+  );
+}
 export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/ui/import.js', (c) =>
@@ -533,37 +607,11 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       action = field(f, 'action'),
       tr = t(c);
     check(user.scope, 403);
-    if (id) {
-      c.set('editingPage', true);
-      const { r, role, settings } = getPage(store, id, user);
-      check(role === 'owner' && r.state !== 'active', 403);
-      if (String(r.version) !== version) {
-        const fields = new URLSearchParams(f);
-        if (action === 'edit' || action === 'submit') fields.set('action', 'import');
-        fields.set('version', String(r.version));
-        return start(c, user, setupDraft(c, fields, user), id, String(r.version), {
-          fields,
-          current: settings,
-          status: 409,
-          error: tr(
-            'The application has changed. Compare the current version with your draft and preview again before submitting.',
-            'Başvuru değişti. Taslağınızı güncel sürümle karşılaştırın ve göndermeden önce tekrar önizleyin.'
-          ),
-        });
-      }
-    }
+    const conflict = checkSetupVersion(c, store, user, f);
+    if (conflict) return conflict;
     try {
       store.limit('setup', user.id, 60);
-      if (action === 'translate') {
-        const retry = field(f, 'retry');
-        if (retry === 'preview' || retry === 'import') {
-          const current = new URLSearchParams(f);
-          current.set('action', retry);
-          const checked = validateSubmission(c, store, user, current);
-          if ('response' in checked) return checked.response;
-        }
-        return start(c, user, setupDraft(c, f, user), id, version, { fields: f });
-      }
+      if (action === 'translate') return translateSetup(c, store, user, f);
       const result = validateSubmission(c, store, user, f);
       if ('response' in result) return result.response;
       const { s, domain } = result;
@@ -625,22 +673,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       return c.redirect(url(c, '/page?id=' + key), 303);
     } catch (error) {
       if (!(error instanceof AppError) || (error.status !== 429 && error.status !== 409)) throw error;
-      const fields = new URLSearchParams(f);
-      if (action === 'edit' || action === 'submit') fields.set('action', 'import');
-      return start(c, user, setupDraft(c, fields, user), id, version, {
-        fields,
-        status: error.status,
-        error:
-          error.status === 429
-            ? tr(
-                'Request limit reached. Wait before retrying and check your pending applications.',
-                'İstek sınırına ulaşıldı. Tekrar denemeden önce bekleyin ve bekleyen başvurularınızı kontrol edin.'
-              )
-            : tr(
-                'Review the address and preview your application again.',
-                'Adresi kontrol edin ve başvurunuzu tekrar önizleyin.'
-              ),
-      });
+      return setupFailure(c, user, f, error.status);
     }
   });
   admin.get('/reviews', (c) => {
@@ -765,19 +798,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       const ok = await verifyDomain(store, r);
       freshReviewer(c, store, f);
       getPage(store, id, undefined, version);
-      if (!ok || action === 'check')
-        return c.html(
-          page(
-            c,
-            'admin',
-            ok
-              ? tr('Ownership confirmed', 'Sahiplik doğrulandı')
-              : tr('Check the configured host, TXT and CNAME', 'Tanımlı adresi, TXT ve CNAME kayıtlarını kontrol edin'),
-            link(c, '/reviews?id=' + id, tr('Review', 'İncele')),
-            user
-          ),
-          ok ? 200 : 422
-        );
+      if (!ok || action === 'check') return ownershipResult(c, user, id, ok);
     }
     if (action === 'approve') {
       const conflict = planConflict(c, store, r.owner, JSON.parse(r.settings) as Setup, r.domain, true);

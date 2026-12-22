@@ -28,7 +28,7 @@ Customer dispatch, live qualification and activation remain held. Continue with 
 | F02-05 | Independent history, archive, durable correction links and withdrawal | `80de2fa` |
 | F02-06 | Current JSON, versioned changes and independent polling | `80de2fa` |
 
-All 21 review threads closed. The final corrections covered renewal across a lapse, removal of stale probes, confirmed translations and language switching. Local checks passed on the merge, including the isolated archive. The [Master build and analysis](../evidence/pr-4-remediation.md#merge-and-verification) remain outstanding under P1-UAT. [F03-01](phase03-branding-and-publishing.md#f03-01--publish-customer-branding) is the next planned task.
+All 21 review threads closed. The final corrections covered renewal across a lapse, removal of stale probes, confirmed translations and language switching. Local checks passed on the merge, including the isolated archive. The [Master build and analysis](../evidence/pr-4-remediation.md#merge-and-verification) remain outstanding under P1-UAT. [F03-01](phase03-branding-and-publishing.md#f03-01--publish-customer-branding) was the next planned task at the Phase 02 handoff.
 
 ## Phase 01 · 21–22 December 2026
 

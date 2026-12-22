@@ -97,6 +97,10 @@ test('Owner reviews a private language set with service labels and cannot publis
   assert.doesNotMatch(html.match(/<select name="primary"[^>]*>.*?<\/select>/su)?.[0] ?? '', /value="fr"/u);
   assert.equal((await owner.post('/languages', draft(html, { primary: 'fr' }))).status, 422);
   assert.equal((await owner.post('/languages', draft(html, { [key + '_es']: '' }))).status, 303);
+  const receipt = async (query: string) => (await owner.get(route + '&receipt=' + query)).text();
+  assert.match(await receipt('1'), /Change recorded · v1/u);
+  assert.doesNotMatch(await receipt('2'), /Change recorded/u);
+  assert.doesNotMatch(await receipt('1%3Ctest%3E'), /Change recorded|<test>/u);
   const missing = await screen();
   assert.match(missing, /Español · Web/u);
   assert.equal((await owner.post('/languages', apply(missing))).status, 422);
@@ -152,7 +156,7 @@ test('Changing every enabled language keeps only the approved primary original i
   const report = 'timeline';
   const current = () => getReport(store, 'a', claim.binding, report);
   const act = (action: Action, candidate?: Candidate) =>
-    execute(store, actor(action === 'approve' ? other.principal : owner.principal), {
+    execute(store, actor(action === 'approve' || action === 'publish' ? other.principal : owner.principal), {
       page: 'a',
       report,
       action,

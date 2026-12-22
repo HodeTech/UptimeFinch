@@ -189,8 +189,13 @@ function updateForm(
       servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, k])), draft) +
       select('kind', tr('Update type', 'Duyuru türü'), updateNames(c), f?.get('kind') ?? '', invalid(draft, 'kind')) +
       '</div>';
-    if (s.services.length > 1)
-      fields += `<details${affected.length ? ' open' : ''}><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${s.services.map((label) => `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(label)}</label>`).join('')}</details>`;
+    if (s.services.length > 1) {
+      const choices = s.services.map(
+        (label) =>
+          `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(label)}</label>`
+      );
+      fields += `<details${affected.length ? ' open' : ''}><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${choices.join('')}</details>`;
+    }
   }
   fields += messageFields(c, s, n, draft);
   if (archiveOnly)
@@ -210,18 +215,20 @@ function withdrawalForm(c: Context, user: Actor, r: PageRecord, claim: string, n
     button(tr('Withdraw permanently', 'Kalıcı olarak kaldır') + ' · ' + n.id, 'withdraw', true);
   return `<details><summary>${tr('Withdraw this update', 'Bu duyuruyu kaldır')} · ${esc(n.service)} · ${n.id}</summary>${form(c, '/manage', details, user)}</details>`;
 }
-function timeline(
-  c: Context,
-  claim: string,
-  r: PageRecord,
-  s: Setup,
-  items: Notice[],
-  recent: Set<number>,
-  user: Actor,
-  write: boolean,
-  enabled: boolean,
-  canWithdraw: boolean
-) {
+interface Workspace {
+  r: PageRecord;
+  s: Setup;
+  user: Actor;
+  contract: Contract;
+  live: boolean;
+  publisher: boolean;
+  enabled: boolean;
+  role: string;
+}
+function timeline(c: Context, store: Store, workspace: Workspace, items: Notice[], recent: Set<number>) {
+  const { r, s, user, live, publisher, enabled } = workspace;
+  const write = live && publisher;
+  const claim = identity(store, r.id).alias;
   const tr = t(c),
     names = updateNames(c);
   const compose = write
@@ -247,7 +254,7 @@ function timeline(
                       ' · '
                     )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>`
                 : ''
-          }${canWithdraw && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : ''}</section>`
+          }${publisher && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : ''}</section>`
       )
       .join('') +
     '</div></div>'
@@ -563,6 +570,13 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
     ];
   if (action === 'member' || action === 'remove')
     return [teamError(c, key === 'version', status), status === 422 ? 'email' : undefined];
+  if (key === 'delivery')
+    return [
+      tr(
+        'Delivery is still pending or uncertain. Wait for reconciliation before correcting without notification.',
+        'Gönderim sürüyor veya sonucu belirsiz. Bildirimsiz düzeltme için gönderimin netleşmesini bekleyin.'
+      ),
+    ];
   if (status === 409)
     return [
       tr(
@@ -570,6 +584,10 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
         'Sayfa değişti. Yeniden düzenlemeden önce taslağı güncel sayfayla karşılaştırın.'
       ),
     ];
+  return settingsFeedback(c, action, key) ?? publicationFeedback(c, action, key);
+}
+function settingsFeedback(c: Context, action: string, key?: string): [string, string?] | undefined {
+  const tr = t(c);
   if (key === 'key') return [tr('Choose a current service.', 'Güncel bir hizmet seçin.'), key];
   if (key === 'locale-draft')
     return [
@@ -630,6 +648,10 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
     return key
       ? [setupProblem(c, key), key === 'service-name' ? 'services' : key]
       : [tr('Enter a product name of up to 64 characters.', 'En fazla 64 karakterlik bir ürün adı girin.'), 'title'];
+  return undefined;
+}
+function publicationFeedback(c: Context, action: string, key?: string): [string, string?] {
+  const tr = t(c);
   if (key === 'report')
     return [
       tr(
@@ -637,13 +659,6 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
         'Her seferinde tek bir açık olay veya bakımı sonlandırın. Yalnızca o bildirime ait hizmetleri seçin.'
       ),
       action === 'correct' ? 'notify' : 'service',
-    ];
-  if (key === 'delivery')
-    return [
-      tr(
-        'Delivery is still pending or uncertain. Wait for reconciliation before correcting without notification.',
-        'Gönderim sürüyor veya sonucu belirsiz. Bildirimsiz düzeltme için gönderimin netleşmesini bekleyin.'
-      ),
     ];
   if (key === 'paused')
     return [
@@ -822,27 +837,119 @@ function confirmedWithdrawal(store: Store, pageId: string, value: string | undef
   );
 }
 
+function updatesTab(c: Context, store: Store, workspace: Workspace) {
+  const tr = t(c);
+  const { r, s, contract, publisher, live, role } = workspace;
+  const before = c.req.query('before');
+  const { items, next } = editorialPage(store, r.id, before);
+  const base = '/page?id=' + r.id + '&tab=updates';
+  const current = frontPage(store, r.id, contract.plan);
+  let content = timeline(c, store, workspace, items, new Set(current.map((n) => n.id)));
+  if (publisher && confirmedWithdrawal(store, r.id, c.req.query('withdrawn'))) {
+    content = '<p role="status">' + tr('Update withdrawn', 'Duyuru kaldırıldı') + '</p>' + content;
+  }
+  if (before || next)
+    content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
+    ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
+    ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
+  if (live && (publisher || role === 'responder')) {
+    const help = contract.plan === 'launch' ? '' : pollingExample(lang(c));
+    const tools = `<div class="row">${link(c, '/updates?id=' + encodeURIComponent(r.id), tr('Incidents and maintenance', 'Olaylar ve bakım'), true)}${!publisher || contract.plan === 'launch' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</div>`;
+    content = tools + statusReadiness(lang(c), s.languages, current) + help + content;
+  }
+  return content;
+}
+
+function applicationStatus(c: Context, user: Actor, r: PageRecord, s: Setup) {
+  const tr = t(c);
+  return c.html(
+    page(
+      c,
+      'management',
+      stateName(c, r),
+      `<section class="review-state"><div><span class="eyebrow">${esc(r.host)}</span>
+        <h2>${r.state === 'changes' ? tr('Review the requested changes', 'İstenen düzeltmeleri inceleyin') : tr('Application received', 'Başvurunuz alındı')}</h2>
+        <p>${r.state === 'changes' ? esc(r.reason) : tr('We will email you when the review is complete. Make sure both DNS records are ready so we can verify your domain.', 'İnceleme sonuçlanınca e-postayla haber vereceğiz. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını hazırlayın.')}</p></div>
+        ${link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true)}</section>` +
+        dns(c, r) +
+        details(c, s),
+      user
+    )
+  );
+}
+
+function checkPublicationForm(store: Store, id: string, f: URLSearchParams, role: string, action: string) {
+  const claim = identity(store, id).alias;
+  if (action === 'withdraw') {
+    const allowed = ['id', 'version', 'csrf', 'action', 'claim', 'operation', 'notice'];
+    check(f.size === allowed.length && allowed.every((key) => f.getAll(key).length === 1), 400);
+    check(/^[1-9]\d{0,15}$/u.test(field(f, 'notice')) && Number.isSafeInteger(Number(field(f, 'notice'))), 400);
+  }
+  if (action === 'rename') check(role === 'owner', 403);
+  if (action === 'rename' || f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
+  if (action === 'rename' || f.has('notify') || f.has('affected')) check(f.has('operation'));
+  return claim;
+}
+
+// Record the operation inside the same transaction as the edit. Exact retries
+// return before the version check, after the current grant and claim checks.
+function repeatedPublication(store: Store, id: string, user: Actor, f: URLSearchParams, claim: string, action: string) {
+  if (!['rename', 'publish', 'correct', 'withdraw'].includes(action) || !f.has('operation')) return false;
+  const { db } = store;
+  const operation = field(f, 'operation');
+  check(/^[\w-]{24}$/u.test(operation));
+  const canonical = [...f]
+    .filter(([k]) => k !== 'csrf' && k !== 'affected')
+    .map(([k, v]) => [k, k.startsWith('text_') ? v.trim().normalize('NFC').replaceAll('\r\n', '\n') : v])
+    .sort(compareEntries);
+  const affected = [...new Set(f.getAll('affected'))].filter((label) => label !== f.get('service')).sort(compareText);
+  const digest = sha256Hex(JSON.stringify([claim, canonical, affected]));
+  const prior = db.get<{ digest: string }>(
+    'SELECT digest FROM publication_command WHERE page=? AND actor=? AND operation=?',
+    [id, user.id, operation]
+  );
+  if (prior) {
+    if (prior.digest !== digest) reject('operation', 409);
+    return true;
+  }
+  db.run('INSERT INTO publication_command VALUES(?,?,?,?,?)', [id, user.id, operation, digest, store.now]);
+  return false;
+}
+
+function applyEdit(
+  store: Store,
+  user: Actor,
+  f: URLSearchParams,
+  action: string,
+  page: ReturnType<typeof getPage>,
+  contract: Contract
+) {
+  const { r, role, settings } = page;
+  if (action === 'publish' || action === 'correct') {
+    saveNotice(store, user.id, r.id, f, settings, action);
+    frontPage(store, r.id, contract.plan);
+    return 'updates';
+  }
+  check(role === 'owner', 403);
+  if (action === 'rename') {
+    renameService(store, r, settings, f);
+    return 'design';
+  }
+  if (action === 'settings') {
+    updateSettings(store, r, contract, f);
+    return 'design';
+  }
+  updateTeam(store, r, contract, user, f, action);
+  return 'team';
+}
+
 export function workspaces(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/page', (c) => {
     const user = account(c, store, 'management'),
       tr = t(c);
     const { settings: s, r, contract, role } = getPage(store, c.req.query('id') ?? '', user);
-    if (!contract)
-      return c.html(
-        page(
-          c,
-          'management',
-          stateName(c, r),
-          `<section class="review-state"><div><span class="eyebrow">${esc(r.host)}</span>
-            <h2>${r.state === 'changes' ? tr('Review the requested changes', 'İstenen düzeltmeleri inceleyin') : tr('Application received', 'Başvurunuz alındı')}</h2>
-            <p>${r.state === 'changes' ? esc(r.reason) : tr('We will email you when the review is complete. Make sure both DNS records are ready so we can verify your domain.', 'İnceleme sonuçlanınca e-postayla haber vereceğiz. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını hazırlayın.')}</p></div>
-            ${link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true)}</section>` +
-            dns(c, r) +
-            details(c, s),
-          user
-        )
-      );
+    if (!contract) return applicationStatus(c, user, r, s);
     const live = contract.until > store.now && authorized(store, r),
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
@@ -880,36 +987,8 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       case 'design':
         content = design(c, store, user, r, s, live);
         break;
-      default: {
-        const before = c.req.query('before');
-        const { items, next } = editorialPage(store, r.id, before);
-        const base = '/page?id=' + r.id + '&tab=updates';
-        const current = frontPage(store, r.id, contract.plan);
-        content = timeline(
-          c,
-          identity(store, r.id).alias,
-          r,
-          s,
-          items,
-          new Set(current.map((n) => n.id)),
-          user,
-          live && publisher,
-          enabled,
-          role === 'owner' || role === 'editor'
-        );
-        if ((role === 'owner' || role === 'editor') && confirmedWithdrawal(store, r.id, c.req.query('withdrawn'))) {
-          content = '<p role="status">' + tr('Update withdrawn', 'Duyuru kaldırıldı') + '</p>' + content;
-        }
-        if (before || next)
-          content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
-          ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
-          ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
-        if (live && (publisher || role === 'responder')) {
-          const help = contract.plan === 'launch' ? '' : pollingExample(lang(c));
-          const tools = `<div class="row">${link(c, '/updates?id=' + encodeURIComponent(r.id), tr('Incidents and maintenance', 'Olaylar ve bakım'), true)}${!publisher || contract.plan === 'launch' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</div>`;
-          content = tools + statusReadiness(lang(c), s.languages, current) + help + content;
-        }
-      }
+      default:
+        content = updatesTab(c, store, { r, s, user, contract, live, publisher, enabled, role });
     }
     const status = publicationStatus(c, store, r, contract, live);
     const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
@@ -927,47 +1006,16 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       store.limit('manage', user.id, 120);
       if (review) return manageDraft(c, store, f, user, action, 200);
       const tab = db.transaction(() => {
-        const { r, role, contract, settings } = getPage(store, id, user);
+        const current = getPage(store, id, user);
+        const { r, role, contract } = current;
         check(contract && (role === 'owner' || role === 'editor'), 403);
         check(
           (contract.until > store.now && authorized(store, r)) || action === 'remove' || action === 'withdraw',
           403
         );
         if (['publish', 'correct', 'withdraw', 'settings', 'rename'].includes(action)) requireArchiveReady(store);
-        const claim = identity(store, id).alias;
-        if (action === 'withdraw') {
-          const allowed = ['id', 'version', 'csrf', 'action', 'claim', 'operation', 'notice'];
-          check(role === 'owner' || role === 'editor', 403);
-          check(f.size === allowed.length && allowed.every((key) => f.getAll(key).length === 1), 400);
-          check(/^[1-9]\d{0,15}$/u.test(field(f, 'notice')) && Number.isSafeInteger(Number(field(f, 'notice'))), 400);
-        }
-        if (action === 'rename') check(role === 'owner', 403);
-        if (action === 'rename' || f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
-        if (action === 'rename' || f.has('notify') || f.has('affected')) check(f.has('operation'));
-        if (
-          (action === 'rename' || action === 'publish' || action === 'correct' || action === 'withdraw') &&
-          f.has('operation')
-        ) {
-          const operation = field(f, 'operation');
-          check(/^[\w-]{24}$/u.test(operation));
-          const canonical = [...f]
-            .filter(([k]) => k !== 'csrf' && k !== 'affected')
-            .map(([k, v]) => [k, k.startsWith('text_') ? v.trim().normalize('NFC').replaceAll('\r\n', '\n') : v])
-            .sort(compareEntries);
-          const affected = [...new Set(f.getAll('affected'))]
-            .filter((label) => label !== f.get('service'))
-            .sort(compareText);
-          const digest = sha256Hex(JSON.stringify([claim, canonical, affected]));
-          const prior = db.get<{ digest: string }>(
-            'SELECT digest FROM publication_command WHERE page=? AND actor=? AND operation=?',
-            [id, user.id, operation]
-          );
-          if (prior) {
-            if (prior.digest !== digest) reject('operation', 409);
-            return action === 'rename' ? 'design' : 'updates';
-          }
-          db.run('INSERT INTO publication_command VALUES(?,?,?,?,?)', [id, user.id, operation, digest, store.now]);
-        }
+        const claim = checkPublicationForm(store, id, f, role, action);
+        if (repeatedPublication(store, id, user, f, claim, action)) return action === 'rename' ? 'design' : 'updates';
         if (
           action !== 'remove' &&
           action !== 'withdraw' &&
@@ -981,23 +1029,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           withdrawReport(store, id, r.host, user.id, field(f, 'operation'), Number(field(f, 'notice')));
           return 'updates';
         }
-        let target = 'updates';
-        if (action === 'publish' || action === 'correct') {
-          saveNotice(store, user.id, id, f, settings, action);
-          frontPage(store, id, contract.plan);
-        } else {
-          check(role === 'owner', 403);
-          if (action === 'rename') {
-            renameService(store, r, settings, f);
-            target = 'design';
-          } else if (action === 'settings') {
-            updateSettings(store, r, contract, f);
-            target = 'design';
-          } else {
-            updateTeam(store, r, contract, user, f, action);
-            target = 'team';
-          }
-        }
+        const target = applyEdit(store, user, f, action, current, contract);
         touch(store, id, user, action);
         return target;
       });

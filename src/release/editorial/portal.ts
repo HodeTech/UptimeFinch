@@ -49,6 +49,7 @@ function indexView(c: Context, store: Store, user: Actor, state: Scope) {
  <small>${entry ? date(entry.at) : esc(r.report)}</small></div><span class="tag">${status(c, r)}</span></article>`;
     })
     .join('');
+  const empty = `<p>${tr('No reports here yet. Start an incident or schedule maintenance.', 'Henüz kayıt yok. Olay başlatın veya bakım planlayın.')}</p>`;
   const older =
     rows.length > 20 ? link(c, path(id) + '&before=' + rows[19]!.id, tr('Older reports', 'Önceki kayıtlar')) : '';
   return c.html(
@@ -59,7 +60,7 @@ function indexView(c: Context, store: Store, user: Actor, state: Scope) {
       header(c, user, state, true) +
         `<section><h2>${tr('Reports and saved drafts', 'Kayıtlar ve kayıtlı taslaklar')}</h2>
  <p>${tr('Resume a saved draft here after signing in. Subscribers receive no email while delivery is paused.', 'Tekrar giriş yaptıktan sonra kayıtlı taslağa buradan devam edebilirsiniz. Gönderim duraklatıldığı için abonelere e-posta gitmez.')}</p>
- ${cards || `<p>${tr('No reports here yet. Start an incident or schedule maintenance.', 'Henüz kayıt yok. Olay başlatın veya bakım planlayın.')}</p>`}${older}</section>`,
+ ${cards || empty}${older}</section>`,
       user
     )
   );
@@ -113,7 +114,8 @@ function issue(c: Context, code: number, key: string) {
       'Check your notification decision. Translations must keep the original primary text, scope and timing and use page only.',
       'Bildirim kararını kontrol edin. Çevirilerde ana metin, kapsam ve zaman aynı kalmalı, yalnızca sayfa seçilmelidir.'
     );
-  if (key === 'text' || locales.some((l) => l === key))
+  const supported: readonly string[] = locales;
+  if (key === 'text' || supported.includes(key))
     return tr(
       'Check every enabled language for complete plain text without links.',
       'Etkin tüm dillerde metinlerin eksiksiz, düz ve bağlantısız olduğunu doğrulayın.'
@@ -129,10 +131,7 @@ function detail(
   user: Actor,
   state: Scope,
   r: Report,
-  edit: boolean,
-  work: boolean,
-  f?: URLSearchParams,
-  error?: AppError
+  { edit, work, f, error }: { edit: boolean; work: boolean; f?: URLSearchParams; error?: AppError }
 ) {
   const tr = t(c);
   const key = String(error?.detail?.key ?? '').replace(/^text_/u, '');
@@ -239,15 +238,10 @@ export function editorialRoutes(management: Hono, store: Store) {
     const r = getReport(store, id, state.binding, key);
     check(kind || r.version, 404);
     const entry = r.draft ?? r.live;
-    return detail(
-      c,
-      store,
-      user,
-      state,
-      r,
-      !!kind || c.req.query('edit') === '1',
-      entry ? isWork(entry.candidate.stage) : kind === 'maintenance'
-    );
+    return detail(c, store, user, state, r, {
+      edit: !!kind || c.req.query('edit') === '1',
+      work: entry ? isWork(entry.candidate.stage) : kind === 'maintenance',
+    });
   });
   management.post('/updates', async (c) => {
     const f = await body(c, 80 * 1024);
@@ -268,7 +262,7 @@ export function editorialRoutes(management: Hono, store: Store) {
     try {
       if (language) {
         check(Number(field(f, 'version')) === r.version, 412);
-        return detail(c, store, user, state, r, true, isWork(field(f, 'stage')), f);
+        return detail(c, store, user, state, r, { edit: true, work: isWork(field(f, 'stage')), f });
       }
       if (editing && field(f, 'conflict') === '1') check(field(f, 'reconcile') === 'on', 412);
       const receipt = execute(store, user, command(store, r, f, action, apply, state, user.id));
@@ -284,7 +278,7 @@ export function editorialRoutes(management: Hono, store: Store) {
       if (!(error instanceof AppError) || ![409, 412, 422, 429].includes(error.status)) throw error;
       if (error.status === 429) c.header('Retry-After', '60');
       if (json) return c.json({ error: error.code }, error.status as 422);
-      return detail(c, store, user, state, r, editing, isWork(field(f, 'stage')), f, error);
+      return detail(c, store, user, state, r, { edit: editing, work: isWork(field(f, 'stage')), f, error });
     }
   });
 }

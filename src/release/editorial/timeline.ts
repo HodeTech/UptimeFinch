@@ -21,7 +21,7 @@ export function validateThreads(s: Published) {
   );
 }
 export function decodeThread(raw: string, hash: string, report: string, s: Published): Edition[] {
-  if (Buffer.byteLength(raw) > blockLimit || digest(raw) !== hash) throw Error('Bad timeline block');
+  if (Buffer.byteLength(raw) > blockLimit || digest(raw) !== hash) throw new Error('Bad timeline block');
   const block = JSON.parse(raw);
   const keys = new Set(s.data.components.map((x) => x.key));
   const validCopy = (v: Edition) => {
@@ -58,7 +58,7 @@ export function decodeThread(raw: string, hash: string, report: string, s: Publi
         validCopy(v)
     )
   )
-    throw Error('Bad timeline content');
+    throw new Error('Bad timeline content');
   return block.rows;
 }
 export async function readThread(directory: string, s: Published, report: string, part: number) {
@@ -66,6 +66,6 @@ export async function readThread(directory: string, s: Published, report: string
   if (!hash) return;
   const path = blockPath(directory, s.host, hash);
   const meta = await stat(path);
-  if (!meta.isFile() || meta.size > blockLimit) throw Error('Oversize timeline block');
+  if (!meta.isFile() || meta.size > blockLimit) throw new Error('Oversize timeline block');
   return decodeThread(await readFile(path, 'utf8'), hash, report, s);
 }

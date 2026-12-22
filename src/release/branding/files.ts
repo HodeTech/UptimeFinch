@@ -39,5 +39,5 @@ export function verifyLogo(directory: string, s: Snapshot, hash = s.brand?.logo)
     !/^[a-f0-9]{64}$/u.test(hash) ||
     logoPointer(s, readFileSync(directory + '/' + variantPrefix(s.host) + hash)) !== hash
   )
-    throw Error('Logo readback failed');
+    throw new Error('Logo readback failed');
 }

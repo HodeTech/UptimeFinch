@@ -164,25 +164,28 @@ export function localeView(
     ),
     ...translationIssues(c, missing),
   ];
+  const translations = missing.length
+    ? link(c, '/page?id=' + r.id + '&tab=updates', tr('Review translations', 'Çevirileri kontrol et'))
+    : '';
+  const reload = status === 409 ? link(c, path(r.id), tr('Open saved version', 'Kayıtlı sürümü aç')) : '';
   const summary =
     error || issues.length
       ? `<section id="language-errors" role="alert" tabindex="-1" autofocus>
     <strong>${esc(error || tr('Complete these fields before publishing', 'Yayımlamadan önce bu alanları tamamlayın'))}</strong>
     ${issues.length ? `<ul>${issues.join('')}</ul>` : ''}
-    ${missing.length ? link(c, '/page?id=' + r.id + '&tab=updates', tr('Review translations', 'Çevirileri kontrol et')) : ''}
-    ${status === 409 ? link(c, path(r.id), tr('Open saved version', 'Kayıtlı sürümü aç')) : ''}</section>`
+    ${translations}${reload}</section>`
       : '';
   const receipt = c.req.query('receipt') ?? '';
+  const revision = Number(receipt);
   const accepted =
+    Number.isSafeInteger(revision) &&
     /^[1-9]\d{0,15}$/u.test(receipt) &&
-    store.db.get('SELECT 1 FROM locale_receipt WHERE page=? AND binding=? AND actor=? AND revision=?', [
-      r.id,
-      state.scope.binding,
-      user.id,
-      Number(receipt),
-    ]);
+    store.db.get<{ revision: number }>(
+      'SELECT revision FROM locale_receipt WHERE page=? AND binding=? AND actor=? AND revision=?',
+      [r.id, state.scope.binding, user.id, revision]
+    );
   const intro = `<p>${link(c, '/page?id=' + r.id + '&tab=design', tr('Page settings', 'Sayfa ayarları'))} · ${esc(r.host)}</p>
-    ${accepted ? `<p role="status">${tr('Change recorded', 'Değişiklik kaydedildi')} · v${receipt}</p>` : ''}
+    ${accepted ? `<p role="status">${tr('Change recorded', 'Değişiklik kaydedildi')} · v${esc(accepted.revision)}</p>` : ''}
     <section><h2>${tr('Published languages', 'Yayımlanan diller')} · v${state.liveRevision}</h2>
     <p>${settings.languages.map((l) => languageName(l) + (l === settings.primary ? tr(' (default)', ' (varsayılan)') : '')).join(' · ')}</p>
     <small>${r.dirty ? tr('Publication queued', 'Yayın sırada') : tr('Published', 'Yayımlandı')}</small></section>`;

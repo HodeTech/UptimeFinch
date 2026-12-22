@@ -34,14 +34,14 @@ export function prune(dir: string, host: string, keep: string[], logo?: string) 
       rmSync(dir + '/' + name, { force: true });
 }
 export function invalidate(dir: string, host: string) {
-  if (!/^[a-z0-9.-]+$/u.test(host)) throw Error('Bad projection host');
+  if (!/^[a-z0-9.-]+$/u.test(host)) throw new Error('Bad projection host');
   rmSync(dir + '/' + host + '.json', { force: true });
   rmSync(dir + '/' + host + '.json.tmp', { force: true });
   prune(dir, host, []);
   syncDirectory(dir);
 }
 export function saveBlock(dir: string, host: string, value: string) {
-  if (Buffer.byteLength(value) > blockLimit) throw Error('Oversize history block');
+  if (Buffer.byteLength(value) > blockLimit) throw new Error('Oversize history block');
   const hash = digest(value),
     path = blockPath(dir, host, hash);
   if (!existsSync(path) || readFileSync(path, 'utf8') !== value) {
@@ -50,7 +50,7 @@ export function saveBlock(dir: string, host: string, value: string) {
     writeFileSync(temp, value, { flag: 'wx', mode: 0o600, flush: true });
     chmodSync(temp, 0o640);
     renameSync(temp, path);
-    if (readFileSync(path, 'utf8') !== value) throw Error('Bad block readback');
+    if (readFileSync(path, 'utf8') !== value) throw new Error('Bad block readback');
   }
   return hash;
 }

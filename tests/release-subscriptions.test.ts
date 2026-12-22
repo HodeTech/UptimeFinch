@@ -319,6 +319,29 @@ test('five locale reader and no-script forms, scope validation, network and hidd
   assert.equal(await env.pump(), 'idle');
   assert.equal(env.sent.length, 1);
 });
+test('confirmation retries a pending language switch but rejects a removed locale after publication', async (t) => {
+  const env = await setup(t);
+  const { db, store, dir } = env;
+  const change = (locale: string) => {
+    db.run(
+      "UPDATE pages SET settings=json_set(settings,'$.primary',?,'$.languages',json_array(?)),dirty=1 WHERE id='a'",
+      [locale, locale]
+    );
+  };
+  change('tr');
+  assert.ok(publishOne(store, dir));
+  const { csrf, token, location } = await challenge(env);
+  const preview = () => env.app.request(origin + location, { headers: { cookie: token } });
+  const confirm = () => form(env, '/confirm', { csrf }, token);
+  change('en');
+  assert.equal((await preview()).status, 503);
+  assert.equal((await confirm()).status, 503);
+  assert.ok(publishOne(store, dir));
+  assert.equal((await preview()).status, 410);
+  assert.equal((await confirm()).status, 410);
+  assert.equal(db.get('SELECT 1 FROM enrollment'), undefined);
+});
+
 test('replacement, preview, expiry, replay, hidden destinations and narrowing or widening permissions', async (t) => {
   const env = await setup(t);
   const first = await challenge(env),
@@ -383,7 +406,9 @@ test('frozen audience, localized handoff, correction, independent removal under 
     version: String(Number(posted.version) + 1),
   };
   Reflect.deleteProperty(silent, 'notify');
-  assert.equal((await env.owner.post('/manage', silent)).status, 409);
+  const pending = await env.owner.post('/manage', silent);
+  assert.equal(pending.status, 409);
+  assert.match(await pending.text(), /Delivery is still pending or uncertain/u);
   assert.equal(fanout(store), 0);
   assert.equal(await env.pump(), 'submitted');
   const mail = env.sent.at(-1)!;

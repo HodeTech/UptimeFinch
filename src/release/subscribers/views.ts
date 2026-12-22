@@ -208,8 +208,9 @@ export const brandStyle =
   '[data-accent] strong,[data-accent] a{color:var(--accent)}[data-accent] button{background:var(--accent)}[data-accent] input{accent-color:var(--accent)}';
 export function screen(l: Language, title: string, body: string, brand?: PageInfo['brand'], links = '') {
   const name = esc(brand?.title ?? 'UptimeFinch');
+  const accent = brand ? ` data-accent="${brand.color}"` : '';
   const badge = brand && !brand.hideBadge ? '<footer><small>UptimeFinch</small></footer>' : '';
-  return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${name}</title><link rel="stylesheet" href="/subscriber.css"></head><body${brand ? ` data-accent="${brand.color}"` : ''}><main>${links}<article><strong>${name}</strong><h1>${esc(title)}</h1>${body}</article>${badge}</main></body></html>`;
+  return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${name}</title><link rel="stylesheet" href="/subscriber.css"></head><body${accent}><main>${links}<article><strong>${name}</strong><h1>${esc(title)}</h1>${body}</article>${badge}</main></body></html>`;
 }
 export function summary(info: PageInfo, c: Choices, l: Language) {
   const w = copy(l);
@@ -231,10 +232,18 @@ export function fields(info: PageInfo, l: Language, f: URLSearchParams, edit = f
     `<label><input type="checkbox" name="${name}" value="${esc(value)}"${tick(f.getAll(name).includes(value))}> ${esc(label)}</label>`;
   const scope = (key: 'all' | 'selected') =>
     `<label><input type="radio" name="mode" value="${key}" required${tick(f.get('mode') === key)}> ${w[key]}</label>`;
-  return `${error ? `<p role="alert" tabindex="-1" autofocus>${edit ? w.invalidEdit : w.invalid}</p>` : ''}<p>${w.purpose}</p>
- ${edit ? '' : `<label>${w.email}<input type="email" autocomplete="email" required maxlength="254" name="email" value="${esc((f.get('email') ?? '').slice(0, 254))}"></label>`}
+  const alert = error ? `<p role="alert" tabindex="-1" autofocus>${edit ? w.invalidEdit : w.invalid}</p>` : '';
+  const email = edit
+    ? ''
+    : `<label>${w.email}<input type="email" autocomplete="email" required maxlength="254" name="email" value="${esc((f.get('email') ?? '').slice(0, 254))}"></label>`;
+  const placeholder = missing ? `<option value="" selected>${w.choose}</option>` : '';
+  const options = info.settings.languages.map(
+    (x) => `<option value="${x}"${selected === x ? ' selected' : ''}>${languages[x]}</option>`
+  );
+  return `${alert}<p>${w.purpose}</p>
+ ${email}
  <fieldset><legend>${w.scope}</legend>${scope('all')}${scope('selected')}<div class="keys">${info.catalog.map((x) => box('key', displayName(info, x, l), x.publicKey)).join('')}</div></fieldset>
  <fieldset><legend>${w.events}</legend>${box('incident', w.incident)}${box('maintenance', w.maintenance)}</fieldset>
- <label>${w.language}<select name="locale" required>${missing ? `<option value="" selected>${w.choose}</option>` : ''}${info.settings.languages.map((x) => `<option value="${x}"${selected === x ? ' selected' : ''}>${languages[x]}</option>`).join('')}</select></label>
+ <label>${w.language}<select name="locale" required>${placeholder}${options.join('')}</select></label>
  ${hidden('policy', '1')}<small>${w.terms}</small><button>${edit ? w.save : w.subscribe}</button>`;
 }

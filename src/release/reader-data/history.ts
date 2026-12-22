@@ -159,6 +159,12 @@ function gapLabel(l: Language, w: Copy, d: HistoryDay) {
   );
 }
 
+function measuredDay(l: Language, w: Copy, time: Time, d: HistoryDay, generated: number) {
+  const retired = d.includesRetired ? `<small>${w.includesRetired}</small>` : '';
+  const provisional = d.provisional || d.day + 2 * day > generated ? `<small>${w.provisional}</small>` : '';
+  return badge(w, d.state) + gapLabel(l, w, d) + retired + provisional + correction(w, time, d.correction, d.revision);
+}
+
 function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time) {
   const start = Math.max(f.from, f.today - 89 * day);
   const components = s.data.components.filter((c) => !f.service || c.key === f.service);
@@ -185,11 +191,7 @@ function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time
         (c.active === undefined && c.monitoringSince !== undefined)
     );
     const content = d
-      ? badge(w, d.state) +
-        gapLabel(l, w, d) +
-        (d.includesRetired ? `<small>${w.includesRetired}</small>` : '') +
-        (d.provisional || at + 2 * day > s.data.generated ? `<small>${w.provisional}</small>` : '') +
-        correction(w, time, d.correction, d.revision)
+      ? measuredDay(l, w, time, d, s.data.generated)
       : `<span>${unmeasured(w, since, at, scheduled)}</span>`;
     groups.get(period)!.push(`<li><time datetime="${isoDateOf(at)}">${date(at)}</time>${content}</li>`);
   }

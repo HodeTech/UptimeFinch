@@ -263,7 +263,7 @@ export function loadAsset(store: Store, r: PageRecord, asset: string) {
 function previous(scope: Scope, shared: boolean) {
   const source = shared ? scope.shared : scope.local;
   const prior = source[1] && parse(source[1]);
-  check(prior && prior.plan === scope.s.plan, 409);
+  check(prior?.plan === scope.s.plan, 409);
   if (shared)
     return {
       ...scope.v,
@@ -288,7 +288,8 @@ export function savePreview(store: Store, scope: Scope, f: URLSearchParams, imag
   check(['preview', 'undo', 'undoShared'].includes(action));
   const remove = field(f, 'remove') === 'on';
   check(!image || (!remove && field(f, 'mode') !== 'inherit' && action === 'preview'));
-  const asset = image ? fingerprint(r.owner, r.domain, image) : remove ? null : v.asset;
+  const retained = remove ? null : v.asset;
+  const asset = image ? fingerprint(r.owner, r.domain, image) : retained;
   const theme: Settings =
     action === 'preview' ? candidate(scope, f, asset) : { ...previous(scope, action === 'undoShared'), rollback: true };
   if (

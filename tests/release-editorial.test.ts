@@ -69,8 +69,11 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' = 'team') {
     operation: randomToken(18),
     ...fields,
   });
-  const act = (action: Action, fields: Partial<Command> = {}, by = owner) =>
-    execute(store, by, command(action, fields));
+  const act = (
+    action: Action,
+    fields: Partial<Command> = {},
+    by = action === 'publish' && plan !== 'launch' ? editor : owner
+  ) => execute(store, by, command(action, fields));
   const submit = (patch: Partial<Candidate> = {}) => {
     act('save', { candidate: { ...c, ...patch } });
     act('submit', { confirm: true });
@@ -101,6 +104,7 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' = 'team') {
     journal,
     binding,
     account,
+    publisher: other,
   };
 }
 const status = (code: number) => (err: unknown) => err instanceof AppError && err.status === code;
@@ -390,7 +394,7 @@ test('urgent masking clears the whole timeline, draft and private reasons even a
   validateBridge(db.raw);
 });
 test('v1 accepts a single locale and only publishes a matching preview, with strict errors and bounded retries', async (t) => {
-  const { store, apps, c, account, report, approve, advance, db } = await fixture(t);
+  const { store, apps, c, account, publisher, report, approve, advance, db } = await fixture(t);
   const body = {
     schema: '1.0',
     action: 'draft',
@@ -398,7 +402,7 @@ test('v1 accepts a single locale and only publishes a matching preview, with str
     keys: c.keys,
     stage: c.stage,
     lang: 'en',
-    text: c.text.en,
+    text: 'Data: ingestion delayed at Café',
     notify: false,
     reason: c.reason,
     next: new Date(c.next!).toISOString().replace('.000Z', 'Z'),
@@ -419,14 +423,15 @@ test('v1 accepts a single locale and only publishes a matching preview, with str
       body: typeof payload === 'string' ? payload : JSON.stringify(payload),
     });
   const sample = JSON.stringify(body);
-  assert.equal((await post(sample.padEnd(8192))).status, 201);
+  const padded = (bytes: number) => sample + ' '.repeat(bytes - Buffer.byteLength(sample));
+  assert.equal((await post(padded(8192))).status, 201);
   assert.deepEqual(await (await post(body)).json(), {
     report,
     revision: 1,
     editorialVersion: 1,
     projection: 'private',
   });
-  assert.equal((await post(sample.padEnd(8193))).status, 413);
+  assert.equal((await post(padded(8193))).status, 413);
   assert.equal((await post('{"schema":"1.0",' + sample.slice(1))).status, 400);
   assert.equal((await post({ ...body, schema: '1.1' })).status, 422);
   assert.equal((await post({ ...body, notify: true })).status, 422);
@@ -436,12 +441,23 @@ test('v1 accepts a single locale and only publishes a matching preview, with str
   assert.equal((await post(body, { origin: 'https://other.test' })).status, 403);
   assert.equal((await post(body, { cookie: '' })).status, 401);
   assert.equal((await post({ ...body, text: 'Different' })).status, 409);
-  approve();
-  const headers = { 'if-match': '"4"', 'idempotency-key': 'approved-one' };
+  for (const text of ['data:image/png', 'javascript:alert(1)']) {
+    assert.equal((await post({ ...body, text })).status, 422);
+    assert.throws(() => approve({ text: { ...c.text, en: text } }), status(422));
+  }
+  approve({ text: { ...c.text, en: body.text } });
+  const headers = {
+    'if-match': '"4"',
+    'idempotency-key': 'approved-one',
+    cookie: publisher.token,
+    'x-csrf-token': publisher.csrf,
+  };
   assert.equal((await post({ ...body, action: 'publish', notify: true }, headers)).status, 409);
-  const result = await post({ ...body, action: 'publish' }, headers);
+  const result = await post({ ...body, text: '  ' + body.text.normalize('NFD') + ' ', action: 'publish' }, headers);
   assert.equal(result.status, 201);
   assert.deepEqual(await result.json(), { report, revision: 2, editorialVersion: 5, projection: 'pending' });
+  assert.equal((await post({ ...body, action: 'publish' }, headers)).status, 201);
+  assert.equal(db.all('SELECT 1 FROM publication_event').length, 1);
   for (let k = 0; k < 30; k++) await post(body);
   const throttled = await post(body);
   assert.equal(throttled.status, 429);
@@ -490,7 +506,7 @@ test('a responder can draft privately, with no publisher or setup reviewer autho
   assert.throws(() => act('publish', {}, editor), status(403));
   assert.throws(() => act('publish', {}, { ...owner, portal: 'admin', roles: ['review'] }), status(403));
   assert.throws(() => act('publish', {}, { ...owner, expires: store.now }), status(403));
-  act('publish');
+  act('publish', {}, owner);
   db.run("UPDATE members SET role='viewer'");
   assert.throws(() => execute(store, editor, save), status(403));
 });

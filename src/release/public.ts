@@ -537,11 +537,14 @@ export function renderSnapshot(
     .join('');
   const title = l === 'tr' ? esc(s.title) + ' hizmet durumu' : esc(s.title) + ' · ' + w[0];
   const monitored = s.data && !archive ? measurements(s as Published, l, present(s as Published, now), now) : '';
+  let updates = '';
+  if (s.items.some((n) => n.story?.stage !== 'scheduled')) updates = `<a href="${home}#updates">${w[1]}</a>`;
+  else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
   const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
-    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${s.items.some((n) => n.story?.stage !== 'scheduled') ? `<a href="${home}#updates">${w[1]}</a>` : s.items.length ? `<a href="${home}#planned">${plannedLabel[l]}</a>` : ''}${nav}${subscribe}</nav>
+    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1">${body}</main>
     ${footer(s, l)}</body></html>`;

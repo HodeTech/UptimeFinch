@@ -45,6 +45,26 @@ function edition(row: Source, languages: Language[]): Edition {
   }
   return result;
 }
+function includeRevision(store: Store, page: string, binding: number, row: Source, reviewed: number[]) {
+  // Preserve visible history. An unseen revision still needs current authority.
+  if (row.seen !== null) return true;
+  const purpose = row.head ? 'visibility' : 'history';
+  if (!allowedPublication(store, page, binding, row.notice, row.revision, purpose)) {
+    check(!row.head, 409);
+    return false;
+  }
+  reviewed.push(row.seq);
+  return true;
+}
+
+function updateSummary(summary: Published['data']['reports'][number] | undefined, next: Edition) {
+  if (!summary) return;
+  const { keys, text: _private, original: _original, ...stage } = next;
+  summary.keys = keys;
+  summary.story = stage;
+  summary.corrected = stage.change === 'correction' ? stage.at : null;
+}
+
 export function projectThreads(store: Store, page: string, s: Snapshot, dir: string) {
   const reviewed: number[] = [];
   if (!s.data) return reviewed;
@@ -77,28 +97,12 @@ export function projectThreads(store: Store, page: string, s: Snapshot, dir: str
   for (const anchor of anchors)
     for (const item of rows.iterate(anchor.report, anchor.workflow, page, s.binding!, anchor.notice)) {
       const row = item as Source;
-      if (row.seen === null) {
-        // Preserve history that was already visible. A superseded version
-        // whose authority lapsed before its first switch stays private.
-        if (
-          !allowedPublication(store, page, s.binding!, row.notice, row.revision, row.head ? 'visibility' : 'history')
-        ) {
-          check(!row.head, 409);
-          continue;
-        }
-        reviewed.push(row.seq);
-      }
+      if (!includeRevision(store, page, s.binding!, row, reviewed)) continue;
       const next = edition(row, s.languages);
       if (row.report !== report) {
         flush();
         report = row.report;
-        const summary = reports.get(report);
-        if (summary) {
-          const { keys, text: _private, original: _original, ...stage } = next;
-          summary.keys = keys;
-          summary.story = stage;
-          summary.corrected = stage.change === 'correction' ? stage.at : null;
-        }
+        updateSummary(reports.get(report), next);
       }
       batch.push(next);
       if (batch.length === pageSize) flush();

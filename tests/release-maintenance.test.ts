@@ -34,7 +34,8 @@ async function setup(t: TestContext, plan: 'team' | 'launch' = 'team') {
   });
   const get = (id: string) => getReport(store, page, binding, id);
   function act(report: string, action: Action, candidate?: Candidate) {
-    return execute(store, actor(action === 'approve' ? peer.principal : owner.principal), {
+    const independent = plan === 'team' && (action === 'approve' || action === 'publish');
+    return execute(store, actor(independent ? peer.principal : owner.principal), {
       page,
       report,
       action,

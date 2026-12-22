@@ -126,7 +126,7 @@ async function setup(t: TestContext) {
   const snapshot = () => JSON.parse(readFileSync(dir + '/status.example.com.json', 'utf8')) as Snapshot;
   const state = (id: string) => getReport(store, page, binding, id);
   const act = (id: string, action: Action, cmd: Partial<Command> = {}) =>
-    execute(store, action === 'approve' ? reviewer : owner, {
+    execute(store, action === 'approve' || action === 'publish' ? reviewer : owner, {
       page,
       report: id,
       operation: randomToken(18),

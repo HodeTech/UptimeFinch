@@ -7,7 +7,7 @@ import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { release } from './support/release.ts';
 import { seedMonitor } from './support/monitors.ts';
 
-async function fixture(t: TestContext, plan: 'team' | 'launch' = 'team') {
+async function fixture(t: TestContext, plan: 'team' | 'scale' | 'launch' = 'team') {
   const env = release(t),
     { signIn, store, apps } = env;
   const owner = await signIn('management', 'owner@one.test', plan);
@@ -124,8 +124,8 @@ test('localized review requires exact confirmations and a separate publisher, th
   assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
   assert.equal((await reviewer.post('/updates', vote('approve'))).status, 303);
   const publish = vote('publish');
-  assert.equal((await owner.post('/updates', publish)).status, 303);
-  assert.equal((await owner.post('/updates', publish)).status, 303);
+  assert.equal((await reviewer.post('/updates', publish)).status, 303);
+  assert.equal((await reviewer.post('/updates', publish)).status, 303);
   assert.equal(read().live?.candidate.notify, false);
   assert.equal(store.db.all('SELECT 1 FROM publication_event').length, 1);
   const accepted = await (await owner.get(path)).text();
@@ -137,6 +137,21 @@ test('localized review requires exact confirmations and a separate publisher, th
   assert.doesNotMatch(restricted, /intermittent|Updated explanation|Clarify delays/u);
   assert.equal(store.db.get('SELECT 1 FROM delivery_intent'), undefined);
 });
+
+for (const plan of ['team', 'scale'] as const) {
+  test(plan + ' authors cannot publish their approved revision', async (t) => {
+    const { owner, reviewer, path, submit, save, vote, read, store } = await fixture(t, plan);
+    assert.equal((await submit(save())).status, 303);
+    assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+    assert.equal((await reviewer.post('/updates', vote('approve'))).status, 303);
+    assert.doesNotMatch(await (await owner.get(path)).text(), /value="publish"/u);
+    assert.match(await (await reviewer.get(path)).text(), /value="publish"/u);
+    assert.equal((await owner.post('/updates', vote('publish'))).status, 403);
+    assert.equal(read().draft?.state, 'approved');
+    assert.equal(read().live, undefined);
+    assert.equal(store.db.get('SELECT 1 FROM publication_event'), undefined);
+  });
+}
 
 test('Launch preview, explicit notification choice, rejected cross-page edits and escaped errors', async (t) => {
   const { owner, save, submit, read, vote, path, store } = await fixture(t, 'launch');

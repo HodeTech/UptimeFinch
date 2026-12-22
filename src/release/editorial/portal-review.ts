@@ -208,24 +208,34 @@ function decision(c: Context, user: Actor, r: Report, action: string, title: str
   );
   return `<details${f?.get('action') === action ? ' open' : ''}><summary>${title}</summary>${form(c, '/updates', controls(r) + reason + confirm + button(title, action, true), user)}</details>`;
 }
+function reviewInstructions(c: Context, e: Entry, r: Report, expired: boolean, complete: boolean, action: string) {
+  const tr = t(c);
+  if (e.candidate.draftWindow)
+    return tr('Complete the maintenance window before review.', 'İncelemeden önce bakım aralığını tamamlayın.');
+  if (e.state === 'returned' && r.live && r.live.revision > e.revision)
+    return tr(
+      'Maintenance advanced. Compare the latest publication, then edit and resubmit.',
+      'Bakım aşaması değişti. Son yayını karşılaştırın, ardından düzenleyip tekrar gönderin.'
+    );
+  if (expired) return tr('Review expired. Edit and resubmit.', 'İnceleme süresi doldu. Düzenleyip tekrar gönderin.');
+  if (!complete) return tr('Complete all required translations.', 'Gerekli tüm çevirileri tamamlayın.');
+  if (action) return action;
+  if (e.state === 'submitted') return tr('Waiting for another publisher.', 'Başka bir yayıncı bekleniyor.');
+  if (e.state === 'approved') return tr('Waiting for publication.', 'Yayın bekleniyor.');
+  return tr('The author can submit after saving edits.', 'Yazar değişiklikleri kaydettikten sonra gönderebilir.');
+}
 export function review(c: Context, store: Store, user: Actor, s: Scope, r: Report, f?: URLSearchParams) {
   const tr = t(c),
     e = r.draft,
     publisher = s.role !== 'responder',
     direct = s.s.plan === 'launch';
+  const editLabel = e ? tr('Edit draft', 'Taslağı düzenle') : tr('Prepare revision', 'Yeni sürüm hazırla');
   const edit =
-    !publisher && e && e.author !== user.id
-      ? ''
-      : link(
-          c,
-          path(r.page, r.report) + '&edit=1',
-          e ? tr('Edit draft', 'Taslağı düzenle') : tr('Prepare revision', 'Yeni sürüm hazırla'),
-          !e
-        );
+    !publisher && e && e.author !== user.id ? '' : link(c, path(r.page, r.report) + '&edit=1', editLabel, !e);
   const mask =
     publisher && r.live ? decision(c, user, r, 'withdraw', tr('Urgent withdrawal', 'Acil geri çekme'), f) : '';
   const heading = `<section class="review-state"><div><span class="eyebrow">v${r.version} · ${status(c, r)}</span><h2>${esc(s.s.title)}</h2>
- <small>${direct ? tr('Direct publication after preview', 'Önizleme sonrası doğrudan yayın') : tr('A second publisher must approve', 'İkinci bir yayıncı onaylamalı')}</small></div>${edit}${mask}</section>`;
+ <small>${direct ? tr('Direct publication after preview', 'Önizleme sonrası doğrudan yayın') : tr('A publisher other than the author must approve and publish', 'Yazardan farklı bir yayıncı onaylamalı ve yayımlamalı')}</small></div>${edit}${mask}</section>`;
   const revisions = timeline(store, r.page, r.binding, r.report);
   const tail = publication(c, store, s, r) + history(c, store, s, r, revisions);
   if (!e) return heading + tail;
@@ -233,42 +243,22 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
     expired = !!e.deadline && store.now >= e.deadline;
   const approve = e.state === 'submitted' && !direct && publisher && !own;
   const submit = e.state === 'draft' && own;
-  const publish = publisher && (direct ? e.state === 'submitted' : e.state === 'approved');
+  const publish = publisher && (direct ? e.state === 'submitted' : !own && e.state === 'approved');
   const complete = s.s.languages.every((l) => e.candidate.text[l]);
   const ready = (submit || approve || publish) && !expired && complete && !e.candidate.draftWindow;
   const conflicts = overlaps(store, r.page, r.binding, r.report, e.candidate);
   const overlap = conflicts.length
     ? `<p>${tr('Overlapping work', 'Çakışan bakımlar')} · ${conflicts.map((key, i) => link(c, path(r.page, key), '#' + (i + 1))).join(' · ')}</p>`
     : '';
-  const step = submit ? 'submit' : approve ? 'approve' : 'publish';
-  const label = submit
-    ? direct
-      ? tr('Confirm preview', 'Önizlemeyi doğrula')
-      : tr('Submit for review', 'İncelemeye gönder')
-    : approve
-      ? tr('Approve revision', 'Sürümü onayla')
-      : tr('Publish revision', 'Sürümü yayımla');
-  const instructions = e.candidate.draftWindow
-    ? tr('Complete the maintenance window before review.', 'İncelemeden önce bakım aralığını tamamlayın.')
-    : e.state === 'returned' && r.live && r.live.revision > e.revision
-      ? tr(
-          'Maintenance advanced. Compare the latest publication, then edit and resubmit.',
-          'Bakım aşaması değişti. Son yayını karşılaştırın, ardından düzenleyip tekrar gönderin.'
-        )
-      : expired
-        ? tr('Review expired. Edit and resubmit.', 'İnceleme süresi doldu. Düzenleyip tekrar gönderin.')
-        : !complete
-          ? tr('Complete all required translations.', 'Gerekli tüm çevirileri tamamlayın.')
-          : ready
-            ? label
-            : e.state === 'submitted'
-              ? tr('Waiting for another publisher.', 'Başka bir yayıncı bekleniyor.')
-              : e.state === 'approved'
-                ? tr('Waiting for publication.', 'Yayın bekleniyor.')
-                : tr(
-                    'The author can submit after saving edits.',
-                    'Yazar değişiklikleri kaydettikten sonra gönderebilir.'
-                  );
+  let step: 'submit' | 'approve' | 'publish' = 'publish';
+  if (submit) step = 'submit';
+  else if (approve) step = 'approve';
+  const label = {
+    submit: direct ? tr('Confirm preview', 'Önizlemeyi doğrula') : tr('Submit for review', 'İncelemeye gönder'),
+    approve: tr('Approve revision', 'Sürümü onayla'),
+    publish: tr('Publish revision', 'Sürümü yayımla'),
+  }[step];
+  const instructions = reviewInstructions(c, e, r, expired, complete, ready ? label : '');
   const warning =
     e.candidate.stage === 'scheduled' && !e.candidate.draftWindow
       ? `<p>${e.candidate.notify ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.') : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.')}</p>`

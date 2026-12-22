@@ -1,6 +1,7 @@
 #!/bin/bash
 # Offline Docker rehearsal. Distinct service IDs and Unix group permissions match the units.
 set -euo pipefail
+readonly httpCodeFormat='%{http_code}'
 [[ $EUID == 0 && -e /.dockerenv && -r /fixture/check-edge.sh && -x /caddy && -w /recovery ]]
 [[ $(ls /sys/class/net) == lo ]]
 for path in /run /tmp /var/lib; do
@@ -109,7 +110,7 @@ for unit in writer withdrawal reader; do
   [[ $i -lt 40 && $(stat -c %a "$socket") == 600 && $(cat /tmp/revision) == "$(cat REVISION)" ]]
 done
 subscriber_status() {
-  curl -qsS --max-time 2 --unix-socket /run/uf-writer/monitor.sock http://localhost/ready/subscribers -o /dev/null -w '%{http_code}'
+  curl -qsS --max-time 2 --unix-socket /run/uf-writer/monitor.sock http://localhost/ready/subscribers -o /dev/null -w "$httpCodeFormat"
 }
 [[ $(subscriber_status) == 503 ]]
 mkdir /tmp/export
@@ -180,7 +181,7 @@ for host in management.uptimefinch.com admin.uptimefinch.com uptimefinch.com; do
 done
 head -c 200000 /dev/zero >/tmp/large
 code=$(curl -qsS --max-time 5 --connect-to uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
-  https://uptimefinch.com/contact -H 'Origin: https://uptimefinch.com' --data-binary @/tmp/large -o /tmp/result -w '%{http_code}')
+  https://uptimefinch.com/contact -H 'Origin: https://uptimefinch.com' --data-binary @/tmp/large -o /tmp/result -w "$httpCodeFormat")
 [[ $code == 413 ]]
 fetch uptimefinch.com /contact.html
 grep -q '/contact?lang=' /tmp/result
@@ -258,13 +259,13 @@ done
 for status in 000 503; do
   if [[ $status == 503 ]]; then touch /run/uf-writer/503; fi
   code=$(curl -qs --max-time 1 --connect-to subscribe.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
-    https://subscribe.uptimefinch.com/p/test/subscribe -o /tmp/result -w '%{http_code}' || [[ $? == 28 ]])
+    https://subscribe.uptimefinch.com/p/test/subscribe -o /tmp/result -w "$httpCodeFormat" || [[ $? == 28 ]])
   [[ $code == "$status" ]]
   fetch subscribe.uptimefinch.com /subscriber.css
   fetch subscribe.uptimefinch.com /removed
   for action in unsubscribe deletion; do
     code=$(curl -qs --max-time 3 --connect-to subscribe.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
-      "https://subscribe.uptimefinch.com/$action?proof=PRIVATE_PROOF" -o /tmp/result -w '%{http_code}')
+      "https://subscribe.uptimefinch.com/$action?proof=PRIVATE_PROOF" -o /tmp/result -w "$httpCodeFormat")
     [[ $code == 410 ]]
   done
 done
@@ -313,7 +314,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     assert verify()==0
 print('Pinned release, journal fingerprint, changed executables, extra files and symlinks checked.')
 TEST_BUNDLE
-code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')
+code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w "$httpCodeFormat")
 [[ $code == 502 ]]
 if grep -Eq 'PRIVATE_VALUE|PRIVATE_PROOF' /tmp/edge.log; then exit 1; fi
 mkdir -p /tmp/legacy/host
