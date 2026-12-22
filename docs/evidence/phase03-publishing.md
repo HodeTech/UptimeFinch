@@ -1,6 +1,24 @@
 # Phase 03 · Branding and publishing review
 
-**22 December 2026 UTC · Complete locally on `development`.** Product, Design and Communications. [Five tasks](../roadmap/phase03-branding-and-publishing.md) · [ADR-17](../decisions/17-branding-and-editorial.md) · [Next phase](../roadmap/phase04-customer-and-support-operations.md). Synthetic records and isolated sinks only. PR and operational review remain separate.
+**22 December 2026 UTC · Complete and merged into Master at `31ce2da`.** Product, Design and Communications. [Five tasks](../roadmap/phase03-branding-and-publishing.md) · [ADR-17](../decisions/17-branding-and-editorial.md) · [Next phase](../roadmap/phase04-customer-and-support-operations.md). Synthetic records and isolated sinks only.
+
+## Merge and verification
+
+[PR 5](https://github.com/HodeTech/UptimeFinch/pull/5) merged `development` at `fdf1a3f` into [Master at `31ce2da`](https://github.com/HodeTech/UptimeFinch/commit/31ce2da55b978cf382e20b137404dd73bf91ae7e) at 21:03:39 UTC on 22 December 2026 (00:03:39 in Istanbul on 23 December). Both commits have Git tree `3c52f1dcaec01aa7fb190cf28b98cb84afa835b5`. This closes F03-01 through F03-05. All 10 review threads were resolved.
+
+| Revision and check | Observed result |
+| --- | --- |
+| `fdf1a3f` · [PR validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51162977217) | Validation and packaging passed. The [LCOV artifact](https://github.com/HodeTech/UptimeFinch/actions/runs/51162977217/artifacts/17591417474) matched its recorded digest. It covered 41,981 of 44,048 mapped lines (95.31%) across 191 files in the full suite. |
+| `fdf1a3f` · [PR analysis](https://github.com/HodeTech/UptimeFinch/runs/158014053030) | SonarCloud passed with zero new issues and zero security hotspots. The optional LCOV import was skipped. SonarCloud reported 0% coverage on new code. |
+| `31ce2da` · [Master validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51169300009) | Regression, Linux and package checks passed. [Release artifact `release-51169300009-1`](https://github.com/HodeTech/UptimeFinch/actions/runs/51169300009/artifacts/17594207110) matched the recorded digest and contained a 9,871,360-byte `production.tar`. Deployment was skipped. |
+| `31ce2da` · [Master analysis](https://github.com/HodeTech/UptimeFinch/runs/158037612162) | GitHub marked this check cancelled. SonarCloud reported a failed analysis and supplied no cause or annotations in GitHub. |
+| `31ce2da` · local merge checks | `npm run check` passed type checking, lint and 599 tests with none skipped. `npm run check:release` passed 18 static pages and 125 automated accessibility scans. |
+
+The [v1 regression](../../tests/release-editorial.test.ts) accepted padded, decomposed text and replayed the normalized form with one publication event. [Team and Scale](../../tests/release-updates.test.ts) hid the publish control from the author and rejected the author’s request with 403 after another publisher approved. The [browser check](../../scripts/check-autosave.ts) caught a forced second save after 409, 412, 401 and a network abort in isolated tests. The [visitor test](../../tests/release-visitor.test.ts) held readiness false across both reads and confirmed that removing enrollment also removes the recovery message.
+
+**[P1-UAT](../roadmap/current.md#acceptance-register) remains blocked.** The SonarCloud administrator should inspect the failed task, verify a successful Master analysis and confirm [coverage import](../runbooks/journey.md#quality-and-release-evidence) on an eligible PR. Product still needs findings triage and owner UAT.
+
+**Disposition.** Keep the private CX33 installation at its last recorded revision `87787ee`. The release owner must qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) and authorize any activation. [F04-01](../roadmap/phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) is the next planned engineering item.
 
 ## Baseline and scope
 
@@ -39,13 +57,13 @@ The status boundary tests allowed 20 active entries and 1,000 characters, then r
 
 [Platform v10–v12 and journal v4](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) change the fingerprints. Compare compatible readers and validators first on a quarantined copy. Preserve the separate removal endpoint and all later restrictions. Stop on a mismatched receipt, recipient, scope or file. [Restore a reviewed appearance or replace a held publication](../runbooks/incident.md#reviewed-publishing-in-the-local-package). Never release an uncertain handoff twice. The approved manual route and the independent [continuity procedure](../runbooks/continuity.md) remain available under their respective grants.
 
-**Unverified and held.** No hosted migration, real identities, live probes, external paging, provider calls, customer mail or paid opening. The deployment owner must qualify the journal cutover with uninterrupted removal. Design still needs participant and assistive-technology evidence in P4-USABILITY. Communications needs the [HodeMail decision](../integrations/hodemail.md) reopened and real delivery evidence for P4-INCIDENT. The [acceptance register](../roadmap/current.md#acceptance-register) retains all 19 decisions. The [Master build](pr-4-remediation.md#merge-and-verification) passed on retry. Master SonarCloud verification and owner UAT remain outstanding. The private installation is unchanged.
+**Unverified and held.** No hosted migration, real identities, live probes, external paging, provider calls, customer mail or paid opening. The deployment owner must qualify the journal cutover with uninterrupted removal. Design still needs participant and assistive-technology evidence in P4-USABILITY. Communications needs the [HodeMail decision](../integrations/hodemail.md) reopened and real delivery evidence for P4-INCIDENT. The [acceptance register](../roadmap/current.md#acceptance-register) retains all 19 decisions, including P1-UAT.
 
 ## PR 5 review
 
 **22 December 2026 UTC · [PR 5](https://github.com/HodeTech/UptimeFinch/pull/5).** At `0bdcd90`, [GitHub validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51088840838) passed with 571 tests. [SonarCloud](https://github.com/HodeTech/UptimeFinch/runs/157754898902) passed with no new issues. The separate LCOV report covered 41,376 of 43,420 mapped lines across 188 TypeScript files. This measures the full suite. Sonar coverage import was skipped.
 
-The consolidated review covered that revision. The local changes through `1ab8307` follow the [review decisions](../decisions/17-branding-and-editorial.md#pr-5-review-decisions). The [Master retry](pr-4-remediation.md#merge-and-verification) applies only to `3352ff8`. Keep the candidate on hold for owner review.
+The consolidated review covered that revision. The changes through `1ab8307` follow the [review decisions](../decisions/17-branding-and-editorial.md#pr-5-review-decisions). The [previous Master retry](pr-4-remediation.md#merge-and-verification) applies only to `3352ff8`. See [merge and verification](#merge-and-verification) for final results.
 
 | Boundary | Normal case | Failure and reversal |
 | --- | --- | --- |

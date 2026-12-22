@@ -4,7 +4,9 @@
 
 **Outcome.** A new customer can apply from the website, correct an application, verify ownership, create an approved workspace and run it by role. An operator can resolve a request without inheriting customer access.
 
-The release uses [preconfigured accounts](../../src/release/access.ts), [setup review](../../src/release/setup.ts), [roles](../../src/release/navigation.ts) and a [contact inbox](../../src/release/contact.ts). Port tested behavior from the [journey candidate](../evidence/journey-evidence.md) into production workflows. Reuse [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers, [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) verification and [F03-04](phase03-branding-and-publishing.md#f03-04--add-templates-and-publication-approval) publication duties. Start identity and proof design in parallel with phase 01. Keep invitation-only entry available until public signup is qualified.
+**Planned · 0/8 · 22 December 2026 UTC.** [PR 5](../evidence/phase03-publishing.md#merge-and-verification) established the Master baseline at `31ce2da`. Start with [F04-01](#f04-01--separate-customer-and-workforce-identity) and the [identity and recovery inputs](../evidence/phase01-subscriptions.md#parallel-discovery). Keep entry invitation-only until public signup is qualified. The [email hold](../integrations/hodemail.md) remains in force.
+
+The release uses [preconfigured accounts](../../src/release/access.ts), [setup review](../../src/release/setup.ts), [roles](../../src/release/navigation.ts) and a [contact inbox](../../src/release/contact.ts). Port tested behavior from the [journey candidate](../evidence/journey-evidence.md) into production workflows. Reuse [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers, [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) verification and [F03-04](phase03-branding-and-publishing.md#f03-04--add-templates-and-publication-approval) publication duties.
 
 ## Engineering contract
 

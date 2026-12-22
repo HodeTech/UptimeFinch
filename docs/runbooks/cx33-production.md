@@ -87,7 +87,7 @@ Read back all four application origins including `subscribe.uptimefinch.com/subs
 
 ### Appearance and publishing compatibility
 
-**22 December 2026 UTC · [ADR-17](../decisions/17-branding-and-editorial.md) · [Local results](../evidence/phase03-publishing.md).** The development build adds platform v10–v12 and independent journal v4. Its installation is held. Keep the prior removal endpoint serving while testing copies. The receiver also refuses a v3 to v4 journal mismatch. Do not bypass that check.
+**22 December 2026 UTC · [ADR-17](../decisions/17-branding-and-editorial.md) · [Merge and checks](../evidence/phase03-publishing.md#merge-and-verification).** Master `31ce2da` adds platform v10–v12 and independent journal v4. Installation remains on hold. Keep the prior removal endpoint serving while testing copies. The receiver also refuses a v3 to v4 journal mismatch. Do not bypass that check.
 
 1. Use the checkpoint's trusted release in isolation. Inventory the original store versions, page claims, subscriber and editorial restriction counts, generations, review state and independent journal witness. Preserve the current journal separately. Upgrade copies only, with commands, timers and delivery paused.
 2. Compare appearance and language settings with the current claim. Legacy pages retain the default presentation and stable service keys. Check old preference versions and their new approval cutoffs. Validate the [new storage invariants](../architecture/data.md#release-store--phase-03) and run the candidate's offline validator. Stop on identity disagreement, unknown fingerprints or a missing independent witness.

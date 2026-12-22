@@ -6,14 +6,14 @@
 
 ## Phase 03 · 22 December 2026
 
-**Complete locally on `development` · F03-01 through F03-05.** [Scope, reviews, observed checks and reversal](../evidence/phase03-publishing.md) · [ADR-17](../decisions/17-branding-and-editorial.md). PR review pending.
+**Complete and merged · F03-01 through F03-05.** [PR 5](../evidence/phase03-publishing.md#merge-and-verification) merged `fdf1a3f` into Master at `31ce2da`. [Scope, reviews, observed checks and reversal](../evidence/phase03-publishing.md) · [ADR-17](../decisions/17-branding-and-editorial.md).
 
 | Tasks | Observed outcome | Implementation and review fixes |
 | --- | --- | --- |
 | F03-01, F03-02 | Owners can preview, apply and reverse scoped branding. Language changes require reviewed copy and preserve the subscriber's choice. | `aa84971` → `7c17677` → `ac3084f` |
 | F03-03, F03-04, F03-05 | Visitors can follow one report across updates. Operators can review multilingual templates and publish scheduled work through a late restart. | `a437593` → `baf1bdc` → `adb5fab` |
 
-Customer dispatch, live qualification and activation remain held. Continue with [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) after review.
+All 10 PR threads closed. The final review verified text normalization, independent publication on Team and Scale, autosave retries and subscription recovery guidance. The merge passed 599 local tests and 125 accessibility scans. Customer dispatch, hosted qualification and activation remain held. [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) was the next planned task at handoff.
 
 ## Phase 02 · 22 December 2026
 

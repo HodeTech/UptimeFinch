@@ -4,7 +4,7 @@
 
 **Outcome.** A customer can preview the correct brand, prepare a multilingual update, see who will receive it and follow it through publication, revision and recovery. Visitors can see current impact and planned work even when the customer application is down.
 
-**Complete locally · 5/5 · 22 December 2026 UTC · `development`.** [Two deliveries with two reviews each](../evidence/phase03-publishing.md) implement [ADR-17](../decisions/17-branding-and-editorial.md). [PR 5](https://github.com/HodeTech/UptimeFinch/pull/5) is under review. The [HodeMail hold](../integrations/hodemail.md) and [hosted acceptance gates](current.md#acceptance-register) remain in force.
+**Complete and merged · 5/5 · 22 December 2026 UTC.** [PR 5](../evidence/phase03-publishing.md#merge-and-verification) merged F03-01 through F03-05 into Master at `31ce2da`. [Two deliveries with two reviews each](../evidence/phase03-publishing.md#baseline-and-scope) implement [ADR-17](../decisions/17-branding-and-editorial.md). The [HodeMail hold](../integrations/hodemail.md) and [hosted acceptance gates](current.md#acceptance-register) remain in force.
 
 Start with the [packaged workspace](../../src/release/workspaces.ts), [publication queue](../../src/release/publication.ts), [reader](../../src/release/public.ts) and [reference editorial workflow](../../src/services/editorial.ts). Use the phase 01 event and recipient contracts and phase 02 service identifiers and history. Retain support for manual-only pages. Apply the [design review](../reviews/portal-experience.md) and [status experience](../reviews/status-experience.md).
 

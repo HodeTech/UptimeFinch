@@ -17,7 +17,7 @@
 
 **Release hold.** Keep the private CX33 installation at its last recorded revision `87787ee`. No external host was inspected or changed. The release owner must verify the selected artifact before promotion and qualify the [compatible journal transition](../runbooks/cx33-production.md#monitoring-checkpoint-compatibility). Keep the existing removal service available if the fingerprints differ.
 
-**[P1-UAT](../roadmap/current.md#acceptance-register) remains blocked.** The SonarCloud administrator should inspect the failed task and verify a successful Master analysis. Verify [coverage import on an eligible development PR](../runbooks/journey.md#quality-and-release-evidence). Product still needs findings triage and owner UAT. [Phase 03](phase03-publishing.md) subsequently completed locally.
+**[P1-UAT](../roadmap/current.md#acceptance-register) remained blocked at this handoff.** The outstanding items were a successful Master analysis, verified [coverage import on an eligible development PR](../runbooks/journey.md#quality-and-release-evidence), findings triage and owner UAT. [PR 5](phase03-publishing.md#merge-and-verification) records the subsequent Phase 03 merge and checks.
 
 ## Review trail
 
