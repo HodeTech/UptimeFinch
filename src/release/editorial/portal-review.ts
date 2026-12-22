@@ -1,0 +1,293 @@
+import type { Context } from 'hono';
+import { compatibleNoticeText } from '../../domain/contracts.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import { button, form, input, link, t, type Actor, type Store } from '../core.ts';
+import { languages, locales } from '../public.ts';
+import { date } from '../setup.ts';
+import { subscriberBrand } from '../branding/model.ts';
+import { publicLabels } from '../branding/locale-data.ts';
+import { deliveryState } from './bridge.ts';
+import { overlaps, held } from './calendar.ts';
+import { details } from './display.ts';
+import { decisions, timeline } from './engine.ts';
+import { controls, labels, type Scope } from './portal-form.ts';
+import type { Entry, Report } from './types.ts';
+
+export const path = (id: string, report?: string) =>
+  '/updates?id=' + encodeURIComponent(id) + (report ? '&report=' + encodeURIComponent(report) : '');
+function words(c: Context) {
+  const tr = t(c);
+  return {
+    draft: tr('Private draft', 'Özel taslak'),
+    submitted: tr('Submitted', 'İncelemede'),
+    approved: tr('Approved', 'Onaylandı'),
+    returned: tr('Changes requested', 'Düzeltme istendi'),
+    cancelled: tr('Cancelled', 'İptal edildi'),
+    rejected: tr('Rejected', 'Reddedildi'),
+    published: tr('Publication accepted', 'Yayın kabul edildi'),
+    withdrawn: tr('Withdrawn', 'Geri çekildi'),
+  };
+}
+export function status(c: Context, r: Report) {
+  return words(c)[r.withdrawn ? 'withdrawn' : (r.draft?.state ?? r.live?.state ?? 'cancelled')];
+}
+function sent(c: Context, e: Entry) {
+  const tr = t(c);
+  return e.candidate.notify
+    ? tr('Notify matching subscribers', 'İlgili abonelere bildir')
+    : tr('Page only', 'Yalnızca sayfa');
+}
+function info(c: Context, s: Scope, e: Entry) {
+  const tr = t(c),
+    names = labels(c),
+    v = e.candidate,
+    w = v.interval;
+  const services = v.keys
+    .map((k) => s.catalog.find((x) => x.publicKey === k)?.label ?? k)
+    .map(esc)
+    .join(' · ');
+  const audience =
+    s.role === 'responder' ? '' : `<p>${tr('Estimated audience', 'Tahmini alıcı sayısı')} · ${e.audience.count}</p>`;
+  return `<p><strong>${names.stage[v.stage]} · ${names.change[v.change]}</strong> · ${names.reason[v.reason]}
+ ${v.sourceRevision ? ' · ' + tr('Source', 'Kaynak') + ' r' + v.sourceRevision : ''}</p>
+ <p>${tr('Affected services', 'Etkilenen hizmetler')} · ${services || '—'}</p>
+ ${w ? `<p>${esc(w.zone)} · ${esc(w.start)} ${esc(w.startOffset)} – ${esc(w.end)} ${esc(w.endOffset)}<br>${date(w.begins)} – ${date(w.ends)}</p>` : ''}
+ ${v.next ? `<p>${tr('Next update', 'Sonraki güncelleme')} · ${date(v.next)}</p>` : ''}
+ ${v.impact && v.impact !== 'operational' ? `<p>${names.impact[v.impact]} · ${v.until ? date(v.until) : '—'}</p>` : ''}
+ ${v.verified ? `<p>${tr('Verified by responder', 'Müdahale sorumlusu doğruladı')}</p>` : ''}
+ ${v.template ? `<p>${tr('Template', 'Şablon')} · ${esc(v.template.id)} · v${v.template.revision}</p>` : ''}
+ ${audience}<p><strong>${sent(c, e)}</strong></p>`;
+}
+export function summary(c: Context, s: Scope, e: Entry) {
+  return (
+    info(c, s, e) +
+    locales
+      .map((l) =>
+        e.candidate.text[l]
+          ? `<p class="verbatim" lang="${l}"><strong>${languages[l]}</strong> · ${esc(e.candidate.text[l]!)}</p>`
+          : ''
+      )
+      .join('')
+  );
+}
+
+function publication(c: Context, store: Store, s: Scope, r: Report) {
+  if (!r.live || r.notice === null) return '';
+  const tr = t(c),
+    e = r.live;
+  const delivery = deliveryState(store, r.page, r.notice);
+  const meaning: Record<string, string> = {
+    uncertain: tr('Uncertain · reconcile before retrying', 'Belirsiz · tekrar denemeden önce kontrol edin'),
+    superseded: tr('Superseded', 'Yerine yeni sürüm geçti'),
+    planning: tr('Preparing', 'Hazırlanıyor'),
+    pending: tr('Pending', 'Bekliyor'),
+    off: tr('Off', 'Kapalı'),
+    finished: tr('Processing finished', 'İşlem tamamlandı'),
+  };
+  const hold = held(store, r.page, r.binding, r.report)
+    ? `<p role="alert">${tr('Automatic transitions paused. Check permissions and submit a new review for the same services and window. Select Page only. Use Work in progress during the window or Awaiting verification after it ends.', 'Otomatik geçişler duraklatıldı. Yetkileri kontrol edin ve aynı hizmetlerle saat aralığını yeniden incelemeye gönderin. Yalnızca sayfa seçeneğini kullanın. Bakım sırasında Bakım sürüyor, bittikten sonra Doğrulama bekleniyor aşamasını seçin.')}</p>`
+    : '';
+  const visibility = delivery.visible
+    ? tr('Visible since', 'Görünürlük başlangıcı') + ' · ' + date(delivery.visible)
+    : tr(
+        'Awaiting public confirmation. Refresh to check. Contact operations if delayed.',
+        'Yayın doğrulaması bekleniyor. Yenileyip kontrol edin. Gecikirse operasyon ekibine ulaşın.'
+      );
+  const anchor =
+    delivery.visible && r.anchor
+      ? `<a href="https://${esc(s.r.host)}/history?lang=${s.s.primary}&amp;report=${encodeURIComponent(r.anchor)}">${tr('Public timeline', 'Herkese açık geçmiş')}</a>`
+      : '';
+  return `<section><div class="record"><h2>${tr('Latest publication', 'Son yayın')} · r${e.revision}</h2>${anchor}</div><p>${visibility}</p>${hold}
+ ${s.role === 'responder' ? '' : `<p>${tr('Notification processing', 'Bildirim işlemi')} · ${meaning[delivery.state]} · ${delivery.pending} ${tr('pending', 'bekleyen')} · ${delivery.uncertain} ${tr('uncertain', 'belirsiz')}</p>`}
+ <p>${tr('Real email is paused.', 'Gerçek e-posta gönderimi duraklatıldı.')}</p>
+ <details${r.draft ? '' : ' open'}><summary>${tr('Published content', 'Yayın içeriği')}</summary>${summary(c, s, e)}</details></section>`;
+}
+function history(c: Context, store: Store, s: Scope, r: Report, revisions: Entry[]) {
+  const tr = t(c);
+  const rows = revisions
+    .map(
+      (e) =>
+        `<li><details><summary>r${e.revision} · ${words(c)[e.state]} · ${date(e.at)}</summary>${summary(c, s, e)}</details></li>`
+    )
+    .join('');
+  const actions: Record<string, string> = {
+    save: tr('Saved', 'Kaydedildi'),
+    submit: words(c).submitted,
+    approve: words(c).approved,
+    return: words(c).returned,
+    reject: words(c).rejected,
+    cancel: words(c).cancelled,
+    publish: words(c).published,
+    withdraw: words(c).withdrawn,
+    active: labels(c).stage.active,
+    'awaiting-verification': labels(c).stage['awaiting-verification'],
+  };
+  const reasons: Record<string, string> = labels(c).reason;
+  const trail = decisions(store, r.page, r.binding, r.report)
+    .map(
+      (d) =>
+        `<li>r${d.revision} · ${Object.hasOwn(actions, d.action) ? actions[d.action] : esc(d.action)} · ${date(d.at)} · ${esc(d.actor)}${d.reason ? ' · ' + esc(Object.hasOwn(reasons, d.reason) ? reasons[d.reason]! : d.reason) : ''}</li>`
+    )
+    .join('');
+  return `<section><h2>${tr('Report history', 'Kayıt geçmişi')}</h2><details><summary>${tr('Recent decisions', 'Son kararlar')}</summary><ol reversed>${trail}</ol></details>
+ <details><summary>${tr('Recent revisions', 'Son sürümler')}</summary><ol reversed>${rows}</ol></details></section>`;
+}
+function differences(c: Context, s: Scope, e: Entry, previous?: Entry) {
+  if (!previous) return '';
+  const tr = t(c),
+    v = e.candidate,
+    prior = previous.candidate;
+  const fields = {
+    stage: tr('Stage', 'Aşama'),
+    reason: tr('Reason', 'Gerekçe'),
+    keys: tr('Services', 'Hizmetler'),
+    impact: tr('Impact', 'Etki'),
+    until: tr('Expiry', 'Bitiş'),
+    interval: tr('Window', 'Bakım aralığı'),
+    next: tr('Next update', 'Sonraki güncelleme'),
+    notify: tr('Notification', 'Bildirim'),
+    verified: tr('Verification', 'Doğrulama'),
+    change: tr('Revision type', 'Sürüm türü'),
+    template: tr('Template', 'Şablon'),
+  };
+  const changed = (Object.keys(fields) as (keyof typeof fields)[])
+    .filter((k) => JSON.stringify(v[k]) !== JSON.stringify(prior[k]))
+    .map((k) => fields[k]);
+  for (const l of locales) if (v.text[l] !== prior.text[l]) changed.push(languages[l]);
+  return `<p>${tr('Changed since', 'Değişiklikler')} r${previous.revision} · ${changed.join(', ') || '—'}</p><details><summary>${tr('Compare previous version', 'Önceki sürümü karşılaştır')}</summary>${summary(c, s, previous)}</details>`;
+}
+
+function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confirm: boolean) {
+  const tr = t(c),
+    v = e.candidate;
+  const brand = subscriberBrand(store, r.page);
+  const translated = publicLabels(store, r.page, r.binding);
+  return [...s.s.languages, ...locales.filter((l) => !s.s.languages.includes(l) && v.text[l])]
+    .map((l) => {
+      const service = v.keys
+        .map((k) => translated?.[k]?.[l] ?? s.catalog.find((x) => x.publicKey === k)?.label ?? k)
+        .map(esc)
+        .join(' · ');
+      const title = `<span lang="${l}">${languages[l]}</span>`;
+      const content = v.text[l];
+      const stage = { ...v, revision: e.revision, at: e.at, begins: v.interval?.begins, ends: v.interval?.ends };
+      return `<article><h3>${title} · ${s.s.languages.includes(l) ? tr('Enabled', 'Etkin') : tr('Prepared', 'Hazırlandı')}</h3>
+ ${
+   content
+     ? `<section class="page-preview" lang="${l}" data-color="${brand.color}">
+ <small>${esc(s.r.host)}</small><h4>${esc(brand.title)}</h4>${details(stage, l, store.now, date)}
+ <p>${service}</p><p class="verbatim">${esc(content)}</p></section>
+ ${v.notify ? `<details><summary>${tr('Notification preview', 'Bildirim önizlemesi')}</summary><div lang="${l}"><strong>${esc(brand.title)} · ${service}</strong><p class="verbatim">${esc(content)}</p><small>${esc(s.r.host)}</small></div></details>` : ''}
+ ${confirm ? `<label><input name="review_${l}" type="checkbox" required> ${tr('I reviewed this translation', 'Bu metni kontrol ettim')} · ${title}</label>` : ''}`
+     : `<p>${tr('Missing translation', 'Eksik çeviri')}</p>`
+ }</article>`;
+    })
+    .join('');
+}
+function decision(c: Context, user: Actor, r: Report, action: string, title: string, f?: URLSearchParams) {
+  const tr = t(c),
+    mask = action === 'withdraw';
+  const confirm = mask
+    ? `<label><input type="checkbox" name="confirm" required> ${tr('Restrict every revision and stop queued delivery. Past copies may require follow-up.', 'Tüm sürümleri kısıtla ve bekleyen gönderimleri durdur. Önceki kopyalar için takip gerekebilir.')}</label>`
+    : '';
+  const reason = input(
+    'note',
+    tr('Reason · omit private details', 'Gerekçe · özel bilgi yazmayın'),
+    f?.get('action') === action ? (f.get('note') ?? '') : '',
+    'maxlength="240" required'
+  );
+  return `<details${f?.get('action') === action ? ' open' : ''}><summary>${title}</summary>${form(c, '/updates', controls(r) + reason + confirm + button(title, action, true), user)}</details>`;
+}
+export function review(c: Context, store: Store, user: Actor, s: Scope, r: Report, f?: URLSearchParams) {
+  const tr = t(c),
+    e = r.draft,
+    publisher = s.role !== 'responder',
+    direct = s.s.plan === 'launch';
+  const edit =
+    !publisher && e && e.author !== user.id
+      ? ''
+      : link(
+          c,
+          path(r.page, r.report) + '&edit=1',
+          e ? tr('Edit draft', 'Taslağı düzenle') : tr('Prepare revision', 'Yeni sürüm hazırla'),
+          !e
+        );
+  const mask =
+    publisher && r.live ? decision(c, user, r, 'withdraw', tr('Urgent withdrawal', 'Acil geri çekme'), f) : '';
+  const heading = `<section class="review-state"><div><span class="eyebrow">v${r.version} · ${status(c, r)}</span><h2>${esc(s.s.title)}</h2>
+ <small>${direct ? tr('Direct publication after preview', 'Önizleme sonrası doğrudan yayın') : tr('A second publisher must approve', 'İkinci bir yayıncı onaylamalı')}</small></div>${edit}${mask}</section>`;
+  const revisions = timeline(store, r.page, r.binding, r.report);
+  const tail = publication(c, store, s, r) + history(c, store, s, r, revisions);
+  if (!e) return heading + tail;
+  const own = e.author === user.id,
+    expired = !!e.deadline && store.now >= e.deadline;
+  const approve = e.state === 'submitted' && !direct && publisher && !own;
+  const submit = e.state === 'draft' && own;
+  const publish = publisher && (direct ? e.state === 'submitted' : e.state === 'approved');
+  const complete = s.s.languages.every((l) => e.candidate.text[l]);
+  const ready = (submit || approve || publish) && !expired && complete;
+  const conflicts = overlaps(store, r.page, r.binding, r.report, e.candidate);
+  const overlap = conflicts.length
+    ? `<p>${tr('Overlapping work', 'Çakışan bakımlar')} · ${conflicts.map((key, i) => link(c, path(r.page, key), '#' + (i + 1))).join(' · ')}</p>`
+    : '';
+  const step = submit ? 'submit' : approve ? 'approve' : 'publish';
+  const label = submit
+    ? direct
+      ? tr('Confirm preview', 'Önizlemeyi doğrula')
+      : tr('Submit for review', 'İncelemeye gönder')
+    : approve
+      ? tr('Approve revision', 'Sürümü onayla')
+      : tr('Publish revision', 'Sürümü yayımla');
+  const instructions = expired
+    ? tr('Review expired. Edit and resubmit.', 'İnceleme süresi doldu. Düzenleyip tekrar gönderin.')
+    : !complete
+      ? tr('Complete all required translations.', 'Gerekli tüm çevirileri tamamlayın.')
+      : ready
+        ? label
+        : e.state === 'submitted'
+          ? tr('Waiting for another publisher.', 'Başka bir yayıncı bekleniyor.')
+          : e.state === 'approved'
+            ? tr('Waiting for publication.', 'Yayın bekleniyor.')
+            : tr('The author can submit after saving edits.', 'Yazar değişiklikleri kaydettikten sonra gönderebilir.');
+  const warning =
+    e.candidate.stage === 'scheduled'
+      ? `<p>${e.candidate.notify ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.') : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.')}</p>`
+      : '';
+  const confirm = `<label><input type="checkbox" name="confirm" required> ${tr('I confirm this revision, services and notification choice', 'Bu sürümü, hizmetleri ve bildirim kararını onaylıyorum')} · ${sent(c, e)}</label>`;
+  const note = submit
+    ? input(
+        'note',
+        tr('Review note or reason for correction', 'İnceleme notu veya düzeltme gerekçesi'),
+        f?.get('note') ?? '',
+        'maxlength="240"'
+      )
+    : '';
+  const issues = s.s.languages.filter((l) => e.candidate.text[l] && !compatibleNoticeText(e.candidate.text[l]));
+  const guidance = issues.length
+    ? `<p>${tr('Status API needs review. Use up to 1,000 plain characters for', 'Durum API’si için en fazla 1.000 karakterlik düz metin kullanın')} · ${issues.map((l) => languages[l]).join(', ')}</p>`
+    : '';
+  const content = preview(c, store, s, r, e, ready);
+  const confirmForm = ready
+    ? form(c, '/updates', controls(r) + content + note + confirm + button(label, step), user)
+    : content;
+  const prior = r.live ?? revisions.find((x) => x.revision < e.revision);
+  const more =
+    (approve
+      ? decision(c, user, r, 'return', tr('Request changes', 'Düzeltme iste'), f) +
+        decision(c, user, r, 'reject', tr('Reject revision', 'Sürümü reddet'), f)
+      : '') +
+    (e.state !== 'rejected' && (own || s.role === 'owner')
+      ? decision(c, user, r, 'cancel', tr('Cancel draft', 'Taslağı iptal et'), f)
+      : '');
+  return (
+    heading +
+    `<section><h2>${instructions} · r${e.revision}</h2>
+ <p>${tr('Author', 'Yazar')} · ${own ? tr('You', 'Siz') : esc(e.author)} · ${date(e.at)}</p>
+ ${e.reviewer ? `<p>${tr('Reviewer', 'İnceleyen')} · ${esc(e.reviewer)}</p>` : ''}
+ ${e.deadline ? `<p>${tr('Review deadline', 'İnceleme sonu')} · ${date(e.deadline)}</p>` : ''}
+ ${info(c, s, e)}${warning}<p>${tr('Real email is paused.', 'Gerçek e-posta gönderimi duraklatıldı.')}</p>
+ ${overlap}${differences(c, s, e, prior)}</section>
+ <section><h2>${tr('Private preview', 'Özel önizleme')}</h2>${guidance}${confirmForm}${more}</section>` +
+    tail
+  );
+}

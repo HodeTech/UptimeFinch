@@ -252,3 +252,19 @@
  .live .brand-service {grid-template-columns:minmax(0,1fr) minmax(5rem,auto)}
  .live .brand-service label:last-child {grid-column:1/-1}
 }
+
+/* Editorial workspace. Keep long translations and native date pickers within narrow screens. */
+.live .editorial-snippet {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.live #draft :is(input,textarea,select) {min-width:0}
+.live #draft .language-set {margin-top:1.5rem}
+.live #draft [type=datetime-local] {min-height:3rem;appearance:none}
+.live #autosave {font-size:.92rem;color:var(--primary)}
+.live .page-preview .stage {border-inline-start:.2rem solid var(--line);padding-inline-start:.85rem}
+.live .page-preview h4 {margin:.4rem 0 1rem;font-size:1.25rem}
+.live main:has(#draft) .grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+.live main:has(#draft) .grid label {margin-block:.6rem}
+@media(max-width:38rem) {
+ .live #draft fieldset:not(.language-set) {padding:.6rem .7rem}
+ .live #draft legend {max-width:100%}
+ .live main:has(#new-incident) .workspace-tabs a {flex-basis:100%}
+}

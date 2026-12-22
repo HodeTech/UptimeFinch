@@ -1,3 +1,4 @@
+import { details, timeline, type Edition } from '../editorial/display.ts';
 import { EVIDENCE_TTL_MS } from '../../domain/m1/expiry.ts';
 import { DAY_MS as day, isoDateOf } from '../../domain/time.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -204,7 +205,15 @@ function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time
   );
 }
 
-function reportHtml(l: Language, w: Copy, f: Filters, labels: Map<string, string>, time: Time, r: PublicReport) {
+function reportHtml(
+  l: Language,
+  w: Copy,
+  f: Filters,
+  labels: Map<string, string>,
+  time: Time,
+  r: PublicReport,
+  now: number
+) {
   const names = r.keys.map((k) => esc(labels.get(k)!)).join(' · ');
   const link = path(l, { report: r.id, ...(f.tz === 'UTC' ? {} : { tz: f.tz }) });
   const original = r.translations[l] ? undefined : r.original;
@@ -212,7 +221,7 @@ function reportHtml(l: Language, w: Copy, f: Filters, labels: Map<string, string
     ? `<small>${w.original} · ${new Intl.DisplayNames(l, { type: 'language' }).of(original)}</small><p lang="${original}">${esc(r.translations[original]!)}</p>`
     : `<p>${esc(r.translations[l]!)}</p>`;
   return `<article class="${r.kind}"><div class="meta"><h3>${names}</h3><span class="kind ${r.kind}">${w[r.kind]}</span></div>
-    ${body}
+    ${r.story ? details(r.story, l, now, time) : ''}${body}
     <div class="report-times"><small>${w.published} · ${time(r.published)}</small>${correction(w, time, r.corrected, r.revision)}
       <a href="${link}">${w.permalink}</a></div></article>`;
 }
@@ -221,7 +230,8 @@ export function history(
   s: Published,
   l: Language,
   now: number,
-  query: URLSearchParams
+  query: URLSearchParams,
+  rows?: Edition[]
 ): { body: string; status: 200 | 400 | 404; title?: string; localize?: (language: Language) => URLSearchParams } {
   const { filters: f, status, reports, before, after, detail, errors } = selectHistory(s, l, now, query);
   const w = copy(l),
@@ -238,7 +248,7 @@ export function history(
   const labels = new Map(s.data.components.map((c) => [c.key, serviceLabel(s, c, l)]));
   body += `<h2 id="reports" class="heading">${w.reports}</h2>`;
   if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
-  if (reports.length) body += reports.map((r) => reportHtml(l, w, f, labels, time, r)).join('');
+  if (reports.length) body += reports.map((r) => reportHtml(l, w, f, labels, time, r, now)).join('');
   else body += `<p class="sheet">${s.data.truncated ? w.noMatch : w.empty}</p>`;
   if (before || after) {
     const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
@@ -247,6 +257,16 @@ export function history(
     body += `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
   }
   const report = detail ? reports[0] : undefined;
+  if (report && rows?.length) {
+    const part = Number(query.get('part') ?? 0);
+    const uri = (value: number) => path(l, { report: report.id, tz: f.tz, part: String(value) }) + '#timeline';
+    body += timeline(rows, l, now, time, labels);
+    const newer = part > 0 ? `<a rel="prev" href="${uri(part - 1)}">← ${w.newer}</a>` : '';
+    const older = s.data.threads?.[report.id]?.[part + 1]
+      ? `<a rel="next" href="${uri(part + 1)}">${w.older} →</a>`
+      : '';
+    if (newer || older) body += `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
+  }
   const title = report
     ? [w[report.kind], ...report.keys.map((key) => labels.get(key)), isoDateOf(report.published)].join(' · ')
     : undefined;

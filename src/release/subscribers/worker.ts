@@ -1,3 +1,6 @@
+import { allowedPublication } from '../editorial/engine.ts';
+import { stageName } from '../editorial/display.ts';
+import type { Candidate } from '../editorial/types.ts';
 import { frontPage } from '../publication.ts';
 import type { Store } from '../core.ts';
 import { check, day, minute } from '../core.ts';
@@ -40,6 +43,36 @@ export interface Envelope {
   headers: Record<string, string>;
 }
 export type Transport = (envelope: Envelope) => Promise<Result>;
+function approved(store: Store, page: string, seq: number) {
+  const row = store.db.get<{
+    notice: number;
+    revision: number;
+    binding: number;
+    boundary: number;
+    head: number;
+    candidate: string;
+    report: string;
+  }>(
+    `SELECT t.*,a.report FROM editorial_event t JOIN archive_report a ON a.page=t.page AND a.notice=t.notice WHERE t.page=? AND t.seq=?`,
+    [page, seq]
+  );
+  if (!row) return;
+  if (
+    !row.head ||
+    !row.candidate ||
+    superseded(store, page, row.binding, row.boundary) ||
+    !allowedPublication(store, page, row.binding, row.notice, row.revision)
+  )
+    return false;
+  const c = JSON.parse(row.candidate) as Candidate;
+  if (
+    c.interval &&
+    ((c.stage === 'scheduled' && store.now >= c.interval.begins) ||
+      (c.stage === 'active' && store.now >= c.interval.ends))
+  )
+    return false;
+  return { boundary: row.boundary, c, anchor: row.report };
+}
 export function fanout(store: Store) {
   if (!available(store)) return 0;
   const { db, now } = store;
@@ -49,7 +82,8 @@ export function fanout(store: Store) {
    WHERE f.finished IS NULL AND NOT EXISTS(SELECT 1 FROM fanout x WHERE x.page=f.page AND x.seq<f.seq AND x.finished IS NULL)
    ORDER BY f.turn,f.page,f.seq LIMIT 1`);
     if (!e) return 0;
-    if (superseded(store, e.page, e.binding, e.seq)) {
+    const story = approved(store, e.page, e.seq);
+    if (story === false || superseded(store, e.page, e.binding, e.seq)) {
       db.run('UPDATE fanout SET finished=? WHERE page=? AND seq=?', [now, e.page, e.seq]);
       return 0;
     }
@@ -59,7 +93,7 @@ export function fanout(store: Store) {
        THEN (SELECT choices FROM preference v WHERE v.generation=m.generation AND v.boundary<? ORDER BY v.boundary DESC,v.version DESC LIMIT 1)
      END choices FROM enrollment m WHERE m.page=? AND m.binding=? AND m.id>?
       ORDER BY m.id LIMIT 100`,
-      [e.seq, e.seq, e.page, e.binding, e.cursor]
+      [story?.boundary ?? e.seq, story?.boundary ?? e.seq, e.page, e.binding, e.cursor]
     );
     const keys = JSON.parse(e.scope) as string[];
     let count = 0;
@@ -104,11 +138,11 @@ export function fanout(store: Store) {
 function intersect(keys: string[], c: Choices, category: 'incident' | 'maintenance') {
   return c[category] ? keys.filter((key) => c.all || c.keys.includes(key)) : [];
 }
-function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[]) {
+function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[], boundary = job.seq) {
   let allowed = JSON.parse(job.eligibleKeys) as string[];
   for (const row of store.db.raw
     .prepare('SELECT choices FROM preference WHERE generation=? AND boundary>=?')
-    .iterate(job.generation, job.seq)) {
+    .iterate(job.generation, boundary)) {
     allowed = intersect(allowed, JSON.parse(String(row.choices)), e.category);
     if (!allowed.length) return false;
   }
@@ -211,12 +245,15 @@ function message(store: Store, job: Intent, info: PageInfo) {
     JOIN notices n ON n.page=e.page AND n.id=e.eventId WHERE e.page=? AND e.seq=? AND e.binding=? AND e.notify=1`,
       [job.page, job.seq, job.binding]
     );
+    const story = approved(store, job.page, job.seq!);
+    if (story === false) return 'superseded';
     if (
       !e ||
-      !db.get(
-        "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
-        [job.page, e.actor, e.actor]
-      )
+      (!story &&
+        !db.get(
+          "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
+          [job.page, e.actor, e.actor]
+        ))
     )
       return 'authority';
     if (
@@ -233,7 +270,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     const current = preference(store, generation);
     if (!current) return 'withdrawal';
     const choices = JSON.parse(current.choices) as Choices;
-    if (!stillEligible(store, job, e, keys)) return 'preferences';
+    if (!stillEligible(store, job, e, keys, story?.boundary)) return 'preferences';
     if (e.kind === 'resolved' || e.revision > 1) {
       for (const k of priorKeys(store, generation, e, false))
         if ((JSON.parse(job.eligibleKeys) as string[]).includes(k) && intersect([k], choices, e.category).length)
@@ -245,14 +282,21 @@ function message(store: Store, job: Intent, info: PageInfo) {
       return 'translation';
     to = store.open('destination/' + generation, entry.sealed);
     const w = copy(locale);
-    stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
+    stage = story
+      ? (story.c.change === 'correction' ? w.correction + ' · ' : '') + stageName(story.c.stage, locale)
+      : (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
     lines = [
       info.catalog
         .filter((x) => keys.includes(x.publicKey))
         .map((x) => displayName(info, x, locale))
         .join(' · '),
       text,
-      base + '?lang=' + locale + '#n-' + e.eventId,
+      ...(story?.c.interval
+        ? [new Date(story.c.interval.begins).toISOString() + ' – ' + new Date(story.c.interval.ends).toISOString()]
+        : []),
+      story
+        ? base + 'history?lang=' + locale + '&report=' + story.anchor
+        : base + '?lang=' + locale + '#n-' + e.eventId,
     ];
     headers['List-Unsubscribe'] = '<' + link('one-click') + '>';
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
@@ -306,8 +350,7 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     }
     if (info.r.dirty || db.get('SELECT 1 FROM projection_switch WHERE page=?', [job.page]))
       return withhold(store, job, 'projection', 1000);
-    if (job.generation && !journal.removable(store, job.generation))
-      return withhold(store, job, 'withdrawal', minute);
+    if (job.generation && !journal.removable(store, job.generation)) return withhold(store, job, 'withdrawal', minute);
     const mail = message(store, job, info);
     if (typeof mail === 'string') return withhold(store, job, mail, mail === 'translation' ? minute : 0);
     if (journal.blocked(mail.target)) return withhold(store, job, 'suppressed');
@@ -334,12 +377,7 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     return mail;
   });
 }
-export async function runDelivery(
-  store: Store,
-  journal: Journal,
-  send: Transport,
-  held: () => boolean = () => false
-) {
+export async function runDelivery(store: Store, journal: Journal, send: Transport, held: () => boolean = () => false) {
   if (held() || !store.config.subscribers || store.config.subscribers.paused) return 'idle';
   if (store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')) return 'idle';
   check(available(store), 503);

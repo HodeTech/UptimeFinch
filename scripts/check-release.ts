@@ -611,6 +611,31 @@ try {
       await page.goto(view);
       await page.check('[name=confirm]');
       await submit('/brand','apply');
+      for (const locale of ['en','tr']) {
+        for (const route of ['/templates','/updates']) {
+          await page.goto(origins.management+route+'?id='+activePage+'&lang='+locale);
+          await layout();
+          await accessibility();
+          await enlarged();
+        }
+        await page.click('#new-maintenance');
+        await page.locator('#draft input[name=zone]').fill('Europe/Istanbul');
+        await layout();
+        await accessibility();
+        await enlarged();
+      }
+      await page.goto(origins.management+'/updates?id='+activePage+'&lang=tr&new=incident');
+      for (const checkbox of await page.locator('#draft [name=keys]').all()) await checkbox.check();
+      await page.fill('#draft [name=next]', new Date(store.now+3600000).toISOString().slice(0,16));
+      for (const l of ['tr','en','de','fr','es']) await page.fill('#draft textarea[name='+l+']','Example '+l);
+      await submit('/updates','save');
+      await accessibility();
+      await enlarged();
+      const review = page.locator('form:has(button[value=submit])');
+      assert.equal(await review.locator('[name^=review_]').count(),5);
+      for (const checkbox of await review.locator('input[type=checkbox]').all()) await checkbox.check();
+      await submit('/updates','submit');
+      await accessibility();
       await submit('/logout');
       load(store,[bucket(registration,slot,19,1)]);
       assert.equal(evaluateOne(store),'observed');

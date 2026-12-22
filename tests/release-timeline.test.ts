@@ -1,0 +1,349 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
+import { day, minute, type Actor } from '../src/release/core.ts';
+import { execute, getReport } from '../src/release/editorial/engine.ts';
+import { validateBridge, deliveryState } from '../src/release/editorial/bridge.ts';
+import { interval, runCalendar } from '../src/release/editorial/calendar.ts';
+import type { Candidate, Command, Action } from '../src/release/editorial/types.ts';
+import { applyTheme, brandScope, savePreview } from '../src/release/branding/model.ts';
+import { identity } from '../src/release/identity.ts';
+import { publishOne } from '../src/release/publication.ts';
+import { validateArchive } from '../src/release/reader-data/archive.ts';
+import { locales, reader, type Snapshot } from '../src/release/public.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
+import { fanout, runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
+import { origin, subscribe } from '../src/release/subscribers/routes.ts';
+import { release } from './support/release.ts';
+import { seedMonitor } from './support/monitors.ts';
+
+async function setup(t: TestContext) {
+  const env = release(t);
+  const { store, signIn } = env;
+  const { db } = store;
+  const session = await signIn('management', 'owner@one.test');
+  const editor = await signIn('management', 'customer@one.test');
+  const user = (id: string, email: string): Actor => ({
+    portal: 'management',
+    id,
+    email,
+    roles: [],
+    issued: store.now,
+    expires: store.now + day,
+    plan: 'team',
+    csrf: '',
+  });
+  const owner = user(session.principal, 'owner@one.test'),
+    reviewer = user(editor.principal, 'customer@one.test');
+  const { page, binding, keys } = seedMonitor(store, owner.id);
+  seedMonitor(store, owner.id, { page: 'b', domain: 'example.org' });
+  db.run("INSERT INTO members VALUES('p',?,'editor')", [reviewer.id]);
+  db.run("UPDATE pages SET settings=json_set(settings,'$.languages',json(?)) WHERE id='p'", [JSON.stringify(locales)]);
+  const dir = mkdtempSync(tmpdir() + '/timeline-');
+  const journal = new Journal(':memory:', store.clock, true);
+  t.after(() => {
+    journal.db.close();
+    rmSync(dir, { force: true, recursive: true });
+  });
+  const address = 'visitor@example.invalid';
+  store.config.subscribers = {
+    mode: 'qualification',
+    from: 'updates@alerts.uptimefinch.com',
+    account: 'sandbox',
+    region: 'eu',
+    key: randomToken(),
+    callback: randomToken(),
+    daily: 100,
+    rate: 10,
+    recipients: [sha256Hex(address)],
+  };
+  assert.ok(reconcile(store, journal));
+  const flush = () => {
+    for (let i = 0; i < 4 && publishOne(store, dir); i++);
+    validateArchive(db.raw);
+    validateBridge(db.raw);
+  };
+  flush();
+  const scope = brandScope(store, page, owner);
+  const form = new URLSearchParams({
+    base: scope.base,
+    mode: 'shared',
+    action: 'preview',
+    title: 'Rain status',
+    color: 'forest',
+  });
+  keys.forEach((key, i) => form.set('order_' + key, String(i + 1)));
+  const token = savePreview(store, scope, form);
+  store.db.transaction(() => applyTheme(store, scope, owner, token, scope.base));
+  flush();
+  const app = subscribe(store, journal);
+  const sent: Envelope[] = [];
+  const pump = () =>
+    runDelivery(store, journal, async (mail) => {
+      sent.push(mail);
+      return { result: 'accepted', message: randomToken(), at: store.now };
+    });
+  async function enroll() {
+    const post = (path: string, f: Record<string, string>, cookie = '') =>
+      app.request(origin + path, {
+        headers: { origin, cookie, 'x-real-ip': '192.0.2.22' },
+        method: 'POST',
+        body: new URLSearchParams(f),
+      });
+    const path = '/p/' + identity(store, page).alias + '/requests';
+    assert.equal(
+      (
+        await post(path, {
+          locale: 'tr',
+          mode: 'selected',
+          key: keys[0]!,
+          incident: 'on',
+          maintenance: 'on',
+          policy: '1',
+          binding: String(binding),
+          email: address,
+        })
+      ).status,
+      303
+    );
+    assert.equal(await pump(), 'submitted');
+    const confirmation = await app.request(
+      sent[0]!.text.match(/https:\/\/subscribe\.uptimefinch\.com\/confirm\?\S+/u)![0]
+    );
+    const cookie = confirmation.headers.get('set-cookie')!.split(';')[0]!;
+    const token = await app.request(origin + confirmation.headers.get('location'), { headers: { cookie } });
+    const csrf = (await token.text()).match(/name="csrf" value="([^"]+)"/u)![1]!;
+    assert.equal((await post('/confirm', { csrf }, cookie)).status, 303);
+  }
+  const site = reader(dir, store.clock, store.config.hosts);
+  const read = (path: string, host = 'status.example.com') => site.request('https://' + host + path);
+  const snapshot = () => JSON.parse(readFileSync(dir + '/status.example.com.json', 'utf8')) as Snapshot;
+  const state = (id: string) => getReport(store, page, binding, id);
+  const act = (id: string, action: Action, cmd: Partial<Command> = {}) =>
+    execute(store, action === 'approve' ? reviewer : owner, {
+      page,
+      report: id,
+      operation: randomToken(18),
+      version: state(id).version,
+      action,
+      ...cmd,
+    });
+  const publish = (id: string, body: string, patch: Partial<Candidate> = {}) => {
+    const candidate: Candidate = {
+      stage: 'investigating',
+      change: 'update',
+      reason: 'confirmed-impact',
+      keys,
+      text: Object.fromEntries(locales.map((l) => [l, body + ' ' + l])),
+      next: store.now + 20 * minute,
+      notify: false,
+      ...patch,
+    };
+    act(id, 'save', { candidate });
+    act(id, 'submit', { confirm: true });
+    act(id, 'approve');
+    act(id, 'publish');
+    return state(id);
+  };
+  return { ...env, session, keys, read, flush, sent, enroll, pump, dir, snapshot, state, publish, act };
+}
+test('Reviewed five-language timeline keeps its original link and scopes after correction, reopening and urgent withdrawal', async (t) => {
+  const { store, read, flush, advance, publish, act, snapshot, dir, keys, session } = await setup(t);
+  const first = publish('one', 'First', { impact: 'degraded', until: store.now + minute });
+  const report = '/history?report=' + first.anchor;
+  assert.equal((await read(report)).status, 404);
+  flush();
+  assert.equal((await read(report, 'status-b.example.org')).status, 404);
+  for (const code of locales) {
+    const html = await (await read(report + '&lang=' + code)).text();
+    assert.ok(html.includes('Rain status'));
+    assert.ok(html.includes('First ' + code));
+    assert.ok(html.includes('id="timeline"'));
+    assert.ok(!(await (await read('/v1/updates?lang=' + code)).text()).includes('candidate'));
+  }
+  assert.match(await (await read('/?lang=en')).text(), /Reported impact until/u);
+  advance(2 * minute);
+  assert.doesNotMatch(await (await read('/?lang=en')).text(), /Reported impact until/u);
+  const updated = publish('one', 'Corrected', {
+    change: 'correction',
+    sourceRevision: first.live!.revision,
+    reason: 'correction',
+    notify: true,
+    keys: keys.slice(1),
+  });
+  assert.equal(first.anchor, updated.anchor);
+  flush();
+  const detail = await (await read(report)).text();
+  assert.match(detail, /First en/u);
+  assert.match(detail, /Corrected en/u);
+  const result = await read('/v1/status');
+  assert.equal(result.status, 200);
+  const data = (await result.json()) as { notices: { keys: string[] }[] };
+  assert.deepEqual(data.notices[0]!.keys, keys.slice(1));
+  assert.equal(
+    (
+      await session.post('/manage', {
+        id: 'p',
+        version: String(snapshot().version),
+        action: 'correct',
+        notice: String(first.notice),
+        text_en: 'Wrong',
+      })
+    ).status,
+    409
+  );
+  publish('one', 'Watching', { stage: 'monitoring', reason: 'progress' });
+  publish('one', 'Fixed', { stage: 'resolved', reason: 'recovery', next: null, verified: true });
+  flush();
+  assert.match(await (await read(report)).text(), /Resolved/u);
+  publish('one', 'Back');
+  flush();
+  assert.equal(snapshot().items[0]!.report, first.anchor);
+  act('one', 'withdraw', { reason: 'privacy', confirm: true });
+  assert.notEqual((await read(report)).status, 200);
+  flush();
+  assert.equal((await read(report)).status, 404);
+  for (const name of readdirSync(dir))
+    assert.doesNotMatch(readFileSync(dir + '/' + name, 'utf8'), /First en|Corrected en|Watching en/u);
+  assert.equal(store.db.get('SELECT 1 FROM editorial_event WHERE candidate IS NOT NULL'), undefined);
+});
+test('One late projection cannot send the earlier body and publication readback controls mail with a canonical URL', async (t) => {
+  const { store, publish, enroll, flush, pump, sent } = await setup(t);
+  await enroll();
+  const first = publish('one', 'Superseded', { notify: true });
+  assert.equal(fanout(store), 0);
+  publish('one', 'Latest', { notify: true, reason: 'progress' });
+  flush();
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  assert.equal(sent.length, 2);
+  assert.match(sent[1]!.text, /Latest tr/u);
+  assert.match(sent[1]!.subject, /Rain status/u);
+  assert.ok(sent[1]!.text.includes('&report=' + first.anchor));
+  assert.doesNotMatch(sent[1]!.text, /Superseded/u);
+  assert.equal(deliveryState(store, 'p', first.notice!).state, 'finished');
+});
+test('A maintenance clock and concurrent open incidents preserve separate audiences and independent M1 values', async (t) => {
+  const { store, publish, flush, read, advance, enroll, pump, sent, keys } = await setup(t);
+  await enroll();
+  const window = interval('Europe/Istanbul', '2026-12-21T03:10', '2026-12-21T04:10', '+03:00', '+03:00');
+  publish('care', 'Scheduled work', {
+    stage: 'scheduled',
+    reason: 'maintenance',
+    interval: window,
+    next: null,
+    notify: true,
+  });
+  publish('another', 'Separate issue', { keys: keys.slice(0, 1) });
+  publish('one', 'Still open');
+  flush();
+  const status = async () =>
+    (await (await read('/v1/status')).json()) as { notices: { stage: string }[]; state: string };
+  const current = await status();
+  assert.equal(current.notices.length, 3);
+  assert.equal(current.state, 'unknown');
+  const home = await (await read('/')).text();
+  assert.match(home, /Upcoming maintenance/u);
+  assert.match(home, /Separate issue en/u);
+  assert.match(home, /Still open en/u);
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  advance(10 * minute);
+  assert.ok(runCalendar(store));
+  flush();
+  assert.ok((await status()).notices.some((n) => n.stage === 'active'));
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  assert.match(sent[2]!.subject, /Devam ediyor/u);
+  assert.equal(runCalendar(store), false);
+  advance(60 * minute);
+  assert.ok(runCalendar(store));
+  flush();
+  assert.ok((await status()).notices.some((n) => n.stage === 'awaiting-verification'));
+  assert.equal(fanout(store), 0);
+});
+test('Older timeline pages are claim bound and retain every revision across the count window', async (t) => {
+  const { publish, flush, read, advance } = await setup(t);
+  let link = '';
+  for (let i = 0; i < 15; i++) {
+    link = '/history?report=' + publish('issue', 'Message ' + i).anchor;
+    advance(minute);
+  }
+  flush();
+  const page = await (await read(link)).text();
+  assert.match(page, /Message 14 en/u);
+  assert.doesNotMatch(page, /Message 0 en/u);
+  const older = await (await read(link + '&part=1')).text();
+  assert.match(older, /Message 0 en/u);
+  assert.equal((await read(link + '&part=2')).status, 400);
+});
+test('Limits are independent for the current API, retained history and the active HTML set', async (t) => {
+  const { publish, read, advance, flush, snapshot } = await setup(t);
+  for (let i = 1; i <= 80; i++) {
+    if (i % 8 === 0) advance(minute);
+    publish('incident' + i, 'Alert ' + i);
+    if (i === 20 || i === 21) {
+      flush();
+      assert.equal((await read('/v1/status')).status, i === 20 ? 200 : 503);
+    }
+  }
+  flush();
+  assert.equal(snapshot().items.length, 80);
+  assert.match(await (await read('/')).text(), /Alert 1 en/u);
+  assert.throws(() => publish('overflow', 'Too many'), { status: 409 });
+  flush();
+  assert.equal(snapshot().items.length, 80);
+  assert.equal((await read('/')).status, 200);
+});
+test('Full-length HTML remains visible when the status representation exceeds the text limit', async (t) => {
+  const { publish, read, flush } = await setup(t);
+  for (const width of [1000, 1001, 1500]) {
+    publish('incident', 'a'.repeat(width - 3));
+    flush();
+    assert.equal((await read('/v1/status')).status, width === 1000 ? 200 : 503);
+    assert.ok((await (await read('/')).text()).includes('a'.repeat(width - 3) + ' en'));
+  }
+  assert.throws(() => publish('invalid', 'a'.repeat(1498)), { status: 422 });
+});
+test('New consent after maintenance approval cannot broaden the approved start audience', async (t) => {
+  const { store, publish, read, advance, flush, enroll, pump, sent } = await setup(t);
+  publish('care', 'Tomorrow', {
+    stage: 'scheduled',
+    reason: 'maintenance',
+    interval: interval('Europe/Istanbul', '2026-12-21T03:10', '2026-12-21T04:10', '+03:00', '+03:00'),
+    next: null,
+    notify: true,
+  });
+  flush();
+  const page = await (await read('/')).text();
+  assert.match(page, /href="[^"]*#planned"/u);
+  assert.doesNotMatch(page, /href="[^"]*#updates"/u);
+  assert.equal(fanout(store), 0);
+  await enroll();
+  advance(10 * minute);
+  assert.ok(runCalendar(store));
+  flush();
+  assert.equal(fanout(store), 0);
+  assert.equal(await pump(), 'idle');
+  assert.equal(sent.length, 1);
+});
+test('Expired accounts can still restrict a reviewed report via the emergency manual publisher', async (t) => {
+  const { store, publish, session, flush, snapshot, state } = await setup(t);
+  const r = publish('issue', 'Restricted text');
+  flush();
+  const input = {
+    id: 'p',
+    action: 'withdraw',
+    operation: randomToken(18),
+    notice: String(r.notice),
+    version: String(snapshot().version),
+    claim: identity(store, 'p').alias,
+  };
+  assert.equal((await session.post('/manage', input)).status, 409);
+  store.db.run("UPDATE platforms SET until=? WHERE domain='example.com'", [store.now]);
+  assert.equal((await session.post('/manage', input)).status, 303);
+  assert.equal(state('issue').withdrawn, true);
+  assert.equal(store.db.get('SELECT 1 FROM editorial_revision WHERE entry IS NOT NULL'), undefined);
+});

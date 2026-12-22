@@ -25,7 +25,7 @@ export function atTime(s: Published, now: number): Published {
   const changes = data.changes.filter((e) => e.action === 'remove' || ids.has(e.report));
   const items = s.items.filter(
     (n) =>
-      n.at >= today - (data.archiveDays - 1) * day ||
+      (n.story?.at ?? n.at) >= today - (data.archiveDays - 1) * day ||
       ((n.current?.length ?? 0) > 0 && (n.kind === 'incident' || n.kind === 'maintenance'))
   );
   return { ...s, items, data: { ...data, reports, changes, days } };

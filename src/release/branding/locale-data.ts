@@ -6,6 +6,7 @@ import { identity, services, type Service } from '../identity.ts';
 import { authorized, getPage, oneLine } from '../publication.ts';
 import { languages, locales, type Language, type Setup } from '../public.ts';
 import { archiveLimit, requireArchiveReady } from '../reader-data/archive.ts';
+import { templateDependencies } from '../editorial/template-data.ts';
 import { windowDays } from '../reader-data/projection.ts';
 import { subscriberBrand } from './model.ts';
 
@@ -94,6 +95,7 @@ export function localeDependencies(store: Store, page: string, binding: number, 
     service: string;
     translations: string;
     stale: string;
+    stage: string | null;
   }>(
     `WITH chosen AS (
       SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? AND published>=?
@@ -101,20 +103,24 @@ export function localeDependencies(store: Store, page: string, binding: number, 
       UNION SELECT notice FROM (SELECT notice,published FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30) WHERE published>=?
       UNION SELECT st.notice FROM archive_state st JOIN notices n ON n.page=st.page AND n.id=st.notice
         WHERE st.page=? AND st.binding=? AND (n.at>=? OR n.kind IN ('incident','maintenance'))
+      UNION SELECT notice FROM editorial_event WHERE page=? AND binding=? AND head=1 AND (active=1 OR at>=?)
     )
-    SELECT a.notice,a.revision,n.service,n.translations,n.stale FROM chosen c
+    SELECT a.notice,a.revision,n.service,n.translations,n.stale,t.stage FROM chosen c
     CROSS JOIN current_archive a ON a.page=? AND a.notice=c.notice
-    CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice ORDER BY a.notice DESC`,
-    [page, from, archiveLimit, page, from, page, binding, from, page]
+    CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
+    LEFT JOIN editorial_event t ON t.page=a.page AND t.binding=a.binding AND t.notice=a.notice AND t.head=1 ORDER BY a.notice DESC`,
+    [page, from, archiveLimit, page, from, page, binding, from, page, binding, from, page]
   );
-  return rows.map((row) => ({
-    kind: 'report',
-    reference: '#' + row.notice,
-    revision: row.revision,
-    field: row.service,
-    translations: JSON.parse(row.translations),
-    stale: JSON.parse(row.stale),
-  }));
+  return rows
+    .map<LocaleDependency>((row) => ({
+      kind: row.stage === 'scheduled' ? 'schedule' : 'report',
+      reference: '#' + row.notice,
+      revision: row.revision,
+      field: row.service,
+      translations: JSON.parse(row.translations),
+      stale: JSON.parse(row.stale),
+    }))
+    .concat(plan === 'launch' ? [] : templateDependencies(store, page, binding));
 }
 export function localeBlockers(enabled: Language[], sources: LocaleDependency[]) {
   return sources.flatMap(({ kind, reference, revision, field, stale, translations }) =>

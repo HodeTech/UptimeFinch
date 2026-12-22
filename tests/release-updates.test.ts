@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { randomToken } from '../src/lib/crypto.ts';
+import { origins } from '../src/release/core.ts';
+import { getReport } from '../src/release/editorial/engine.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
+import { release } from './support/release.ts';
+import { seedMonitor } from './support/monitors.ts';
+
+async function fixture(t: TestContext, plan: 'team' | 'launch' = 'team') {
+  const env = release(t),
+    { signIn, store, apps } = env;
+  const owner = await signIn('management', 'owner@one.test', plan);
+  const reviewer = await signIn('management', 'customer@one.test', plan);
+  const other = await signIn('management', 'other@one.test', plan);
+  const journal = new Journal(':memory:', store.clock, true);
+  t.after(() => journal.db.close());
+  assert.ok(reconcile(store, journal));
+  const { keys, binding } = seedMonitor(store, owner.principal, { plan });
+  seedMonitor(store, other.principal, { page: 'b', domain: 'second.example.org', plan });
+  store.db.run("INSERT INTO members VALUES ('p',?,'editor')", [reviewer.principal]);
+  const screen = await owner.get('/updates?id=p&new=incident');
+  assert.equal(screen.status, 200);
+  assert.match(screen.headers.get('content-security-policy')!, /connect-src 'self'/u);
+  const form = await screen.text();
+  const report = form.match(/name="report" value="(r[0-9a-f]{32})"/u)![1]!;
+  const read = () => getReport(store, 'p', binding, report);
+  const path = '/updates?id=p&report=' + report;
+  const base = (action: string) => ({
+    id: 'p',
+    report,
+    binding: String(binding),
+    operation: randomToken(18),
+    version: String(read().version),
+    action,
+  });
+  const save = () => ({
+    ...base('save'),
+    stage: 'investigating',
+    reason: 'uncertain-impact',
+    change: 'update',
+    notify: 'policy',
+    en: 'Investigating intermittent delays',
+    tr: 'Gecikmeler inceleniyor',
+    keys: keys[0]!,
+    next: '2026-12-21T00:30',
+  });
+  const vote = (action: string) => ({ ...base(action), confirm: 'on', review_en: 'on', review_tr: 'on' });
+  const submit = (fields: Record<string, string>, json = false) => {
+    const body = new URLSearchParams({ csrf: owner.csrf, ...fields });
+    body.append('keys', keys[1]!);
+    return apps.management.request(origins.management + '/updates', {
+      method: 'POST',
+      headers: { origin: origins.management, cookie: owner.token, accept: json ? 'application/json' : 'text/html' },
+      body,
+    });
+  };
+  return { ...env, owner, reviewer, other, path, keys, form, base, save, vote, submit, read };
+}
+
+test('private autosave recovers after sign-in, isolates scopes and preserves both copies on stale edits', async (t) => {
+  const { owner, reviewer, other, store, path, keys, form, save, submit, read, signIn, advance } = await fixture(t);
+  assert.match(form, /id="draft"/u);
+  assert.match(form, /name="notify" type="radio" value="policy" checked/u);
+  const page = await owner.get('/updates?id=p&lang=tr');
+  assert.match(await page.text(), /Yeni olay/u);
+  const draft = { ...save(), tr: '' };
+  const autosave = await submit(draft, true);
+  assert.equal(autosave.status, 200);
+  const receipt = (await autosave.json()) as { version: number; location: string };
+  assert.equal(receipt.version, 1);
+  assert.match(receipt.location, /edit=1/u);
+  assert.deepEqual(read().draft?.candidate.keys, keys);
+  assert.equal((await submit(draft, true)).status, 200);
+  assert.equal(read().version, 1);
+  assert.equal(store.db.get('SELECT 1 FROM publication_event'), undefined);
+  assert.match(await (await owner.get(path)).text(), /Missing translation/u);
+  assert.doesNotMatch(await (await owner.get(path)).text(), /value="submit"/u);
+  const denied = await other.get(path);
+  assert.equal(denied.status, 403);
+  assert.doesNotMatch(await denied.text(), /intermittent/u);
+  assert.doesNotMatch(await (await other.get('/updates?id=b')).text(), /intermittent/u);
+  const stale = { ...save(), en: 'Second draft' };
+  assert.equal((await submit(save())).status, 303);
+  const conflict = await reviewer.post('/updates', stale);
+  assert.equal(conflict.status, 412);
+  const comparison = await conflict.text();
+  assert.match(comparison, /data-conflict/u);
+  assert.match(comparison, /name="reconcile" required/u);
+  assert.match(comparison, /intermittent delays/u);
+  assert.match(comparison, /Second draft/u);
+  assert.equal(read().version, 2);
+  assert.equal(
+    (await reviewer.post('/updates', { ...stale, version: '2', operation: randomToken(), reconcile: 'on' })).status,
+    303
+  );
+  advance(31_000);
+  store.db.run('DELETE FROM sessions WHERE principal=?', [owner.principal]);
+  assert.equal((await owner.get(path)).status, 401);
+  const again = await signIn('management', 'owner@one.test', 'team', owner.key);
+  assert.match(await (await again.get('/updates?id=p')).text(), /Second draft/u);
+  assert.match(await (await again.get(path + '&edit=1')).text(), /Second draft/u);
+});
+
+test('localized review requires exact confirmations and a separate publisher, then masks all portal copies', async (t) => {
+  const { owner, reviewer, path, submit, save, vote, base, read, store } = await fixture(t);
+  assert.equal((await submit(save())).status, 303);
+  const preview = await (await owner.get(path)).text();
+  assert.match(preview, /Notification preview/u);
+  assert.match(preview, /name="review_tr"/u);
+  assert.match(preview, /Estimated audience/u);
+  assert.equal((await owner.post('/updates', { ...vote('submit'), review_tr: '' })).status, 422);
+  assert.equal((await owner.post('/updates', { ...vote('submit'), confirm: '' })).status, 422);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.doesNotMatch(await (await owner.get(path)).text(), /value="approve"/u);
+  assert.match(await (await reviewer.get(path + '&lang=tr')).text(), /Sürümü onayla/u);
+  assert.equal((await reviewer.post('/updates', { ...base('return'), note: 'Clarify delays' })).status, 303);
+  assert.match(await (await owner.get(path)).text(), /Clarify delays/u);
+  assert.equal((await submit({ ...save(), notify: 'no', en: 'Updated explanation' })).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await reviewer.post('/updates', vote('approve'))).status, 303);
+  const publish = vote('publish');
+  assert.equal((await owner.post('/updates', publish)).status, 303);
+  assert.equal((await owner.post('/updates', publish)).status, 303);
+  assert.equal(read().live?.candidate.notify, false);
+  assert.equal(store.db.all('SELECT 1 FROM publication_event').length, 1);
+  const accepted = await (await owner.get(path)).text();
+  assert.match(accepted, /Awaiting public confirmation/u);
+  assert.match(accepted, /Urgent withdrawal/u);
+  assert.equal((await owner.post('/updates', { ...base('withdraw'), note: 'Privacy', confirm: 'on' })).status, 303);
+  const restricted = await (await owner.get(path)).text();
+  assert.match(restricted, /Withdrawn/u);
+  assert.doesNotMatch(restricted, /intermittent|Updated explanation|Clarify delays/u);
+  assert.equal(store.db.get('SELECT 1 FROM delivery_intent'), undefined);
+});
+
+test('Launch preview, explicit notification choice, rejected cross-page edits and escaped errors', async (t) => {
+  const { owner, save, submit, read, vote, path, store } = await fixture(t, 'launch');
+  assert.equal((await owner.post('/updates', { ...save(), extra: 'unsafe' })).status, 400);
+  assert.equal((await owner.post('/updates', { ...save(), binding: '0' })).status, 403);
+  assert.equal((await owner.post('/updates', { ...save(), keys: 'other-key' })).status, 422);
+  const invalid = await submit({ ...save(), en: '<unsafe>' });
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /&lt;unsafe&gt;/u);
+  assert.equal(read().version, 0);
+  assert.equal((await submit({ ...save(), notify: 'no' })).status, 303);
+  assert.match(await (await owner.get(path)).text(), /Confirm preview/u);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.match(await (await owner.get(path)).text(), /Publish revision/u);
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
+  assert.equal(read().live?.candidate.notify, false);
+  assert.equal(store.db.get('SELECT 1 FROM publication_event WHERE notify=1'), undefined);
+});
+
+test('an identical save after publication keeps its original default, and translations are page only', async (t) => {
+  const { owner, save, submit, vote, read, path } = await fixture(t, 'launch');
+  const opening = save();
+  assert.equal((await submit(opening)).status, 303);
+  assert.equal(read().draft?.candidate.notify, true);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
+  assert.equal((await submit(opening)).status, 303);
+  assert.equal(read().version, 3);
+  const next = { ...save(), sourceRevision: '1', change: 'translation', tr: 'Gecikmeleri inceliyoruz.' };
+  assert.equal((await submit(next)).status, 303);
+  assert.equal(read().draft?.candidate.notify, false);
+  const preview = await (await owner.get(path)).text();
+  assert.match(preview, /Changed since r1/u);
+  assert.match(preview, /Translation only/u);
+  assert.match(preview, /Page only/u);
+  assert.equal((await submit({ ...next, notify: 'yes', operation: randomToken(18), version: '4' })).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 422);
+  assert.equal(read().live?.revision, 1);
+});
+
+test('every prepared language requires review before release and incompatible text has a visible API warning', async (t) => {
+  const { owner, reviewer, submit, save, vote, read, path } = await fixture(t);
+  const entry = { ...save(), en: 'A'.repeat(1500), de: 'Verzögerung', fr: 'Retard', es: 'Retraso' };
+  assert.equal((await submit(entry)).status, 303);
+  const preview = await (await owner.get(path)).text();
+  assert.match(preview, /Status API needs review/u);
+  for (const lang of ['en', 'tr', 'es', 'de', 'fr'])
+    assert.match(preview, new RegExp('name="review_' + lang + '"', 'u'));
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 422);
+  const all = { review_es: 'on', review_fr: 'on', review_de: 'on' };
+  assert.equal((await owner.post('/updates', { ...vote('submit'), ...all })).status, 303);
+  assert.equal((await reviewer.post('/updates', { ...vote('approve'), ...all })).status, 303);
+  const old = vote('publish');
+  assert.equal((await submit({ ...entry, version: '3', operation: randomToken(18), es: 'Cambios' })).status, 303);
+  assert.equal((await owner.post('/updates', { ...old, ...all })).status, 412);
+  assert.equal(read().draft?.reviewer, undefined);
+  assert.equal(read().live, undefined);
+});
+
+test('bounded report navigation, scoped revocation and a stable back page', async (t) => {
+  const { owner, reviewer, store, save, submit } = await fixture(t);
+  for (let i = 1; i <= 21; i++)
+    assert.equal((await submit({ ...save(), report: 'r' + i, en: 'Draft ' + i + ' body' })).status, 303);
+  const html = await (await owner.get('/updates?id=p')).text();
+  const next = html.match(/href="(\/updates\?id=p&amp;before=\d+&amp;lang=en)"/u)![1]!.replaceAll('&amp;', '&');
+  assert.doesNotMatch(html, /Draft 1 body/u);
+  assert.equal((await submit({ ...save(), report: 'r22' })).status, 303);
+  const older = await (await owner.get(next)).text();
+  assert.match(older, /Draft 1 body/u);
+  assert.doesNotMatch(older, /Older reports|Draft 2 body/u);
+  store.db.run("DELETE FROM members WHERE page='p' AND principal=?", [reviewer.principal]);
+  assert.equal((await reviewer.get(next)).status, 403);
+  assert.equal((await owner.get('/updates?id=p&before=invalid')).status, 400);
+});

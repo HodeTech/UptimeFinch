@@ -1,3 +1,5 @@
+import { runCalendar } from './editorial/calendar.ts';
+import { editorialCleanup } from './editorial/engine-store.ts';
 import { cleanBrands } from './branding/model.ts';
 import { cleanArchive } from './reader-data/archive.ts';
 import { randomUUID } from 'node:crypto';
@@ -185,6 +187,7 @@ if (monitoring) {
     if (monitoring.regions?.[region] || monitoring.observer?.[region])
       schedule('observer_' + region, 1000, () => observerWork(store, region));
 }
+schedule('maintenance', 1000, () => (runCalendar(store) ? 'advanced' : 'idle'));
 schedule('evaluation', 500, () => evaluateOne(store));
 schedule('staff_signal', 500, () => alertWork(store));
 let turn = 0;
@@ -199,6 +202,7 @@ schedule('monitor_retention', 5000, () => {
 schedule('housekeeping', 60000, () => {
   cleanArchive(store);
   cleanBrands(store);
+  editorialCleanup(store);
   cleanSources(store);
   cleanCases(store);
   store.cleanup();

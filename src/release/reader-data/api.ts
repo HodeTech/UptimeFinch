@@ -38,7 +38,14 @@ function utc(at: number) {
 
 // The packaged page records the latest manual state per service. An
 // announcement has no v1 stage. Never turn one into an incident.
-function current(s: Published, display: Presentation, lang: 'en' | 'tr', stale: boolean, deadline: number) {
+function current(
+  s: Published,
+  display: Presentation,
+  lang: 'en' | 'tr',
+  stale: boolean,
+  deadline: number,
+  now: number
+) {
   const labels = new Map(s.data.components.map((x) => [x.label, x.key]));
   const states = new Map(display.items.map((x) => [x.key, x]));
   const components = s.data.components.map((component) => {
@@ -55,20 +62,25 @@ function current(s: Published, display: Presentation, lang: 'en' | 'tr', stale: 
   const notices = s.items.flatMap((n) => {
     if (n.kind === 'notice') return [];
     const keys = (n.current ?? n.affected ?? [n.service])
-      .filter((label) => !seen.has(label))
+      .filter((label) => n.story || !seen.has(label))
       .map((label) => {
-        seen.add(label);
+        if (!n.story) seen.add(label);
         return labels.get(label);
       });
     if (!keys.length) return [];
     return [
       {
         key: n.report,
-        stage: { incident: 'investigating', maintenance: 'active', resolved: 'resolved' }[n.kind],
+        stage: n.story?.stage ?? { incident: 'investigating', maintenance: 'active', resolved: 'resolved' }[n.kind],
         keys,
         lang,
         text: n.stale?.includes(lang) ? undefined : n.translations[lang],
-        published: utc(n.at),
+        published: utc(n.story?.at ?? n.at),
+        ...(n.story?.next ? { next: utc(n.story.next) } : {}),
+        ...(n.story?.begins !== undefined ? { begins: utc(n.story.begins), ends: utc(n.story.ends!) } : {}),
+        ...(n.story?.impact && n.story.until && now < n.story.until
+          ? { impact: n.story.impact, until: utc(n.story.until) }
+          : {}),
       },
     ];
   });
@@ -101,8 +113,8 @@ function status(c: Context, s: Published, now: number, display: Presentation, la
   const deadline = Math.floor(effective / 1000) * 1000;
   const stale = display.stale || now >= effective || s.data.watermark === null || deadline <= s.data.generated;
   // Both translations must qualify, even on an otherwise cacheable request.
-  current(s, display, lang === 'en' ? 'tr' : 'en', stale, deadline);
-  const result = current(s, display, lang, stale, deadline);
+  current(s, display, lang === 'en' ? 'tr' : 'en', stale, deadline, now);
+  const result = current(s, display, lang, stale, deadline, now);
   c.header('Content-Language', lang);
   const body = JSON.stringify(result);
   const hash = createHash('sha256')

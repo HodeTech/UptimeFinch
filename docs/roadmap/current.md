@@ -6,7 +6,7 @@
 
 **Phase 02 · Complete and merged.** [Both deliveries](../evidence/phase02-monitoring.md#scope-and-reviews) passed two review rounds each. All 21 PR threads are resolved. The PR passed validation and its quality gate. The [Master checks](../evidence/pr-4-remediation.md#merge-and-verification) remain blocked. Live observation, named consumer acceptance and public uptime percentages still require separate evidence.
 
-**In progress · F03-01–02 · Product · 22 December 2026 UTC · `4aa4bc6`.** [Publish customer branding](phase03-branding-and-publishing.md#f03-01--publish-customer-branding) and verify [language control](phase03-branding-and-publishing.md#f03-02--improve-the-visitor-journey-and-language-controls) per [ADR-17](../decisions/17-branding-and-editorial.md). Verify upload rejection, removal of private assets and theme rollback with a cached variant at 320 and 1360 px.
+**In progress · F03-03–05 · Communications · 22 December 2026 UTC · `ac3084f`.** The appearance and language delivery passed two local reviews, 505 tests and the packaged rehearsal. [Maintain one incident timeline](phase03-branding-and-publishing.md#f03-03--maintain-a-multi-service-incident-timeline), bind approvals to reviewed translations and verify rescheduling through a late restart per [ADR-17](../decisions/17-branding-and-editorial.md).
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 

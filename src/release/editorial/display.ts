@@ -1,0 +1,151 @@
+import {
+  EDITORIAL_STAGES,
+  EDITORIAL_REASONS,
+  type EditorialStage,
+  type EditorialReason,
+} from '../../domain/contracts.ts';
+import type { RawState } from '../../domain/m1/index.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import type { Language } from '../public.ts';
+import type { Candidate, Copy } from './types.ts';
+
+export interface Stage {
+  stage: EditorialStage;
+  reason: EditorialReason;
+  change: Candidate['change'];
+  at: number;
+  revision: number;
+  next: number | null;
+  impact?: RawState;
+  until?: number;
+  begins?: number;
+  ends?: number;
+}
+export interface Edition extends Stage {
+  keys: string[];
+  text: Copy;
+}
+function localized(en: string, tr: string, de: string, fr: string, es: string) {
+  return { en, tr, de, fr, es };
+}
+const stages = {
+  investigating: localized('Investigating', 'İnceleniyor', 'Untersuchung', 'Enquête en cours', 'En investigación'),
+  identified: localized(
+    'Cause identified',
+    'Neden belirlendi',
+    'Ursache ermittelt',
+    'Cause identifiée',
+    'Causa identificada'
+  ),
+  monitoring: localized('Monitoring', 'İzleniyor', 'Beobachtung', 'Surveillance', 'En observación'),
+  resolved: localized('Resolved', 'Çözüldü', 'Behoben', 'Résolu', 'Resuelto'),
+  scheduled: localized('Scheduled', 'Planlandı', 'Geplant', 'Planifiée', 'Programado'),
+  active: localized('In progress', 'Devam ediyor', 'In Arbeit', 'En cours', 'En curso'),
+  'awaiting-verification': localized(
+    'Awaiting verification',
+    'Doğrulama bekliyor',
+    'Prüfung ausstehend',
+    'Vérification en attente',
+    'Pendiente de verificación'
+  ),
+  completed: localized('Completed', 'Tamamlandı', 'Abgeschlossen', 'Terminée', 'Completado'),
+  cancelled: localized('Cancelled', 'İptal edildi', 'Abgesagt', 'Annulée', 'Cancelado'),
+};
+const reasons = {
+  'confirmed-impact': localized(
+    'Confirmed impact',
+    'Etki doğrulandı',
+    'Auswirkung bestätigt',
+    'Impact confirmé',
+    'Impacto confirmado'
+  ),
+  'uncertain-impact': localized(
+    'Impact under investigation',
+    'Etki inceleniyor',
+    'Auswirkung wird geprüft',
+    'Impact à vérifier',
+    'Impacto en revisión'
+  ),
+  progress: localized('Progress', 'İlerleme', 'Fortschritt', 'Avancement', 'Progreso'),
+  recovery: localized('Recovery', 'İyileşme', 'Wiederherstellung', 'Rétablissement', 'Recuperación'),
+  correction: localized('Correction', 'Düzeltme', 'Korrektur', 'Correction', 'Corrección'),
+  maintenance: localized('Maintenance', 'Bakım', 'Wartung', 'Maintenance', 'Mantenimiento'),
+};
+const effects = {
+  down: localized('Outage', 'Kesinti', 'Ausfall', 'Panne', 'Interrupción'),
+  degraded: localized('Degraded', 'Performans kaybı', 'Beeinträchtigt', 'Dégradé', 'Degradado'),
+  operational: localized('Operational', 'Çalışıyor', 'Betriebsbereit', 'Opérationnel', 'Operativo'),
+  unknown: localized('Unknown', 'Bilinmiyor', 'Unbekannt', 'Inconnu', 'Desconocido'),
+};
+export const plannedLabel = localized(
+  'Upcoming maintenance',
+  'Planlı bakımlar',
+  'Anstehende Wartungen',
+  'Maintenances à venir',
+  'Próximos mantenimientos'
+);
+export const timelineLabel = localized('Timeline', 'Zaman çizelgesi', 'Verlauf', 'Chronologie', 'Cronología');
+export function stageName(stage: EditorialStage, l: Language) {
+  return stages[stage][l];
+}
+export function validStage(v: Stage) {
+  const time = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n < 8640000000000000;
+  return (
+    !!v &&
+    EDITORIAL_STAGES.includes(v.stage) &&
+    EDITORIAL_REASONS.includes(v.reason) &&
+    ['update', 'analysis', 'translation', 'correction'].includes(v.change) &&
+    Number.isSafeInteger(v.revision) &&
+    v.revision > 0 &&
+    time(v.at) &&
+    (v.next === null || time(v.next)) &&
+    (v.impact === undefined ? v.until === undefined : Object.hasOwn(effects, v.impact) && time(v.until)) &&
+    (v.begins === undefined ? v.ends === undefined : time(v.begins) && time(v.ends) && v.begins < v.ends)
+  );
+}
+export function details(v: Stage, l: Language, now: number, clock: (n: number) => string) {
+  const change =
+    v.change === 'analysis'
+      ? localized(
+          'Post-incident analysis',
+          'Olay sonrası inceleme',
+          'Nachanalyse',
+          'Analyse après incident',
+          'Análisis posterior'
+        )[l]
+      : v.change === 'translation'
+        ? localized('Translation', 'Çeviri', 'Übersetzung', 'Traduction', 'Traducción')[l]
+        : v.change === 'correction'
+          ? reasons.correction[l]
+          : '';
+  const line = [stageName(v.stage, l), change, reasons[v.reason][l]].filter(Boolean);
+  const parts = [`<strong>${[...new Set(line)].join(' · ')}</strong> · ${clock(v.at)}`];
+  if (v.begins !== undefined && v.ends !== undefined) parts.push(`${clock(v.begins)} – ${clock(v.ends)}`);
+  if (v.impact && v.until && v.until > now)
+    parts.push(
+      `${localized('Reported impact until', 'Bildirilen etki bitişi', 'Gemeldete Auswirkung bis', 'Impact signalé jusqu’au', 'Impacto comunicado hasta')[l]} ${clock(v.until)} · ${effects[v.impact][l]}`
+    );
+  if (v.next)
+    parts.push(
+      `${localized('Next update', 'Sonraki güncelleme', 'Nächste Meldung', 'Prochaine mise à jour', 'Próxima actualización')[l]} · ${clock(v.next)}${now > v.next ? ' · ' + localized('Overdue', 'Gecikti', 'Überfällig', 'En retard', 'Atrasada')[l] : ''}`
+    );
+  return `<div class="stage">${parts.map((x) => '<div>' + x + '</div>').join('')}</div>`;
+}
+export function timeline(
+  rows: Edition[],
+  l: Language,
+  now: number,
+  clock: (n: number) => string,
+  labels: Map<string, string>
+) {
+  const parts = rows.map((v) => {
+    const original = v.text[l] ? l : (Object.keys(v.text)[0] as Language | undefined);
+    const message =
+      original === undefined
+        ? ''
+        : `<p lang="${original}">${original === l ? '' : '<strong>' + original.toUpperCase() + '</strong> · '}${esc(v.text[original]!)}</p>`;
+    return `<li>${details(v, l, now, clock)}<div>${v.keys.map((k) => esc(labels.get(k) ?? '')).join(' · ')}</div>${message}</li>`;
+  });
+  return `<h2 id="timeline" class="heading">${timelineLabel[l]}</h2><ol class="timeline" reversed>${parts.join('')}</ol>`;
+}

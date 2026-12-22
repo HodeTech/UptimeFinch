@@ -1,3 +1,4 @@
+import { deliveryState } from './editorial/bridge.ts';
 import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
 import { advanceTranslation, editorialNotice, editorialPage } from './reader-data/archive-editor.ts';
@@ -233,14 +234,20 @@ function timeline(
       .map(
         (n) =>
           `<section><small>${date(n.at)}</small><h3>${esc(n.affected?.join(' · ') ?? n.service)} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${
-            write
-              ? `<details><summary>${tr('Correct or translate', 'Düzelt veya çevir')} · ${Object.keys(n.translations)
-                  .map((k) => k.toUpperCase())
-                  .join(
-                    ' · '
-                  )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>`
-              : ''
-          }${canWithdraw ? withdrawalForm(c, user, r, claim, n) : ''}</section>`
+            write && n.workflow
+              ? link(
+                  c,
+                  '/updates?id=' + encodeURIComponent(r.id) + '&report=' + encodeURIComponent(n.workflow),
+                  tr('Open timeline', 'Zaman çizelgesini aç')
+                )
+              : write
+                ? `<details><summary>${tr('Correct or translate', 'Düzelt veya çevir')} · ${Object.keys(n.translations)
+                    .map((k) => k.toUpperCase())
+                    .join(
+                      ' · '
+                    )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>`
+                : ''
+          }${canWithdraw && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : ''}</section>`
       )
       .join('') +
     '</div></div>'
@@ -385,6 +392,10 @@ function saveNotice(
     const changed = settings.languages.some(
       (l) => values[l] !== prior.translations[l] || (prior.stale?.includes(l) && !stale.has(l))
     );
+    if (correction && !notify) {
+      const status = deliveryState(store, id, prior.id);
+      if (status.pending || status.uncertain) reject('delivery', 409);
+    }
     if (correction) approvePublication(store, id, prior.id, actor, notify);
     else if (changed) advanceTranslation(store, id, prior.id);
     db.run('UPDATE notices SET translations=?,stale=?,edited=? WHERE page=? AND id=?', [
@@ -477,10 +488,7 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
       .every((n) => s.services.includes(n.service))
   )
     reject('history');
-  const retained = new Set(
-    catalog.filter((x) => s.services.includes(x.label))
-      .map((x) => x.publicKey)
-  );
+  const retained = new Set(catalog.filter((x) => s.services.includes(x.label)).map((x) => x.publicKey));
   if (
     registrations(store, id, binding, store.now).some(
       (r) => retained.has(r.key) && r.dependsOn.some((key) => !retained.has(key))
@@ -488,8 +496,7 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   )
     reject('dependencies');
   synchronize(store, id, s.services);
-  if (JSON.stringify(s.services) !== JSON.stringify(previous.services))
-    changedCatalog(store, id, binding, s.languages);
+  if (JSON.stringify(s.services) !== JSON.stringify(previous.services)) changedCatalog(store, id, binding, s.languages);
   db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
 }
 
@@ -624,6 +631,13 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
         'Her seferinde tek bir açık olay veya bakımı sonlandırın. Yalnızca o bildirime ait hizmetleri seçin.'
       ),
       action === 'correct' ? 'notify' : 'service',
+    ];
+  if (key === 'delivery')
+    return [
+      tr(
+        'Delivery is still pending or uncertain. Wait for reconciliation before correcting without notification.',
+        'Gönderim sürüyor veya sonucu belirsiz. Bildirimsiz düzeltme için gönderimin netleşmesini bekleyin.'
+      ),
     ];
   if (key === 'paused')
     return [
@@ -885,7 +899,8 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
         if (live && role !== 'viewer') {
           const help = contract.plan === 'launch' ? '' : pollingExample(lang(c));
-          content = statusReadiness(lang(c), s.languages, current) + help + content;
+          const tools = `<div class="row">${link(c, '/updates?id=' + encodeURIComponent(r.id), tr('Incidents and maintenance', 'Olaylar ve bakım'), true)}${contract.plan === 'launch' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</div>`;
+          content = tools + statusReadiness(lang(c), s.languages, current) + help + content;
         }
       }
     }
@@ -953,6 +968,8 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         )
           reject('projection', 409);
         if (String(r.version) !== field(f, 'version')) reject('version', 409);
+        if (action === 'correct' || (action === 'withdraw' && contract.until > store.now && authorized(store, r)))
+          check(!db.get('SELECT 1 FROM editorial_report WHERE page=? AND notice=?', [id, field(f, 'notice')]), 409);
         if (action === 'withdraw') {
           withdrawReport(store, id, r.host, user.id, field(f, 'operation'), Number(field(f, 'notice')));
           return 'updates';
@@ -960,6 +977,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         let target = 'updates';
         if (action === 'publish' || action === 'correct') {
           saveNotice(store, user.id, id, f, settings, action);
+          frontPage(store, id, contract.plan);
         } else {
           check(role === 'owner', 403);
           if (action === 'rename') {

@@ -1,4 +1,6 @@
 import { preferredLanguage } from '../lib/language.ts';
+import { details, plannedLabel, validStage, type Edition } from './editorial/display.ts';
+import { readThread } from './editorial/timeline.ts';
 import { readVariant } from './branding/variant.ts';
 import { serviceLabel, serviceList } from './reader-data/display.ts';
 import { copy } from './reader-data/history-copy.ts';
@@ -35,6 +37,8 @@ export interface Setup {
   color: keyof typeof colors;
 }
 export interface Notice {
+  workflow?: string | null;
+  story?: import('./editorial/display.ts').Stage;
   report?: string;
   event?: string;
   revision?: number;
@@ -310,6 +314,8 @@ const readerCss = `
  .calendar{margin-top:.3rem}
  .calendar a{display:block;border-top:1px solid #e3e9e5;padding:.6rem 0;text-decoration:none}
  .calendar a:hover{text-decoration:underline}
+ .stage{display:grid;gap:.4rem;padding-block:.7rem;line-height:1.5;font-size:.93rem}
+ .timeline{padding-inline-start:1.65rem}.timeline li{background:white;border-left:3px solid var(--accent);padding:.55rem 1rem;margin-bottom:.9rem;line-height:1.55}.timeline p{white-space:pre-wrap}
  article{scroll-margin:1rem;margin-bottom:.8rem;border-left:3px solid var(--tone)}
  article:target{outline:2px solid var(--accent);outline-offset:2px}
  .meta{margin-bottom:.65rem}
@@ -354,7 +360,14 @@ function groupReports(s: Snapshot) {
   const entries = new Map<string, Notice[]>();
   for (const n of s.items) {
     for (const label of n.affected ?? [n.service]) {
-      if (n.kind !== 'notice' && (!n.current || n.current.includes(label)) && !latest.has(label)) latest.set(label, n);
+      const prior = latest.get(label);
+      if (
+        n.story?.stage !== 'scheduled' &&
+        n.kind !== 'notice' &&
+        (!n.current || n.current.includes(label)) &&
+        (!prior || (n.current && kinds.indexOf(n.kind) < kinds.indexOf(prior.kind)))
+      )
+        latest.set(label, n);
       if (!entries.has(label)) entries.set(label, []);
       entries.get(label)!.push(n);
     }
@@ -365,7 +378,7 @@ function groupReports(s: Snapshot) {
   );
   const active = latest.get(ordered[0]!);
   const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
-  const first = lead ?? s.items[0];
+  const first = lead ?? s.items.find((n) => n.story?.stage !== 'scheduled');
   const affected = ordered.filter((name) => priority(name) < 2 && latest.get(name) !== lead);
   return { ordered, latest, entries, lead, first, affected };
 }
@@ -392,7 +405,7 @@ function manualContext(l: Language, measured: boolean) {
   const hint = measured ? '' : '<small class="context">' + description[l][0] + '</small>';
   return hint + activityKey(l, measured);
 }
-function renderReports(s: Snapshot, l: Language, monitored: string) {
+function renderReports(s: Snapshot, l: Language, monitored: string, now: number) {
   const w = words[l],
     h = headings[l],
     date = dates.get(l)!.format;
@@ -441,16 +454,24 @@ function renderReports(s: Snapshot, l: Language, monitored: string) {
   });
   const archived = new Set(s.data?.reports.map((r) => r.id));
   const report = (n: Notice) => {
-    const names = n === lead ? ordered.filter((name) => latest.get(name) === lead) : (n.affected ?? [n.service]);
+    const names =
+      n === lead && !n.story ? ordered.filter((name) => latest.get(name) === lead) : (n.affected ?? [n.service]);
     const open = n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance');
     const link =
-      n.report && s.data && (archived.has(n.report) || open)
+      n.report && s.data && (archived.has(n.report) || open || n.story)
         ? ` · <a href="/history?lang=${l}&amp;report=${esc(n.report)}">${text.permalink}</a>`
         : '';
-    return `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(names.map(display).join(' · '))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
+    return `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(names.map(display).join(' · '))}</h3>${tag(n)}</div>${n.story ? details(n.story, l, now, time) : ''}<p>${esc(n.translations[l]!)}</p>
       <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}${link}</small></article>`;
   };
-  const remaining = s.items.filter((n) => n !== lead);
+  const upcoming = s.items
+    .filter((n) => n.story?.stage === 'scheduled')
+    .sort((a, b) => a.story!.begins! - b.story!.begins!);
+  const planned = upcoming.length
+    ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
+    : '';
+  const current = s.items.filter((n) => n !== lead && n.story && n.story.stage !== 'scheduled' && n.current?.length);
+  const remaining = s.items.filter((n) => n !== lead && !upcoming.includes(n) && !current.includes(n));
   const published = first?.at;
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
@@ -464,8 +485,8 @@ function renderReports(s: Snapshot, l: Language, monitored: string) {
     : '';
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
-    ${highlight}
-    ${monitored}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
+    ${highlight}${current.map(report).join('')}
+    ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
 }
 function identityMark(s: Snapshot) {
@@ -516,11 +537,11 @@ export function renderSnapshot(
     .join('');
   const title = l === 'tr' ? esc(s.title) + ' hizmet durumu' : esc(s.title) + ' · ' + w[0];
   const monitored = s.data && !archive ? measurements(s as Published, l, present(s as Published, now), now) : '';
-  const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored)}`;
+  const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
-    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${s.items.length ? `<a href="${home}#updates">${w[1]}</a>` : ''}${nav}${subscribe}</nav>
+    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${s.items.some((n) => n.story?.stage !== 'scheduled') ? `<a href="${home}#updates">${w[1]}</a>` : s.items.length ? `<a href="${home}#planned">${plannedLabel[l]}</a>` : ''}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1">${body}</main>
     ${footer(s, l)}</body></html>`;
@@ -549,6 +570,7 @@ function validItems(s: Snapshot) {
     s.items.every(
       (n, i) =>
         orderedNotice(s, n, i) &&
+        (!n.story || (validStage(n.story) && n.story.at === n.edited)) &&
         (!n.stale || (Array.isArray(n.stale) && n.stale.every((code) => !s.languages.includes(code)))) &&
         kinds.includes(n.kind) &&
         s.services.includes(n.service) &&
@@ -775,11 +797,11 @@ function renderHome(s: Snapshot, l: Language, now: number): Rendered {
   const refresh = Math.min(...deadlines.filter((n) => n > now));
   return { html, refresh, tag: '"' + hash + '"', rendered: now, reusable };
 }
-function html(c: Context, projection: Projection, s: Snapshot, l: Language, now: number) {
+function html(c: Context, projection: Projection, s: Snapshot, l: Language, now: number, rows?: Edition[]) {
   c.header('Content-Language', l);
   if (c.req.path === '/history') {
     if (!s.data) return htmlError(c, l, 404);
-    const result = history(s as Published, l, now, new URL(c.req.url).searchParams);
+    const result = history(s as Published, l, now, new URL(c.req.url).searchParams, rows);
     return c.html(renderSnapshot(s, l, now, result), result.status);
   }
   const key = l + Number(s.subscribe);
@@ -796,7 +818,14 @@ function html(c: Context, projection: Projection, s: Snapshot, l: Language, now:
   return c.html(view.html);
 }
 
-function serve(c: Context, p: Projection, now: number, json: boolean, subscriberReady: () => boolean) {
+function serve(
+  c: Context,
+  p: Projection,
+  now: number,
+  json: boolean,
+  subscriberReady: () => boolean,
+  rows?: Edition[]
+) {
   const { snapshot } = p;
   const l = languageFor(c, snapshot);
   if (snapshot.expires <= now || (snapshot.data && snapshot.data.generated > now))
@@ -806,7 +835,7 @@ function serve(c: Context, p: Projection, now: number, json: boolean, subscriber
     if (!s.data) return apiError(c, 503);
     return api(c, s as Published, now, present(s as Published, now));
   }
-  return html(c, p, { ...s, subscribe: !!s.subscribe && subscriberReady() }, l, now);
+  return html(c, p, { ...s, subscribe: !!s.subscribe && subscriberReady() }, l, now, rows);
 }
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[], subscriberReady = () => true) {
   const app = new Hono();
@@ -913,7 +942,20 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     c.header('Vary', 'Accept-Language');
     try {
       const projection = await load(host);
-      return serve(c, projection, clock(), json, subscriberReady);
+      const s = projection.snapshot;
+      const report = c.req.query('report');
+      let rows: Edition[] | undefined;
+      if (
+        c.req.path === '/history' &&
+        s.data?.threads &&
+        report &&
+        /^r[a-f0-9]{32}$/u.test(report) &&
+        s.data.threads[report]
+      ) {
+        rows = await readThread(directory, s as Published, report, Number(c.req.query('part') ?? 0));
+        if ((await load(host)).snapshot !== s) return htmlError(c, languageFor(c), 503);
+      }
+      return serve(c, projection, clock(), json, subscriberReady, rows);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         if (!hosts) return json ? apiError(c, 404) : c.notFound();

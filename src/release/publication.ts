@@ -1,4 +1,5 @@
 import { projection, windowDays } from './reader-data/projection.ts';
+import { metadata, projectThreads } from './editorial/project.ts';
 import { publicLabels } from './branding/locale-data.ts';
 import { presentBrand, recordVisibleBrand } from './branding/model.ts';
 import { verifyLogo } from './branding/files.ts';
@@ -165,26 +166,33 @@ export function messages(store: Store, id: string): Notice[] {
         stale: string;
         affected: string;
         current: string;
+        candidate?: string;
+        edition: number;
       }
     >(
       `WITH latest AS MATERIALIZED (SELECT a.publicKey,s.notice
        FROM service a JOIN page_identity i USING(page) JOIN archive_state s USING(page,binding,publicKey)
        WHERE a.page=? AND a.retiredAt IS NULL),
       chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
-       UNION SELECT notice FROM latest)
+       UNION SELECT notice FROM latest
+       UNION SELECT notice FROM editorial_event JOIN page_identity USING(page,binding) WHERE page=? AND head=1 AND active=1
+       UNION SELECT notice FROM (SELECT notice FROM editorial_event JOIN page_identity USING(page,binding) WHERE page=? AND head=1 ORDER BY seq DESC LIMIT 30))
       SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,c.event,c.revision,
-        c.revision>c.membershipChanges+1 AS wasCorrected,json_group_array(a.label) affected,
-        json_group_array(a.label) FILTER (WHERE l.notice=n.id) current
+        t.candidate,t.revision edition,CASE WHEN t.notice IS NULL THEN c.revision>c.membershipChanges+1 ELSE json_extract(t.candidate,'$.change')='correction' END AS wasCorrected,json_group_array(a.label) affected,
+        json_group_array(a.label) FILTER (WHERE l.notice=n.id OR t.active=1) current
       FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id
       CROSS JOIN current_archive c ON c.page=n.page AND c.notice=n.id
       CROSS JOIN notice_scope s ON s.page=n.page AND s.notice=n.id
       CROSS JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey AND a.retiredAt IS NULL
       LEFT JOIN latest l ON l.publicKey=a.publicKey
+      LEFT JOIN editorial_event t ON t.page=c.page AND t.binding=c.binding AND t.notice=n.id AND t.head=1
+      WHERE t.notice IS NULL OR s.publicKey IN (SELECT value FROM json_each(t.candidate,'$.keys'))
       GROUP BY n.id ORDER BY n.id DESC`,
-      [id, id, id]
+      [id, id, id, id, id]
     )
-    .map((r) => ({
+    .map(({ candidate, edition, ...r }) => ({
       ...r,
+      ...(candidate ? { story: metadata(JSON.parse(candidate), r.edited, edition) } : {}),
       current: JSON.parse(r.current),
       affected: JSON.parse(r.affected),
       stale: JSON.parse(r.stale),
@@ -194,9 +202,15 @@ export function messages(store: Store, id: string): Notice[] {
 export function frontPage(store: Store, page: string, plan: Plan) {
   const days = windowDays(store, page, identity(store, page).binding, plan);
   const firstDay = (Math.floor(store.now / day) - days + 1) * day;
-  return messages(store, page).filter(
-    (n) => n.at >= firstDay || ((n.current?.length ?? 0) > 0 && (n.kind === 'incident' || n.kind === 'maintenance'))
-  );
+  const items = messages(store, page);
+  const required = items.filter((n) => n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance'));
+  check(required.length <= 80, 409);
+  const selected = new Set(required.map((n) => n.id));
+  for (const n of items.toSorted((a, b) => (b.story?.at ?? b.at) - (a.story?.at ?? a.at) || b.id - a.id)) {
+    if (selected.size >= 80) break;
+    if ((n.story?.at ?? n.at) >= firstDay) selected.add(n.id);
+  }
+  return items.filter((n) => selected.has(n.id));
 }
 export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
@@ -286,6 +300,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     .map((x) => x.seq);
   payload.labels = publicLabels(store, row.id, id.binding);
   presentBrand(store, row, { ...s, plan: contract.plan }, payload, dir);
+  projectThreads(store, row.id, payload, dir);
   check(validSnapshot(payload, row.host), 503);
   const value = JSON.stringify(detach(dir, payload));
   check(Buffer.byteLength(value) <= 4194304, 503);
@@ -405,7 +420,12 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         ]);
     });
     const saved = JSON.parse(entry.payload) as Snapshot;
-    prune(dir, row.host, saved.data?.blocks ?? [], saved.brand?.logo);
+    prune(
+      dir,
+      row.host,
+      [...(saved.data?.blocks ?? []), ...Object.values(saved.data?.threads ?? {}).flat()],
+      saved.brand?.logo
+    );
   } finally {
     rmSync(temp, { force: true });
   }

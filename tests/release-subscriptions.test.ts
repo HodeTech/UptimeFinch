@@ -370,6 +370,20 @@ test('frozen audience, localized handoff, correction, independent removal under 
   const posted = await publish(env, 'a', { affected: 'API' });
   assert.equal(fanout(store), 1);
   assert.equal((await env.owner.post('/manage', posted)).status, 303);
+  const silent = {
+    ...posted,
+    text_en: 'Replaced',
+    confirm_tr: 'on',
+    confirm_de: 'on',
+    confirm_fr: 'on',
+    confirm_es: 'on',
+    action: 'correct',
+    notice: '3',
+    operation: randomToken(18),
+    version: String(Number(posted.version) + 1),
+  };
+  Reflect.deleteProperty(silent, 'notify');
+  assert.equal((await env.owner.post('/manage', silent)).status, 409);
   assert.equal(fanout(store), 0);
   assert.equal(await env.pump(), 'submitted');
   const mail = env.sent.at(-1)!;

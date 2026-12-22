@@ -1,0 +1,255 @@
+import { randomBytes } from 'node:crypto';
+import type { Context, Hono } from 'hono';
+import { isContractId } from '../../domain/contracts.ts';
+import { randomToken } from '../../lib/crypto.ts';
+import { AppError } from '../../lib/errors.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import { account, body, check, field, link, page, t, url, type Store, type Actor } from '../core.ts';
+import { date } from '../setup.ts';
+import { locales } from '../public.ts';
+import { execute, getReport, listReports, scope } from './engine.ts';
+import { candidateFrom, editFields, editForm, isWork, labels, type Scope } from './portal-form.ts';
+import { review, path, status, summary } from './portal-review.ts';
+import type { Action, Candidate, Command, Report } from './types.ts';
+
+function header(c: Context, user: Actor, state: Scope, index = false) {
+  const tr = t(c),
+    { role, r, s } = state;
+  const grant =
+    role === 'owner'
+      ? tr('Owner', 'Sahip')
+      : role === 'editor'
+        ? tr('Publisher', 'Yayıncı')
+        : tr('Responder', 'Müdahale sorumlusu');
+  return `<div class="workspace-meta">${link(c, '/page?id=' + encodeURIComponent(r.id), r.host)}<small>${esc(user.email)} · ${grant}</small></div>
+ <nav class="row workspace-tabs" aria-label="${tr('Publishing', 'Yayın')}">
+ ${link(c, path(r.id), tr('All reports', 'Tüm kayıtlar'))}
+ ${
+   index
+     ? `<a id="new-incident" href="${esc(url(c, path(r.id) + '&new=incident'))}">${tr('New incident', 'Yeni olay')}</a>
+ <a id="new-maintenance" href="${esc(url(c, path(r.id) + '&new=maintenance'))}">${tr('Schedule maintenance', 'Bakım planla')}</a>`
+     : ''
+ }
+ ${s.plan === 'launch' || role === 'responder' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</nav>`;
+}
+function indexView(c: Context, store: Store, user: Actor, state: Scope) {
+  const tr = t(c),
+    id = state.r.id;
+  const before = c.req.query('before');
+  check(!before || (/^\d+$/u.test(before) && Number.isSafeInteger(Number(before))), 400);
+  const rows = listReports(store, id, state.binding, before ? Number(before) : undefined);
+  const cards = rows
+    .slice(0, 20)
+    .map((r) => {
+      const entry = r.draft ?? r.live;
+      const title = entry ? labels(c).stage[entry.candidate.stage] : tr('Report', 'Kayıt');
+      const detail = entry && !r.withdrawn ? entry.candidate.text[state.s.primary] : '';
+      return `<article class="record"><div><h3>${link(c, path(id, r.report), title + ' · v' + r.version)}</h3>
+ ${detail ? `<p class="editorial-snippet">${esc(detail)}</p>` : ''}
+ <small>${entry ? date(entry.at) : esc(r.report)}</small></div><span class="tag">${status(c, r)}</span></article>`;
+    })
+    .join('');
+  const older =
+    rows.length > 20 ? link(c, path(id) + '&before=' + rows[19]!.id, tr('Older reports', 'Önceki kayıtlar')) : '';
+  return c.html(
+    page(
+      c,
+      'management',
+      tr('Incident and maintenance reports', 'Olay ve bakım kayıtları'),
+      header(c, user, state, true) +
+        `<section><h2>${tr('Reports and saved drafts', 'Kayıtlar ve kayıtlı taslaklar')}</h2>
+ <p>${tr('Resume a saved draft here after signing in. Subscribers receive no email while delivery is paused.', 'Tekrar giriş yaptıktan sonra kayıtlı taslağa buradan devam edebilirsiniz. Gönderim duraklatıldığı için abonelere e-posta gitmez.')}</p>
+ ${cards || `<p>${tr('No reports here yet. Start an incident or schedule maintenance.', 'Henüz kayıt yok. Olay başlatın veya bakım planlayın.')}</p>`}${older}</section>`,
+      user
+    )
+  );
+}
+function issue(c: Context, code: number, key: string) {
+  const tr = t(c);
+  if (code === 412)
+    return tr(
+      'This version changed. Compare the saved revision below before continuing.',
+      'Bu sürüm değişti. Devam etmeden önce aşağıdaki kayıtlı sürümle karşılaştırın.'
+    );
+  if (code === 409)
+    return tr(
+      'This change conflicts with the current stage, approval or delivery. Check the latest revision and outstanding notifications.',
+      'Değişiklik mevcut aşama, onay veya gönderimle çakışıyor. Son sürümü ve bekleyen bildirimleri kontrol edin.'
+    );
+  if (code === 429)
+    return tr(
+      'Too many changes. Wait a minute before trying again.',
+      'Çok fazla değişiklik. Tekrar denemeden önce bir dakika bekleyin.'
+    );
+  if (['zone', 'start', 'end', 'startOffset', 'endOffset', 'interval'].includes(key))
+    return tr(
+      'Check the zone, local dates and UTC offsets. Choose an existing time, specify the offset for repeated hours and end after the start.',
+      'Saat dilimini, yerel tarihleri ve UTC farklarını kontrol edin. Geçerli bir saat seçin, tekrarlanan saatlerin farkını belirtin ve bitişi başlangıçtan sonraya ayarlayın.'
+    );
+  if (key === 'reason')
+    return tr(
+      'Choose confirmed impact for a known outage. Use possible impact only while investigating.',
+      'Bilinen kesintide doğrulanmış etkiyi seçin. Olası etkiyi yalnızca inceleme sırasında kullanın.'
+    );
+  if (key === 'next') return tr('Choose a future UTC update time.', 'İleri bir UTC güncelleme saati seçin.');
+  if (key === 'until')
+    return tr(
+      'Choose an impact and expiry within the next 60 minutes, or clear both.',
+      'Etki ve sonraki 60 dakika içinde bir bitiş saati seçin ya da ikisini de temizleyin.'
+    );
+  if (key === 'keys') return tr('Select at least one current service.', 'En az bir geçerli hizmet seçin.');
+  if (key === 'verified')
+    return tr(
+      'Record responder verification before proceeding.',
+      'Devam etmeden önce müdahale sorumlusunun doğrulamasını kaydedin.'
+    );
+  if (key === 'notify')
+    return tr(
+      'Check your notification decision. Translations must keep the original primary text, scope and timing and use page only.',
+      'Bildirim kararını kontrol edin. Çevirilerde ana metin, kapsam ve zaman aynı kalmalı, yalnızca sayfa seçilmelidir.'
+    );
+  if (key === 'text' || locales.some((l) => l === key))
+    return tr(
+      'Check every enabled language for complete plain text without links.',
+      'Etkin tüm dillerde metinlerin eksiksiz, düz ve bağlantısız olduğunu doğrulayın.'
+    );
+  return tr(
+    'Check the stage, reason and required confirmations. Save edits as a new draft before review.',
+    'Aşamayı, gerekçeyi ve gerekli onayları kontrol edin. İnceleme öncesinde değişiklikleri yeni bir taslak olarak kaydedin.'
+  );
+}
+function detail(
+  c: Context,
+  store: Store,
+  user: Actor,
+  state: Scope,
+  r: Report,
+  edit: boolean,
+  work: boolean,
+  f?: URLSearchParams,
+  error?: AppError
+) {
+  const tr = t(c);
+  const key = String(error?.detail?.key ?? '').replace(/^text_/u, '');
+  const stale = !!error && ([409, 412].includes(error.status) || r.version !== Number(f?.get('version')));
+  const notice = error
+    ? `<p id="field-error" role="alert" tabindex="-1" autofocus>${issue(c, error.status, key)}</p>`
+    : '';
+  const content = r.withdrawn
+    ? `<section><h2>${tr('Withdrawn', 'Geri çekildi')}</h2><p>${tr('All copies are restricted. Check the public page and reconcile previous deliveries.', 'Tüm kopyalar kısıtlandı. Herkese açık sayfayı ve önceki gönderimleri kontrol edin.')}</p></section>`
+    : edit
+      ? (stale && (r.draft || r.live)
+          ? `<section><h2>${tr('Latest saved revision', 'Son kayıtlı sürüm')}</h2>${summary(c, state, (r.draft ?? r.live)!)}</section>`
+          : '') + editForm(c, store, user, state, r, work, f, key, stale)
+      : review(c, store, user, state, r, f);
+  return c.html(
+    page(
+      c,
+      'management',
+      edit ? tr('Prepare an update', 'Duyuru hazırla') : tr('Review and publish', 'İncele ve yayımla'),
+      header(c, user, state) + notice + content,
+      user
+    ),
+    (error?.status ?? 200) as 200
+  );
+}
+
+function parseFields(f: URLSearchParams, action: Action, editing: boolean) {
+  const fields = ['csrf', 'id', 'binding', 'version', 'report', 'operation', 'action'];
+  if (editing) fields.push(...editFields);
+  else if (['submit', 'approve', 'publish'].includes(action))
+    fields.push('confirm', ...locales.map((l) => 'review_' + l), ...(action === 'submit' ? ['note'] : []));
+  else fields.push('note', 'confirm');
+  for (const name of f.keys()) {
+    check(fields.includes(name), 400);
+    if (name !== 'keys') field(f, name);
+  }
+  check(/^\d+$/u.test(field(f, 'version')) && Number.isSafeInteger(Number(field(f, 'version'))), 400);
+}
+// A replay after publication must produce exactly the original notification
+// choice. Use the original source revision even if another update is live.
+function policyBaseline(store: Store, r: Report, f: URLSearchParams): Candidate | undefined {
+  if (Number(field(f, 'version')) === r.version) return r.live?.candidate;
+  const source = field(f, 'sourceRevision');
+  if (!source || field(f, 'notify') !== 'policy') return;
+  const previous = store.db.get<{ candidate: string }>(
+    `SELECT json_extract(entry,'$.candidate') candidate FROM editorial_revision
+  WHERE page=? AND binding=? AND report=? AND revision=? AND state='published' AND entry IS NOT NULL`,
+    [r.page, r.binding, r.report, source]
+  );
+  return previous ? JSON.parse(previous.candidate) : undefined;
+}
+function command(store: Store, r: Report, f: URLSearchParams, action: Action, apply: boolean, state: Scope): Command {
+  const cmd: Command = {
+    action,
+    page: r.page,
+    report: r.report,
+    operation: field(f, 'operation'),
+    version: Number(field(f, 'version')),
+  };
+  if (action === 'save') cmd.candidate = candidateFrom(store, r, f, apply, policyBaseline(store, r, f));
+  else {
+    if (cmd.version === r.version && ['submit', 'approve', 'publish'].includes(action)) {
+      const text = r.draft?.candidate.text;
+      for (const l of locales) if (state.s.languages.includes(l) || text?.[l]) check(field(f, 'review_' + l) === 'on');
+    }
+    if (['submit', 'approve', 'publish', 'withdraw'].includes(action)) check(field(f, 'confirm') === 'on');
+    if (field(f, 'confirm') === 'on') cmd.confirm = true;
+    if (field(f, 'note').trim()) cmd.reason = field(f, 'note').trim();
+  }
+  return cmd;
+}
+
+export function editorialRoutes(management: Hono, store: Store) {
+  management.get('/updates', (c) => {
+    const user = account(c, store, 'management');
+    const id = c.req.query('id') ?? '';
+    const state = scope(store, id, user);
+    const report = c.req.query('report'),
+      kind = c.req.query('new');
+    if (!report && !kind) return indexView(c, store, user, state);
+    check(!kind || (!report && ['incident', 'maintenance'].includes(kind)), 400);
+    const key = report ?? 'r' + randomBytes(16).toString('hex');
+    check(isContractId(key), 400);
+    const r = getReport(store, id, state.binding, key);
+    check(kind || r.version, 404);
+    const entry = r.draft ?? r.live;
+    return detail(
+      c,
+      store,
+      user,
+      state,
+      r,
+      !!kind || c.req.query('edit') === '1',
+      entry ? isWork(entry.candidate.stage) : kind === 'maintenance'
+    );
+  });
+  management.post('/updates', async (c) => {
+    const f = await body(c, 80 * 1024);
+    const user = account(c, store, 'management', f);
+    const id = field(f, 'id'),
+      report = field(f, 'report');
+    const state = scope(store, id, user);
+    check(field(f, 'binding') === String(state.binding), 403);
+    check(isContractId(report), 400);
+    const apply = field(f, 'action') === 'apply';
+    const action = (apply ? 'save' : field(f, 'action')) as Action;
+    check(['save', 'submit', 'approve', 'return', 'reject', 'cancel', 'publish', 'withdraw'].includes(action), 400);
+    const editing = action === 'save';
+    parseFields(f, action, editing);
+    const json = editing && !apply && c.req.header('accept') === 'application/json';
+    const r = getReport(store, id, state.binding, report);
+    try {
+      const receipt = execute(store, user, command(store, r, f, action, apply, state));
+      const target = path(id, receipt.report);
+      if (json)
+        return c.json({ version: receipt.version, operation: randomToken(18), location: url(c, target + '&edit=1') });
+      return c.redirect(url(c, target), 303);
+    } catch (error) {
+      if (!(error instanceof AppError) || ![409, 412, 422, 429].includes(error.status)) throw error;
+      if (error.status === 429) c.header('Retry-After', '60');
+      if (json) return c.json({ error: error.code }, error.status as 422);
+      return detail(c, store, user, state, r, editing, isWork(field(f, 'stage')), f, error);
+    }
+  });
+}

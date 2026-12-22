@@ -28,7 +28,7 @@ def copy_and_verify(source, dest):
     migrations = dest.execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
-                (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance")]
+                (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications")]
     if len(migrations) < 3 or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -49,6 +49,10 @@ def copy_and_verify(source, dest):
         required.update({"monitoring_attempt", "case_link", "source_version"})
     if len(migrations) >= 10:
         required.update({"brand_asset", "brand_revision", "brand_preview", "brand_receipt", "brand_visible", "page_locale", "locale_receipt", "locale_hold"})
+    if len(migrations) >= 11:
+        required.update({"editorial_event", "editorial_report", "editorial_revision", "editorial_decision",
+                         "editorial_receipt", "editorial_attempt", "editorial_grant", "editorial_template",
+                         "template_receipt", "maintenance_job"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables:
         raise ValueError("Database is under recovery hold")

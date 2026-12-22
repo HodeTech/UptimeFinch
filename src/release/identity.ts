@@ -129,7 +129,9 @@ export function approvePublication(
   eventId: number,
   actor: string,
   notify: boolean,
-  keys?: string[]
+  keys?: string[],
+  timeline?: 'incident' | 'maintenance',
+  approvedAt = store.now
 ) {
   const { db } = store;
   const { binding, allocated } = identity(store, page);
@@ -138,12 +140,14 @@ export function approvePublication(
     [page, eventId]
   );
   const { kind } = db.get<{ kind: Kind }>('SELECT kind FROM notices WHERE page=? AND id=?', [page, eventId])!;
-  const scope = prior?.scope ?? JSON.stringify(keys);
-  if (!prior)
+  const scope = timeline ? JSON.stringify(keys) : (prior?.scope ?? JSON.stringify(keys));
+  if (timeline) {
+    for (const key of keys!) db.run('INSERT OR IGNORE INTO notice_scope VALUES(?,?,?,0)', [page, eventId, key]);
+  } else if (!prior)
     for (const key of keys!)
       db.run('INSERT INTO notice_scope VALUES(?,?,?,?)', [page, eventId, key, Number(kind !== 'notice')]);
   let source = prior;
-  if (kind === 'resolved' && !prior) {
+  if (!timeline && kind === 'resolved' && !prior) {
     // A correction changes copy. The original notice order determines which report is active.
     const reports = db.all<PublicationEvent>(
       `SELECT e.* FROM json_each(?) k CROSS JOIN publication_event e
@@ -163,7 +167,7 @@ export function approvePublication(
     notify &&
     prior &&
     (prior.binding !== binding ||
-      (kind === 'resolved' && prior.report === eventId) ||
+      (!timeline && kind === 'resolved' && prior.report === eventId) ||
       db.get('SELECT 1 FROM publication_event WHERE page=? AND eventId IN (?,?) AND revision=1 AND binding<>?', [
         page,
         eventId,
@@ -173,7 +177,7 @@ export function approvePublication(
   )
     throw new AppError(422, 'invalid', 'No current report', { detail: { key: 'report' } });
   const report = source?.report ?? eventId;
-  const category = source?.category ?? (kind === 'maintenance' ? 'maintenance' : 'incident');
+  const category = timeline ?? source?.category ?? (kind === 'maintenance' ? 'maintenance' : 'incident');
   db.run('UPDATE page_identity SET allocated=allocated+1 WHERE page=?', [page]);
   db.run(
     `INSERT INTO publication_event(page,eventId,revision,binding,seq,approvedAt,actor,scope,kind,report,category,notify)
@@ -184,7 +188,7 @@ export function approvePublication(
       (prior?.revision ?? 0) + 1,
       binding,
       allocated + 1,
-      store.now,
+      approvedAt,
       actor,
       scope,
       kind,

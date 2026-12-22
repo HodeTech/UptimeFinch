@@ -1,3 +1,6 @@
+import { editorialRoutes } from './editorial/portal.ts';
+import { apiRoutes } from './editorial/api.ts';
+import { templateRoutes } from './editorial/templates.ts';
 import { brandRoutes } from './branding/routes.ts';
 import { localeRoutes } from './branding/locales.ts';
 import { sourceRoutes } from './monitoring/sources.ts';
@@ -73,6 +76,9 @@ export function portals(store: Store, metrics?: Telemetry) {
   sourceRoutes(management, admin, store);
   localeRoutes(management, store);
   brandRoutes(management, store);
+  apiRoutes(management, store);
+  editorialRoutes(management, store);
+  templateRoutes(management, store);
   caseRoutes(admin, store);
   setup(management, admin, store);
   workspaces(management, admin, store);

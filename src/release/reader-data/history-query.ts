@@ -26,7 +26,7 @@ export const zones = [
 ];
 export const views = ['both', 'measured', 'reports', 'incident', 'maintenance'] as const;
 const listFields = ['lang', 'tz', 'service', 'view', 'from', 'to', 'before', 'after'];
-const detailFields = ['lang', 'tz', 'report'];
+const detailFields = ['lang', 'tz', 'report', 'part'];
 const pageSize = 20;
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/u;
 
@@ -137,13 +137,22 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
   if (from !== undefined && to !== undefined && from > to) errors.push('from', 'to');
   if (errors.length || from === undefined || to === undefined) return { ...invalid, errors };
   if ((id !== null && !idPattern.test(id)) || (q.has('before') && q.has('after'))) return invalid;
+  if (
+    id &&
+    q.has('part') &&
+    (!/^(0|[1-9][0-9]{0,6})$/u.test(q.get('part')!) || !s.data.threads?.[id]?.[Number(q.get('part'))])
+  )
+    return invalid;
   if (service && !keys.has(service)) return { ...missing, errors: ['service'] };
   if (view === 'measured') return q.has('before') || q.has('after') ? invalid : { filters, status: 200, reports: [] };
 
   // The producer bounds and orders this list by published time then ID, newest first.
   const rows = s.data.reports.filter(
     (r) =>
-      (view === 'both' || view === 'reports' || r.kind === view) &&
+      (view === 'both' ||
+        view === 'reports' ||
+        r.kind === view ||
+        (view === 'maintenance' && r.story?.begins !== undefined)) &&
       r.published >= from &&
       r.published < to + day &&
       r.published <= now &&
@@ -158,7 +167,7 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
   if (!report) {
     // An open report stays reachable even after it leaves the bounded archive.
     const current = s.items.find(
-      (n) => n.report === id && n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance')
+      (n) => n.report === id && (n.story || (n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance')))
     );
     if (current?.translations[l]?.trim() && !current.stale?.includes(l) && current.at <= now) {
       const labels = new Set(current.affected ?? [current.service]);
@@ -170,6 +179,7 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
           revision: current.revision,
           keys,
           kind: current.kind,
+          story: current.story,
           published: current.at,
           corrected: (current.wasCorrected ?? current.revision > 1) ? current.edited : null,
           translations: current.translations,
@@ -191,6 +201,9 @@ export function localizedPage(s: Published, query: URLSearchParams, filters: Fil
     const row = s.data.reports.find((r) => r.id === id);
     if (row) params.set(field, cursor(s, { ...filters, locale: language }, row));
   }
-  if (!selectHistory(s, language, now, params).reports.length) params.delete(field);
+  if (!selectHistory(s, language, now, params).reports.length) {
+    params.delete(field);
+    params.delete('part');
+  }
   return params;
 }

@@ -1,3 +1,6 @@
+import { validateThreads } from '../editorial/timeline.ts';
+import { validStage } from '../editorial/display.ts';
+import type { Published } from './types.ts';
 import type { Snapshot } from '../public.ts';
 import { serviceLabel } from './display.ts';
 import type { ReaderData } from './types.ts';
@@ -140,7 +143,7 @@ function validData(s: Snapshot) {
   )
     return false;
   const keys = new Set(d.components.map((c) => c.key));
-  if (!displaySettings(s, keys) || !evidence(d, keys)) return false;
+  if (!validateThreads(s as Published) || !displaySettings(s, keys) || !evidence(d, keys)) return false;
   const liveKeys = new Set(d.live.map((item) => item.key));
   if (d.components.some((c) => c.active !== undefined && c.active !== liveKeys.has(c.key))) return false;
   const transitions = d.transitions ?? [];
@@ -164,6 +167,7 @@ function validData(s: Snapshot) {
       const previous = d.reports[i - 1];
       return (
         report(r.id) &&
+        (!r.story || (validStage(r.story) && r.story.at <= d.generated && !!d.threads?.[r.id])) &&
         event(r.event) &&
         positive(r.revision) &&
         ['notice', 'maintenance', 'incident', 'resolved'].includes(r.kind) &&
@@ -190,6 +194,7 @@ function validData(s: Snapshot) {
     !s.items.every(
       (n) =>
         report(n.report!) &&
+        (!n.story || !!d.threads?.[n.report!]) &&
         Array.isArray(n.current) &&
         unique(n.current) &&
         n.current.every((label) => n.affected?.includes(label)) &&
