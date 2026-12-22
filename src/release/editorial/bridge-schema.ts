@@ -1,6 +1,15 @@
 // The permanent public anchor is archive_report.report. A notice represents one
 // report, while a subscriber sequence represents one approved publication.
 export const bridgeSchema = `
+-- Legacy notices keep the first-visibility rule. Reviewed commands also
+-- have an earlier consent cutoff at the approval that allocates the event.
+CREATE TABLE editorial_preference(generation TEXT NOT NULL,version INTEGER NOT NULL,allocated INTEGER NOT NULL,
+ PRIMARY KEY(generation,version), FOREIGN KEY(generation,version) REFERENCES preference(generation,version) ON DELETE CASCADE);
+INSERT INTO editorial_preference SELECT generation,version,boundary FROM preference;
+CREATE TRIGGER record_editorial_cutoff AFTER INSERT ON preference BEGIN
+ INSERT INTO editorial_preference SELECT NEW.generation,NEW.version,max(NEW.boundary,i.allocated)
+ FROM enrollment m JOIN page_identity i USING(page) WHERE m.generation=NEW.generation;
+END;
 CREATE TABLE editorial_event(
  page TEXT NOT NULL, binding INTEGER NOT NULL, notice INTEGER NOT NULL, revision INTEGER NOT NULL,
  seq INTEGER NOT NULL, candidate TEXT, at INTEGER NOT NULL, stage TEXT NOT NULL, head INTEGER NOT NULL,

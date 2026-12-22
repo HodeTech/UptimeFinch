@@ -58,12 +58,12 @@ export const controls = (r: Report) =>
   hidden('operation', randomToken(18));
 export const isWork = (stage: string) => EDITORIAL_STAGES.slice(4).some((s) => s === stage);
 const terminal = (stage: string) => ['scheduled', 'resolved', 'completed', 'cancelled'].includes(stage);
-const iso = (n?: number | null) => (n ? new Date(n).toISOString().slice(0, 16) : '');
+const iso = (n?: number | null) => (n ? new Date(n).toISOString().slice(0, n % 60000 ? 19 : 16) : '');
 const time = (f: URLSearchParams, key: string) => {
   const v = field(f, key);
   if (!v) return null;
-  const n = Date.parse(v + ':00Z');
-  if (!Number.isSafeInteger(n) || iso(n) !== v)
+  const n = Date.parse(v + 'Z');
+  if (!Number.isSafeInteger(n) || ![16, 19].includes(v.length) || new Date(n).toISOString().slice(0, v.length) !== v)
     throw new AppError(422, 'invalid', 'Invalid UTC time', { detail: { key } });
   return n;
 };
@@ -96,9 +96,9 @@ export const editFields = [
   ...locales,
 ];
 
-function defaultSend(candidate: Candidate, prior?: Candidate) {
+function defaultSend(candidate: Candidate, now: number, prior?: Candidate) {
   if (candidate.change === 'translation' || candidate.change === 'analysis') return false;
-
+  const clearedExpired = prior?.until !== undefined && prior.until <= now && !candidate.impact && !candidate.until;
   return (
     !prior ||
     (candidate.stage === 'resolved' && prior.stage !== 'resolved') ||
@@ -107,8 +107,9 @@ function defaultSend(candidate: Candidate, prior?: Candidate) {
     (candidate.stage === 'cancelled' && prior.stage !== 'cancelled') ||
     candidate.interval?.begins !== prior.interval?.begins ||
     candidate.interval?.ends !== prior.interval?.ends ||
-    candidate.impact !== prior.impact ||
-    (candidate.change === 'correction' && (candidate.until !== prior.until || candidate.next !== prior.next)) ||
+    (!clearedExpired && candidate.impact !== prior.impact) ||
+    (candidate.change === 'correction' &&
+      ((!clearedExpired && candidate.until !== prior.until) || candidate.next !== prior.next)) ||
     (candidate.reason === 'confirmed-impact' && prior.reason !== 'confirmed-impact') ||
     candidate.keys.slice().sort().join() !== prior.keys.slice().sort().join()
   );
@@ -119,7 +120,7 @@ export function candidateFrom(
   r: Report,
   f: URLSearchParams,
   apply: boolean,
-  prior?: Candidate
+  savedChoice?: boolean
 ): Candidate {
   const stage = field(f, 'stage') as Candidate['stage'],
     reason = field(f, 'reason') as Candidate['reason'],
@@ -179,7 +180,10 @@ export function candidateFrom(
   }
   const notify = field(f, 'notify');
   check(['policy', 'yes', 'no'].includes(notify));
-  candidate.notify = notify === 'policy' ? defaultSend(candidate, prior) : notify === 'yes';
+  if (notify === 'policy') {
+    candidate.useStageDefaults = true;
+    candidate.notify = savedChoice ?? defaultSend(candidate, store.now, r.live?.candidate);
+  } else candidate.notify = notify === 'yes';
   return candidate;
 }
 
@@ -203,7 +207,12 @@ export function editForm(
   const win = initial?.interval ?? initial?.draftWindow;
   const bad = (name: string) => (problem === name ? ' aria-invalid="true" aria-describedby="field-error"' : '');
   const stamp = (name: string, label: string, time: string) =>
-    input(name, label, val(name, time), 'type="datetime-local"' + bad(name));
+    input(
+      name,
+      label,
+      val(name, time),
+      'type="datetime-local"' + (name === 'next' || name === 'until' ? ' step="1"' : '') + bad(name)
+    );
   const tick = (yes: boolean) => (yes ? ' checked' : '');
   const stages = Object.fromEntries(
     Object.entries(names.stage).filter(
@@ -260,7 +269,7 @@ export function editForm(
     ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choicesByPlan.map((x) => [x.id + '.' + x.revision, x.name + ' · v' + x.revision])), val('template', pin), bad('template'))}
     <p>${tr('Set services and times first. This replaces all text in a new private revision.', 'Önce hizmetleri ve saatleri seçin. Tüm metinler yeni bir özel sürümde değiştirilir.')}</p>${button(tr('Replace text and preview', 'Metni değiştir ve önizle'), 'apply', true)}</details>`
     : '';
-  const notify = val('notify', selected ? (selected.notify ? 'yes' : 'no') : 'policy');
+  const notify = val('notify', !selected || selected.useStageDefaults ? 'policy' : selected.notify ? 'yes' : 'no');
   const option = (value: string, label: string) =>
     `<label><input name="notify" type="radio" value="${value}"${tick(notify === value)}>${label}</label>`;
   return `<form id="draft" method="post" action="${esc(url(c, '/updates'))}"${stale ? ' data-conflict' : ''}${f ? ' data-unsaved' : ''}>

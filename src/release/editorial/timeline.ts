@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { blockPath, blockLimit, digest } from '../reader-data/blocks.ts';
 import type { Published } from '../reader-data/types.ts';
-import { validStage, type Edition } from './display.ts';
+import { timelineLabel, validStage, type Edition } from './display.ts';
 export const pageSize = 12;
 export function validateThreads(s: Published) {
   const records = s.data.threads;
@@ -24,6 +24,22 @@ export function decodeThread(raw: string, hash: string, report: string, s: Publi
   if (Buffer.byteLength(raw) > blockLimit || digest(raw) !== hash) throw Error('Bad timeline block');
   const block = JSON.parse(raw);
   const keys = new Set(s.data.components.map((x) => x.key));
+  const validCopy = (v: Edition) => {
+    if (!v.text || typeof v.text !== 'object' || Array.isArray(v.text)) return false;
+    const entries = Object.entries(v.text);
+    if (!entries.length || !entries.every(([, t]) => typeof t === 'string' && t.length <= 1500 && t.trim()))
+      return false;
+    if (v.original === undefined) return entries.every(([l]) => s.languages.some((x) => x === l));
+    const head = s.data.reports.find((r) => r.id === report)?.story ?? s.items.find((n) => n.report === report)?.story;
+    return (
+      head &&
+      v.revision < head.revision &&
+      entries.length === 1 &&
+      entries[0]![0] === v.original &&
+      Object.hasOwn(timelineLabel, v.original) &&
+      !s.languages.includes(v.original)
+    );
+  };
   if (
     block.report !== report ||
     block.page !== s.page ||
@@ -39,10 +55,7 @@ export function decodeThread(raw: string, hash: string, report: string, s: Publi
         Array.isArray(v.keys) &&
         v.keys.length &&
         v.keys.every((k) => keys.has(k)) &&
-        v.text &&
-        Object.entries(v.text).every(
-          ([l, t]) => s.languages.some((x) => x === l) && typeof t === 'string' && t.length <= 1500 && t.trim()
-        )
+        validCopy(v)
     )
   )
     throw Error('Bad timeline content');

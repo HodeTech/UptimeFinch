@@ -19,6 +19,8 @@ export interface Candidate {
   text: Copy;
   change: Change;
   notify: boolean;
+  /** Restore the form selection on edit. Review and delivery use only notify. */
+  useStageDefaults?: true;
   next: number | null;
   sourceRevision?: number;
   impact?: RawState;

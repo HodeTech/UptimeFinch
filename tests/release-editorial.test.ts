@@ -161,10 +161,21 @@ for (const accepted of [true, false]) {
     flush();
     assert.equal(fanout(store), 1);
     let complete!: (result: Result) => void;
-    const sending = runDelivery(store, journal, () => new Promise<Result>((resolve) => {
-      complete = resolve;
-    }));
-    publish({ notify: true, keys: keys.slice(1) });
+    const sending = runDelivery(
+      store,
+      journal,
+      () =>
+        new Promise<Result>((resolve) => {
+          complete = resolve;
+        })
+    );
+    publish({
+      notify: true,
+      keys: keys.slice(1),
+      change: 'correction',
+      reason: 'correction',
+      sourceRevision: current().live!.revision,
+    });
     assert.equal(current().live!.audience.count, 1);
     flush();
     assert.equal(fanout(store), 1);
@@ -186,7 +197,14 @@ test('uncertain receipts count once and a consent gap ends inherited eligibility
   flush();
   assert.equal(fanout(store), 1);
   assert.equal(await runDelivery(store, journal, async () => ({ result: 'unknown' })), 'uncertain');
-  const audience = () => estimate(store, page, binding, { ...c, keys: keys.slice(1), notify: true }, current().notice);
+  const audience = () =>
+    estimate(
+      store,
+      page,
+      binding,
+      { ...c, change: 'correction', reason: 'correction', keys: keys.slice(1), notify: true },
+      current().notice
+    );
   const preview = audience();
   assert.equal(preview.count, 1);
   const { id, token } = db.get<{ id: string; token: string }>(
@@ -532,4 +550,73 @@ test('a held window requires new independent authority for the current phase and
   assert.ok(!held(store, 'p', binding, report));
   assert.equal(db.all('SELECT 1 FROM publication_event WHERE notify=1').length, 1);
   validateEditorial(db.raw);
+});
+test('Routine progress only reaches subscribers who match the current service scope', async (t) => {
+  const { publish, current, store, journal, keys, flush } = await cohort(t);
+  publish({ notify: true, keys: keys.slice(0, 1) });
+  flush();
+  assert.equal(fanout(store), 1);
+  assert.equal(
+    await runDelivery(store, journal, async () => ({ result: 'accepted', message: randomToken(), at: store.now })),
+    'submitted'
+  );
+  publish({ notify: true, keys: keys.slice(1), reason: 'progress' });
+  assert.equal(current().live!.audience.count, 0);
+  flush();
+  assert.equal(fanout(store), 0);
+});
+
+test('Silent language and typo edits preserve overdue deadlines without renewing expired impact', async (t) => {
+  const { c, publish, submit, db, advance, store, current } = await fixture(t);
+  const expiry = store.now + minute;
+  const dates = { impact: 'degraded' as const, until: expiry, next: expiry };
+  const first = publish(dates);
+  const translation: Partial<Candidate> = {
+    change: 'translation',
+    sourceRevision: first.revision,
+    reason: 'correction',
+    next: expiry,
+    text: { ...c.text, tr: 'Yanıtlar gecikiyor' },
+  };
+  assert.throws(() => submit(translation), status(422));
+  advance(minute);
+  const second = publish(translation);
+  assert.equal(current().live!.candidate.impact, undefined);
+  advance(1);
+  const typo: Partial<Candidate> = {
+    ...translation,
+    change: 'correction',
+    sourceRevision: second.revision,
+    text: { ...translation.text, en: 'Slow responses.' },
+  };
+  assert.throws(() => submit({ ...typo, next: expiry - 1000 }), status(422));
+  assert.throws(() => submit({ ...typo, ...dates }), status(422));
+  assert.throws(() => submit({ ...typo, notify: true }), status(422));
+  publish(typo);
+  assert.equal(current().live!.candidate.next, expiry);
+  assert.equal(db.get('SELECT 1 FROM publication_event WHERE notify=1'), undefined);
+  validateEditorial(db.raw);
+});
+
+test('An unchanged expiry can pass during silent review but a backdated or renewed override cannot', async (t) => {
+  const { c, publish, submit, approve, act, advance, store, current } = await fixture(t);
+  const until = store.now + minute;
+  const first = publish({ impact: 'degraded', until });
+  const typo: Partial<Candidate> = {
+    change: 'correction',
+    sourceRevision: first.revision,
+    reason: 'correction',
+    impact: 'degraded',
+    until,
+    text: { ...c.text, en: 'Slow responses.' },
+  };
+  approve(typo);
+  advance(minute);
+  const second = act('publish');
+  assert.equal(current().live!.candidate.until, until);
+  const edit = { ...typo, sourceRevision: second.revision };
+  assert.throws(() => submit({ ...edit, until: until - 1000 }), status(422));
+  assert.throws(() => submit({ ...edit, impact: 'down' }), status(422));
+  assert.throws(() => submit({ ...edit, until: until + minute }), status(409));
+  assert.throws(() => submit({ impact: 'degraded', until }), status(422));
 });

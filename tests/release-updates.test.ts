@@ -343,3 +343,93 @@ test('unfinished maintenance times survive autosave and cannot produce a schedul
   assert.equal(read().draft?.candidate.interval?.begins, Date.UTC(2026, 11, 21, 13));
   assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
 });
+
+test('adding a translation in the portal keeps v1 second precision through review and publication', async (t) => {
+  const { owner, apps, path, keys, save, submit, read, vote } = await fixture(t, 'launch');
+  const origin = origins.management;
+  const wire = {
+    schema: '1.0',
+    report: read().report,
+    stage: 'investigating',
+    keys,
+    lang: 'en',
+    text: save().en,
+    notify: false,
+    reason: 'uncertain-impact',
+    next: '2026-12-21T00:30:55Z',
+    impact: 'degraded',
+    until: '2026-12-21T00:20:42Z',
+  };
+  const api = (action: string) =>
+    apps.management.request(origin + '/v1/pages/p/updates', {
+      method: 'POST',
+      headers: {
+        origin,
+        cookie: owner.token,
+        'x-csrf-token': owner.csrf,
+        'content-type': 'application/json',
+        'if-match': '"' + read().version + '"',
+        'idempotency-key': 'seconds-' + action,
+      },
+      body: JSON.stringify({ ...wire, action }),
+    });
+  assert.equal((await api('draft')).status, 201);
+  const edit = await (await owner.get(path + '&edit=1')).text();
+  const next = edit.match(/name="next" value="([^"]+)" type="datetime-local" step="1"/u)![1]!;
+  const until = edit.match(/name="until" value="([^"]+)" type="datetime-local" step="1"/u)![1]!;
+  assert.match(edit, /name="notify" type="radio" value="no" checked/u);
+  const fields = { ...save(), next, until, impact: wire.impact, notify: 'no' };
+  assert.equal((await submit({ ...fields, next: '2026-12-21T00:30:55.123' })).status, 422);
+  assert.equal((await submit(fields)).status, 303);
+  const preview = await (await owner.get(path)).text();
+  assert.match(preview, /00:30:55 UTC/u);
+  assert.match(preview, /00:20:42 UTC/u);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await api('publish')).status, 201);
+});
+
+test('recovered drafts retain stage defaults or explicit opt-out when impact changes', async (t) => {
+  const { owner, path, save, submit, read, vote } = await fixture(t, 'launch');
+  assert.equal((await submit({ ...save(), notify: 'no' })).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
+  for (const mode of ['policy', 'no', 'yes']) {
+    const progress = { ...save(), reason: 'progress', sourceRevision: '1', notify: mode, en: 'Checking delays' };
+    assert.equal((await submit(progress, true)).status, 200);
+    assert.equal(read().draft?.candidate.notify, mode === 'yes');
+    const edit = await (await owner.get(path + '&edit=1')).text();
+    const notify = edit.match(/name="notify" type="radio" value="([^"]+)" checked/u)![1]!;
+    assert.equal(notify, mode);
+    assert.equal(
+      (
+        await submit({
+          ...save(),
+          notify,
+          sourceRevision: '1',
+          reason: 'confirmed-impact',
+          impact: 'down',
+          until: '2026-12-21T00:10',
+        })
+      ).status,
+      303
+    );
+    assert.equal(read().draft?.candidate.notify, mode !== 'no');
+  }
+});
+
+test('clearing expired emphasis is silent, and retries keep the choice made before expiry', async (t) => {
+  const { owner, save, submit, vote, read, advance } = await fixture(t, 'launch');
+  assert.equal((await submit({ ...save(), notify: 'no', impact: 'degraded', until: '2026-12-21T00:01' })).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
+  const correction = () => ({ ...save(), sourceRevision: '1', change: 'correction', en: 'Checking delays' });
+  const before = correction();
+  assert.equal((await submit(before)).status, 303);
+  assert.equal(read().draft?.candidate.notify, true);
+  advance(60000);
+  assert.equal((await submit(before)).status, 303);
+  assert.equal((await submit({ ...before, en: 'Another edit' })).status, 409);
+  assert.equal((await submit(correction())).status, 303);
+  assert.equal(read().draft?.candidate.notify, false);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+});

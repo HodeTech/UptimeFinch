@@ -274,10 +274,10 @@ export function execute(store: Store, actor: Actor, command: Command, wire?: Val
     return result;
   });
 }
-function currentAuthority(store: Store, r: Report, revision: number) {
+function currentAuthority(store: Store, r: Report, revision: number, delivery = false) {
   if (!r.live || r.live.revision !== revision || r.withdrawn) return;
   try {
-    return liveAuthority(store, r, r.live);
+    return liveAuthority(store, r, r.live, delivery);
   } catch (error) {
     if (error instanceof AppError && [403, 404, 409].includes(error.status)) return;
     throw error;
@@ -289,10 +289,10 @@ export function allowedPublication(
   binding: number,
   notice: number,
   revision: number,
-  historical = false
+  purpose: 'delivery' | 'visibility' | 'history' = 'delivery'
 ) {
-  const report = publicationHead(store, page, binding, notice, revision, historical);
-  return !!report && !!currentAuthority(store, report, revision);
+  const report = publicationHead(store, page, binding, notice, revision, purpose === 'history');
+  return !!report && !!currentAuthority(store, report, revision, purpose === 'delivery');
 }
 // The approved start is tied to the original cohort. Do not recalculate the
 // audience on a later clock tick. The delivery worker rechecks each consent.

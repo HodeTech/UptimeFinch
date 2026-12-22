@@ -6,6 +6,7 @@ import {
 } from '../../domain/contracts.ts';
 import type { RawState } from '../../domain/m1/index.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
+import { copy } from '../reader-data/history-copy.ts';
 import type { Language } from '../public.ts';
 import type { Candidate, Copy } from './types.ts';
 
@@ -24,6 +25,7 @@ export interface Stage {
 export interface Edition extends Stage {
   keys: string[];
   text: Copy;
+  original?: Language;
 }
 function localized(en: string, tr: string, de: string, fr: string, es: string) {
   return { en, tr, de, fr, es };
@@ -104,7 +106,7 @@ export function validStage(v: Stage) {
     (v.begins === undefined ? v.ends === undefined : time(v.begins) && time(v.ends) && v.begins < v.ends)
   );
 }
-export function details(v: Stage, l: Language, now: number, clock: (n: number) => string) {
+export function details(v: Stage, l: Language, now: number, clock: (n: number) => string, current = true) {
   const change =
     v.change === 'analysis'
       ? localized(
@@ -122,13 +124,13 @@ export function details(v: Stage, l: Language, now: number, clock: (n: number) =
   const line = [stageName(v.stage, l), change, reasons[v.reason][l]].filter(Boolean);
   const parts = [`<strong>${[...new Set(line)].join(' · ')}</strong> · ${clock(v.at)}`];
   if (v.begins !== undefined && v.ends !== undefined) parts.push(`${clock(v.begins)} – ${clock(v.ends)}`);
-  if (v.impact && v.until && v.until > now)
+  if (current && v.impact && v.until && v.until > now)
     parts.push(
       `${localized('Reported impact until', 'Bildirilen etki bitişi', 'Gemeldete Auswirkung bis', 'Impact signalé jusqu’au', 'Impacto comunicado hasta')[l]} ${clock(v.until)} · ${effects[v.impact][l]}`
     );
   if (v.next)
     parts.push(
-      `${localized('Next update', 'Sonraki güncelleme', 'Nächste Meldung', 'Prochaine mise à jour', 'Próxima actualización')[l]} · ${clock(v.next)}${now > v.next ? ' · ' + localized('Overdue', 'Gecikti', 'Überfällig', 'En retard', 'Atrasada')[l] : ''}`
+      `${localized('Next update', 'Sonraki güncelleme', 'Nächste Meldung', 'Prochaine mise à jour', 'Próxima actualización')[l]} · ${clock(v.next)}${current && now > v.next ? ' · ' + localized('Overdue', 'Gecikti', 'Überfällig', 'En retard', 'Atrasada')[l] : ''}`
     );
   return `<div class="stage">${parts.map((x) => '<div>' + x + '</div>').join('')}</div>`;
 }
@@ -139,13 +141,13 @@ export function timeline(
   clock: (n: number) => string,
   labels: Map<string, string>
 ) {
+  const unavailable = copy(l).original;
+  const names = new Intl.DisplayNames(l, { type: 'language' });
   const parts = rows.map((v) => {
-    const original = v.text[l] ? l : (Object.keys(v.text)[0] as Language | undefined);
-    const message =
-      original === undefined
-        ? ''
-        : `<p lang="${original}">${original === l ? '' : '<strong>' + original.toUpperCase() + '</strong> · '}${esc(v.text[original]!)}</p>`;
-    return `<li>${details(v, l, now, clock)}<div>${v.keys.map((k) => esc(labels.get(k) ?? '')).join(' · ')}</div>${message}</li>`;
+    const original = v.text[l] ? l : (v.original ?? (Object.keys(v.text)[0] as Language));
+    const label = original === l ? '' : `<small>${unavailable} · ${names.of(original)}</small>`;
+    const message = `${label}<p lang="${original}">${esc(v.text[original]!)}</p>`;
+    return `<li>${details(v, l, now, clock, false)}<div>${v.keys.map((k) => esc(labels.get(k) ?? '')).join(' · ')}</div>${message}</li>`;
   });
   return `<h2 id="timeline" class="heading">${timelineLabel[l]}</h2><ol class="timeline" reversed>${parts.join('')}</ol>`;
 }

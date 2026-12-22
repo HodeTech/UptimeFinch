@@ -66,17 +66,20 @@ async function setup(t: TestContext) {
     validateBridge(db.raw);
   };
   flush();
-  const scope = brandScope(store, page, owner);
-  const form = new URLSearchParams({
-    base: scope.base,
-    mode: 'shared',
-    action: 'preview',
-    title: 'Rain status',
-    color: 'forest',
-  });
-  keys.forEach((key, i) => form.set('order_' + key, String(i + 1)));
-  const token = savePreview(store, scope, form);
-  store.db.transaction(() => applyTheme(store, scope, owner, token, scope.base));
+  const brand = (title: string) => {
+    const scope = brandScope(store, page, owner);
+    const form = new URLSearchParams({
+      base: scope.base,
+      mode: 'shared',
+      action: 'preview',
+      title,
+      color: 'forest',
+    });
+    keys.forEach((key, i) => form.set('order_' + key, String(i + 1)));
+    const token = savePreview(store, scope, form);
+    store.db.transaction(() => applyTheme(store, scope, owner, token, scope.base));
+  };
+  brand('Rain status');
   flush();
   const app = subscribe(store, journal);
   const sent: Envelope[] = [];
@@ -85,7 +88,7 @@ async function setup(t: TestContext) {
       sent.push(mail);
       return { result: 'accepted', message: randomToken(), at: store.now };
     });
-  async function enroll() {
+  async function enroll(beforeConfirm?: () => void) {
     const post = (path: string, f: Record<string, string>, cookie = '') =>
       app.request(origin + path, {
         headers: { origin, cookie, 'x-real-ip': '192.0.2.22' },
@@ -115,6 +118,7 @@ async function setup(t: TestContext) {
     const cookie = confirmation.headers.get('set-cookie')!.split(';')[0]!;
     const token = await app.request(origin + confirmation.headers.get('location'), { headers: { cookie } });
     const csrf = (await token.text()).match(/name="csrf" value="([^"]+)"/u)![1]!;
+    beforeConfirm?.();
     assert.equal((await post('/confirm', { csrf }, cookie)).status, 303);
   }
   const site = reader(dir, store.clock, store.config.hosts);
@@ -147,7 +151,7 @@ async function setup(t: TestContext) {
     act(id, 'publish');
     return state(id);
   };
-  return { ...env, session, editor, keys, read, flush, sent, enroll, pump, dir, snapshot, state, publish, act };
+  return { ...env, session, editor, brand, keys, read, flush, sent, enroll, pump, dir, snapshot, state, publish, act };
 }
 test('Reviewed five-language timeline keeps its original link and scopes after correction, reopening and urgent withdrawal', async (t) => {
   const { store, read, flush, advance, publish, act, snapshot, dir, keys, session } = await setup(t);
@@ -364,6 +368,17 @@ test('Reported impact and overdue messages change at the exact instant even in a
   assert.doesNotMatch(await page(), /Reported impact until|Overdue/u);
   advance(1);
   assert.match(await page(), /Overdue/u);
+  publish('transient', 'Watching', { stage: 'monitoring', reason: 'progress', next: boundary + minute });
+  flush();
+  assert.doesNotMatch(
+    await (
+      await read(
+        '/history?report=' +
+          store.db.get<{ anchor: string }>("SELECT anchor FROM editorial_report WHERE page='p'")!.anchor
+      )
+    ).text(),
+    /Overdue/u
+  );
 });
 test('A missing timeline after rename blocks every receipt and retries without duplicate planning', async (t) => {
   const { store, dir, advance, publish, flush, enroll, pump, sent } = await setup(t);
@@ -428,3 +443,74 @@ test('A responder can use the draft workflow without receiving legacy publisher 
   assert.equal((await editor.get('/updates?id=p&new=incident')).status, 200);
   assert.ok(store.db.get("SELECT 1 FROM members WHERE role='responder'"));
 });
+test('Confirmation between approval and readback cannot add a visitor to the reviewed audience', async (t) => {
+  const { enroll, publish, flush, store, sent, pump } = await setup(t);
+  await enroll(() => {
+    assert.equal(publish('late', 'Original', { notify: true }).live!.audience.count, 0);
+  });
+  flush();
+  assert.equal(fanout(store), 0);
+  assert.equal(await pump(), 'idle');
+  assert.equal(sent.length, 1);
+  publish('new', 'Later', { notify: true });
+  flush();
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  assert.match(sent.at(-1)!.text, /Later tr/u);
+});
+test('Brand review invalidates old approvals and withholds deliveries even after audience planning', async (t) => {
+  const { store, publish, brand, act, pump, enroll, flush, sent, keys } = await setup(t);
+  await enroll();
+  publish('first', 'Brand one', { notify: true });
+  flush();
+  assert.equal(fanout(store), 1);
+  act('second', 'save', {
+    candidate: {
+      stage: 'investigating',
+      keys,
+      text: Object.fromEntries(locales.map((l) => [l, 'Incident ' + l])),
+      reason: 'confirmed-impact',
+      change: 'update',
+      next: store.now + minute,
+      notify: true,
+    },
+  });
+  act('second', 'submit', { confirm: true });
+  act('second', 'approve');
+  brand('After title change');
+  flush();
+  assert.throws(() => act('second', 'publish'), { status: 409 });
+  assert.equal(await pump(), 'superseded');
+  assert.equal(sent.length, 1);
+});
+for (const damaged of [true, false])
+  test(
+    'An interrupted switch can recover after reviewer removal with ' + (damaged ? 'damaged' : 'intact') + ' readback',
+    async (t) => {
+      const { store, dir, publish, flush, advance, read, editor } = await setup(t);
+      const first = publish('service', 'Approved');
+      flush();
+      publish('service', 'Intermediate');
+      publish('service', 'Interrupted', { notify: true });
+      assert.throws(() =>
+        publishOne(store, dir, () => {
+          if (damaged) for (const name of readdirSync(dir)) if (name.startsWith('.history-')) rmSync(dir + '/' + name);
+          throw Error('controlled interruption');
+        })
+      );
+      store.db.run("DELETE FROM members WHERE page='p'");
+      store.db.run("INSERT INTO members VALUES('p',?,'editor')", [editor.principal]);
+      advance(minute);
+      if (damaged) assert.throws(() => publishOne(store, dir), { status: 409 });
+      else flush();
+      assert.equal(fanout(store), 0);
+      publish('service', 'Freshly approved');
+      flush();
+      assert.equal(store.db.get("SELECT 1 FROM awaiting_publication WHERE page='p'"), undefined);
+      const page = await (await read('/history?report=' + first.anchor)).text();
+      assert.ok(page.includes('Freshly approved en'));
+      assert.ok(page.includes('Approved en'));
+      assert.equal(page.includes('Intermediate en'), !damaged);
+      assert.equal(page.includes('Interrupted en'), !damaged);
+    }
+  );

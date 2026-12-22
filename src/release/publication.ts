@@ -242,6 +242,27 @@ interface Switch {
   started: number;
 }
 
+// A crash can occur after atomic installation and before the receipt
+// transaction. Recognize only the exact readable, claim-bound generation.
+// A fresh build and normal readback are still required for delivery.
+function recoverVisibility(store: Store, row: PageRecord, dir: string, pending: Switch) {
+  const editions: [string, number][] = [];
+  try {
+    const snapshot = materialize(dir, JSON.parse(pending.payload) as Snapshot);
+    if (snapshot.binding !== pending.binding || !validSnapshot(snapshot, row.host)) return;
+    verifyLogo(dir, snapshot);
+    verifyThreads(dir, snapshot, (report, revision) => editions.push([report, revision]));
+  } catch {
+    // Missing or corrupt sidecars must be rebuilt under current authority.
+    return;
+  }
+  // A single interrupted switch can contain multiple approved versions
+  // per report. Its delivery sequence list only covers the newest one.
+  const remember = store.db.raw.prepare(`INSERT OR IGNORE INTO editorial_readback
+   SELECT t.page,t.seq,? FROM archive_report a JOIN editorial_event t USING(page,binding,notice)
+   WHERE a.page=? AND a.binding=? AND a.report=? AND t.revision=? AND t.candidate IS NOT NULL`);
+  for (const [report, revision] of editions) remember.run(pending.started, row.id, pending.binding, report, revision);
+}
 function prepare(store: Store, row: PageRecord, contract: Contract, dir: string) {
   requireArchiveReady(store);
   const { db } = store;
@@ -254,14 +275,14 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     // cannot survive its own successful atomic rename.
     const path = dir + '/' + row.host + '.json';
     const staged = path + '.tmp';
-    if (
-      pending.binding === id.binding &&
-      pending.started >= 0 &&
-      (existsSync(path)
+    if (pending.binding === id.binding && pending.started >= 0) {
+      const root = existsSync(path);
+      const changed = root
         ? readFileSync(path, 'utf8') !== pending.payload
-        : existsSync(staged) && readFileSync(staged, 'utf8') === pending.payload)
-    )
-      db.run('UPDATE projection_switch SET started=-1 WHERE page=?', [row.id]);
+        : existsSync(staged) && readFileSync(staged, 'utf8') === pending.payload;
+      if (changed) db.run('UPDATE projection_switch SET started=-1 WHERE page=?', [row.id]);
+      else if (root) recoverVisibility(store, row, dir, pending);
+    }
     db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
   }
   const { settings: s } = getPage(store, row.id);

@@ -10,7 +10,7 @@ import { locales } from '../public.ts';
 import { execute, getReport, listReports, scope } from './engine.ts';
 import { candidateFrom, editFields, editForm, isWork, labels, type Scope } from './portal-form.ts';
 import { review, path, status, summary } from './portal-review.ts';
-import type { Action, Candidate, Command, Report } from './types.ts';
+import type { Action, Command, Report } from './types.ts';
 
 function header(c: Context, user: Actor, state: Scope, index = false) {
   const tr = t(c),
@@ -183,20 +183,28 @@ function parseFields(f: URLSearchParams, action: Action, editing: boolean) {
   }
   check(/^\d+$/u.test(field(f, 'version')) && Number.isSafeInteger(Number(field(f, 'version'))), 400);
 }
-// A replay after publication must produce exactly the original notification
-// choice. Use the original source revision even if another update is live.
-function policyBaseline(store: Store, r: Report, f: URLSearchParams): Candidate | undefined {
-  if (Number(field(f, 'version')) === r.version) return r.live?.candidate;
-  const source = field(f, 'sourceRevision');
-  if (!source || field(f, 'notify') !== 'policy') return;
-  const previous = store.db.get<{ candidate: string }>(
-    `SELECT json_extract(entry,'$.candidate') candidate FROM editorial_revision
-  WHERE page=? AND binding=? AND report=? AND revision=? AND state='published' AND entry IS NOT NULL`,
-    [r.page, r.binding, r.report, source]
+// A replay must keep its original decision even after impact expiry or a new publication.
+// The engine still compares the entire command digest before returning a receipt.
+function savedChoice(store: Store, r: Report, f: URLSearchParams, actor: string) {
+  if (Number(field(f, 'version')) === r.version || field(f, 'notify') !== 'policy') return;
+  const previous = store.db.get<{ notify: number }>(
+    `SELECT json_extract(v.entry,'$.candidate.notify') notify FROM editorial_receipt h
+     JOIN editorial_revision v ON v.page=h.page AND v.binding=h.binding
+       AND v.report=json_extract(h.receipt,'$.report') AND v.revision=json_extract(h.receipt,'$.revision')
+     WHERE h.page=? AND h.binding=? AND h.actor=? AND h.operation=? AND v.report=? AND v.entry IS NOT NULL`,
+    [r.page, r.binding, actor, field(f, 'operation'), r.report]
   );
-  return previous ? JSON.parse(previous.candidate) : undefined;
+  return previous && !!previous.notify;
 }
-function command(store: Store, r: Report, f: URLSearchParams, action: Action, apply: boolean, state: Scope): Command {
+function command(
+  store: Store,
+  r: Report,
+  f: URLSearchParams,
+  action: Action,
+  apply: boolean,
+  state: Scope,
+  actor: string
+): Command {
   const cmd: Command = {
     action,
     page: r.page,
@@ -204,7 +212,7 @@ function command(store: Store, r: Report, f: URLSearchParams, action: Action, ap
     operation: field(f, 'operation'),
     version: Number(field(f, 'version')),
   };
-  if (action === 'save') cmd.candidate = candidateFrom(store, r, f, apply, policyBaseline(store, r, f));
+  if (action === 'save') cmd.candidate = candidateFrom(store, r, f, apply, savedChoice(store, r, f, actor));
   else {
     if (cmd.version === r.version && ['submit', 'approve', 'publish'].includes(action)) {
       const text = r.draft?.candidate.text;
@@ -263,7 +271,7 @@ export function editorialRoutes(management: Hono, store: Store) {
         return detail(c, store, user, state, r, true, isWork(field(f, 'stage')), f);
       }
       if (editing && field(f, 'conflict') === '1') check(field(f, 'reconcile') === 'on', 412);
-      const receipt = execute(store, user, command(store, r, f, action, apply, state));
+      const receipt = execute(store, user, command(store, r, f, action, apply, state, user.id));
       const target = path(id, receipt.report);
       if (json)
         return c.json({

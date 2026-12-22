@@ -1,5 +1,6 @@
 import { allowedPublication } from '../editorial/engine.ts';
-import { stageName } from '../editorial/display.ts';
+import { followsPrior } from '../editorial/bridge.ts';
+import { notificationContent } from '../editorial/notification.ts';
 import type { Candidate } from '../editorial/types.ts';
 import { frontPage } from '../publication.ts';
 import type { Store } from '../core.ts';
@@ -90,10 +91,20 @@ export function fanout(store: Store) {
     const batch = db.all<Member & { choices: string | null }>(
       `SELECT m.*,
      CASE WHEN NOT EXISTS(SELECT 1 FROM locale_hold h WHERE h.generation=m.generation AND (h.version>0 OR h.boundary>=?))
-       THEN (SELECT choices FROM preference v WHERE v.generation=m.generation AND v.boundary<? ORDER BY v.boundary DESC,v.version DESC LIMIT 1)
+       THEN (SELECT choices FROM preference v JOIN editorial_preference x USING(generation,version)
+         WHERE v.generation=m.generation AND v.boundary<? AND (? IS NULL OR x.allocated<?)
+         ORDER BY v.boundary DESC,v.version DESC LIMIT 1)
      END choices FROM enrollment m WHERE m.page=? AND m.binding=? AND m.id>?
       ORDER BY m.id LIMIT 100`,
-      [story?.boundary ?? e.seq, story?.boundary ?? e.seq, e.page, e.binding, e.cursor]
+      [
+        story?.boundary ?? e.seq,
+        story?.boundary ?? e.seq,
+        story?.boundary ?? null,
+        story?.boundary ?? null,
+        e.page,
+        e.binding,
+        e.cursor,
+      ]
     );
     const keys = JSON.parse(e.scope) as string[];
     let count = 0;
@@ -102,7 +113,7 @@ export function fanout(store: Store) {
       // Earlier matching deliveries may still be in flight. Queue provisionally,
       // then require actual acceptance before sending a follow-up to that audience.
       const eligible = new Set(keys);
-      if (e.kind === 'resolved' || e.revision > 1) {
+      if (story ? followsPrior(story.c) : e.kind === 'resolved' || e.revision > 1) {
         for (const key of priorKeys(store, member.generation, e, true)) eligible.add(key);
       }
       const frozen = intersect([...eligible], JSON.parse(member.choices), e.category);
@@ -138,11 +149,14 @@ export function fanout(store: Store) {
 function intersect(keys: string[], c: Choices, category: 'incident' | 'maintenance') {
   return c[category] ? keys.filter((key) => c.all || c.keys.includes(key)) : [];
 }
-function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[], boundary = job.seq) {
+function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[], boundary?: number) {
   let allowed = JSON.parse(job.eligibleKeys) as string[];
   for (const row of store.db.raw
-    .prepare('SELECT choices FROM preference WHERE generation=? AND boundary>=?')
-    .iterate(job.generation, boundary)) {
+    .prepare(
+      `SELECT choices FROM preference v JOIN editorial_preference x USING(generation,version)
+      WHERE v.generation=? AND (v.boundary>=? OR x.allocated>=?)`
+    )
+    .iterate(job.generation, job.seq, boundary ?? null)) {
     allowed = intersect(allowed, JSON.parse(String(row.choices)), e.category);
     if (!allowed.length) return false;
   }
@@ -271,7 +285,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     if (!current) return 'withdrawal';
     const choices = JSON.parse(current.choices) as Choices;
     if (!stillEligible(store, job, e, keys, story?.boundary)) return 'preferences';
-    if (e.kind === 'resolved' || e.revision > 1) {
+    if (!story && (e.kind === 'resolved' || e.revision > 1)) {
       for (const k of priorKeys(store, generation, e, false))
         if ((JSON.parse(job.eligibleKeys) as string[]).includes(k) && intersect([k], choices, e.category).length)
           keys.push(k);
@@ -282,22 +296,18 @@ function message(store: Store, job: Intent, info: PageInfo) {
       return 'translation';
     to = store.open('destination/' + generation, entry.sealed);
     const w = copy(locale);
-    stage = story
-      ? (story.c.change === 'correction' ? w.correction + ' · ' : '') + stageName(story.c.stage, locale)
-      : (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
-    lines = [
-      info.catalog
-        .filter((x) => keys.includes(x.publicKey))
-        .map((x) => displayName(info, x, locale))
-        .join(' · '),
-      text,
-      ...(story?.c.interval
-        ? [new Date(story.c.interval.begins).toISOString() + ' – ' + new Date(story.c.interval.ends).toISOString()]
-        : []),
-      story
-        ? base + 'history?lang=' + locale + '&report=' + story.anchor
-        : base + '?lang=' + locale + '#n-' + e.eventId,
-    ];
+    const services = info.catalog
+      .filter((x) => keys.includes(x.publicKey))
+      .map((x) => displayName(info, x, locale))
+      .join(' · ');
+    if (story) {
+      const content = notificationContent(story.c, locale, services, text);
+      stage = content.stage;
+      lines = [...content.lines, base + 'history?lang=' + locale + '&report=' + story.anchor];
+    } else {
+      stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
+      lines = [services, text, base + '?lang=' + locale + '#n-' + e.eventId];
+    }
     headers['List-Unsubscribe'] = '<' + link('one-click') + '>';
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }

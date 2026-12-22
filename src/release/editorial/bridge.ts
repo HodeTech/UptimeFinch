@@ -6,6 +6,13 @@ import { frontPage, getPage } from '../publication.ts';
 import { requireArchiveReady, withdrawReport } from '../reader-data/archive-restrictions.ts';
 import type { Candidate, Entry, Estimate, Report } from './types.ts';
 
+// Prior matches are relevant to corrections and closure. Routine progress
+// and future windows must match the newly approved scope on their own.
+export function followsPrior(c: Candidate) {
+  return (
+    c.change === 'correction' || (c.change === 'update' && ['resolved', 'completed', 'cancelled'].includes(c.stage))
+  );
+}
 export function estimate(
   store: Store,
   page: string,
@@ -42,7 +49,8 @@ export function estimate(
        k.value NOT IN (SELECT value FROM json_each(v.choices,'$.keys')))))))
  ORDER BY m.id`);
   const field = '$.' + category;
-  for (const row of rows.iterate(page, binding, field, JSON.stringify(candidate.keys), notice, notice, category, field)) {
+  const prior = followsPrior(candidate) ? notice : null;
+  for (const row of rows.iterate(page, binding, field, JSON.stringify(candidate.keys), prior, prior, category, field)) {
     count++;
     digest.update(JSON.stringify([row.generation, row.version, row.choices]));
   }
@@ -112,12 +120,25 @@ export function emit(store: Store, actorId: string, report: Report, entry: Entry
     { page, binding } = report,
     c = entry.candidate;
   const { contract, settings } = getPage(store, page);
-  check(
-    contract &&
-      identity(store, page).binding === binding &&
-      !db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [page]),
-    409
-  );
+  check(contract && identity(store, page).binding === binding, 409);
+  if (db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [page])) {
+    // A failed switch must not permanently trap a revoked or damaged head.
+    // Only a freshly approved replacement for that same head can supersede
+    // it. Retain the admission fence until a successful reader readback.
+    check(
+      actorId !== 'calendar' &&
+        report.notice &&
+        db.get(
+          `SELECT 1 FROM editorial_event e
+      WHERE e.page=? AND e.binding=? AND e.notice=? AND e.head=1
+      AND (EXISTS(SELECT 1 FROM projection_switch p,json_each(p.sequences) j
+        WHERE p.page=e.page AND p.binding=e.binding AND j.value=e.seq)
+        OR EXISTS(SELECT 1 FROM publication_fence f WHERE f.page=e.page AND f.binding=e.binding AND f.seq=e.seq))`,
+          [page, binding, report.notice]
+        ),
+      409
+    );
+  }
   const catalog = services(store, page);
   const first = catalog.find((x) => x.publicKey === c.keys[0]);
   check(
@@ -206,9 +227,21 @@ export function validateBridge(db: DatabaseSync) {
   check(
     !db
       .prepare(
+        `SELECT 1 FROM preference v JOIN enrollment m USING(generation)
+    JOIN page_identity i USING(page) LEFT JOIN editorial_preference x USING(generation,version)
+    WHERE x.allocated IS NULL OR x.allocated<v.boundary OR x.allocated>i.allocated LIMIT 1`
+      )
+      .get(),
+    503
+  );
+  check(
+    !db
+      .prepare(
         `SELECT 1 FROM editorial_event t JOIN publication_event e USING(page,seq)
  JOIN archive_report a ON a.page=t.page AND a.notice=t.notice
  WHERE e.eventId<>t.notice OR e.binding<>t.binding OR e.report<>t.notice OR a.binding<>t.binding OR t.at<>e.approvedAt
+ OR (EXISTS(SELECT 1 FROM publication_receipt z WHERE z.page=t.page AND z.seq=t.seq)
+   AND NOT EXISTS(SELECT 1 FROM editorial_readback r WHERE r.page=t.page AND r.seq=t.seq))
  OR (t.candidate IS NULL)<>(a.removed IS NOT NULL OR a.compacted IS NOT NULL)
  OR (t.head=1 AND (t.candidate IS NULL OR t.seq<>(SELECT max(seq) FROM editorial_event WHERE page=t.page AND notice=t.notice)))
  OR (t.candidate IS NOT NULL AND (json_extract(t.candidate,'$.keys') IS NOT e.scope OR json_extract(t.candidate,'$.stage') IS NOT t.stage OR json_extract(t.candidate,'$.notify') IS NOT e.notify))

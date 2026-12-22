@@ -98,21 +98,21 @@ function schedule(c: Candidate, previous: Candidate | undefined, now: number) {
 function sameKeys(c: Candidate, old: Candidate) {
   return c.keys.length === old.keys.length && c.keys.every((k) => old.keys.includes(k));
 }
-function changedImpactOrTiming(c: Candidate, old: Candidate) {
+function changedImpactOrTiming(c: Candidate, old: Candidate, now: number) {
+  const removedExpired = old.until !== undefined && old.until <= now && c.until === undefined;
   return (
     !sameKeys(c, old) ||
-    c.impact !== old.impact ||
-    c.until !== old.until ||
+    (!removedExpired && (c.impact !== old.impact || c.until !== old.until)) ||
     c.next !== old.next ||
     c.interval?.begins !== old.interval?.begins ||
     c.interval?.ends !== old.interval?.ends
   );
 }
-function revision(c: Candidate, live: Entry | undefined, s: Setup) {
+function revision(c: Candidate, live: Entry | undefined, s: Setup, now: number) {
   check(live && c.sourceRevision === live.revision, 412);
   const old = live.candidate;
   check(c.stage === old.stage, 409);
-  const material = changedImpactOrTiming(c, old);
+  const material = changedImpactOrTiming(c, old, now);
   if (c.change === 'translation') {
     valid(!material && !c.notify && old.text[s.primary] === c.text[s.primary], 'notify');
     valid(
@@ -139,10 +139,22 @@ export function ready(
   valid(!c.draftWindow, 'interval');
   valid(c.keys.length > 0, 'keys');
   for (const l of s.languages) valid(c.text[l], 'text_' + l);
-  valid(c.stage === 'scheduled' || closed(c.stage) ? c.next === null : c.next !== null && c.next > now, 'next');
+  // A silent edit can retain an overdue checkpoint or an already expired
+  // emphasis. The source revision check below still binds both to the live copy.
+  const editing = c.change === 'correction' || c.change === 'translation';
+  const silent = editing && !c.notify;
+  valid(
+    c.stage === 'scheduled' || closed(c.stage)
+      ? c.next === null
+      : c.next !== null && (c.next > now || (silent && c.next === old?.next)),
+    'next'
+  );
   valid(c.reason !== 'uncertain-impact' || (c.stage === 'investigating' && c.impact !== 'down'), 'reason');
   valid((c.impact === undefined) === (c.until === undefined), 'until');
-  if (c.until !== undefined) valid(!closed(c.stage) && c.until > now && c.until <= now + 60 * minute, 'until');
+  if (c.until !== undefined) {
+    const unchanged = silent && c.until === old?.until && c.impact === old.impact;
+    valid(!closed(c.stage) && (c.until > now || unchanged) && c.until <= now + 60 * minute, 'until');
+  }
   if (recovery) {
     // A held clock cannot borrow a renewed grant. A fresh decision can move
     // only to the current phase of this exact window, without belated mail.
@@ -159,14 +171,14 @@ export function ready(
   }
   if (work(c.stage)) schedule(c, old, now);
   else valid(!c.interval, 'interval');
-  if (c.change === 'correction' || c.change === 'translation') return revision(c, live, s);
+  if (editing) return revision(c, live, s, now);
   // A rewritten secondary locale needs a source-bound review even if the
   // author left the revision type at Update. This also preserves the pending
   // delivery guard for silent translations.
   if (
     old &&
     c.stage === old.stage &&
-    !changedImpactOrTiming(c, old) &&
+    !changedImpactOrTiming(c, old, now) &&
     c.text[s.primary] === old.text[s.primary] &&
     !(c.reason === 'confirmed-impact' && old.reason !== 'confirmed-impact')
   ) {

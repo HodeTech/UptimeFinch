@@ -8,6 +8,7 @@ import { subscriberBrand } from '../branding/model.ts';
 import { publicLabels } from '../branding/locale-data.ts';
 import { deliveryState } from './bridge.ts';
 import { overlaps, held } from './calendar.ts';
+import { notificationContent } from './notification.ts';
 import { details } from './display.ts';
 import { decisions, timeline } from './engine.ts';
 import { controls, labels, type Scope } from './portal-form.ts';
@@ -37,6 +38,11 @@ function sent(c: Context, e: Entry) {
     ? tr('Notify matching subscribers', 'İlgili abonelere bildir')
     : tr('Page only', 'Yalnızca sayfa');
 }
+const reviewTime = (n: number) =>
+  new Date(n)
+    .toISOString()
+    .replace('T', ' ')
+    .slice(0, n % 60000 ? 19 : 16) + ' UTC';
 function info(c: Context, s: Scope, e: Entry) {
   const tr = t(c),
     names = labels(c),
@@ -54,8 +60,8 @@ function info(c: Context, s: Scope, e: Entry) {
  ${v.sourceRevision ? ' · ' + tr('Source', 'Kaynak') + ' r' + v.sourceRevision : ''}</p>
  <p>${tr('Affected services', 'Etkilenen hizmetler')} · ${services || '—'}</p>
  ${w ? `<p>${esc(w.zone)} · ${esc(w.start)} ${esc(w.startOffset)} – ${esc(w.end)} ${esc(w.endOffset)}<br>${date(w.begins)} – ${date(w.ends)}</p>` : ''}
- ${v.next ? `<p>${tr('Next update', 'Sonraki güncelleme')} · ${date(v.next)}</p>` : ''}
- ${v.impact && v.impact !== 'operational' ? `<p>${names.impact[v.impact]} · ${v.until ? date(v.until) : '—'}</p>` : ''}
+ ${v.next ? `<p>${tr('Next update', 'Sonraki güncelleme')} · ${reviewTime(v.next)}</p>` : ''}
+ ${v.impact && v.impact !== 'operational' ? `<p>${names.impact[v.impact]} · ${v.until ? reviewTime(v.until) : '—'}</p>` : ''}
  ${v.verified ? `<p>${tr('Verified by responder', 'Müdahale sorumlusu doğruladı')}</p>` : ''}
  ${v.template ? `<p>${tr('Template', 'Şablon')} · ${esc(v.template.id)} · v${v.template.revision}</p>` : ''}
  ${audience}<p><strong>${sent(c, e)}</strong></p>`;
@@ -166,10 +172,12 @@ function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confir
   const translated = publicLabels(store, r.page, r.binding);
   return [...s.s.languages, ...locales.filter((l) => !s.s.languages.includes(l) && v.text[l])]
     .map((l) => {
-      const service = v.keys
-        .map((k) => translated?.[k]?.[l] ?? s.catalog.find((x) => x.publicKey === k)?.label ?? k)
-        .map(esc)
+      const names = s.catalog
+        .filter((x) => v.keys.includes(x.publicKey))
+        .map((x) => translated?.[x.publicKey]?.[l] ?? x.label)
         .join(' · ');
+      const service = esc(names);
+      const notification = notificationContent(v, l, names, v.text[l] ?? '');
       const title = `<span lang="${l}">${languages[l]}</span>`;
       const content = v.text[l];
       const stage = { ...v, revision: e.revision, at: e.at, begins: v.interval?.begins, ends: v.interval?.ends };
@@ -177,9 +185,9 @@ function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confir
  ${
    content
      ? `<section class="page-preview" lang="${l}" data-color="${brand.color}">
- <small>${esc(s.r.host)}</small><h4>${esc(brand.title)}</h4>${details(stage, l, store.now, date)}
+ <small>${esc(s.r.host)}</small><h4>${esc(brand.title)}</h4>${details(stage, l, store.now, reviewTime)}
  <p>${service}</p><p class="verbatim">${esc(content)}</p></section>
- ${v.notify ? `<details><summary>${tr('Notification preview', 'Bildirim önizlemesi')}</summary><div lang="${l}"><strong>${esc(brand.title)} · ${service}</strong><p class="verbatim">${esc(content)}</p><small>${esc(s.r.host)}</small></div></details>` : ''}
+ ${v.notify ? `<details><summary>${tr('Notification preview', 'Bildirim önizlemesi')}</summary><div lang="${l}"><strong>${esc(brand.title)} · ${esc(notification.stage)}</strong><p class="verbatim">${esc(notification.lines.join('\n\n'))}</p><small>${esc(s.r.host)}</small></div></details>` : ''}
  ${confirm ? `<label><input name="review_${l}" type="checkbox" required> ${tr('I reviewed this translation', 'Bu metni kontrol ettim')} · ${title}</label>` : ''}`
      : `<p>${tr('Missing translation', 'Eksik çeviri')}</p>`
  }</article>`;

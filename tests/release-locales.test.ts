@@ -1,7 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { release } from './support/release.ts';
-import { day } from '../src/release/core.ts';
+import { day, type Actor } from '../src/release/core.ts';
+import { execute, getReport } from '../src/release/editorial/engine.ts';
+import type { Action, Candidate } from '../src/release/editorial/types.ts';
 import { identity, services } from '../src/release/identity.ts';
 import { getPage } from '../src/release/publication.ts';
 
@@ -24,12 +26,7 @@ async function fixture(t: TestContext) {
   ] as const) {
     const host = 'status.' + domain;
     store.config.hosts.push(host);
-    db.run("INSERT INTO platforms VALUES(?,?,'team',?,?)", [
-      domain,
-      actor.principal,
-      store.now + day,
-      store.now + day,
-    ]);
+    db.run("INSERT INTO platforms VALUES(?,?,'team',?,?)", [domain, actor.principal, store.now + day, store.now + day]);
     db.run(
       "INSERT INTO pages(id,owner,domain,host,settings,state,proof,verified,updated,dirty) VALUES(?,?,?,?,?,'active','proof',?,?,1)",
       [
@@ -119,7 +116,7 @@ test('Owner reviews a private language set with service labels and cannot publis
   assert.equal(getPage(store, 'b').settings.primary, 'tr');
 });
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { reader } from '../src/release/public.ts';
@@ -134,6 +131,80 @@ function directory(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('Changing every enabled language keeps only the approved primary original in earlier timeline rows', async (t) => {
+  const { store, db, owner, other, key, claim, screen, draft, apply } = await fixture(t);
+  const dir = directory(t);
+  const journal = new Journal(':memory:', store.clock, true);
+  t.after(() => journal.db.close());
+  assert.ok(reconcile(store, journal));
+  db.run("INSERT INTO members VALUES('a',?,'editor')", [other.principal]);
+  const actor = (id: string): Actor => ({
+    id,
+    portal: 'management',
+    issued: store.now,
+    expires: store.now + day,
+    email: 'publisher@example.invalid',
+    csrf: '',
+    roles: [],
+    plan: 'team',
+  });
+  const report = 'timeline';
+  const current = () => getReport(store, 'a', claim.binding, report);
+  const act = (action: Action, candidate?: Candidate) =>
+    execute(store, actor(action === 'approve' ? other.principal : owner.principal), {
+      page: 'a',
+      report,
+      action,
+      version: current().version,
+      operation: randomToken(18),
+      reason: 'reviewed',
+      confirm: true,
+      candidate,
+    });
+  function flush() {
+    while (publishOne(store, dir)) {}
+  }
+  function publish(text: Candidate['text']) {
+    act('save', {
+      keys: [key],
+      stage: 'investigating',
+      reason: 'uncertain-impact',
+      change: 'update',
+      text,
+      next: store.now + 60000,
+      notify: false,
+    });
+    act('submit');
+    act('approve');
+    act('publish');
+    flush();
+  }
+  publish({ en: 'Prepared copy', de: 'Erste Meldung', tr: 'İlk bildirim' });
+  publish({ de: 'Neue Meldung', tr: 'Yeni bildirim', es: 'Nuevo aviso' });
+  const { show_tr: _tr, show_de: _de, ...spanish } = draft(await screen());
+  assert.equal((await owner.post('/languages', spanish)).status, 303);
+  const { review_tr: _rt, review_de: _rd, ...approve } = apply(await screen());
+  assert.equal((await owner.post('/languages', approve)).status, 303);
+  flush();
+  const site = reader(dir, store.clock);
+  const read = (path: string) => site.request('https://status.example.com' + path);
+  const link = '/history?lang=es&report=' + current().anchor;
+  const detail = await (await read(link)).text();
+  assert.match(detail, /Nuevo aviso/u);
+  assert.match(detail, /Traducción no disponible.*?<p lang="tr">İlk bildirim/u);
+  const files = () =>
+    readdirSync(dir)
+      .map((name) => readFileSync(dir + '/' + name, 'utf8'))
+      .join('');
+  assert.doesNotMatch(files(), /Prepared copy|Erste Meldung|Neue Meldung|Yeni bildirim/u);
+  assert.doesNotMatch(await (await read('/?lang=es')).text(), /İlk bildirim/u);
+  assert.equal((await read('/v1/updates?lang=tr')).status, 404);
+  act('withdraw');
+  flush();
+  assert.doesNotMatch(files(), /İlk bildirim|Nuevo aviso/u);
+  assert.equal((await read(link)).status, 404);
+});
 
 test('A corrected message invalidates approval, publication preserves all five reviewed copies and enrollment labels', async (t) => {
   const { store, owner, claim, key, draft, screen, apply, live, db } = await fixture(t);
@@ -171,10 +242,7 @@ test('A corrected message invalidates approval, publication preserves all five r
   assert.equal((await owner.post('/languages', request)).status, 409);
   const approved = await screen();
   assert.equal((await owner.post('/languages', apply(approved))).status, 422);
-  assert.equal(
-    (await owner.post('/languages', { ...apply(approved), review_en: 'on', review_fr: 'on' })).status,
-    303
-  );
+  assert.equal((await owner.post('/languages', { ...apply(approved), review_en: 'on', review_fr: 'on' })).status, 303);
   assert.equal(publicLabels(store, 'a', claim.binding)?.[key]?.es, 'Sitio web');
   assert.equal(publicLabels(store, 'a', identity(store, 'b').binding), undefined);
   validateLocales(db.raw);
@@ -389,11 +457,11 @@ test('Removing and restoring a language cannot silently resume the subscriber, a
   const allocated = identity(store, 'a').allocated;
   await update(true);
   assert.ok(db.get("SELECT 1 FROM page_locale WHERE page='a' AND boundary=?", [allocated]));
-  assert.ok(db.get("SELECT 1 FROM delivery_intent WHERE seq=? AND state='withheld' AND reason='superseded'", [
-    allocated - 1,
-  ]));
+  assert.ok(
+    db.get("SELECT 1 FROM delivery_intent WHERE seq=? AND state='withheld' AND reason='superseded'", [allocated - 1])
+  );
   assert.equal(fanout(store), 0);
-  assert.ok(db.get("SELECT 1 FROM fanout WHERE seq=? AND finished IS NOT NULL", [allocated]));
+  assert.ok(db.get('SELECT 1 FROM fanout WHERE seq=? AND finished IS NOT NULL', [allocated]));
   assert.equal(await pump(), 'idle');
   assert.doesNotMatch(await edit(), /E-posta diliniz kaldırıldı/u);
   await publish();
@@ -463,13 +531,18 @@ test('Active settings cannot bypass review on a new page or after discarding its
   assert.equal((await owner.post('/manage', settings)).status, 422);
   assert.equal((await owner.post('/languages', draft(await screen()))).status, 303);
   const html = await screen();
-  assert.equal((await owner.post('/languages', {
-    id: 'a',
-    claim: value(html, 'claim'),
-    expectedRevision: value(html, 'expectedRevision'),
-    operation: value(html, 'operation'),
-    action: 'discard',
-  })).status, 303);
+  assert.equal(
+    (
+      await owner.post('/languages', {
+        id: 'a',
+        claim: value(html, 'claim'),
+        expectedRevision: value(html, 'expectedRevision'),
+        operation: value(html, 'operation'),
+        action: 'discard',
+      })
+    ).status,
+    303
+  );
   const rejected = await owner.post('/manage', { ...settings, show_es: 'on' });
   assert.equal(rejected.status, 422);
   const retry = await rejected.text();

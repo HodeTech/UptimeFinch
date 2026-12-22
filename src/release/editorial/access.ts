@@ -1,4 +1,5 @@
 import { check, type Actor, type Store } from '../core.ts';
+import { subscriberBrand } from '../branding/model.ts';
 import { identity, services } from '../identity.ts';
 import { authorized, getPage, type PageRecord } from '../publication.ts';
 import { requireArchiveReady } from '../reader-data/archive-restrictions.ts';
@@ -47,7 +48,12 @@ function environment(store: Store, page: string) {
   const plan = JSON.stringify([r.owner, r.domain, generation, s.plan]);
   const context = JSON.stringify([
     plan,
-    store.hash('editorial-preview', JSON.stringify([s.primary, s.languages, locale?.liveRevision ?? 0, catalog])),
+    store.hash(
+      'editorial-preview',
+      JSON.stringify([s.primary, s.languages, locale?.liveRevision ?? 0, catalog, subscriberBrand(store, page)])
+    ),
+    s.primary,
+    store.hash('editorial-message', JSON.stringify([s.title, catalog, locale?.liveRevision ?? 0])),
   ]);
   return { r, s, binding, catalog, plan, context };
 }
@@ -64,10 +70,11 @@ export function verifyGrants(store: Store, r: PageRecord, e: Entry, row: RecordR
     check(e.author !== row.reviewer && grant(store, r, row.reviewer).generation === row.reviewGrant, 403);
   if (row.publisher) check(grant(store, r, row.publisher).generation === row.publishGrant, 403);
 }
-export function liveAuthority(store: Store, report: Report, live: Entry) {
+export function liveAuthority(store: Store, report: Report, live: Entry, delivery = false) {
   const row = rowFor(store, report, live);
   const info = environment(store, report.page);
   const c = live.candidate;
+  if (delivery) check(JSON.parse(row.context)[3] === JSON.parse(info.context)[3], 403);
   check(info.binding === report.binding && row.plan === info.s.plan && JSON.parse(row.context)[0] === info.plan, 403);
   check(
     c.keys.every((k) => info.catalog.some((x) => x.publicKey === k)) && info.s.languages.every((l) => c.text[l]),
