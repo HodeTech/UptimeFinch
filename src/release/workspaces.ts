@@ -1,3 +1,4 @@
+import { mayPublish } from './publication.ts';
 import { deliveryState } from './editorial/bridge.ts';
 import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
@@ -61,13 +62,27 @@ export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
   const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'>>(
-    'SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?) ORDER BY p.updated DESC',
-    [user.id, user.id]
+    "SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
+    [user.id, user.id, Number(!!user.operations), user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
   if (!rows.length) {
+    if (user.operations)
+      return (
+        '<section class="welcome"><div><h2>' +
+        tr('Applications and invitations', 'Başvurular ve davetler') +
+        '</h2><p>' +
+        tr(
+          'Start or resume your application, or accept an invitation from your team.',
+          'Başlatmak veya devam etmek için başvurularınıza gidin ya da ekibinizin davetini kabul edin.'
+        ) +
+        '</p><div class="row">' +
+        link(c, '/applications', tr('My applications', 'Başvurularım'), true) +
+        link(c, '/team', tr('Team invitations', 'Ekip davetleri')) +
+        '</div></div></section>'
+      );
     if (!ownerScope)
       return `<section><h2>${tr('Awaiting access', 'Erişim bekleniyor')}</h2><p>${tr('Ask the page owner to add your verified address under Team.', 'Sayfa sahibinden Ekip sekmesinde doğrulanmış adresinizi eklemesini isteyin.')}</p>${guide}</section>`;
     return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}${user.plan ? ' · ' + PLANS[user.plan].name : ''}</span>
@@ -224,7 +239,13 @@ interface Workspace {
   enabled: boolean;
   role: string;
 }
-function timeline(c: Context, store: Store, workspace: Workspace, items: ReturnType<typeof editorialPage>['items'], recent: Set<number>) {
+function timeline(
+  c: Context,
+  store: Store,
+  workspace: Workspace,
+  items: ReturnType<typeof editorialPage>['items'],
+  recent: Set<number>
+) {
   const { r, s, user, live, publisher, enabled } = workspace;
   const write = live && publisher;
   const claim = identity(store, r.id).alias;
@@ -262,6 +283,13 @@ function timeline(c: Context, store: Store, workspace: Workspace, items: ReturnT
   );
 }
 function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: Contract, draft?: Draft) {
+  if (store.config.operations)
+    return link(
+      c,
+      '/team?domain=' + encodeURIComponent(r.domain),
+      t(c)('Manage duties and invitations', 'Görevleri ve davetleri yönet'),
+      true
+    );
   const tr = t(c),
     labels: Record<string, string> = {
       viewer: tr('Read only', 'Okuyucu'),
@@ -730,6 +758,7 @@ interface DraftContext {
 function draftAccess(store: Store, f: URLSearchParams, user: Actor, action: string) {
   const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
   const update = action === 'correct' || action === 'publish' || action === 'withdraw';
+  if (update) check(mayPublish(store, r, user.id), 403);
   check(contract && (role === 'owner' || (update && role === 'editor')), 403);
   check(action === 'remove' || action === 'withdraw' || (contract.until > store.now && authorized(store, r)), 403);
   return { r, update, contract, settings };
@@ -1015,7 +1044,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
-    const publisher = owner || role === 'editor';
+    const publisher = (owner || role === 'editor') && mayPublish(store, r, user.id);
     const enabled = publisher && available(store);
     if (publisher)
       tabs.delivery = enabled
@@ -1051,6 +1080,27 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       default:
         content = updatesTab(c, store, { r, s, user, contract, live, publisher, enabled, role });
     }
+    if (owner && user.operations && !r.verified && contract.until > store.now) {
+      content =
+        '<section><h2>' +
+        tr('Confirm this address', 'Adresi doğrula') +
+        '</h2><p>' +
+        tr(
+          'Review your page settings, staff all duties, then verify the following ownership proof to resume publication.',
+          'Sayfa ayarlarını inceleyin, tüm görevleri atayın ve yayına devam etmek için aşağıdaki sahiplik kanıtını doğrulayın.'
+        ) +
+        '</p><code>' +
+        esc(r.proof) +
+        '</code>' +
+        form(
+          c,
+          '/opening/renew',
+          hidden('id', r.id) + hidden('version', r.version) + button(tr('Verify and reopen', 'Doğrula ve yeniden aç')),
+          user
+        ) +
+        '</section>' +
+        content;
+    }
     const status = publicationStatus(c, store, r, contract, live);
     const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
     return c.html(page(c, 'management', s.title, header + nav + content, user));
@@ -1070,6 +1120,9 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         const current = getPage(store, id, user);
         const { r, role, contract } = current;
         check(contract && (role === 'owner' || role === 'editor'), 403);
+        if (['publish', 'correct', 'withdraw'].includes(action)) check(mayPublish(store, r, user.id), 403);
+        if (store.config.operations)
+          check(['publish', 'correct', 'withdraw', 'rename', 'settings'].includes(action), 403);
         check(
           (contract.until > store.now && authorized(store, r)) || action === 'remove' || action === 'withdraw',
           403

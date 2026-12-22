@@ -1,3 +1,7 @@
+import { accountRoutes } from './accounts/routes.ts';
+import { admissionRoutes } from './admissions/routes.ts';
+import { teamRoutes } from './team/routes.ts';
+import { openingRoutes } from './operations/opening.ts';
 import { editorialRoutes } from './editorial/portal.ts';
 import { apiRoutes } from './editorial/api.ts';
 import { templateRoutes } from './editorial/templates.ts';
@@ -34,6 +38,9 @@ function operations(c: Context, user: Actor, store: Store) {
   const tr = t(c);
   const routes = portalRoutes(c, user).slice(1);
   const descriptions = {
+    '/account': tr('Sessions and recovery', 'Oturumlar ve hesap kurtarma'),
+    '/applications': tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
+    '/team': tr('Review access and team duties', 'Erişim ve ekip sorumluluklarını inceleyin'),
     '/reviews': tr('Awaiting verification and approval', 'Doğrulama ve onay bekleyenler'),
     '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),
     '/customers': tr('Trials, access dates and publication', 'Deneme süreleri, erişim ve yayın durumu'),
@@ -79,6 +86,12 @@ export function portals(store: Store, metrics?: Telemetry) {
       await next();
     });
   protect(management, 'management');
+  if (store.config.operations) {
+    accountRoutes(management, admin, store);
+    admissionRoutes(management, admin, store);
+    teamRoutes(management, admin, store);
+    openingRoutes(management, store);
+  }
   sourceRoutes(management, admin, store);
   localeRoutes(management, store);
   brandRoutes(management, store);

@@ -58,12 +58,13 @@ function list(c: Context, store: Store, user: Actor) {
   const domains = admin
     ? store.person(user.email)?.monitorDomains
     : store.config.customers?.filter((x) => x.access === 'owner' && x.email === user.email).map((x) => x.domain);
-  check(domains?.length && (!admin || user.roles.includes('review')), 403);
+  const portfolio = !admin && !!user.operations;
+  check(portfolio || (domains?.length && (!admin || user.roles.includes('review'))), 403);
   const after = c.req.query('after') ?? '';
   const rows = store.db.all<{ host: string; id: string }>(
     `SELECT host,id FROM pages WHERE state='active' AND domain IN
- (SELECT value FROM json_each(?)) AND (? OR owner=?) AND id>? ORDER BY id LIMIT 21`,
-    [JSON.stringify(domains), Number(admin), user.id, after]
+ (SELECT value FROM json_each(?) UNION SELECT domain FROM platform_term JOIN platforms USING(domain) WHERE ? AND retired IS NULL AND owner=?) AND (? OR owner=?) AND id>? ORDER BY id LIMIT 21`,
+    [JSON.stringify(portfolio ? [] : domains), Number(portfolio), user.id, Number(admin), user.id, after]
   );
   const content = rows.length
     ? '<ul>' +

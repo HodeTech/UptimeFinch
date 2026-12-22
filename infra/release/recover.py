@@ -47,6 +47,13 @@ def quarantine(db):
     db.execute("UPDATE delivery_intent SET state='uncertain',reason='reconcile' WHERE state='submitting'")
     db.execute("UPDATE delivery_intent SET state='withheld',reason='restore' WHERE state IN ('leased','pending','held')")
     db.execute("UPDATE fanout SET finished=unixepoch()*1000 WHERE finished IS NULL")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=13").fetchone():
+        db.execute("DELETE FROM account_challenge")
+        db.execute("DELETE FROM account_recovery")
+        db.execute("DELETE FROM account_decision WHERE confirmedBy IS NULL")
+        db.execute("UPDATE team_request SET state='cancelled' WHERE state IN ('review','pending')")
+        db.execute("UPDATE admission_task SET state='held' WHERE state IN ('queued','open','preparing')")
+        db.execute("UPDATE admission_owner SET expires=0 WHERE accepted IS NULL")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")

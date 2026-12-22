@@ -1,3 +1,8 @@
+import { validateTerms } from './operations/terms.ts';
+import { validateTeam } from './team/schema.ts';
+import { validateAccounts } from './accounts/schema.ts';
+import { validateAdmissions } from './admissions/validate.ts';
+import { Database } from '../db/database.ts';
 import { validateCalendar } from './editorial/templates.ts';
 import { validateEditorial } from './editorial/engine-store.ts';
 import { validateBridge } from './editorial/bridge.ts';
@@ -14,7 +19,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { verifyMigrations } from '../db/database.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
-import { check, compareEntries, productionSettings, releaseSchema, Store, migrationsForRelease, type Settings } from './core.ts';
+import {
+  check,
+  compareEntries,
+  productionSettings,
+  releaseSchema,
+  Store,
+  migrationsForRelease,
+  type Settings,
+} from './core.ts';
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
@@ -22,18 +35,35 @@ const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 1
   mailKey: string;
 };
 productionSettings(config);
-if(config.monitoring) validateMonitoringSettings(config, parseStrictJson(readFileSync(dir+'/hosts.json','utf8'),131072,10) as string[]);
+if (config.monitoring)
+  validateMonitoringSettings(
+    config,
+    parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[]
+  );
 const key = new Store(':memory:', config);
 const file = 'platform.sqlite';
 check(lstatSync(file).isFile());
 for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(file + suffix, { throwIfNoEntry: false }));
 const db = new DatabaseSync(file, { readOnly: true });
 try {
-  verifyMigrations(db, migrationsForRelease, true);
-  const schema = releaseSchema;
-  check(JSON.stringify(db.prepare(schema).all()) === JSON.stringify(key.db.all(schema)));
-  validateDutyRoster(db,config);
-  validateSources(db,config.secret);
+  const revision = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version;
+  const legacy = revision === 12;
+  const migrations = legacy ? migrationsForRelease.slice(0, 12) : migrationsForRelease;
+  verifyMigrations(db, migrations, true);
+  const reference = legacy ? new Database(':memory:', migrations, Date.now) : key.db;
+  try {
+    check(JSON.stringify(db.prepare(releaseSchema).all()) === JSON.stringify(reference.all(releaseSchema)));
+  } finally {
+    if (legacy) reference.close();
+  }
+  if (!legacy) {
+    validateAccounts(db);
+    validateAdmissions(db, config.secret);
+    validateTeam(db);
+    validateTerms(db);
+  }
+  validateDutyRoster(db, config);
+  validateSources(db, config.secret);
   validateIntake(db);
   validateEvaluation(db);
   validateCases(db);
@@ -55,24 +85,26 @@ try {
       )
       .get()
   );
-  check(
-    !db
-      .prepare(
-        'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain LEFT JOIN grants g ON g.domain=a.domain WHERE a.until<>COALESCE(g.until,a.trialEnd) OR t.started IS NULL OR a.trialEnd<>t.started+1296000000'
-      )
-      .get()
-  );
-  check(
-    !db
-      .prepare(
-        `SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain LEFT JOIN promotions p ON g.promotion=p.id
+  if (legacy)
+    check(
+      !db
+        .prepare(
+          'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain LEFT JOIN grants g ON g.domain=a.domain WHERE a.until<>COALESCE(g.until,a.trialEnd) OR t.started IS NULL OR a.trialEnd<>t.started+1296000000'
+        )
+        .get()
+    );
+  if (legacy)
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain LEFT JOIN promotions p ON g.promotion=p.id
          WHERE a.owner IS NOT g.principal OR a.until<>g.until OR p.id IS NULL OR p.kind NOT IN ('percent','days')
             OR g.at<p.starts OR g.at>=p.ends OR (p.plan IS NOT NULL AND p.plan<>a.plan)
             OR p.amount NOT BETWEEN 1 AND CASE p.kind WHEN 'days' THEN 365 ELSE 100 END
             OR g.until<>CASE p.kind WHEN 'days' THEN MAX(a.trialEnd,g.at)+p.amount*86400000 ELSE a.trialEnd END`
-      )
-      .get()
-  );
+        )
+        .get()
+    );
   check(db.prepare('SELECT 1 FROM sender_control WHERE id=1 AND length(anchor)=64').get());
   for (const invalid of [
     `SELECT 1 FROM sender_control WHERE accounting NOT IN (0,1) OR cursor IS NULL OR cursor<0 OR anchor GLOB '*[^a-f0-9]*' OR

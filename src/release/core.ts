@@ -1,4 +1,9 @@
+import { accountSchema, type AccountSettings } from './accounts/schema.ts';
+import { admissionSchema } from './admissions/schema.ts';
+import { teamSchema } from './team/schema.ts';
+import { termSchema } from './operations/schema.ts';
 import { preferredLanguage } from '../lib/language.ts';
+import { localAllowed, sessionState } from './accounts/sessions.ts';
 import { bridgeSchema } from './editorial/bridge-schema.ts';
 import { retirementSchema } from './editorial/retirement-schema.ts';
 import { calendarSchema } from './editorial/calendar-schema.ts';
@@ -45,6 +50,8 @@ export const duties = [
   'operations',
   'privacy',
   'suppression',
+  'custody',
+  'terms',
 ] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
@@ -69,6 +76,8 @@ export interface Staff {
   privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
+  if (settings.operations !== undefined || settings.accounts !== undefined)
+    check(settings.operations === true && process.env.UF_DISPOSABLE === '1' && !settings.accounts);
   if (settings.retention !== undefined)
     check(
       process.env.UF_DISPOSABLE === '1' &&
@@ -128,6 +137,8 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
+  operations?: boolean;
+  accounts?: AccountSettings;
   secret: string;
   staff: readonly Staff[];
   from: string;
@@ -139,6 +150,10 @@ export interface Settings {
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
 }
 export interface Actor {
+  operations?: boolean;
+  sessionId?: string;
+  grantVersion?: number;
+  assuredAt?: number;
   scope?: string;
   monitored?: boolean;
   id: string;
@@ -224,6 +239,7 @@ export const migrationsForRelease = [
   { version: 10, name: 'page-appearance', sql: brandSchema + localeSchema },
   { version: 11, name: 'reviewed-publications', sql: bridgeSchema + engineSchema + calendarSchema },
   { version: 12, name: 'publication-recovery', sql: localeRollbackSchema + retirementSchema },
+  { version: 13, name: 'customer-operations', sql: accountSchema + termSchema + admissionSchema + teamSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -416,17 +432,25 @@ export class Store {
 }
 export const cookie = '__Host-uf-session';
 export function account(c: Context, store: Store, portal: Surface, form?: URLSearchParams): Actor {
+  const digest = sha256Hex(getCookie(c, cookie) ?? '');
   const row = store.db.get<Omit<Actor, 'roles'> & { factor: string }>(
     `SELECT p.id,p.email,p.portal,p.factor,s.csrf,s.issued,s.expires,s.plan FROM principals p JOIN sessions s ON p.id=s.principal WHERE s.digest=? AND p.portal=? AND s.expires>?`,
-    [sha256Hex(getCookie(c, cookie) ?? ''), portal, store.now]
+    [digest, portal, store.now]
   );
   check(row, 401);
   const { factor, ...actor } = row;
   const person = portal === 'admin' ? store.person(row.email) : undefined;
   if (portal === 'admin') check(person && device(c, person) && safeEqualText(factor, store.credential(person)), 403);
   if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
+  const session = store.config.operations ? sessionState(store, actor.id, digest, true) : undefined;
+  if (store.config.operations) check(session, 401);
+  else
+    check(
+      localAllowed(store, actor.id) && !store.db.get('SELECT 1 FROM account_session WHERE digest=?', [digest]),
+      401
+    );
   const scope =
-    portal === 'management'
+    portal === 'management' && !session
       ? store.config.customers?.find((x) => x.access === 'owner' && x.email === actor.email)?.domain
       : undefined;
   const contract = scope
@@ -434,6 +458,10 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
     : undefined;
   return {
     ...actor,
+    operations: store.config.operations,
+    sessionId: session ? digest : undefined,
+    grantVersion: session?.generation,
+    assuredAt: session?.issued ?? actor.issued,
     plan: contract?.plan ?? actor.plan,
     scope,
     monitored: !!store.config.monitoring && (portal === 'management' || !!person?.monitorDomains?.length),
@@ -510,6 +538,10 @@ const portalPages = {
     '/',
     '/signin',
     '/verify',
+    '/account',
+    '/recover',
+    '/applications',
+    '/team',
     '/inbox',
     '/reviews',
     '/customers',
@@ -521,6 +553,12 @@ const portalPages = {
   management: [
     '/',
     '/signin',
+    '/account',
+    '/recover',
+    '/applications',
+    '/applications/workspace',
+    '/team',
+    '/opening',
     '/signup',
     '/verify',
     '/setup',

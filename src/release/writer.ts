@@ -41,6 +41,8 @@ const store = new Store(database, {
   staff,
   monitoring,
   retention: settings.retention,
+  operations: settings.operations,
+  accounts: settings.accounts,
   secret,
   from,
   hosts,
@@ -54,7 +56,7 @@ store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
-  send = resend(mailKey);
+  send = settings.operations ? async () => 'held' as const : resend(mailKey);
 let journal: Journal | undefined;
 let visitor: ReturnType<typeof subscriptions> | undefined;
 const journalDir = process.env.UF_JOURNAL;

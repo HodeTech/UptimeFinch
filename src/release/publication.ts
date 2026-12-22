@@ -1,3 +1,4 @@
+import { teamRole } from './team/authority.ts';
 import { projection, windowDays } from './reader-data/projection.ts';
 import { finishEmptyFanout } from './editorial/bridge.ts';
 import { metadata, projectThreads, verifyThreads } from './editorial/project.ts';
@@ -138,8 +139,22 @@ export function fromFields(f: URLSearchParams) {
     color: field(f, 'color'),
   });
 }
+export function mayPublish(store: Store, r: PageRecord, id: string) {
+  return (
+    !store.config.operations ||
+    teamRole(store, r.domain, id, 'publisher', r.id) ||
+    teamRole(store, r.domain, id, 'backup', r.id)
+  );
+}
 function pageRole(store: Store, r: PageRecord, user?: Actor) {
   if (!user) return 'reviewer';
+  if (store.config.operations) {
+    if (r.owner === user.id && teamRole(store, r.domain, user.id, 'admin', r.id)) return 'owner';
+    if (mayPublish(store, r, user.id)) return 'editor';
+    if (teamRole(store, r.domain, user.id, 'responder', r.id)) return 'responder';
+    if (teamRole(store, r.domain, user.id, 'viewer', r.id)) return 'viewer';
+    return;
+  }
   if (user.id === r.owner) return 'owner';
   return store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])?.role;
 }
@@ -462,6 +477,7 @@ export async function verifyDomain(store: Store, r: PageRecord) {
 async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
   if (!store.config.hosts?.includes(r.host)) return false;
   if (store.config.prove) return store.config.prove(r.domain, r.host, r.proof);
+  if (store.config.operations) return null;
   const resolver = new Resolver({ timeout: 2000, tries: 2 });
   try {
     const [tokens, edges] = await Promise.all([
@@ -479,7 +495,7 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
 }
 export async function refreshOne(store: Store) {
   const r = store.db.get<PageRecord>(
-    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
+    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? AND (p.verified>0 OR NOT EXISTS (SELECT 1 FROM team_transfer x WHERE x.domain=p.domain)) ORDER BY checked LIMIT 1",
     [JSON.stringify(store.config.hosts ?? []), store.now, store.now - 10 * 60000, store.now - 5 * 60000]
   );
   if (!r) return 'idle';

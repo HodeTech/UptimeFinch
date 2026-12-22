@@ -2,6 +2,9 @@ import { escapeHtml as esc } from '../web/html.ts';
 import type { Actor } from './core.ts';
 
 const paths = {
+  '/account': 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 1 1 16 0',
+  '/applications': 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3',
+  '/team': 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20a7 6 0 0 1 14 0 M16 5a4 4 0 0 1 0 7 M17 14q5 1 5 6',
   '/': 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   '/help': 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14',
   '/setup': 'M5 12h14M12 5v14 M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20',
@@ -19,14 +22,23 @@ type Translate = (en: string, tr: string) => string;
 
 export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   const routes: Destination[] = [{ path: '/', label: tr('Overview', 'Genel bakış') }];
+  if (user.operations) {
+    const customer = user.portal === 'management';
+    if (customer || user.roles.some((duty) => duty === 'sales' || duty === 'review'))
+      routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
+    if (customer || user.roles.includes('review'))
+      routes.push({ path: '/team', label: tr('Team access', 'Ekip erişimi') });
+    routes.push({ path: '/account', label: tr('Account', 'Hesap') });
+  }
   if (user.portal === 'management') {
     if (user.scope) routes.push({ path: '/setup', label: tr('New page', 'Yeni sayfa') });
-    if (user.scope && user.monitored) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
+    if ((user.scope || user.operations) && user.monitored)
+      routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
     routes.push({ path: '/help', label: tr('Guide', 'Rehber') });
     return routes;
   }
   const has = (role: Actor['roles'][number]) => user.roles.includes(role);
-  if (has('review')) routes.push({ path: '/reviews', label: tr('Setup reviews', 'Başvurular') });
+  if (!user.operations && has('review')) routes.push({ path: '/reviews', label: tr('Setup reviews', 'Başvurular') });
   if (has('sales') || has('support') || has('integrations'))
     routes.push({ path: '/inbox', label: tr('Inquiries', 'İletişim kutusu') });
   if (has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });

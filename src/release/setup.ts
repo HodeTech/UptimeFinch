@@ -691,6 +691,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       return setupFailure(c, user, f, error.status);
     }
   });
+  if (store.config.operations) return;
   admin.get('/reviews', (c) => {
     const user = account(c, store, 'admin'),
       tr = t(c);

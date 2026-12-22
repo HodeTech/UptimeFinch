@@ -159,7 +159,7 @@ export function previewId(store: Store, state: LocalePage, sources: LocaleDepend
 function labelProblem(value: string, names: Set<string>): 'missing' | 'invalid' | 'duplicate' | undefined {
   if (!value.trim()) return 'missing';
   try {
-    const label = oneLine(value).toLowerCase();
+    const label = oneLine(value, 240).toLowerCase();
     if (names.has(label)) return 'duplicate';
     names.add(label);
   } catch (error) {
@@ -277,7 +277,7 @@ function validateLabels(labels: Labels, enabled: Language[], active: Service[], 
     if (draft) check(enabled.every((l) => Object.hasOwn(values, l)));
     for (const [l, label] of Object.entries(values)) {
       check(Object.hasOwn(languages, l) && enabled.includes(l as Language));
-      check(typeof label === 'string' && ((draft && !label) || oneLine(label) === label));
+      check(typeof label === 'string' && ((draft && !label) || oneLine(label, 240) === label));
     }
   }
 }

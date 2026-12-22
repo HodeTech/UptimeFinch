@@ -4,7 +4,7 @@ import { Store, origins, type Surface, type Staff } from '../../src/release/core
 import { generateTotpSecret, randomToken, totpCode, sha256Hex } from '../../src/lib/crypto.ts';
 import { portals } from '../../src/release/app.ts';
 import { deliver } from '../../src/release/mail.ts';
-export function release(t: TestContext) {
+export function release(t: TestContext, operations = false) {
   let now = Date.UTC(2026, 11, 21);
   const staff: Staff[] = [
     { name: 'Alice', email: 'alice@one.test', factor: generateTotpSecret(), roles: ['sales', 'review'] },
@@ -19,6 +19,7 @@ export function release(t: TestContext) {
     ':memory:',
     {
       staff,
+      operations: operations || undefined,
       customers: ['owner', 'other', 'customer'].flatMap((name) =>
         Object.entries({
           'example.com': 'owner',
@@ -81,7 +82,8 @@ export function release(t: TestContext) {
       surface === 'admin'
         ? store.person(email)!.factor
         : (previousKey ?? (await challenge.text()).match(/<code>([A-Z2-7]+)<\/code>/u)![1]!);
-    const answer = await request(surface, '/verify', { code: totpCode(key, now) }, bound);
+    const verified = challenge.headers.get('set-cookie')?.split(';')[0] || bound;
+    const answer = await request(surface, '/verify', { code: totpCode(key, now) }, verified);
     assert.equal(answer.status, 303);
     const token = answer.headers
       .getSetCookie()

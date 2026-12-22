@@ -235,7 +235,7 @@ test('Malformed or foreign display data cannot replace a valid root', () => {
     { brand: { ...s.brand, groups: { ['s' + 'f'.repeat(32)]: 'Other tenant' } } },
     { brand: { ...s.brand, hideBadge: 1 } },
     { brand: { ...s.brand, ordered: 'false' } },
-    { labels: { [key]: { en: 'a'.repeat(65) } } },
+    { labels: { [key]: { en: 'a'.repeat(241) } } },
     { labels: { [key]: { it: 'Voce' } } },
     { labels: { [key]: { tr: 'a\nb' } } },
     { labels: { ['s' + 'f'.repeat(32)]: labels } },

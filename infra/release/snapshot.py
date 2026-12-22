@@ -37,7 +37,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery")]
+                (12, "publication-recovery"), (13, "customer-operations")]
     if len(migrations) < 3 or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -66,6 +66,13 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 13:
+        required.update({"platform_term", "grant_attribution", "opening_service",
+                         "admission_application", "admission_workspace", "admission_placement", "admission_task",
+                         "admission_submission", "admission_owner", "admission_command", "admission_notice",
+                         "account_state", "account_session", "account_link", "account_passkey", "account_decision",
+                         "account_challenge", "account_recovery", "team_request", "team_transfer", "team_grant",
+                         "team_receipt", "team_vote", "team_scope"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables:
         raise ValueError("Database is under recovery hold")

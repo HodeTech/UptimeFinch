@@ -171,8 +171,19 @@ export function sourceScope(store: Store, page: string, user?: Actor) {
   const customer = store.config.customers?.find(
     (x) => x.access === 'owner' && x.email === owner?.email && x.domain === r.domain
   );
-  check(customer, 403);
-  const lineage = store.hash('trial-lineage', JSON.stringify([customer.customer, customer.platform]));
+  const managed =
+    store.config.operations &&
+    store.db.get<{ lineage: string }>(
+      `SELECT h.lineage FROM trial_history h JOIN platform_term t USING(domain)
+     WHERE h.domain=? AND t.retired IS NULL AND
+       (EXISTS(SELECT 1 FROM admission_workspace w WHERE w.domain=h.domain AND w.owner=? AND w.lineage=h.lineage)
+        OR EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=h.domain AND x.nextOwner=?))`,
+      [r.domain, r.owner, r.owner]
+    );
+  check(managed || customer, 403);
+  const lineage = managed
+    ? managed.lineage
+    : store.hash('trial-lineage', JSON.stringify([customer!.customer, customer!.platform]));
   check(store.db.get('SELECT 1 FROM trial_history WHERE lineage=? AND domain=?', [lineage, r.domain]), 403);
   const { binding } = identity(store, page);
   return { r, contract, binding, lineage };

@@ -1,0 +1,47 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { check, type Store } from '../core.ts';
+
+export function registerPool(store: Store, domain: string, organization: string) {
+  const pool = 'org/' + store.hash('organization', organization);
+  const { db } = store;
+  const contract = db.get<{ plan: string; owner: string }>('SELECT plan,owner FROM platforms WHERE domain=?', [domain]);
+  check(contract && organization, 409);
+  // One agreement per pool until a versioned catalog supplies reconciled limits.
+  check(
+    !db.get(
+      `SELECT 1 FROM platform_term t JOIN platforms p USING(domain)
+    WHERE t.pool=? AND (p.plan<>? OR p.owner<>?) AND t.retired IS NULL`,
+      [pool, contract.plan, contract.owner]
+    ),
+    409
+  );
+  check(
+    db.run("UPDATE platform_term SET pool=? WHERE domain=? AND pool='domain/'||domain", [pool, domain]).changes,
+    409
+  );
+}
+
+export function validateTerms(db: DatabaseSync) {
+  for (const sql of [
+    `SELECT 1 FROM platforms p LEFT JOIN platform_term t USING(domain) LEFT JOIN trial_history h USING(domain)
+      LEFT JOIN grants g USING(domain) LEFT JOIN admission_workspace w USING(domain)
+      WHERE t.originT IS NOT h.started OR t.hardEnd IS NOT p.trialEnd OR p.until IS NOT coalesce(g.until,t.effectiveEnd)
+      OR t.pool='' OR (w.id IS NULL AND t.pool<>'domain/'||p.domain)
+      OR (w.id IS NOT NULL AND (t.pool NOT LIKE 'org/%' OR w.owner<>p.owner OR w.lineage<>h.lineage))
+      OR p.owner IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=p.domain ORDER BY seq DESC LIMIT 1),t.originalOwner)`,
+    `SELECT 1 FROM team_transfer x JOIN platform_term t USING(domain)
+      WHERE x.previousOwner IS NOT coalesce((SELECT nextOwner FROM team_transfer y WHERE y.domain=x.domain AND y.seq<x.seq ORDER BY seq DESC LIMIT 1),t.originalOwner)`,
+    `SELECT 1 FROM grants g JOIN platforms a USING(domain) LEFT JOIN promotions p ON p.id=g.promotion
+      LEFT JOIN grant_attribution b ON b.domain=g.domain JOIN platform_term t ON t.domain=g.domain
+      WHERE b.beneficiary IS NOT g.principal OR b.basis<=t.originT OR b.basis>t.hardEnd
+      OR b.ownership NOT BETWEEN coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=a.domain AND x.at<g.at),0)
+        AND coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=a.domain AND x.at<=g.at),0)
+      OR (b.ownership<>0 AND NOT EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=a.domain AND x.seq=b.ownership))
+      OR g.principal IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=a.domain AND x.seq=b.ownership),t.originalOwner)
+      OR a.until<>g.until OR p.id IS NULL OR p.kind NOT IN ('percent','days')
+      OR g.at<p.starts OR g.at>=p.ends OR (p.plan IS NOT NULL AND p.plan<>a.plan)
+      OR p.amount NOT BETWEEN 1 AND CASE p.kind WHEN 'days' THEN 365 ELSE 100 END
+      OR g.until<>CASE p.kind WHEN 'days' THEN MAX(b.basis,g.at)+p.amount*86400000 ELSE b.basis END`,
+  ])
+    check(!db.prepare(sql).get());
+}

@@ -1,0 +1,277 @@
+import type { Context, Hono } from 'hono';
+import { randomToken } from '../../lib/crypto.ts';
+import { AppError } from '../../lib/errors.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import { freshActor } from '../accounts/sessions.ts';
+import { account, body, check, field, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
+import { application, inviteOwner, notify, offerRevision, startApplication, termsRevision } from './entry.ts';
+import { exact, guided, parseManifest, readCandidate, recheck, validateProposal, type Candidate } from './proposal.ts';
+import { activate, mayReview, review, sync, task } from './review.ts';
+import { multipart } from './upload.ts';
+import { confirm, customer, decision, path, queue, target, workspace } from './views.ts';
+
+function command(store: Store, user: Actor, f: URLSearchParams) {
+  const operation = field(f, 'operation');
+  check(/^[\w-]{24}$/u.test(operation), 400);
+  const digest = store.hash(
+    'admission-command',
+    JSON.stringify([
+      user.portal,
+      user.id,
+      Array.from(f)
+        .filter(([k]) => k !== 'csrf')
+        .sort(),
+    ])
+  );
+  return (apply: () => string) =>
+    store.db.transaction(() => {
+      const old = store.db.get<{ digest: string; result: string }>(
+        'SELECT * FROM admission_command WHERE actor=? AND operation=?',
+        [user.id, operation]
+      );
+      if (old) {
+        check(old.digest === digest, 409);
+        return old.result;
+      }
+      const result = apply();
+      store.db.run('INSERT INTO admission_command VALUES(?,?,?,?,?)', [user.id, operation, digest, result, store.now]);
+      return result;
+    });
+}
+function change(store: Store, user: Actor, f: URLSearchParams) {
+  const action = field(f, 'action'),
+    id = field(f, 'id'),
+    a = application(store, id, user.id),
+    { db } = store;
+  check(String(a.version) === field(f, 'version'), 409);
+  if (action === 'save') {
+    exact(f, ['candidate', 'digest', 'terms']);
+    check(a.state === 'draft' && field(f, 'terms') === termsRevision, 409);
+    const { d, candidate, digest } = validateProposal(store, a, readCandidate(field(f, 'candidate')));
+    check(field(f, 'digest') === digest, 409);
+    const accepted = store.now;
+    db.run(
+      `UPDATE admission_application SET candidate=?,digest=?,domain=?,host=?,plan=?,offer=?,terms=?,accepted=?,version=version+1,updated=? WHERE id=?`,
+      [candidate, digest, d.domain, d.host, d.plan, offerRevision, termsRevision, accepted, accepted, id]
+    );
+  } else if (action === 'submit') {
+    exact(f, ['digest']);
+    check(field(f, 'digest') === a.digest, 409);
+    recheck(store, a);
+    if (a.state === 'submitted') return id;
+    check(a.state === 'draft', 409);
+    const now = store.now;
+    db.run("UPDATE admission_application SET state='submitted',updated=?,reason='' WHERE id=?", [now, id]);
+    db.run('INSERT INTO admission_submission VALUES(?,?,?,?,?,?,?)', [
+      id,
+      a.version,
+      a.candidate,
+      a.digest,
+      now,
+      a.terms,
+      a.accepted,
+    ]);
+    db.run("INSERT INTO admission_task(application,version,state,submitted) VALUES(?,?,'queued',?)", [
+      id,
+      a.version,
+      now,
+    ]);
+    notify(store, id + '/' + a.version + '/submitted', user.id, 'submitted');
+  } else {
+    exact(f, []);
+    check(action === 'edit' && (a.state === 'submitted' || a.state === 'changes'), 409);
+    db.run("UPDATE admission_task SET state='replaced' WHERE application=? AND version=?", [id, a.version]);
+    db.run(
+      "UPDATE admission_application SET state='draft',version=version+1,updated=?,proof=?,digest='',accepted=NULL,terms=NULL WHERE id=?",
+      [store.now, 'uf-' + randomToken(), id]
+    );
+  }
+  store.event(user.id, 'application_' + action, id);
+  return id;
+}
+async function applicant(c: Context, store: Store) {
+  const actor = account(c, store, 'management');
+  store.limit('application', actor.id, 120, minute);
+  const multi = c.req.header('content-type')?.startsWith('multipart/');
+  const f = multi ? await multipart(c) : await body(c, 160000);
+  const user = account(c, store, 'management', f);
+  const action = field(f, 'action'),
+    id = field(f, 'id');
+  if (action === 'create') {
+    exact(f, ['plan']);
+    const created = command(
+      store,
+      user,
+      f
+    )(() => {
+      check(
+        !store.db.get(
+          "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','preparing','changes')",
+          [user.id]
+        ),
+        409
+      );
+      return startApplication(store, user.id, plan(field(f, 'plan')), lang(c));
+    });
+    return c.redirect(url(c, target(created)), 303);
+  }
+  const a = application(store, id, user.id);
+  try {
+    if (action === 'preview' || action === 'import') {
+      check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
+      let d: Candidate;
+      if (action === 'import') {
+        check(multi && f.has('manifest'), 415);
+        const manifest = parseManifest(field(f, 'manifest'));
+        // Guided inputs are present on the same no-script form. Only settings outside v1 carry over.
+        const current: Candidate = JSON.parse(a.candidate);
+        const keys = ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color'];
+        const controls = Array.from({ length: current.manifest.components.length + 1 }, (_, i) =>
+          ['en', 'tr', 'kind', 'url', 'remove'].map((k) => k + i)
+        ).flat();
+        exact(f, [...keys, 'manifest', 'product', 'en', 'tr', ...controls]);
+        d = {
+          ...current,
+          ...Object.fromEntries(keys.filter((key) => f.has(key)).map((key) => [key, field(f, key)])),
+          manifest,
+        };
+      } else d = guided(a, f);
+      const proposal = validateProposal(store, a, d);
+      return c.html(confirm(c, user, a, proposal.d, proposal.digest));
+    }
+    const result = command(store, user, f)(() => change(store, user, f));
+    if (action === 'submit') sync(store);
+    return c.redirect(url(c, target(result)), 303);
+  } catch (error) {
+    if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
+    const tr = t(c);
+    const message =
+      error.status === 409
+        ? tr(
+            'Check the current revision and address, then preview again.',
+            'Güncel sürümü ve adresi kontrol edip yeniden önizleyin.'
+          )
+        : tr(
+            'Check the highlighted field or choose the corrected UTF-8 file. The saved draft is unchanged.',
+            'Alanı kontrol edin veya düzeltilmiş UTF-8 dosyasını seçin. Kayıtlı taslak değişmedi.'
+          );
+    const key = typeof error.detail?.path === 'string' ? error.detail.path : 'manifest';
+    const mapped = key
+      .replace(/^components\[(\d+)\]\.labels\.(en|tr)$/u, '$2$1')
+      .replace(/^page\.titles\./u, '')
+      .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1');
+    const repair = /^(?:en|tr|company|title|domain|host|product|(?:en|tr|url)\d+)$/u.test(mapped)
+      ? '<a href="#app-' + mapped + '">' + esc(key) + '</a>'
+      : esc(key);
+    return c.html(
+      customer(
+        c,
+        store,
+        user,
+        id,
+        action === 'preview' ? f : undefined,
+        `<p id="application-error" role="alert" tabindex="-1" autofocus>${repair} · ${message}</p>`,
+        mapped
+      ),
+      error.status as 422
+    );
+  }
+}
+async function staff(c: Context, store: Store) {
+  const f = await body(c, 4096),
+    user = account(c, store, 'admin', f);
+  freshActor(store, user);
+  store.limit('application-review', user.id, 100, minute);
+  const action = field(f, 'action');
+  if (action === 'invite') {
+    exact(f, ['email', 'plan', 'locale']);
+    check(user.roles.includes('sales'), 403);
+    const receipt = command(
+      store,
+      user,
+      f
+    )(() => inviteOwner(store, user, field(f, 'email'), plan(field(f, 'plan')), field(f, 'locale')));
+    return c.redirect(url(c, path + '?sent=' + receipt), 303);
+  }
+  const id = field(f, 'id'),
+    a = application(store, id),
+    row = task(store, a);
+  check(mayReview(store, user, row), 403);
+  check(String(a.version) === field(f, 'version'), 409);
+  if (action === 'check') {
+    exact(f, ['organization', 'product']);
+    check(row.reviewer === user.id && row.reviewerSession === user.sessionId && row.state === 'open', 403);
+    check(store.config.prove && (await store.config.prove(a.domain, a.host, a.proof)), 409);
+    account(c, store, 'admin', f);
+  } else
+    exact(
+      f,
+      action === 'retry'
+        ? ['reservation']
+        : action === 'changes' || action === 'declined'
+          ? ['reason']
+          : action === 'approve' || action === 'recommend'
+            ? ['evidence']
+            : []
+    );
+  const result = command(
+    store,
+    user,
+    f
+  )(() => {
+    const live = application(store, id);
+    check(live.version === a.version, 409);
+    const current = task(store, live);
+    if (action === 'retry') {
+      check(
+        current.state === 'preparing' &&
+          current.reservation === field(f, 'reservation') &&
+          current.approver === user.id,
+        409
+      );
+    } else
+      review(
+        store,
+        user,
+        live,
+        current,
+        action,
+        field(f, 'evidence'),
+        field(f, 'organization'),
+        field(f, 'product'),
+        field(f, 'reason')
+      );
+    store.event(user.id, 'admission_' + action, id);
+    return task(store, live).reservation ?? id;
+  });
+  if (action === 'approve' || action === 'retry') {
+    const current = task(store, a);
+    check(current.reservation === result && current.approver === user.id, 409);
+    if (current.state !== 'ready') activate(store, id, user, result);
+  }
+  return c.redirect(url(c, ['changes', 'declined'].includes(action) ? path : target(id)), 303);
+}
+export function admissionRoutes(management: Hono, admin: Hono, store: Store) {
+  if (!store.config.operations) return;
+  management.get(path, (c) => {
+    const user = account(c, store, 'management');
+    return c.html(customer(c, store, user, c.req.query('id') ?? ''));
+  });
+  management.get(path + '/template', (c) => {
+    const user = account(c, store, 'management'),
+      a = application(store, c.req.query('id') ?? '', user.id);
+    check(a.state === 'draft', 403);
+    c.header('Content-Disposition', 'attachment; filename="manifest.json"');
+    return c.json((JSON.parse(a.candidate) as Candidate).manifest);
+  });
+  management.get(path + '/workspace', (c) =>
+    c.html(workspace(c, store, account(c, store, 'management'), c.req.query('id') ?? ''))
+  );
+  management.post(path, (c) => applicant(c, store));
+  admin.get(path, (c) => {
+    const user = account(c, store, 'admin'),
+      id = c.req.query('id');
+    return c.html(id ? decision(c, store, user, id) : queue(c, store, user));
+  });
+  admin.post(path, (c) => staff(c, store));
+}

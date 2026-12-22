@@ -1,0 +1,219 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { release } from './support/release.ts';
+import { acceptOwner } from '../src/release/admissions/entry.ts';
+import { fixture, reviewers, nonce, hidden } from './support/admissions.ts';
+import { day, minute } from '../src/release/core.ts';
+import { validateAdmissions } from '../src/release/admissions/validate.ts';
+import type { Candidate } from '../src/release/admissions/proposal.ts';
+import { validateTerms } from '../src/release/operations/terms.ts';
+
+test('An application is resumed privately before workspace or trial creation', async (t) => {
+  const { store, signIn } = release(t);
+  const user = await signIn('management', 'owner@one.test');
+  store.config.operations = true;
+  acceptOwner(store, user.principal, 'owner@one.test', 'team', 'tr');
+  acceptOwner(store, user.principal, 'owner@one.test', 'scale', 'en');
+  assert.equal(store.db.all('SELECT 1 FROM admission_application').length, 1);
+  assert.equal(store.db.get('SELECT 1 FROM pages'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
+});
+
+const path = '/applications';
+test('Both admissions use one private request with a verified owner and a held invitation receipt', async (t) => {
+  const env = release(t, true),
+    { signIn, store } = env;
+  const sales = await signIn('admin', 'alice@one.test'),
+    other = await signIn('admin', 'bo@two.test');
+  const invite = { action: 'invite', plan: 'scale', locale: 'tr', email: 'person@example.test', operation: nonce() };
+  assert.equal((await other.post(path, invite)).status, 403);
+  for (const op of [invite.operation, invite.operation, nonce()])
+    assert.equal((await sales.post(path, { ...invite, operation: op })).status, 303);
+  const { user, id, get } = await fixture(env);
+  assert.equal(get().plan, 'scale');
+  assert.equal(get().locale, 'tr');
+  assert.equal(store.db.all('SELECT 1 FROM admission_notice').length, 1);
+  assert.equal((await user.get(path + '?id=' + id)).status, 200);
+  assert.equal((await user.get('/setup')).status, 403);
+  assert.equal((await user.get(path + '/workspace?id=' + id)).status, 403);
+  assert.equal((await user.get('/opening?id=' + id)).status, 403);
+});
+test('Wizard and UTF-8 v1 import agree for all plans and locales, invalid imports retain the last revision', async (t) => {
+  for (const offer of ['launch', 'team', 'scale'] as const)
+    for (const locale of ['tr', 'en']) {
+      const env = release(t, true),
+        { store } = env;
+      const admin = await env.signIn('admin', 'alice@one.test');
+      await admin.post(path, {
+        action: 'invite',
+        plan: offer,
+        locale,
+        email: 'person@example.test',
+        operation: nonce(),
+      });
+      const { user, id, wizard, data, get, raw, upload, save } = await fixture(env, 'person@example.test', offer);
+      assert.equal(get().locale, locale);
+      const template = (await (await user.get(path + '/template?id=' + id)).json()) as Candidate['manifest'];
+      const label = 'ş'.repeat(240);
+      template.components[0]!.labels.tr = label;
+      const document = JSON.stringify(template);
+      const exact = document + ' '.repeat(65536 - Buffer.byteLength(document));
+      const uploaded = await upload(exact);
+      assert.equal(uploaded.status, 200);
+      const imported = await uploaded.text();
+      const guided = await raw({ ...wizard, ...data(), tr0: label, action: 'preview' });
+      assert.equal(guided.status, 200);
+      assert.equal(hidden(await guided.text(), 'digest'), hidden(imported, 'digest'));
+      await save(imported);
+      const before = get();
+      for (const source of [
+        exact + ' ',
+        document.replace('"owners":{', '"owners":{"\\u0064omain":"bad",'),
+        document.replace('"staging"', '"production"'),
+        document.replace(id, 'another'),
+        new Uint8Array([0xff]),
+        '['.repeat(17) + ']'.repeat(17),
+      ]) {
+        const result = await upload(source);
+        assert.ok([400, 413, 422].includes(result.status), String(result.status));
+        assert.ok(!(await result.text()).includes('"owners":{'));
+        assert.deepEqual(get(), before);
+      }
+      const other = await env.signIn('management', 'second@example.test', 'team');
+      assert.equal((await upload(document, other)).status, 403);
+      assert.equal((await other.get(path + '/template?id=' + id)).status, 403);
+      assert.equal(store.db.all('SELECT 1 FROM admission_task').length, 0);
+      validateAdmissions(store.db.raw, store.config.secret);
+    }
+});
+test('Returned work supersedes old authority. A private placement can be retried once after an interrupted readback', async (t) => {
+  const env = release(t, true),
+    { store } = env,
+    { db } = store;
+  const app = await fixture(env);
+  await app.apply();
+  const { first, second, act, verify } = await reviewers(env, app);
+  const stale = await verify();
+  assert.equal((await first.post(path, stale)).status, 403);
+  assert.equal((await act(first, 'changes', { reason: 'Update the services.' })).status, 303);
+  assert.match(await (await app.user.get(path + '?id=' + app.id)).text(), /Update the services/);
+  assert.equal((await act(app.user, 'edit')).status, 303);
+  await app.apply();
+  assert.equal((await second.post(path, stale)).status, 409);
+  const fields = await verify();
+  assert.equal(db.all("SELECT 1 FROM admission_task WHERE state='open'").length, 1);
+  db.exec("CREATE TRIGGER stop_readback BEFORE INSERT ON admission_workspace BEGIN SELECT RAISE(ABORT,'pause'); END;");
+  assert.equal((await second.post(path, fields)).status, 503);
+  assert.equal(app.get().state, 'preparing');
+  assert.equal(db.all('SELECT 1 FROM trial_history').length, 0);
+  assert.equal(db.all('SELECT 1 FROM host_claim').length, 0);
+  assert.equal(db.all('SELECT 1 FROM admission_placement').length, 1);
+  db.exec('DROP TRIGGER stop_readback');
+  const start = store.now;
+  const retries = await Promise.all([second.post(path, fields), second.post(path, fields)]);
+  assert.deepEqual(
+    retries.map((x) => x.status),
+    [303, 303]
+  );
+  assert.equal(app.get().state, 'ready');
+  assert.equal(db.all('SELECT 1 FROM admission_workspace').length, 1);
+  assert.equal(db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
+  assert.equal(db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+  assert.equal(db.all('SELECT 1 FROM host_claim').length, 0);
+  assert.equal(db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
+  assert.equal((await app.user.get(path + '/workspace?id=' + app.id)).status, 200);
+  assert.equal((await app.user.get('/opening?id=' + app.id)).status, 200);
+  validateAdmissions(db.raw, store.config.secret);
+  validateTerms(db.raw);
+  db.run("UPDATE admission_placement SET receipt='tampered'");
+  assert.throws(() => validateAdmissions(db.raw, store.config.secret));
+});
+test('An expired or revoked reviewer cannot authorize the final activation', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  await app.apply();
+  const { first, second, verify } = await reviewers(env, app);
+  const fields = await verify();
+  env.store.db.run('DELETE FROM sessions WHERE principal=?', [first.principal]);
+  assert.equal((await second.post(path, fields)).status, 403);
+  env.advance(5 * minute);
+  assert.equal((await second.post(path, fields)).status, 401);
+  assert.equal(env.store.db.all('SELECT 1 FROM trial_history').length, 0);
+});
+
+test('The trial begins at private readback after five days in review, with a half-open 360 hour window', async (t) => {
+  const env = release(t, true);
+  const start = Date.UTC(2027, 0, 10, 9);
+  const { store, advance } = env;
+  advance(start - 5 * day - store.now);
+  const app = await fixture(env);
+  await app.apply();
+  advance(5 * day);
+  assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
+  const { first, second, verify } = await reviewers(env, app);
+  assert.match(await (await first.get(path + '?q=Acme')).text(), /alpha|Acme/);
+  const final = await verify();
+  assert.equal((await second.post(path, final)).status, 303);
+  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, Date.UTC(2027, 0, 25, 9));
+  const route = path + '/workspace?id=' + app.id;
+  advance(15 * day - 1);
+  const owner = await env.signIn('management', 'person@example.test', '', app.user.key);
+  assert.equal((await owner.get(route)).status, 200);
+  advance(1);
+  assert.equal((await owner.get(route)).status, 403);
+  assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
+});
+test('A measured application requires the exact approved target and two diagnostics, with no M1 or publication effects', async (t) => {
+  const env = release(t, true),
+    { store } = env;
+  const app = await fixture(env);
+  const raw = await app.raw({
+    ...app.data(),
+    ...app.wizard,
+    kind0: 'probe',
+    url0: 'https://alpha.example.com/ready',
+    action: 'preview',
+  });
+  assert.equal(raw.status, 200);
+  await app.save(await raw.text());
+  await app.submit();
+  const { first, act } = await reviewers(env, app);
+  assert.equal((await act(first, 'claim')).status, 303);
+  const verify = () => act(first, 'check', { organization: 'company', product: 'first' });
+  assert.equal((await verify()).status, 422);
+  const m = (JSON.parse(app.get().candidate) as Candidate).manifest;
+  const c = m.components[0]!;
+  assert.ok(c.source.kind === 'probe');
+  const scope = { page: app.id, binding: app.get().version, key: c.key, marker: 'ready' };
+  const diagnostic = { ...scope, targetRevision: c.source.targetRevision, durationMs: 10, bytes: 100 };
+  const targets = [
+    { ...scope, map: m.map, release: m.release, owner: 'verified', source: c.source, expires: store.now + day },
+  ];
+  store.config.monitoring = { targets, grants: [], diagnostics: [{ ...diagnostic, region: 'a' }] };
+  assert.equal((await verify()).status, 409);
+  store.config.monitoring.diagnostics!.push({ ...diagnostic, region: 'b' });
+  assert.equal((await verify()).status, 303);
+  const evidence = store.db.get<{ evidence: string }>('SELECT evidence FROM admission_task')!.evidence;
+  store.config.monitoring.diagnostics![0]!.marker = 'different';
+  assert.equal((await act(first, 'recommend', { evidence })).status, 409);
+  for (const table of ['pages', 'host_claim', 'trial_history', 'source_registration', 'm1_slot', 'delivery_intent'])
+    assert.equal(store.db.get('SELECT 1 FROM ' + table), undefined);
+});
+test('A renamed application cannot claim a consumed product lineage, shared hosting permits unrelated customers', async (t) => {
+  const env = release(t, true),
+    { store } = env;
+  const firstApp = await fixture(env);
+  await firstApp.apply();
+  const { first, second, verify } = await reviewers(env, firstApp);
+  assert.equal((await second.post(path, await verify())).status, 303);
+  const other = await fixture(env, 'another@example.test', 'launch', 'beta.example.com');
+  await other.apply();
+  store.config.prove = async () => true;
+  const request = (action: string, fields: Record<string, string> = {}) =>
+    first.post(path, { ...other.data(), action, ...fields });
+  assert.equal((await request('claim')).status, 303);
+  assert.equal((await request('check', { organization: 'changed', product: 'first' })).status, 409);
+  assert.equal((await request('check', { organization: 'changed', product: 'different' })).status, 303);
+  assert.equal((await other.user.get(path + '/workspace?id=' + firstApp.id)).status, 403);
+  assert.equal(store.db.all('SELECT 1 FROM admission_workspace').length, 1);
+});

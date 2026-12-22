@@ -83,7 +83,8 @@ export function usage(store: Store, scope: Scope, at: number) {
     `SELECT count(*) FILTER (WHERE json_extract(r.source,'$.kind')='probe') checks,
  count(*) FILTER (WHERE json_extract(r.source,'$.kind')='traffic') series FROM pages p JOIN page_identity i ON i.page=p.id
  JOIN source_registration r ON r.page=i.page AND r.binding=i.binding JOIN service s ON s.page=r.page AND s.publicKey=r.key
- WHERE p.domain=? AND p.state='active' AND s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)`,
+ JOIN platform_term t ON t.domain=p.domain
+ WHERE t.pool=(SELECT pool FROM platform_term WHERE domain=?) AND t.retired IS NULL AND p.state='active' AND s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)`,
     [scope.r.domain, at, at]
   )!;
   const { checks, series } = PLANS[scope.contract.plan];

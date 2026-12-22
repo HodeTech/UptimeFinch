@@ -1,3 +1,6 @@
+import { acceptOwner, pendingOwner } from './admissions/entry.ts';
+import { issue, localAllowed, locked } from './accounts/sessions.ts';
+import { recoveryProof, finishRecovery, canRecover } from './accounts/recovery.ts';
 import { AppError } from '../lib/errors.ts';
 import { randomInt } from 'node:crypto';
 import { getCookie, setCookie } from 'hono/cookie';
@@ -5,6 +8,7 @@ import type { Context, Hono } from 'hono';
 import qrcode from 'qrcode-generator';
 import { randomToken, sha256Hex, generateTotpSecret, totpStep, safeEqualText } from '../lib/crypto.ts';
 import { PLANS, type Plan } from '../domain/plans.ts';
+import { escapeHtml } from '../web/html.ts';
 import {
   account,
   body,
@@ -18,6 +22,7 @@ import {
   input,
   ip,
   link,
+  lang,
   minute,
   mailbox,
   device,
@@ -41,7 +46,12 @@ interface Challenge {
   enrollment: string | null;
 }
 const binding = '__Host-uf-verification';
-const locked = { secure: true, httpOnly: true, sameSite: 'Strict', path: '/' } as const;
+declare module 'hono' {
+  interface ContextVariableMap {
+    qualifyingAccounts?: boolean;
+    issuerAccess?: boolean;
+  }
+}
 
 export function chooser(c: Context) {
   const tr = t(c);
@@ -69,8 +79,8 @@ export function chooser(c: Context) {
   return `<p class="lead">${tr('Capacity is per platform domain. All plans include manual updates and five languages.', 'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.')}</p>
   <div class="plan-picker"><div class="offers">${options.join('')}</div>
   <aside class="plan-note"><strong>${tr('15 days free', '15 gün ücretsiz')}</strong>
-  <p>${tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
-  <hr><p>${tr('Use your invited work email to register.', 'Kayıtta davet aldığınız iş adresini kullanın.')}</p>
+  <p>${c.get('qualifyingAccounts') ? tr('Your trial starts when your private workspace is ready.', 'Denemeniz özel çalışma alanınız hazır olduğunda başlar.') : tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
+  <hr><p>${c.get('qualifyingAccounts') ? tr('Use a test email for this exercise.', 'Bu çalışma için bir test adresi kullanın.') : tr('Use your invited work email to register.', 'Kayıtta davet aldığınız iş adresini kullanın.')}</p>
   </aside></div>`;
 }
 function accessHelp(c: Context, portal: Portal) {
@@ -95,10 +105,15 @@ function start(
     : tr('Welcome back', 'Tekrar hoş geldiniz');
   const heading = staff ? tr('Staff sign-in', 'Ekip girişi') : customerHeading;
   const context = offer
-    ? tr(
-        'Enter the work email on your invitation. After verifying it, set up Google Authenticator.',
-        'Davet aldığınız iş e-postasını girin. Adresi doğruladıktan sonra Google Authenticator kurulumu yapacaksınız.'
-      )
+    ? c.get('qualifyingAccounts')
+      ? tr(
+          'Verify your email, then set up Google Authenticator.',
+          'E-postanızı doğrulayın, ardından Google Authenticator kurulumunu yapın.'
+        )
+      : tr(
+          'Enter the work email on your invitation. After verifying it, set up Google Authenticator.',
+          'Davet aldığınız iş e-postasını girin. Adresi doğruladıktan sonra Google Authenticator kurulumu yapacaksınız.'
+        )
     : staff
       ? tr(
           'Use your authorized device and work email. Have the authenticator assigned by your administrator ready.',
@@ -141,6 +156,14 @@ function start(
       : '') +
     form(c, '/access', fields) +
     (staff ? '' : customerLink) +
+    (c.get('issuerAccess')
+      ? link(
+          c,
+          '/identity/start' + (choice ? '?plan=' + choice : ''),
+          tr('Sign in with your organization', 'Kuruluşunuzla giriş yapın')
+        )
+      : '') +
+    (c.get('qualifyingAccounts') ? link(c, '/recover', tr('Recover access', 'Erişimi kurtar')) : '') +
     accessHelp(c, portal);
   const target = offer ? '/signup' : '/signin';
   const query = choice ? '&amp;plan=' + choice : /^[\w-]{24}$/u.test(ticket) ? '&amp;ticket=' + ticket : '';
@@ -151,11 +174,13 @@ function start(
   return c.html(page(c, portal, heading, content, undefined, true, locale), retry?.status ?? 200);
 }
 function verificationPath(row: Challenge) {
+  if (row.ticket === 'recovery') return '/verify';
   if (row.ticket) return '/verify?id=' + row.ticket;
   return row.plan ? '/verify?plan=' + row.plan : '/verify';
 }
 function restartPath(row: Challenge) {
   if (row.plan) return (row.register ? '/signup?plan=' : '/signin?plan=') + row.plan;
+  if (row.ticket === 'recovery') return '/recover';
   return row.ticket ? '/signin?ticket=' + row.ticket : '/signin';
 }
 function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, retry = false) {
@@ -164,6 +189,18 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     'If the address is eligible, a code will arrive shortly. It expires in 10 minutes.',
     'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
   );
+  if (c.get('qualifyingAccounts') && !row.enrollment) {
+    const [user, domain] = row.email.split('@');
+    const destination = escapeHtml(user!.slice(0, 1) + '…@' + domain);
+    help =
+      tr('If eligible, check the offline inbox for ', 'Uygunsa özel test kutusunu kontrol edin · ') +
+      destination +
+      '. ' +
+      tr(
+        'Codes expire in 10 minutes. You have five attempts. Request another code after 60 seconds.',
+        'Kod 10 dakika geçerlidir. Beş hakkınız var. 60 saniye sonra yeni bir kod isteyebilirsiniz.'
+      );
+  }
   if (key) {
     const qr = qrcode(0, 'M');
     qr.addData(`otpauth://totp/UptimeFinch:${encodeURIComponent(row.email)}?secret=${key}&issuer=UptimeFinch`);
@@ -188,31 +225,83 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     ? `<p id="invalid" role="alert">${tr('Code not accepted. Try a fresh code.', 'Kod kabul edilmedi. Yeni kodla tekrar deneyin.')}</p>`
     : '';
   const attrs = `${retry ? 'autofocus aria-invalid="true" aria-describedby="invalid"' : ''} autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`;
-  const fields = input('code', tr('Verification code', 'Doğrulama kodu'), '', attrs) + button(tr('Verify', 'Doğrula'));
+  const recoveryCode =
+    !row.enrollment && row.ticket === 'recovery' && portal === 'management'
+      ? input(
+          'recovery',
+          tr(
+            'Recovery code (leave blank for assisted recovery)',
+            'Kurtarma kodu (destekli kurtarma için boş bırakın)'
+          ),
+          '',
+          'autocomplete="off" maxlength="64"'
+        )
+      : '';
+  const fields =
+    recoveryCode +
+    input('code', tr('Verification code', 'Doğrulama kodu'), '', attrs) +
+    button(tr('Verify', 'Doğrula'));
   const content =
     `<p class="eyebrow">${row.enrollment ? tr('Step 2 of 2 · Authenticator', 'Adım 2 / 2 · Authenticator') : tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${alert}<div>${help}</div>` +
     form(c, verificationPath(row), fields) +
+    (c.get('qualifyingAccounts') && !row.enrollment
+      ? form(c, '/access', button(tr('Request another code', 'Yeni kod iste'), 'resend', true))
+      : '') +
     link(c, restartPath(row), tr('Start again', 'Tekrar başla')) +
     accessHelp(c, portal);
   return c.html(page(c, portal, title, content, undefined, true), retry ? 401 : 200);
 }
-function verifyEmail(c: Context, store: Store, row: Challenge, digest: string, code: string, existing: boolean) {
+function verifyEmail(
+  c: Context,
+  store: Store,
+  row: Challenge,
+  digest: string,
+  code: string,
+  existing: string | undefined,
+  recovery: string
+) {
   const staff = row.portal === 'admin';
   const person = store.person(row.email);
-  if (!staff && !existing && !store.config.customers?.some((x) => x.email === row.email))
+  if (
+    !staff &&
+    !existing &&
+    !store.config.operations &&
+    !store.config.customers?.some((x) => x.email === row.email)
+  )
     return verifyScreen(c, row.portal, row, undefined, true);
   if (!safeEqualText(row.proof, store.hash(digest, code)) || (staff && (!person || !device(c, person)))) {
     check(row.attempts < 7, 401);
     return verifyScreen(c, row.portal, row, undefined, true);
   }
-  const secret = !staff && !existing ? generateTotpSecret() : undefined;
-  row.enrollment = secret ? store.seal('join/' + digest, secret) : 'bound';
-  store.db.run("UPDATE challenges SET enrollment=?,proof='',attempts=0 WHERE digest=?", [row.enrollment, digest]);
+  const reset = store.config.operations && row.ticket === 'recovery';
+  const secret = !staff && (!existing || reset) ? generateTotpSecret() : undefined;
+  const nonce = store.config.operations ? randomToken() : undefined;
+  const next = nonce ? sha256Hex(nonce) : digest;
+  row.enrollment = secret ? store.seal('join/' + next, secret) : 'bound';
+  store.db.transaction(() => {
+    if (reset) {
+      check(existing, 401);
+      recoveryProof(store, existing, recovery);
+    } else if (existing) check(localAllowed(store, existing), 401);
+    check(
+      store.db.run(
+        "UPDATE challenges SET digest=?,enrollment=?,proof='',attempts=0 WHERE digest=? AND enrollment IS NULL",
+        [next, row.enrollment, digest]
+      ).changes,
+      401
+    );
+  });
+  if (nonce) setCookie(c, binding, nonce, { ...locked, maxAge: Math.ceil((row.expires - store.now) / 1000) });
   return verifyScreen(c, row.portal, row, secret);
 }
 export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
   const staff = portal === 'admin';
+  app.use('*', async (c, next) => {
+    c.set('qualifyingAccounts', store.config.operations === true);
+    c.set('issuerAccess', store.config.operations === true && !!store.config.accounts?.[portal]);
+    await next();
+  });
   app.get('/signin', (c) => {
     const key = c.req.query('plan');
     check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
@@ -226,9 +315,25 @@ export function access(app: Hono, store: Store, portal: Portal) {
       return start(c, portal, plan(values[0]!));
     });
   app.post('/access', async (c) => {
-    const f = await body(c, 1024),
-      offer = field(f, 'plan');
+    let f = await body(c, 1024);
+    if (store.config.operations && field(f, 'action') === 'resend') {
+      const previous = db.get<Challenge>(
+        'SELECT * FROM challenges WHERE digest=? AND portal=? AND enrollment IS NULL AND expires>?',
+        [sha256Hex(getCookie(c, binding) ?? ''), portal, store.now]
+      );
+      check(previous, 401);
+      if (previous.expires > store.now + 9 * minute) return verifyScreen(c, portal, previous);
+      f = new URLSearchParams({
+        email: previous.email,
+        ticket: previous.ticket,
+        recover: previous.ticket === 'recovery' ? '1' : '',
+        [previous.register ? 'plan' : 'intent']: previous.plan ?? '',
+      });
+    }
+    const offer = field(f, 'plan');
     const intent = field(f, 'intent');
+    const recover = field(f, 'recover') === '1';
+    if (recover) check(store.config.operations && !offer && !intent, 403);
     if (intent) check(!staff && !offer && plan(intent));
     if (offer) check(!staff && plan(offer));
     let to: string;
@@ -250,21 +355,26 @@ export function access(app: Hono, store: Store, portal: Portal) {
       email: to,
       plan: offer || intent ? plan(offer || intent) : null,
       register: Number(!!offer),
-      ticket: staff && /^[\w-]{24}$/u.test(field(f, 'ticket')) ? field(f, 'ticket') : '',
+      ticket: recover ? 'recovery' : staff && /^[\w-]{24}$/u.test(field(f, 'ticket')) ? field(f, 'ticket') : '',
       proof: store.hash(digest, code),
       attempts: 0,
       expires: store.now + 10 * minute,
       enrollment: null,
     };
     const person = store.person(to);
+    const known = db.get<{ id: string }>('SELECT id FROM principals WHERE portal=? AND email=?', [portal, to]);
     const customer = offer
-      ? store.config.customers?.some((row) => row.email === to)
-      : !!db.get('SELECT 1 FROM principals WHERE portal=? AND email=?', [portal, to]);
-    const allowed = staff
-      ? !!person && device(c, person)
-      : customer && !store.config.staff.some((s) => mailbox(s.email) === mailbox(to));
+      ? store.config.operations || store.config.customers?.some((row) => row.email === to)
+      : !!known;
+    const eligible = recover ? known && canRecover(store, known.id) : !known || localAllowed(store, known.id);
+    const allowed =
+      eligible &&
+      (staff
+        ? !!person && device(c, person)
+        : customer && !store.config.staff.some((s) => mailbox(s.email) === mailbox(to)));
     db.transaction(() => {
-      db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
+      if (!store.config.operations)
+        db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
         'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires) VALUES (?,?,?,?,?,?,?,?)',
         [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires]
@@ -272,6 +382,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       if (allowed) {
         try {
           db.transaction(() => {
+            if (store.config.operations) store.limit('access-resend-' + portal, to, 1, minute);
             store.limit('access-recipient-' + portal, to, 5);
             store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
           });
@@ -280,6 +391,8 @@ export function access(app: Hono, store: Store, portal: Portal) {
           db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
           return;
         }
+        if (store.config.operations)
+          db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
         store.enqueue(
           'access',
           to,
@@ -300,12 +413,11 @@ export function access(app: Hono, store: Store, portal: Portal) {
   });
   app.get('/verify', (c) => {
     const digest = sha256Hex(getCookie(c, binding) ?? '');
-    const row = db.get<Challenge>('SELECT * FROM challenges WHERE digest=? AND portal=? AND attempts<7 AND expires>?', [
-      digest,
-      portal,
-      store.now,
-    ]);
-    check(row, 401);
+    const row = db.get<Challenge>(
+      'SELECT * FROM challenges WHERE digest=? AND portal=? AND attempts<7 AND expires>?',
+      [digest, portal, store.now]
+    );
+    check(row && (!store.config.operations || row.attempts < 5), 401);
     return verifyScreen(
       c,
       portal,
@@ -315,7 +427,8 @@ export function access(app: Hono, store: Store, portal: Portal) {
   });
   app.post('/verify', async (c) => {
     store.limit('proof-ip', ip(c), 50);
-    const code = field(await body(c, 1024), 'code');
+    const f = await body(c, 1024);
+    const code = field(f, 'code');
     const digest = sha256Hex(getCookie(c, binding) ?? '');
     const row = db.get<Challenge>(
       'UPDATE challenges SET attempts=attempts+1 WHERE digest=? AND portal=? AND attempts<7 AND expires>? RETURNING *',
@@ -326,12 +439,24 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM principals WHERE portal=? AND email=?',
       [portal, row.email]
     );
-    if (!row.enrollment) return verifyEmail(c, store, row, digest, code, !!existing);
+    if (store.config.operations) {
+      check(row.attempts <= 5, 401);
+      store.limit('account-proof-' + portal, row.email, 20);
+    }
+    if (!row.enrollment) return verifyEmail(c, store, row, digest, code, existing?.id, field(f, 'recovery'));
+    const reset = row.ticket === 'recovery';
+    if (reset) check(store.config.operations && existing && canRecover(store, existing.id, true), 401);
+    else if (existing) check(localAllowed(store, existing.id), 401);
     const person = staff ? store.person(row.email) : undefined;
     check(!staff || (person && device(c, person)), 403);
     if (row.enrollment !== 'bound')
       check(
-        !existing && !staff && row.register && row.plan && store.config.customers?.some((x) => x.email === row.email),
+        !staff &&
+          (reset ||
+            (!existing &&
+              row.register &&
+              row.plan &&
+              (store.config.operations || store.config.customers?.some((x) => x.email === row.email)))),
         409
       );
     const factor =
@@ -340,10 +465,11 @@ export function access(app: Hono, store: Store, portal: Portal) {
         ? store.open('factor/' + existing!.id, existing!.factor)
         : store.open('join/' + digest, row.enrollment));
     const step = totpStep(factor, code, store.now);
-    if (step === null || step <= (existing?.counter ?? -1)) {
+    if (step === null || (!reset && step <= (existing?.counter ?? -1))) {
       check(row.attempts < 7, 401);
       return verifyScreen(c, portal, row, row.enrollment === 'bound' ? undefined : factor, true);
     }
+    let application = false;
     const id = existing?.id ?? randomToken(18),
       token = randomToken();
     db.transaction(() => {
@@ -353,6 +479,15 @@ export function access(app: Hono, store: Store, portal: Portal) {
         [id, portal, row.email, stored, step]
       );
       db.run('DELETE FROM challenges WHERE portal=? AND email=?', [portal, row.email]);
+      if (store.config.operations) {
+        if (!existing && !staff) db.run('UPDATE account_state SET isolated=1 WHERE principal=?', [id]);
+        if (reset) finishRecovery(store, id);
+        application = !staff && (!!row.plan || pendingOwner(store, row.email));
+        if (application) acceptOwner(store, id, row.email, row.plan, lang(c));
+        issue(c, store, id, row.plan);
+        store.event(id, 'login', id);
+        return;
+      }
       db.run('DELETE FROM sessions WHERE principal=?', [id]);
       db.run('INSERT INTO sessions VALUES(?,?,?,?,?,?)', [
         sha256Hex(token),
@@ -365,13 +500,22 @@ export function access(app: Hono, store: Store, portal: Portal) {
       store.event(id, 'login', id);
     });
     setCookie(c, binding, '', { ...locked, maxAge: 0 });
-    setCookie(c, cookie, token, { ...locked, maxAge: 1800 });
-    return c.redirect(url(c, staff && row.ticket ? '/inbox?id=' + row.ticket : '/'), 303);
+    if (!store.config.operations) setCookie(c, cookie, token, { ...locked, maxAge: 1800 });
+    return c.redirect(
+      url(c, application ? '/applications' : staff && row.ticket && !reset ? '/inbox?id=' + row.ticket : '/'),
+      303
+    );
   });
   app.post('/logout', async (c) => {
     const f = await body(c, 512);
     const actor = account(c, store, portal, f);
-    db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
+    if (store.config.operations)
+      db.transaction(() => {
+        db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
+        db.run('DELETE FROM challenges WHERE portal=? AND email=?', [portal, actor.email]);
+        store.event(actor.id, 'sign_out', actor.id);
+      });
+    else db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
     setCookie(c, cookie, '', { ...locked, maxAge: 0 });
     return c.redirect(url(c, '/signin'), 303);
   });

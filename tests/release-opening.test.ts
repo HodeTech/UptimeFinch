@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { release } from './support/release.ts';
+import { fixture, reviewers, nonce, hidden, type User } from './support/admissions.ts';
+import { origins, day, Store, migrationsForRelease } from '../src/release/core.ts';
+import { Database } from '../src/db/database.ts';
+import { platform } from '../src/release/team/authority.ts';
+import { validateTeam } from '../src/release/team/schema.ts';
+import { validateTerms } from '../src/release/operations/terms.ts';
+import { validateLocales } from '../src/release/branding/locale-data.ts';
+import { validateAdmissions } from '../src/release/admissions/validate.ts';
+import { publishOne, refreshOne } from '../src/release/publication.ts';
+
+test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', () => {
+  execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications']);
+  for (const [file, locale] of [
+    ['pricing', 'en'],
+    ['fiyatlar', 'tr'],
+  ]) {
+    const html = readFileSync('artifacts/applications-site/' + file + '.html', 'utf8');
+    for (const plan of ['launch', 'team', 'scale']) {
+      const href = origins.management + '/signup?plan=' + plan + '&amp;lang=' + locale;
+      assert.equal(html.split(href).length, plan === 'launch' ? 3 : 2);
+      assert.ok(html.includes('href="' + href + '" class="button outline"'));
+    }
+    assert.ok(html.includes('data-journey'));
+  }
+});
+
+test('Private approval, witnessed staffing and separate owner opening preserve a full-length label and reject stale authority', async (t) => {
+  const env = release(t, true);
+  const { store, signIn } = env;
+  const { db } = store;
+  const app = await fixture(env);
+  app.wizard.tr0 = 'ğ'.repeat(240);
+  await app.apply();
+  const { verify, first, second } = await reviewers(env, app);
+  assert.equal((await second.post('/applications', await verify())).status, 303);
+  const { domain, host } = app.fields;
+  const { id, user } = app;
+  store.config.hosts = [host];
+  const path = '/opening?id=' + id;
+  const deputy = await signIn('management', 'deputy@example.test');
+  const backup = await signIn('management', 'backup@example.test');
+  assert.equal((await deputy.get(path)).status, 403);
+  assert.match(await (await user.get(path)).text(), /Assign two administrators/);
+  async function invite(target: User, roles: string[]) {
+    const fields = new URLSearchParams({
+      csrf: user.csrf,
+      domain,
+      version: String(platform(store, domain).version),
+      action: 'invite',
+      operation: nonce(),
+      target: target.principal,
+    });
+    for (const role of roles) fields.append('role', role);
+    const result = await env.apps.management.request(origins.management + '/team', {
+      method: 'POST',
+      headers: { cookie: user.token, origin: origins.management },
+      body: fields,
+    });
+    assert.equal(result.status, 303);
+    const request = new URL(result.headers.get('location')!, origins.management).searchParams.get('receipt')!;
+    const act = (actor: User, action: string) =>
+      actor.post('/team', {
+        domain,
+        request,
+        action,
+        version: String(db.get<{ version: number }>('SELECT version FROM team_request WHERE id=?', [request])!.version),
+        operation: nonce(),
+      });
+    for (const actor of [first, second]) assert.equal((await act(actor, 'approve')).status, 303);
+    assert.equal((await act(target, 'accept')).status, 303);
+  }
+  await invite(backup, ['backup', 'custodian']);
+  await invite(deputy, ['admin', 'publisher', 'custodian']);
+  assert.equal(db.get('SELECT 1 FROM pages'), undefined);
+  const receipt = hidden(await (await user.get(path)).text(), 'receipt');
+  const submit = () => user.post('/opening', { id, action: 'open', receipt });
+  store.config.prove = async () => {
+    db.run("UPDATE account_state SET status='suspended' WHERE principal=?", [deputy.principal]);
+    return true;
+  };
+  assert.equal((await submit()).status, 409);
+  assert.equal(db.get('SELECT 1 FROM host_claim'), undefined);
+  db.run("UPDATE account_state SET status='active' WHERE principal=?", [deputy.principal]);
+  store.config.prove = async () => true;
+  assert.deepEqual(
+    (await Promise.all([submit(), submit()])).map((r) => r.status),
+    [303, 303]
+  );
+  assert.equal(db.all('SELECT 1 FROM host_claim').length, 1);
+  assert.equal(db.get<{ component: string }>('SELECT component FROM opening_service')!.component, 'main');
+  assert.equal(db.get('SELECT 1 FROM source_registration'), undefined);
+  assert.ok(db.get<{ labels: string }>('SELECT labels FROM page_locale')!.labels.includes(app.wizard.tr0));
+  validateLocales(db.raw);
+  validateTeam(db.raw);
+  validateAdmissions(db.raw, store.config.secret);
+  validateTerms(db.raw);
+  const dir = mkdtempSync(join(tmpdir(), 'uf-opening-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(publishOne(store, dir), true);
+  assert.equal((await user.get('/page?id=' + id)).status, 200);
+  assert.equal((await user.get('/updates?id=' + id)).status, 403);
+  for (const action of ['member', 'publish', 'withdraw']) {
+    assert.equal((await user.post('/manage', { id, action, version: '1' })).status, 403);
+  }
+  assert.equal(await refreshOne(store), 'idle');
+});
+
+test('v12 grants retain their original beneficiary and ceiling, including restore with populated accounts', (t) => {
+  const { store } = release(t);
+  const dir = mkdtempSync(join(tmpdir(), 'uf-legacy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'platform.sqlite');
+  const legacy = new Database(file, migrationsForRelease.slice(0, 12), store.clock);
+  const start = store.now,
+    end = start + 15 * day;
+  legacy.run('INSERT INTO authority VALUES(1,?)', [store.hash('store', 'release')]);
+  legacy.run("INSERT INTO principals VALUES('p','management','owner@one.test',?,0)", [
+    store.seal('factor/p', 'A'.repeat(32)),
+  ]);
+  legacy.run("INSERT INTO trial_history VALUES('legacy','example.com',?)", [start]);
+  legacy.run("INSERT INTO platforms VALUES('example.com','p','launch',?,?)", [end, end + day]);
+  legacy.run("INSERT INTO promotions VALUES('gift','op','digest','Gift','days',1,NULL,NULL,?,?,1,1,1,'p',NULL)", [
+    start,
+    end,
+  ]);
+  legacy.run("INSERT INTO grants VALUES('example.com','gift','p',?,NULL,?)", [start, end + day]);
+  legacy.close();
+  const upgraded = new Store(file, store.config, store.clock);
+  t.after(() => upgraded.db.close());
+  const db = upgraded.db;
+  validateTerms(db.raw);
+  assert.equal(db.get<{ originT: number }>('SELECT originT FROM platform_term')!.originT, start);
+  assert.equal(db.get<{ basis: number }>('SELECT basis FROM grant_attribution')!.basis, end);
+  assert.throws(() => db.run('UPDATE platform_term SET originT=originT-1'));
+  db.run('UPDATE platforms SET until=?', [end]);
+  assert.throws(() => validateTerms(db.raw));
+});

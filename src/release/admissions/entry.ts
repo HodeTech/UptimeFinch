@@ -1,0 +1,115 @@
+import { randomBytes } from 'node:crypto';
+import { PLANS, type Plan } from '../../domain/plans.ts';
+import { randomToken, sha256Hex } from '../../lib/crypto.ts';
+import { check, day, email, minute, type Store, type Actor } from '../core.ts';
+import { template } from './proposal.ts';
+
+export const offerRevision = sha256Hex(JSON.stringify(PLANS));
+export const termsRevision = 'pilot-2026-12';
+export type Locale = 'en' | 'tr';
+export interface Application {
+  id: string;
+  owner: string;
+  origin: string;
+  locale: Locale;
+  plan: Plan;
+  offer: string;
+  state: 'draft' | 'submitted' | 'changes' | 'declined' | 'preparing' | 'ready';
+  version: number;
+  candidate: string;
+  digest: string;
+  domain: string;
+  host: string;
+  terms: string;
+  accepted: number;
+  updated: number;
+  reason: string;
+  proof: string;
+}
+export function application(store: Store, id: string, owner?: string) {
+  const found = store.db.get<Application>('SELECT * FROM admission_application WHERE id=? AND (? IS NULL OR owner=?)', [
+    id,
+    owner ?? null,
+    owner ?? null,
+  ]);
+  check(found, 403);
+  return found;
+}
+function recipient(store: Store, address: string) {
+  return store.hash('owner-invitation', email(address));
+}
+export function pendingOwner(store: Store, address: string) {
+  return !!(
+    store.config.operations &&
+    store.db.get('SELECT 1 FROM admission_owner WHERE recipient=? AND expires>? AND accepted IS NULL', [
+      recipient(store, address),
+      store.now,
+    ])
+  );
+}
+export function notify(store: Store, reference: string, to: string, kind: string) {
+  store.db.run('INSERT INTO admission_notice VALUES (?,?,?,?)', [reference, to, kind, store.now]);
+}
+export function inviteOwner(store: Store, actor: Actor, address: string, plan: Plan, locale: string) {
+  check(store.config.operations && actor.portal === 'admin' && actor.roles.includes('sales'), 403);
+  check(locale === 'en' || locale === 'tr');
+  const key = recipient(store, address);
+  const old = store.db.get<{ id: string; plan: string; locale: string; expires: number; accepted: string | null }>(
+    'SELECT * FROM admission_owner WHERE recipient=?',
+    [key]
+  );
+  if (old && (old.accepted || old.expires > store.now)) {
+    check(old.plan === plan && old.locale === locale, 409);
+    return old.id;
+  }
+  store.limit('owner-invitation', actor.id, 20, 15 * minute);
+  const id = randomToken(18);
+  store.db.run('INSERT OR REPLACE INTO admission_owner VALUES(?,?,?,?,?,?,NULL)', [
+    key,
+    id,
+    actor.id,
+    plan,
+    locale,
+    store.now + day,
+  ]);
+  notify(store, id, key, 'invite');
+  store.event(actor.id, 'owner_invited', id);
+  return id;
+}
+// Called only after both proofs have succeeded. An invitation is never a membership.
+export function acceptOwner(store: Store, principal: string, address: string, selected: Plan | null, locale: Locale) {
+  if (!store.config.operations) return;
+  const { db } = store;
+  db.transaction(() => {
+    check(
+      db.get("SELECT 1 FROM principals WHERE id=? AND email=? AND portal='management'", [principal, email(address)]),
+      403
+    );
+    const invitation = db.get<{ id: string; plan: Plan; locale: Locale }>(
+      'UPDATE admission_owner SET accepted=? WHERE recipient=? AND accepted IS NULL AND expires>? RETURNING id,plan,locale',
+      [principal, recipient(store, address), store.now]
+    );
+    const plan = invitation?.plan ?? selected;
+    if (
+      !plan ||
+      db.get(
+        "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','changes','preparing')",
+        [principal]
+      )
+    )
+      return;
+    if (!invitation && db.get('SELECT 1 FROM admission_application WHERE owner=?', [principal])) return;
+    startApplication(store, principal, plan, invitation?.locale ?? locale, invitation?.id);
+  });
+}
+export function startApplication(store: Store, owner: string, plan: Plan, locale: Locale, origin = 'self') {
+  const id = 'a' + randomBytes(16).toString('hex');
+  const candidate = JSON.stringify(template(id, plan, locale));
+  store.db.run(
+    `INSERT INTO admission_application(id,owner,origin,locale,plan,offer,state,version,candidate,updated,proof)
+ VALUES(?,?,?,?,?,?,'draft',1,?,?,?)`,
+    [id, owner, origin, locale, plan, offerRevision, candidate, store.now, 'uf-' + randomToken()]
+  );
+  store.event(owner, 'application_created', id);
+  return id;
+}

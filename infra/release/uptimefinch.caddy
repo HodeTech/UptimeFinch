@@ -66,6 +66,16 @@ admin.uptimefinch.com {
 management.uptimefinch.com {
 	import uf_common
 	header X-Robots-Tag "noindex, nofollow"
+	@labels {
+		method POST
+		path /languages
+	}
+	handle @labels {
+		request_body {
+			max_size 573440
+		}
+		import uf_portal
+	}
 	@logo {
 		method POST
 		path_regexp ^/brand/upload$

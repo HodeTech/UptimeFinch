@@ -1,0 +1,215 @@
+import { randomToken, safeEqualText } from '../../lib/crypto.ts';
+import { check, day, minute, type Actor, type Store } from '../core.ts';
+import { currentSession, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
+
+export function individual(store: Store, p: Principal) {
+  return (
+    p.portal === 'management' &&
+    !store.db.get(
+      `SELECT 1 FROM platforms WHERE owner=?
+    UNION ALL SELECT 1 FROM members WHERE principal=?
+    UNION ALL SELECT 1 FROM team_grant WHERE principal=? LIMIT 1`,
+      [p.id, p.id, p.id]
+    )
+  );
+}
+
+export function backupCode(store: Store, actor: Actor) {
+  freshActor(store, actor);
+  check(individual(store, principal(store, actor.id)!) && !linked(store, actor.id), 403);
+  const code = randomToken();
+  store.db.run('INSERT OR REPLACE INTO account_recovery VALUES(?,?,?,?,?)', [
+    actor.id,
+    actor.grantVersion!,
+    store.now + 30 * day,
+    store.hash('recovery/' + actor.id, code),
+    '',
+  ]);
+  store.event(actor.id, 'recovery_code', actor.id);
+  return code;
+}
+function pending(store: Store, p: Principal) {
+  return store.db.get<{ previous: string; proof: string }>(
+    'SELECT * FROM account_recovery WHERE principal=? AND generation=? AND expires>?',
+    [p.id, p.generation, store.now]
+  );
+}
+function staffFactors(store: Store, person: Principal) {
+  const staff = store.person(person.email);
+  if (!staff?.identity || !staff.certificate) return;
+  return {
+    identity: store.hash('staff-identity', staff.identity),
+    certificate: store.hash('staff-device', staff.certificate),
+    factor: store.hash('staff-authenticator', staff.factor),
+  };
+}
+export function canRecover(store: Store, id: string, completing = false) {
+  const p = principal(store, id);
+  if (!p || linked(store, id)) return false;
+  const r = pending(store, p);
+  if (!r) return false;
+  if (p.status === 'active') return !completing && individual(store, p) && !!r.proof;
+  if (p.status !== 'recovery') return false;
+  // The staff factor is handed over independently. The old configuration
+  // cannot complete recovery or display any staff setup secret.
+  if (p.portal === 'admin') {
+    const next = staffFactors(store, p);
+    const previous = JSON.parse(r.previous) as typeof next;
+    return (
+      !!next &&
+      !!previous &&
+      previous.identity === next.identity &&
+      previous.certificate !== next.certificate &&
+      previous.factor !== next.factor
+    );
+  }
+  return r.previous !== 'self' || (completing && individual(store, p));
+}
+export function recoveryProof(store: Store, id: string, code: string) {
+  check(canRecover(store, id), 401);
+  const p = principal(store, id)!;
+  if (p.status === 'active') {
+    check(safeEqualText(pending(store, p)!.proof, store.hash('recovery/' + id, code)), 401);
+    store.db.run('DELETE FROM sessions WHERE principal=?', [id]);
+    store.db.run("UPDATE account_state SET status='recovery',generation=generation+1 WHERE principal=?", [id]);
+    store.db.run(
+      "UPDATE account_recovery SET previous='self',proof='',generation=generation+1,expires=? WHERE principal=?",
+      [store.now + 10 * minute, id]
+    );
+    store.event(id, 'recovery_started', id);
+  }
+}
+export function finishRecovery(store: Store, id: string) {
+  check(canRecover(store, id, true), 401);
+  invalidate(store, id, 'active');
+  store.db.run('DELETE FROM account_passkey WHERE principal=?', [id]);
+  store.event(id, 'recovery_completed', id);
+}
+interface Vote {
+  id: string;
+  requestedBy: string;
+  session: string;
+}
+export function custody(
+  store: Store,
+  actor: Actor,
+  target: string,
+  action: string,
+  evidence: string,
+  subject: string
+) {
+  freshActor(store, actor);
+  check(actor.portal === 'admin' && actor.roles.includes('custody') && actor.id !== target, 403);
+  const p = principal(store, target);
+  check(p && ['suspend', 'recover', 'reinstate', 'migrate', 'terminate'].includes(action), 422);
+  const { db } = store;
+  const now = store.now;
+  if (action === 'suspend' || action === 'terminate') {
+    check(p.status === 'active', 409);
+    invalidate(store, target, action === 'suspend' ? 'suspended' : 'active');
+    store.event(actor.id, 'account_' + action, target);
+    return 'applied';
+  }
+  check(/^[a-f0-9]{64}$/u.test(evidence));
+  const migration = action === 'migrate';
+  const trust = store.config.accounts?.[p.portal];
+  const oldLink = linked(store, target);
+  let previous = '';
+  if (p.portal === 'admin' && action === 'recover') {
+    const existing = pending(store, p);
+    if (p.status === 'recovery' && existing) previous = existing.previous;
+    else {
+      const staff = store.person(p.email);
+      const factors = staffFactors(store, p);
+      check(factors && staff && p.factor === store.credential(staff), 409);
+      previous = JSON.stringify(factors);
+    }
+  }
+  if (migration) {
+    check(p.status === 'active' && trust?.transport && /^[\x21-\x7e]{1,255}$/u.test(subject));
+  } else if (action === 'reinstate') check(p.status === 'suspended', 409);
+  else check(!oldLink && p.status !== 'suspended', 403);
+  const issuer = migration ? trust!.server.issuer : '';
+  const hash = migration ? store.hash('issuer-subject', subject) : '';
+  if (migration)
+    check(
+      !db.get('SELECT 1 FROM account_link WHERE realm=? AND issuer=? AND subject=? AND principal<>?', [
+        p.portal,
+        issuer,
+        hash,
+        target,
+      ]),
+      409
+    );
+  const digest = store.hash(
+    'custody',
+    JSON.stringify([
+      p.id,
+      p.generation,
+      action,
+      evidence,
+      p.portal,
+      issuer,
+      hash,
+      previous,
+      migration ? [trust!.server, trust!.clientId, trust!.assurance] : null,
+    ])
+  );
+  db.run('DELETE FROM account_decision WHERE confirmedBy IS NULL AND requestedAt<=?', [now - 5 * minute]);
+  const first = db.get<Vote>(
+    'SELECT * FROM account_decision WHERE target=? AND generation=? AND digest=? AND confirmedBy IS NULL',
+    [p.id, p.generation, digest]
+  );
+  if (first) {
+    const reviewer = principal(store, first.requestedBy);
+    check(
+      first.requestedBy !== actor.id && reviewer && store.person(reviewer.email)?.roles.includes('custody'),
+      403
+    );
+    check(currentSession(store, first.requestedBy, first.session, true), 409);
+    check(
+      db.run('UPDATE account_decision SET confirmedBy=?,confirmedAt=? WHERE id=? AND confirmedBy IS NULL', [
+        actor.id,
+        now,
+        first.id,
+      ]).changes,
+      409
+    );
+    invalidate(store, p.id, action === 'recover' ? 'recovery' : 'active');
+    db.run('DELETE FROM account_passkey WHERE principal=?', [p.id]);
+    if (action === 'recover') {
+      db.run('INSERT INTO account_recovery VALUES(?,?,?,?,?)', [
+        p.id,
+        p.generation + 1,
+        now + 15 * minute,
+        '',
+        previous,
+      ]);
+    }
+    if (migration)
+      db.run('INSERT INTO account_link VALUES(?,?,?,?,?,?,?)', [
+        p.id,
+        p.portal,
+        issuer,
+        hash,
+        p.generation + 1,
+        now + 90 * day,
+        first.id,
+      ]);
+    store.event(actor.id, 'account_' + action, p.id);
+    return 'applied';
+  }
+  db.run('INSERT INTO account_decision VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)', [
+    randomToken(18),
+    p.id,
+    p.generation,
+    action,
+    digest,
+    evidence,
+    actor.id,
+    actor.sessionId!,
+    now,
+  ]);
+  store.event(actor.id, 'custody_request', p.id);
+  return 'pending';
+}
