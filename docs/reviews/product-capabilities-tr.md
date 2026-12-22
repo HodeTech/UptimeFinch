@@ -4,12 +4,12 @@
 
 ## Faz 03 · Development dalında yerel olarak doğrulanan özellikler
 
-[Beş iş iki adımda tamamlandı](../evidence/phase03-publishing.md). `adb5fab` sürümü PR incelemesini bekliyor. Aşağıdaki özellikler henüz Master’a veya özel kuruluma geçmedi.
+[Beş iş iki adımda tamamlandı](../evidence/phase03-publishing.md). [PR #5](https://github.com/HodeTech/UptimeFinch/pull/5) incelemesi sürüyor. Aşağıdaki özellikler henüz Master’a veya özel kuruluma geçmedi.
 
 - Sayfa sahibi, logo ve renklerle birlikte hizmet gruplarını ve sırasını mobil ve masaüstünde önizleyebilir. Önceki görünüme dönebilir. Team aynı platformda ortak tema, Scale ayrıca sayfa bazlı görünüm sunar.
 - Ziyaretçi etkin diller arasında geçiş yapabilir. Ekibin eksik çevirileri tamamlaması gerekir. Dili kaldırılan abonenin yeni dil seçimi beklenir.
 - Birden fazla hizmeti etkileyen olay, düzeltme ve yeniden açılma sonrasında aynı bağlantıdan izlenebilir. Bildirilen etki, ölçülen süreyi değiştirmez.
-- Launch’ta yetkili yayıncı önizlemeyi onaylar. Team ve Scale’de şablon kullanılabilir ve yazardan farklı bir yayıncı inceleme yapar. Gönderim kararı, onaylanan metne ve alıcı kapsamına bağlıdır.
+- Launch’ta yazar önizlemeden sonra metni gönderir. Yayın yetkisi varsa kendisi de yayımlayabilir. Team ve Scale’de şablon kullanılabilir. Onay ve yayın için yazardan farklı bir yayıncı gerekir. Gönderim kararı, onaylanan metne ve alıcı kapsamına bağlıdır.
 - Planlı bakım ayrı görünür. Bitiş saati geldiğinde ekip sonucu doğrular. Gecikmiş bir başlangıç bildirimi gönderilmez. [Gerçek e-posta çalışmaları](../integrations/hodemail.md) beklemede.
 
 ## Faz 02 · Master paketinde doğrulanan özellikler
@@ -21,7 +21,7 @@
 | Geçmiş | 90 günlük ölçüm, hizmet ve tarih süzgeçleri, eksik dakika sayısı ve kaldırılmış hizmet açıklaması. Son 30 duyurudan bağımsız olarak arşivde en fazla 512 kayıt. |
 | API | Tüm paketlerde `/v1/status` için İngilizce ve Türkçe içerik birlikte hazır olmalı. Team ve Scale paketlerinde `/v1/updates` etkin ziyaretçi dillerinde çalışır. |
 
-PR’daki paket doğrulaması, SonarCloud kalite kontrolü ve birleştirilen sürümün yerel testleri geçti. [Master doğrulaması](../evidence/pr-4-remediation.md#merge-and-verification) için GitHub Actions hesap engelinin giderilmesi ve SonarCloud analizinin başarıyla tamamlanması gerekiyor.
+PR’daki paket doğrulaması, SonarCloud kalite kontrolü ve birleştirilen sürümün yerel testleri geçti. [Master doğrulaması](../evidence/pr-4-remediation.md#merge-and-verification) ikinci denemede geçti ve paket üretildi. Ayrı SonarCloud kontrolü iptal edildi. P1-UAT için başarılı bir Master analizi, PR kapsam aktarımının doğrulanması, bulguların değerlendirilmesi ve ürün sahibinin kabul testi gerekiyor.
 
 ## Master ve özel kurulum
 
@@ -65,7 +65,7 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 | Toplu ölçüm serisi | 5 | 15 | 40 | Kaynak onayı, kimliği doğrulanmış veri alımı ve dakika hesabı yerelde doğrulandı. Dış veri kaynağı kabulü bekliyor. |
 | Günlük ölçüm geçmişi | 90 gün | 90 gün | 90 gün | Hizmet ve tarih filtreleriyle ölçüm geçmişi ve eksik dakikalar gösteriliyor. Herkese açık çalışma süresi yüzdeleri ayrı onay gerektiriyor. |
 | Olay arşivi | 90 gün | 365 güne kadar | 365 güne kadar | Varsayılan süre 90 gün. Arşivde en fazla 512 kayıt yer alır. Team ve Scale için 365 güne uzatma, onaylı saklama kuralıyla yerel provada sınandı. |
-| Markalama | Logo ve renk | Ortak tema ve rozeti kaldırma | Sayfaya özel marka | Kısmi. Sayfa başlığı ve dört vurgu rengi var. Logo yükleme, rozet kaldırma ve marka kütüphanesi yok. |
+| Markalama | Logo ve renk | Ortak tema ve rozeti kaldırma | Sayfaya özel marka | Master’da başlık ve dört vurgu rengi var. [Faz 03](../evidence/phase03-publishing.md) geliştirme dalında logo yükleme, ortak tema, rozet denetimi ve sayfaya özel marka seçeneklerini ekledi. |
 | Olay yayını | Duyuru ve düzeltme | Şablon ve onay | Şablon ve onay | Tüm paketlerde elle duyuru ve düzeltme var. Şablon yok. İki yönetici onayı kurulum içindir. |
 | Kurulum desteği | Kendi kurulumu | Rehberli kurulum | Taşıma desteği | Sihirbaz, JSON ve rehber var. İnsan destekli geçiş hizmeti tanımlı değil. |
 | Destek seviyesi | Mesai saatleri | Öncelikli | Sözleşmeli | Talepler işlenebilir. Pakete bağlı yanıt süresi ve destek taahhüdü yok. |

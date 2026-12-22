@@ -21,7 +21,7 @@ At `4aa4bc6` the [PR 4 release](pr-4-remediation.md#merge-and-verification) had 
 
 ## Observed checks
 
-The first delivery at `ac3084f` passed 505 tests, 110 automated accessibility scans and packaged verification before the next delivery began. The following checks ran on the combined code at `adb5fab` using Node 22.23.1.
+The first delivery at `ac3084f` passed 505 tests, 110 automated accessibility scans and packaged verification before the next delivery began. The following checks ran on the combined code at `adb5fab` using Node 22.23.1. This table records the pre-PR baseline. Later [PR 5 checks](#pr-5-review) have separate results.
 
 | Check | Result |
 | --- | --- |
@@ -37,6 +37,21 @@ The status boundary tests allowed 20 active entries and 1,000 characters, then r
 
 ## Disposition and reversal
 
-[Platform v10 and v11 and journal v4](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) change the fingerprints. Compare compatible readers and validators first on a quarantined copy. Preserve the separate removal endpoint and all later restrictions. Stop on a mismatched receipt, recipient, scope or file. [Restore a reviewed appearance or replace a held publication](../runbooks/incident.md#reviewed-publishing-in-the-local-package). Never release an uncertain handoff twice. The approved manual route and the independent [continuity procedure](../runbooks/continuity.md) remain available under their respective grants.
+[Platform v10–v12 and journal v4](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) change the fingerprints. Compare compatible readers and validators first on a quarantined copy. Preserve the separate removal endpoint and all later restrictions. Stop on a mismatched receipt, recipient, scope or file. [Restore a reviewed appearance or replace a held publication](../runbooks/incident.md#reviewed-publishing-in-the-local-package). Never release an uncertain handoff twice. The approved manual route and the independent [continuity procedure](../runbooks/continuity.md) remain available under their respective grants.
 
-**Unverified and held.** No hosted migration, real identities, live probes, external paging, provider calls, customer mail or paid opening. The deployment owner must qualify the journal cutover with uninterrupted removal. Design still needs participant and assistive-technology evidence in P4-USABILITY. Communications needs the [HodeMail decision](../integrations/hodemail.md) reopened and real delivery evidence for P4-INCIDENT. The [acceptance register](../roadmap/current.md#acceptance-register) retains all 19 decisions. The prior [Master check blockers](pr-4-remediation.md#merge-and-verification) and private installation are unchanged.
+**Unverified and held.** No hosted migration, real identities, live probes, external paging, provider calls, customer mail or paid opening. The deployment owner must qualify the journal cutover with uninterrupted removal. Design still needs participant and assistive-technology evidence in P4-USABILITY. Communications needs the [HodeMail decision](../integrations/hodemail.md) reopened and real delivery evidence for P4-INCIDENT. The [acceptance register](../roadmap/current.md#acceptance-register) retains all 19 decisions. The [Master build](pr-4-remediation.md#merge-and-verification) passed on retry. Master SonarCloud verification and owner UAT remain outstanding. The private installation is unchanged.
+
+## PR 5 review
+
+**22 December 2026 UTC · [PR 5](https://github.com/HodeTech/UptimeFinch/pull/5).** At `0bdcd90`, [GitHub validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51088840838) passed with 571 tests. [SonarCloud](https://github.com/HodeTech/UptimeFinch/runs/157754898902) passed with no new issues. The separate LCOV report covered 41,376 of 43,420 mapped lines across 188 TypeScript files. This measures the full suite. Sonar coverage import was skipped.
+
+The consolidated review covered that revision. The local changes through `cc24560` follow the [review decisions](../decisions/17-branding-and-editorial.md#pr-5-review-decisions). The [Master retry](pr-4-remediation.md#merge-and-verification) applies only to `3352ff8`. Keep the candidate on hold for owner review.
+
+| Boundary | Normal case | Failure and reversal |
+| --- | --- | --- |
+| [Platform v12](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) and journal v4 | The [populated upgrade](../../tests/release-archive.test.ts) preserves allowed preferences and applies an outstanding v3 restriction twice without duplicating the effect. An old manual report and its journal entry both have a null workflow. | Keep strict identity matching. A conflicting private workflow still stops [restore](../../tests/release-editorial-restore.test.ts). Use compatible copies and replay all restrictions before resuming. |
+| [Management commands](../reference/contracts.md#editorial-command) | Launch accepts an explicit page-only submission between save and publish. Existing reviewed commands retain their 8 KiB envelope. | An old writer rejects the additional action. Use the portal for submission. A withdrawn publication receipt keeps the original revision and reports withdrawal on retry. |
+| [Reader](../../tests/release-timeline.test.ts) | Current incidents take precedence over a visible resolution. A reader can retry a part pruned during a generation change. | Missing or corrupt data cannot authorize a new projection. Restore the verified root with its matching files. Keep the writer on hold on any discrepancy. |
+| [Portal](../../scripts/check-autosave.ts) and [branding](../../tests/release-locales.test.ts) | Preserve edits across language changes. Restore a language revision into a draft. | On conflict pause autosave, retain the operator's copy and compare versions. Never restore subscription consent from presentation history. |
+
+The [subscription tests](../../tests/release-subscriptions.test.ts) confirm that the legacy publisher includes consent given after allocation but before first visibility. Only reviewed commands apply the additional allocation cutoff. The [viewer and responder rules](../reference/access.md) keep unpublished content restricted. No provider, hosted migration or deployment was exercised.

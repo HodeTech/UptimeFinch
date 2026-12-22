@@ -28,6 +28,18 @@ The [two local deliveries](../evidence/phase03-publishing.md) finished on `devel
 - A reader switch can install multiple approved versions of one report. Record the verified versions separately from the single eligible delivery head. After interruption, recover visibility only from the matching, validated root and timeline files. Missing authority prevents a new exposure. A new authorized review can replace a held head.
 - The independent journal needs the private workflow ID to recognize a restored draft from before the public anchor existed. Keep the ID opaque and the journal free of report copy. The [new fingerprint](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) requires a separately qualified transition.
 
+## PR 5 review decisions
+
+The [PR review record](../evidence/phase03-publishing.md#pr-5-review) covers the following local decisions.
+
+- Keep one previous applied language set with its reviewed labels. Restore only into an empty private draft on the same claim. The owner must preview and review again. Subscription language holds survive rollback.
+- Offer a private [Launch submit action](../reference/contracts.md#editorial-command) for an exact single-language, page-only draft. Older consumers can keep using the portal. Independent review remains mandatory on Team and Scale.
+- Keep the simple publisher's latest state independent from report timelines. When no current status takes precedence, a visible incident resolution supplies the HTML service badge. It cannot close a concurrent report or change measured time. In legacy history a fallback names the displayed language. No authorship is inferred.
+- Allow overlapping windows with a warning. A silent translation or correction of the same schedule retains its authorized start and audience cutoff. On a lost grant, [hold for intervention](../runbooks/incident.md#reviewed-publishing-in-the-local-package). Do not call a past start upcoming.
+- On claim replacement, retire the old work, audit the retirement and clear pending effects. Never migrate a private template or publish a cancellation under the next identity. A plan downgrade on the same claim disables templates and preserves their revisions for a later eligible plan. Review every new use under the current plan.
+- Expire [private draft text](../architecture/data.md#release-store--phase-03) after 90 days without a decision on that revision. Receipts also expire after 90 days. Treat a later command as a new intent subject to the current version and permissions. Clients must not retry expired commands automatically.
+- Keep the [journal](15-subscriber-delivery.md) suppression namespace shared by the sending installation. The single archive cursor protects restored claims. A continuity mismatch holds new exposure until reconciliation, while independently published reads remain available. Splitting the cursor would require new recovery evidence.
+
 ## Compatibility and reversal
 
 Keep existing commands, claim-bound report links, v1 status and update replay compatible. Check status limits separately from HTML. Preserve older readers for fixtures. Install a compatible reader first, then the writer and scheduler. Exercise fresh and populated upgrades, two unrelated tenants, stale approvals, replay, withdrawal, recovery and a late clock. Use bounded history and keep sensitive data out of links, diagnostics and public copies. Invalidate old copies on withdrawal and retain independent restrictions through restore.

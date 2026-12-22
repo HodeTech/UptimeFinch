@@ -4,7 +4,7 @@
 
 **Outcome.** Operators see a reproducible signal, a distinct investigation and the limits of the evidence. Visitors can distinguish a measured disruption, a manual announcement and a gap. A public client can read the same approved state and track corrections.
 
-**Complete and merged · 6/6 · 22 December 2026 UTC.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged F02-01 through F02-06 into Master at `3352ff8`. [Delivery reviews](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Polling contract](../reference/public-updates.md). Synthetic checks passed. Master CI, external producer qualification, live observers, R14 and sender activation remain open.
+**Complete and merged · 6/6 · 22 December 2026 UTC.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged F02-01 through F02-06 into Master at `3352ff8`. [Delivery reviews](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Polling contract](../reference/public-updates.md). Synthetic checks passed. The Master build passed on retry. Master SonarCloud analysis, external producer qualification, live observers, R14 and sender activation remain open.
 
 Use [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers and [F01-04](phase01-subscriptions-and-notifications.md#f01-04--freeze-the-audience-and-run-the-delivery-worker) delivery rules. The [M1 implementation](../../src/domain/m1), [intake](../../src/services/intake.ts), [evaluator](../../src/services/evaluator.ts) and [history](../../src/services/history.ts) are reference behavior. At the starting revision `91a680b`, the manual activity strip supplied no measured minutes.
 

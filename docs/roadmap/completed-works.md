@@ -17,7 +17,7 @@ Customer dispatch, live qualification and activation remain held. Continue with 
 
 ## Phase 02 · 22 December 2026
 
-**Complete · F02-01 through F02-06.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged `bdd9319` into Master at `3352ff8`. [Two review rounds per delivery](../evidence/phase02-monitoring.md#scope-and-reviews) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). The table identifies the original reviewed deliveries.
+**Complete and merged · F02-01 through F02-06.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged `bdd9319` into Master at `3352ff8`. [Two review rounds per delivery](../evidence/phase02-monitoring.md#scope-and-reviews) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). The table identifies the original reviewed deliveries.
 
 | Task | Result | Original delivery review |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Customer dispatch, live qualification and activation remain held. Continue with 
 | F02-05 | Independent history, archive, durable correction links and withdrawal | `80de2fa` |
 | F02-06 | Current JSON, versioned changes and independent polling | `80de2fa` |
 
-All 21 review threads closed. The final corrections covered renewal across a lapse, removal of stale probes, confirmed translations and language switching. Local checks passed on the merge, including the isolated archive. The [Master build and analysis](../evidence/pr-4-remediation.md#merge-and-verification) remain outstanding under P1-UAT. [F03-01](phase03-branding-and-publishing.md#f03-01--publish-customer-branding) was the next planned task at the Phase 02 handoff.
+All 21 review threads closed. The final corrections covered renewal across a lapse, removal of stale probes, confirmed translations and language switching. Local checks passed on the merge, including the isolated archive. The [Master build](../evidence/pr-4-remediation.md#merge-and-verification) passed on retry. P1-UAT still requires a successful Master analysis, PR coverage import, triage and owner UAT. [F03-01](phase03-branding-and-publishing.md#f03-01--publish-customer-branding) was the next planned task at the Phase 02 handoff.
 
 ## Phase 01 · 21–22 December 2026
 
