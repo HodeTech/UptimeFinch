@@ -50,6 +50,10 @@ export function draft(c: Candidate, catalog: Service[]) {
       c.keys.every((k) => catalog.some((x) => x.publicKey === k)),
     'keys'
   );
+  draftTranslations(c);
+  draftInterval(c);
+}
+function draftTranslations(c: Candidate) {
   const supported: readonly string[] = locales;
   valid(
     c.text &&
@@ -65,6 +69,8 @@ export function draft(c: Candidate, catalog: Service[]) {
     if (!value.trim()) delete c.text[l];
     else c.text[l] = plain(value, 1500);
   }
+}
+function draftInterval(c: Candidate) {
   const w = c.interval;
   if (c.draftWindow) {
     const { zone, start, end, startOffset, endOffset } = c.draftWindow;

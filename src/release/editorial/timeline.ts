@@ -29,7 +29,8 @@ export function decodeThread(raw: string, hash: string, report: string, s: Publi
     const entries = Object.entries(v.text);
     if (!entries.length || !entries.every(([, t]) => typeof t === 'string' && t.length <= 1500 && t.trim()))
       return false;
-    if (v.original === undefined) return entries.every(([l]) => s.languages.some((x) => x === l));
+    const enabled: readonly string[] = s.languages;
+    if (v.original === undefined) return entries.every(([l]) => enabled.includes(l));
     const head = s.data.reports.find((r) => r.id === report)?.story ?? s.items.find((n) => n.report === report)?.story;
     return (
       head &&

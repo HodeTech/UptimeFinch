@@ -14,6 +14,16 @@ function dimensions(width: number, height: number, limit: number) {
 
 const signature = Buffer.from('89504e470d0a1a0a', 'hex');
 
+function pngChunk(bytes: Buffer, offset: number) {
+  const length = bytes.readUInt32BE(offset);
+  const next = offset + 12 + length;
+  valid(next <= bytes.length);
+  const name = bytes.toString('latin1', offset + 4, offset + 8);
+  valid(/^[a-zA-Z]{2}[A-Z][a-zA-Z]$/u.test(name) && !['acTL', 'fcTL', 'fdAT'].includes(name));
+  valid(crc32(bytes.subarray(offset + 4, next - 4)) === bytes.readUInt32BE(next - 4));
+  return { name, length, next };
+}
+
 // Check the entire container, including CRCs, before handing pixel data to the
 // decoder. Only palette and transparency data survive from ancillary chunks.
 export function pngRaster(bytes: Buffer, limit: number) {
@@ -25,12 +35,8 @@ export function pngRaster(bytes: Buffer, limit: number) {
     endPixels = false;
   const seen = new Set<string>();
   for (let offset = 8; offset + 12 <= bytes.length;) {
-    const length = bytes.readUInt32BE(offset);
-    const next = offset + 12 + length;
-    valid(++count <= 4096 && next <= bytes.length);
-    const name = bytes.toString('latin1', offset + 4, offset + 8);
-    valid(/^[a-zA-Z]{2}[A-Z][a-zA-Z]$/u.test(name) && !['acTL', 'fcTL', 'fdAT'].includes(name));
-    valid(crc32(bytes.subarray(offset + 4, next - 4)) === bytes.readUInt32BE(next - 4));
+    valid(++count <= 4096);
+    const { name, length, next } = pngChunk(bytes, offset);
     if (count === 1) valid(name === 'IHDR' && length === 13);
     if (pixels.length && name !== 'IDAT') endPixels = true;
     if (name === 'IDAT') {
@@ -44,7 +50,7 @@ export function pngRaster(bytes: Buffer, limit: number) {
       kept.push(bytes.subarray(offset, next));
       return { ...size, bytes: Buffer.concat(kept), pixels };
     } else {
-      valid(name.charCodeAt(0) >= 97);
+      valid(/^[a-z]/u.test(name));
       offset = next;
       continue;
     }

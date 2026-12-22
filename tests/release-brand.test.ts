@@ -94,6 +94,16 @@ test('Private artwork and sorted services reach only the current claim, then rem
   assert.equal((await owner.get(asset)).status, 200);
   assert.equal((await other.get(asset)).status, 403);
   const before = db.get('SELECT generation FROM reader_generation WHERE page=?', ['p']);
+  const route = '/brand/view' + query;
+  assert.equal((await owner.get(route + '&locale=tr&width=999')).status, 400);
+  assert.equal((await owner.get(route + '&locale=invalid&width=320')).status, 400);
+  const frame = await owner.get(route + '&locale=tr&width=320&unused=ignored');
+  assert.equal(frame.status, 200);
+  const wrapper = await frame.text();
+  assert.match(wrapper, /<html lang="tr">/u);
+  assert.doesNotMatch(wrapper, /unused|ignored/u);
+  const source = wrapper.match(/<iframe [^>]*src="([^"]+)" width="320"/u)![1]!.replaceAll('&amp;', '&');
+  assert.equal((await owner.get(source)).status, 200);
   for (const width of [320, 1360, 0]) {
     const view = await owner.get('/brand/view' + query + '&locale=tr&width=' + width + '&frame=1');
     assert.equal(view.status, 200);

@@ -186,16 +186,13 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
     const code = e instanceof AppError ? e.status : 503;
     const l = language(c),
       w = copy(l);
-    const msg =
-      code === 429
-        ? w.rate
-        : code === 409
-          ? w.conflict
-          : code === 503
-            ? w.unavailable
-            : code === 422
-              ? w.invalid
-              : w.expired;
+    const errors: Partial<Record<number, string>> = {
+      429: w.rate,
+      409: w.conflict,
+      503: w.unavailable,
+      422: w.invalid,
+    };
+    const msg = errors[code] ?? w.expired;
     if (code === 429 || code === 503) c.header('Retry-After', code === 429 ? '3600' : '60');
     return c.html(screen(l, msg, nextSteps(c, l, store)), code as 422);
   });

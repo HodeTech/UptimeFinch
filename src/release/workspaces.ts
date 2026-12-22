@@ -111,6 +111,7 @@ function checked(draft: Draft | undefined, key: string) {
 }
 function messageFields(c: Context, s: Setup, n?: Notice, draft?: Draft) {
   const tr = t(c);
+  const expanded = draft ? ' open' : '';
   const block = (l: keyof typeof languages, required: boolean) =>
     `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
     (n && (n.stale?.includes(l) || (required && l !== s.primary))
@@ -119,7 +120,7 @@ function messageFields(c: Context, s: Setup, n?: Notice, draft?: Draft) {
   return (
     s.languages.map((l) => block(l, true)).join('') +
     (s.languages.length < 5
-      ? `<details${draft ? ' open' : ''}><summary>${tr('Prepare additional languages', 'Diğer dilleri hazırlayın')}</summary>${locales
+      ? `<details${expanded}><summary>${tr('Prepare additional languages', 'Diğer dilleri hazırlayın')}</summary>${locales
           .filter((l) => !s.languages.includes(l))
           .map((l) => block(l, false))
           .join('')}</details>`
@@ -169,9 +170,7 @@ function updateForm(
   s: Setup,
   claim: string,
   enabled: boolean,
-  n?: Notice,
-  draft?: Draft,
-  archiveOnly = false
+  { n, draft, archiveOnly = false }: { n?: Notice; draft?: Draft; archiveOnly?: boolean } = {}
 ) {
   const tr = t(c);
   const f = draft?.fields;
@@ -238,24 +237,23 @@ function timeline(c: Context, store: Store, workspace: Workspace, items: Notice[
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
     ${items.length ? '' : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`}` +
     items
-      .map(
-        (n) =>
-          `<section><small>${date(n.at)}</small><h3>${esc(n.affected?.join(' · ') ?? n.service)} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${
-            write && n.workflow
-              ? link(
-                  c,
-                  '/updates?id=' + encodeURIComponent(r.id) + '&report=' + encodeURIComponent(n.workflow),
-                  tr('Open timeline', 'Zaman çizelgesini aç')
-                )
-              : write
-                ? `<details><summary>${tr('Correct or translate', 'Düzelt veya çevir')} · ${Object.keys(n.translations)
-                    .map((k) => k.toUpperCase())
-                    .join(
-                      ' · '
-                    )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>`
-                : ''
-          }${publisher && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : ''}</section>`
-      )
+      .map((n) => {
+        let edit = '';
+        if (write && n.workflow)
+          edit = link(
+            c,
+            '/updates?id=' + encodeURIComponent(r.id) + '&report=' + encodeURIComponent(n.workflow),
+            tr('Open timeline', 'Zaman çizelgesini aç')
+          );
+        else if (write)
+          edit = `<details><summary>${tr('Correct or translate', 'Düzelt veya çevir')} · ${Object.keys(n.translations)
+            .map((k) => k.toUpperCase())
+            .join(
+              ' · '
+            )}</summary>${updateForm(c, user, r, s, claim, enabled, { n, archiveOnly: !recent.has(n.id) })}</details>`;
+        const remove = publisher && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : '';
+        return `<section><small>${date(n.at)}</small><h3>${esc(n.affected?.join(' · ') ?? n.service)} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${edit}${remove}</section>`;
+      })
       .join('') +
     '</div></div>'
   );
@@ -380,6 +378,41 @@ function reviewTranslations(
   return stale;
 }
 
+function correctNotice(
+  store: Store,
+  actor: string,
+  id: string,
+  f: URLSearchParams,
+  settings: Setup,
+  values: ReturnType<typeof noticeTranslations>,
+  notify: boolean
+) {
+  const { db } = store;
+  const key = field(f, 'notice');
+  const prior = editorialNotice(store, id, key);
+  check(prior, 409);
+  const correction = values[settings.primary] !== prior.translations[settings.primary];
+  if (notify && !frontPage(store, id, settings.plan).some((n) => n.id === prior.id)) reject('archive');
+  if (notify && (!correction || prior.kind === 'notice')) reject('notify');
+  const stale = reviewTranslations(f, settings, prior, values, correction);
+  const changed = settings.languages.some(
+    (l) => values[l] !== prior.translations[l] || (prior.stale?.includes(l) && !stale.has(l))
+  );
+  if (correction && !notify) checkSilentCorrection(store, id, prior.id);
+  if (correction) approvePublication(store, id, prior.id, actor, notify);
+  else if (changed) advanceTranslation(store, id, prior.id);
+  db.run('UPDATE notices SET translations=?,stale=?,edited=? WHERE page=? AND id=?', [
+    JSON.stringify(values),
+    JSON.stringify([...stale]),
+    changed ? store.now : prior.edited,
+    id,
+    key,
+  ]);
+}
+function checkSilentCorrection(store: Store, page: string, notice: number) {
+  const status = deliveryState(store, page, notice);
+  if (status.pending || status.uncertain) reject('delivery', 409);
+}
 function saveNotice(
   store: Store,
   actor: string,
@@ -393,30 +426,7 @@ function saveNotice(
   const notify = field(f, 'notify') === 'on';
   if (f.has('notify') && (!notify || !available(store))) reject('paused');
   if (action === 'correct') {
-    const key = field(f, 'notice');
-    const prior = editorialNotice(store, id, key);
-    check(prior, 409);
-    const correction = values[settings.primary] !== prior.translations[settings.primary];
-    if (notify && !frontPage(store, id, settings.plan).some((n) => n.id === prior.id)) reject('archive');
-    if (notify && (!correction || prior.kind === 'notice')) reject('notify');
-    const stale = reviewTranslations(f, settings, prior, values, correction);
-    const changed = settings.languages.some(
-      (l) => values[l] !== prior.translations[l] || (prior.stale?.includes(l) && !stale.has(l))
-    );
-    if (correction && !notify) {
-      const status = deliveryState(store, id, prior.id);
-      if (status.pending || status.uncertain) reject('delivery', 409);
-    }
-    if (correction) approvePublication(store, id, prior.id, actor, notify);
-    else if (changed) advanceTranslation(store, id, prior.id);
-    db.run('UPDATE notices SET translations=?,stale=?,edited=? WHERE page=? AND id=?', [
-      JSON.stringify(values),
-      JSON.stringify([...stale]),
-      changed ? store.now : prior.edited,
-      id,
-      key,
-    ]);
-    return;
+    return correctNotice(store, actor, id, f, settings, values, notify);
   }
   const service = field(f, 'service'),
     kind = field(f, 'kind') as Kind;
@@ -644,11 +654,10 @@ function settingsFeedback(c: Context, action: string, key?: string): [string, st
       'services',
     ];
   if (key === 'color') return [tr('Choose a listed color.', 'Listeden bir renk seçin.'), key];
-  if (action === 'settings')
-    return key
-      ? [setupProblem(c, key), key === 'service-name' ? 'services' : key]
-      : [tr('Enter a product name of up to 64 characters.', 'En fazla 64 karakterlik bir ürün adı girin.'), 'title'];
-  return undefined;
+  if (action !== 'settings') return undefined;
+  if (!key)
+    return [tr('Enter a product name of up to 64 characters.', 'En fazla 64 karakterlik bir ürün adı girin.'), 'title'];
+  return [setupProblem(c, key), key === 'service-name' ? 'services' : key];
 }
 function publicationFeedback(c: Context, action: string, key?: string): [string, string?] {
   const tr = t(c);
@@ -771,7 +780,7 @@ function manageDraft(
           messageFields(c, settings, undefined, draft),
         user
       );
-    } else content = updateForm(c, user, original, settings, claim, available(store), prior, draft);
+    } else content = updateForm(c, user, original, settings, claim, available(store), { n: prior, draft });
   } else if (action === 'settings' || action === 'rename') {
     tab = 'design';
     const values = { ...setupDraft(c, f, user), host: r.host, plan: contract.plan };

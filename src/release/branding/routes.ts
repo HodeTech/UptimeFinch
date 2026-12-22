@@ -19,7 +19,7 @@ import {
   type Store,
 } from '../core.ts';
 import { frontPage } from '../publication.ts';
-import { colors, languages, renderSnapshot, type Language, type Snapshot } from '../public.ts';
+import { colors, languages, renderSnapshot, type Snapshot } from '../public.ts';
 import { projection } from '../reader-data/projection.ts';
 import { publicLabels } from './locale-data.ts';
 import {
@@ -69,16 +69,18 @@ function edit(c: Context, scope: Scope, user: Actor, f?: URLSearchParams) {
         `<option value="${key}"${value('color', v.color) === key ? ' selected' : ''}>${words.colors[key]} · ${colors[key]}</option>`
     )
     .join('');
+  const position = `type="number" min="1" max="${scope.active.length}" required`;
   const services = orderServices(scope, v)
     .map(
       ({ publicKey: key, label }, i) =>
-        `<div class="brand-service"><strong>${esc(label)}</strong>${input('order_' + key, tr('Position', 'Sıra'), value('order_' + key, String(i + 1)), `type="number" min="1" max="${scope.active.length}" required`)}${input('group_' + key, tr('Group', 'Grup'), value('group_' + key, v.groups[key]), 'maxlength="48"')}</div>`
+        `<div class="brand-service"><strong>${esc(label)}</strong>${input('order_' + key, tr('Position', 'Sıra'), value('order_' + key, String(i + 1)), position)}${input('group_' + key, tr('Group', 'Grup'), value('group_' + key, v.groups[key]), 'maxlength="48"')}</div>`
     )
     .join('');
+  const hide = f ? f.has('hide') : v.hideBadge;
   const badge =
     s.plan === 'launch'
       ? ''
-      : `<label><input type="checkbox" name="hide"${checked(f ? f.has('hide') : v.hideBadge)}> ${tr('Hide the UptimeFinch badge', 'UptimeFinch rozetini gizle')}</label>`;
+      : `<label><input type="checkbox" name="hide"${checked(hide)}> ${tr('Hide the UptimeFinch badge', 'UptimeFinch rozetini gizle')}</label>`;
   const clear = v.asset
     ? `<label><input type="checkbox" name="remove"${checked(!!f?.has('remove'))}> ${tr('Remove logo', 'Logoyu kaldır')}</label>`
     : '';
@@ -152,9 +154,11 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
   const scope = site === parent.r.id ? parent : brandScope(store, site, account(c, store, 'management'));
   const { s, r, binding } = scope;
   const theme = site === parent.r.id ? proposed : siblingTheme(scope.v, proposed, s.color);
-  const l = c.req.query('locale') as Language;
-  const width = c.req.query('width');
-  check(s.languages.includes(l) && width && ['0', '320', '1360'].includes(width), 400);
+  const locale = c.req.query('locale');
+  const requestedWidth = c.req.query('width');
+  const l = s.languages.find((language) => language === locale);
+  const width = ['0', '320', '1360'].find((value) => value === requestedWidth);
+  check(l && width, 400);
   const data = projection(store, r.id, binding, s.languages, s.plan, true);
   const ordered = orderServices(scope, theme);
   data.components = ordered.map((x) => data.components.find((y) => y.key === x.publicKey)!);
@@ -188,10 +192,18 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
       'Content-Security-Policy',
       "default-src 'none'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     );
-    const frame = new URL(c.req.url);
-    frame.searchParams.set('frame', '1');
+    const frame =
+      '/brand/view' +
+      target(parent, token) +
+      '&site=' +
+      encodeURIComponent(r.id) +
+      '&locale=' +
+      l +
+      '&width=' +
+      width +
+      '&frame=1';
     return c.html(
-      `<!doctype html><html lang="${l}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(theme.title)}</title><body><a href="${esc(url(c, '/brand' + target(parent, token)))}">${t(c)('Back to preview', 'Önizlemeye dön')}</a><br><iframe title="${esc(theme.title)}" src="${esc(frame.pathname + frame.search)}" width="${width}" height="780"></iframe></body></html>`
+      `<!doctype html><html lang="${esc(l)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(theme.title)}</title><body><a href="${esc(url(c, '/brand' + target(parent, token)))}">${t(c)('Back to preview', 'Önizlemeye dön')}</a><br><iframe title="${esc(theme.title)}" src="${esc(frame)}" width="${esc(width)}" height="780"></iframe></body></html>`
     );
   }
   if (c.req.query('frame'))

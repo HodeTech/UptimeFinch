@@ -106,21 +106,20 @@ export function validStage(v: Stage) {
     (v.begins === undefined ? v.ends === undefined : time(v.begins) && time(v.ends) && v.begins < v.ends)
   );
 }
+const changes = {
+  update: undefined,
+  analysis: localized(
+    'Post-incident analysis',
+    'Olay sonrası inceleme',
+    'Nachanalyse',
+    'Analyse après incident',
+    'Análisis posterior'
+  ),
+  translation: localized('Translation', 'Çeviri', 'Übersetzung', 'Traduction', 'Traducción'),
+  correction: reasons.correction,
+};
 export function details(v: Stage, l: Language, now: number, clock: (n: number) => string, current = true) {
-  const change =
-    v.change === 'analysis'
-      ? localized(
-          'Post-incident analysis',
-          'Olay sonrası inceleme',
-          'Nachanalyse',
-          'Analyse après incident',
-          'Análisis posterior'
-        )[l]
-      : v.change === 'translation'
-        ? localized('Translation', 'Çeviri', 'Übersetzung', 'Traduction', 'Traducción')[l]
-        : v.change === 'correction'
-          ? reasons.correction[l]
-          : '';
+  const change = changes[v.change]?.[l] ?? '';
   const line = [stageName(v.stage, l), change, reasons[v.reason][l]].filter(Boolean);
   const parts = [`<strong>${[...new Set(line)].join(' · ')}</strong> · ${clock(v.at)}`];
   if (v.begins !== undefined && v.ends !== undefined) parts.push(`${clock(v.begins)} – ${clock(v.ends)}`);

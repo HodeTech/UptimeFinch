@@ -107,16 +107,11 @@ export function fanout(store: Store) {
       ]
     );
     const keys = JSON.parse(e.scope) as string[];
+    const follow = story ? followsPrior(story.c) : e.kind === 'resolved' || e.revision > 1;
     let count = 0;
     for (const member of batch) {
       if (!member.choices) continue;
-      // Earlier matching deliveries may still be in flight. Queue provisionally,
-      // then require actual acceptance before sending a follow-up to that audience.
-      const eligible = new Set(keys);
-      if (story ? followsPrior(story.c) : e.kind === 'resolved' || e.revision > 1) {
-        for (const key of priorKeys(store, member.generation, e, true)) eligible.add(key);
-      }
-      const frozen = intersect([...eligible], JSON.parse(member.choices), e.category);
+      const frozen = eligibleKeys(store, e, member.generation, member.choices, keys, follow);
       if (!frozen.length) continue;
       const canceled = member.withdrawn !== null;
       count += db.run(
@@ -145,6 +140,13 @@ export function fanout(store: Store) {
     );
     return count;
   });
+}
+function eligibleKeys(store: Store, e: Event, generation: string, choices: string, keys: string[], follow: boolean) {
+  // Earlier matching deliveries may still be in flight. Queue provisionally,
+  // then require actual acceptance before sending a follow-up to that audience.
+  const eligible = new Set(keys);
+  if (follow) for (const key of priorKeys(store, generation, e, true)) eligible.add(key);
+  return intersect([...eligible], JSON.parse(choices), e.category);
 }
 function intersect(keys: string[], c: Choices, category: 'incident' | 'maintenance') {
   return c[category] ? keys.filter((key) => c.all || c.keys.includes(key)) : [];
@@ -200,6 +202,78 @@ function priorKeys(store: Store, generation: string, e: PublicationEvent, provis
     )
     .map((x) => x.key);
 }
+function deliverySource(store: Store, job: Intent, info: PageInfo, generation: string) {
+  const { db } = store;
+  const entry = db.get<{ sealed: string }>(
+    `SELECT d.sealed FROM enrollment m JOIN destination d USING(generation)
+  WHERE m.page=? AND m.generation=? AND m.binding=? AND m.withdrawn IS NULL`,
+    [job.page, generation, job.binding]
+  );
+  if (!entry) return 'withdrawal';
+  if (superseded(store, job.page, job.binding, job.seq!)) return 'superseded';
+  if (db.get('SELECT 1 FROM locale_hold WHERE generation=? AND (version>0 OR boundary>=?)', [generation, job.seq]))
+    return 'preferences';
+  const e = db.get<PublicationEvent & { translations: string; stale: string }>(
+    `SELECT e.*,n.translations,n.stale FROM publication_event e JOIN publication_receipt r USING(page,seq)
+  JOIN notices n ON n.page=e.page AND n.id=e.eventId WHERE e.page=? AND e.seq=? AND e.binding=? AND e.notify=1`,
+    [job.page, job.seq, job.binding]
+  );
+  const story = approved(store, job.page, job.seq!);
+  if (story === false) return 'superseded';
+  if (
+    !e ||
+    (!story &&
+      !db.get(
+        "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
+        [job.page, e.actor, e.actor]
+      ))
+  )
+    return 'authority';
+  if (
+    db.get('SELECT 1 FROM publication_event WHERE page=? AND eventId=? AND revision>?', [
+      job.page,
+      e.eventId,
+      e.revision,
+    ])
+  )
+    return 'superseded';
+  if (!frontPage(store, job.page, info.contract.plan).some((n) => n.id === e.eventId)) return 'superseded';
+  return { e, story, sealed: entry.sealed };
+}
+
+function publicationMessage(store: Store, job: Intent, info: PageInfo, generation: string, base: string) {
+  const source = deliverySource(store, job, info, generation);
+  if (typeof source === 'string') return source;
+  const { e, story, sealed } = source;
+  const keys = JSON.parse(e.scope) as string[];
+  if (!keys.every((x) => info.catalog.some((s) => s.publicKey === x))) return 'retired';
+  const current = preference(store, generation);
+  if (!current) return 'withdrawal';
+  const choices = JSON.parse(current.choices) as Choices;
+  if (!stillEligible(store, job, e, keys, story?.boundary)) return 'preferences';
+  if (!story && (e.kind === 'resolved' || e.revision > 1)) {
+    const eligible = JSON.parse(job.eligibleKeys) as string[];
+    for (const k of priorKeys(store, generation, e, false))
+      if (eligible.includes(k) && intersect([k], choices, e.category).length) keys.push(k);
+  }
+  const locale = choices.locale;
+  const text = JSON.parse(e.translations)[locale];
+  if (!info.settings.languages.includes(locale) || !text || JSON.parse(e.stale).includes(locale)) return 'translation';
+  const to = store.open('destination/' + generation, sealed);
+  const services = info.catalog
+    .filter((x) => keys.includes(x.publicKey))
+    .map((x) => displayName(info, x, locale))
+    .join(' · ');
+  if (story) {
+    const content = notificationContent(story.c, locale, services, text);
+    const lines = [...content.lines, base + 'history?lang=' + locale + '&report=' + story.anchor];
+    return { to, locale, stage: content.stage, lines };
+  }
+  const w = copy(locale);
+  const stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
+  return { to, locale, stage, lines: [services, text, base + '?lang=' + locale + '#n-' + e.eventId] };
+}
+
 function message(store: Store, job: Intent, info: PageInfo) {
   const { db } = store;
   const s = store.config.subscribers!;
@@ -245,69 +319,9 @@ function message(store: Store, job: Intent, info: PageInfo) {
       base,
     ];
   } else {
-    const entry = db.get<{ sealed: string }>(
-      `SELECT d.sealed FROM enrollment m JOIN destination d USING(generation)
-    WHERE m.page=? AND m.generation=? AND m.binding=? AND m.withdrawn IS NULL`,
-      [job.page, generation, job.binding]
-    );
-    if (!entry) return 'withdrawal';
-    if (superseded(store, job.page, job.binding, job.seq!)) return 'superseded';
-    if (db.get('SELECT 1 FROM locale_hold WHERE generation=? AND (version>0 OR boundary>=?)', [generation, job.seq]))
-      return 'preferences';
-    const e = db.get<PublicationEvent & { translations: string; stale: string }>(
-      `SELECT e.*,n.translations,n.stale FROM publication_event e JOIN publication_receipt r USING(page,seq)
-    JOIN notices n ON n.page=e.page AND n.id=e.eventId WHERE e.page=? AND e.seq=? AND e.binding=? AND e.notify=1`,
-      [job.page, job.seq, job.binding]
-    );
-    const story = approved(store, job.page, job.seq!);
-    if (story === false) return 'superseded';
-    if (
-      !e ||
-      (!story &&
-        !db.get(
-          "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
-          [job.page, e.actor, e.actor]
-        ))
-    )
-      return 'authority';
-    if (
-      db.get('SELECT 1 FROM publication_event WHERE page=? AND eventId=? AND revision>?', [
-        job.page,
-        e.eventId,
-        e.revision,
-      ])
-    )
-      return 'superseded';
-    if (!frontPage(store, job.page, info.contract.plan).some((n) => n.id === e.eventId)) return 'superseded';
-    const keys = JSON.parse(e.scope) as string[];
-    if (!keys.every((x) => info.catalog.some((s) => s.publicKey === x))) return 'retired';
-    const current = preference(store, generation);
-    if (!current) return 'withdrawal';
-    const choices = JSON.parse(current.choices) as Choices;
-    if (!stillEligible(store, job, e, keys, story?.boundary)) return 'preferences';
-    if (!story && (e.kind === 'resolved' || e.revision > 1)) {
-      for (const k of priorKeys(store, generation, e, false))
-        if ((JSON.parse(job.eligibleKeys) as string[]).includes(k) && intersect([k], choices, e.category).length)
-          keys.push(k);
-    }
-    locale = choices.locale;
-    const text = JSON.parse(e.translations)[locale];
-    if (!info.settings.languages.includes(locale) || !text || JSON.parse(e.stale).includes(locale))
-      return 'translation';
-    to = store.open('destination/' + generation, entry.sealed);
-    const w = copy(locale);
-    const services = info.catalog
-      .filter((x) => keys.includes(x.publicKey))
-      .map((x) => displayName(info, x, locale))
-      .join(' · ');
-    if (story) {
-      const content = notificationContent(story.c, locale, services, text);
-      stage = content.stage;
-      lines = [...content.lines, base + 'history?lang=' + locale + '&report=' + story.anchor];
-    } else {
-      stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
-      lines = [services, text, base + '?lang=' + locale + '#n-' + e.eventId];
-    }
+    const publication = publicationMessage(store, job, info, generation, base);
+    if (typeof publication === 'string') return publication;
+    ({ to, locale, stage, lines } = publication);
     headers['List-Unsubscribe'] = '<' + link('one-click') + '>';
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }

@@ -132,10 +132,11 @@ function history(c: Context, store: Store, s: Scope, r: Report, revisions: Entry
   };
   const reasons: Record<string, string> = labels(c).reason;
   const trail = decisions(store, r.page, r.binding, r.report)
-    .map(
-      (d) =>
-        `<li>r${d.revision} · ${Object.hasOwn(actions, d.action) ? actions[d.action] : esc(d.action)} · ${date(d.at)} · ${esc(d.actor)}${d.reason ? ' · ' + esc(Object.hasOwn(reasons, d.reason) ? reasons[d.reason]! : d.reason) : ''}</li>`
-    )
+    .map((d) => {
+      const reason = Object.hasOwn(reasons, d.reason) ? reasons[d.reason]! : d.reason;
+      const action = Object.hasOwn(actions, d.action) ? actions[d.action] : esc(d.action);
+      return `<li>r${d.revision} · ${action} · ${date(d.at)} · ${esc(d.actor)}${d.reason ? ' · ' + esc(reason) : ''}</li>`;
+    })
     .join('');
   return `<section><h2>${tr('Report history', 'Kayıt geçmişi')}</h2><details><summary>${tr('Recent decisions', 'Son kararlar')}</summary><ol reversed>${trail}</ol></details>
  <details><summary>${tr('Recent revisions', 'Son sürümler')}</summary><ol reversed>${rows}</ol></details></section>`;
@@ -181,16 +182,17 @@ function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confir
       const title = `<span lang="${l}">${languages[l]}</span>`;
       const content = v.text[l];
       const stage = { ...v, revision: e.revision, at: e.at, begins: v.interval?.begins, ends: v.interval?.ends };
-      return `<article><h3>${title} · ${s.s.languages.includes(l) ? tr('Enabled', 'Etkin') : tr('Prepared', 'Hazırlandı')}</h3>
- ${
-   content
-     ? `<section class="page-preview" lang="${l}" data-color="${brand.color}">
+      const heading = `<article><h3>${title} · ${s.s.languages.includes(l) ? tr('Enabled', 'Etkin') : tr('Prepared', 'Hazırlandı')}</h3>`;
+      if (!content) return heading + `<p>${tr('Missing translation', 'Eksik çeviri')}</p></article>`;
+      const mail = `<details><summary>${tr('Notification preview', 'Bildirim önizlemesi')}</summary><div lang="${l}"><strong>${esc(brand.title)} · ${esc(notification.stage)}</strong><p class="verbatim">${esc(notification.lines.join('\n\n'))}</p><small>${esc(s.r.host)}</small></div></details>`;
+      const review = `<label><input name="review_${l}" type="checkbox" required> ${tr('I reviewed this translation', 'Bu metni kontrol ettim')} · ${title}</label>`;
+      return (
+        heading +
+        `<section class="page-preview" lang="${l}" data-color="${brand.color}">
  <small>${esc(s.r.host)}</small><h4>${esc(brand.title)}</h4>${details(stage, l, store.now, reviewTime)}
  <p>${service}</p><p class="verbatim">${esc(content)}</p></section>
- ${v.notify ? `<details><summary>${tr('Notification preview', 'Bildirim önizlemesi')}</summary><div lang="${l}"><strong>${esc(brand.title)} · ${esc(notification.stage)}</strong><p class="verbatim">${esc(notification.lines.join('\n\n'))}</p><small>${esc(s.r.host)}</small></div></details>` : ''}
- ${confirm ? `<label><input name="review_${l}" type="checkbox" required> ${tr('I reviewed this translation', 'Bu metni kontrol ettim')} · ${title}</label>` : ''}`
-     : `<p>${tr('Missing translation', 'Eksik çeviri')}</p>`
- }</article>`;
+ ${v.notify ? mail : ''}${confirm ? review : ''}</article>`
+      );
     })
     .join('');
 }
@@ -259,10 +261,10 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
     publish: tr('Publish revision', 'Sürümü yayımla'),
   }[step];
   const instructions = reviewInstructions(c, e, r, expired, complete, ready ? label : '');
-  const warning =
-    e.candidate.stage === 'scheduled' && !e.candidate.draftWindow
-      ? `<p>${e.candidate.notify ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.') : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.')}</p>`
-      : '';
+  const reminder = e.candidate.notify
+    ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.')
+    : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.');
+  const warning = e.candidate.stage === 'scheduled' && !e.candidate.draftWindow ? `<p>${reminder}</p>` : '';
   const confirm = `<label><input type="checkbox" name="confirm" required> ${tr('I confirm this revision, services and notification choice', 'Bu sürümü, hizmetleri ve bildirim kararını onaylıyorum')} · ${sent(c, e)}</label>`;
   const note = submit
     ? input(

@@ -3,9 +3,9 @@
 (() => {
   const draft = document.getElementById('draft');
   const output = document.getElementById('autosave');
-  if (!draft || !output || draft.hasAttribute('data-conflict')) return;
+  if (!draft || !output || draft.dataset.conflict !== undefined) return;
   const tr = (en, turkish) => (document.documentElement.lang === 'tr' ? turkish : en);
-  let edits = draft.hasAttribute('data-unsaved') ? 1 : 0,
+  let edits = draft.dataset.unsaved !== undefined ? 1 : 0,
     saved = 0,
     timer,
     saving,

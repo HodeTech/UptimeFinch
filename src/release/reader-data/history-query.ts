@@ -140,7 +140,7 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
   if (
     id &&
     q.has('part') &&
-    (!/^(0|[1-9][0-9]{0,6})$/u.test(q.get('part')!) || !s.data.threads?.[id]?.[Number(q.get('part'))])
+    (!/^(0|[1-9]\d{0,6})$/u.test(q.get('part')!) || !s.data.threads?.[id]?.[Number(q.get('part'))])
   )
     return invalid;
   if (service && !keys.has(service)) return { ...missing, errors: ['service'] };

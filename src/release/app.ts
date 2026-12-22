@@ -57,7 +57,13 @@ function operations(c: Context, user: Actor, store: Store) {
     else return '';
     return `<strong>${count === 100 ? '99+' : count}</strong>`;
   }
-  return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${routes.map(({ path, label }) => `<a href="${url(c, path)}">${symbol(path)}<span>${label}<small>${descriptions[path]}</small></span>${pending(path)}<span aria-hidden="true">→</span></a>`).join('')}</div>`;
+  const links = routes
+    .map(
+      ({ path, label }) =>
+        `<a href="${url(c, path)}">${symbol(path)}<span>${label}<small>${descriptions[path]}</small></span>${pending(path)}<span aria-hidden="true">→</span></a>`
+    )
+    .join('');
+  return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${links}</div>`;
 }
 
 export function portals(store: Store, metrics?: Telemetry) {

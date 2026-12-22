@@ -17,6 +17,7 @@ const line = (s: string, max: number) =>
 
 function displaySettings(s: Snapshot, keys: Set<string>) {
   const { brand, labels } = s;
+  const enabled: readonly string[] = s.languages;
   if (brand !== undefined) {
     if (
       !dictionary(brand) ||
@@ -38,7 +39,7 @@ function displaySettings(s: Snapshot, keys: Set<string>) {
       ([key, values]) =>
         keys.has(key) &&
         dictionary(values) &&
-        Object.entries(values).every(([l, name]) => s.languages.some((lang) => lang === l) && line(name, 64))
+        Object.entries(values).every(([l, name]) => enabled.includes(l) && line(name, 64))
     ) &&
     s.languages.every((lang) => unique(s.data!.components.map((c) => serviceLabel(s, c, lang).toLowerCase())))
   );

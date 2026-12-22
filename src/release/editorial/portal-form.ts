@@ -57,7 +57,8 @@ export const controls = (r: Report) =>
   hidden('report', r.report) +
   hidden('version', r.version) +
   hidden('operation', randomToken(18));
-export const isWork = (stage: string) => EDITORIAL_STAGES.slice(4).some((s) => s === stage);
+const maintenanceStages: readonly string[] = EDITORIAL_STAGES.slice(4);
+export const isWork = (stage: string) => maintenanceStages.includes(stage);
 const terminal = (stage: string) => ['scheduled', 'resolved', 'completed', 'cancelled'].includes(stage);
 const iso = (n?: number | null) => (n ? new Date(n).toISOString().slice(0, n % 60000 ? 19 : 16) : '');
 const time = (f: URLSearchParams, key: string) => {
@@ -116,6 +117,13 @@ function defaultSend(candidate: Candidate, now: number, prior?: Candidate) {
   );
 }
 
+function readTranslations(candidate: Candidate, f: URLSearchParams) {
+  for (const l of locales) {
+    const value = field(f, l).replaceAll('\r\n', '\n').trim();
+    if (value) candidate.text[l] = value;
+  }
+}
+
 function setWindow(candidate: Candidate, f: URLSearchParams, apply: boolean) {
   const zone = field(f, 'zone'),
     start = field(f, 'start'),
@@ -151,10 +159,7 @@ export function candidateFrom(
     notify: false,
     text: {},
   };
-  for (const l of locales) {
-    const value = field(f, l).replaceAll('\r\n', '\n').trim();
-    if (value) candidate.text[l] = value;
-  }
+  readTranslations(candidate, f);
   if (change === 'correction' || change === 'translation') {
     candidate.reason = 'correction';
     candidate.sourceRevision = Number(field(f, 'sourceRevision'));
@@ -190,23 +195,54 @@ export function candidateFrom(
   return candidate;
 }
 
+function templateFields(
+  c: Context,
+  store: Store,
+  state: Scope,
+  r: Report,
+  work: boolean,
+  val: (key: string, fallback?: string) => string,
+  bad: (name: string) => string
+) {
+  const tr = t(c);
+  const category = work ? 'maintenance' : 'incident';
+  const selected = r.draft?.candidate.template;
+  const reference = selected ? selected.id + '.' + selected.revision : '';
+  const choicesByPlan =
+    state.s.plan === 'launch' ? [] : templates(store, r.page, r.binding).filter((v) => v.category === category);
+  // A downgraded page can still recover the copied text as a new manual draft.
+  const pin = state.s.plan === 'launch' ? '' : val('pin', reference);
+  const useTemplate = choicesByPlan.length
+    ? `<details><summary>${tr('Use a template', 'Şablon kullan')}</summary>
+    ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choicesByPlan.map((x) => [x.id + '.' + x.revision, x.name + ' · v' + x.revision])), val('template', pin), bad('template'))}
+    <p>${tr('Set services and times first. This replaces all text in a new private revision.', 'Önce hizmetleri ve saatleri seçin. Tüm metinler yeni bir özel sürümde değiştirilir.')}</p>${button(tr('Replace text and preview', 'Metni değiştir ve önizle'), 'apply', true)}</details>`
+    : '';
+  return { pin, useTemplate };
+}
+function notificationChoice(selected?: Candidate) {
+  if (!selected || selected.useStageDefaults) return 'policy';
+  return selected.notify ? 'yes' : 'no';
+}
+function defaultReason(work: boolean, r: Report) {
+  if (work) return 'maintenance';
+  return r.live ? 'progress' : 'uncertain-impact';
+}
+
 export function editForm(
   c: Context,
   store: Store,
   user: Actor,
   state: Scope,
   r: Report,
-  work: boolean,
-  f?: URLSearchParams,
-  problem = '',
-  stale = false
+  { work, f, problem = '', stale = false }: { work: boolean; f?: URLSearchParams; problem?: string; stale?: boolean }
 ) {
   const tr = t(c),
     names = labels(c);
   const initial = r.draft?.candidate ?? r.live?.candidate;
   const val = (key: string, fallback = '') => f?.get(key) ?? fallback;
   const selected = r.draft?.candidate;
-  const stage = val('stage', initial?.stage ?? (work ? 'scheduled' : 'investigating'));
+  const firstStage = work ? 'scheduled' : 'investigating';
+  const stage = val('stage', initial?.stage ?? firstStage);
   const win = initial?.interval ?? initial?.draftWindow;
   const bad = (name: string) => (problem === name ? ' aria-invalid="true" aria-describedby="field-error"' : '');
   const stamp = (name: string, label: string, time: string) =>
@@ -218,9 +254,7 @@ export function editForm(
     );
   const tick = (yes: boolean) => (yes ? ' checked' : '');
   const stages = Object.fromEntries(
-    Object.entries(names.stage).filter(
-      ([key]) => work === isWork(key) && (r.live || key === (work ? 'scheduled' : 'investigating'))
-    )
+    Object.entries(names.stage).filter(([key]) => work === isWork(key) && (r.live || key === firstStage))
   );
   const metadata =
     select('stage', tr('Public stage', 'Yayın durumu'), stages, stage, bad('stage')) +
@@ -237,7 +271,7 @@ export function editForm(
       'reason',
       tr('Reason', 'Gerekçe'),
       names.reason,
-      val('reason', selected?.reason ?? (work ? 'maintenance' : r.live ? 'progress' : 'uncertain-impact')),
+      val('reason', selected?.reason ?? defaultReason(work, r)),
       bad('reason')
     ) +
     stamp('next', tr('Next update · UTC', 'Sonraki güncelleme · UTC'), iso(initial?.next));
@@ -258,21 +292,8 @@ export function editForm(
   const copy = (l: Language) =>
     `<label><span lang="${l}">${languages[l]}</span>${state.s.primary === l ? tr(' · Primary', ' · Ana dil') : ''}<textarea lang="${l}" rows="4" name="${l}" maxlength="1500"${bad(l)}>${esc(val(l, initial?.text[l]))}</textarea></label>`;
   const extra = locales.filter((l) => !state.s.languages.includes(l));
-  const choicesByPlan =
-    state.s.plan === 'launch'
-      ? []
-      : templates(store, r.page, r.binding).filter((v) => v.category === (work ? 'maintenance' : 'incident'));
-  // A downgraded page can still recover the copied text as a new manual draft.
-  const pin =
-    state.s.plan === 'launch'
-      ? ''
-      : val('pin', selected?.template ? selected.template.id + '.' + selected.template.revision : '');
-  const useTemplate = choicesByPlan.length
-    ? `<details><summary>${tr('Use a template', 'Şablon kullan')}</summary>
-    ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choicesByPlan.map((x) => [x.id + '.' + x.revision, x.name + ' · v' + x.revision])), val('template', pin), bad('template'))}
-    <p>${tr('Set services and times first. This replaces all text in a new private revision.', 'Önce hizmetleri ve saatleri seçin. Tüm metinler yeni bir özel sürümde değiştirilir.')}</p>${button(tr('Replace text and preview', 'Metni değiştir ve önizle'), 'apply', true)}</details>`
-    : '';
-  const notify = val('notify', !selected || selected.useStageDefaults ? 'policy' : selected.notify ? 'yes' : 'no');
+  const { pin, useTemplate } = templateFields(c, store, state, r, work, val, bad);
+  const notify = val('notify', notificationChoice(selected));
   const option = (value: string, label: string) =>
     `<label><input name="notify" type="radio" value="${value}"${tick(notify === value)}>${label}</label>`;
   return `<form id="draft" method="post" action="${esc(url(c, '/updates'))}"${stale ? ' data-conflict' : ''}${f ? ' data-unsaved' : ''}>

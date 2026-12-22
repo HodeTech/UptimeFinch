@@ -122,6 +122,33 @@ export function synchronize(store: Store, page: string, labels: string[]) {
       store.db.run('INSERT INTO service(page,label) VALUES(?,?)', [page, label]);
 }
 
+function resolutionSource(
+  store: Store,
+  scope: string,
+  page: string,
+  binding: number,
+  eventId: number,
+  keyCount: number,
+  notify: boolean
+) {
+  const { db } = store;
+  // A correction changes copy. The original notice order determines which report is active.
+  const reports = db.all<PublicationEvent>(
+    `SELECT e.* FROM json_each(?) k CROSS JOIN publication_event e
+      JOIN current_archive a ON a.page=e.page AND a.binding=e.binding AND a.notice=e.eventId
+      WHERE e.page=? AND e.binding=? AND e.revision=1 AND e.eventId=(
+        SELECT s.notice FROM notice_scope s WHERE s.page=? AND s.publicKey=k.value AND s.isState=1 AND s.notice<? ORDER BY s.notice DESC LIMIT 1)`,
+    [scope, page, binding, page, eventId]
+  );
+  const source = reports[0];
+  if (reports.length !== keyCount || reports.some((x) => x.report !== source?.report || x.kind === 'resolved')) {
+    if (notify || keyCount > 1)
+      throw new AppError(422, 'invalid', 'Ambiguous resolution', { detail: { key: 'report' } });
+    return undefined;
+  }
+  return source;
+}
+
 // Call in the editorial transaction. Copy and translation changes share the same notice.
 export function approvePublication(
   store: Store,
@@ -148,20 +175,7 @@ export function approvePublication(
       db.run('INSERT INTO notice_scope VALUES(?,?,?,?)', [page, eventId, key, Number(kind !== 'notice')]);
   let source = prior;
   if (!timeline && kind === 'resolved' && !prior) {
-    // A correction changes copy. The original notice order determines which report is active.
-    const reports = db.all<PublicationEvent>(
-      `SELECT e.* FROM json_each(?) k CROSS JOIN publication_event e
-        JOIN current_archive a ON a.page=e.page AND a.binding=e.binding AND a.notice=e.eventId
-        WHERE e.page=? AND e.binding=? AND e.revision=1 AND e.eventId=(
-          SELECT s.notice FROM notice_scope s WHERE s.page=? AND s.publicKey=k.value AND s.isState=1 AND s.notice<? ORDER BY s.notice DESC LIMIT 1)`,
-      [scope, page, binding, page, eventId]
-    );
-    source = reports[0];
-    if (reports.length !== keys!.length || reports.some((x) => x.report !== source?.report || x.kind === 'resolved')) {
-      if (notify || keys!.length > 1)
-        throw new AppError(422, 'invalid', 'Ambiguous resolution', { detail: { key: 'report' } });
-      source = undefined;
-    }
+    source = resolutionSource(store, scope, page, binding, eventId, keys!.length, notify);
   }
   if (
     notify &&

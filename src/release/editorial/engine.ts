@@ -122,6 +122,14 @@ function publish(store: Store, r: Report, e: Entry, actor: string) {
   delete r.draft;
   replaceJobs(store, r, e);
 }
+function receiptState(action: Command['action']) {
+  if (action === 'withdraw') return 'withdrawn';
+  return action === 'publish' ? 'pending' : 'private';
+}
+function checkPublish(e: Entry, actor: string, independent: boolean) {
+  check(e.state === (independent ? 'approved' : 'submitted'), 409);
+  if (independent) check(actor !== e.author && e.reviewer && e.reviewer !== e.author && e.approved !== undefined, 403);
+}
 function act(store: Store, r: Report, info: Scope, actor: string, cmd: Command) {
   const { action } = cmd;
   if (action === 'save') return save(store, r, info, actor, cmd);
@@ -146,9 +154,7 @@ function act(store: Store, r: Report, info: Scope, actor: string, cmd: Command) 
     e.state = 'submitted';
     e.deadline = store.now + 15 * minute;
   } else if (action === 'publish') {
-    check(e.state === (independent ? 'approved' : 'submitted'), 409);
-    if (independent)
-      check(actor !== e.author && e.reviewer && e.reviewer !== e.author && e.approved !== undefined, 403);
+    checkPublish(e, actor, independent);
     preflight(store, r, info, e, row);
     publish(store, r, e, actor);
     e.state = 'published';
@@ -187,8 +193,7 @@ function compareWire(r: Report, w: ValidatedEditorialCommandV1) {
   const c = r.draft?.candidate;
   const changes = { draft: 'update', publish: 'update', correct: 'correction', translate: 'translation' } as const;
   check(
-    c &&
-      c.change === changes[w.action] &&
+    c?.change === changes[w.action] &&
       c.stage === w.stage &&
       c.text[w.lang] === w.text &&
       c.reason === w.reason &&
@@ -263,7 +268,7 @@ export function execute(store: Store, actor: Actor, command: Command, wire?: Val
       report,
       revision: entry.revision,
       version: r.version,
-      state: action === 'withdraw' ? 'withdrawn' : action === 'publish' ? 'pending' : 'private',
+      state: receiptState(action),
     };
     store.db.run('INSERT INTO editorial_receipt VALUES(?,?,?,?,?,?,?)', [
       ...id,
@@ -276,7 +281,7 @@ export function execute(store: Store, actor: Actor, command: Command, wire?: Val
   });
 }
 function currentAuthority(store: Store, r: Report, revision: number, delivery = false) {
-  if (!r.live || r.live.revision !== revision || r.withdrawn) return;
+  if (r.live?.revision !== revision || r.withdrawn) return;
   try {
     return liveAuthority(store, r, r.live, delivery);
   } catch (error) {
@@ -308,7 +313,7 @@ export function advanceWindow(
   const r = getReport(store, page, binding, report);
   const row = currentAuthority(store, r, revision);
   const old = r.live;
-  if (!row || !old || !old.candidate.interval) return false;
+  if (!row || !old?.candidate.interval) return false;
   const { begins, ends } = old.candidate.interval;
   const now = store.now;
   if (!['scheduled', 'active'].includes(old.candidate.stage) || now < begins) return false;

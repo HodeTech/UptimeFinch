@@ -226,7 +226,8 @@ export function summary(info: PageInfo, c: Choices, l: Language) {
 export function fields(info: PageInfo, l: Language, f: URLSearchParams, edit = false, error = false) {
   const w = copy(l);
   const selected = f.get('locale') ?? (edit ? '' : l);
-  const missing = !info.settings.languages.some((x) => x === selected);
+  const enabled: readonly string[] = info.settings.languages;
+  const missing = !enabled.includes(selected);
   const tick = (value: boolean) => (value ? ' checked' : '');
   const box = (name: string, label: string, value = 'on') =>
     `<label><input type="checkbox" name="${name}" value="${esc(value)}"${tick(f.getAll(name).includes(value))}> ${esc(label)}</label>`;

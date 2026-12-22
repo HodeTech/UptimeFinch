@@ -162,8 +162,14 @@ export function dns(c: Context, r: PageRecord) {
     ['TXT', recordName(r.domain), r.proof],
     ['CNAME', r.host, 'edge.uptimefinch.com'],
   ];
+  const rows = records
+    .map(
+      ([type, name, value]) =>
+        `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`
+    )
+    .join('');
   return `<section class="dns"><h2>${tr('Verify ownership', 'Alan adınızı doğrulayın')}</h2><p>${tr('Ask your DNS administrator to add both records and keep them in place. HTTPS must be active before approval.', 'DNS yöneticinizden iki kaydı da eklemesini ve yayında tutmasını isteyin. Onay öncesinde HTTPS etkin olmalıdır.')}</p>
-  ${records.map(([type, name, value]) => `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`).join('')}</section>`;
+  ${rows}</section>`;
 }
 function resumeSetup(fields = new URLSearchParams()) {
   const isImport = fields.get('action') === 'import';
@@ -541,6 +547,14 @@ function setupFailure(c: Context, user: Actor, f: URLSearchParams, status: 409 |
           ),
   });
 }
+function approvalControl(c: Context, eligible: boolean, same: boolean, voted: boolean) {
+  const tr = t(c);
+  if (!eligible)
+    return `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`;
+  if (same)
+    return `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`;
+  return button(voted ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
+}
 function ownershipResult(c: Context, user: Actor, id: string, ok: boolean) {
   const tr = t(c);
   return c.html(
@@ -730,11 +744,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         new Date(vote.at + 10 * minute).toISOString().slice(0, 19).replace('T', ' ') +
         ' UTC'
       : '';
-    const approval = !lineage
-      ? `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`
-      : same
-        ? `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`
-        : button(vote ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
+    const approval = approvalControl(c, !!lineage, !!same, !!vote);
     return c.html(
       page(
         c,

@@ -218,7 +218,7 @@ try {
       if (file === 'index.html' || file === 'tr.html') {
         const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
         const downloads = await page.evaluate<string[]>(
-          "performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\\.webp$/.test(name))"
+          String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\.webp$/.test(name))`
         );
         assert.deepEqual(downloads, [origins.site + '/assets/' + image]);
       }

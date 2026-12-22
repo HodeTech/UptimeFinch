@@ -147,7 +147,7 @@ export function api(c: Context, s: Published, now: number, display: Presentation
     if (!locale) return apiError(c, 404);
     if (params.has('after') && params.has('snapshot')) return apiError(c, 400);
     const limit = params.get('limit') ?? '20';
-    if (!/^(?:[1-9]|[1-4][0-9]|50)$/u.test(limit)) return apiError(c, 422);
+    if (!/^(?:[1-9]|[1-4]\d|50)$/u.test(limit)) return apiError(c, 422);
     const page = updates(s, locale, now, Number(limit), params);
     if (typeof page === 'number') return apiError(c, page);
     c.header('Content-Language', locale);

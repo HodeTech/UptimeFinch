@@ -62,6 +62,10 @@ export function validateBrand(db: DatabaseSync) {
     const image = { small: checkPng(row.small as Uint8Array, 64), large: checkPng(row.large as Uint8Array, 192) };
     check(fingerprint(String(row.owner), String(row.domain), image) === row.asset, 503);
   }
+  validateVisibleBrands(db);
+  validateThemes(db);
+}
+function validateVisibleBrands(db: DatabaseSync) {
   for (const row of db.prepare('SELECT * FROM brand_visible').iterate()) {
     const { brand, labels, catalog: items, languages: enabled, primary } = JSON.parse(String(row.appearance));
     check(
@@ -71,7 +75,7 @@ export function validateBrand(db: DatabaseSync) {
     );
     if (row.pending === 1 && row.appearance === '{}') continue;
     check(
-      brand &&
+      typeof brand?.title === 'string' &&
         oneLine(brand.title) === brand.title &&
         typeof brand.hideBadge === 'boolean' &&
         Object.hasOwn(colors, brand.color),
@@ -102,6 +106,8 @@ export function validateBrand(db: DatabaseSync) {
       }
     }
   }
+}
+function validateThemes(db: DatabaseSync) {
   for (const table of ['brand_preview', 'brand_revision']) {
     const lookup = db.prepare(
       'SELECT p.id FROM page_identity i JOIN pages p ON p.id=i.page WHERE i.binding=? AND p.owner=? AND p.domain=?'
@@ -166,8 +172,7 @@ export function brandScope(store: Store, page: string, actor: Actor) {
   const { r, settings: s, contract, role } = getPage(store, page, actor);
   check(
     role === 'owner' &&
-      contract &&
-      contract.owner === actor.id &&
+      contract?.owner === actor.id &&
       s.plan === contract.plan &&
       contract.until > store.now &&
       authorized(store, r) &&
@@ -368,6 +373,9 @@ function localIdentity(v: Settings) {
 export function siblingTheme(v: Settings, theme: Settings, color: keyof typeof colors) {
   return { ...v, ...style(theme.defaultPalette ? { ...theme, color } : theme) };
 }
+function changesSharedTheme(scope: Scope, theme: Settings) {
+  return theme.mode === 'shared' && (theme.sharedOnly || !scope.sharedTheme || !samePalette(scope.sharedTheme, theme));
+}
 export function applyTheme(store: Store, scope: Scope, actor: Actor, token: string, base: string) {
   requireArchiveReady(store);
   const { r, binding, s } = scope;
@@ -379,8 +387,7 @@ export function applyTheme(store: Store, scope: Scope, actor: Actor, token: stri
   if (receipt) return;
   const theme = draftTheme(store, scope, token);
   if (theme.asset) loadAsset(store, r, theme.asset);
-  const shared =
-    theme.mode === 'shared' && (theme.sharedOnly || !scope.sharedTheme || !samePalette(scope.sharedTheme, theme));
+  const shared = changesSharedTheme(scope, theme);
   const targets = affectedHosts(scope, theme);
   for (const target of targets)
     check(!store.db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [target.id]), 409);

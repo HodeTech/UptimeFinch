@@ -134,20 +134,25 @@ function detail(
   { edit, work, f, error }: { edit: boolean; work: boolean; f?: URLSearchParams; error?: AppError }
 ) {
   const tr = t(c);
-  const key = String(error?.detail?.key ?? '').replace(/^text_/u, '');
+  const fieldKey = error?.detail?.key;
+  const key = typeof fieldKey === 'string' ? fieldKey.replace(/^text_/u, '') : '';
   const stale =
     f?.get('conflict') === '1' ||
     (!!error && ([409, 412].includes(error.status) || r.version !== Number(f?.get('version'))));
   const notice = error
     ? `<p id="field-error" role="alert" tabindex="-1" autofocus>${issue(c, error.status, key)}</p>`
     : '';
-  const content = r.withdrawn
-    ? `<section><h2>${tr('Withdrawn', 'Geri çekildi')}</h2><p>${tr('All copies are restricted. Check the public page and reconcile previous deliveries.', 'Tüm kopyalar kısıtlandı. Herkese açık sayfayı ve önceki gönderimleri kontrol edin.')}</p></section>`
-    : edit
-      ? (stale && (r.draft || r.live)
-          ? `<section><h2>${tr('Latest saved revision', 'Son kayıtlı sürüm')}</h2>${summary(c, state, (r.draft ?? r.live)!)}</section>`
-          : '') + editForm(c, store, user, state, r, work, f, key, stale)
-      : review(c, store, user, state, r, f);
+  let content: string;
+  if (r.withdrawn) {
+    content = `<section><h2>${tr('Withdrawn', 'Geri çekildi')}</h2><p>${tr('All copies are restricted. Check the public page and reconcile previous deliveries.', 'Tüm kopyalar kısıtlandı. Herkese açık sayfayı ve önceki gönderimleri kontrol edin.')}</p></section>`;
+  } else if (edit) {
+    const latest = r.draft ?? r.live;
+    const previous =
+      stale && latest
+        ? `<section><h2>${tr('Latest saved revision', 'Son kayıtlı sürüm')}</h2>${summary(c, state, latest)}</section>`
+        : '';
+    content = previous + editForm(c, store, user, state, r, { work, f, problem: key, stale });
+  } else content = review(c, store, user, state, r, f);
   const alternate = tr('tr', 'en');
   // The first submitter in document order handles Enter in a text input.
   const defaultSubmit = '<input type="submit" hidden form="draft" name="action" value="save">';
@@ -211,16 +216,17 @@ function command(
     operation: field(f, 'operation'),
     version: Number(field(f, 'version')),
   };
-  if (action === 'save') cmd.candidate = candidateFrom(store, r, f, apply, savedChoice(store, r, f, actor));
-  else {
-    if (cmd.version === r.version && ['submit', 'approve', 'publish'].includes(action)) {
-      const text = r.draft?.candidate.text;
-      for (const l of locales) if (state.s.languages.includes(l) || text?.[l]) check(field(f, 'review_' + l) === 'on');
-    }
-    if (['submit', 'approve', 'publish', 'withdraw'].includes(action)) check(field(f, 'confirm') === 'on');
-    if (field(f, 'confirm') === 'on') cmd.confirm = true;
-    if (field(f, 'note').trim()) cmd.reason = field(f, 'note').trim();
+  if (action === 'save') {
+    cmd.candidate = candidateFrom(store, r, f, apply, savedChoice(store, r, f, actor));
+    return cmd;
   }
+  if (cmd.version === r.version && ['submit', 'approve', 'publish'].includes(action)) {
+    const text = r.draft?.candidate.text;
+    for (const l of locales) if (state.s.languages.includes(l) || text?.[l]) check(field(f, 'review_' + l) === 'on');
+  }
+  if (['submit', 'approve', 'publish', 'withdraw'].includes(action)) check(field(f, 'confirm') === 'on');
+  if (field(f, 'confirm') === 'on') cmd.confirm = true;
+  if (field(f, 'note').trim()) cmd.reason = field(f, 'note').trim();
   return cmd;
 }
 

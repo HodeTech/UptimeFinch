@@ -936,6 +936,23 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       return c.notFound();
     }
   });
+  async function readPage(c: Context, host: string, json: boolean) {
+    const projection = await load(host);
+    const s = projection.snapshot;
+    const report = c.req.query('report');
+    let rows: Edition[] | undefined;
+    if (
+      c.req.path === '/history' &&
+      s.data?.threads &&
+      report &&
+      /^r[a-f0-9]{32}$/u.test(report) &&
+      s.data.threads[report]
+    ) {
+      rows = await readThread(directory, s as Published, report, Number(c.req.query('part') ?? 0));
+      if ((await load(host)).snapshot !== s) return htmlError(c, languageFor(c), 503);
+    }
+    return serve(c, projection, clock(), json, subscriberReady, rows);
+  }
   app.on('GET', ['/', '/history', '/v1/status', '/v1/updates'], async (c) => {
     const json = c.req.path.startsWith('/v1/');
     if (c.req.url.length > 4096)
@@ -948,21 +965,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     if (blocked) return blocked;
     c.header('Vary', 'Accept-Language');
     try {
-      const projection = await load(host);
-      const s = projection.snapshot;
-      const report = c.req.query('report');
-      let rows: Edition[] | undefined;
-      if (
-        c.req.path === '/history' &&
-        s.data?.threads &&
-        report &&
-        /^r[a-f0-9]{32}$/u.test(report) &&
-        s.data.threads[report]
-      ) {
-        rows = await readThread(directory, s as Published, report, Number(c.req.query('part') ?? 0));
-        if ((await load(host)).snapshot !== s) return htmlError(c, languageFor(c), 503);
-      }
-      return serve(c, projection, clock(), json, subscriberReady, rows);
+      return await readPage(c, host, json);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         if (!hosts) return json ? apiError(c, 404) : c.notFound();

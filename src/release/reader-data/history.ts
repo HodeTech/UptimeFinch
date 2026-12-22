@@ -108,9 +108,8 @@ export function measurements(s: Published, l: Language, display: Presentation, n
       manual.push(name);
       continue;
     }
-    const detail = item
-      ? evidence(w, time, item, now)
-      : `<small>${(c.monitoringSince ?? 0) > now ? w.prelaunch : w.missing}</small>`;
+    const missing = (c.monitoringSince ?? 0) > now ? w.prelaunch : w.missing;
+    const detail = item ? evidence(w, time, item, now) : `<small>${missing}</small>`;
     const bars = strip(days.get(c.key) ?? new Map(), today - 89 * day, today, date, w.daily);
     const group = s.brand?.groups[c.key];
     const heading = group ? 'h4' : 'h3';
@@ -121,11 +120,12 @@ export function measurements(s: Published, l: Language, display: Presentation, n
     });
   }
   if (!rows.length) return `<small class="context">${w.manual}</small>`;
+  const manualList = manual.length ? `<small class="manual-services">${w.manual} · ${manual.join(' · ')}</small>` : '';
   return `<section id="measurements"><div class="heading"><h2>${w.monitored}</h2>${badge(w, display.state)}</div>
     <details class="key"><summary>${w.method}</summary><small>${w.explanation} ${w.dayHint}</small>
     ${legend(w)}</details>
     <div class="sheet readings">${serviceList(rows)}</div>
-    ${manual.length ? `<small class="manual-services">${w.manual} · ${manual.join(' · ')}</small>` : ''}</section>`;
+    ${manualList}</section>`;
 }
 
 function controls(s: Published, l: Language, w: Copy, f: Filters, errors: string[] = []) {

@@ -27,11 +27,7 @@ export function grant(store: Store, r: PageRecord, id: string, publish = true) {
 function environment(store: Store, page: string) {
   const { r, contract, settings: s } = getPage(store, page);
   check(
-    contract &&
-      contract.plan === s.plan &&
-      contract.until > store.now &&
-      r.verified <= store.now &&
-      authorized(store, r),
+    contract?.plan === s.plan && contract.until > store.now && r.verified <= store.now && authorized(store, r),
     403
   );
   const { binding } = identity(store, page);
