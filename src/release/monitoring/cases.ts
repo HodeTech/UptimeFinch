@@ -1,5 +1,5 @@
 import { compareIdentifiers } from '../../domain/identifiers.ts';
-import { liveDisplay } from './history.ts';
+import { dependencyDeadlines, liveDisplay } from './history.ts';
 import { registrations } from './sources-policy.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { hasFreshRecovery } from '../../domain/m1/expiry.ts';
@@ -242,7 +242,12 @@ export function recovered(store: Store, r: Detail) {
   const live = liveDisplay(store, r.page, r.binding);
   const current = live.items.find((item) => item.key === r.key);
   if (!current || live.watermark !== r.slot + minute || current.evidenceAt !== r.evidence) return false;
+  const sources = registrations(store, r.page, r.binding, r.slot);
+  if (!sources.some((x) => x.key === r.key && x.source.series === r.series)) return false;
+  const until = dependencyDeadlines(sources, live.items).get(r.key);
+  const now = store.now;
   return (
+    (until === undefined || now < until) &&
     hasFreshRecovery(
       {
         state: current.state,
@@ -250,8 +255,8 @@ export function recovered(store: Store, r: Detail) {
         watermark: live.watermark,
         clean_streak: current.cleanStreak,
       },
-      store.now
-    ) && registrations(store, r.page, r.binding, r.slot).some((x) => x.key === r.key && x.source.series === r.series)
+      now
+    )
   );
 }
 export const actions = {

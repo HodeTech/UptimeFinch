@@ -542,3 +542,29 @@ test('regional retries never consume the traffic lane, and validation rejects co
   store.db.run('UPDATE observation_queue SET attempts=-1');
   assert.throws(() => validateIntake(store.db.raw), /Invalid observation queue/u);
 });
+
+test('a subsecond grant change after a gap defers the probe to a representable start', async (t) => {
+  const { store, settings, west, advance, scope, count } = await intakeFixture(t);
+  west.grant.expires = startAt + 5000;
+  const next = issue(scope.page, scope.binding, 'west', probe.series, startAt + 5100);
+  settings.grants.unshift(next.grant);
+  let started: number | undefined;
+  settings.observer = {
+    a: {
+      ...control(next.bearer),
+      probe: async () => {
+        started = store.now;
+        return good;
+      },
+    },
+  };
+  advance(5400);
+  await tick(store);
+  assert.equal(started, undefined);
+  assert.equal(count('observer_run'), 0);
+  advance(600);
+  await tick(store);
+  assert.equal(started, startAt + 6000);
+  assert.equal(count('observation'), 1);
+  validateIntake(store.db.raw);
+});

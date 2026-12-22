@@ -325,7 +325,13 @@ test('long-running incident remains linked after count eviction, status prefligh
   }
   assert.ok(store.now - began < 20000);
   assert.match(await (await read('/history')).text(), /512 most recent/u);
-  assert.match(await (await read('/history?report=' + id)).text(), /Ongoing/u);
+  const link = '/history?lang=en&report=' + id;
+  const detail = await (await read(link)).text();
+  assert.match(detail, /Ongoing/u);
+  assert.doesNotMatch(detail, /Corrected ·/u);
+  post('Another update');
+  publish();
+  assert.doesNotMatch(await (await read(link)).text(), /Corrected ·/u);
 });
 
 import { issue } from './release-intake-fixture.ts';
@@ -468,4 +474,48 @@ test('a page day acknowledges removed services without publishing their old labe
   const page = await (await read('/history?lang=en&view=measured')).text();
   assert.match(page, /Includes readings from services since removed/u);
   assert.ok(!page.includes(keys[0]!));
+});
+
+test('a paginated delta retains the old archive deadline through midnight until all removals are consumed', async (t) => {
+  const midnight = Date.UTC(2026, 11, 1);
+  const { read, advance, publish, post, store } = await fixture(t, midnight - 60000);
+  post('expires tonight', midnight - 90 * day);
+  for (let i = 1; i < 512; i++) post('Old ' + i, store.now - 512 + i);
+  publish();
+  const first = (await (await read('/v1/updates')).json()) as { next: string };
+  for (let i = 0; i < 20; i++) post('New ' + i);
+  publish();
+  const next = (after: string) => read('/v1/updates?after=' + after);
+  const batch = (await (await next(first.next)).json()) as { next: string; more: boolean };
+  assert.equal(batch.more, true);
+  const end = (await (await next(batch.next)).json()) as { next: string; more: boolean };
+  assert.equal(end.more, false);
+  advance(60000);
+  post('New day');
+  publish();
+  assert.equal((await next(batch.next)).status, 410);
+  assert.equal((await next(end.next)).status, 200);
+});
+
+test('a missing root preserves uncertain first exposure unless the rename is provably outstanding', async (t) => {
+  for (const staged of [true, false]) {
+    const { db, dir, advance, store, post, publish, file } = await fixture(t);
+    post('First');
+    const started = store.now;
+    assert.throws(
+      () =>
+        publishOne(store, dir, () => {
+          throw Error('interruption');
+        }),
+      /interruption/u
+    );
+    if (staged) writeFileSync(file + '.tmp', readFileSync(file));
+    rmSync(file);
+    advance(121 * minute);
+    publish();
+    assert.equal(
+      db.get<{ at: number }>('SELECT at FROM publication_receipt WHERE seq=1')!.at,
+      staged ? store.now : started
+    );
+  }
 });

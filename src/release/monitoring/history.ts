@@ -3,6 +3,7 @@ import { decisionEvents } from './intake-events.ts';
 import { correct } from './revisions.ts';
 import type { Slot } from './metrics.ts';
 import {
+  EVIDENCE_TTL_MS,
   evaluateObservedSlot,
   validateGraph,
   type GraphNode,
@@ -13,6 +14,7 @@ import {
 import { DAY_MS, MINUTE_MS, isMonthRevisionSealed, utcMonthBounds } from '../../domain/time.ts';
 import { currentTargets, registrations } from './sources-policy.ts';
 import { voteGrants } from './intake-grants.ts';
+import type { Registration } from './types.ts';
 import { check, type Store } from '../core.ts';
 
 type Region = { state: 'operational' | 'down' | 'missing'; observedAt: number | null };
@@ -26,6 +28,33 @@ export interface LiveItem {
   cleanStreak: number;
   regions?: { a: Region; b: Region };
   lowVolume: boolean;
+}
+
+// A newer traffic bucket cannot keep an older required probe fresh. Apply
+// the same transitive limit to public status and responder recovery.
+export function dependencyDeadlines(
+  sources: readonly Registration[],
+  items: readonly Pick<LiveItem, 'key' | 'state' | 'recoveryChecks' | 'evidenceAt'>[]
+) {
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const until = new Map<string, number>();
+  for (let i = 0; i < sources.length; i++) {
+    let changed = false;
+    for (const r of sources) {
+      const item = byKey.get(r.key);
+      if (!item || (item.state !== 'operational' && !item.recoveryChecks)) continue;
+      for (const key of r.dependsOn) {
+        const dep = byKey.get(key);
+        const at = Math.min((dep?.evidenceAt ?? 0) + EVIDENCE_TTL_MS, until.get(key) ?? Infinity);
+        if (at < (until.get(r.key) ?? Infinity)) {
+          until.set(r.key, at);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return until;
 }
 
 export type Edition = 'observed' | 'revised';

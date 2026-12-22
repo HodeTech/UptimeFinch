@@ -122,7 +122,7 @@ type FeedResult = {
   next: string;
   more: boolean;
   events: { sequence: number }[];
-  reports: { report: string }[];
+  reports: { report: string; event: string }[];
 };
 async function decode(response: Response) {
   assert.equal(response.status, 200);
@@ -594,6 +594,14 @@ test('an invalid reference, duplicate report or impossible date cannot change lo
   }
   assert.deepEqual(issues, ['page', 'reference', 'reference', 'timestamp']);
   assert.equal((await poll()).state, 'ready');
+  const saved = db.prepare('SELECT * FROM polling').get();
+  for (const update of [{ event: row.event }, { event: 'e' + 'b'.repeat(32), published: '2020-01-01T00:00:00Z' }]) {
+    const events = [{ ...row, ...update, action: 'correct', revision: 2, sequence: 2 }];
+    const invalid = { locale: 'tr', version: '1.0', through: 2, next: first.next, more: false, events };
+    assert.equal((await poll(invalid)).state, 'retry');
+    assert.equal(issues.at(-1), 'revision');
+    assert.deepEqual(db.prepare('SELECT * FROM polling').get(), saved);
+  }
   assert.equal((await pollUpdates(db, origin, 'tr', async () => new Response(null, { status: 403 }))).state, 'stopped');
   assert.equal(db.prepare('SELECT checkpoint FROM polling').get()!.checkpoint, 'null');
 });

@@ -15,8 +15,11 @@ function cursors(s: Published, locale: Language, now: number) {
       .update(JSON.stringify([...scope, payload]))
       .digest('base64url');
   }
-  function encode(sequence: number, offset = -1) {
-    const payload = Buffer.from(JSON.stringify([sequence, until, offset])).toString('base64url');
+  function encode(sequence: number, offset = -1, previousExpiry = 0) {
+    // An intermediate page can still be holding reports removed on the
+    // next page. Never extend their validity until replay is complete.
+    const expiry = previousExpiry && until ? Math.min(previousExpiry, until) : previousExpiry || until;
+    const payload = Buffer.from(JSON.stringify([sequence, expiry, offset])).toString('base64url');
     return payload + '.' + sign(payload);
   }
   function decode(token: string, snapshot: boolean) {
@@ -29,7 +32,7 @@ function cursors(s: Published, locale: Language, now: number) {
     ];
     if (sequence < floor || sequence > through || (expiry !== 0 && now >= expiry)) return;
     if (snapshot ? offset < 0 || offset > 512 : offset !== -1) return;
-    return { sequence, offset };
+    return { sequence, offset, expiry };
   }
   return { encode, decode };
 }
@@ -71,8 +74,8 @@ export function updates(s: Published, locale: Language, now: number, limit: numb
   const { reports, through, changes } = s.data;
   const token = cursors(s, locale, now);
   const header = { version: '1.0', locale, through };
-  const snapshot = (position: number, sequence = through) =>
-    '/v1/updates?lang=' + locale + '&limit=' + limit + '&snapshot=' + token.encode(sequence, position);
+  const snapshot = (position: number, sequence = through, expiry = 0) =>
+    '/v1/updates?lang=' + locale + '&limit=' + limit + '&snapshot=' + token.encode(sequence, position, expiry);
   const after = query.get('after');
   const replacement = query.get('snapshot');
   const value = after ?? replacement;
@@ -90,7 +93,7 @@ export function updates(s: Published, locale: Language, now: number, limit: numb
       through: sequence,
       reports: rows.slice(start, start + limit).map((r) => reference(r, locale)),
       more,
-      ...(more ? { snapshot: snapshot(start + limit, sequence) } : {}),
+      ...(more ? { snapshot: snapshot(start + limit, sequence, cursor.expiry) } : {}),
       ...(!more && sequence !== through ? { catchUp: true } : {}),
     };
   }
@@ -109,5 +112,5 @@ export function updates(s: Published, locale: Language, now: number, limit: numb
   // Advance over the entire examined range, including superseded entries.
   const more = start + batch.length < changes.length;
   const end = more ? batch.at(-1)!.sequence : through;
-  return { ...header, through: end, events, next: token.encode(end), more };
+  return { ...header, through: end, events, next: token.encode(end, -1, more ? cursor.expiry : 0), more };
 }

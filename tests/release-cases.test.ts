@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedMonitor } from './support/monitors.ts';
 import { release } from './support/release.ts';
-import { arrangement, traffic, load, bucket } from './release-evaluate-fixture.ts';
+import { arrangement, gateway, traffic, load, bucket, vote } from './release-evaluate-fixture.ts';
 import { alertWork } from '../src/release/monitoring/cases.ts';
 import { minute } from '../src/release/core.ts';
 import type { RawState } from '../src/domain/m1/types.ts';
@@ -113,6 +113,37 @@ test('unstaffed alerts retry privately, missed checkpoints escalate once and rec
   assert.equal((await staff.post('/cases', command(1, 'acknowledged'))).status, 303);
   assert.equal((await staff.post('/cases', command(2, 'watching'))).status, 303);
   assert.equal((await staff.post('/cases', command(3, 'closed'))).status, 409);
+});
+
+test('case recovery expires at the earliest required upstream observation, including indirect dependencies', async (t) => {
+  for (const offset of [-1, 0]) {
+    const { store, register, keys, start, run, advance, staff, signIn, db } = await arrangement(t, [
+      'Gateway',
+      'API',
+      'Checkout',
+    ]);
+    staff[1]!.monitorDomains = ['example.com'];
+    const responder = await signIn('admin', 'bo@two.test');
+    const entry = register(gateway);
+    const api = register(traffic('api'), { key: keys[1], dependsOn: [entry.key] });
+    const checkout = register(traffic('checkout'), { key: keys[2], dependsOn: [api.key] });
+    for (let i = 0; i <= 3; i++) {
+      const slot = start + i * minute;
+      load(store, [
+        vote(entry, slot, 'a'),
+        vote(entry, slot, 'b'),
+        bucket(api, slot, 20),
+        bucket(checkout, slot, i ? 20 : 0, i ? 0 : 20),
+      ]);
+      run(slot + 120_001);
+    }
+    assert.equal((await responder.post('/cases', command(1, 'acknowledged'))).status, 303);
+    assert.equal((await responder.post('/cases', command(2, 'watching'))).status, 303);
+    const expires = start + 3 * minute + 4000 + 4 * minute;
+    advance(expires + offset - store.now);
+    assert.equal((await responder.post('/cases', command(3, 'closed'))).status, offset < 0 ? 303 : 409);
+    assert.equal(!!db.get("SELECT 1 FROM investigation WHERE disposition='recovered'"), offset < 0);
+  }
 });
 
 test('a populated v6 writer rolls back an interrupted migration and preserves editorial identities', async (t) => {

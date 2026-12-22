@@ -196,6 +196,15 @@ function claimStart(store: Store, region: Region, transport: ObserverTransport, 
     const allowed = currentTarget(store, row, slot);
     const now = store.now;
     const reason = skipReason(now, slot, allowed, transport);
+    // v1 represents a start in whole seconds. If a grant starts partway
+    // through this second after a gap, leave the slot free for the next tick.
+    if (
+      !reason &&
+      now % 1000 !== 0 &&
+      grantedThrough(store, page, binding, producer, series, now - (now % 1000)) <= now &&
+      authorize(store, transport, page, binding, producer, series, now)
+    )
+      return;
     const inserted = store.db.run(
       `INSERT INTO observer_run(page,binding,series,region,slot,registration,producer,heartbeat,skew,selfTest,started,reason)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
@@ -233,7 +242,11 @@ async function observe(store: Store, region: Region, transport: ObserverTranspor
     db.run("UPDATE observer_run SET started=NULL,reason='missed' WHERE rowid=?", [id]);
     return;
   }
-  if (!allowed || !authorize(store, transport, page, binding, producer, series, dispatch)) {
+  if (
+    !allowed ||
+    !authorize(store, transport, page, binding, producer, series, dispatch) ||
+    grantedThrough(store, page, binding, producer, series, dispatch - (dispatch % 1000)) <= dispatch
+  ) {
     db.run("UPDATE observer_run SET started=NULL,reason='authority' WHERE rowid=?", [id]);
     return;
   }

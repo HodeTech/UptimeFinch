@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { day, minute } from '../src/release/core.ts';
+import { synchronize } from '../src/release/identity.ts';
 import {
   startMonitoring,
   cleanHistory,
@@ -12,6 +13,7 @@ import {
   validateEvaluation,
 } from '../src/release/monitoring/evaluate.ts';
 import { validateIntake } from '../src/release/monitoring/intake-events.ts';
+import { projection } from '../src/release/reader-data/projection.ts';
 import { seedMonitor } from './support/monitors.ts';
 import { issue } from './release-intake-fixture.ts';
 import { arrangement, bucket, gateway, load, traffic, vote } from './release-evaluate-fixture.ts';
@@ -202,6 +204,32 @@ test('expired grants and suspended targets hide a previous healthy observation',
   db.run('UPDATE source_registration SET suspended=0');
   store.config.monitoring!.grants[0]!.expires = store.now;
   assert.equal(current().items[0]?.state, 'unknown');
+});
+
+test('retiring a service before cutoff preserves its completed minutes without starting a new investigation', async (t) => {
+  const { store, db, start, page, binding, keys, register, advance, run, totals } = await arrangement(t);
+  const retired = register(traffic('old'));
+  const retained = register(traffic('current'), { key: keys[1] });
+  load(store, [bucket(retired, start, 0, 20), bucket(retained, start, 20)]);
+  advance(90_000);
+  synchronize(store, page, ['API']);
+  run(start + 120_001);
+  for (const edition of ['observed', 'revised'] as const) {
+    const pageDay = totals('page', edition);
+    assert.deepEqual([pageDay.G, pageDay.H], [1, 0]);
+    assert.ok(db.get('SELECT 1 FROM m1_day WHERE key=? AND edition=? AND D=1', [retired.key, edition]));
+  }
+  const reader = projection(store, page, binding, ['en', 'tr'], 'team');
+  const summary = reader.days.find((d) => d.key === 'page');
+  assert.equal(summary?.state, 'degraded');
+  assert.equal(summary?.includesRetired, true);
+  assert.ok(!JSON.stringify(reader).includes(retired.key));
+  assert.equal(db.get('SELECT 1 FROM investigation'), undefined);
+  assert.equal(db.get('SELECT 1 FROM staff_signal'), undefined);
+  load(store, [bucket(retained, start + 2 * minute, 20)]);
+  run(start + 4 * minute + 1);
+  assert.equal(db.get('SELECT 1 FROM m1_minute WHERE key=? AND slot>=?', [retired.key, start + 2 * minute]), undefined);
+  validateEvaluation(db.raw);
 });
 test('correction clocks are per contributor and partial day attempts are verified', async (t) => {
   const { store, start, db, register, run, keys } = await arrangement(t);

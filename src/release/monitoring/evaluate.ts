@@ -145,7 +145,7 @@ function advance(store: Store, cursor: Cursor, scope: Slot) {
   cursor.runtime = JSON.stringify([...runtime]);
   cursor.display = JSON.stringify(display);
   for (const registration of active) {
-    if (registration.to !== null && registration.to <= store.now) continue;
+    if (registration.retired || (registration.to !== null && registration.to <= store.now)) continue;
     const item = components.get(registration.key)!;
     if (!item.raw.inheritedFrom.length) {
       observeCase(store, registration, slot, item);
@@ -175,7 +175,8 @@ function resumeAt(store: Store, cursor: Cursor) {
   const { page, binding, nextSlot } = cursor;
   const plan = store.db.get<{ starts: number }>(
     `SELECT starts FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
-     WHERE r.page=? AND r.binding=? AND starts>=? AND s.retiredAt IS NULL AND r.suspended=0 ORDER BY starts LIMIT 1`,
+     WHERE r.page=? AND r.binding=? AND starts>=?
+     AND ((s.retiredAt IS NULL AND r.suspended=0) OR s.retiredAt>r.starts) ORDER BY starts LIMIT 1`,
     [page, binding, nextSlot]
   );
   const receipt = store.db.get<{ slot: number }>(

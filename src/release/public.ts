@@ -36,6 +36,7 @@ export interface Notice {
   report?: string;
   event?: string;
   revision?: number;
+  wasCorrected?: 0 | 1;
   current?: string[];
   stale?: Language[];
   affected?: string[];
@@ -419,7 +420,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string) {
   const report = (
     n: Notice
   ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n === lead ? ordered.filter((name) => latest.get(name) === lead).join(' · ') : (n.affected?.join(' · ') ?? n.service))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
-    <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
+    <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
   const remaining = s.items.filter((n) => n !== lead);
   const published = first?.at;
   const when = lead
@@ -512,6 +513,7 @@ function validItems(s: Snapshot) {
             n.affected.every((x) => s.services.includes(x)))) &&
         Number.isSafeInteger(n.at) &&
         n.at >= 0 &&
+        (n.wasCorrected === undefined || n.wasCorrected === 0 || n.wasCorrected === 1) &&
         Number.isSafeInteger(n.edited) &&
         n.edited <= 8640000000000000 &&
         n.edited >= n.at &&

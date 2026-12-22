@@ -249,14 +249,18 @@ export function registrations(
   binding: number,
   at: number,
   evaluating = false
-): Registration[] {
+): (Registration & { retired?: boolean })[] {
+  // Retirement suspends every registration for a key, including past maps.
+  // Keep those maps through their last active slot, without reviving a
+  // suspended registration belonging to a service that is still active.
   return store.db
-    .all<StoredRegistration>(
-      `SELECT r.* FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
- WHERE r.page=? AND r.binding=? AND (?=0 OR r.suspended=0) AND r.starts<=? AND (r.ends IS NULL OR r.ends>?) AND (s.retiredAt IS NULL OR s.retiredAt>?) ORDER BY r.key`,
+    .all<StoredRegistration & { retiredAt: number | null }>(
+      `SELECT r.*,s.retiredAt FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
+ WHERE r.page=? AND r.binding=? AND (?=0 OR r.suspended=0 OR s.retiredAt IS NOT NULL)
+ AND r.starts<=? AND (r.ends IS NULL OR r.ends>?) AND (s.retiredAt IS NULL OR s.retiredAt>?) ORDER BY r.key`,
       [page, binding, Number(evaluating), at, at, at]
     )
-    .map(registration);
+    .map((row) => (row.retiredAt === null ? registration(row) : { ...registration(row), retired: true }));
 }
 // Historical lookup above never silently changes an earlier map after revocation.
 // Every new submission or dispatch must additionally pass the live authority check.

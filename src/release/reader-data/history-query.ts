@@ -170,7 +170,7 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
           keys,
           kind: current.kind,
           published: current.at,
-          corrected: current.revision > 1 ? current.edited : null,
+          corrected: (current.wasCorrected ?? current.revision > 1) ? current.edited : null,
           translations: current.translations,
         };
     }

@@ -114,7 +114,13 @@ function applyPage(prior: Checkpoint | null, page: WirePage, locale: string) {
     if (item.action === 'remove') links.delete(item.report);
     else {
       valid(item.action === (item.revision === 1 ? 'publish' : 'correct'), 'revision');
-      links.set(item.report, link(item, locale));
+      const previous = links.get(item.report);
+      const replacement = link(item, locale);
+      valid(
+        !previous || (replacement.published === previous.published && replacement.event !== previous.event),
+        'revision'
+      );
+      links.set(item.report, replacement);
     }
   }
   return { through, next, reports: [...links.values()] };

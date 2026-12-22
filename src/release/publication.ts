@@ -169,7 +169,8 @@ export function messages(store: Store, id: string): Notice[] {
        WHERE a.page=? AND a.retiredAt IS NULL),
       chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
        UNION SELECT notice FROM latest)
-      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,c.event,c.revision,json_group_array(a.label) affected,
+      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,c.event,c.revision,
+        c.revision>c.membershipChanges+1 AS wasCorrected,json_group_array(a.label) affected,
         json_group_array(a.label) FILTER (WHERE l.notice=n.id) current
       FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id
       CROSS JOIN current_archive c ON c.page=n.page AND c.notice=n.id
@@ -231,12 +232,16 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
   if (pending) {
     // A staged generation may predate a grant or map change. Rebuild every time.
     // When the prior file is still in place the rename never exposed this payload.
-    // Invalidation paths preserve uncertain boundaries before unlinking.
+    // A missing root alone is inconclusive. A matching staging file, however,
+    // cannot survive its own successful atomic rename.
     const path = dir + '/' + row.host + '.json';
+    const staged = path + '.tmp';
     if (
       pending.binding === id.binding &&
       pending.started >= 0 &&
-      (!existsSync(path) || readFileSync(path, 'utf8') !== pending.payload)
+      (existsSync(path)
+        ? readFileSync(path, 'utf8') !== pending.payload
+        : existsSync(staged) && readFileSync(staged, 'utf8') === pending.payload)
     )
       db.run('UPDATE projection_switch SET started=-1 WHERE page=?', [row.id]);
     db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);

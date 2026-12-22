@@ -10,7 +10,7 @@ groups:
         for: 1m
         labels: {severity: critical}
       - alert: UptimeFinchObservationRetention
-        expr: uptimefinch_writer_observation_retention_lag_seconds > 900
+        expr: uptimefinch_writer_observation_retention_lag_seconds > 900 or uptimefinch_writer_slot_retention_lag_seconds > 900
         for: 5m
         labels: {severity: warning}
       - alert: UptimeFinchDelivery

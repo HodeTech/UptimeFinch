@@ -1,7 +1,7 @@
 import type { Plan } from '../../domain/plans.ts';
 import { day, minute, type Store } from '../core.ts';
 import { services } from '../identity.ts';
-import { dailyHistory, liveDisplay, type Daily } from '../monitoring/history.ts';
+import { dailyHistory, dependencyDeadlines, liveDisplay, type Daily } from '../monitoring/history.ts';
 import { registrations } from '../monitoring/sources-policy.ts';
 import { voteGrants } from '../monitoring/intake-grants.ts';
 import type { Language } from '../public.ts';
@@ -39,26 +39,11 @@ function summarize(row: Daily, pending: Set<number>, now: number): HistoryDay {
   };
 }
 
-// A good minute is only as fresh as its required upstream inputs. Do not
-// extend the life of a dependency by projecting a later traffic bucket.
 function deadlines(store: Store, page: string, binding: number, slot: number, items: PublicLive[]) {
-  const sources = registrations(store, page, binding, slot);
-  const byKey = new Map(items.map((item) => [item.key, item]));
-  for (let i = 0; i < sources.length; i++) {
-    let changed = false;
-    for (const r of sources) {
-      const item = byKey.get(r.key);
-      if (!item || (item.state !== 'operational' && !item.recoveryChecks)) continue;
-      for (const key of r.dependsOn) {
-        const dep = byKey.get(key);
-        const at = Math.min((dep?.evidenceAt ?? 0) + 4 * minute, dep?.until ?? Infinity);
-        if (at < (item.until ?? Infinity)) {
-          item.until = at;
-          changed = true;
-        }
-      }
-    }
-    if (!changed) break;
+  const until = dependencyDeadlines(registrations(store, page, binding, slot), items);
+  for (const item of items) {
+    const at = until.get(item.key);
+    if (at !== undefined) item.until = at;
   }
 }
 
