@@ -110,14 +110,27 @@ function present(key: string, item: ComponentSlotResult, prior?: LiveItem): Live
 }
 
 function revise(store: Store, scope: Slot, graph: ComponentGraph, events: SlotEvent[]) {
-  let latest = 0;
-  for (const event of events)
-    if (event.receivedAt <= revisedCutoff(scope.slot)) latest = Math.max(latest, event.receivedAt);
-  if (latest <= observedCutoff(scope.slot)) return;
-  const minutes = evaluateRevisedSlot(graph, events, scope.slot);
-  for (const node of graph.nodes.values())
-    if (node.kind === 'measured' && node.source.type === 'none') minutes.delete(node.key);
-  amendMinutes(store, scope, includePage(minutes), latest);
+  const late = events.filter(
+    (e) => e.receivedAt > observedCutoff(scope.slot) && e.receivedAt <= revisedCutoff(scope.slot)
+  );
+  if (!late.length) return;
+  // Reproduce the receipt chronology even if the scheduler sees a backlog.
+  // Rechecking the last millisecond includes additional ties idempotently.
+  const key = [scope.page, scope.binding, scope.slot];
+  const through =
+    store.db.get<{ at: number }>('SELECT max(correction) at FROM m1_minute WHERE page=? AND binding=? AND slot=?', key)
+      ?.at ?? 0;
+  const instants = [...new Set(late.map((e) => e.receivedAt).filter((at) => at >= through))].sort((a, b) => a - b);
+  for (const at of instants) {
+    const minutes = evaluateRevisedSlot(
+      graph,
+      events.filter((e) => e.receivedAt <= at),
+      scope.slot
+    );
+    for (const node of graph.nodes.values())
+      if (node.kind === 'measured' && node.source.type === 'none') minutes.delete(node.key);
+    amendMinutes(store, scope, includePage(minutes), at);
+  }
 }
 
 function advance(store: Store, cursor: Cursor, scope: Slot) {
@@ -148,7 +161,27 @@ function advance(store: Store, cursor: Cursor, scope: Slot) {
   cursor.nextSlot = cursor.watermark = slot + MINUTE_MS;
   cursor.runtime = JSON.stringify([...runtime]);
   cursor.display = JSON.stringify(display);
-  for (const registration of active) observeCase(store, registration, slot, components.get(registration.key)!);
+  for (const registration of active) {
+    const item = components.get(registration.key)!;
+    if (!item.raw.inheritedFrom.length) {
+      observeCase(store, registration, slot, item);
+      continue;
+    }
+    // Preserve the unmodified direct evidence in raw history. Include each
+    // strongest contributing dependency once in the private investigation.
+    const seen = new Set<string>();
+    const sources = [...(item.raw.sources ?? [])];
+    const pending = [...item.raw.inheritedFrom];
+    while (pending.length) {
+      const key = pending.pop()!;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const raw = components.get(key)!.raw;
+      if (raw.state === raw.ownState) sources.push(...(raw.sources ?? []));
+      pending.push(...raw.inheritedFrom);
+    }
+    observeCase(store, registration, slot, { ...item, raw: { ...item.raw, sources } });
+  }
   return active.length > 0 || prior.size > 0;
 }
 

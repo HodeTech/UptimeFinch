@@ -286,12 +286,16 @@ export async function observerWork(store: Store, region: Region): Promise<string
      count(*) OVER (PARTITION BY p.domain) AS targets,
      dense_rank() OVER (ORDER BY p.domain) AS platform
     FROM source_registration s JOIN page_identity i USING(page,binding) JOIN pages p ON p.id=s.page
-    WHERE s.starts<=? AND (s.ends IS NULL OR s.ends>?) AND json_extract(s.source,'$.kind')='probe')
+    JOIN service v ON v.page=s.page AND v.publicKey=s.key
+    WHERE p.state='active' AND v.retiredAt IS NULL AND s.suspended=0
+      AND s.starts<=? AND (s.ends IS NULL OR s.ends>?) AND json_extract(s.source,'$.kind')='probe'
+      AND NOT EXISTS (SELECT 1 FROM source_draft d WHERE d.page=s.page AND d.binding=s.binding
+        AND d.key=s.key AND d.state='approved' AND d.effective<=?))
     SELECT page,binding,revision FROM candidates c WHERE NOT EXISTS (
       SELECT 1 FROM observer_run r WHERE r.page=c.page AND r.binding=c.binding
       AND r.series=c.series AND r.region=? AND r.slot=?)
     ORDER BY (position+?)%targets,(platform+?)%(SELECT max(platform) FROM candidates) LIMIT ?`,
-    [slot, slot, region, slot, slot / 60000, slot / 60000, Math.min(8, 32 - active.size)]
+    [slot, slot, slot, region, slot, slot / 60000, slot / 60000, Math.min(8, 32 - active.size)]
   );
   for (const item of batch) {
     const row = registrations(store, item.page, item.binding, slot).find((r) => r.revision === item.revision);

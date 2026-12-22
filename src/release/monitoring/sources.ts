@@ -128,6 +128,17 @@ function inspect(store: Store, scope: Scope, d: Draft, applying = false) {
       'source.series',
       409
     );
+    // The wire identifies a target by series and map. A changed destination
+    // under a historical map would misattribute an old writer's new sample.
+    valid(
+      !store.db.get(
+        `SELECT 1 FROM source_registration WHERE page=? AND binding=? AND series=? AND map=?
+       AND (key<>? OR source<>? OR owner<>? OR marker<>?) LIMIT 1`,
+        [pageId, binding, source.series, d.map, serviceId, JSON.stringify(source), policy!.owner, policy!.marker]
+      ),
+      'map',
+      409
+    );
     const earlier = store.db.get<SourceJob>(
       'SELECT * FROM source_draft WHERE page=? AND binding=? AND key=? AND target=? ORDER BY version DESC LIMIT 1',
       [pageId, binding, serviceId, source.targetRevision]

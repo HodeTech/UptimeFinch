@@ -5,7 +5,7 @@ CREATE TABLE m1_cursor(
  watermark INTEGER CHECK(watermark<=nextSlot AND watermark%60000=0),generation INTEGER NOT NULL DEFAULT 0 CHECK(generation>=0),
  runtime TEXT NOT NULL DEFAULT '[]',
  display TEXT NOT NULL DEFAULT '[]',
- due INTEGER,turn INTEGER NOT NULL DEFAULT 0,
+ compacted INTEGER,due INTEGER,turn INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(page,binding),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
 CREATE INDEX m1_schedule ON m1_cursor(due,turn) WHERE due IS NOT NULL;
 CREATE INDEX m1_turn ON m1_cursor(turn);
@@ -22,6 +22,9 @@ CREATE TABLE m1_slot(
  page TEXT NOT NULL,binding INTEGER NOT NULL,slot INTEGER NOT NULL CHECK(slot%60000=0),
  graph TEXT NOT NULL,
  PRIMARY KEY(page,binding,slot),FOREIGN KEY(page,binding) REFERENCES m1_cursor(page,binding));
+CREATE TRIGGER compact_history BEFORE DELETE ON m1_slot BEGIN
+ UPDATE m1_cursor SET compacted=max(coalesce(compacted,0),OLD.slot) WHERE page=OLD.page AND binding=OLD.binding;
+END;
 CREATE INDEX m1_slot_expiry ON m1_slot(slot);
 CREATE TABLE m1_minute(
  page TEXT NOT NULL,binding INTEGER NOT NULL,key TEXT NOT NULL,slot INTEGER NOT NULL,

@@ -28,13 +28,16 @@ export function validateEvaluation(db: DatabaseSync) {
     `SELECT 1 FROM m1_minute m LEFT JOIN m1_day d ON m.page=d.page AND m.binding=d.binding AND m.key=d.key
        AND d.day=m.slot-m.slot%86400000 AND d.edition=m.edition AND d.method=m.method WHERE d.day IS NULL`,
     `SELECT 1 FROM m1_day d JOIN m1_cursor c USING(page,binding) WHERE d.day>=c.nextSlot`,
-    `WITH retained AS (SELECT page,binding,min(slot) first FROM m1_slot GROUP BY page,binding),
-      counted AS (SELECT page,binding,key,edition,slot-slot%86400000 day,
+    `WITH counted AS (SELECT page,binding,key,edition,slot-slot%86400000 day,
         sum(json_extract(raw,'$.state')='down') D,sum(json_extract(raw,'$.state')='degraded') G,
-        sum(json_extract(raw,'$.state')='operational') H,sum(json_extract(raw,'$.state')='unknown') U
+        sum(json_extract(raw,'$.state')='operational') H,sum(json_extract(raw,'$.state')='unknown') U,
+        sum(coalesce(json_extract(raw,'$.traffic.counts.ok'),0)) ok,sum(coalesce(json_extract(raw,'$.traffic.N'),0)) attempts,
+        sum(coalesce(json_extract(raw,'$.traffic.complete'),0)) complete,
+        sum(json_type(raw,'$.regions') IS NOT NULL) probes,
+        sum(json_extract(raw,'$.validVotes')) votes
         FROM m1_minute GROUP BY page,binding,key,edition,day)
-      SELECT 1 FROM m1_day d JOIN retained r USING(page,binding) LEFT JOIN counted a USING(page,binding,key,edition,day)
-      WHERE d.day>=r.first AND (a.D IS NOT d.D OR a.G IS NOT d.G OR a.H IS NOT d.H OR a.U IS NOT d.U)`,
+      SELECT 1 FROM m1_day d JOIN m1_cursor r USING(page,binding) LEFT JOIN counted a USING(page,binding,key,edition,day)
+      WHERE d.day>coalesce(r.compacted,-1) AND (a.ok IS NOT d.ok OR a.attempts IS NOT d.attempts OR a.complete IS NOT d.complete OR a.probes IS NOT d.probes OR a.votes IS NOT d.votes OR a.D IS NOT d.D OR a.G IS NOT d.G OR a.H IS NOT d.H OR a.U IS NOT d.U)`,
   ])
     check(!db.prepare(sql).get(), 503);
   const slotEvents = db.prepare('SELECT body,received FROM observation WHERE page=? AND binding=? AND slot=?');

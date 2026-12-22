@@ -1,3 +1,5 @@
+import { liveDisplay } from './history.ts';
+import { registrations } from './sources-policy.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { hasFreshRecovery } from '../../domain/m1/expiry.ts';
 import type { ComponentSlotResult } from '../../domain/m1/slot.ts';
@@ -70,6 +72,17 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
     return;
   }
   const reopen = last?.closed != null && now - last.closed <= windowMs;
+  if (reopen) {
+    db.run(
+      `INSERT INTO case_archive SELECT id,generation,firstEvidence,lastEvidence,opened,lastSlot,impact,owner,acknowledged,closed,draft
+      FROM investigation WHERE id=?`,
+      [last.id]
+    );
+    db.run('UPDATE staff_signal SET held=1 WHERE investigation=? AND generation=? AND delivered IS NULL', [
+      last.id,
+      last.generation,
+    ]);
+  }
   const current = reopen
     ? db.get<Investigation>(
         `UPDATE investigation SET state='open',generation=generation+1,owner=NULL,acknowledged=NULL,
@@ -178,16 +191,23 @@ export const caseQuery = `SELECT i.*,s.slot,s.gaps,s.clean,s.evidence,s.missing,
  FROM investigation i JOIN symptom s USING(page,binding,key,series) JOIN page_identity b USING(page,binding)
  JOIN service v ON v.page=i.page AND v.publicKey=i.key JOIN pages p ON p.id=i.page
  LEFT JOIN principals o ON i.owner=o.id WHERE p.state='active'`;
-export const recovered = (r: Detail, now: number) =>
-  hasFreshRecovery(
-    {
-      state: r.clean === 3 ? 'operational' : null,
-      last_at: r.evidence,
-      watermark: r.slot + minute,
-      clean_streak: r.clean,
-    },
-    now
+export function recovered(store: Store, r: Detail) {
+  if (r.clean < 3) return false;
+  const live = liveDisplay(store, r.page, r.binding);
+  const current = live.items.find((item) => item.key === r.key);
+  if (!current || live.watermark !== r.slot + minute || current.evidenceAt !== r.evidence) return false;
+  return (
+    hasFreshRecovery(
+      {
+        state: current.state,
+        last_at: current.evidenceAt,
+        watermark: live.watermark,
+        clean_streak: current.cleanStreak,
+      },
+      store.now
+    ) && registrations(store, r.page, r.binding, r.slot).some((x) => x.key === r.key && x.source.series === r.series)
   );
+}
 export const actions = {
   open: ['acknowledged'],
   acknowledged: ['mitigating', 'watching'],
@@ -259,7 +279,7 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
     check(!cmd.draft);
     const stage = reason ? 'closed' : cmd.action;
     check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
-    if (!reason && stage === 'closed') check(recovered(item, now), 409);
+    if (!reason && stage === 'closed') check(recovered(store, item), 409);
     const move = !reason || dismissal(store, actor, item, cmd.reference);
     if (move) {
       db.run(
@@ -285,6 +305,7 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
 
 export function cleanCases(store: Store) {
   for (const [table, column] of [
+    ['case_archive', 'closed'],
     ['investigation', 'closed'],
     ['staff_signal', 'opened'],
     ['case_command', 'at'],

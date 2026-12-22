@@ -200,8 +200,9 @@ test('a restarted writer never probes a claimed start again and drains a pending
   };
   const dir = mkdtempSync(join(tmpdir(), 'uf-observer-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  await observerWork(store, 'a');
   await observerWork(store, 'b');
+  await drainObservers(store);
+  await observerWork(store, 'a');
   const path = join(dir, 'before.sqlite');
   await backup(store.db.raw, path);
   finish();
@@ -278,4 +279,25 @@ test('bounded buffer evicts and expires at fifteen minutes without touching anot
   );
   assert.equal(count('observation_queue'), 0);
   assert.ok(store.db.get("SELECT 1 FROM events WHERE action='observation_expired'"));
+});
+test('a pending same-series handover cannot burn the only start for a replacement', async (t) => {
+  const { store, settings, scope, west, advance, count } = await intakeFixture(t);
+  settings.observer = { a: { ...control(west.bearer), probe: async () => good } };
+  const from = startAt + 60000;
+  store.db.run(
+    `INSERT INTO source_draft(id,page,binding,key,version,candidate,stamp,marker,owner,submittedBy,submitted,effective,state)
+ SELECT 'job',id,?,?,1,'{}','stamp','ready','owner',owner,?,?,'approved' FROM pages WHERE id=?`,
+    [scope.binding, scope.keys[0]!, startAt, from, scope.page]
+  );
+  advance(60000);
+  await tick(store);
+  assert.equal(count('observer_run'), 0);
+  store.db.run("UPDATE source_draft SET state='active'");
+  scope.register({ ...ready, targetRevision: 'other' }, { from, map: 'next' });
+  await tick(store);
+  assert.equal(count('observation'), 1);
+  store.db.run('UPDATE source_registration SET suspended=1');
+  advance(60000);
+  await tick(store);
+  assert.equal(count('observer_run'), 1);
 });

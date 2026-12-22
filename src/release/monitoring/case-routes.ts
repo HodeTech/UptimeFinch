@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { formatPercentOf } from '../../domain/m1/metrics.ts';
@@ -89,7 +90,7 @@ function stats(c: Context, store: Store, r: Detail) {
   );
 }
 
-function controls(c: Context, store: Store, user: Actor, r: Detail) {
+function controls(c: Context, user: Actor, r: Detail, ready: boolean) {
   if (r.closed !== null) return '';
   const tr = t(c);
   const send = (content: string) =>
@@ -106,7 +107,7 @@ function controls(c: Context, store: Store, user: Actor, r: Detail) {
     closed: tr('Confirm recovery and close', 'İyileşmeyi doğrula ve kapat'),
   };
   const buttons = actions[r.state]
-    .filter((stage) => stage !== 'closed' || recovered(r, store.now))
+    .filter((stage) => stage !== 'closed' || ready)
     .map((stage) => send(button(move[stage as keyof typeof move], stage)))
     .join('');
   const draft =
@@ -161,6 +162,7 @@ function controls(c: Context, store: Store, user: Actor, r: Detail) {
 function detail(c: Context, store: Store, user: Actor, r: Detail) {
   const tr = t(c),
     text = labels(c);
+  const ready = recovered(store, r);
   const signals = store.db.all<{
     opened: number;
     delivered: number | null;
@@ -239,11 +241,9 @@ function detail(c: Context, store: Store, user: Actor, r: Detail) {
     '/3 · ' +
     utc(r.slot) +
     ' · ' +
-    (recovered(r, store.now)
-      ? tr('Ready for review', 'İncelemeye hazır')
-      : tr('Fresh evidence required', 'Güncel kanıt gerekiyor')) +
+    (ready ? tr('Ready for review', 'İncelemeye hazır') : tr('Fresh evidence required', 'Güncel kanıt gerekiyor')) +
     '</p>' +
-    controls(c, store, user, r) +
+    controls(c, user, r, ready) +
     stats(c, store, r) +
     '<h3>' +
     tr('Duty inbox', 'Nöbetçi kutusu') +
@@ -291,11 +291,13 @@ function list(c: Context, store: Store, domains: string) {
         '</p></li>'
     )
     .join('');
-  const warnings = store.db.all<{ label: string; host: string; reason: string; opened: number }>(
-    `SELECT v.label,p.host,a.reason,a.opened FROM staff_signal a
+  const earlier = Number(c.req.query('warningBefore') ?? Number.MAX_SAFE_INTEGER);
+  check(Number.isSafeInteger(earlier) && earlier > 0);
+  const warnings = store.db.all<{ id: number; label: string; host: string; reason: string; opened: number }>(
+    `SELECT a.id,v.label,p.host,a.reason,a.opened FROM staff_signal a
  JOIN page_identity USING(page,binding) JOIN pages p ON p.id=a.page JOIN service v ON v.page=a.page AND v.publicKey=a.key
- WHERE a.investigation IS NULL AND p.state='active' AND p.domain IN (SELECT value FROM json_each(?)) ORDER BY a.id DESC LIMIT 10`,
-    [domains]
+ WHERE a.investigation IS NULL AND p.state='active' AND p.domain IN (SELECT value FROM json_each(?)) AND a.id<? ORDER BY a.id DESC LIMIT 11`,
+    [domains, earlier]
   );
   return (
     '<p class="lead">' +
@@ -311,9 +313,13 @@ function list(c: Context, store: Store, domains: string) {
         tr('Missing regional checks', 'Eksik bölgesel kontroller') +
         '</h2><ul>' +
         warnings
+          .slice(0, 10)
           .map((w) => '<li>' + esc(w.host + ' · ' + w.label + ' · ' + w.reason) + ' · ' + utc(w.opened) + '</li>')
           .join('') +
-        '</ul>'
+        '</ul>' +
+        (warnings.length > 10
+          ? link(c, '/cases?warningBefore=' + warnings[9]!.id, tr('Older warnings', 'Daha eski uyarılar'))
+          : '')
       : '')
   );
 }
@@ -337,22 +343,57 @@ export function caseRoutes(admin: Hono, store: Store) {
   admin.post('/cases', async (c) => {
     const f = await body(c);
     const id = Number(field(f, 'id'));
-    store.db.transaction(() => {
-      const user = account(c, store, 'admin', f);
-      check(
-        [...f.keys()].every((k) =>
-          ['csrf', 'id', 'version', 'operation', 'action', 'reference', 'draft'].includes(k)
-        ) && Number.isSafeInteger(id)
-      );
-      respond(store, user, {
-        id,
-        version: Number(field(f, 'version')),
-        operation: field(f, 'operation'),
-        action: field(f, 'action'),
-        reference: field(f, 'reference'),
-        draft: field(f, 'draft'),
+    const user = account(c, store, 'admin', f);
+    try {
+      store.db.transaction(() => {
+        check(
+          [...f.keys()].every((k) =>
+            ['csrf', 'id', 'version', 'operation', 'action', 'reference', 'draft'].includes(k)
+          ) && Number.isSafeInteger(id)
+        );
+        respond(store, user, {
+          id,
+          version: Number(field(f, 'version')),
+          operation: field(f, 'operation'),
+          action: field(f, 'action'),
+          reference: field(f, 'reference'),
+          draft: field(f, 'draft'),
+        });
       });
-    });
+    } catch (error) {
+      if (!(error instanceof AppError) || ![409, 422].includes(error.status)) throw error;
+      const item = store.db.get<Detail>(caseQuery + ' AND i.id=? AND p.domain IN (SELECT value FROM json_each(?))', [
+        id,
+        JSON.stringify(store.person(user.email)?.monitorDomains ?? []),
+      ]);
+      check(item && user.roles.includes('operations'), 403);
+      const tr = t(c);
+      const draft = field(f, 'draft');
+      const message =
+        error.status === 409
+          ? tr(
+              'Evidence or status changed. Review the latest details before retrying.',
+              'Kanıt veya durum değişti. Yeniden denemeden önce son bilgileri kontrol edin.'
+            )
+          : tr('Check the draft and review reference.', 'Taslağı ve inceleme referansını kontrol edin.');
+      const previous = draft
+        ? '<label>' +
+          tr('Your unsaved text', 'Kaydedilmemiş metniniz') +
+          '<textarea readonly>' +
+          esc(draft) +
+          '</textarea></label>'
+        : '';
+      return c.html(
+        page(
+          c,
+          'admin',
+          tr('Review investigation', 'İncelemeyi kontrol et'),
+          '<p autofocus tabindex="-1" role="alert">' + message + '</p>' + previous + detail(c, store, user, item),
+          user
+        ),
+        error.status as 409 | 422
+      );
+    }
     return c.redirect(url(c, '/cases?id=' + id), 303);
   });
 }

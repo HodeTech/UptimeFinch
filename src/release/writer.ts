@@ -165,7 +165,15 @@ if (journalDir) {
   });
 }
 if (monitoring) {
-  schedule('source', 1000, () => sourceWork(store));
+  schedule('source', 500, () => {
+    let result = sourceWork(store);
+    for (let i = 1; i < 16 && result === 'active'; i++) {
+      const next = sourceWork(store);
+      if (next === 'idle') break;
+      result = next;
+    }
+    return result;
+  });
   for (const region of ['a', 'b'] as const)
     if (monitoring.regions?.[region]) schedule('observer_' + region, 1000, () => observerWork(store, region));
 }

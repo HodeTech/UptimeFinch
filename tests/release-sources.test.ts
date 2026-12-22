@@ -376,3 +376,15 @@ test('aggregate capacity, dependency closure and suspended authority survive ind
   assert.equal(currentTarget(store, regs[1]!, store.now), false);
   assert.equal((await preview(d)).status, 403);
 });
+test('changing a target within the same series requires a new wire map and preserves safe JSON on conflict', async (t) => {
+  const { register, preview, propose, config } = await rehearsal(t);
+  const original = probe('one');
+  register(original);
+  const draft = propose(0, { ...probe('two'), series: original.series });
+  const response = await preview(draft);
+  assert.equal(response.status, 409);
+  assert.match(await response.text(), /name="manifest" required>[^<]+rev-two/u);
+  draft.map = 'map-eight';
+  config.targets.at(-1)!.map = draft.map;
+  assert.equal((await preview(draft)).status, 200);
+});

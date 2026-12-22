@@ -18,6 +18,12 @@ CREATE TABLE investigation (
  CHECK((closed IS NULL)=(state<>'closed')),
  FOREIGN KEY(page,binding,key,series) REFERENCES symptom
 );
+CREATE TABLE case_archive(
+ investigation INTEGER NOT NULL REFERENCES investigation ON DELETE CASCADE,generation INTEGER NOT NULL,
+ firstEvidence TEXT NOT NULL,lastEvidence TEXT NOT NULL,opened INTEGER NOT NULL,lastSlot INTEGER NOT NULL,
+ impact TEXT NOT NULL,owner TEXT,acknowledged INTEGER,closed INTEGER NOT NULL,draft TEXT,
+ PRIMARY KEY(investigation,generation));
+CREATE INDEX archive_age ON case_archive(closed);
 CREATE UNIQUE INDEX one_investigation ON investigation(page,binding,key,series,symptom) WHERE closed IS NULL;
 CREATE INDEX case_lookup ON investigation(page,binding,key,series,symptom,id DESC);
 CREATE INDEX case_list ON investigation(page,binding,id DESC);

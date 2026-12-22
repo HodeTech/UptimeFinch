@@ -53,6 +53,19 @@ export function cleanIntake(store: Store) {
 }
 
 export function validateIntake(db: DatabaseSync) {
+  const broken = db
+    .prepare(
+      `SELECT 1 FROM observation o LEFT JOIN observation prior
+    ON prior.page=o.page AND prior.binding=o.binding AND prior.series=o.series AND prior.region=o.region
+    AND prior.slot=o.slot AND prior.revision=o.revision-1
+    WHERE o.revision>1 AND ((prior.event IS NULL AND (
+       EXISTS (SELECT 1 FROM m1_dirty d WHERE d.page=o.page AND d.binding=o.binding AND d.slot=o.slot)
+       OR EXISTS (SELECT 1 FROM m1_slot s WHERE s.page=o.page AND s.binding=o.binding AND s.slot=o.slot)))
+       OR (prior.event IS NOT NULL AND (prior.producer<>o.producer OR prior.received>o.received
+        OR prior.event IS NOT json_extract(o.body,'$.replaces')))) LIMIT 1`
+    )
+    .get();
+  if (broken) throw new Error('Broken observation chain');
   // Check the original authorization window, never a current or replacement map.
   const mismatch = db
     .prepare(

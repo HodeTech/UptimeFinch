@@ -202,3 +202,29 @@ test('expired grants and suspended targets hide a previous healthy observation',
   store.config.monitoring!.grants[0]!.expires = store.now;
   assert.equal(current().items[0]?.state, 'unknown');
 });
+test('correction clocks are per contributor and partial day attempts are verified', async (t) => {
+  const { store, start, db, register, run, keys } = await arrangement(t);
+  const a = register(traffic('one'));
+  const b = register(traffic('two'), { key: keys[1] });
+  load(store, [bucket(a, start, 20, 0, 121000), bucket(b, start, 20, 0, 124000)]);
+  run(start + 124000);
+  for (const [key, lag] of [
+    [a.key, 121000],
+    [b.key, 124000],
+  ] as const)
+    assert.ok(db.get("SELECT 1 FROM m1_day WHERE key=? AND edition='revised' AND correction=?", [key, start + lag]));
+  validateEvaluation(db.raw);
+  db.run('UPDATE m1_day SET ok=0 WHERE key=?', [a.key]);
+  assert.throws(() => validateEvaluation(db.raw));
+});
+test('inherited impact retains the contributing probe IDs', async (t) => {
+  const { store, start, db, register, run, keys } = await arrangement(t);
+  const a = register(gateway);
+  const b = register(traffic(), { key: keys[1], dependsOn: [a.key] });
+  load(store, [vote(a, start, 'a', 'timeout'), vote(a, start, 'b', 'timeout'), bucket(b, start, 20)]);
+  run(start + 120001);
+  const evidence = db.get<{ firstEvidence: string }>('SELECT firstEvidence FROM investigation WHERE key=?', [
+    b.key,
+  ])!.firstEvidence;
+  assert.equal(JSON.parse(evidence).length, 3);
+});

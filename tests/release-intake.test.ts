@@ -208,3 +208,12 @@ test('rolling producer limits survive rotation and reserve live capacity during 
   );
   assert.ok(!store.db.get("SELECT 1 FROM observation WHERE event='rollback'"));
 });
+test('a retained observation cannot lose the previous event on restore', async (t) => {
+  const { store, send, advance } = await intakeFixture(t);
+  advance(5000);
+  assert.equal((await send()).status, 202);
+  assert.equal((await send({ ...probe, id: 'replacement', revision: 2, replaces: probe.id })).status, 202);
+  validateIntake(store.db.raw);
+  store.db.run('DELETE FROM observation WHERE revision=1');
+  assert.throws(() => validateIntake(store.db.raw), /chain/);
+});

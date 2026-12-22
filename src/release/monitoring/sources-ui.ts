@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Context, Hono } from 'hono';
 import { formatUtc, minuteStartOf } from '../../domain/time.ts';
 import { randomToken } from '../../lib/crypto.ts';
@@ -125,6 +126,22 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, f?: URLSearchPa
   const sample = JSON.stringify(first.draft, null, 2);
   const ref = hidden('id', s.r.id);
   const pick = f?.get('option') ?? first.token;
+  let preserved = '';
+  if (f?.get('manifest')) {
+    try {
+      const value = parseDraft(f.get('manifest')!);
+      if (
+        value.pageId === s.r.id &&
+        value.binding === s.binding &&
+        options.some(
+          ({ draft }) => draft.serviceId === value.serviceId && isDeepStrictEqual(draft.source, value.source)
+        )
+      )
+        preserved = JSON.stringify(value, null, 2);
+    } catch {
+      /* Do not reflect rejected endpoint strings or unknown fields. */
+    }
+  }
   const guided =
     select('option', tr('Service and approved source', 'Hizmet ve onaylı kaynak'), labels, pick, ' required') +
     input(
@@ -149,7 +166,7 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, f?: URLSearchPa
       c,
       '/sources',
       ref +
-        `<label>JSON · v1.0 · 64 KiB<textarea rows="7" name="manifest" required></textarea></label>` +
+        `<label>JSON · v1.0 · 64 KiB<textarea rows="7" name="manifest" required>${esc(preserved)}</textarea></label>` +
         button(tr('Preview JSON', 'JSON önizlemesi'), 'import'),
       user
     )
