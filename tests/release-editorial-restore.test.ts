@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { Database } from '../src/db/database.ts';
 import { randomToken } from '../src/lib/crypto.ts';
-import { day, minute, Store, type Actor } from '../src/release/core.ts';
+import { day, migrationsForRelease, minute, Store, type Actor } from '../src/release/core.ts';
 import { execute, getReport, listReports, validateEditorial } from '../src/release/editorial/engine.ts';
 import type { Command } from '../src/release/editorial/types.ts';
 import { validateArchive } from '../src/release/reader-data/archive.ts';
@@ -73,7 +73,7 @@ test('withdrawal scrubs earlier drafts and fences replay before and after the fi
   execute(store, reviewer, { page, report, version: 2, operation: randomToken(18), action: 'approve' });
   checkpoint('approved');
   const publish: Command = { page, report, version: 3, operation: randomToken(18), action: 'publish' };
-  execute(store, reviewer, publish);
+  const receipt = execute(store, reviewer, publish);
   checkpoint('published');
   checkpoint('mismatched');
   execute(store, owner, {
@@ -100,6 +100,9 @@ test('withdrawal scrubs earlier drafts and fences replay before and after the fi
       assert.equal(getReport(restored, other.page, other.binding, report).draft?.candidate.text.en, 'Unrelated');
       const retry = point === 'empty' ? save : { ...publish, operation: randomToken(18), version: r.version };
       assert.throws(() => execute(restored, owner, retry), { status: 409 });
+      if (point === 'published')
+        assert.deepEqual(execute(restored, reviewer, publish), { ...receipt, state: 'withdrawn' });
+      else assert.throws(() => execute(restored, reviewer, publish), { status: 409 });
       assert.equal(restored.db.get('SELECT 1 FROM current_archive'), undefined);
       assert.equal(restored.db.get('SELECT 1 FROM delivery_intent'), undefined);
       validateArchive(restored.db.raw);
@@ -162,5 +165,50 @@ test('journal v4 preserves a populated v3 manual restriction and its immutable w
     } finally {
       journal.db.close();
     }
+  }
+});
+
+test('v12 retires stale v11 claims and backfills only unpublished copy for expiry', (t) => {
+  const { store } = release(t);
+  const dir = mkdtempSync(tmpdir() + '/uf-retire-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = dir + '/old';
+  const db = new Database(file, migrationsForRelease.slice(0, 11), store.clock);
+  const old: Store = Object.create(store, { db: { value: db } });
+  const actor: Actor = {
+    id: 'operator', email: 'owner@one.test', portal: 'management', plan: 'launch',
+    issued: store.now, expires: store.now + day, roles: [], csrf: '',
+  };
+  try {
+    db.run('INSERT INTO authority VALUES(1,?)', [store.hash('store', 'release')]);
+    db.run("INSERT INTO principals VALUES(?,'management',?,'x',0)", [actor.id, actor.email]);
+    const { page, keys } = seedMonitor(old, actor.id, { plan: 'launch' });
+    const report = 'prior';
+    const draft: Command = {
+      page, report, action: 'save', version: 0, operation: randomToken(18),
+      candidate: {
+        keys, stage: 'investigating', reason: 'uncertain-impact', change: 'update', notify: false,
+        next: store.now + 30 * minute, text: { en: 'Review', tr: 'İnceleme' },
+      },
+    };
+    execute(old, actor, draft);
+    execute(old, actor, { page, report, action: 'submit', version: 1, operation: randomToken(18), confirm: true });
+    execute(old, actor, { page, report, action: 'publish', version: 2, operation: randomToken(18) });
+    execute(old, actor, { ...draft, version: 3, operation: randomToken(18) });
+    db.run("UPDATE pages SET proof='rebound'");
+    assert.ok(db.get('SELECT 1 FROM editorial_report WHERE live=1 AND draft=2'));
+  } finally {
+    db.close();
+  }
+  const current = new Store(file, store.config, store.clock);
+  try {
+    assert.ok(current.db.get('SELECT 1 FROM editorial_retirement WHERE jobs IS NULL AND templates IS NULL'));
+    assert.ok(current.db.get('SELECT 1 FROM editorial_report WHERE live IS NULL AND draft IS NULL'));
+    assert.deepEqual(current.db.all<{ revision: number }>('SELECT revision FROM editorial_private').map((r) => r.revision), [2]);
+    assert.equal(current.db.get('SELECT 1 FROM editorial_event WHERE head=1'), undefined);
+    validateArchive(current.db.raw);
+    validateEditorial(current.db.raw);
+  } finally {
+    current.db.close();
   }
 });

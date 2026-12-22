@@ -41,6 +41,8 @@ export interface Entry {
   author: string;
   at: number;
   audience: Estimate;
+  /** A silent edit can carry forward the approved start of the same window. */
+  startNotify?: true;
   state: 'draft' | 'submitted' | 'approved' | 'returned' | 'cancelled' | 'rejected' | 'published' | 'withdrawn';
   reviewer?: string;
   deadline?: number;
@@ -63,6 +65,7 @@ export interface Report {
   draft?: Entry;
   live?: Entry;
   withdrawn: boolean;
+  held?: boolean;
 }
 export type Action = 'save' | 'submit' | 'approve' | 'return' | 'reject' | 'cancel' | 'publish' | 'withdraw';
 export interface Command {

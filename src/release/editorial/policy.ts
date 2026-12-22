@@ -129,9 +129,9 @@ function revision(c: Candidate, live: Entry | undefined, s: Setup, now: number) 
   } else {
     valid(c.reason === 'correction', 'reason');
     check(!material || c.notify, 409);
-    // The sender cannot infer a dangerous change in instructions from prose.
-    // A human must verify that change. Cosmetic edits and translations stay silent.
-    if (!material && c.notify) valid(c.verified && old.text[s.primary] !== c.text[s.primary], 'verified');
+    // Require human verification for both structured changes and changed
+    // visitor instructions. A correction to secondary copy alone stays silent.
+    if (c.notify) valid(c.verified && (material || old.text[s.primary] !== c.text[s.primary]), 'verified');
   }
 }
 function checkTiming(c: Candidate, old: Candidate | undefined, now: number, silent: boolean) {
@@ -164,11 +164,11 @@ export function ready(
   // emphasis. The source revision check below still binds both to the live copy.
   const editing = c.change === 'correction' || c.change === 'translation';
   checkTiming(c, old, now, editing && !c.notify);
-  if (recovery) {
+  if (recovery && old?.interval && now >= old.interval.begins) {
     // A held clock cannot borrow a renewed grant. A fresh decision can move
     // only to the current phase of this exact window, without belated mail.
-    const w = old?.interval;
-    check(w && now >= w.begins && sameKeys(c, old) && JSON.stringify(c.interval) === JSON.stringify(w), 409);
+    const w = old.interval;
+    check(sameKeys(c, old) && JSON.stringify(c.interval) === JSON.stringify(w), 409);
     check(
       c.stage === (now < w.ends ? 'active' : 'awaiting-verification') &&
         c.change === 'update' &&

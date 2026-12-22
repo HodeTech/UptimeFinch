@@ -175,6 +175,7 @@ for (const accepted of [true, false]) {
     );
     publish({
       notify: true,
+      verified: true,
       keys: keys.slice(1),
       change: 'correction',
       reason: 'correction',
@@ -376,14 +377,19 @@ test('correction and translation cannot broaden scope silently or bypass pending
   validateEditorial(db.raw);
 });
 test('urgent masking clears the whole timeline, draft and private reasons even after replay', async (t) => {
-  const { publish, act, c, command, owner, store, db, current, binding, report, journal } = await fixture(t);
-  publish();
+  const { approve, editor, act, c, command, owner, store, db, current, binding, report, journal } = await fixture(t);
+  approve();
+  const publication = command('publish');
+  const original = execute(store, editor, publication);
+  assert.equal(original.state, 'pending');
   act('save', { candidate: c });
   act('submit', { confirm: true, reason: 'private reason' });
   const withdrawal = command('withdraw', { reason: 'privacy' });
   const receipt = execute(store, owner, withdrawal);
   assert.equal(receipt.state, 'withdrawn');
   assert.deepEqual(execute(store, owner, withdrawal), receipt);
+  assert.deepEqual(execute(store, editor, publication), { ...original, state: 'withdrawn' });
+  assert.throws(() => execute(store, owner, publication), status(409));
   assert.equal(journal.db.all('SELECT 1 FROM editorial_withdrawal').length, 1);
   assert.ok(current().withdrawn);
   assert.deepEqual(timeline(store, 'p', binding, report), []);
@@ -392,6 +398,44 @@ test('urgent masking clears the whole timeline, draft and private reasons even a
   assert.ok(!db.get('SELECT 1 FROM editorial_event WHERE candidate IS NOT NULL'));
   validateEditorial(db.raw);
   validateBridge(db.raw);
+});
+test('Launch v1 author submits exactly the single-language preview before publication', async (t) => {
+  const { apps, c, account, publisher, report, db, current } = await fixture(t, 'launch');
+  const origin = origins.management;
+  const post = (action: string, version: number, text = c.text.en, user = account) =>
+    apps.management.request(origin + '/v1/pages/p/updates', {
+      method: 'POST',
+      headers: {
+        origin,
+        cookie: user.token,
+        'x-csrf-token': user.csrf,
+        'content-type': 'application/json',
+        'if-match': '"' + version + '"',
+        'idempotency-key': action + '-' + version,
+      },
+      body: JSON.stringify({
+        schema: '1.0', action, report, keys: c.keys, stage: c.stage, lang: 'en',
+        text, notify: false, reason: c.reason, next: new Date(c.next!).toISOString().replace('.000Z', 'Z'),
+      }),
+    });
+  assert.equal((await post('draft', 0)).status, 201);
+  assert.equal((await post('submit', 1)).status, 409); // TR is still enabled.
+  db.run("UPDATE pages SET settings=json_set(settings,'$.languages',json_array('en')) WHERE id='p'");
+  assert.equal((await post('draft', 1)).status, 201);
+  assert.equal((await post('publish', 2)).status, 409);
+  assert.equal((await post('submit', 2, 'Another version')).status, 409);
+  assert.equal((await post('submit', 2, c.text.en, publisher)).status, 403);
+  const submitted = { report, revision: 2, editorialVersion: 3, projection: 'private' };
+  assert.deepEqual(await (await post('submit', 2)).json(), submitted);
+  assert.equal(current().draft?.state, 'submitted');
+  assert.equal((await post('publish', 3, 'Another version')).status, 409);
+  assert.equal(db.get('SELECT 1 FROM publication_event'), undefined);
+  const published = { ...submitted, editorialVersion: 4, projection: 'pending' };
+  assert.deepEqual(await (await post('publish', 3)).json(), published);
+  assert.deepEqual(await (await post('submit', 2)).json(), submitted);
+  assert.deepEqual(await (await post('publish', 3)).json(), published);
+  assert.equal(db.all('SELECT 1 FROM publication_event').length, 1);
+  validateEditorial(db.raw);
 });
 test('v1 accepts a single locale and only publishes a matching preview, with strict errors and bounded retries', async (t) => {
   const { store, apps, c, account, publisher, report, approve, advance, db } = await fixture(t);
@@ -635,4 +679,109 @@ test('An unchanged expiry can pass during silent review but a backdated or renew
   assert.throws(() => submit({ ...edit, impact: 'down' }), status(422));
   assert.throws(() => submit({ ...edit, until: until + minute }), status(409));
   assert.throws(() => submit({ impact: 'degraded', until }), status(422));
+});
+
+test('material correction delivery always needs human verification and a new review', async (t) => {
+  const { submit, publish, current, keys, store } = await fixture(t);
+  const opening = publish({ impact: 'degraded', until: store.now + minute });
+  const correction: Partial<Candidate> = {
+    change: 'correction', reason: 'correction', sourceRevision: opening.revision,
+    impact: 'degraded', until: store.now + minute, notify: true,
+  };
+  for (const patch of [{ impact: 'down' as const }, { keys: keys.slice(1) }, { until: store.now + 2 * minute }]) {
+    assert.throws(() => submit({ ...correction, ...patch }), status(422));
+    assert.throws(() => submit({ ...correction, ...patch, notify: false, verified: true }), status(409));
+  }
+  publish({ ...correction, impact: 'down', verified: true });
+  assert.equal(current().live!.candidate.impact, 'down');
+});
+
+test('private draft retention scrubs superseded and abandoned copy after 90 days without erasing published revisions', async (t) => {
+  const { store, db, c, act, publish, current, advance, report, binding } = await fixture(t);
+  const live = publish();
+  act('save', { candidate: c });
+  act('save', { candidate: c });
+  act('submit', { confirm: true, reason: 'Sensitive note' });
+  act('save', { candidate: c, report: 'abandoned', version: 0 });
+  advance(90 * day);
+  editorialCleanup(store);
+  assert.ok(current().draft);
+  assert.throws(() => db.run('UPDATE editorial_revision SET entry=NULL'));
+  advance(1000);
+  editorialCleanup(store);
+  editorialCleanup(store);
+  assert.equal(current().draft, undefined);
+  assert.equal(current().live?.revision, live.revision);
+  assert.equal(getReport(store, 'p', binding, 'abandoned').draft, undefined);
+  assert.deepEqual(timeline(store, 'p', binding, report).map((x) => x.state), ['published']);
+  assert.equal(db.get("SELECT 1 FROM editorial_decision WHERE reason='Sensitive note'"), undefined);
+  assert.equal(db.get('SELECT 1 FROM editorial_private'), undefined);
+  assert.throws(() => db.run("UPDATE editorial_revision SET entry=NULL WHERE state='published'"));
+  validateEditorial(db.raw);
+});
+
+test('silent schedule translations preserve only the previously approved start and recipient cutoff', async (t) => {
+  const { c, publish, current, store, db, advance, account } = await fixture(t);
+  const flush = projection(t, store);
+  const schedule: Partial<Candidate> = {
+    stage: 'scheduled',
+    reason: 'maintenance',
+    next: null,
+    notify: true,
+    interval: interval('UTC', '2026-12-21T00:02', '2026-12-21T00:03', '+00:00', '+00:00'),
+  };
+  const opening = publish(schedule);
+  flush();
+  const translation: Partial<Candidate> = {
+    ...schedule, change: 'translation', sourceRevision: opening.revision, notify: false,
+    text: { ...c.text, tr: 'Bakım başlayacak' },
+  };
+  const translated = publish(translation);
+  assert.equal(current().live?.startNotify, true);
+  flush();
+  const correction: Partial<Candidate> = {
+    ...translation, reason: 'correction', change: 'correction', sourceRevision: translated.revision,
+    text: { ...translation.text, en: 'Work will begin' },
+  };
+  publish(correction);
+  assert.equal(current().live?.startNotify, true);
+  flush();
+  advance(2 * minute);
+  assert.ok(runCalendar(store));
+  assert.equal(current().live?.candidate.notify, true);
+  assert.equal(current().live?.candidate.text.tr, 'Bakım başlayacak');
+  assert.equal(current().live?.startNotify, undefined);
+  const events = db.all<{ boundary: number; notify: number }>(
+    'SELECT t.boundary,e.notify FROM editorial_event t JOIN publication_event e USING(page,seq) ORDER BY seq'
+  );
+  assert.deepEqual(events.map((e) => [e.boundary, e.notify]), [[1, 1], [1, 0], [1, 0], [1, 1]]);
+  assert.equal((await account.get('/updates?id=p')).status, 200);
+  validateBridge(db.raw);
+  validateEditorial(db.raw);
+});
+
+test('rebind retires pending approval, templates and scheduling without authorizing the next claim', async (t) => {
+  const { publish, approve, owner, command, db, page, binding, store, current, c, report } = await fixture(t);
+  const schedule: Partial<Candidate> = {
+    stage: 'scheduled', reason: 'maintenance', next: null, notify: false,
+    interval: interval('UTC', '2026-12-21T00:02', '2026-12-21T00:03', '+00:00', '+00:00'),
+  };
+  publish(schedule);
+  approve({ ...schedule, text: { ...c.text, en: 'Change' } });
+  const old = command('save', { candidate: c });
+  execute(store, owner, old);
+  db.run("INSERT INTO editorial_template VALUES(?,?,?,1,'Name','maintenance','{}',?,'team',?)",
+    [page, binding, 't' + randomToken(18), owner.id, store.now]);
+  db.run("UPDATE pages SET proof='renewed' WHERE id='p'");
+  assert.equal(current().draft, undefined);
+  assert.equal(current().live, undefined);
+  const next = db.get<{ binding: number }>('SELECT binding FROM page_identity WHERE page=?', [page])!;
+  assert.notEqual(binding, next.binding);
+  assert.equal(getReport(store, page, next.binding, report).version, 0);
+  assert.throws(() => execute(store, owner, old), status(409));
+  assert.equal(db.get('SELECT 1 FROM editorial_template'), undefined);
+  assert.equal(db.get('SELECT 1 FROM maintenance_job'), undefined);
+  assert.ok(db.get('SELECT 1 FROM editorial_retirement WHERE page=? AND binding=? AND jobs=1 AND templates=1', [page, binding]));
+  validateEditorial(db.raw);
+  validateBridge(db.raw);
 });

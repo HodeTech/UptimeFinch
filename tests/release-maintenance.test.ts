@@ -332,8 +332,14 @@ test('one page pending readback never blocks another tenant with the same report
   assert.equal(runCalendar(store), true);
   assert.equal(runCalendar(store), false);
   assert.equal(get(report).live?.candidate.stage, 'awaiting-verification');
-  assert.equal(read().live?.candidate.stage, 'active');
+  assert.equal(read().live, undefined);
+  assert.ok(store.db.get("SELECT 1 FROM editorial_retirement WHERE page='q' AND jobs=1"));
+  assert.ok(store.db.get("SELECT 1 FROM events WHERE action='editorial_retired' AND entity='q'"));
+  assert.equal(store.db.get("SELECT 1 FROM editorial_event WHERE page='q' AND head=1"), undefined);
   validateCalendar(store.db.raw);
+  validateEditorial(store.db.raw);
+  store.db.run("UPDATE editorial_report SET live=2 WHERE page='q'");
+  assert.throws(() => validateEditorial(store.db.raw), { status: 503 });
 });
 test('The clock returns a pending edit for comparison and invalidates its independent approval', async (t) => {
   const { store, advance, get, publish, act, schedule } = await setup(t);
@@ -351,4 +357,62 @@ test('The clock returns a pending edit for comparison and invalidates its indepe
   assert.equal(result.draft!.candidate.text.en, 'Private changes');
   assert.throws(() => act('work', 'publish'), { status: 409 });
   validateEditorial(store.db.raw);
+});
+
+test('overlapping work remains independently approved and one cancellation leaves the other job ready', async (t) => {
+  const { publish, schedule, store, page, binding, get, advance } = await setup(t);
+  const earlier = schedule('00:01', '00:03');
+  const other = schedule('00:02', '00:04');
+  publish('first', earlier);
+  assert.deepEqual(overlaps(store, page, binding, 'other', other), ['first']);
+  publish('other', other);
+  publish('first', { ...earlier, stage: 'cancelled' });
+  advance(2 * minute);
+  assert.ok(runCalendar(store));
+  assert.equal(get('first').live!.candidate.stage, 'cancelled');
+  assert.equal(get('other').live!.candidate.stage, 'active');
+  assert.equal(runCalendar(store), false);
+  validateCalendar(store.db.raw);
+});
+
+test('a clock step after selection leaves a future job ready, and pre-start holds allow reviewed replacement', async (t) => {
+  const { publish, schedule, store, get, advance } = await setup(t);
+  const work = schedule('00:01', '00:02');
+  publish('first', work);
+  const now = store.now;
+  let first = true;
+  const clock = () => {
+    if (first) {
+      first = false;
+      return now + minute;
+    }
+    return now;
+  };
+  Object.defineProperty(store, 'now', { get: clock, configurable: true });
+  assert.equal(runCalendar(store), false);
+  Reflect.deleteProperty(store, 'now');
+  assert.equal(get('first').held, false);
+  store.db.run("UPDATE maintenance_job SET state='held'");
+  publish('first', schedule('00:02', '00:04'));
+  assert.equal(get('first').held, false);
+  publish('other', work);
+  store.db.run("UPDATE maintenance_job SET state='held' WHERE report='other'");
+  publish('other', { ...work, stage: 'cancelled' });
+  assert.equal(get('other').held, false);
+  advance(2 * minute);
+  assert.ok(runCalendar(store));
+  assert.equal(get('first').live!.candidate.stage, 'active');
+  validateCalendar(store.db.raw);
+});
+
+test('maintenance accepts named zones and exact half-hour fold offsets but rejects missing and fractional minutes', () => {
+  for (const zone of ['UTC', 'GMT', 'CET', 'EST']) {
+    const offset = ({ CET: '+01:00', EST: '-05:00' } as Record<string, string>)[zone] ?? '+00:00';
+    assert.equal(interval(zone, '2027-01-01T01:00', '2027-01-01T02:00', offset, offset).zone, zone);
+  }
+  const fold = interval('Australia/Lord_Howe', '2027-04-04T01:45', '2027-04-04T01:45', '+11:00', '+10:30');
+  assert.equal(fold.ends - fold.begins, 30 * minute);
+  assert.throws(() => interval('Australia/Lord_Howe', '2027-10-03T02:15', '2027-10-03T03:00', '+10:30', '+11:00'));
+  assert.throws(() => interval('Europe/Paris', '1890-01-01T01:00', '1890-01-01T02:00', '+00:09', '+00:09'));
+  assert.throws(() => interval('+03:00', '2027-01-01T01:00', '2027-01-01T02:00', '+03:00', '+03:00'));
 });

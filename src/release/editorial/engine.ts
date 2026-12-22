@@ -3,7 +3,7 @@ import { AppError } from '../../lib/errors.ts';
 import { check, compareText, day, minute, type Actor, type Store } from '../core.ts';
 import { scope, liveAuthority, verifyGrants } from './access.ts';
 import { emit, estimate, mask } from './bridge.ts';
-import { held, replaceJobs } from './calendar.ts';
+import { replaceJobs } from './calendar.ts';
 import { draft, plain, ready, work } from './policy.ts';
 import { templateExists } from './template-data.ts';
 import { getReport, publicationHead, key, rowFor, selector, type RecordRow } from './engine-store.ts';
@@ -70,6 +70,15 @@ function supersede(store: Store, r: Report) {
     [...key(r), r.draft.revision]
   );
 }
+function keepStart(c: Entry['candidate'], live?: Entry) {
+  return (
+    c.stage === 'scheduled' &&
+    !c.notify &&
+    (c.change === 'translation' || c.change === 'correction') &&
+    live?.candidate.stage === 'scheduled' &&
+    (live.candidate.notify || live.startNotify)
+  );
+}
 function save(store: Store, r: Report, info: Scope, author: string, cmd: Command) {
   const c = cmd.candidate;
   check(c);
@@ -87,6 +96,7 @@ function save(store: Store, r: Report, info: Scope, author: string, cmd: Command
     revision: nextRevision(store, r),
     state: 'draft',
     audience,
+    ...(keepStart(c, r.live) && { startNotify: true }),
   };
   insert(store, r, entry, { context: info.context, plan: info.s.plan, authorGrant: info.generation });
   r.draft = entry;
@@ -104,14 +114,13 @@ function preflight(store: Store, r: Report, info: Scope, e: Entry, row: RecordRo
           [r.page, r.binding, r.notice]
         )?.at ?? null)
       : null;
-  const recovery = !!r.live?.candidate.interval && held(store, r.page, r.binding, r.report);
   const audience = estimate(store, r.page, r.binding, c, r.notice);
   check(e.audience.digest === audience.digest && e.audience.count === audience.count, 409);
   // Check deadlines after the potentially long audience scan. Persist the same
   // instant as the vote, even if the clock ticks during the transaction.
   const now = store.now;
   if (row.deadline !== null) check(now < row.deadline, 409);
-  ready(c, r.live, info.s, now, resolvedAt, recovery);
+  ready(c, r.live, info.s, now, resolvedAt, !!r.held);
   return now;
 }
 function publish(store: Store, r: Report, e: Entry, actor: string) {
@@ -189,8 +198,25 @@ function act(store: Store, r: Report, info: Scope, actor: string, cmd: Command) 
   );
   return e;
 }
-function compareWire(r: Report, w: ValidatedEditorialCommandV1) {
+function compareWire(r: Report, info: Scope, w: ValidatedEditorialCommandV1) {
   const c = r.draft?.candidate;
+  if (w.action === 'draft') {
+    // A v1 caller can only attest to fields actually included in its preview.
+    // Additional translations and portal-only choices require portal review.
+    check(
+      info.s.plan === 'launch' &&
+        info.s.languages.length === 1 &&
+        info.s.primary === w.lang &&
+        c &&
+        Object.keys(c.text).length === 1 &&
+        !c.template &&
+        !c.verified &&
+        !c.useStageDefaults &&
+        !c.draftWindow &&
+        (!c.interval || c.interval.zone === 'UTC'),
+      409
+    );
+  }
   const changes = { draft: 'update', publish: 'update', correct: 'correction', translate: 'translation' } as const;
   check(
     c?.change === changes[w.action] &&
@@ -223,6 +249,37 @@ function attempt(store: Store, page: string, actor: string) {
   check(hits.n < 30, 429);
   store.db.run('INSERT INTO editorial_attempt VALUES(?,?,?)', [page, actor, store.now]);
 }
+function decisionReason(cmd: Command) {
+  try {
+    if (cmd.reason) return plain(cmd.reason, 240);
+    check(!['return', 'reject', 'cancel', 'withdraw'].includes(cmd.action));
+    return '';
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status !== 422) throw error;
+    throw new AppError(422, 'invalid', 'Check the decision note', { detail: { key: 'note' } });
+  }
+}
+function replay(store: Store, id: [string, number, string, string], digest: string): Receipt | undefined {
+  const [page, binding, actor, operation] = id;
+  const receipt = store.db.get<{ receipt: string; digest: string; binding: number; actor: string }>(
+    'SELECT receipt,digest,binding,actor FROM editorial_receipt WHERE page=? AND operation=?',
+    [page, operation]
+  );
+  if (!receipt) return;
+  check(receipt.binding === binding && receipt.actor === actor && receipt.digest === digest, 409);
+  const original = JSON.parse(receipt.receipt) as Receipt;
+  // Preserve the immutable acceptance metadata, but never claim a withdrawn
+  // publication is still pending, including after journal reconciliation.
+  if (
+    original.state === 'pending' &&
+    store.db.get('SELECT 1 FROM editorial_report WHERE ' + selector + ' AND withdrawn=1', [
+      page,
+      binding,
+      original.report,
+    ])
+  ) original.state = 'withdrawn';
+  return original;
+}
 export function execute(store: Store, actor: Actor, command: Command, wire?: ValidatedEditorialCommandV1): Receipt {
   const cmd = structuredClone(command);
   const { page, report, version, operation, action } = cmd;
@@ -241,27 +298,20 @@ export function execute(store: Store, actor: Actor, command: Command, wire?: Val
     const info = scope(store, page, actor);
     check(info.role !== 'responder' || ['save', 'submit', 'cancel'].includes(action), 403);
     const { binding } = info;
-    const id = [page, binding, actor.id, operation];
+    const id: [string, number, string, string] = [page, binding, actor.id, operation];
     const digest = store.hash('editorial', JSON.stringify([id, cmd, wire], normalize));
     store.db.run('DELETE FROM editorial_receipt WHERE page=? AND operation=? AND at<?', [
       page,
       operation,
       store.now - 90 * day,
     ]);
-    const receipt = store.db.get<{ receipt: string; digest: string }>(
-      'SELECT receipt,digest FROM editorial_receipt WHERE page=? AND operation=?',
-      [page, operation]
-    );
-    if (receipt) {
-      check(receipt.digest === digest, 409);
-      return JSON.parse(receipt.receipt) as Receipt;
-    }
+    const receipt = replay(store, id, digest);
+    if (receipt) return receipt;
     const r = getReport(store, page, binding, report);
     check(!r.withdrawn, 409);
     check(version === r.version, 412);
-    const reason = cmd.reason ? plain(cmd.reason, 240) : '';
-    check(reason || !['return', 'reject', 'cancel', 'withdraw'].includes(action));
-    if (wire && action === 'publish') compareWire(r, wire);
+    const reason = decisionReason(cmd);
+    if (wire && action !== 'save') compareWire(r, info, wire);
     const entry = act(store, r, info, actor.id, cmd);
     decision(store, r, entry, actor.id, action, reason || entry.candidate.reason);
     const result: Receipt = {
@@ -320,7 +370,7 @@ export function advanceWindow(
   if (stage === 'active' ? old.candidate.stage !== 'scheduled' || now >= ends : now < ends) return false;
   const c = structuredClone(old.candidate);
   c.stage = stage;
-  c.notify = stage === 'active' && c.notify;
+  c.notify = stage === 'active' && (c.notify || !!old.startNotify);
   c.next = stage === 'active' ? ends : Math.floor(now / minute) * minute + 30 * minute;
   c.change = 'update';
   c.reason = 'maintenance';
@@ -330,6 +380,7 @@ export function advanceWindow(
     delete c.until;
   }
   const entry: Entry = { ...old, candidate: c, revision: nextRevision(store, r), at: now, state: 'published' };
+  delete entry.startNotify;
   // A clock transition invalidates a vote. Keep the editor's private text
   // available for comparison, even when the browser was offline at the boundary.
   const pending = r.draft;

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { isValidTimeZone, parseUtc, timeZoneOffsetMinutes } from '../../domain/time.ts';
+import { isValidTimeZone, parseUtc, timeZoneOffsetMinutes, zonedParts } from '../../domain/time.ts';
 import { AppError } from '../../lib/errors.ts';
 import { check, minute, type Store } from '../core.ts';
 import { advanceWindow } from './engine.ts';
@@ -23,12 +23,13 @@ function resolveTime(zone: string, local: string, offset: string, field: 'start'
   // An explicit offset selects an instant in a fold. Neither side of a gap
   // can reproduce the submitted wall clock when resolved in the actual zone.
   const instant = wall - minutes * minute;
-  if (timeZoneOffsetMinutes(instant, zone) !== minutes) invalid(field + 'Offset');
+  if (timeZoneOffsetMinutes(instant, zone) !== minutes || zonedParts(instant, zone).second !== 0)
+    invalid(field + 'Offset');
   return instant;
 }
 
 export function interval(zone: string, start: string, end: string, startOffset: string, endOffset: string): Interval {
-  if (!isValidTimeZone(zone) || (zone !== 'UTC' && !zone.includes('/'))) invalid('zone');
+  if (!isValidTimeZone(zone)) invalid('zone');
   const begins = resolveTime(zone, start, startOffset, 'start');
   const ends = resolveTime(zone, end, endOffset, 'end');
   if (begins >= ends) invalid('end');
@@ -78,6 +79,7 @@ interface Job {
   report: string;
   revision: number;
   ends: number;
+  due: number;
 }
 
 // Keep one malformed or rejected publication from blocking other pages.
@@ -105,14 +107,17 @@ export function runCalendar(store: Store): boolean {
   if (store.onHold()) return false;
   return store.db.transaction(() => {
     const job = store.db.get<Job>(
-      `SELECT page,binding,report,revision,ends FROM maintenance_job
+      `SELECT page,binding,report,revision,ends,due FROM maintenance_job
      WHERE state='ready' AND due<=?
      AND NOT EXISTS(SELECT 1 FROM awaiting_publication p WHERE p.page=maintenance_job.page)
      ORDER BY due,page,binding,report LIMIT 1`,
       [store.now]
     );
-    if (!job) return false;
+    if (!job || store.now < job.due) return false;
     if (!transition(store, job)) {
+      // The clock may have stepped backwards during the authority check.
+      // Keep a future transition eligible at its original deadline.
+      if (store.now < job.due) return false;
       const { page, binding, report, revision } = job;
       store.db.run(`UPDATE maintenance_job SET state='held' WHERE page=? AND binding=? AND report=? AND revision=?`, [
         page,

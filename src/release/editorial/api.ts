@@ -7,10 +7,17 @@ import {
 } from '../../domain/contracts.ts';
 import { AppError, errorResponseBody } from '../../lib/errors.ts';
 import { readJson } from '../../web/http.ts';
-import { account, check, type Store } from '../core.ts';
+import { account, apiErrorCode, check, type Store } from '../core.ts';
 import { interval } from './calendar.ts';
 import { execute } from './engine.ts';
 import type { Candidate } from './types.ts';
+
+// Only this writer recognizes the private submit action. Validate it with
+// the exact draft envelope so other v1 consumers still reject unknown actions.
+function requestCommand(body: unknown) {
+  const submit = !!body && typeof body === 'object' && 'action' in body && body.action === 'submit';
+  return { submit, wire: validateEditorialCommandV1(submit ? { ...body, action: 'draft' } : body) };
+}
 
 function privateCandidate(w: ValidatedEditorialCommandV1): Candidate {
   const c: Candidate = {
@@ -35,22 +42,9 @@ function privateCandidate(w: ValidatedEditorialCommandV1): Candidate {
 function responseError(error: unknown): AppError {
   if (error instanceof ContractError) return new AppError(422, error.code, 'Invalid editorial command');
   if (!(error instanceof AppError)) return new AppError(503, 'unavailable', 'Editorial command unavailable');
-  const codes = {
-    401: 'auth',
-    403: 'scope',
-    404: 'missing',
-    409: 'conflict',
-    412: 'version',
-    413: 'size',
-    429: 'throttled',
-    503: 'unavailable',
-  } as const;
-  return new AppError(
-    error.status,
-    codes[error.status as keyof typeof codes] ?? error.code,
-    'Editorial command declined',
-    { reference: error.reference }
-  );
+  return new AppError(error.status, apiErrorCode(error.status, error.code), 'Editorial command declined', {
+    reference: error.reference,
+  });
 }
 // Use the same report version and review record as the portal. A single v1
 // locale may attest to an exact approved candidate, never replace its siblings.
@@ -73,16 +67,10 @@ export function apiRoutes(management: Hono, store: Store) {
       check(match && Number(match[1]) <= 2147483647, 412);
       const operation = c.req.header('idempotency-key');
       check(isContractId(operation));
-      const w = validateEditorialCommandV1(body);
+      const { submit, wire: w } = requestCommand(body);
       const command = { page, report: w.report, version: Number(match[1]), operation };
-      const receipt = execute(
-        store,
-        actor,
-        w.action === 'draft'
-          ? { ...command, action: 'save', candidate: privateCandidate(w) }
-          : { ...command, action: 'publish' },
-        w
-      );
+      const intent = wireIntent(w, submit);
+      const receipt = execute(store, actor, { ...command, ...intent }, w);
       return c.json(
         {
           report: receipt.report,
@@ -98,4 +86,10 @@ export function apiRoutes(management: Hono, store: Store) {
       return c.json(errorResponseBody(safe), safe.status as 422);
     }
   });
+}
+
+function wireIntent(w: ValidatedEditorialCommandV1, submit: boolean) {
+  if (submit) return { action: 'submit', confirm: true } as const;
+  if (w.action === 'draft') return { action: 'save', candidate: privateCandidate(w) } as const;
+  return { action: 'publish' } as const;
 }

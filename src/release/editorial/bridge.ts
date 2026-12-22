@@ -154,7 +154,7 @@ export function emit(store: Store, actorId: string, report: Report, entry: Entry
     );
     check(prior && prior.revision < entry.revision, 409);
     const previous = JSON.parse(prior.candidate) as Candidate;
-    if (c.stage === 'active' && previous.stage === 'scheduled') boundary = prior.boundary;
+    if (previous.stage === 'scheduled' && (c.stage === 'active' || entry.startNotify)) boundary = prior.boundary;
     supersede(store, page, notice, c);
     db.run('UPDATE editorial_event SET head=0 WHERE page=? AND binding=? AND notice=? AND head=1', [
       page,
