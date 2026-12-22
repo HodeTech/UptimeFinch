@@ -279,6 +279,14 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
         : '')
     );
   const usage = seats(store, row.domain);
+  const totals = db.get<{ subscriptions: number; sources: number }>(
+    `WITH live AS MATERIALIZED(
+  SELECT p.id page,i.binding FROM pages p JOIN page_identity i ON p.id=i.page WHERE p.domain=? AND p.state='active')
+  SELECT (SELECT count(*) FROM live JOIN enrollment USING(page,binding) WHERE withdrawn IS NULL) subscriptions,
+  (SELECT count(*) FROM live JOIN source_registration r USING(page,binding) JOIN service s ON s.page=r.page AND s.publicKey=r.key
+  WHERE s.retiredAt IS NULL AND r.suspended=0 AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)) sources`,
+    [row.domain, now, now]
+  )!;
   const pages = db.all<{ host: string; verified: number; dirty: number }>(
     `SELECT host,verified,dirty FROM pages WHERE domain=? AND state='active' ORDER BY host LIMIT 10`,
     [row.domain]
@@ -287,7 +295,7 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
     '<section><h2>' +
     tr('Capacity and publication', 'Kapasite ve yayın') +
     '</h2><p>' +
-    tr('Seats in use', 'Kullanılan koltuklar') +
+    tr('Shared seats in use', 'Kullanılan ortak koltuklar') +
     ' · ' +
     usage.used +
     ' / ' +
@@ -296,6 +304,16 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
     usage.reserved +
     ' ' +
     tr('reserved', 'ayrıldı') +
+    '</p><p>' +
+    tr('Subscribers on this platform', 'Bu platformdaki aboneler') +
+    ' · ' +
+    totals.subscriptions +
+    ' / ' +
+    PLANS[row.plan].subscribers +
+    '</p><p>' +
+    tr('Current source registrations', 'Güncel kaynak kayıtları') +
+    ' · ' +
+    totals.sources +
     '</p>' +
     pages
       .map(

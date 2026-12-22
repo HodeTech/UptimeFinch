@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { check, cookie, minute, type Actor, type Store } from '../core.ts';
+import { staffLink, staffTrust } from './enterprise.ts';
 import type { Realm } from './schema.ts';
 
 export const locked = { secure: true, httpOnly: true, sameSite: 'Strict', path: '/' } as const;
@@ -38,14 +39,15 @@ export function accountActive(store: Store, id: string) {
   const p = principal(store, id);
   if (!p || p.status !== 'active' || (p.isolated && !store.config.operations)) return false;
   const link = linked(store, id);
-  if (
-    link &&
-    (!store.config.operations ||
-      link.realm !== p.portal ||
-      link.expires <= store.now ||
-      link.issuer !== store.config.accounts?.[p.portal]?.server.issuer)
-  )
-    return false;
+  if (link) {
+    if (!store.config.operations || link.realm !== p.portal || link.expires <= store.now) return false;
+    const enterprise = staffLink(store, id, link.revision);
+    if (enterprise) {
+      const trust = staffTrust(store, enterprise.domain, id);
+      return p.portal === 'management' && trust?.issuer === link.issuer && trust.stamp === enterprise.stamp;
+    }
+    if (link.issuer !== store.config.accounts?.[p.portal]?.server.issuer) return false;
+  }
   if (p.portal === 'management') return true;
   const person = store.person(p.email);
   return !!person && store.credential(person) === p.factor;
@@ -113,10 +115,7 @@ export function currentSession(store: Store, id: string, digest: string | undefi
   return !!session && (!fresh || session.issued > store.now - 5 * minute);
 }
 export function freshActor(store: Store, actor: Actor) {
-  check(
-    store.config.operations && actor.operations && currentSession(store, actor.id, actor.sessionId, true),
-    401
-  );
+  check(store.config.operations && actor.operations && currentSession(store, actor.id, actor.sessionId, true), 401);
 }
 export function invalidate(store: Store, id: string, status: Principal['status']) {
   const p = principal(store, id);
@@ -133,14 +132,16 @@ export function issue(
   offer: Actor['plan'],
   verified = store.now,
   started = store.now,
-  revision = 0
+  revision = 0,
+  validUntil = Infinity
 ) {
   const now = store.now;
   const p = principal(store, id);
   check(p && accountActive(store, id) && verified <= now && started <= now && started + 480 * minute > now, 401);
   const link = linked(store, id);
   check((link?.revision ?? 0) === revision, 403);
-  const expires = Math.min(started + 480 * minute, link?.expires ?? Infinity);
+  const expires = Math.min(started + 480 * minute, link?.expires ?? Infinity, validUntil);
+  check(expires > now, 401);
   const token = randomToken();
   const digest = sha256Hex(token);
   store.db.run('DELETE FROM sessions WHERE principal=?', [id]);

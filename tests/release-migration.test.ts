@@ -12,6 +12,7 @@ import { materialize } from '../src/release/reader-data/blocks-writer.ts';
 import type { Published } from '../src/release/reader-data/types.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { platform } from '../src/release/team/authority.ts';
+import { exportLimit } from '../src/release/migration/export.ts';
 import { validateMigration } from '../src/release/migration/schema.ts';
 import { release } from './support/release.ts';
 import { fixture, reviewers, nonce, hidden, type User } from './support/admissions.ts';
@@ -118,8 +119,8 @@ async function setup(t: TestContext) {
     const digest = db.get<{ digest: string }>('SELECT digest FROM migration_batch WHERE id=?', [batch])!.digest;
     return { input, url, command: { batch, digest } };
   };
-  async function request() {
-    const input = { purpose: 'Leave service', operation: nonce(), context: await context(owner) };
+  async function request(afterReport = '') {
+    const input = { purpose: 'Leave service', operation: nonce(), context: await context(owner), afterReport };
     assert.equal((await post(owner, 'request', input)).status, 303);
     const grant = input.operation;
     const digest = db.get<{ digest: string }>('SELECT digest FROM migration_export WHERE id=?', [grant])!.digest;
@@ -224,6 +225,48 @@ test('History preview, independent publication and selective reversal use the li
   assert.equal(db.get('SELECT 1 FROM m1_dirty'), undefined);
   validateArchive(db.raw);
   validateMigration(db.raw);
+});
+
+test('Reversal preserves a later private translation even when the public revision is unchanged', async (t) => {
+  const { author, reviewer, post, stage, db, publish, snapshot, id, claim, row } = await setup(t);
+  const { command } = await stage();
+  assert.equal((await post(reviewer, 'apply', command)).status, 303);
+  publish();
+  const notice = db.get<{ notice: number }>('SELECT notice FROM migration_item WHERE position=1')!.notice;
+  const version = db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [id])!.version;
+  const draft = 'Translation awaiting review';
+  assert.equal(
+    (
+      await author.post('/manage', {
+        id,
+        claim,
+        version: String(version),
+        action: 'correct',
+        notice: String(notice),
+        operation: nonce(),
+        text_en: row(1).text.en,
+        text_tr: row(1).text.tr,
+        text_de: draft,
+      })
+    ).status,
+    303
+  );
+  publish();
+  assert.ok(db.get('SELECT 1 FROM current_archive WHERE notice=? AND revision=1', [notice]));
+  assert.equal((await post(author, 'reverse', command)).status, 303);
+  assert.ok(
+    db.get(
+      `SELECT 1 FROM migration_item i JOIN notices n ON n.page=i.page AND n.id=i.notice
+       WHERE i.notice=? AND i.held=1 AND json_extract(n.translations,'$.de')=?`,
+      [notice, draft]
+    )
+  );
+  publish();
+  const result = snapshot();
+  assert.equal(result.data.reports.length, 1);
+  assert.doesNotMatch(JSON.stringify(result), /Translation awaiting review/u);
+  validateMigration(db.raw);
+  validateArchive(db.raw);
 });
 
 test('Incompatible history is a scoped dry run. Duplicate keys, excessive bytes and obsolete mappings cannot publish', async (t) => {
@@ -346,6 +389,77 @@ test('Request and independent approval bind one download to current public text,
   assert.equal(data.history[1].text.en, 'New public copy');
   assert.equal(data.services[0].key, service);
   assert.equal(db.all("SELECT 1 FROM events WHERE action='migration_download'").length, 1);
+  validateMigration(db.raw);
+});
+
+test('Each export approval covers one bounded range, including ties and the final partial file', async (t) => {
+  const { db, store, id, claim, service, owner, author, reviewer, location, request, post } = await setup(t);
+  const label = services(store, id)[0]!.label;
+  const at = store.now - day;
+  db.transaction(() => {
+    for (let i = 0; i < exportLimit * 2 + 1; i++) {
+      const notice = Number(
+        db.run("INSERT INTO notices(page,service,kind,translations,at,edited) VALUES(?,?,'notice',?,?,?)", [
+          id,
+          label,
+          JSON.stringify({ en: 'Update ' + i, tr: 'Duyuru ' + i }),
+          at,
+          at,
+        ]).lastInsertRowid
+      );
+      approvePublication(store, id, notice, author.principal, false, [service]);
+    }
+  });
+  const expected = db.all<{ report: string; notice: number }>(
+    'SELECT report,notice FROM current_archive WHERE page=? ORDER BY published,report',
+    [id]
+  );
+  const received: string[] = [];
+  let after = '';
+  for (const count of [exportLimit, exportLimit, 1]) {
+    const url = location + (after ? '&exportAfter=' + after : '');
+    const html = await (await owner.get(url)).text();
+    const next = html.match(/exportAfter=(r[0-9a-f]{32})&amp;lang=en">Next file/u)?.[1] ?? '';
+    assert.ok(html.includes('name="afterReport" value="' + after + '"'));
+    const { input, command } = await request(after);
+    assert.equal((await post(owner, 'request', { ...input, afterReport: after ? '' : next })).status, 409);
+    assert.equal((await post(owner, 'download', command)).status, 403);
+    assert.equal((await post(reviewer, 'approve', command)).status, 303);
+    assert.throws(() => db.run('UPDATE migration_export SET afterReport=NULL WHERE id=?', [command.grant]));
+    const file = await (await post(owner, 'download', command)).text();
+    assert.equal(sha256Hex(file), command.digest);
+    const data = JSON.parse(file);
+    assert.equal(data.history.length, count);
+    assert.deepEqual(data.range, { after: after || null, next: next || null });
+    received.push(...data.history.map((r: { report: string }) => r.report));
+    if (next) assert.equal(received.at(-1), next);
+    after = next;
+  }
+  assert.equal(after, '');
+  assert.deepEqual(
+    received,
+    expected.map((r) => r.report)
+  );
+  const anchor = expected[exportLimit - 1]!;
+  const stale = await request(anchor.report);
+  const version = String(db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [id])!.version);
+  assert.equal(
+    (
+      await author.post('/manage', {
+        id,
+        claim,
+        version,
+        action: 'withdraw',
+        notice: String(anchor.notice),
+        operation: nonce(),
+      })
+    ).status,
+    303
+  );
+  const unavailable = await owner.get(location + '&exportAfter=' + anchor.report + '&lang=tr');
+  assert.equal(unavailable.status, 409);
+  assert.match(await unavailable.text(), /İlk dosya/u);
+  assert.equal((await post(reviewer, 'approve', stale.command)).status, 409);
   validateMigration(db.raw);
 });
 

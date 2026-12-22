@@ -40,9 +40,7 @@ function screen(c: Context, content: string) {
   const nonce = randomToken(18);
   c.header(
     'content-security-policy',
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'nonce-" +
-      nonce +
-      "'"
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'nonce-" + nonce + "'"
   );
   const langCode = lang(c);
   const css =
@@ -138,14 +136,16 @@ export function restrictedReader(store: Store) {
       check(row, 403);
       const g = member(store, b, row.id);
       check(identity.role === g.role && identity.expires > store.now, 403);
+      const started = Math.min(store.now, identity.authenticated);
+      check(started + approvalWindow > store.now, 403);
       store.db.run('DELETE FROM restricted_session WHERE member=?', [g.id]);
       store.db.run('INSERT INTO restricted_session VALUES(?,?,?,?,?,?,?)', [
         sha256Hex(token),
         g.id,
         g.generation,
+        started,
         store.now,
-        store.now,
-        Math.min(g.expires, identity.expires, store.now + 480 * minute),
+        Math.min(g.expires, identity.expires, started + 480 * minute),
         randomToken(),
       ]);
       store.event(g.id, 'restricted-signin', b.id);

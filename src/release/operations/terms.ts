@@ -34,7 +34,7 @@ export function validateTerms(db: DatabaseSync) {
       WHERE x.previousOwner IS NOT coalesce((SELECT nextOwner FROM team_transfer y WHERE y.domain=x.domain AND y.seq<x.seq ORDER BY seq DESC LIMIT 1),t.originalOwner)`,
     `SELECT 1 FROM grants g JOIN platforms a USING(domain) LEFT JOIN promotions p ON p.id=g.promotion
       LEFT JOIN grant_attribution b ON b.domain=g.domain JOIN platform_term t ON t.domain=g.domain
-      WHERE b.beneficiary IS NOT g.principal OR b.basis<=t.originT OR b.basis>t.hardEnd
+      WHERE b.beneficiary IS NOT g.principal OR b.basis<=t.originT OR b.basis>t.hardEnd OR b.basis IS NOT t.effectiveEnd
       OR b.ownership NOT BETWEEN coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=a.domain AND x.at<g.at),0)
         AND coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=a.domain AND x.at<=g.at),0)
       OR (b.ownership<>0 AND NOT EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=a.domain AND x.seq=b.ownership))

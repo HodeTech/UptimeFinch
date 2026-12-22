@@ -19,12 +19,15 @@ import {
   url,
   type Store,
 } from '../core.ts';
+import { staffLink } from './enterprise.ts';
+import { sso } from './sso.ts';
 import { issuerRoutes } from './issuer.ts';
 import { passkeyRoutes } from './passkeys.ts';
 import { backupCode, custody, individual } from './recovery.ts';
 import { freshActor, invalidate, issue, linked, locked, principal, sessionState } from './sessions.ts';
 
 export function accountRoutes(management: Hono, admin: Hono, store: Store) {
+  sso(management, store);
   for (const realm of ['management', 'admin'] as const) {
     const app = realm === 'admin' ? admin : management;
     issuerRoutes(app, store, realm);
@@ -39,8 +42,13 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
       );
       const active = sessionState(store, actor.id, actor.sessionId!)!;
       const recent = active.issued > store.now - 5 * minute;
+      const enterprise = migrated && staffLink(store, actor.id, migrated.revision);
       const verify = migrated
-        ? link(c, '/identity/start', tr('Sign in with your organization', 'Kuruluşunuzla giriş yapın'))
+        ? link(
+            c,
+            enterprise ? '/sso/start?domain=' + enterprise.domain : '/identity/start',
+            tr('Sign in with your organization', 'Kuruluşunuzla giriş yapın')
+          )
         : form(
             c,
             '/account',
@@ -72,6 +80,14 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                 '',
                 'maxlength="255" autocomplete="off"'
               ) +
+              (store.config.enterprise
+                ? input(
+                    'organization',
+                    tr('Scale SAML domain for staff migration only', 'Yalnızca ekip geçişi için Scale SAML alan adı'),
+                    '',
+                    'maxlength="238"'
+                  )
+                : '') +
               button(tr('Terminate sessions', 'Oturumları kapat'), 'terminate') +
               button(tr('Suspend', 'Askıya al'), 'suspend') +
               button(tr('Recover factors', 'Doğrulayıcıları kurtar'), 'recover') +
@@ -203,21 +219,18 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
         if (action === 'remove') {
           freshActor(store, actor);
           check(
-            store.db.run('DELETE FROM account_passkey WHERE principal=? AND id=?', [actor.id, field(f, 'key')])
-              .changes,
+            store.db.run('DELETE FROM account_passkey WHERE principal=? AND id=?', [actor.id, field(f, 'key')]).changes,
             409
           );
           store.event(actor.id, 'passkey_removed', actor.id);
         } else {
           check(action === 'verify' && !linked(store, actor.id), 403);
           const p = principal(store, actor.id)!;
-          const key =
-            realm === 'admin' ? store.person(p.email)!.factor : store.open('factor/' + actor.id, p.factor);
+          const key = realm === 'admin' ? store.person(p.email)!.factor : store.open('factor/' + actor.id, p.factor);
           const step = totpStep(key, field(f, 'code'), store.now);
           check(
             step !== null &&
-              store.db.run('UPDATE principals SET counter=? WHERE id=? AND counter<?', [step, actor.id, step])
-                .changes,
+              store.db.run('UPDATE principals SET counter=? WHERE id=? AND counter<?', [step, actor.id, step]).changes,
             401
           );
           const session = sessionState(store, actor.id, actor.sessionId!);
@@ -234,7 +247,15 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
     const actor = account(c, store, 'admin', f);
     store.limit('custody', actor.id, 20);
     const result = store.db.transaction(() =>
-      custody(store, actor, field(f, 'target'), field(f, 'action'), field(f, 'evidence'), field(f, 'subject'))
+      custody(
+        store,
+        actor,
+        field(f, 'target'),
+        field(f, 'action'),
+        field(f, 'evidence'),
+        field(f, 'subject'),
+        field(f, 'organization')
+      )
     );
     return c.redirect(url(c, '/account?result=' + result), 303);
   });

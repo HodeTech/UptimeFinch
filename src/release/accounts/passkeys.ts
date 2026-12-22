@@ -197,7 +197,7 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
             ]).changes,
           401
         );
-        issue(c, store, actor.id, actor.plan, store.now, session.started, session.revision);
+        issue(c, store, actor.id, actor.plan, store.now, session.started, session.revision, session.expires);
         store.event(actor.id, 'passkey_verified', actor.id);
       });
     }

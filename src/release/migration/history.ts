@@ -32,6 +32,7 @@ export interface Item {
   report: string | null;
   notice: number | null;
   held: number;
+  edited: number;
 }
 interface Row {
   id: string;
@@ -63,6 +64,7 @@ function mapped(store: Store, a: Access, source: string, rows: unknown[]): { ite
       notice: null,
       report: null,
       held: 0,
+      edited: 0,
     };
     function invalid(error: string) {
       item.error = error;
@@ -238,7 +240,7 @@ function reverse(store: Store, a: Access, actor: Actor, b: Batch) {
     );
     check(state, 409);
     if (state.removed !== null) continue;
-    if (state.changed) {
+    if (item.edited || state.changed) {
       db.run('UPDATE migration_item SET held=1 WHERE batch=? AND position=?', [b.id, item.position]);
       continue;
     }

@@ -12,6 +12,7 @@ CREATE TABLE restricted_binding(
 CREATE UNIQUE INDEX restricted_pool ON restricted_binding(pool) WHERE state='active';
 CREATE UNIQUE INDEX restricted_proposal ON restricted_binding(pool) WHERE state='pending';
 CREATE INDEX restricted_dashboard ON restricted_binding(owner,state);
+CREATE INDEX restricted_paging ON restricted_binding(state,proposed,id);
 CREATE INDEX restricted_queue ON restricted_binding(state,expires);
 CREATE TABLE restricted_grant(
  id TEXT PRIMARY KEY, binding TEXT NOT NULL REFERENCES restricted_binding, subject TEXT NOT NULL,reference TEXT NOT NULL,

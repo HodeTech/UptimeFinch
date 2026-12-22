@@ -9,11 +9,14 @@ export const acs = origin + '/saml/acs';
 export const entity = (id: string) => origin + '/sp/' + id;
 const identifier = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
 
-export function federation(b: Binding, challenge: string) {
+export type Metadata = Pick<Binding, 'id' | 'issuer' | 'entry' | 'certificate'>;
+export const staffContext = 'https://refeds.org/profile/mfa';
+export function federation(b: Metadata, challenge: string, callbackUrl = acs, audience = entity(b.id)) {
   return new SAML({
-    issuer: entity(b.id),
-    audience: entity(b.id),
-    callbackUrl: acs,
+    issuer: audience,
+    audience,
+    callbackUrl,
+    ...(callbackUrl === acs ? {} : { authnContext: [staffContext] }),
     entryPoint: b.entry,
     idpIssuer: b.issuer,
     idpCert: b.certificate,
@@ -33,7 +36,7 @@ export function federation(b: Binding, challenge: string) {
 export function newChallenge() {
   return '_' + randomToken();
 }
-export async function assertion(saml: SAML, b: Binding, challenge: string, response: string) {
+export async function assertion(saml: SAML, b: Metadata, challenge: string, response: string, callbackUrl = acs) {
   const { profile, loggedOut } = await saml.validatePostResponseAsync({ SAMLResponse: response });
   check(
     !loggedOut &&
@@ -50,7 +53,7 @@ export async function assertion(saml: SAML, b: Binding, challenge: string, respo
   const root = message.documentElement;
   const issuers = xpath.selectElements(message, "/*[local-name()='Response']/*[local-name()='Issuer']");
   check(
-    root.getAttribute('Destination') === acs &&
+    root.getAttribute('Destination') === callbackUrl &&
       root.getAttribute('InResponseTo') === challenge &&
       issuers.length === 1 &&
       issuers[0]!.textContent === b.issuer,
@@ -62,14 +65,13 @@ export async function assertion(saml: SAML, b: Binding, challenge: string, respo
     "/*[local-name()='Assertion']/*[local-name()='Subject']/*[local-name()='SubjectConfirmation']"
   );
   check(
-    confirmations.length === 1 &&
-      confirmations[0]!.getAttribute('Method') === 'urn:oasis:names:tc:SAML:2.0:cm:bearer',
+    confirmations.length === 1 && confirmations[0]!.getAttribute('Method') === 'urn:oasis:names:tc:SAML:2.0:cm:bearer',
     403
   );
   const data = xpath.selectElements(confirmations[0]!, "./*[local-name()='SubjectConfirmationData']");
   check(
     data.length === 1 &&
-      data[0]!.getAttribute('Recipient') === acs &&
+      data[0]!.getAttribute('Recipient') === callbackUrl &&
       data[0]!.getAttribute('InResponseTo') === challenge &&
       data[0]!.getAttribute('NotOnOrAfter'),
     403
@@ -86,5 +88,12 @@ export async function assertion(saml: SAML, b: Binding, challenge: string, respo
     "/*[local-name()='Assertion']/*[local-name()='AttributeStatement']/*[local-name()='Attribute' and @Name='ufRole']/*[local-name()='AttributeValue']"
   );
   check(roles.length === 1, 403);
-  return { subject: profile.nameID, role: roles[0]!.textContent, expires };
+  if (callbackUrl !== acs) {
+    const contexts = xpath.selectElements(
+      statements[0]!,
+      "./*[local-name()='AuthnContext']/*[local-name()='AuthnContextClassRef']"
+    );
+    check(contexts.length === 1 && contexts[0]!.textContent === staffContext, 403);
+  }
+  return { subject: profile.nameID, role: roles[0]!.textContent, expires, authenticated };
 }

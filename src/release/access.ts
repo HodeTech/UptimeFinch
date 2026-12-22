@@ -50,6 +50,7 @@ declare module 'hono' {
   interface ContextVariableMap {
     qualifyingAccounts?: boolean;
     issuerAccess?: boolean;
+    enterpriseAccess?: boolean;
   }
 }
 
@@ -203,6 +204,9 @@ function start(
     emailProblem(c, retry) +
     form(c, '/access', fields) +
     (staff ? '' : customerLink) +
+    (c.get('enterpriseAccess')
+      ? link(c, '/sso/start', tr('Scale staff sign-in (SAML)', 'Scale ekip girişi (SAML)'))
+      : '') +
     (c.get('issuerAccess')
       ? link(
           c,
@@ -346,6 +350,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
   const staff = portal === 'admin';
   app.use('*', async (c, next) => {
     c.set('qualifyingAccounts', store.config.operations === true);
+    c.set('enterpriseAccess', portal === 'management' && store.config.operations === true && !!store.config.enterprise);
     c.set('issuerAccess', store.config.operations === true && !!store.config.accounts?.[portal]);
     await next();
   });

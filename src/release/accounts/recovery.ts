@@ -1,3 +1,4 @@
+import { staffTrust } from './enterprise.ts';
 import { randomToken, safeEqualText } from '../../lib/crypto.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
 import { currentSession, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
@@ -129,7 +130,8 @@ export function custody(
   target: string,
   action: string,
   evidence: string,
-  subject: string
+  subject: string,
+  organization = ''
 ) {
   freshActor(store, actor);
   check(actor.portal === 'admin' && actor.roles.includes('custody') && actor.id !== target, 403);
@@ -145,6 +147,9 @@ export function custody(
   }
   check(/^[a-f0-9]{64}$/u.test(evidence));
   const migration = action === 'migrate';
+  const enterprise =
+    organization && migration && p.portal === 'management' ? staffTrust(store, organization, p.id) : undefined;
+  if (organization && migration) check(enterprise, 403);
   const trust = store.config.accounts?.[p.portal];
   const oldLink = linked(store, target);
   const proof = oldLink && action === 'recover' ? issuerProof(store, p) : '';
@@ -170,10 +175,12 @@ export function custody(
     }
   }
   if (migration) {
-    check((p.status === 'active' || renewal) && trust?.transport && /^[\x21-\x7e]{1,255}$/u.test(subject));
+    check(
+      (p.status === 'active' || renewal) && (trust?.transport || enterprise) && /^[\x21-\x7e]{1,255}$/u.test(subject)
+    );
   } else if (action === 'reinstate') check(p.status === 'suspended', 409);
   else check(p.status !== 'suspended', 403);
-  const issuer = migration ? trust!.server.issuer : '';
+  const issuer = migration ? (enterprise?.issuer ?? trust!.server.issuer) : '';
   const hash = migration ? store.hash('issuer-subject', subject) : '';
   if (migration)
     check(
@@ -197,7 +204,7 @@ export function custody(
       hash,
       previous,
       proof,
-      migration ? [trust!.server, trust!.clientId, trust!.assurance] : null,
+      enterprise?.stamp ?? (migration ? [trust!.server, trust!.clientId, trust!.assurance] : null),
     ])
   );
   db.run('DELETE FROM account_decision WHERE confirmedBy IS NULL AND requestedAt<=?', [now - 5 * minute]);
@@ -207,10 +214,7 @@ export function custody(
   );
   if (first) {
     const reviewer = principal(store, first.requestedBy);
-    check(
-      first.requestedBy !== actor.id && reviewer && store.person(reviewer.email)?.roles.includes('custody'),
-      403
-    );
+    check(first.requestedBy !== actor.id && reviewer && store.person(reviewer.email)?.roles.includes('custody'), 403);
     check(currentSession(store, first.requestedBy, first.session, true), 409);
     check(
       db.run('UPDATE account_decision SET confirmedBy=?,confirmedAt=? WHERE id=? AND confirmedBy IS NULL', [
@@ -241,6 +245,8 @@ export function custody(
         now + 90 * day,
         first.id,
       ]);
+    if (enterprise)
+      db.run('INSERT INTO account_saml VALUES(?,?,?,?)', [p.id, p.generation + 1, enterprise.domain, enterprise.stamp]);
     store.event(actor.id, 'account_' + action, p.id);
     return 'applied';
   }

@@ -16,8 +16,19 @@ const ledger = [
  CREATE TRIGGER preserve_exit BEFORE DELETE ON retirement BEGIN SELECT RAISE(ABORT,'Retired'); END;
 `,
   },
+  {
+    version: 2,
+    name: 'witness-private-placement',
+    sql: `
+ CREATE TABLE activation(lineage TEXT PRIMARY KEY REFERENCES consumed,product TEXT NOT NULL UNIQUE,receipt TEXT NOT NULL UNIQUE);
+ CREATE TRIGGER fixed_claim BEFORE UPDATE ON consumed BEGIN SELECT RAISE(ABORT,'Consumed'); END;
+ CREATE TRIGGER fixed_activation BEFORE UPDATE ON activation BEGIN SELECT RAISE(ABORT,'Activated'); END;
+ CREATE TRIGGER preserve_activation BEFORE DELETE ON activation BEGIN SELECT RAISE(ABORT,'Activated'); END;
+`,
+  },
 ];
 type Claim = { domain: string; lineage: string; started: number };
+type Placement = { product: string; receipt: string };
 type Fence = { domain: string; reference: string; hosts: string; at: number; digest: string };
 function anchor(store: Store) {
   return store.db.get<{ stamp: string; revision: number }>('SELECT * FROM continuity_anchor WHERE id=1');
@@ -80,19 +91,41 @@ export class Continuity {
       throw error;
     }
   }
-  blocked(domain: string, lineage: string) {
-    return !!this.db.get('SELECT 1 FROM consumed WHERE domain=? OR lineage=?', [domain, lineage]);
-  }
-  consume(claim: Claim) {
-    this.db.run('INSERT OR IGNORE INTO consumed VALUES(?,?,?)', [claim.lineage, claim.domain, claim.started]);
-    check(
-      this.db.get('SELECT 1 FROM consumed WHERE lineage=? AND domain=? AND started=?', [
-        claim.lineage,
-        claim.domain,
-        claim.started,
-      ]),
-      503
+  blocked(domain: string, lineage: string, product?: string) {
+    return !!(
+      this.db.get('SELECT 1 FROM consumed WHERE domain=? OR lineage=?', [domain, lineage]) ||
+      (product && this.db.get('SELECT 1 FROM activation WHERE product=?', [this.store.hash('trial-product', product)]))
     );
+  }
+  // The signed placement binds the exact reservation, candidate, owner, lineage and reviewers.
+  // Only that placement can finish an interrupted commit, using its original trial clock.
+  resume(domain: string, lineage: string, product: string, receipt: string) {
+    if (!this.blocked(domain, lineage, product)) return;
+    const prior = this.db.get<{ started: number }>(
+      `SELECT c.started FROM consumed c JOIN activation a USING(lineage)
+       WHERE c.domain=? AND c.lineage=? AND a.product=? AND a.receipt=?
+         AND NOT EXISTS(SELECT 1 FROM retirement WHERE domain=c.domain)`,
+      [domain, lineage, this.store.hash('trial-product', product), receipt]
+    );
+    check(prior && prior.started <= this.store.now, 409);
+    return prior.started;
+  }
+  consume(claim: Claim, placement?: Placement) {
+    this.db.transaction(() => {
+      this.db.run('INSERT OR IGNORE INTO consumed VALUES(?,?,?)', [claim.lineage, claim.domain, claim.started]);
+      check(
+        this.db.get('SELECT 1 FROM consumed WHERE lineage=? AND domain=? AND started=?', [
+          claim.lineage,
+          claim.domain,
+          claim.started,
+        ]),
+        503
+      );
+      if (!placement) return;
+      const values = [claim.lineage, this.store.hash('trial-product', placement.product), placement.receipt];
+      this.db.run('INSERT OR IGNORE INTO activation VALUES(?,?,?)', values);
+      check(this.db.get('SELECT 1 FROM activation WHERE lineage=? AND product=? AND receipt=?', values), 503);
+    });
   }
   checkpoint() {
     const local = anchor(this.store);
@@ -107,7 +140,12 @@ export class Continuity {
     this.checkpoint();
     for (const claim of store.db.raw.prepare('SELECT * FROM trial_history').iterate()) {
       const domain = String(claim.domain);
-      this.consume(claim as unknown as Claim);
+      const placement = store.db.get<Placement>(
+        `SELECT t.product,w.receipt FROM admission_workspace w JOIN admission_task t
+         ON t.application=w.application AND t.state='ready' WHERE w.domain=?`,
+        [domain]
+      );
+      this.consume(claim as unknown as Claim, placement);
       const receipt = store.db.get<{ digest: string }>('SELECT digest FROM exit_receipt WHERE domain=?', [domain]);
       if (receipt)
         check(this.db.get('SELECT 1 FROM retirement WHERE domain=? AND digest=?', [domain, receipt.digest]), 503);

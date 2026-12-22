@@ -133,12 +133,19 @@ export function recipient(store: Store, r: Ticket) {
   return store.hash('support-recipient', JSON.stringify([r.domain, r.id, r.customer, r.version]));
 }
 export function customerDomains(store: Store, id: string) {
-  return store.db.all<{ domain: string; page: string }>(
-    `SELECT p.domain,'' page FROM platforms p JOIN platform_term t USING(domain)
- WHERE owner=? AND retired IS NULL
- UNION SELECT g.domain,g.page FROM team_grant g JOIN platform_term t USING(domain)
- WHERE g.principal=? AND t.retired IS NULL ORDER BY domain,page LIMIT 100`,
-    [id, id]
+  return store.db.all<{ domain: string; page: string; host: string | null; billing: number; privacy: number }>(
+    `WITH scopes AS (
+       SELECT p.domain,'' page FROM platforms p JOIN platform_term t USING(domain)
+       WHERE owner=? AND retired IS NULL
+       UNION SELECT g.domain,g.page FROM team_grant g JOIN platform_term t USING(domain)
+       WHERE g.principal=? AND t.retired IS NULL
+     )
+     SELECT s.domain,s.page,p.host,
+       EXISTS(SELECT 1 FROM team_grant WHERE domain=s.domain AND principal=? AND page IN('',s.page) AND role='billing') billing,
+       EXISTS(SELECT 1 FROM team_grant WHERE domain=s.domain AND principal=? AND page IN('',s.page) AND role='privacy') privacy
+     FROM scopes s LEFT JOIN pages p ON p.domain=s.domain AND p.id=s.page AND p.state='active'
+     WHERE s.page='' OR p.id IS NOT NULL ORDER BY s.domain,s.page LIMIT 100`,
+    [id, id, id, id]
   );
 }
 

@@ -85,13 +85,18 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
   const tr = t(c);
   if (!domain) {
     check(user.portal === 'admin' && user.roles.includes('review'), 403);
+    const after = c.req.query('after') ?? '';
+    check(/^[a-z0-9.-]{0,238}$/u.test(after));
     const rows = store.db.all<{ domain: string }>(
       `SELECT DISTINCT r.domain FROM exit_request r JOIN platform_term x USING(domain)
-    WHERE x.retired IS NULL AND r.at>? ORDER BY r.domain LIMIT 51`,
-      [store.now - 5 * minute]
+    WHERE x.retired IS NULL AND r.at>? AND r.domain>? ORDER BY r.domain LIMIT 26`,
+      [store.now - 5 * minute, after]
     );
     return (
-      rows.map((x) => '<p>' + link(c, path + '?domain=' + x.domain, x.domain) + '</p>').join('') ||
+      rows
+        .slice(0, 25)
+        .map((x) => '<p>' + link(c, path + '?domain=' + x.domain, x.domain) + '</p>')
+        .join('') + (rows.length > 25 ? link(c, path + '?after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '') ||
       '<p>' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>'
     );
   }

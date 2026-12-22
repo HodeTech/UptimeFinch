@@ -20,18 +20,26 @@ CREATE INDEX migration_pending ON migration_batch(expires) WHERE state='staged';
 CREATE TABLE migration_item(
  batch TEXT NOT NULL,page TEXT NOT NULL,binding INTEGER NOT NULL,source TEXT NOT NULL,
  position INTEGER NOT NULL,external TEXT,service TEXT,published INTEGER,error TEXT,
- notice INTEGER,report TEXT,held INTEGER NOT NULL DEFAULT 0 CHECK(held IN(0,1)),PRIMARY KEY(batch,position),UNIQUE(page,notice),
+ notice INTEGER,report TEXT,held INTEGER NOT NULL DEFAULT 0 CHECK(held IN(0,1)),
+ edited INTEGER NOT NULL DEFAULT 0 CHECK(edited=0 OR (edited=1 AND notice IS NOT NULL)),
+ PRIMARY KEY(batch,position),UNIQUE(page,notice),
  FOREIGN KEY(batch,page,binding,source) REFERENCES migration_batch(id,page,binding,source),
  FOREIGN KEY(page,notice) REFERENCES archive_report(page,notice));
 CREATE UNIQUE INDEX migration_origin ON migration_item(page,binding,source,external) WHERE notice IS NOT NULL;
+-- A draft for a disabled language can change without a public archive revision.
+-- Keep only evidence of editing. Withdrawal and retention erase the copy.
+CREATE TRIGGER migration_edit AFTER UPDATE OF translations,stale ON notices
+ WHEN NEW.translations<>'{}' AND (OLD.translations<>NEW.translations OR OLD.stale<>NEW.stale)
+ BEGIN UPDATE migration_item SET edited=1 WHERE page=NEW.page AND notice=NEW.id AND edited=0; END;
 CREATE TRIGGER migration_discard AFTER UPDATE OF state ON migration_batch WHEN NEW.state<>'staged' AND NEW.body IS NOT NULL
  BEGIN UPDATE migration_batch SET body=NULL WHERE id=NEW.id; END;
 CREATE TABLE migration_export(
  id TEXT PRIMARY KEY,page TEXT NOT NULL,binding INTEGER NOT NULL,owner TEXT NOT NULL REFERENCES principals,
- session TEXT NOT NULL,context TEXT NOT NULL,purpose TEXT NOT NULL,digest TEXT NOT NULL,
+ session TEXT NOT NULL,context TEXT NOT NULL,purpose TEXT NOT NULL,digest TEXT NOT NULL,afterReport TEXT,
  created INTEGER NOT NULL,expires INTEGER NOT NULL,reviewer TEXT REFERENCES principals,reviewSession TEXT,approved INTEGER,
  redeemed INTEGER,revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN(0,1)),
- CHECK(reviewer IS NULL OR reviewer<>owner),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+ CHECK(reviewer IS NULL OR reviewer<>owner),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding),
+ FOREIGN KEY(page,binding,afterReport) REFERENCES archive_report(page,binding,report));
 CREATE INDEX migration_files ON migration_export(page,binding,expires);
 CREATE INDEX migration_requester ON migration_export(session) WHERE redeemed IS NULL AND revoked=0;
 CREATE INDEX migration_reviewer ON migration_export(reviewSession) WHERE redeemed IS NULL AND revoked=0;
@@ -40,7 +48,7 @@ CREATE TRIGGER migration_logout AFTER DELETE ON sessions BEGIN
  UPDATE migration_export SET revoked=1 WHERE reviewSession=OLD.digest AND redeemed IS NULL AND revoked=0;
  UPDATE migration_batch SET state='expired' WHERE session=OLD.digest AND state='staged';
 END;
-CREATE TRIGGER migration_fixed_request BEFORE UPDATE OF page,binding,owner,session,context,purpose,digest,created,expires ON migration_export
+CREATE TRIGGER migration_fixed_request BEFORE UPDATE OF page,binding,owner,session,context,purpose,digest,afterReport,created,expires ON migration_export
  BEGIN SELECT RAISE(ABORT,'Immutable export request'); END;
 CREATE TRIGGER migration_fixed_approval BEFORE UPDATE OF reviewer,approved,reviewSession ON migration_export
  WHEN OLD.reviewer IS NOT NULL OR OLD.revoked=1 OR OLD.redeemed IS NOT NULL

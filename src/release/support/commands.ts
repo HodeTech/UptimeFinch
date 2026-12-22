@@ -51,7 +51,12 @@ function decode(f: URLSearchParams): Command {
   const action = read('action');
   function parse(): Command {
     if (action === 'open') {
-      const category = read('category') as Category,
+      // Keep forms issued before the combined topic selector usable. The
+      // command still checks the actual scope and category on every write.
+      const [topic, domain, page, ...extra] = f.has('topic')
+        ? read('topic').split('/')
+        : [read('category'), ...read('scope').split('/')];
+      const category = topic as Category,
         priority = read('priority'),
         locale = read('locale');
       check(
@@ -59,7 +64,6 @@ function decode(f: URLSearchParams): Command {
           (priority === 'normal' || priority === 'urgent') &&
           (locale === 'en' || locale === 'tr')
       );
-      const [domain, page, ...extra] = read('scope').split('/');
       check(domain && page !== undefined && !extra.length);
       return {
         action,

@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { sep } from 'node:path';
 import { restrictedReader } from './restricted/reader.ts';
 import { origin as privateOrigin } from './restricted/federation.ts';
 import { closeRestricted } from './restricted/storage.ts';
@@ -49,6 +51,7 @@ const store = new Store(database, {
   monitoring,
   retention: settings.retention,
   operations: settings.operations,
+  enterprise: settings.enterprise,
   prove: offline?.prove,
   secret,
   from,
@@ -64,11 +67,14 @@ check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER;
 if (settings.operations) {
-  check(ledgerDirectory?.startsWith('/') && ledgerDirectory !== state, 503);
+  check(ledgerDirectory && ledgerDirectory.startsWith('/') && lstatSync(ledgerDirectory).isDirectory(), 503);
+  const root = realpathSync(ledgerDirectory) + sep;
+  const data = realpathSync(state!) + sep;
+  check(!root.startsWith(data) && !data.startsWith(root) && (lstatSync(ledgerDirectory).mode & 0o077) === 0, 503);
   new Continuity(
     store,
     ledgerDirectory + '/continuity.sqlite',
-    process.env.UF_DISPOSABLE === '1' && !db.get('SELECT 1 FROM continuity_anchor')
+    controls.includes('initialize-customer-ledger') && !db.get('SELECT 1 FROM continuity_anchor')
   );
 } else check(!db.get('SELECT 1 FROM continuity_anchor'), 503);
 const apps = portals(store, metrics),

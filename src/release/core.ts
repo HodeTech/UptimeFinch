@@ -1,3 +1,4 @@
+import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
@@ -82,6 +83,10 @@ export interface Staff {
   privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
+  if (settings.enterprise !== undefined) {
+    check(settings.operations === true);
+    validateEnterprise(settings.enterprise);
+  }
   if (settings.operations !== undefined || settings.accounts !== undefined)
     check(settings.operations === true && process.env.UF_DISPOSABLE === '1' && !settings.accounts);
   if (settings.retention !== undefined)
@@ -145,6 +150,7 @@ export function device(c: Context, person: Staff) {
 export interface Settings {
   operations?: boolean;
   accounts?: AccountSettings;
+  enterprise?: Enterprise[];
   secret: string;
   staff: readonly Staff[];
   from: string;
@@ -249,7 +255,7 @@ export const migrationsForRelease = [
   {
     version: 14,
     name: 'customer-lifecycle',
-    sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema,
+    sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema + enterpriseSchema,
   },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
@@ -695,7 +701,7 @@ export function apiErrorCode(code: number, fallback: AppError['code'] = 'invalid
   } as const;
   return codes[code as keyof typeof codes] ?? fallback;
 }
-export function protect(app: Hono, surface: Surface) {
+export function protect(app: Hono, surface: Surface, federation = false) {
   const host = new URL(origins[surface]).host;
   app.onError((e, c) => {
     failure(e);
@@ -735,7 +741,9 @@ export function protect(app: Hono, surface: Surface) {
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === host, 403);
     check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);
-    if (c.req.method === 'POST') check(c.req.header('origin') === origins[surface], 403);
+    // Only the signed, correlated enterprise POST accepts an external origin.
+    const callback = federation && surface === 'management' && c.req.path === '/sso/acs';
+    if (c.req.method === 'POST' && !callback) check(c.req.header('origin') === origins[surface], 403);
     await next();
   });
   mountPortalAssets(app);

@@ -500,17 +500,18 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
   }
 }
 export async function refreshOne(store: Store) {
+  // During grace a check may only renew a proof that is still valid when it finishes.
+  const eligible = `EXISTS (SELECT 1 FROM platforms a JOIN platform_term t USING(domain)
+    WHERE a.domain=p.domain AND a.owner=p.owner AND t.retired IS NULL
+      AND (a.until>? OR (? AND a.until>? AND p.verified>0 AND p.verified>?)))`;
+  const window = (at: number) => [at, Number(!!store.config.operations), at - day, at - day];
+  const started = store.now;
   const r = store.db.get<PageRecord>(
-    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain JOIN platform_term t ON t.domain=a.domain WHERE t.retired IS NULL AND p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND (a.until>? OR (? AND a.until>? AND verified>?)) AND verified<=? AND checked<=? AND (p.verified>0 OR NOT EXISTS (SELECT 1 FROM team_transfer x WHERE x.domain=p.domain)) ORDER BY checked LIMIT 1",
-    [
-      JSON.stringify(store.config.hosts ?? []),
-      store.now,
-      Number(!!store.config.operations),
-      store.now - day,
-      store.now - day,
-      store.now - 10 * 60000,
-      store.now - 5 * 60000,
-    ]
+    `SELECT p.* FROM pages p WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?))
+      AND ${eligible} AND p.verified<=? AND p.checked<=?
+      AND (p.verified>0 OR NOT EXISTS (SELECT 1 FROM team_transfer x WHERE x.domain=p.domain))
+      ORDER BY p.checked LIMIT 1`,
+    [JSON.stringify(store.config.hosts ?? []), ...window(started), started - 10 * 60000, started - 5 * 60000]
   );
   if (!r) return 'idle';
   const valid = await probe(store, r);
@@ -518,8 +519,9 @@ export async function refreshOne(store: Store) {
   // Editorial revisions do not change DNS identity. A newer ownership decision must still win.
   const now = store.now;
   const result = store.db.run(
-    `UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
-      WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?`,
+    `UPDATE pages AS p SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
+      WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?
+      AND ${eligible}`,
     [
       now,
       Number(valid === true && allowed),
@@ -532,6 +534,7 @@ export async function refreshOne(store: Store) {
       r.proof,
       r.checked,
       r.verified,
+      ...window(now),
     ]
   );
   if (!result.changes) return 'idle';

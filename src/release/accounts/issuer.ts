@@ -1,3 +1,4 @@
+import { staffLink } from './enterprise.ts';
 import * as oidc from 'openid-client';
 import type { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
@@ -143,6 +144,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
           p &&
             p.portal === realm &&
             authority &&
+            !staffLink(store,p.id,authority.revision) &&
             authority.subject === subject &&
             authority.issuer === claims.iss &&
             !store.db.get(

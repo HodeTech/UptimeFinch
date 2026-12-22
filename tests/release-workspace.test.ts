@@ -509,10 +509,14 @@ test('renewal wakes the current monitoring binding across the domain without los
   assert.equal(cursor().watermark, pending + minute);
   assert.deepEqual(dirty(), []);
 });
-test('a late renewal skips inactive minutes without creating missing votes or coverage cases', async (t) => {
+for (const days of [14,15]) test('a late renewal after '+days+' days skips inactive minutes without creating missing votes or coverage cases', async (t) => {
   const { store, db, issue, id, owner, signIn, advance, confirm } = await campaigns(t);
   const code = await issue();
-  advance(15 * day - 2 * minute);
+  if (days === 14) {
+    db.run('UPDATE platform_term SET effectiveEnd=hardEnd-? WHERE domain=(SELECT domain FROM pages WHERE id=?)',[day,id]);
+    db.run('UPDATE platforms SET until=trialEnd-? WHERE domain=(SELECT domain FROM pages WHERE id=?)',[day,id]);
+  }
+  advance(days * day - 2 * minute);
   const sibling = seedMonitor(store, owner.principal, { page: 'sibling' });
   const start = store.now;
   const probe = sibling.register(gateway);

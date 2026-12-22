@@ -1,3 +1,4 @@
+import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { currentSession, freshActor } from '../accounts/sessions.ts';
 import { check, clean, day, field, minute, type Store, type Actor } from '../core.ts';
@@ -29,9 +30,28 @@ function active(store: Store, pool: string) {
       ?.id ?? null
   );
 }
+function checkCapacity(store: Store, pool: string, domain: string) {
+  // A placement keeps its application ID through readiness and public opening.
+  // Count it once, alongside legacy pages, before reserving the one private slot.
+  const full = store.db.get(
+    `SELECT 1 FROM (
+      SELECT p.id FROM pages p JOIN platform_term t USING(domain)
+       WHERE t.pool=? AND t.retired IS NULL AND p.state='active'
+      UNION
+      SELECT w.id FROM admission_workspace w JOIN platform_term t USING(domain)
+       WHERE t.pool=? AND t.retired IS NULL
+      UNION
+      SELECT r.application FROM admission_task r JOIN admission_application a ON a.id=r.application AND a.version=r.version
+       WHERE r.state='preparing' AND r.organization=(SELECT organization FROM admission_workspace WHERE domain=?)
+    ) LIMIT 1 OFFSET ?`,
+    [pool, pool, domain, PLANS.scale.pages - 1]
+  );
+  check(!full, 409);
+}
 function proposal(store: Store, a: Actor, f: URLSearchParams) {
   const domain = field(f, 'domain');
   const { pool } = contract(store, domain, a.id);
+  checkCapacity(store, pool, domain);
   const previous = active(store, pool);
   if (previous)
     check(
@@ -92,12 +112,7 @@ function reviewable(store: Store, id: string, digest: string) {
   const b = binding(store, id, 'pending');
   check(b.expires > store.now && b.digest === digest && currentSession(store, b.owner, b.ownerSession, true), 409);
   check(active(store, b.pool) === b.previous, 409);
-  const publicCount = store.db.get<{ n: number }>(
-    `SELECT count(*) n FROM pages p JOIN platform_term t USING(domain)
- WHERE p.state='active' AND t.retired IS NULL AND t.pool=?`,
-    [b.pool]
-  )!.n;
-  check(publicCount < 10, 409);
+  checkCapacity(store, b.pool, b.domain);
   return b;
 }
 function grant(store: Store, b: Binding, f: URLSearchParams) {

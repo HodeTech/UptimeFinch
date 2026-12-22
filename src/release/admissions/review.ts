@@ -101,7 +101,8 @@ function evidenceInput(store: Store, a: Application, d: Candidate) {
 function capacity(store: Store, a: Application, d: Candidate, organization: string, product: string, lineage: string) {
   const { db } = store;
   check(!db.get('SELECT 1 FROM trial_history WHERE domain=? OR lineage=?', [a.domain, lineage]), 409);
-  check(!store.continuity?.blocked(a.domain, lineage), 409);
+  // Preparing tasks recheck the witnessed placement once its receipt is reconstructed.
+  if (a.state !== 'preparing') check(!store.continuity?.blocked(a.domain, lineage, product), 409);
   const cap = PLANS[a.plan];
   const others = db.all<{ candidate: string; owner: string; plan: string }>(
     `SELECT b.candidate,coalesce(w.owner,b.owner) AS owner,b.plan FROM admission_task t JOIN admission_application b ON b.id=t.application AND b.version=t.version
@@ -336,7 +337,9 @@ export function placement(store: Store, id: string, actor: Actor, reservation: s
     r.approver,
     a.candidate,
   ]);
-  return { a, r, d, payload, receipt: store.hash('private-placement', payload) };
+  const receipt = store.hash('private-placement', payload);
+  const started = store.continuity?.resume(a.domain, r.lineage, r.product, receipt);
+  return { a, r, d, payload, receipt, started };
 }
 // The local placement adapter and private readback are separate commits.
 // Nothing below creates a public page, authorizes intake, or dispatches a notice.
@@ -347,14 +350,15 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     db.run('INSERT OR IGNORE INTO admission_placement VALUES(?,?,?,?)', [reservation, payload, receipt, store.now]);
   });
   db.transaction(() => {
-    const { a, r, d, payload, receipt } = placement(store, id, actor, reservation);
-    const placed = db.get<{ payload: string; receipt: string }>(
+    const { a, r, d, payload, receipt, started } = placement(store, id, actor, reservation);
+    const placed = db.get<{ payload: string; receipt: string; staged: number }>(
       'SELECT * FROM admission_placement WHERE reservation=?',
       [reservation]
     );
     check(placed && placed.payload === payload && placed.receipt === receipt, 409);
-    const ready = store.now,
+    const ready = started ?? store.now,
       end = ready + 15 * day;
+    check(placed.staged <= ready && ready < r.expires, 409);
     db.run('INSERT INTO trial_history VALUES(?,?,?)', [r.lineage, a.domain, ready]);
     db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [a.domain, a.owner, a.plan, end, end]);
     registerPool(store, a.domain, r.organization);
@@ -378,13 +382,7 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     notify(store, a.id + '/' + a.version + '/ready', a.owner, 'ready');
     reminders(store, a.domain);
     store.event(actor.id, 'workspace_ready', a.id);
+    // Last step before writer commit. If the witness fails no workspace becomes usable.
+    store.continuity?.consume({ domain: a.domain, lineage: r.lineage, started: ready }, { product: r.product, receipt });
   });
-  if (store.continuity) {
-    const claim = db.get<{ domain: string; lineage: string; started: number }>(
-      'SELECT h.* FROM trial_history h JOIN admission_workspace w USING(domain,lineage) WHERE w.id=?',
-      [id]
-    );
-    check(claim, 503);
-    store.continuity.consume(claim);
-  }
 }

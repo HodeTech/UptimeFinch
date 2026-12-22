@@ -10,6 +10,7 @@ import {
   form,
   hidden,
   input,
+  link,
   page,
   t,
   url,
@@ -68,12 +69,16 @@ function screen(c: Context, store: Store, a: Actor) {
         tr('Submit for review', 'İncelemeye gönder'),
         'propose'
       );
+  const cursor = c.req.query('after');
+  check(!cursor || /^(pending|active)\/[0-9]{1,15}\/[a-zA-Z0-9_-]{24}$/u.test(cursor));
+  const [state, at, key] = cursor?.split('/') ?? ['pending', '999999999999999', ''];
   const rows = store.db.all<Binding>(
     `SELECT b.* FROM restricted_binding b JOIN platforms p USING(domain,owner) JOIN platform_term t USING(domain,pool)
- WHERE state<>'held' AND retired IS NULL AND until>? AND (?=1 OR b.owner=?) ORDER BY state DESC,proposed DESC LIMIT 100`,
-    [store.now, Number(admin), a.id]
+ WHERE (state='active' OR (state='pending' AND b.expires>?)) AND retired IS NULL AND until>? AND (?=1 OR b.owner=?)
+    AND (b.state,b.proposed,b.id)<(?,?,?) ORDER BY b.state DESC,b.proposed DESC,b.id DESC LIMIT 11`,
+    [store.now, store.now, Number(admin), a.id, state!, Number(at), key!]
   );
-  for (const b of rows) {
+  for (const b of rows.slice(0, 10)) {
     const pending = b.state === 'pending';
     html +=
       '<section><h2>' +
@@ -164,8 +169,11 @@ function screen(c: Context, store: Store, a: Actor) {
           e
         );
     }
-    html +=
-      control('', tr('Withdraw binding and access', 'Bağlantıyı ve erişimi geri çek'), 'hold', b) + '</section>';
+    html += control('', tr('Withdraw binding and access', 'Bağlantıyı ve erişimi geri çek'), 'hold', b) + '</section>';
+  }
+  if (rows.length > 10) {
+    const last = rows[9]!;
+    html += link(c, path + '?after=' + [last.state, last.proposed, last.id].join('/'), tr('Next', 'Sonraki'));
   }
   return page(c, a.portal, tr('Restricted access', 'Kısıtlı erişim'), html, a);
 }
@@ -175,10 +183,7 @@ export function restrictedRoutes(management: Hono, admin: Hono, store: Store) {
     const app = portal === 'management' ? management : admin;
     function user(c: Context, f?: URLSearchParams) {
       const a = account(c, store, portal, f);
-      check(
-        store.config.operations && !store.onHold() && (portal === 'management' || a.roles.includes('review')),
-        403
-      );
+      check(store.config.operations && !store.onHold() && (portal === 'management' || a.roles.includes('review')), 403);
       return a;
     }
     app.get(path, (c) => c.html(screen(c, store, user(c))));

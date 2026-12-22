@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { release } from './support/release.ts';
 import { acceptOwner } from '../src/release/admissions/entry.ts';
 import { fixture, reviewers, nonce, hidden } from './support/admissions.ts';
-import { day, minute } from '../src/release/core.ts';
+import { day, minute, origins, Store } from '../src/release/core.ts';
+import { portals } from '../src/release/app.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
 import type { Candidate } from '../src/release/admissions/proposal.ts';
 import { validateTerms } from '../src/release/operations/terms.ts';
+import { Continuity } from '../src/release/operations/continuity.ts';
 
 test('An application is resumed privately before workspace or trial creation', async (t) => {
   const { store, signIn } = release(t);
@@ -198,6 +203,109 @@ test('Returned work supersedes old authority. A private placement can be retried
   db.run("UPDATE admission_placement SET receipt='tampered'");
   assert.throws(() => validateAdmissions(db.raw, store.config.secret));
 });
+test('A failed independent trial write leaves the placement private and retryable', async (t) => {
+  const env = release(t, true);
+  const { store } = env;
+  const ledger = new Continuity(store, ':memory:', true);
+  t.after(() => ledger.db.close());
+  const app = await fixture(env);
+  await app.apply();
+  const { second, verify } = await reviewers(env, app);
+  const approve = await verify();
+  const workspace = path + '/workspace?id=' + app.id;
+  ledger.db.exec('PRAGMA query_only=ON');
+  assert.equal((await second.post(path, approve)).status, 503);
+  assert.equal(app.get().state, 'preparing');
+  assert.equal((await app.user.get(workspace)).status, 403);
+  for (const table of ['platforms', 'admission_workspace', 'trial_history', 'term_reminder'])
+    assert.equal(store.db.get('SELECT 1 FROM ' + table), undefined);
+  assert.equal(store.db.get("SELECT 1 FROM admission_notice WHERE kind='ready'"), undefined);
+  assert.equal(ledger.db.get('SELECT 1 FROM consumed'), undefined);
+  const pilot = await env.signIn('management', 'owner@one.test');
+  assert.equal((await pilot.get('/setup')).status, 403);
+  assert.equal((await pilot.post('/setup', { action: 'submit' })).status, 403);
+  assert.equal((await second.post('/reviews', { action: 'approve' })).status, 404);
+  ledger.db.exec('PRAGMA query_only=OFF');
+  env.advance(minute);
+  for (let i = 0; i < 2; i++) assert.equal((await second.post(path, approve)).status, 303);
+  assert.equal((await app.user.get(workspace)).status, 200);
+  assert.deepEqual(ledger.db.all('SELECT * FROM consumed'), store.db.all('SELECT * FROM trial_history'));
+  assert.equal(ledger.db.get<{ started: number }>('SELECT started FROM consumed')!.started, store.now);
+  validateAdmissions(store.db.raw, store.config.secret);
+  validateTerms(store.db.raw);
+});
+
+test('Only the witnessed placement can resume after the final writer commit is interrupted', async (t) => {
+  const env = release(t, true);
+  const { store } = env;
+  const ledger = new Continuity(store, ':memory:', true);
+  t.after(() => ledger.db.close());
+  const app = await fixture(env);
+  await app.apply();
+  const { second, verify } = await reviewers(env, app);
+  const approve = await verify();
+  const write = ledger.consume.bind(ledger);
+  const start = store.now;
+  const fault = t.mock.method(ledger, 'consume', (...args: Parameters<typeof write>) => {
+    write(...args);
+    throw new Error('Lost writer commit');
+  });
+  assert.equal((await second.post(path, approve)).status, 503);
+  fault.mock.restore();
+  assert.equal(app.get().state, 'preparing');
+  assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
+  assert.equal(ledger.db.get<{ started: number }>('SELECT started FROM consumed')!.started, start);
+  const { lineage, domain } = ledger.db.get<{ lineage: string; domain: string }>('SELECT * FROM consumed')!;
+  assert.throws(() => ledger.resume(domain, lineage, 'first', 'different-placement'));
+  env.advance(minute);
+  assert.equal((await second.post(path, approve)).status, 303);
+  assert.equal(app.get().state, 'ready');
+  assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
+  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+  assert.equal(store.db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
+  ledger.reconcile();
+  validateAdmissions(store.db.raw, store.config.secret);
+  validateTerms(store.db.raw);
+});
+
+test('A pre-approval checkpoint cannot restart a witnessed trial under a new reservation or product alias', async (t) => {
+  const env = release(t, true);
+  const { store } = env;
+  const dir = mkdtempSync(join(tmpdir(), 'uf-trial-'));
+  const file = join(dir, 'ledger.sqlite');
+  const snapshot = join(dir, 'before.sqlite');
+  const ledger = new Continuity(store, file, true);
+  t.after(() => {
+    ledger.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const app = await fixture(env);
+  await app.apply();
+  const { second, verify } = await reviewers(env, app);
+  const approve = await verify();
+  store.db.run('VACUUM INTO ?', [snapshot]);
+  assert.equal((await second.post(path, approve)).status, 303);
+  const original = ledger.db.get('SELECT * FROM consumed');
+  env.advance(minute);
+  const restored = new Store(snapshot, store.config, store.clock);
+  const witness = new Continuity(restored, file);
+  try {
+    assert.equal(witness.blocked('beta.example.com', 'other-lineage', 'first'), true);
+    const response = await portals(restored).admin.request(origins.admin + path, {
+      method: 'POST',
+      headers: { origin: origins.admin, cookie: second.token },
+      body: new URLSearchParams({ csrf: second.csrf, ...approve }),
+    });
+    assert.equal(response.status, 409);
+    assert.equal(restored.db.get('SELECT 1 FROM admission_workspace'), undefined);
+    assert.equal(restored.db.get('SELECT 1 FROM trial_history'), undefined);
+    assert.deepEqual(witness.db.all('SELECT * FROM consumed'), [original]);
+  } finally {
+    witness.db.close();
+    restored.db.close();
+  }
+});
+
 test('An expired or revoked reviewer cannot authorize the final activation', async (t) => {
   const env = release(t, true);
   const app = await fixture(env);

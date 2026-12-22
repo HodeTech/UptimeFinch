@@ -95,7 +95,7 @@ export function portals(store: Store, metrics?: Telemetry) {
       c.set('ufDiagnostics', true);
       await next();
     });
-  protect(management, 'management');
+  protect(management, 'management', store.config.operations && !!store.config.enterprise);
   if (store.config.operations) {
     for (const app of [management, admin])
       app.use('*', async (c, next) => {

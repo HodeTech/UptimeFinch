@@ -16,9 +16,35 @@ interface ExportRow {
   stale: string;
   keys: string;
 }
+export const exportLimit = 64;
+
+// Select a bounded range before loading any translations. Equal timestamps
+// are common on imports, so the public report ID breaks ties.
+export function exportRange(store: Store, a: Access, afterReport: string | null) {
+  const anchor = afterReport
+    ? store.db.get<{ published: number }>(
+        'SELECT published FROM current_archive WHERE page=? AND binding=? AND report=?',
+        [a.page, a.binding, afterReport]
+      )
+    : { published: -1 };
+  if (!anchor) return;
+  const rows = store.db.all<{ notice: number; published: number; report: string }>(
+    `SELECT notice,published,report FROM archive_report INDEXED BY archive_timeline
+     WHERE page=? AND binding=? AND removed IS NULL AND compacted IS NULL
+       AND (published,report)>(?,?) ORDER BY published,report LIMIT ?`,
+    [a.page, a.binding, anchor.published, afterReport ?? '', exportLimit + 1]
+  );
+  if (afterReport && !rows.length) return;
+  const more = rows.length > exportLimit;
+  if (more) rows.pop();
+  return { rows, next: more ? rows.at(-1)!.report : null };
+}
+
 // Allowlist approved public fields. Drafts, disabled languages, subscribers,
 // credentials, restricted pages and support records are outside this file.
-function render(store: Store, a: Access) {
+function render(store: Store, a: Access, afterReport: string | null) {
+  const range = exportRange(store, a, afterReport);
+  check(range, 409);
   const { languages, primary, host, plan } = a.settings;
   const services = a.catalog.map(({ publicKey, label }) => ({
     key: publicKey,
@@ -28,11 +54,12 @@ function render(store: Store, a: Access) {
   const history = store.db
     .all<ExportRow>(
       `SELECT a.report,a.revision,a.published,n.edited,n.kind,n.translations,n.stale,e.scope keys
- FROM current_archive a JOIN notices n ON n.page=a.page AND n.id=a.notice
- JOIN publication_event e ON e.page=a.page AND e.binding=a.binding AND e.eventId=a.notice
- WHERE a.page=? AND a.binding=? AND e.revision=(SELECT max(revision) FROM publication_event WHERE page=a.page AND eventId=a.notice)
- ORDER BY a.published,a.report`,
-      [a.page, a.binding]
+ FROM json_each(?) j CROSS JOIN current_archive a ON a.notice=j.value AND a.page=? AND a.binding=?
+ CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
+ CROSS JOIN publication_event e ON e.page=a.page AND e.binding=a.binding AND e.eventId=a.notice
+ WHERE e.revision=(SELECT max(revision) FROM publication_event WHERE page=a.page AND eventId=a.notice)
+ ORDER BY j.key`,
+      [JSON.stringify(range.rows.map((row) => row.notice)), a.page, a.binding]
     )
     .map(({ keys, translations, stale, ...row }) => {
       const blocked = JSON.parse(stale),
@@ -43,6 +70,7 @@ function render(store: Store, a: Access) {
         text: Object.fromEntries(languages.filter((l) => copy[l] && !blocked.includes(l)).map((l) => [l, copy[l]])),
       };
     });
+  check(history.length === range.rows.length, 409);
   return JSON.stringify({
     version: 1,
     host,
@@ -51,6 +79,7 @@ function render(store: Store, a: Access) {
     languages,
     brand: subscriberBrand(store, a.page),
     services,
+    ...(afterReport || range.next ? { range: { after: afterReport, next: range.next } } : {}),
     history,
   });
 }
@@ -62,6 +91,7 @@ export interface Grant {
   purpose: string;
   digest: string;
   context: string;
+  afterReport: string | null;
   created: number;
   expires: number;
   reviewer: string | null;
@@ -80,6 +110,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
     check(a.owner, 403);
     check(field(f, 'context') === a.context, 409);
     const purpose = oneLine(field(f, 'purpose'), 100);
+    const afterReport = field(f, 'afterReport') || null;
     const id = field(f, 'operation');
     check(/^[a-zA-Z0-9_-]{24}$/u.test(id), 400);
     const prior = db.get<Grant>('SELECT * FROM migration_export WHERE id=?', [id]);
@@ -88,14 +119,15 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
         prior.owner === actor.id &&
           prior.session === actor.sessionId &&
           prior.context === a.context &&
+          prior.afterReport === afterReport &&
           prior.purpose === purpose,
         409
       );
       return;
     }
     db.run(
-      `INSERT INTO migration_export(id,page,binding,owner,session,context,purpose,digest,created,expires)
- VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO migration_export(id,page,binding,owner,session,context,purpose,digest,afterReport,created,expires)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
       [
         id,
         page,
@@ -104,7 +136,8 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
         actor.sessionId!,
         a.context,
         purpose,
-        sha256Hex(render(store, a)),
+        sha256Hex(render(store, a, afterReport)),
+        afterReport,
         now,
         now + 15 * minute,
       ]
@@ -127,7 +160,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
   check(a.context === grant.context, 409);
   if (action === 'approve') {
     check(a.privacy && actor.id !== grant.owner, 403);
-    check(!grant.reviewer && sha256Hex(render(store, a)) === grant.digest, 409);
+    check(!grant.reviewer && sha256Hex(render(store, a, grant.afterReport)) === grant.digest, 409);
     db.run('UPDATE migration_export SET reviewer=?,reviewSession=?,approved=? WHERE id=?', [
       actor.id,
       actor.sessionId!,
@@ -149,7 +182,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
       teamRole(store, a.r.domain, grant.reviewer, 'privacy', page),
     403
   );
-  const file = render(store, a);
+  const file = render(store, a, grant.afterReport);
   check(sha256Hex(file) === grant.digest, 409);
   check(
     db.run('UPDATE migration_export SET redeemed=? WHERE id=? AND redeemed IS NULL AND revoked=0 AND expires>?', [

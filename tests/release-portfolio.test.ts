@@ -144,6 +144,24 @@ test('Grace is bounded by the latest proof, never creates new host authority and
   assert.equal(publishOne(store, dir), true);
   assert.equal(existsSync(file), false);
 });
+test('A pending DNS check cannot create authority at expiry or renew a lapsed proof during grace', async (t) => {
+  const { db, store, dir, advance, cap } = await fixture(t);
+  advance(15 * day - 1);
+  let checks = 0;
+  store.config.prove = async () => {
+    checks++;
+    advance(1);
+    return true;
+  };
+  for (const proof of [0, cap - day + 1]) {
+    db.run('UPDATE pages SET verified=?,checked=0,dirty=1', [proof]);
+    assert.equal(await refreshOne(store), 'idle');
+    assert.equal(db.get<{ verified: number }>('SELECT verified FROM pages')!.verified, proof);
+    assert.equal(publishOne(store, dir), true);
+    assert.equal(existsSync(join(dir, host + '.json')), false);
+  }
+  assert.equal(checks, 2);
+});
 test('Withdrawal survives an interrupted purge and restore to the checkpoint taken before the closure', async (t) => {
   const { owner, other, first, store, db, dir, ledger, ledgerPath } = await fixture(t);
   const file = join(dir, host + '.json');

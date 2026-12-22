@@ -22,10 +22,12 @@ import {
 import { archiveLimit } from '../reader-data/archive.ts';
 import { migrationAccess, type Access } from './access.ts';
 import { batchItems, history, preview, type Batch } from './history.ts';
-import { assess, fileAction, type Grant } from './export.ts';
+import { assess, exportLimit, exportRange, fileAction, type Grant } from './export.ts';
 
 const path = '/migration';
 const target = (id: string) => path + '?id=' + encodeURIComponent(id);
+const rangeTarget = (id: string, after: string | null) =>
+  target(id) + (after ? '&exportAfter=' + encodeURIComponent(after) : '');
 const stamp = (ms: number) => new Date(ms).toISOString();
 const fields = (a: Access) => hidden('id', a.page) + hidden('claim', a.alias);
 function list(c: Context, store: Store, user: Actor) {
@@ -259,6 +261,41 @@ function importer(c: Context, store: Store, user: Actor, a: Access) {
 function files(c: Context, store: Store, user: Actor, a: Access) {
   const tr = t(c),
     base = fields(a);
+  const after = c.req.query('exportAfter') || null;
+  const range = exportRange(store, a, after);
+  const first = link(c, target(a.page), tr('First file', 'İlk dosya'));
+  if (!range) {
+    c.status(409);
+    return (
+      '<p role="alert">' +
+      tr(
+        'This report range is no longer available. Start from the first file to review the current archive.',
+        'Bu kayıt aralığı artık kullanılamıyor. Güncel arşivi incelemek için ilk dosyadan başlayın.'
+      ) +
+      '</p>' +
+      first
+    );
+  }
+  const start = range.rows[0],
+    end = range.rows.at(-1);
+  const summary =
+    start && end
+      ? tr('Reports in this file', 'Bu dosyadaki kayıt sayısı') +
+        ' · ' +
+        range.rows.length +
+        ' · ' +
+        stamp(start.published) +
+        ' – ' +
+        stamp(end.published) +
+        '<br><code>' +
+        esc(start.report) +
+        '</code> – <code>' +
+        esc(end.report) +
+        '</code>'
+      : tr(
+          'No retained reports. This file includes settings and service keys.',
+          'Saklanan kayıt yok. Bu dosyada ayarlar ve hizmet anahtarları var.'
+        );
   const grants = store.db.all<Grant>(
     `SELECT * FROM migration_export WHERE page=? AND binding=? AND owner=? AND revoked=0 AND redeemed IS NULL AND expires>? ORDER BY created DESC,rowid DESC LIMIT 25`,
     [a.page, a.binding, a.r.owner, store.now]
@@ -284,6 +321,12 @@ function files(c: Context, store: Store, user: Actor, a: Access) {
           '<p>' +
           esc(g.purpose) +
           ' · ' +
+          link(
+            c,
+            rangeTarget(a.page, g.afterReport),
+            g.afterReport ? tr('After ', 'Şu kayıttan sonra ') + g.afterReport : tr('First file', 'İlk dosya')
+          ) +
+          ' · ' +
           (current
             ? g.reviewer
               ? tr('Approved', 'Onaylandı')
@@ -308,13 +351,23 @@ function files(c: Context, store: Store, user: Actor, a: Access) {
       'The owner can download approved page settings, service keys and retained reports as JSON after independent privacy review. Each request expires in 15 minutes. Keep the file private and delete it within 24 hours.',
       'Sayfa sahibi bağımsız gizlilik incelemesinden sonra onaylı ayarları, hizmet anahtarlarını ve saklanan kayıtları JSON olarak indirebilir. Talep 15 dakika geçerlidir. Dosyayı gizli tutun ve 24 saat içinde silin.'
     ) +
+    '</p><p>' +
+    tr(
+      `Each file contains up to ${exportLimit} reports, oldest first. Request and approve each file separately.`,
+      `Her dosyada en eskiden başlayarak en fazla ${exportLimit} kayıt bulunur. Her dosyayı ayrı ayrı isteyin ve onaylayın.`
+    ) +
+    '</p><p>' +
+    summary +
     '</p>' +
+    (after ? first + ' ' : '') +
+    (range.next ? link(c, rangeTarget(a.page, range.next), tr('Next file', 'Sonraki dosya')) : '') +
     (a.owner
       ? form(
           c,
           path,
           base +
             hidden('context', a.context) +
+            hidden('afterReport', after ?? '') +
             hidden('operation', randomToken(18)) +
             input('purpose', tr('Purpose', 'Amaç')) +
             button(tr('Request export', 'Dışa aktarma iste'), 'request'),
@@ -413,6 +466,7 @@ export function migrationRoutes(management: Hono, _admin: Hono, store: Store) {
       c.header('Content-Disposition', 'attachment; filename="public-history.json"');
       return c.body(response.file);
     }
-    return c.redirect(url(c, target(id) + (response.batch ? '&batch=' + response.batch : '')), 303);
+    const location = action === 'request' ? rangeTarget(id, field(f, 'afterReport')) : target(id);
+    return c.redirect(url(c, location + (response.batch ? '&batch=' + response.batch : '')), 303);
   });
 }

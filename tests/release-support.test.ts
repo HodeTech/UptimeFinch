@@ -216,6 +216,41 @@ test('Financial and privacy scopes require separate duties, revocation also canc
   db.run("UPDATE support_case SET category='privacy' WHERE id=?", [id]);
   assert.equal((await second.get(path)).status, 403);
 });
+test('The support form pairs each topic with an eligible scope and preserves drafts after a role change', async (t) => {
+  const { db, store, customer, other, send } = await setup(t);
+  const second = 'second.example.org';
+  db.run(
+    `INSERT INTO team_request VALUES('approved',?,'',0,?,'session',?,'subject','invite','["billing","support"]',NULL,
+   1,1,?,0,'accepted',?)`,
+    [second, other.principal, customer.principal, store.now + minute, store.now]
+  );
+  for (const role of ['billing', 'support'])
+    db.run("INSERT INTO team_grant VALUES(?,'',?,?,1,'approved')", [second, customer.principal, role]);
+  const form = await (await customer.get('/support')).text();
+  const topic = 'billing/' + second + '/';
+  assert.ok(form.includes('value="' + topic + '"'));
+  assert.ok(form.includes('value="service/' + domain + '/"'));
+  assert.ok(!form.includes('value="billing/' + domain + '/"'));
+  assert.ok(!form.includes('value="privacy/'));
+  const fields = { topic, message: opening.message, subject: opening.subject, locale: 'en', priority: 'normal' };
+  assert.equal((await send(customer, 'open', fields)).status, 303);
+  assert.equal((await send(customer, 'open', { ...opening, topic })).status, 400);
+  assert.ok(db.get("SELECT 1 FROM support_case WHERE domain=? AND category='billing'", [second]));
+  db.run("DELETE FROM team_grant WHERE domain=? AND role='billing'", [second]);
+  const response = await customer.post('/support?lang=tr', {
+    ...fields,
+    operation: randomToken(18),
+    action: 'open',
+    contact: 'old-contact-reference',
+    proof: 'old-secret-code',
+  });
+  assert.equal(response.status, 403);
+  const html = await response.text();
+  assert.match(html, /Geçerli bir konu seçin/u);
+  assert.ok(html.includes(opening.subject) && html.includes(opening.message));
+  assert.ok(!html.includes(topic) && !html.includes('old-contact-reference') && !html.includes('old-secret-code'));
+  assert.equal(db.all('SELECT 1 FROM support_case').length, 1);
+});
 test('Queue pages stay bounded across tied deadlines, filters and tenant boundaries', async (t) => {
   const { db, store, customer, other, first } = await setup(t);
   const ids = Array.from({ length: 2500 }, () => randomToken(18)).sort();

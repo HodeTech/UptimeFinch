@@ -10,6 +10,7 @@ import { SignedXml } from 'xml-crypto';
 import { release } from './support/release.ts';
 import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { minute, day, Store, origins } from '../src/release/core.ts';
+import { registerPool } from '../src/release/operations/terms.ts';
 import { restrictedReader } from '../src/release/restricted/routes.ts';
 import { acs, origin, entity } from '../src/release/restricted/federation.ts';
 import type { Binding, Download, Member } from '../src/release/restricted/policy.ts';
@@ -76,8 +77,10 @@ interface Options {
   role?: string;
   key?: string;
   expired?: boolean;
+  authenticated?: number;
+  context?: string;
 }
-function signed(b: Binding, request: string, options: Options) {
+function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Options) {
   const {
     issuer = b.issuer,
     destination = acs,
@@ -95,7 +98,7 @@ function signed(b: Binding, request: string, options: Options) {
  <saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">${subject}</saml:NameID>
  <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="${correlation}" Recipient="${recipient}" NotOnOrAfter="${expires}"/></saml:SubjectConfirmation></saml:Subject>
  <saml:Conditions NotBefore="${at}" NotOnOrAfter="${expires}"><saml:AudienceRestriction><saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>
- <saml:AuthnStatement AuthnInstant="${at}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
+ <saml:AuthnStatement AuthnInstant="${options.authenticated ? new Date(options.authenticated).toISOString() : at}"><saml:AuthnContext><saml:AuthnContextClassRef>${options.context ?? 'urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport'}</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
  <saml:AttributeStatement><saml:Attribute Name="ufRole"><saml:AttributeValue>${role}</saml:AttributeValue></saml:Attribute><saml:Attribute Name="email"><saml:AttributeValue>same@synthetic.test</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>`;
   const response = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_${randomToken()}" Version="2.0" IssueInstant="${at}" InResponseTo="${correlation}" Destination="${destination}">
  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${issuer}</saml:Issuer>
@@ -125,12 +128,7 @@ async function setup(t: TestContext) {
     ['example.com', owner.principal],
     ['example.org', other.principal],
   ] as const) {
-    db.run("INSERT INTO platforms VALUES(?,?,'scale',?,?)", [
-      domain,
-      id,
-      store.now + 15 * day,
-      store.now + 15 * day,
-    ]);
+    db.run("INSERT INTO platforms VALUES(?,?,'scale',?,?)", [domain, id, store.now + 15 * day, store.now + 15 * day]);
   }
   store.config.prove = async (domain, host, proof) =>
     host === 'status.' + domain &&
@@ -200,10 +198,7 @@ async function setup(t: TestContext) {
     return { cookie, csrf, html, answer };
   }
   async function allow(b: Binding, g: Member) {
-    assert.equal(
-      (await post(owner, 'request', { ...ref(b), member: g.id, purpose: 'Internal review' })).status,
-      303
-    );
+    assert.equal((await post(owner, 'request', { ...ref(b), member: g.id, purpose: 'Internal review' })).status, 303);
     const e = db.get<Download>('SELECT * FROM restricted_export WHERE member=? AND reviewer IS NULL', [g.id])!;
     assert.equal((await post(reviewer, 'allow', ref(e))).status, 303);
     return '/export/' + b.id + '/' + e.id;
@@ -364,6 +359,69 @@ test('ownership checks revalidate the prior session after asynchronous proof and
   assert.equal((await post(j.reviewer, 'approve', ref(b))).status, 409);
   assert.equal((await j.request('/signin/' + b.id)).status, 403);
 });
+test('Scale reserves each preparing or ready product once, even before its public opening', async (t) => {
+  const j = await setup(t);
+  const { db, store, owner } = j;
+  const now = store.now;
+  db.run("DELETE FROM admission_application WHERE owner=? AND state='draft'", [owner.principal]);
+  function product(i: number, state: 'preparing' | 'ready') {
+    const id = 'product' + i,
+      domain = i === 0 ? 'example.com' : id + '.example.com',
+      host = 'status.' + domain;
+    db.run(
+      `INSERT INTO admission_application(id,owner,origin,locale,plan,offer,state,version,candidate,domain,host,updated,proof)
+       VALUES(?,?,'self','en','scale','pilot',?,1,'{}',?,?,?,'proof')`,
+      [id, owner.principal, state, domain, host, now]
+    );
+    db.run("INSERT INTO admission_submission VALUES(?,1,'{}','digest',?,'terms',?)", [id, now, now]);
+    db.run(
+      `INSERT INTO admission_task(application,version,state,submitted,organization,reservation)
+       VALUES(?,1,?,?,'company',?)`,
+      [id, state, now, id]
+    );
+    if (state === 'preparing') return;
+    if (i)
+      db.run("INSERT INTO platforms VALUES(?,?,'scale',?,?)", [
+        domain,
+        owner.principal,
+        now + 15 * day,
+        now + 15 * day,
+      ]);
+    db.run('INSERT INTO trial_history VALUES(?,?,?)', [id, domain, now]);
+    registerPool(store, domain, 'company');
+    db.run(`INSERT INTO admission_workspace VALUES(?,?,?,?,'company',?,?,'{}','{}','digest','receipt',?,'proof')`, [
+      id,
+      id,
+      owner.principal,
+      domain,
+      id,
+      host,
+      now,
+    ]);
+    if (i < 9)
+      db.run(
+        `INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES(?,?,?,?,'{}','active','proof',?)`,
+        [id, owner.principal, domain, host, now]
+      );
+  }
+  for (let i = 0; i < 10; i++) product(i, 'ready');
+  assert.equal((await post(owner, 'propose', j.proposal())).status, 409);
+  assert.equal(db.get('SELECT 1 FROM restricted_binding'), undefined);
+  db.run("UPDATE platform_term SET retired=? WHERE domain='product9.example.com'", [now]);
+  const b = await j.propose();
+  const prove = store.config.prove!;
+  store.config.prove = async (...args) => {
+    product(10, 'preparing');
+    return prove(...args);
+  };
+  assert.equal((await post(j.reviewer, 'approve', ref(b))).status, 409);
+  assert.equal(db.get("SELECT 1 FROM restricted_binding WHERE state='active'"), undefined);
+  store.config.prove = prove;
+  db.run("UPDATE admission_task SET state='held' WHERE application='product10'");
+  await j.approve(b);
+  await j.approve(await j.propose());
+  assert.equal(db.all("SELECT id FROM restricted_binding WHERE state='active'").length, 1);
+});
 test('term, grant and session expiry, retirement, owner transfer and recovery close direct access', async (t) => {
   for (const reason of [
     'expiry',
@@ -385,8 +443,7 @@ test('term, grant and session expiry, retirement, owner transfer and recovery cl
     if (reason === 'idle') j.advance(15 * minute);
     if (reason === 'retirement')
       j.db.run("UPDATE platform_term SET retired=? WHERE domain='example.com'", [j.store.now]);
-    if (reason === 'transfer')
-      j.db.run("UPDATE platforms SET owner=? WHERE domain='example.com'", [j.other.principal]);
+    if (reason === 'transfer') j.db.run("UPDATE platforms SET owner=? WHERE domain='example.com'", [j.other.principal]);
     if (reason === 'recovery' || reason === 'suspension')
       j.db.run('UPDATE account_state SET status=? WHERE principal=?', [
         reason === 'recovery' ? 'recovery' : 'suspended',
@@ -396,8 +453,7 @@ test('term, grant and session expiry, retirement, owner transfer and recovery cl
     if (reason === 'store') closeRestricted(j.store);
     assert.equal((await j.request('/page/' + b.id, viewer.cookie)).status, 403, reason);
     assert.equal((await j.request('/attachment/' + b.id, viewer.cookie)).status, 403, reason);
-    if (reason !== 'idle' && reason !== 'grant')
-      assert.equal((await j.request('/signin/' + b.id)).status, 403, reason);
+    if (reason !== 'idle' && reason !== 'grant') assert.equal((await j.request('/signin/' + b.id)).status, 403, reason);
     if (reason === 'grant') assert.equal((await (await j.begin(b))()).status, 403);
     validateRestricted(j.db.raw);
   }
@@ -491,10 +547,7 @@ test('qualification opt-in, explicit Scale entitlement, isolated metadata and fr
   assert.equal((await restrictedReader(pilot.store).request(origin + '/signin/unavailable')).status, 403);
   const j = await setup(t);
   const fields = j.proposal();
-  assert.equal(
-    (await post(j.owner, 'propose', { ...fields, entry: 'https://one.example.com/signin' })).status,
-    422
-  );
+  assert.equal((await post(j.owner, 'propose', { ...fields, entry: 'https://one.example.com/signin' })).status, 422);
   assert.equal((await post(j.owner, 'propose', { ...fields, certificate: 'missing' })).status, 422);
   assert.equal((await post(j.owner, 'propose', { ...fields, evidence: '' })).status, 422);
   assert.equal((await post(j.other, 'propose', fields)).status, 403);
@@ -502,12 +555,131 @@ test('qualification opt-in, explicit Scale entitlement, isolated metadata and fr
   assert.equal((await post(j.owner, 'propose', fields)).status, 403);
   j.db.run("UPDATE platforms SET plan='scale' WHERE domain='example.com'");
   const b = await j.propose();
-  assert.equal(
-    (await post(j.reviewer, 'approve', { ...ref(b), digest: sha256Hex('another proposal') })).status,
-    409
-  );
+  assert.equal((await post(j.reviewer, 'approve', { ...ref(b), digest: sha256Hex('another proposal') })).status, 409);
   j.advance(5 * minute);
   assert.equal((await post(j.reviewer, 'approve', ref(b))).status, 401);
   assert.equal((await j.request('/signin/' + b.id)).status, 403);
   assert.equal(j.db.get("SELECT 1 FROM restricted_binding WHERE state='active'"), undefined);
+});
+
+test('private exports measure fresh assurance from the signed instant, not arrival', async (t) => {
+  const j = await setup(t);
+  const b = await j.approve(await j.propose());
+  const member = await j.grant(b);
+  const viewer = await j.login(b, { authenticated: j.store.now - 4 * minute });
+  const download = await j.allow(b, member);
+  j.advance(minute);
+  assert.equal((await j.request(download, viewer.cookie, { csrf: viewer.csrf })).status, 403);
+  assert.equal((await j.request('/page/' + b.id, viewer.cookie)).status, 200);
+});
+
+test('Scale staff SAML requires independent migration, MFA and a current customer role without any private page', async (t) => {
+  const { signIn, store, staff, advance } = release(t, true);
+  advance(Date.now() - store.now);
+  const { db } = store;
+  const domain = 'example.com';
+  const cfg = {
+    domain,
+    issuer: 'https://one.invalid/staff',
+    entry: 'https://one.invalid/signin',
+    certificate: one.certificate,
+    evidence: sha256Hex('approval'),
+    revision: 1,
+  };
+  store.config.enterprise = [cfg];
+  for (const s of staff) s.roles.push('custody');
+  const owner = await signIn('management', 'owner@one.test', 'scale');
+  const member = await signIn('management', 'other@one.test', 'scale');
+  const alice = await signIn('admin', 'alice@one.test');
+  const bo = await signIn('admin', 'bo@two.test');
+  const host = 'status.example.com';
+  store.config.hosts = [host];
+  db.run("INSERT INTO platforms VALUES(?,?,'scale',?,?)", [
+    domain,
+    owner.principal,
+    store.now + 15 * day,
+    store.now + 15 * day,
+  ]);
+  db.run(
+    "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated,verified,dirty) VALUES('staff',?,?,?,?,'active','proof',?,?,1)",
+    [
+      owner.principal,
+      domain,
+      host,
+      JSON.stringify({
+        version: 1,
+        host,
+        title: 'Status',
+        plan: 'scale',
+        color: 'forest',
+        languages: ['en'],
+        primary: 'en',
+        services: ['API'],
+      }),
+      store.now,
+      store.now,
+    ]
+  );
+  const migration = {
+    action: 'migrate',
+    target: member.principal,
+    evidence: sha256Hex('witnessed'),
+    subject: 'opaque-person',
+    organization: domain,
+  };
+  assert.equal((await alice.post('/account/custody', migration)).status, 403);
+  db.run("INSERT INTO members VALUES('staff',?,'viewer')", [member.principal]);
+  assert.equal((await alice.post('/account/custody', migration)).status, 303);
+  assert.equal(db.get('SELECT 1 FROM account_link'), undefined);
+  assert.equal((await bo.post('/account/custody', migration)).status, 303);
+  assert.equal((await member.get('/account')).status, 401);
+  const { management, admin } = portals(store);
+  const base = origins.management;
+  async function start(options: Options = {}) {
+    const res = await management.request(base + '/sso/start?domain=' + domain, {
+      headers: { 'x-real-ip': '192.0.2.3' },
+    });
+    assert.equal(res.status, 303);
+    const target = new URL(res.headers.get('location')!);
+    const xml = inflateRawSync(Buffer.from(target.searchParams.get('SAMLRequest')!, 'base64')).toString();
+    const request = xml.match(/\bID="([^"]+)"/u)![1]!;
+    const cookie = res.headers.get('set-cookie')!.split(';')[0]!;
+    const response = signed({ ...cfg, id: domain }, request, {
+      role: 'staff',
+      context: 'https://refeds.org/profile/mfa',
+      destination: base + '/sso/acs',
+      recipient: base + '/sso/acs',
+      audience: base + '/sso/sp/' + domain,
+      ...options,
+    });
+    return () =>
+      management.request(base + '/sso/acs', {
+        method: 'POST',
+        headers: { cookie, origin: target.origin, 'x-real-ip': '192.0.2.3' },
+        body: new URLSearchParams({ RelayState: target.searchParams.get('RelayState')!, SAMLResponse: response }),
+      });
+  }
+  for (const opts of [{ role: 'viewer' }, { context: 'password' }, { subject: 'other' }, { recipient: acs }]) {
+    const post = await start(opts);
+    assert.equal((await post()).status, 403);
+  }
+  const post = await start();
+  const answer = await post();
+  assert.equal(answer.status, 200);
+  const token = answer.headers
+    .getSetCookie()
+    .find((x) => x.startsWith('__Host-uf-session='))!
+    .split(';')[0]!;
+  const account = () => management.request(base + '/account', { headers: { cookie: token } });
+  assert.equal((await post()).status, 403);
+  assert.equal((await account()).status, 200);
+  assert.equal((await admin.request(origins.admin + '/account', { headers: { cookie: token } })).status, 401);
+  assert.equal(db.get('SELECT 1 FROM restricted_grant'), undefined);
+  const stale = await start();
+  cfg.revision++;
+  assert.equal((await stale()).status, 403);
+  assert.equal((await account()).status, 401);
+  cfg.revision--;
+  db.run('DELETE FROM members');
+  assert.equal((await account()).status, 401);
 });

@@ -279,9 +279,9 @@ export function registrations(
 // authorize slots that started between expiry and confirmation.
 export function renewalGap(store: Store, page: string) {
   return store.db.get<{ start: number; end: number }>(
-    `SELECT a.trialEnd AS start,g.at AS end FROM pages p
+    `SELECT x.basis AS start,g.at AS end FROM pages p
      JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
-     JOIN grants g ON g.domain=a.domain WHERE p.id=? AND g.at>a.trialEnd`,
+     JOIN grants g ON g.domain=a.domain JOIN grant_attribution x ON x.domain=g.domain WHERE p.id=? AND g.at>x.basis`,
     [page]
   );
 }

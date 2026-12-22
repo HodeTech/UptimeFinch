@@ -30,6 +30,26 @@ export function supportRoutes(management: Hono, admin: Hono, store: Store) {
         return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')), 303);
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
+        if (error.status === 403 && portal === 'management' && field(fields, 'action') === 'open') {
+          const tr = t(c);
+          const warning =
+            '<p role="alert" tabindex="-1" autofocus>' +
+            tr(
+              'Check the platform, topic and any inquiry receipt. Choose an available topic and re-enter any linking code.',
+              'Platformu, konuyu ve varsa ileti referansını kontrol edin. Geçerli bir konu seçin ve varsa bağlantı kodunu yeniden girin.'
+            ) +
+            '</p>';
+          return c.html(
+            page(
+              c,
+              portal,
+              tr('Check your case', 'Talebinizi kontrol edin'),
+              warning + queue(c, store, user, fields),
+              user
+            ),
+            403
+          );
+        }
         if ((error.status === 409 || error.status === 403) && portal === 'admin' && user.roles.includes('support')) {
           const tr = t(c);
           const warning =

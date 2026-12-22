@@ -46,7 +46,7 @@ function names(c: Context) {
   };
 }
 function select(name: string, label: string, options: string[][], value = '') {
-  return `<label>${esc(label)}<select name="${name}">${options
+  return `<label>${esc(label)}<select name="${name}"${name === 'topic' ? ' required' : ''}>${options
     .map(([id, text]) => `<option value="${esc(id!)}"${value === id ? ' selected' : ''}>${esc(text!)}</option>`)
     .join('')}</select></label>`;
 }
@@ -77,18 +77,12 @@ function compose(c: Context, store: Store, user: Actor, draft?: URLSearchParams)
       `<p>${tr('For questions before approval, open your application.', 'Onay öncesi sorular için başvurunuzu açın.')}</p>` +
       link(c, '/applications', tr('Applications', 'Başvurular'))
     );
-  const allowed = new Set(
-    store.db
-      .all<{ role: string }>(
-        `SELECT DISTINCT role FROM team_grant WHERE principal=?
-  AND role IN ('privacy','billing')`,
-        [user.id]
-      )
-      .map((r) => r.role)
+  const options = domains.flatMap((d) =>
+    categories
+      .filter((k) => (k !== 'billing' && k !== 'privacy') || d[k])
+      .map((k) => [k + '/' + d.domain + '/' + d.page, (d.host ?? d.domain) + ' · ' + labels[k]])
   );
-  const options = categories
-    .filter((k) => (k !== 'billing' && k !== 'privacy') || allowed.has(k))
-    .map((k) => [k, labels[k]]);
+  const selection = draft?.get('topic') ?? (draft ? draft.get('category') + '/' + draft.get('scope') : '');
   const title = tr('Open a case', 'Destek talebi oluştur');
   return (
     `<section><h2>${title}</h2><p>${tr(
@@ -99,12 +93,11 @@ function compose(c: Context, store: Store, user: Actor, draft?: URLSearchParams)
       c,
       user,
       select(
-        'scope',
-        tr('Platform or page', 'Platform veya sayfa'),
-        domains.map((d) => [d.domain + '/' + d.page, d.domain + (d.page ? ' · ' + d.page : '')]),
-        draft?.get('scope') ?? ''
+        'topic',
+        tr('Platform or page and topic', 'Platform veya sayfa ve konu'),
+        [['', tr('Choose where to open the case', 'Talep için bir konu ve kapsam seçin')], ...options],
+        selection
       ) +
-        select('category', tr('Topic', 'Konu'), options, draft?.get('category') ?? '') +
         select(
           'priority',
           tr('Impact', 'Etki'),

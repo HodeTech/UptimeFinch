@@ -23,7 +23,8 @@ const staff = {
 };
 const children = [];
 let logs = '';
-for (const name of ['control', 'state', 'public', 'writer', 'reader', 'ledger', 'private']) mkdirSync(dir + '/' + name);
+for (const name of ['control', 'state', 'public', 'writer', 'reader', 'ledger', 'private'])
+  mkdirSync(dir + '/' + name, { mode: 0o700 });
 writeFileSync(
   dir + '/private/production.json',
   JSON.stringify({
@@ -85,7 +86,7 @@ async function start(name, disposable = false) {
     ['--enable-source-maps', '--import', dir + '/provider.mjs', root + '/' + name + '.mjs'],
     {
       env: {
-        ...(disposable ? { UF_DISPOSABLE: '1', UF_CUSTOMER_LEDGER: dir+'/ledger' } : {}),
+        ...(disposable ? { UF_DISPOSABLE: '1', UF_CUSTOMER_LEDGER: dir + '/ledger' } : {}),
         RUNTIME_DIRECTORY: dir + '/' + name,
         CREDENTIALS_DIRECTORY: dir + (name === 'writer' ? '/private' : ''),
         UF_PUBLIC: dir + '/public',
@@ -155,7 +156,8 @@ try {
     dir + '/public/status.example.com.json',
     JSON.stringify({
       host: 'status.example.com',
-      title: 'Independent',version:1,
+      title: 'Independent',
+      version: 1,
       color: 'forest',
       primary: 'de',
       languages: ['de'],
@@ -229,13 +231,17 @@ try {
   const pilot = readFileSync(settingsPath, 'utf8');
   writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(pilot), operations: true }));
   rmSync(dir + '/state/sending');
+  await assert.rejects(() => start('writer', true));
+  assert.ok(!existsSync(dir + '/ledger/continuity.sqlite'));
+  writeFileSync(dir + '/control/initialize-customer-ledger', '');
   await start('writer', true);
+  rmSync(dir + '/control/initialize-customer-ledger');
   const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
   assert.equal(admission.status, 200);
   const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
   const access = fixture.prepare('SELECT code FROM inbox WHERE recipient=? AND expires>?');
-  for (let n = 0; n < 100 && !access.get('applicant@example.test',Date.now()); n++) await wait(30);
-  assert.ok(/^\d{8}$/u.test(access.get('applicant@example.test',Date.now())?.code));
+  for (let n = 0; n < 100 && !access.get('applicant@example.test', Date.now()); n++) await wait(30);
+  assert.ok(/^\d{8}$/u.test(access.get('applicant@example.test', Date.now())?.code));
   fixture.close();
   assert.ok(!existsSync(dir + '/state/sending'));
   await stop(children.at(-1));
