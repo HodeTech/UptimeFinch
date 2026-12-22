@@ -4,7 +4,7 @@
 
 **Outcome.** Operators see a reproducible signal, a distinct investigation and the limits of the evidence. Visitors can distinguish a measured disruption, a manual announcement and a gap. A public client can read the same approved state and track corrections.
 
-**Complete · 6/6 · 22 December 2026 UTC · `development` at `80de2fa`.** [Reviews and verification](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Polling contract](../reference/public-updates.md). All six outcomes passed with synthetic inputs. External producer qualification, live observers, R14 and sender activation remain separate decisions.
+**Complete · 6/6 · 22 December 2026 UTC · `development` at `80de2fa`.** [Reviews and verification](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Polling contract](../reference/public-updates.md). All six outcomes passed with synthetic inputs. See the [PR 4 follow-up](../evidence/pr-4-remediation.md) for subsequent checks. External producer qualification, live observers, R14 and sender activation remain separate decisions.
 
 Use [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers and [F01-04](phase01-subscriptions-and-notifications.md#f01-04--freeze-the-audience-and-run-the-delivery-worker) delivery rules. Work on source contracts and deterministic evaluation can start in parallel. The [M1 implementation](../../src/domain/m1), [intake](../../src/services/intake.ts), [evaluator](../../src/services/evaluator.ts) and [history](../../src/services/history.ts) are reference behavior. At the starting revision `91a680b`, the manual activity strip supplied no measured minutes.
 
@@ -65,7 +65,7 @@ Deduplicate by source, slot and revision. Acknowledge after durability. Bound qu
 
 Select the highest eligible revision at each inclusive cutoff. Apply graph inheritance before live confirmation. Retain separate direct and inherited timestamps. The first raw down displays degraded, the second consecutive down confirms down. Unknown interrupts streaks. Roll up displayed children once. Keep the raw minute counts independent of the display latch. Compare exact fractions before formatting to three decimal places, half up. Track E expected, D down, G degraded, H healthy, U unknown and K = E − U. Coverage = 100K/E. Availability = 100(K − D)/K. E=0 means outside the period. K=0 with E>0 means unknown availability.
 
-Pin mapping, source and method per UTC minute. Implement the [measurement rules](../reference/measurement.md) for two votes, traffic sample thresholds, dependency propagation, display latches, the 120-second admission cutoff and 24-hour revision window. Persist the evaluation cursor and result atomically. Keep observed and revised editions, counts, gaps, union of overlapping failures and coverage. Apply the same rules to scheduled maintenance. Preserve late corrections without replaying public messages.
+Pin mapping, source and method per UTC minute. Implement the [measurement rules](../reference/measurement.md) for two votes, traffic sample thresholds, dependency propagation, display latches, the 120-second admission cutoff and 24-hour revision window. Persist the evaluation cursor and result atomically. Keep observed and revised editions, counts, gaps, union of overlapping failures and coverage. Keep all minutes in M1 even during maintenance. Phase 02 has no schedule-based exclusions. Scheduling and lifecycle commands belong to [F03-05](phase03-branding-and-publishing.md). Preserve late corrections without replaying public messages.
 
 Recompute [worked vectors](../reference/examples.md) independently through day and month boundaries. Two failed locations produce raw down, a pass plus a missing vote gives unknown, and recovery requires three clean minutes. A failing family with a healthy gateway must leave unrelated families unchanged. Verify low volume, empty sets, saturation, dependency overlap and an interrupted replay. Keep public percentages off pending the [numeric approval](../decisions/07-public-numeric-approval.md) and required coverage.
 
@@ -117,24 +117,9 @@ Prove one client can resume after a missed page, reconcile an edit and remove a 
 
 **Verification case.** Fetch through sequence 40, correct the report at 41 and withdraw it at 42. Resume from 40. Discard superseded text across every page, replay the removal and advance through 42 without exposing the withdrawn body. A new host generation cannot use the old cursor or get 304 from its validator. Test no-store missing projections, private hosts, unavailable translations and stale conditional requests.
 
-### Proposed feed example
+### Feed example
 
-For a Team page, a successful `GET /v1/updates?lang=tr&after=cursor-forty` can carry the following redacted result when a correction at 41 has already been withdrawn. Sequence gaps are legal. Never render the withdrawn correction by replaying an older cursor.
-
-```json
-{
-  "version": "1.0",
-  "locale": "tr",
-  "through": 42,
-  "events": [
-    {"sequence": 42, "report": "report-web", "revision": 3, "action": "remove"}
-  ],
-  "next": "cursor-forty-two",
-  "more": false
-}
-```
-
-For `publish` and `correct` include the approved same-host path, UTC publication time and event ID. Use (binding, sequence) to deduplicate all actions. For `remove` delete the local report and every cached revision. Keep polling from `next` after the indicated interval. Honor `Retry-After` on throttling. Publish the initial snapshot, resync and error fixtures with the consumer before enabling this proposed format.
+Use the [executable replacement and change examples](../reference/public-updates.md#replacement-and-changes). A client restarting at 40 sees the identifier-only removal at 42. It must erase cached text and advance even though 41 is absent. The [consumer test](../../tests/release-contract-docs.test.ts) also resumes at 41.
 
 ## Compatibility and reference results
 

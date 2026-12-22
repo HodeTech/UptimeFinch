@@ -2,7 +2,7 @@
 
 > Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
 
-**Started 21 December 2026 UTC on `development` at `c69a39b`.** [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
+**Started 20 December 2026 UTC on `development` at `c69a39b`.** [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
 
 ## Current review
 
@@ -29,7 +29,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Keep the private installation on its existing revision until the release owner approves a qualified build. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) independently of [F02-01](../roadmap/phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources). The entries below preserve the evidence recorded at each step.
+Keep the private installation on its existing revision until the release owner approves a qualified build. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) independently of the [Phase 02 local package](phase02-monitoring.md) and [F03-01](../roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding). The entries below preserve the evidence recorded at each step.
 
 ## S1 working record
 

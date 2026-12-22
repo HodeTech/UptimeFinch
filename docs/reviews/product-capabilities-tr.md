@@ -2,6 +2,19 @@
 
 **22 Aralık 2026 · `development` · [Faz 02 doğrulaması](../evidence/phase02-monitoring.md).** Altı geliştirme işi yerel pakette tamamlandı. Kaynak seçimi ile JSON içe aktarma aynı denetimlerden geçiyor. Ekipler iki bölgeden gelen ölçümleri, veri boşluklarını ve özel inceleme kayıtlarını görebiliyor. Ziyaretçiler hizmete ve tarihe göre geçmişi inceleyebiliyor. [Durum API’si ve güncelleme akışı](../reference/public-updates.md) sentetik verilerle sınandı. Canlı ölçüm, dış istemci kabulü ve sunucuya kurulum bekliyor. Aşağıdaki Master ve özel kurulum kayıtları kendi sürümlerini anlatıyor.
 
+## Faz 02 · Yerel geliştirme paketi
+
+| Alan | `development` üzerinde doğrulanan kapsam |
+| --- | --- |
+| Ölçüm | İki bölgeden sentetik HTTP sonuçları ve toplu trafik ölçümleri. Canlı hedeflere istek gönderilmiyor. |
+| İnceleme | Görevli ekibe özel kayıtlar, bağlantılı vakalar ve iki kişinin onayı. Otomatik müşteri bildirimi kapalı. |
+| Geçmiş | 90 günlük ölçüm, hizmet ve tarih süzgeçleri, eksik dakika sayısı ve kaldırılmış hizmet açıklaması. Son 30 duyurudan bağımsız olarak arşivde en fazla 512 kayıt. |
+| API | Tüm paketlerde İngilizce ve Türkçe güncel durum. Team ve Scale paketlerinde etkin dillerde değişiklik akışı. Dış istemci kabulü bekliyor. |
+
+[PR 4 incelemesi ve testleri](../evidence/pr-4-remediation.md) yerel sürümle sınırlı. Aşağıdaki fiyat ve yetenek tabloları Master ve son özel kurulum için geçerlidir.
+
+## Master ve özel kurulum
+
 **22 Aralık 2026 · Master `d42c9f1` · [PR #3 ve doğrulama sonuçları](../evidence/pr-3-remediation.md#merge-and-verification)**
 
 [Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
@@ -12,7 +25,7 @@ Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet du
 
 Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`. PR #3 birleştirildiğinde dağıtım yapılmadı. Tablolardaki yetenekler canlı müşteri ortamında ayrıca doğrulanmalı.
 
-## Fiyat ekranında bugün gösterilebilecekler
+## Master · Fiyat ekranında bugün gösterilebilecekler
 
 | Tek platform alan adı için kapasite | Launch | Team | Scale |
 | --- | ---: | ---: | ---: |
@@ -30,7 +43,7 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 [Site fiyatları](../../website/offers.mjs) · [Paket hesaplayıcı](../../website/pricing.mjs) · [Uygulama sınırları](../../src/domain/plans.ts) · [Sayfa ve ekip yönetimi](../../src/release/workspaces.ts)
 
-## Referans görseldeki diğer satırlar
+## Master · Referans görseldeki diğer satırlar
 
 Önceki ticari önerinin güncel karşılığı [paket tablosunda](../../website/offers.mjs) yer alıyor. Aşağıdaki sayıların bir bölümü yapılandırmada tanımlı. Müşterinin kullanabildiği kapasiteyi yalnızca çalışan akış ve uygulanmış sınır birlikte olduğunda tanıtmalıyız.
 
@@ -49,7 +62,7 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 [İki müşterili provada](../evidence/phase01-subscriptions.md) yalnızca Web hizmetine abone olan ziyaretçiye, sadece API’yi etkileyen duyuru gönderilmedi. Gerçek alıcılara bildirim gönderimi, bağımsız yedek duyuru sayfası ve ileri tarihli bakım otomasyonu henüz devrede değil. Müşteri özel sayfası, kurumsal tek oturum açma ve denetim kaydı dışa aktarımı sözleşmeyle satılabilir durumda değil.
 
-## Müşteri yolculuğu ve sınırlar
+## Master · Müşteri yolculuğu ve sınırlar
 
 | Alan | Bugün yapılabilenler | Gereken ek işler |
 | --- | --- | --- |

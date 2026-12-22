@@ -1,0 +1,42 @@
+# PR 4 · Monitoring, history and polling follow-up
+
+**22 December 2026 UTC · [PR 4](https://github.com/HodeTech/UptimeFinch/pull/4) · development into Master · Open.** The three supplied reviews cover the [two Phase 02 deliveries](phase02-monitoring.md#scope-and-reviews) and the documentation at `51197e5`. Repeated findings share one decision below. [ADR-16](../decisions/16-monitoring-and-reader.md#pr-4-review--22-december-2026-utc) stays proposed for isolated use.
+
+## Review trail
+
+- The original [GitHub validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51002115772) passed. The [SonarCloud gate](https://github.com/HodeTech/UptimeFinch/runs/157458542510) failed with reliability and security ratings of D. The two blocking rules concerned explicit string ordering in the source policy and temporary directory selection in the monitoring rehearsal. The follow-up uses a deterministic identifier comparator and the runtime temporary directory. No analysis exclusions or gate changes were made.
+- Review of the reports and implementation covered the reader, source and case management, observation transport, publication, withdrawal and recovery. `4ca9b95` contains the initial corrections and regressions. A new offline validation step rejected an invalid synthetic management factor. `86f67f1` uses the same factor encoder as the application in the disposable test.
+- Fresh archive and measurement reviews of `4ca9b95` reproduced defects at UTC midnight, interrupted first exposure, removal of a measured service before evaluation and expiry of an upstream dependency before case closure. `d6fbd98` also covers unchanged event IDs, incorrect publication times, the distinction between eviction and correction, whole-second probe eligibility and the minute cleanup alarm. These were agent reviews. Owner acceptance remains open.
+- For the current commit see [PR checks](https://github.com/HodeTech/UptimeFinch/pull/4/checks). A previous green build or a successful local rehearsal cannot establish the latest hosted gate result.
+
+## Findings and decisions
+
+| Review references | Decision and verification |
+| --- | --- |
+| K1–K2, M2, B1, B10, B15, S1, S6–7 | [Cases](../../tests/release-cases.test.ts) record scope loss independently from recovery, deduplicate missing runners, link specific editions within a binding and preserve an eligible two-person dismissal across unchanged evidence. [Evaluation](../../tests/release-evaluate.test.ts) respects suspended scopes, historical service boundaries, reactivation and sealed revisions. Expired contracts stop accruing new work. |
+| K3, S8, B4–5 | [Editorial tests](../../tests/release-archive.test.ts) and [projection tests](../../tests/release-projection.test.ts) cover explicit review of enabled translations, late withdrawal, a cold unpaired journal, per-sequence exposure times, reauthorization after interruption and lost root files. The current owner or editor can remove a report after host or contract expiry without regaining publication rights. |
+| B2–3, M3–4, S9, S11–14 | [Observers](../../tests/release-observer.test.ts) and [intake](../../tests/release-intake.test.ts) exercise a continuous overlapping rotation, a real gap, 401 retry, missing grants, clock changes, lane fairness, start and timeout boundaries, active claims and cleanup beyond pinned rows. A new grant partway through a second leaves the slot available for the next representable start within the original window. |
+| B8–9, B14, S2–5 | [Source changes](../../tests/release-sources.test.ts) use one proof clock, an independent recent reviewer, reasoned holds and fresh projection after a failed cutover. Authenticated forms have separate rolling limits and accessible validation. A reduced inventory can recover from a lower quota. Templates use synthetic identifiers. The approval preview identifies the actual approved scope. |
+| M1, M5, B6–7, R1–9, R16–18 | [Reader and consumer](../../tests/release-api.test.ts) distinguish retry, reset and scope loss. The [wire contract](../reference/public-updates.md) covers distinct locales, conditional GET, freshness, status fields, partial replacement, capacity eviction, removal, re-entry, retention revisions and deadlines across midnight. The reader rechecks the root once on concurrent block removal. Old blocks are still removed promptly. |
+| R10–15, S10 | [History](../../tests/release-history.test.ts) separates gaps from known severity, exposes filters and dates, retains open impact links, localizes errors and explains retired contributions to daily totals. Removed service names and keys do not return to the current roster. |
+| B11–13, B16, D1–3 | [Recovery](../../infra/release/check-recovery.sh) exercises populated monitoring state, quarantine, rejection, hold and reproof. [Host verification](../../infra/release/check-edge.sh) checks the bundle and journal before restored tools run. [Pinned migrations](../../tests/release-contract-docs.test.ts) cover platform v6–9 and independent journal v2–3. [Retention](../architecture/data.md#release-store--phase-02) has bounded batches and separate receipt and minute lag gauges. |
+| C1–10 and evidence clarifications | [Inventory](../reviews/product-capabilities-tr.md), [phase record](phase02-monitoring.md), [source draft](../reference/onboarding-manifest.md#existing-page-source-draft) and [upgrade procedure](../runbooks/cx33-production.md#monitoring-checkpoint-compatibility) separate implementation, rehearsal and external approval. The Turkish inventory keeps its intended audience. The public examples have one executable source. |
+
+The first attachment's individual code comments are covered by the same changes. The short-signature exception claim was not reproduced. Malformed cursors are rejected before comparison and the client receives 410. An approved correction outside the editorial window does not redate an archived report. Active impact keeps its independent link. Extended scheduling is tracked under [F03-05](../roadmap/phase03-branding-and-publishing.md#f03-05--schedule-maintenance).
+
+## Local verification
+
+All datasets and identities were synthetic. No external product endpoint was contacted by the probes.
+
+| Exercise | Observed result |
+| --- | --- |
+| `npm run check` and `npm run coverage` at `d6fbd98` | Type checking and lint passed. 473 tests passed. LCOV mapped 35,094 of 37,053 lines in 154 loaded source files. The separate packaged processes are exercised in Docker. |
+| `npm run test:month` | The separate 43,200-minute UTC month passed with overlapping and independent outages, gaps and an accepted late correction. A focused leap-day test also covers dependent corrections. |
+| `npm run bench:archive` | In a local run during remediation, 10,000 synthetic incidents each covered 50 services. Thirty indexed reads per binding returned 30 versus zero messages. The middle samples were 0.971 ms before and 0.142 ms after rebinding. This excludes setup and is not a production latency target. |
+| `npm run check:release`, `npm run check:ui` and website tests | 101 automated accessibility scans, English and Turkish journeys and 15 site tests passed. The release check includes all 18 static pages at 320 and 1280 CSS pixels with 100% and 200% text. It also exercises narrow and enlarged views for selected source, case and history screens. |
+| `npm run build:production` and `bash infra/release/verify.sh` at `86f67f1` | Network-isolated package passed three monitored tenants, current and changed readbacks, independent removal, recovery and activation checks. The validator accepted the paired checkpoint and rejected an invalid producer audience. A changed executable, journal mismatch, link and extra file each prevented acceptance. |
+| `shellcheck infra/release/*.sh infra/hetzner/*.sh` | Passed locally. |
+
+## Limits
+
+A disposable Unix socket with asserted headers does not qualify a trusted external peer. Live transport still requires verified peer identity, independent regional operations, enforced public destination policy at connection time, no redirects and a tested egress boundary. Offline validators inspect retained evidence for correctness. Full production-volume recovery time has not been established. Public uptime percentages, a named R14 consumer, hosted journal transition, real notifications and deployment remain outside this run. The [HodeMail hold](../integrations/hodemail.md) continues.

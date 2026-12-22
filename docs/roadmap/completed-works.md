@@ -6,9 +6,9 @@
 
 ## Phase 02 · 22 December 2026
 
-[Two delivery reviews per step, fixes and local results](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). Verified on `development` from `91a680b` through `80de2fa`. PR and hosted acceptance remain separate.
+[Two delivery reviews per step, fixes and local results](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). Verified on `development` from `91a680b` through `80de2fa`. The table records the second review of each delivery. Both were tested together through `80de2fa` and again with the [PR 4 corrections](../evidence/pr-4-remediation.md). PR and hosted acceptance remain separate.
 
-| Task | Result | Reviewed through |
+| Task | Result | Original delivery review |
 | --- | --- | --- |
 | F02-01 | Scoped registration, diagnostics and approved minute cutover | `c7652a3` |
 | F02-02 | Two synthetic regional paths, authenticated intake, replay and isolation | `c7652a3` |

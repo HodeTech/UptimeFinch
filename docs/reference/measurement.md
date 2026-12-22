@@ -2,7 +2,9 @@
 
 **For implementers and reliability reviewers · Proposed.** How do two readers reproduce the same month? Compute one raw classification per scoped UTC minute. Count that minute once. Confirm transitions separately for the live display. Preserve unknowns and the method revision. Next [worked vectors](examples.md) and [event format](contracts.md).
 
-The [phase 02 full-month exercise](../evidence/phase02-monitoring.md#full-month) compares original and revised November UTC editions in the release store. The [reader](public-updates.md#current-state) recomputes expiry and rollup without querying the writer. Public numeric approval remains separate.
+**22 December 2026 UTC · Reliability.** The [phase 02 full-month exercise](../evidence/phase02-monitoring.md#full-month) compares original and revised November UTC editions in the release store. The [reader](public-updates.md#current-state) recomputes expiry and rollup without querying the writer. Public numeric approval remains separate.
+
+[Release measurements](../evidence/pr-4-remediation.md) use continuous producer grants from observation time. A gap cannot be healed by a later credential. Stopped or quarantined sources supply no new evidence. A day shows the worst known state with an independent gap indicator and, when available, the count of unknown minutes. A page day can include a service that has since been removed. Its original measurements stay in the aggregate. No availability percentage is published.
 
 ## What each source can prove
 

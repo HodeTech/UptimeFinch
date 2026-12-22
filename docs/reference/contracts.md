@@ -67,6 +67,8 @@ Commit event, key digest and pending evaluation cursor together. Reply 202 `{"id
 
 ## Public read
 
+**22 December 2026 UTC · [Release subset](public-updates.md).** The local package serves status on all offers with complete English and Turkish copies. Current manual incident, maintenance and resolution use `investigating`, `active` and `resolved`. The extended lifecycle and optional scheduling fields below apply only to publishers with that workflow. The separate [Team and Scale feed](public-updates.md#replacement-and-changes) supports all enabled visitor languages. It carries approved references and removals. The [retry contract](public-updates.md#expiry-and-retry) covers JSON fallback, scope loss and cursor replacement.
+
 Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and the effective representation after freshness checks. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Page-wide expiry uses no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
 
 ```json

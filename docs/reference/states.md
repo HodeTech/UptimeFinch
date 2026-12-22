@@ -2,7 +2,9 @@
 
 **For responders and implementers.** When should a failed check notify a person? Separate the [measured display](measurement.md), internal case, approved report and planned work. Only approved public revisions enter [delivery](delivery.md).
 
-The [packaged rehearsal](../evidence/phase02-monitoring.md#observed-results) routes case alerts to the domain-scoped duty inbox. Acknowledgement, escalation, clean evidence and draft preparation stay private. A separate approved editorial action controls publication. External paging and customer delivery remain unqualified.
+**22 December 2026 UTC · Operations.** The [packaged rehearsal](../evidence/phase02-monitoring.md#observed-results) routes case alerts to the domain-scoped duty inbox. Acknowledgement, escalation, clean evidence and draft preparation stay private. A separate approved editorial action controls publication. External paging and customer delivery remain unqualified.
+
+[PR 4 decisions](../evidence/pr-4-remediation.md) distinguish recovery, a two-person dismissal and administrative closure when scope ends. Link cases only within the same binding and active case editions. A new edition needs a new link. The second reviewer has 30 minutes while material evidence remains unchanged. Each monitored domain needs two distinct operations identities in the packaged configuration. A primary correction requires the editor to replace or explicitly confirm unchanged enabled translations. Later activation of a withheld language requires review.
 
 ## Evidence and response
 
