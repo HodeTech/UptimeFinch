@@ -123,8 +123,40 @@ python3 -I /fixture/check-admin.py </tmp/edge.json
 python3 -I - <<'LIMIT'
 import json
 with open("/tmp/edge.json") as config:
-    assert json.dumps(json.load(config)).count('"max_size": 180000') == 5
+    edge = json.load(config)
+assert json.dumps(edge).count('"max_size": 180000') == 5
+assert json.dumps(edge).count('"max_size": 1081344') == 1
+servers = edge["apps"]["http"]["servers"].values()
+management, = (route for server in servers for route in server["routes"]
+               if route.get("match") == [{"host": ["management.uptimefinch.com"]}])
+routes = management["handle"][0]["routes"]
+upload, = (r for r in routes if '"max_size": 1081344' in json.dumps(r))
+assert upload["match"] == [{"method": ["POST"], "path_regexp": {"name": "logo", "pattern": "^/brand/upload$"}}]
+assert any(r.get("group") == upload["group"] and "match" not in r and '"max_size": 180000' in json.dumps(r)
+           for r in routes)
 LIMIT
+# Run the actual packaged worker without node_modules or file access to writer state.
+setpriv --reuid=1201 --regid=1301 --clear-groups node --input-type=module <<'LOGO'
+import {fork} from 'node:child_process';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+import {realpathSync} from 'node:fs';
+const worker = realpathSync('logo-worker.mjs');
+const logo = fork(worker, [], {
+  execArgv: ['--permission', '--allow-fs-read=' + worker, '--max-old-space-size=64', '--wasm-max-mem-pages=2048'],
+  env: {}, timeout: 5000, killSignal: 'SIGKILL', serialization: 'advanced',
+});
+const result = once(logo,'message');
+const closed = once(logo,'close');
+logo.send(Buffer.from('UklGRlYAAABXRUJQVlA4WAoAAAAQAAAAAQAAAAAAQUxQSAMAAAAArKwAVlA4ICwAAADQAQCdASoCAAEAAUAmJaACdLoB+AADsAD+9Ykf/jduMN+C7/z8zu3F/OYAAA==','base64'));
+assert.equal((await closed)[0], 0);
+const [variants] = await result;
+for (const bytes of [variants.small, variants.large]) {
+  assert.equal(bytes.toString('hex', 0, 8), '89504e470d0a1a0a');
+  assert.equal(bytes.readUInt32BE(16), 2);
+  assert.equal(bytes.readUInt32BE(20), 1);
+}
+LOGO
 if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 \
   --cacert "$ca" -H "X-UF-Client: $fingerprint" https://admin.uptimefinch.com/signin -o /tmp/result 2>/tmp/denial; then
   echo 'Client certificate required' >&2
@@ -265,7 +297,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     def verify():
         return subprocess.run(['python3','-I',run,'verify'],cwd='/tmp/restore',stderr=DEVNULL).returncode
     assert verify()==0
-    for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs'):
+    for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs','logo-worker.mjs'):
         file=release/name
         old=file.read_bytes()
         file.write_bytes(b'mismatch')

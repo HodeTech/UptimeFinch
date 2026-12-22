@@ -1,3 +1,5 @@
+import { brandRoutes } from './branding/routes.ts';
+import { localeRoutes } from './branding/locales.ts';
 import { sourceRoutes } from './monitoring/sources.ts';
 import { caseRoutes } from './monitoring/case-routes.ts';
 import { subscribe } from './subscribers/routes.ts';
@@ -69,6 +71,8 @@ export function portals(store: Store, metrics?: Telemetry) {
     });
   protect(management, 'management');
   sourceRoutes(management, admin, store);
+  localeRoutes(management, store);
+  brandRoutes(management, store);
   caseRoutes(admin, store);
   setup(management, admin, store);
   workspaces(management, admin, store);

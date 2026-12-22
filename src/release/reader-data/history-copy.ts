@@ -5,6 +5,22 @@ function text(en: string, tr: string, de: string, fr: string, es: string): Recor
 }
 
 const labels = {
+  original: text(
+    'Translation unavailable. Original language',
+    'Çeviri yok. Özgün dil',
+    'Übersetzung nicht verfügbar. Originalsprache',
+    'Traduction indisponible. Langue d’origine',
+    'Traducción no disponible. Idioma original'
+  ),
+  refresh: text('Refresh status', 'Durumu yenile', 'Status aktualisieren', 'Actualiser l’état', 'Actualizar el estado'),
+  help: text('Help', 'Yardım', 'Hilfe', 'Aide', 'Ayuda'),
+  enrollmentClosed: text(
+    'Subscriptions are unavailable. Please try again later.',
+    'Şu anda abone olunamıyor. Lütfen daha sonra tekrar deneyin.',
+    'Abonnements sind nicht verfügbar. Bitte versuchen Sie es später erneut.',
+    'Les abonnements sont indisponibles. Veuillez réessayer plus tard.',
+    'Las suscripciones no están disponibles. Vuelve a intentarlo más tarde.'
+  ),
   truncated: text(
     'The archive lists the 512 most recent updates. Earlier updates may be missing.',
     'Arşiv en son 512 duyuruyu gösterir. Daha eski duyurular eksik olabilir.',

@@ -23,9 +23,10 @@ const { schemaFingerprint } = await import('../src/release/core.ts');
 writeFileSync(root + '/SCHEMA', schemaFingerprint + '\n');
 const { portalFiles } = await import('../src/web/portal-assets.ts');
 writeFileSync(root + '/portal-assets.json', JSON.stringify(portalFiles()));
-for (const name of ['writer', 'reader', 'validate','withdrawal']) {
+for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']) {
+  const source = name === 'logo-worker' ? 'branding/logo-worker' : name;
   const built = await build({
-    entryPoints: ['src/release/' + name + '.ts'],
+    entryPoints: ['src/release/' + source + '.ts'],
     bundle: true,
     metafile: true,
     platform: 'node',
@@ -40,8 +41,10 @@ for (const name of ['writer', 'reader', 'validate','withdrawal']) {
   });
   if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
     throw new Error('Non-production dependencies');
+  if (Object.keys(built.metafile.inputs).some((p) => p.startsWith('node_modules/@cf-wasm/')) !== (name === 'logo-worker'))
+    throw new Error('Image codec must be isolated');
 }
-for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core']) {
+for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core', '@cf-wasm/photon', '@cf-wasm/internals']) {
   const dir = 'node_modules/' + name;
   const license = readdirSync(dir).find((f) => /^licen[sc]e(?:\..*)?$/iu.test(f));
   if (!license && name === 'qrcode-generator') {

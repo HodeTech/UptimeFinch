@@ -1,0 +1,322 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { release } from './support/release.ts';
+import { day } from '../src/release/core.ts';
+import { identity, services } from '../src/release/identity.ts';
+import { getPage } from '../src/release/publication.ts';
+
+function value(html: string, name: string) {
+  const result = new RegExp('name="' + name + '" value="([^"]+)"', 'u').exec(html);
+  assert.ok(result, name);
+  return result[1]!;
+}
+
+async function fixture(t: TestContext) {
+  const env = release(t);
+  const { store, signIn } = env;
+  const { db } = store;
+  const owner = await signIn('management', 'owner@one.test');
+  const other = await signIn('management', 'other@one.test');
+  store.config.hosts = [];
+  for (const [id, domain, actor] of [
+    ['a', 'example.com', owner],
+    ['b', 'second.example.org', other],
+  ] as const) {
+    const host = 'status.' + domain;
+    store.config.hosts.push(host);
+    db.run("INSERT INTO platforms VALUES(?,?,'team',?,?)", [
+      domain,
+      actor.principal,
+      store.now + day,
+      store.now + day,
+    ]);
+    db.run(
+      "INSERT INTO pages(id,owner,domain,host,settings,state,proof,verified,updated,dirty) VALUES(?,?,?,?,?,'active','proof',?,?,1)",
+      [
+        id,
+        actor.principal,
+        domain,
+        host,
+        JSON.stringify({
+          version: 1,
+          plan: 'team',
+          host,
+          title: 'Acme',
+          primary: 'tr',
+          languages: ['tr', 'de'],
+          services: ['Web'],
+          color: 'ocean',
+        }),
+        store.now,
+        store.now,
+      ]
+    );
+  }
+  const key = services(store, 'a')[0]!.publicKey;
+  const route = '/languages?id=a';
+  const screen = async () => (await owner.get(route)).text();
+  const base = (html: string) =>
+    Object.fromEntries(['id', 'claim', 'expectedRevision', 'operation'].map((k) => [k, value(html, k)]));
+  const draft = (html: string, fields: Record<string, string> = {}) => ({
+    ...base(html),
+    action: 'draft',
+    show_tr: 'on',
+    show_de: 'on',
+    show_es: 'on',
+    primary: 'es',
+    [key + '_tr']: 'Site',
+    [key + '_de']: 'Webseite',
+    [key + '_es']: 'Sitio web',
+    ...fields,
+  });
+  const apply = (html: string) => ({
+    ...base(html),
+    action: 'apply',
+    preview: value(html, 'preview'),
+    review_tr: 'on',
+    review_de: 'on',
+    review_es: 'on',
+  });
+  return {
+    ...env,
+    db,
+    owner,
+    other,
+    key,
+    route,
+    screen,
+    draft,
+    apply,
+    claim: identity(store, 'a'),
+    live: () => getPage(store, 'a'),
+  };
+}
+
+test('Owner reviews a private language set with service labels and cannot publish a missing or stale translation', async (t) => {
+  const { owner, other, route, screen, draft, apply, live, key, store } = await fixture(t);
+  assert.equal((await other.get(route)).status, 403);
+  const html = await screen();
+  assert.match(html, /name="expectedRevision"/u);
+  assert.doesNotMatch(html.match(/<select name="primary"[^>]*>.*?<\/select>/su)?.[0] ?? '', /value="fr"/u);
+  assert.equal((await owner.post('/languages', draft(html, { primary: 'fr' }))).status, 422);
+  assert.equal((await owner.post('/languages', draft(html, { [key + '_es']: '' }))).status, 303);
+  const missing = await screen();
+  assert.match(missing, /Español · Web/u);
+  assert.equal((await owner.post('/languages', apply(missing))).status, 422);
+  assert.deepEqual(live().settings.languages, ['tr', 'de']);
+  const request = draft(missing);
+  assert.equal((await owner.post('/languages', request)).status, 303);
+  assert.equal((await owner.post('/languages', request)).status, 303);
+  assert.equal((await owner.post('/languages', { ...request, primary: 'de' })).status, 409);
+  assert.equal((await owner.post('/languages', draft(missing, { operation: randomToken(18) }))).status, 409);
+  const preview = await screen();
+  assert.match(preview, /Sitio web/u);
+  assert.equal(live().settings.primary, 'tr');
+  assert.equal((await owner.post('/languages', apply(preview))).status, 303);
+  assert.equal((await owner.post('/languages', apply(preview))).status, 303);
+  assert.equal(live().settings.primary, 'es');
+  assert.deepEqual(live().settings.languages, ['tr', 'de', 'es']);
+  assert.equal(getPage(store, 'b').settings.primary, 'tr');
+});
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
+import { reader } from '../src/release/public.ts';
+import { publishOne } from '../src/release/publication.ts';
+import { validateLocales, publicLabels } from '../src/release/branding/locales.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
+import { fanout, runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
+import { origin, subscribe } from '../src/release/subscribers/routes.ts';
+
+function directory(t: TestContext) {
+  const dir = mkdtempSync(tmpdir() + '/uf-locales-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('A corrected message invalidates approval, publication preserves all five reviewed copies and enrollment labels', async (t) => {
+  const { store, owner, claim, key, draft, screen, apply, live, db } = await fixture(t);
+  const dir = directory(t);
+  while (publishOne(store, dir)) {}
+  const visitor = reader(dir, store.clock);
+  const host = 'https://status.example.com';
+  const create = {
+    id: 'a',
+    service: 'Web',
+    kind: 'maintenance',
+    text_tr: 'Bakım',
+    text_de: 'Wartung',
+    text_en: 'Work',
+    text_fr: 'Travaux',
+  };
+  const save = (fields: Record<string, string>) =>
+    owner.post('/manage', { ...create, version: String(live().r.version), ...fields });
+  assert.equal((await save({ action: 'publish' })).status, 303);
+  assert.ok(publishOne(store, dir));
+  const html = await screen();
+  const all = draft(html, { show_en: 'on', share_en: 'on', show_fr: 'on', [key + '_fr']: 'Site internet' });
+  const options = await owner.post('/languages', { ...all, action: 'options' });
+  assert.equal(options.status, 200);
+  assert.match(await options.text(), /<option lang="es" value="es" selected/u);
+  assert.equal((await owner.post('/languages', all)).status, 303);
+  const incomplete = await screen();
+  assert.match(incomplete, /Español · Update #1 · v1 · Web · Missing translation/u);
+  const vote = apply(incomplete);
+  const request = { ...vote, review_en: 'on', review_fr: 'on' };
+  assert.equal((await owner.post('/languages', request)).status, 422);
+  assert.deepEqual(live().settings.languages, ['tr', 'de']);
+  assert.equal(publicLabels(store, 'a', claim.binding), undefined);
+  assert.equal((await save({ action: 'correct', notice: '1', text_es: 'Mantenimiento' })).status, 303);
+  assert.equal((await owner.post('/languages', request)).status, 409);
+  const approved = await screen();
+  assert.equal((await owner.post('/languages', apply(approved))).status, 422);
+  assert.equal(
+    (await owner.post('/languages', { ...apply(approved), review_en: 'on', review_fr: 'on' })).status,
+    303
+  );
+  assert.equal(publicLabels(store, 'a', claim.binding)?.[key]?.es, 'Sitio web');
+  assert.equal(publicLabels(store, 'a', identity(store, 'b').binding), undefined);
+  validateLocales(db.raw);
+  assert.ok(publishOne(store, dir));
+  const home = await visitor.request(host + '/');
+  const body = await home.text();
+  assert.match(body, /<html lang="es"/u);
+  assert.match(body, /Sitio web/u);
+  assert.match(body, /Mantenimiento/u);
+  for (const [lang, label] of [
+    ['en', 'Web'],
+    ['tr', 'Site'],
+    ['de', 'Webseite'],
+    ['fr', 'Site internet'],
+    ['es', 'Sitio web'],
+  ] as const) {
+    const page = await (await visitor.request(host + '/?lang=' + lang)).text();
+    assert.ok(page.includes(label));
+    assert.ok(page.includes('<html lang="' + lang + '"'));
+    assert.equal((await visitor.request(host + '/v1/updates?lang=' + lang)).status, 200);
+  }
+  assert.match(await (await visitor.request(host + '/v1/status?lang=tr')).text(), /Site/u);
+  const bad = await owner.post('/manage', {
+    id: 'a',
+    version: String(live().r.version),
+    action: 'settings',
+    services: 'Web',
+    title: 'Acme',
+    color: 'forest',
+    host: live().r.host,
+    plan: 'team',
+    primary: 'de',
+    show_de: 'on',
+  });
+  assert.equal(bad.status, 422);
+  assert.deepEqual(live().settings.languages, ['en', 'tr', 'de', 'fr', 'es']);
+  db.run("UPDATE page_locale SET labels=? WHERE page='a'", [
+    JSON.stringify({ [services(store, 'b')[0]!.publicKey]: { es: 'Una' } }),
+  ]);
+  assert.throws(() => validateLocales(db.raw));
+});
+
+test('Removing and restoring a language cannot silently resume the subscriber, a queued intent or a previous proof', async (t) => {
+  const { store, db, owner, claim, key, live, draft, apply, screen } = await fixture(t);
+  const dir = directory(t);
+  const journal = new Journal(dir + '/journal', store.clock, true);
+  t.after(() => journal.db.close());
+  const address = 'student@example.invalid';
+  store.config.subscribers = {
+    mode: 'qualification',
+    from: 'updates@alerts.uptimefinch.com',
+    account: 'sandbox',
+    region: 'eu',
+    key: randomToken(),
+    callback: randomToken(),
+    daily: 100,
+    rate: 10,
+    recipients: [sha256Hex(address)],
+  };
+  reconcile(store, journal);
+  while (publishOne(store, dir)) {}
+  const app = subscribe(store, journal);
+  const sent: Envelope[] = [];
+  const pump = () =>
+    runDelivery(store, journal, async (mail) => {
+      sent.push(mail);
+      return { result: 'accepted', message: randomToken(), at: store.now };
+    });
+  const form = (path: string, f: Record<string, string>, cookie = '') =>
+    app.request(origin + path, {
+      headers: { origin, cookie, 'x-real-ip': '192.0.2.12' },
+      method: 'POST',
+      body: new URLSearchParams(f),
+    });
+  const start = '/p/' + claim.alias;
+  const choices = { locale: 'de', mode: 'selected', key, incident: 'on', policy: '1' };
+  const subscribeFields = { ...choices, binding: String(claim.binding), email: address };
+  assert.equal((await form(start + '/requests', subscribeFields)).status, 303);
+  assert.equal(await pump(), 'submitted');
+  const check = await app.request(sent[0]!.text.match(/https:\/\/subscribe\.uptimefinch\.com\/confirm\?\S+/u)![0]);
+  const token = check.headers.get('set-cookie')!.split(';')[0]!;
+  const review = await app.request(origin + check.headers.get('location'), { headers: { cookie: token } });
+  const confirmed = await form('/confirm', { csrf: value(await review.text(), 'csrf') }, token);
+  const cookie = confirmed.headers.get('set-cookie')!.split(';')[0]!;
+  const edit = async () => (await app.request(origin + '/preferences?lang=tr', { headers: { cookie } })).text();
+  const current = await edit();
+  const settings = { ...choices, csrf: value(current, 'csrf'), version: value(current, 'version') };
+  const publish = async () => {
+    const response = await owner.post('/manage', {
+      id: 'a',
+      version: String(live().r.version),
+      action: 'publish',
+      service: 'Web',
+      kind: 'incident',
+      text_tr: 'Kesinti',
+      text_de: 'Störung',
+      text_es: 'Interrupción',
+      operation: randomToken(18),
+      claim: claim.alias,
+      notify: 'on',
+    });
+    assert.equal(response.status, 303);
+    assert.ok(publishOne(store, dir));
+  };
+  await publish();
+  assert.equal(fanout(store), 1);
+  assert.equal((await form(start + '/requests', subscribeFields)).status, 303);
+  const update = async (remove: boolean) => {
+    const formData: Record<string, string> = draft(await screen());
+    if (remove) delete formData.show_de;
+    assert.equal((await owner.post('/languages', formData)).status, 303);
+    assert.equal((await owner.post('/languages', apply(await screen()))).status, 303);
+    assert.ok(publishOne(store, dir));
+  };
+  await update(true);
+  assert.equal(db.all('SELECT * FROM challenge').length, 0);
+  assert.equal(db.all("SELECT * FROM delivery_intent WHERE state='pending'").length, 0);
+  assert.equal(await pump(), 'idle');
+  const spanish = await app.request(origin + start + '/subscribe?binding=' + claim.binding + '&lang=es');
+  const html = await spanish.text();
+  assert.match(html, /data-accent="ocean"/u);
+  assert.match(html, /Sitio web/u);
+  assert.doesNotMatch(html, /Webseite/u);
+  await update(false);
+  const held = await edit();
+  assert.match(held, /E-posta diliniz kaldırıldı/u);
+  assert.match(held, /<option value="" selected>Dil seçin/u);
+  assert.match(held, /name="key" value="[^"]+" checked/u);
+  assert.equal((await form('/preferences', settings, cookie)).status, 409);
+  await publish();
+  assert.equal(fanout(store), 0);
+  assert.equal(await pump(), 'idle');
+  const replacement = value(held, 'replacement');
+  assert.equal((await form('/preferences', { ...settings, replacement, locale: '' }, cookie)).status, 422);
+  assert.equal((await form('/preferences', { ...settings, replacement, locale: 'es' }, cookie)).status, 303);
+  assert.doesNotMatch(await edit(), /E-posta diliniz kaldırıldı/u);
+  assert.equal(sent.length, 1);
+  await publish();
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  assert.match(sent[1]!.text, /Sitio web/u);
+  assert.match(sent[1]!.text, /Interrupción/u);
+  assert.equal(sent.length, 2);
+  validateLocales(db.raw);
+});

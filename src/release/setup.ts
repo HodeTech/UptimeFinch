@@ -54,18 +54,27 @@ function colorNames(c: Context) {
     graphite: tr('Graphite', 'Grafit'),
   };
 }
-function languageFields(c: Context, s: Setup, invalid: string) {
+function languageFields(c: Context, s: Setup, invalid: string, active: boolean, separate: boolean) {
   const tr = t(c);
+  if (separate)
+    return (
+      hidden('primary', s.primary) +
+      s.languages.map((l) => hidden('show_' + l, 'on')).join('') +
+      '<p>' +
+      s.languages.map((l) => languages[l]).join(' · ') +
+      '</p>'
+    );
   const choices = locales.map(
     (k) =>
       `<label><input type="checkbox" name="show_${k}" data-locale="${k}" ${s.languages.includes(k) ? 'checked' : ''}> <span lang="${k}">${languages[k]}</span></label>`
   );
   return `<p>${tr('Choose the languages visitors can read. Every update needs text in each selected language.', 'Ziyaretçilerin okuyabileceği dilleri seçin. Her duyuruda seçtiğiniz dillerin tamamı için metin girmeniz gerekir.')}</p>
   <fieldset class="language-set"${invalid}><legend>${tr('Available languages', 'Sayfada gösterilecek diller')}</legend><div>${choices.join('')}</div></fieldset>
-  ${select('primary', tr('Default language', 'Varsayılan dil'), languages, s.primary)}
+  <noscript><button class="secondary" name="${active ? 'review' : 'action'}" value="${active ? 'settings' : 'translate'}" formnovalidate>${tr('Refresh language choices', 'Dil seçeneklerini yenile')}</button></noscript>
+  ${select('primary', tr('Default language', 'Varsayılan dil'), Object.fromEntries(s.languages.map((l) => [l, languages[l]])), s.primary)}
   <small>${tr('Choose one of the languages above. Visitors see it if their browser language is unavailable.', 'Yukarıdaki dillerden birini seçin. Ziyaretçinin tarayıcı dili desteklenmiyorsa sayfa bu dilde açılır.')}</small>`;
 }
-function serviceFields(c: Context, s: Setup, invalid: string) {
+function serviceFields(c: Context, s: Setup, invalid: string, separate: boolean) {
   const tr = t(c);
   const examples = [
     tr('Sign-in', 'Oturum açma'),
@@ -77,14 +86,32 @@ function serviceFields(c: Context, s: Setup, invalid: string) {
   return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
     <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
       <textarea name="services"${invalid} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
-    <div id="service-limit"><small>${tr('Unique names, up to 64 characters each. Use the same names in all languages.', 'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.')}</small>
+    <div id="service-limit"><small>${
+      separate
+        ? tr(
+            'Unique shared names, up to 64 characters. Review translations in Languages and service names.',
+            'Ortak adlar farklı ve en fazla 64 karakter olmalı. Çevirileri Diller ve hizmet adları bölümünde kontrol edin.'
+          )
+        : tr(
+            'Unique names, up to 64 characters each. Use the same names in all languages.',
+            'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.'
+          )
+    }</small>
     <output data-limits="${esc(JSON.stringify(limits))}">${Object.values(PLANS)
       .map((p) => p.name + ' ' + p.components)
       .join(' · ')}</output></div>
     <div class="examples" hidden><strong>${tr('Add an example', 'Örnek ekle')}</strong>${examples.map((name) => `<button type="button" class="secondary" data-example="${name}">+ ${name}</button>`).join('')}</div>
     <details><summary>${tr('How should I group services?', 'Hizmetleri nasıl gruplamalıyım?')}</summary><p>${tr('List features that can have separate incidents. Combine internal components under a public name. Keep private URLs, keys and personal data out of this list.', 'Birbirinden bağımsız aksayabilen işlemleri ayrı yazın. İç bileşenleri müşterinizin bildiği tek bir ad altında toplayın. İç ağ adresleri, anahtar veya kişisel veri eklemeyin.')}</p></details>`;
 }
-export function editor(c: Context, s: Setup, active = false, issue?: string, host = 'status.example.com') {
+export function editor(
+  c: Context,
+  s: Setup,
+  active = false,
+  issue?: string,
+  host = 'status.example.com',
+  separate = false,
+  branded = false
+) {
   const tr = t(c);
   const invalid = (key: string, help = '') => {
     const ids = [key === issue ? 'setup-error' : '', help].filter(Boolean).join(' ');
@@ -105,11 +132,11 @@ export function editor(c: Context, s: Setup, active = false, issue?: string, hos
   const identity = `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
    ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"' + invalid('title'))}
    ${address}${guidance}
-   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
+   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${branded ? hidden('color', s.color) : select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
   const parts = [
     [tr('Page details', 'Sayfa bilgileri'), identity],
-    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'))],
-    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'))],
+    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'), active, separate)],
+    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'), separate)],
   ];
   const steps = parts.map(([title], i) => `<li><span>${i + 1}</span>${title}</li>`).join('');
   return `<script defer src="/ui/setup.js"></script><div class="editor" data-guided="${!active}">

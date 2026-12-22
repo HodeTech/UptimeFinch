@@ -1,4 +1,5 @@
 import type { Snapshot } from '../public.ts';
+import { serviceLabel } from './display.ts';
 import type { ReaderData } from './types.ts';
 
 const timestamp = (at: number) => Number.isSafeInteger(at) && at >= 0 && at <= 8640000000000000;
@@ -8,6 +9,37 @@ const report = (s: string) => typeof s === 'string' && /^r[a-f0-9]{32}$/u.test(s
 const event = (s?: string) => typeof s === 'string' && /^e[a-f0-9]{32}$/u.test(s);
 const unique = (list: string[]) => new Set(list).size === list.length;
 const day = 86400000;
+const dictionary = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+const line = (s: string, max: number) =>
+  typeof s === 'string' && s.length <= max && !!s.trim() && !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD\u2028\u2029]/u.test(s);
+
+function displaySettings(s: Snapshot, keys: Set<string>) {
+  const { brand, labels } = s;
+  if (brand !== undefined) {
+    if (
+      !dictionary(brand) ||
+      !Object.keys(brand).every((k) => ['logo', 'alt', 'hideBadge', 'groups'].includes(k)) ||
+      !line(s.title, 64) ||
+      (brand.logo !== undefined && (typeof brand.logo !== 'string' || !/^[a-f0-9]{64}$/u.test(brand.logo))) ||
+      (brand.alt !== '' && !line(brand.alt, 120)) ||
+      typeof brand.hideBadge !== 'boolean' ||
+      !dictionary(brand.groups) ||
+      !Object.entries(brand.groups).every(([key, name]) => keys.has(key) && line(name, 48))
+    )
+      return false;
+  }
+  if (labels === undefined) return true;
+  return (
+    dictionary(labels) &&
+    Object.entries(labels).every(
+      ([key, values]) =>
+        keys.has(key) &&
+        dictionary(values) &&
+        Object.entries(values).every(([l, name]) => s.languages.some((lang) => lang === l) && line(name, 64))
+    ) &&
+    s.languages.every((lang) => unique(s.data!.components.map((c) => serviceLabel(s, c, lang).toLowerCase())))
+  );
+}
 function metadata(d: ReaderData, s: Snapshot) {
   return (
     s.page !== undefined &&
@@ -97,7 +129,7 @@ export function screened(s: Snapshot) {
 }
 function validData(s: Snapshot) {
   const d = s.data;
-  if (!d) return d === undefined;
+  if (!d) return d === undefined && s.brand === undefined && s.labels === undefined;
   if (
     !metadata(d, s) ||
     !Array.isArray(d.reports) ||
@@ -107,7 +139,7 @@ function validData(s: Snapshot) {
   )
     return false;
   const keys = new Set(d.components.map((c) => c.key));
-  if (!evidence(d, keys)) return false;
+  if (!displaySettings(s, keys) || !evidence(d, keys)) return false;
   const liveKeys = new Set(d.live.map((item) => item.key));
   if (d.components.some((c) => c.active !== undefined && c.active !== liveKeys.has(c.key))) return false;
   const transitions = d.transitions ?? [];
@@ -144,7 +176,8 @@ function validData(s: Snapshot) {
         (!previous || previous.published > r.published || (previous.published === r.published && previous.id > r.id)) &&
         (r.corrected === null ||
           (timestamp(r.corrected) && r.corrected >= r.published && r.corrected <= d.generated)) &&
-        !!r.translations &&
+        dictionary(r.translations) &&
+        (r.original === undefined || (s.languages.includes(r.original) && !!r.translations[r.original])) &&
         Object.entries(r.translations).every(
           ([l, v]) => s.languages.some((lang) => lang === l) && typeof v === 'string' && !!v.trim() && v.length <= 1500
         )

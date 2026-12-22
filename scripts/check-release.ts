@@ -69,11 +69,12 @@ try {
     headless: true,
     args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
   });
-  const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
+  const page=await context.newPage();
   page.setDefaultTimeout(4500);
   const bad: (number | string)[] = [];
   let destination = '';
-  await page.route('**/*', async (route) => {
+  await page.context().route('**/*', async (route) => {
     const req = route.request(),
       u = new URL(req.url());
     const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
@@ -83,7 +84,7 @@ try {
       return route.fulfill({
         status: response.status,
         headers: Object.fromEntries(response.headers),
-        body: await response.text(),
+        body: Buffer.from(await response.arrayBuffer()),
       });
     }
     if (!surface && u.origin !== subscriberOrigin) {
@@ -99,7 +100,7 @@ try {
     const res = await (surface ? apps[surface] : visitor).request(u.href, {
       method: req.method(),
       headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
-      body: req.postData(),
+      body: req.postDataBuffer() ?? undefined,
     });
     if (res.status >= 400) bad.push(res.status);
     const headers = Object.fromEntries(res.headers);
@@ -572,11 +573,52 @@ try {
         await layout();
         await accessibility();
       }
+      for(const locale of ['en','tr']){
+        for(const route of ['/languages','/brand']){
+          await page.goto(origins.management+route+'?id='+activePage+'&lang='+locale);
+          await layout();await accessibility();await enlarged();
+        }
+      }
+      await page.locator('[name=logo]').setInputFiles({
+        name:'example.png',mimeType:'image/png',
+        buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+      });
+      await page.fill('[name=alt]','Example emblem');
+      await page.locator('[name^=group_]').first().fill('Cloud');
+      await submit('/brand/upload','preview');
+      await accessibility();
+      const view=page.url();
+      await page.emulateMedia({reducedMotion:'reduce'});
+      for(const width of [320,1360]){
+        await page.goto(view);
+        await page.locator('a[href*="width='+width+'"]').first().click();
+        const frame=page.frameLocator('iframe');
+        await frame.locator('main').waitFor();
+        assert.equal(await frame.locator('img').first().evaluate(async (image:{decode():Promise<void>;naturalWidth:number})=>{await image.decode();return image.naturalWidth>0;}),true);
+        assert.equal(await frame.locator('html').evaluate((e:{scrollWidth:number;clientWidth:number})=>e.scrollWidth<=e.clientWidth+1),true);
+      }
+      await page.goto(view);
+      await page.check('[name=confirm]');
+      await submit('/brand','apply');
       await submit('/logout');
       load(store,[bucket(registration,slot,19,1)]);
       assert.equal(evaluateOne(store),'observed');
       assert.ok(publishOne(store, dir));
       fixtureTime=undefined;
+      const plain=await page.context().newPage();
+      const client=await page.context().newCDPSession(plain);
+      await client.send('Emulation.setScriptExecutionDisabled',{value:true});
+      for(const width of [320,1360]){
+        await plain.setViewportSize({width,height:900});
+        for(const code of ['en','tr','de','fr','es']){
+          await plain.goto('https://status.example.com/?lang='+code);
+          assert.equal(await plain.locator('img[alt="Example emblem"]').count(),1);
+          await plain.locator('header a[href^="/history"]').click({timeout:3000});
+          assert.equal(await plain.locator('html').getAttribute('lang'),code);
+          assert.equal(await plain.locator('img[alt="Example emblem"]').count(),1);
+        }
+      }
+      await plain.close();
       await page.goto('https://status.example.com/?lang=es');
       await layout();
       await capture('public');

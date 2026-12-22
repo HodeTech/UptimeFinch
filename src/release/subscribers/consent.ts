@@ -5,6 +5,9 @@ import { identity, services } from '../identity.ts';
 import { authorized, getPage } from '../publication.ts';
 import type { Language } from '../public.ts';
 import { available, cancel, guarded, proof, type Journal } from './journal.ts';
+import { subscriberBrand } from '../branding/model.ts';
+import { publicLabels } from '../branding/locale-data.ts';
+import { releaseHold, replacement } from './languages.ts';
 
 export const origin = 'https://subscribe.uptimefinch.com';
 export interface Choices {
@@ -46,13 +49,19 @@ export function pageInfo(store: Store, page: string, binding: number) {
   const { r, settings, contract } = getPage(store, page);
   const scope = identity(store, page);
   check(contract && contract.until > store.now && authorized(store, r) && scope.binding === binding, 404);
-  return { r, settings, contract, scope, catalog: services(store, page) };
+  const brand = subscriberBrand(store, page);
+  const labels = publicLabels(store, page, binding);
+  return { r, settings, contract, scope, brand, labels, catalog: services(store, page) };
 }
 export type PageInfo = ReturnType<typeof pageInfo>;
+export function displayName(info: PageInfo, service: PageInfo['catalog'][number], locale: Language) {
+  return info.labels?.[service.publicKey]?.[locale] ?? service.label;
+}
 export function resolve(store: Store, alias: string, binding: string) {
-  const row = store.db.get<{ page: string; binding: number }>('SELECT page,binding FROM page_identity WHERE alias=?', [
-    alias,
-  ]);
+  const row = store.db.get<{ page: string; binding: number }>(
+    'SELECT page,binding FROM page_identity WHERE alias=?',
+    [alias]
+  );
   check(row && String(row.binding) === binding, 404);
   return pageInfo(store, row.page, row.binding);
 }
@@ -100,7 +109,9 @@ export function target(store: Store, address: string) {
 export function qualified(store: Store, address: string) {
   const cfg = store.config.subscribers;
   return (
-    cfg?.mode === 'qualification' && address.endsWith('.invalid') && cfg.recipients.includes(sha256Hex(email(address)))
+    cfg?.mode === 'qualification' &&
+    address.endsWith('.invalid') &&
+    cfg.recipients.includes(sha256Hex(email(address)))
   );
 }
 export function slot(store: Store, info: PageInfo) {
@@ -147,7 +158,10 @@ function reserveChallenge(
       'SELECT generation FROM enrollment WHERE page=? AND binding=? AND lookup=? AND withdrawn IS NULL',
       [r.id, scope.binding, lookup]
     )?.generation ?? null;
-  const prior = db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [r.id, lookup]);
+  const prior = db.get<{ id: string }>('DELETE FROM challenge WHERE page=? AND lookup=? RETURNING id', [
+    r.id,
+    lookup,
+  ]);
   if (prior) cancel(store, 'challenge', prior.id, 'replaced');
   const id = randomToken(),
     expires = now + day;
@@ -163,16 +177,10 @@ function reserveChallenge(
     expires,
     previous,
   ]);
-  db.run('INSERT INTO delivery_intent(id,domain,page,binding,challenge,due,created,expires) VALUES(?,?,?,?,?,?,?,?)', [
-    randomToken(),
-    r.domain,
-    r.id,
-    scope.binding,
-    id,
-    now,
-    now,
-    expires,
-  ]);
+  db.run(
+    'INSERT INTO delivery_intent(id,domain,page,binding,challenge,due,created,expires) VALUES(?,?,?,?,?,?,?,?)',
+    [randomToken(), r.domain, r.id, scope.binding, id, now, now, expires]
+  );
 }
 export function envelopeAddress(raw: string) {
   const normalized = email(raw);
@@ -259,6 +267,7 @@ export function confirm(store: Store, journal: Journal, digest: string, landing?
       db.run('INSERT INTO destination VALUES(?,?)', [generation, store.seal('destination/' + generation, address)]);
     }
     revision(store, info, generation, c, row.submitted);
+    releaseHold(store, generation, info.scope);
     db.run('DELETE FROM challenge WHERE id=?', [row.id]);
     db.run(
       "UPDATE delivery_intent SET state='withheld',reason='confirmed' WHERE challenge=? AND state IN ('pending','leased','held')",
@@ -282,6 +291,7 @@ export function change(store: Store, journal: Journal, digest: string, f: URLSea
     () => {
       const { row, info, latest, c } = managed(store, digest);
       check(field(f, 'version') === String(latest.version), 409);
+      check((f.get('replacement') ?? undefined) === replacement(store, row.generation), 409);
       const next = choices(info, f);
       const expands =
         (!c.all && (next.all || next.keys.some((x) => !c.keys.includes(x)))) ||
@@ -317,6 +327,7 @@ export function change(store: Store, journal: Journal, digest: string, f: URLSea
       }
       invalidate();
       revision(store, info, row.generation, next, store.now);
+      releaseHold(store, row.generation, info.scope);
       return 'updated';
     },
     'preferences'

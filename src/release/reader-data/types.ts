@@ -16,6 +16,8 @@ export interface HistoryDay {
   revision: number;
 }
 export interface PublicReport {
+  /** Explicit writer approval to display an enabled original in untranslated HTML history. */
+  original?: Language;
   id: string;
   event: string;
   revision: number;

@@ -5,6 +5,7 @@ import { READ_CACHE_MAX_SECONDS } from '../../domain/m1/expiry.ts';
 import { failure } from '../telemetry.ts';
 import { formatUtc } from '../../domain/time.ts';
 import { updates } from './api-feed.ts';
+import { serviceLabel } from './display.ts';
 import type { Published, Presentation } from './types.ts';
 
 const errors = {
@@ -40,11 +41,12 @@ function utc(at: number) {
 function current(s: Published, display: Presentation, lang: 'en' | 'tr', stale: boolean, deadline: number) {
   const labels = new Map(s.data.components.map((x) => [x.label, x.key]));
   const states = new Map(display.items.map((x) => [x.key, x]));
-  const components = s.data.components.map(({ key, label }) => {
+  const components = s.data.components.map((component) => {
+    const { key } = component;
     const item = states.get(key);
     return {
       key,
-      label,
+      label: serviceLabel(s, component, lang),
       state: stale ? 'unknown' : (item?.state ?? 'unknown'),
       last: item?.evidenceAt == null ? null : utc(item.evidenceAt),
     };

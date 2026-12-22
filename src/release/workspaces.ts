@@ -1,7 +1,9 @@
 import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
-import { advanceTranslation, editorialNotice, editorialPage, translatedArchive } from './reader-data/archive-editor.ts';
-import { windowDays } from './reader-data/projection.ts';
+import { advanceTranslation, editorialNotice, editorialPage } from './reader-data/archive-editor.ts';
+import { localeBlockers, localeDependencies, reconcileCatalog } from './branding/locale-data.ts';
+import { translationIssues } from './branding/locale-view.ts';
+import { holdRemovedLocales } from './subscribers/languages.ts';
 import { requireArchiveReady, withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
@@ -38,7 +40,6 @@ import {
   getPage,
   messages,
   frontPage,
-  allTranslations,
   authorized,
   fromFields,
   touch,
@@ -272,11 +273,22 @@ function renameForm(c: Context, store: Store, user: Actor, r: PageRecord, draft?
     user
   );
 }
+function branded(store: Store, r: PageRecord) {
+  return !!store.db.get('SELECT 1 FROM brand_revision WHERE domain=? AND owner=? AND binding IN (0,?)', [
+    r.domain,
+    r.owner,
+    identity(store, r.id).binding,
+  ]);
+}
 function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, live: boolean) {
   if (!live) return details(c, s) + dns(c, r);
   const tr = t(c);
-  const fields = revision(r) + editor(c, s, true) + button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
+  const fields =
+    revision(r) +
+    editor(c, s, true, undefined, undefined, separateLanguages(store, r.id), branded(store, r)) +
+    button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
+    `<nav class="row">${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
     `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${renameForm(c, store, user, r)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
@@ -408,6 +420,22 @@ function saveNotice(
   approvePublication(store, id, Number(inserted.lastInsertRowid), actor, notify, keys);
 }
 
+function separateLanguages(store: Store, id: string) {
+  return !!store.db.get(
+    'SELECT 1 FROM page_locale JOIN page_identity USING(page,binding) WHERE page=? AND (liveRevision>0 OR draft IS NOT NULL)',
+    [id]
+  );
+}
+function changedCatalog(store: Store, id: string, binding: number, enabled: Setup['languages']) {
+  if (store.db.get('SELECT 1 FROM page_locale WHERE page=? AND binding=? AND draft IS NOT NULL', [id, binding]))
+    reject('locale-draft');
+  if (!reconcileCatalog(store, id, binding, enabled)) reject('locale-label');
+  store.db.run(
+    `INSERT INTO page_locale VALUES(?,?,1,0,NULL,'{}',?)
+    ON CONFLICT(page,binding) DO UPDATE SET revision=revision+1,updated=excluded.updated`,
+    [id, binding, store.now]
+  );
+}
 function renameService(store: Store, r: PageRecord, settings: Setup, f: URLSearchParams) {
   const entry = services(store, r.id).find((x) => x.publicKey === field(f, 'key'));
   if (!entry) reject('key');
@@ -417,6 +445,7 @@ function renameService(store: Store, r: PageRecord, settings: Setup, f: URLSearc
     services: settings.services.map((old) => (old === entry.label ? label : old)),
   });
   store.db.run('UPDATE service SET label=? WHERE page=? AND publicKey=?', [label, r.id, entry.publicKey]);
+  changedCatalog(store, r.id, identity(store, r.id).binding, settings.languages);
   store.db.run('UPDATE notices SET service=? WHERE page=? AND service=?', [label, r.id, entry.label]);
   store.db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(updated), r.id]);
 }
@@ -427,12 +456,16 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   if (field(f, 'host') !== r.host || field(f, 'plan') !== contract.plan) reject('contract');
   if (!Object.hasOwn(colors, field(f, 'color'))) reject('color');
   const { settings: s } = fromFields(f);
-  const binding = identity(store, id).binding;
-  if (
-    !allTranslations(s.languages, messages(store, id)) ||
-    !translatedArchive(store, id, s.languages, windowDays(store, id, binding, contract.plan))
-  )
-    reject('translations');
+  const scope = identity(store, id),
+    binding = scope.binding;
+  const previous = JSON.parse(r.settings) as Setup;
+  if (previous.color !== s.color && branded(store, r)) reject('color');
+  const localeChange =
+    previous.primary !== s.primary ||
+    previous.languages.length !== s.languages.length ||
+    previous.languages.some((l) => !s.languages.includes(l));
+  if (localeChange && separateLanguages(store, id)) reject('locale-workflow');
+  if (localeBlockers(s.languages, localeDependencies(store, id, binding, contract.plan)).length) reject('translations');
   if (
     !db
       .all<{ service: string }>(
@@ -454,8 +487,10 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   )
     reject('dependencies');
   synchronize(store, id, s.services);
+  if (localeChange || JSON.stringify(s.services) !== JSON.stringify(previous.services))
+    changedCatalog(store, id, binding, s.languages);
+  if (previous.languages.some((l) => !s.languages.includes(l))) holdRemovedLocales(store, scope, s.languages);
   db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
-  const previous = JSON.parse(r.settings) as Setup;
   if (JSON.stringify(previous.languages) !== JSON.stringify(s.languages)) {
     db.run('UPDATE archive_head SET epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=?', [id, binding]);
     store.invalidateProjection?.(r.host);
@@ -527,6 +562,27 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
       ),
     ];
   if (key === 'key') return [tr('Choose a current service.', 'Güncel bir hizmet seçin.'), key];
+  if (key === 'locale-draft')
+    return [
+      tr(
+        'Publish or discard your language draft before changing services.',
+        'Hizmetleri değiştirmeden önce dil taslağınızı yayımlayın veya silin.'
+      ),
+    ];
+  if (key === 'locale-label')
+    return [
+      tr(
+        'This name duplicates a translated service name. Check the languages first.',
+        'Bu ad başka bir hizmetin çevirisiyle aynı. Önce dilleri kontrol edin.'
+      ),
+    ];
+  if (key === 'locale-workflow')
+    return [
+      tr(
+        'Use Languages and service names to review this change.',
+        'Bu değişikliği Diller ve hizmet adları bölümünde kontrol edin.'
+      ),
+    ];
   if (action === 'rename')
     return [
       tr(
@@ -689,6 +745,10 @@ function manageDraft(
   } else if (action === 'settings' || action === 'rename') {
     tab = 'design';
     const values = { ...setupDraft(c, f, user), host: r.host, plan: contract.plan };
+    if (key === 'translations') {
+      const sources = localeDependencies(store, r.id, identity(store, r.id).binding, contract.plan);
+      current += '<ul>' + translationIssues(c, localeBlockers(values.languages, sources)).join('') + '</ul>';
+    }
     content =
       action === 'rename'
         ? renameForm(c, store, user, original, draft)
@@ -696,10 +756,11 @@ function manageDraft(
             c,
             '/manage',
             revision(original) +
-              editor(c, values, true, issue) +
+              editor(c, values, true, issue, undefined, separateLanguages(store, r.id), branded(store, r)) +
               draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
             user
           );
+    content += link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
   } else {
     tab = 'team';
     content = personnel(c, store, original, user, contract, draft);

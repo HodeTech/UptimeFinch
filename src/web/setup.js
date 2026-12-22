@@ -33,8 +33,9 @@ function enhance(editor) {
     if (marked?.validity.valid) clearError();
   });
   editor.addEventListener('invalid', (event) => explain(event.target), true);
-  const all = [...primary.options];
+  const all = locales.map((box) => new Option(box.nextElementSibling.textContent, box.dataset.locale));
   function syncLanguages() {
+    if (!locales.length) return;
     const previous = primary.value;
     const selected = locales.filter((box) => box.checked).map((box) => box.dataset.locale);
     primary.replaceChildren(...all.filter((option) => selected.includes(option.value)));

@@ -1,4 +1,6 @@
 import { preferredLanguage } from '../lib/language.ts';
+import { brandSchema } from './branding/schema.ts';
+import { localeSchema } from './branding/locale-schema.ts';
 import { monitoringReviewSchema } from './monitoring/review-schema.ts';
 import { readerReviewSchema } from './reader-data/review-schema.ts';
 import { archiveSchema } from './reader-data/archive-schema.ts';
@@ -215,6 +217,7 @@ export const migrationsForRelease = [
   `,
   },
   { version: 9, name: 'monitoring-continuity', sql: monitoringReviewSchema + readerReviewSchema },
+  { version: 10, name: 'page-appearance', sql: brandSchema + localeSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -398,6 +401,7 @@ export class Store {
     this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
     this.db.run('DELETE FROM letters WHERE expires<?', [this.now - 30 * day]);
     this.db.run('DELETE FROM publication_command WHERE at<?', [this.now - 90 * day]);
+    this.db.run('DELETE FROM locale_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
@@ -506,7 +510,7 @@ const portalPages = {
     '/sources',
     '/cases',
   ],
-  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help', '/sources'],
+  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help', '/sources', '/languages', '/brand'],
 } as const;
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');

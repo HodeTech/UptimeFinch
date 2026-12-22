@@ -1,3 +1,4 @@
+import { cleanBrands } from './branding/model.ts';
 import { cleanArchive } from './reader-data/archive.ts';
 import { randomUUID } from 'node:crypto';
 import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
@@ -197,6 +198,7 @@ schedule('monitor_retention', 5000, () => {
 });
 schedule('housekeeping', 60000, () => {
   cleanArchive(store);
+  cleanBrands(store);
   cleanSources(store);
   cleanCases(store);
   store.cleanup();

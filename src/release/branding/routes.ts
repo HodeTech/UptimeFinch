@@ -1,0 +1,267 @@
+import type { Context, Hono } from 'hono';
+import { AppError } from '../../lib/errors.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  field,
+  form,
+  hidden,
+  input,
+  link,
+  minute,
+  page,
+  t,
+  url,
+  type Actor,
+  type Store,
+} from '../core.ts';
+import { frontPage } from '../publication.ts';
+import { colors, languages, renderSnapshot, type Language, type Snapshot } from '../public.ts';
+import { projection } from '../reader-data/projection.ts';
+import { publicLabels } from './locale-data.ts';
+import { applyTheme, brandScope, draftTheme, loadAsset, orderServices, savePreview, type Scope } from './model.ts';
+import { decodeLogo, readLogoForm } from './codec.ts';
+
+type Theme = Scope['v'];
+const target = (scope: Scope, token = '') =>
+  '?id=' + encodeURIComponent(scope.r.id) + (token ? '&preview=' + encodeURIComponent(token) : '');
+const meta = (scope: Scope) => hidden('id', scope.r.id) + hidden('base', scope.base);
+const checked = (b: boolean) => (b ? ' checked' : '');
+function copy(c: Context) {
+  const tr = t(c);
+  return {
+    colors: {
+      forest: tr('Forest', 'Orman'),
+      ocean: tr('Ocean', 'Okyanus'),
+      plum: tr('Plum', 'Mürdüm'),
+      graphite: tr('Graphite', 'Grafit'),
+    },
+    page: tr('Only this page', 'Yalnızca bu sayfa'),
+    shared: tr('Shared across the platform', 'Platform genelinde ortak'),
+    inherit: tr('Use the shared theme', 'Ortak temayı kullan'),
+    heading: tr('Page appearance', 'Sayfa görünümü'),
+  };
+}
+
+function edit(c: Context, scope: Scope, user: Actor, f?: URLSearchParams) {
+  const { v, s, sharedTheme, local, shared } = scope;
+  const tr = t(c),
+    words = copy(c);
+  const value = (key: string, live = '') => f?.get(key) ?? live;
+  const option = (mode: Theme['mode']) =>
+    `<option value="${mode}"${value('mode', v.mode) === mode ? ' selected' : ''}>${words[mode]}</option>`;
+  const fontColor = (Object.keys(colors) as (keyof typeof colors)[])
+    .map(
+      (key) =>
+        `<option value="${key}"${value('color', v.color) === key ? ' selected' : ''}>${words.colors[key]} · ${colors[key]}</option>`
+    )
+    .join('');
+  const services = orderServices(scope, v)
+    .map(
+      ({ publicKey: key, label }, i) =>
+        `<div class="brand-service"><strong>${esc(label)}</strong>${input('order_' + key, tr('Position', 'Sıra'), value('order_' + key, String(i + 1)), `type="number" min="1" max="${scope.active.length}" required`)}${input('group_' + key, tr('Group', 'Grup'), value('group_' + key, v.groups[key]), 'maxlength="48"')}</div>`
+    )
+    .join('');
+  const badge =
+    s.plan === 'launch'
+      ? ''
+      : `<label><input type="checkbox" name="hide"${checked(f ? f.has('hide') : v.hideBadge)}> ${tr('Hide the UptimeFinch badge', 'UptimeFinch rozetini gizle')}</label>`;
+  const clear = v.asset
+    ? `<label><input type="checkbox" name="remove"${checked(!!f?.has('remove'))}> ${tr('Remove logo', 'Logoyu kaldır')}</label>`
+    : '';
+  const old =
+    local.length > 1
+      ? button(tr('Preview previous page settings', 'Önceki sayfa ayarlarını incele'), 'undo', true)
+      : '';
+  const oldShared =
+    shared.length > 1
+      ? button(tr('Preview previous shared theme', 'Önceki ortak temayı incele'), 'undoShared', true)
+      : '';
+  return `<section><h2>${tr('Identity', 'Kimlik')}</h2>
+    <p>${esc(s.host)} · ${words[v.mode]} · v${local[0]?.revision ?? 1}${s.plan === 'launch' ? '' : ' / ' + tr('Shared', 'Ortak') + ' v' + (shared[0]?.revision ?? 1)}</p>
+    ${sharedTheme ? `<p>${words.shared} · ${words.colors[sharedTheme.color]} · ${esc(sharedTheme.alt || (sharedTheme.asset ? tr('Logo', 'Logo') : tr('No logo', 'Logo yok')))}</p>` : ''}
+    <form enctype="multipart/form-data" action="${esc(url(c, '/brand/upload'))}" method="post">
+      ${meta(scope)}${hidden('csrf', user.csrf)}
+      ${input('title', tr('Page title', 'Sayfa başlığı'), value('title', s.title), 'required maxlength="64"')}
+      <label>${tr('Logo, accent and badge', 'Logo, vurgu rengi ve rozet')}<select name="mode">${s.plan === 'team' ? '' : option('page')}${s.plan === 'launch' ? '' : option('shared')}${s.plan === 'scale' && sharedTheme ? option('inherit') : ''}</select></label>
+      ${s.plan === 'launch' ? '' : `<p>${tr('Shared changes affect', 'Ortak değişikliklerden etkilenenler')} · ${scope.affected.map((x) => esc(x.host)).join(', ')}</p>`}
+      <label>${tr('Accent', 'Vurgu rengi')}<select name="color">${fontColor}</select></label>
+      <label>${tr('Logo file', 'Logo dosyası')} · PNG / WebP · ≤ 1 MiB · ≤ 2048 × 2048<input type="file" name="logo" accept="image/png,image/webp"></label>
+      ${clear}${input('alt', tr('Description · leave blank if the title describes the logo', 'Açıklama · başlık logoyu tanımlıyorsa boş bırakın'), value('alt', v.alt), 'maxlength="120"')}${badge}
+      <fieldset><legend>${tr('Services on this page', 'Bu sayfadaki hizmetler')}</legend><p>${tr('Use each position once. Group names are optional and visible in every language.', 'Her sırayı bir kez kullanın. İsteğe bağlı grup adları tüm dillerde görünür.')}</p>${services}</fieldset>
+      <p>${tr('Private until you apply. A new preview replaces the last one.', 'Uygulayana kadar gizlidir. Yeni önizleme öncekinin yerini alır.')}</p>
+      ${button(tr('Preview changes', 'Değişiklikleri önizle'), 'preview')}</form></section>
+      ${old || oldShared ? form(c, '/brand', meta(scope) + old + oldShared, user) : ''}`;
+}
+function review(c: Context, scope: Scope, user: Actor, token: string, theme: Theme) {
+  const { s, v } = scope;
+  const tr = t(c),
+    words = copy(c),
+    query = target(scope, token);
+  const compare = (item: Theme) =>
+    `<strong>${esc(item.title)}</strong> · ${words.colors[item.color]} · ${item.hideBadge ? tr('No badge', 'Rozet yok') : tr('With badge', 'Rozetli')} · ${esc(item.alt || (item.asset ? tr('Decorative logo', 'Dekoratif logo') : tr('No logo', 'Logo yok')))}<ol>${orderServices(
+      scope,
+      item
+    )
+      .map((x) => '<li>' + esc([item.groups[x.publicKey], x.label].filter(Boolean).join(' · ')) + '</li>')
+      .join('')}</ol>`;
+  const views = s.languages
+    .map(
+      (l) =>
+        `<li><strong lang="${l}">${languages[l]}</strong> · ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&locale=' + l + '&width=' + width, width ? width + ' px' : tr('Without logo', 'Logosuz'))).join(' · ')}</li>`
+    )
+    .join('');
+  const hosts = theme.mode === 'shared' ? scope.affected.map((x) => x.host) : [s.host];
+  return `<p>${tr('Private preview · 30 minutes', 'Özel önizleme · 30 dakika')}</p>
+    <section><h2>${tr('Current', 'Mevcut')}</h2>${compare(v)}</section>
+    <section><h2>${tr('Proposed', 'Önerilen')}</h2>
+    ${theme.asset ? `<img src="${esc('/brand/asset' + query)}" alt="${esc(theme.alt)}" width="64" height="64">` : ''}
+    ${compare(theme)}<ul>${views}</ul></section>
+    <section><h2>${words[theme.mode]}</h2><p>${hosts.map((x) => esc(x)).join(', ')}</p>
+    <p>${tr('Title and services change only on', 'Başlık ve hizmetlerin değişeceği tek sayfa')} ${esc(s.host)}</p>
+    ${form(c, '/brand', meta(scope) + hidden('preview', token) + `<label><input type="checkbox" required name="confirm"> ${tr('I reviewed all affected pages', 'Etkilenen tüm sayfaları inceledim')}</label>` + button(tr('Apply appearance', 'Görünümü uygula'), 'apply'), user)}
+    ${link(c, '/brand' + target(scope), tr('Return without applying', 'Uygulamadan dön'), true)}</section>`;
+}
+
+function preview(c: Context, store: Store, scope: Scope, token: string, theme: Theme) {
+  const { s, r, binding } = scope;
+  const l = c.req.query('locale') as Language;
+  const width = c.req.query('width');
+  check(s.languages.includes(l) && width && ['0', '320', '1360'].includes(width), 400);
+  const data = projection(store, r.id, binding, s.languages, s.plan, true);
+  const ordered = orderServices(scope, theme);
+  data.components = ordered.map((x) => data.components.find((y) => y.key === x.publicKey)!);
+  const logo = theme.asset && width !== '0' ? '0'.repeat(64) : undefined;
+  const items = frontPage(store, r.id, s.plan).filter((n) => !n.stale?.includes(l) && n.translations[l]);
+  const snap: Snapshot = {
+    ...s,
+    title: theme.title,
+    color: theme.color,
+    services: ordered.map((x) => x.label),
+    items,
+    data,
+    version: r.version,
+    expires: store.now + minute,
+    labels: publicLabels(store, r.id, binding),
+    brand: { logo, alt: theme.alt, hideBadge: theme.hideBadge, groups: theme.groups },
+  };
+  const image = esc('/brand/asset' + target(scope, token));
+  let html = renderSnapshot(snap, l, store.now);
+  if (logo)
+    html = html
+      .replace('src="/brand/' + logo + '/small"', () => `src="${image}"`)
+      .replace('srcset="/brand/' + logo + '/large 2x"', () => `srcset="${image}&amp;size=large 2x"`);
+  c.header(
+    'Content-Security-Policy',
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+  );
+  // An isolated viewport gives the actual media queries the requested layout width.
+  if (width !== '0' && !c.req.query('frame')) {
+    c.header(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+    );
+    const frame = new URL(c.req.url);
+    frame.searchParams.set('frame', '1');
+    return c.html(
+      `<!doctype html><html lang="${l}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(theme.title)}</title><body><a href="${esc(url(c, '/brand' + target(scope, token)))}">${t(c)('Back to preview', 'Önizlemeye dön')}</a><br><iframe title="${esc(theme.title)}" src="${esc(frame.pathname + frame.search)}" width="${width}" height="780"></iframe></body></html>`
+    );
+  }
+  if (c.req.query('frame'))
+    c.header(
+      'Content-Security-Policy',
+      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
+    );
+  return c.html(html.replaceAll(/<a href="[^"]*"/gu, '<a aria-disabled="true"').replaceAll(/ href="[^"]*"/gu, ''));
+}
+
+export function brandRoutes(app: Hono, store: Store) {
+  const read = (c: Context) => brandScope(store, c.req.query('id') ?? '', account(c, store, 'management'));
+  app.get('/brand/asset', (c) => {
+    const scope = read(c);
+    const { asset } = draftTheme(store, scope, c.req.query('preview') ?? '');
+    check(asset, 404);
+    c.header('Content-Type', 'image/png');
+    return c.body(
+      new Uint8Array(loadAsset(store, scope.r, asset)[c.req.query('size') === 'large' ? 'large' : 'small'])
+    );
+  });
+  app.get('/brand/view', (c) => {
+    const scope = read(c),
+      token = c.req.query('preview') ?? '';
+    return preview(c, store, scope, token, draftTheme(store, scope, token));
+  });
+  app.get('/brand', (c) => {
+    const user = account(c, store, 'management');
+    const scope = brandScope(store, c.req.query('id') ?? '', user);
+    const token = c.req.query('preview');
+    const status = scope.r.dirty ? `<p role="status">${t(c)('Publication pending', 'Yayın bekliyor')}</p>` : '';
+    const content = token ? review(c, scope, user, token, draftTheme(store, scope, token)) : edit(c, scope, user);
+    return c.html(
+      page(
+        c,
+        'management',
+        copy(c).heading,
+        link(c, '/page?id=' + encodeURIComponent(scope.r.id), scope.s.title) + status + content,
+        user
+      )
+    );
+  });
+  app.post('/brand/upload', async (c) => {
+    const actor = account(c, store, 'management');
+    store.limit('brand-upload', actor.id, 20, minute);
+    const { fields: f, file } = await readLogoForm(c);
+    const user = account(c, store, 'management', f),
+      id = field(f, 'id');
+    const scope = brandScope(store, id, user);
+    check(field(f, 'base') === scope.base && field(f, 'action') === 'preview', 409);
+    try {
+      const image = file ? await decodeLogo(file) : undefined;
+      const token = store.db.transaction(() => {
+        const current = account(c, store, 'management', f);
+        return savePreview(store, brandScope(store, id, current), f, image);
+      });
+      return c.redirect(url(c, '/brand' + target(scope, token)), 303);
+    } catch (e) {
+      if (!(e instanceof AppError) || e.status !== 422) throw e;
+      const tr = t(c);
+      const alert =
+        e.detail?.key === 'logo'
+          ? tr('Select a valid, static PNG or WebP.', 'Geçerli bir sabit PNG veya WebP seçin.')
+          : tr(
+              'Check the text, theme and unique service positions. Select the file again.',
+              'Metni, temayı ve benzersiz hizmet sıralarını kontrol edin. Dosyayı yeniden seçin.'
+            );
+      return c.html(
+        page(
+          c,
+          'management',
+          copy(c).heading,
+          `<p role="alert" tabindex="-1" autofocus>${alert}</p>` +
+            edit(c, brandScope(store, id, account(c, store, 'management', f)), user, f),
+          user
+        ),
+        422
+      );
+    }
+  });
+  app.post('/brand', async (c) => {
+    const f = await body(c);
+    return store.db.transaction(() => {
+      const actor = account(c, store, 'management', f);
+      const scope = brandScope(store, field(f, 'id'), actor);
+      const action = field(f, 'action');
+      check(field(f, 'base') === scope.base, 409);
+      if (action === 'apply') {
+        check(field(f, 'confirm') === 'on');
+        applyTheme(store, scope, actor, field(f, 'preview'));
+        return c.redirect(url(c, '/brand' + target(scope)), 303);
+      }
+      check(action === 'undo' || action === 'undoShared');
+      return c.redirect(url(c, '/brand' + target(scope, savePreview(store, scope, f))), 303);
+    });
+  });
+}

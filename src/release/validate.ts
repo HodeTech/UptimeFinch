@@ -1,3 +1,5 @@
+import { validateBrand } from './branding/model.ts';
+import { validateLocales } from './branding/locale-data.ts';
 import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
 import { validateArchive } from './reader-data/archive.ts';
 import { validateCases } from './monitoring/cases.ts';
@@ -33,6 +35,8 @@ try {
   validateEvaluation(db);
   validateCases(db);
   validateArchive(db);
+  validateBrand(db);
+  validateLocales(db);
   check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
   check(
     db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&

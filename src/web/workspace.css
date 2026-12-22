@@ -243,3 +243,12 @@
 
 .live #field-error {border-inline-start:.25rem solid currentColor;padding-inline-start:.75rem;font-weight:600}
 .live [aria-invalid=true] {outline:2px dashed currentColor;outline-offset:.15rem}
+
+.live .brand-service {display:grid;grid-template-columns:minmax(0,1fr) minmax(5rem,auto) minmax(0,1.4fr);align-items:center;gap:.8rem;padding-block:.7rem;border-top:var(--rule)}
+.live .brand-service input[type=number] {width:5rem}
+.live input[type=file] {max-width:100%;min-width:0;overflow:hidden}
+.live .brand-service label {margin-block:0;min-width:0}
+@media(max-width:48rem){
+ .live .brand-service {grid-template-columns:minmax(0,1fr) minmax(5rem,auto)}
+ .live .brand-service label:last-child {grid-column:1/-1}
+}

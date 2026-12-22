@@ -1,4 +1,6 @@
 import { preferredLanguage } from '../lib/language.ts';
+import { readVariant } from './branding/variant.ts';
+import { serviceLabel, serviceList } from './reader-data/display.ts';
 import { copy } from './reader-data/history-copy.ts';
 import { api, apiError, matchesValidator } from './reader-data/api.ts';
 import { readBudget } from './reader-data/budget.ts';
@@ -49,6 +51,8 @@ export interface Notice {
 }
 export interface Snapshot {
   data?: import('./reader-data/types.ts').ReaderData;
+  brand?: { logo?: string; alt: string; hideBadge: boolean; groups: Record<string, string> };
+  labels?: Record<string, Partial<Record<Language, string>>>;
   subscribe?: boolean;
   page?: string;
   binding?: number;
@@ -251,7 +255,8 @@ const readerCss = `
  header{border-bottom:1px solid #dce4de}
  .wrap,nav,.heading,.meta,.line,.range,footer,.summary,.legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem 1rem}
  .wrap{padding:.85rem 0}
- .identity{display:flex;align-items:center;gap:.65rem;font-weight:700;letter-spacing:-.025em}
+ .identity{display:flex;align-items:center;gap:.65rem;font-weight:700;letter-spacing:-.025em;max-width:100%}
+ .identity img{flex:none;object-fit:contain}
  .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:3px;width:1.7rem;height:1.7rem;background:var(--accent);border-radius:.45rem}
  .mark i{width:2px;height:.57rem;background:white;border-radius:4px}
  .mark i:nth-child(2){height:1rem}.mark i:last-child{height:.76rem}
@@ -263,10 +268,10 @@ const readerCss = `
  nav a:hover,nav a[aria-current]{background:#e6eee8;box-shadow:inset 0 -2px var(--accent)}
  nav a[aria-current]{font-weight:680}
  .code{display:none}
- h1,h2,h3,p,ul{margin:0}
+ h1,h2,h3,h4,p,ul{margin:0}
  h1{font-size:clamp(1.86rem,3.7vw,2.76rem);line-height:1.12;letter-spacing:-.055em}
- h2,h3{font-size:1.2rem;line-height:1.35;letter-spacing:-.026em}
- h3{font-size:1.04rem}
+ h2,h3,h4{font-size:1.2rem;line-height:1.35;letter-spacing:-.026em}
+ h3,h4{font-size:1.04rem}
  main{padding-top:clamp(1.75rem,4vw,3.25rem)}
  .summary,.sheet,article{background:white;border:1px solid #dce4de;border-radius:.8rem;padding:clamp(1rem,2.5vw,1.55rem);box-shadow:0 2px 3px #142f2b03}
  .summary{margin-top:1.3rem;background:var(--wash,#eef2ef);border-color:var(--edge,#dae3de)}
@@ -281,6 +286,7 @@ const readerCss = `
  li+li{border-top:1px solid #dfe6e1;margin-top:1.18rem;padding-top:1.16rem}
  .line>span:first-child{flex:1 1 8rem}
  .line time{display:block;margin-top:.13rem}
+ .line .service-reports{display:block;width:fit-content;padding:.3rem 0;font-size:.88rem;text-decoration:underline}
  .line a{text-decoration:none}
  .line a:hover{text-decoration:underline}
  .kind{display:inline-flex;align-items:center;gap:.4rem;font-size:.84rem;font-weight:620;color:var(--ink,#44534e);background:var(--wash,#eff2f0);padding:.2rem .65rem;border-radius:2rem}
@@ -309,7 +315,11 @@ const readerCss = `
  .meta{margin-bottom:.65rem}
  article>small{display:block;margin-top:1rem;padding-top:.75rem;border-top:1px solid #e3e9e5}
  article p{white-space:pre-wrap;line-height:1.64;max-width:74ch}
+ .sheet h3.group{margin-bottom:.9rem;color:var(--accent)}
+ .sheet ul+h3.group{margin-top:1.8rem;border-top:1px solid #dfe6e1;padding-top:1.2rem}
+ .sheet ul+ul{margin-top:1.5rem}
  footer{padding:2.3rem 0}
+ footer a,article>small a{display:inline-block;padding-block:.4rem}
  @media(max-width:40rem){.code{display:inline}.name{display:none}.wrap{gap:.35rem}nav{justify-content:start}nav a{padding:.55rem .45rem}.range,li time{font-size:.76rem}.days i{height:1.1rem}.line{gap:.45rem}.kind{font-size:.8rem}.wrap nav:last-of-type:not(:first-of-type){gap:0}.wrap a[hreflang]{padding:.5rem .47rem;font-size:.81rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}}
 `;
 const day = 86400000;
@@ -363,7 +373,7 @@ function reportSummary(first: Notice | undefined, lead: Notice | undefined, name
   const h = headings[l],
     w = words[l];
   if (lead) return h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(name);
-  if (first) return h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)];
+  if (first) return h[5] + ' · ' + esc(name) + ' · ' + w[4 + kinds.indexOf(first.kind)];
   return w[2];
 }
 function countLabel(l: Language, n: number, other: boolean) {
@@ -389,38 +399,57 @@ function renderReports(s: Snapshot, l: Language, monitored: string) {
   const tag = (n: Notice) => `<span class="kind ${n.kind}">${w[4 + kinds.indexOf(n.kind)]}</span>`;
   const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${date(at)} UTC</time>`;
   const measured = !!s.data?.components.some((component) => component.monitoringSince !== undefined);
+  const components = new Map(s.data?.components.map((c) => [c.label, c]));
+  const display = (name: string) => {
+    const service = components.get(name);
+    return service ? serviceLabel(s, service, l) : name;
+  };
+  const text = copy(l);
   const { ordered, latest, entries, lead, first, affected } = groupReports(s);
   const counted = (n: number, other: boolean) => countLabel(l, n, other);
   const extraLinks = affected
     .map((name) => {
       const n = latest.get(name)!;
-      return `<a href="#n-${n.id}">${esc(name)} · ${tag(n)}</a>`;
+      return `<a href="#n-${n.id}">${esc(display(name))} · ${tag(n)}</a>`;
     })
     .join('');
   const others = affected.length
     ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${extraLinks}</details>`
     : '';
-  const summary = reportSummary(first, lead, ordered[0]!, l);
-  const services = ordered
-    .map((name) => {
-      const last = latest.get(name);
-      const status = last
-        ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
-        : `<span class="kind">${w[3]}</span>`;
-      const rows = entries.get(name) ?? [];
-      const links = rows.map(
-        (n, i) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC · #${rows.length - i}</a>`
-      );
-      const detail = rows.length
-        ? `<details class="calendar"><summary aria-label="${counted(rows.length, false)} · ${esc(name)}">${counted(rows.length, false)}</summary>${links.join('')}</details>`
+  const summary = reportSummary(first, lead, display(lead ? ordered[0]! : (first?.service ?? '')), l);
+  const services = (s.brand ? s.services : ordered).map((label) => {
+    const last = latest.get(label);
+    const name = display(label);
+    const key = components.get(label)?.key;
+    const historyLink = key
+      ? `<a class="service-reports" href="/history?lang=${l}&amp;service=${key}&amp;view=reports#reports" aria-label="${text.reports} · ${esc(name)}">${text.reports} →</a>`
+      : '';
+    const status = last
+      ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
+      : `<span class="kind">${w[3]}</span>`;
+    const rows = entries.get(label) ?? [];
+    const links = rows.map(
+      (n, i) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC · #${rows.length - i}</a>`
+    );
+    const detail = rows.length
+      ? `<details class="calendar"><summary aria-label="${counted(rows.length, false)} · ${esc(name)}">${counted(rows.length, false)}</summary>${links.join('')}</details>`
+      : '';
+    return {
+      group: key ? s.brand?.groups[key] : undefined,
+      html: `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}${historyLink}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`,
+    };
+  });
+  const archived = new Set(s.data?.reports.map((r) => r.id));
+  const report = (n: Notice) => {
+    const names = n === lead ? ordered.filter((name) => latest.get(name) === lead) : (n.affected ?? [n.service]);
+    const open = n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance');
+    const link =
+      n.report && s.data && (archived.has(n.report) || open)
+        ? ` · <a href="/history?lang=${l}&amp;report=${esc(n.report)}">${text.permalink}</a>`
         : '';
-      return `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`;
-    })
-    .join('');
-  const report = (
-    n: Notice
-  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n === lead ? ordered.filter((name) => latest.get(name) === lead).join(' · ') : (n.affected?.join(' · ') ?? n.service))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
-    <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
+    return `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(names.map(display).join(' · '))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
+      <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}${link}</small></article>`;
+  };
   const remaining = s.items.filter((n) => n !== lead);
   const published = first?.at;
   const when = lead
@@ -436,9 +465,26 @@ function renderReports(s: Snapshot, l: Language, monitored: string) {
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
     ${highlight}
-    ${monitored}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet"><ul>${services}</ul></div></section>
+    ${monitored}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
 }
+function identityMark(s: Snapshot) {
+  if (!s.brand?.logo) return '<span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>';
+  const alt = s.brand.alt === s.title ? '' : esc(s.brand.alt);
+  const src = '/brand/' + esc(s.brand.logo);
+  return `<img src="${src}/small" srcset="${src}/large 2x" alt="${alt}" width="44" height="44">`;
+}
+
+function footer(s: Snapshot, l: Language) {
+  const w = copy(l);
+  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'tr.html' : '');
+  const links = s.data
+    ? `<a href="/?lang=${l}">↻ ${w.refresh}</a><a href="${help}" rel="help noreferrer">${w.help}</a>`
+    : '';
+  const enrollment = s.data && s.subscribe === false ? `<small>${w.enrollmentClosed}</small>` : '';
+  return `<footer>${s.brand?.hideBadge ? '' : '<span>UptimeFinch</span>'}<span>${esc(s.host)}</span>${links}${enrollment}</footer>`;
+}
+
 export function renderSnapshot(
   s: Snapshot,
   l: Language,
@@ -473,11 +519,11 @@ export function renderSnapshot(
   const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
-    <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
+    <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
     <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${s.items.length ? `<a href="${home}#updates">${w[1]}</a>` : ''}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1">${body}</main>
-    <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;
+    ${footer(s, l)}</body></html>`;
 }
 function budget(rate: number, burst: number, capacity: number) {
   const entries = new Map<string, { at: number; remaining: number }>();
@@ -517,7 +563,10 @@ function validItems(s: Snapshot) {
         Number.isSafeInteger(n.edited) &&
         n.edited <= 8640000000000000 &&
         n.edited >= n.at &&
-        s.languages.every((l) => typeof n.translations?.[l] === 'string' && !!n.translations[l]?.trim())
+        s.languages.every(
+          (l) =>
+            typeof n.translations?.[l] === 'string' && !!n.translations[l]?.trim() && n.translations[l]!.length <= 1500
+        )
     )
   );
 }
@@ -545,6 +594,7 @@ export function validSnapshot(snapshot: Snapshot, host: string) {
     !(
       snapshot.host !== host ||
       !Number.isSafeInteger(snapshot.expires) ||
+      typeof snapshot.color !== 'string' ||
       !Object.hasOwn(colors, snapshot.color) ||
       !Array.isArray(snapshot.languages) ||
       !snapshot.languages.includes(snapshot.primary) ||
@@ -767,9 +817,10 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     jsonBudget = hostBudget();
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
+    const images = c.req.path === '/' || c.req.path === '/history' ? "img-src 'self';" : '';
     c.header(
       'Content-Security-Policy',
-      "default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action " +
+      `default-src 'none';${images}style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action ` +
         (c.req.path === '/history' ? "'self'" : "'none'")
     );
     c.header('X-Content-Type-Options', 'nosniff');
@@ -822,6 +873,33 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       return json ? apiError(c, 429) : htmlError(c, languageFor(c), 429);
     }
   }
+  app.get('/brand/:hash/:size', async (c) => {
+    const host = admittedHost(c.req.header('host') ?? new URL(c.req.url).host, hosts);
+    const { hash, size } = c.req.param();
+    if (
+      !host ||
+      c.req.url.length > 4096 ||
+      new URL(c.req.url).search ||
+      !/^[a-f0-9]{64}$/u.test(hash) ||
+      (size !== 'small' && size !== 'large')
+    )
+      return c.notFound();
+    const blocked = admission(c, false, host);
+    if (blocked) return blocked;
+    try {
+      const { snapshot: s } = await load(host);
+      const now = clock();
+      if (!s.data || s.data.generated > now || s.expires <= now || s.brand?.logo !== hash) return c.notFound();
+      const image = await readVariant(directory, s, size);
+      // A replacement or withdrawal while reading bytes invalidates the old reference.
+      if ((await load(host)).snapshot !== s || s.expires <= clock()) return c.notFound();
+      c.header('Content-Type', 'image/png');
+      return c.body(new Uint8Array(image));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failure(error);
+      return c.notFound();
+    }
+  });
   app.on('GET', ['/', '/history', '/v1/status', '/v1/updates'], async (c) => {
     const json = c.req.path.startsWith('/v1/');
     if (c.req.url.length > 4096)

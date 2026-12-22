@@ -9,6 +9,7 @@ import { available, guarded, proof, senderIdentity, type Journal } from './journ
 import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
   origin,
+  displayName,
   pageInfo,
   intendedGeneration,
   preference,
@@ -49,9 +50,11 @@ export function fanout(store: Store) {
     if (!e) return 0;
     const batch = db.all<Member & { choices: string | null }>(
       `SELECT m.*,
-     (SELECT choices FROM preference v WHERE v.generation=m.generation AND v.boundary<? ORDER BY v.boundary DESC,v.version DESC LIMIT 1) choices
-     FROM enrollment m WHERE m.page=? AND m.binding=? AND m.id>? ORDER BY m.id LIMIT 100`,
-      [e.seq, e.page, e.binding, e.cursor]
+     CASE WHEN NOT EXISTS(SELECT 1 FROM locale_hold h WHERE h.generation=m.generation AND (h.version>0 OR h.boundary>=?))
+       THEN (SELECT choices FROM preference v WHERE v.generation=m.generation AND v.boundary<? ORDER BY v.boundary DESC,v.version DESC LIMIT 1)
+     END choices FROM enrollment m WHERE m.page=? AND m.binding=? AND m.id>?
+      ORDER BY m.id LIMIT 100`,
+      [e.seq, e.seq, e.page, e.binding, e.cursor]
     );
     const keys = JSON.parse(e.scope) as string[];
     let count = 0;
@@ -195,6 +198,8 @@ function message(store: Store, job: Intent, info: PageInfo) {
       [job.page, generation, job.binding]
     );
     if (!entry) return 'withdrawal';
+    if (db.get('SELECT 1 FROM locale_hold WHERE generation=? AND (version>0 OR boundary>=?)', [generation, job.seq]))
+      return 'preferences';
     const e = db.get<PublicationEvent & { translations: string; stale: string }>(
       `SELECT e.*,n.translations,n.stale FROM publication_event e JOIN publication_receipt r USING(page,seq)
     JOIN notices n ON n.page=e.page AND n.id=e.eventId WHERE e.page=? AND e.seq=? AND e.binding=? AND e.notify=1`,
@@ -238,7 +243,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     lines = [
       info.catalog
         .filter((x) => keys.includes(x.publicKey))
-        .map((x) => x.label)
+        .map((x) => displayName(info, x, locale))
         .join(' · '),
       text,
       base + '?lang=' + locale + '#n-' + e.eventId,
@@ -254,7 +259,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     labels.deletion + ' ' + link('deletion')
   );
   if (!qualified(store, to)) return 'qualification';
-  const subject = info.settings.title + ' · ' + stage;
+  const subject = info.brand.title + ' · ' + stage;
   return {
     from: s.from,
     to,
@@ -295,7 +300,8 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     }
     if (info.r.dirty || db.get('SELECT 1 FROM projection_switch WHERE page=?', [job.page]))
       return withhold(store, job, 'projection', 1000);
-    if (job.generation && !journal.removable(store, job.generation)) return withhold(store, job, 'withdrawal', minute);
+    if (job.generation && !journal.removable(store, job.generation))
+      return withhold(store, job, 'withdrawal', minute);
     const mail = message(store, job, info);
     if (typeof mail === 'string') return withhold(store, job, mail, mail === 'translation' ? minute : 0);
     if (journal.blocked(mail.target)) return withhold(store, job, 'suppressed');
@@ -322,7 +328,12 @@ export function start(store: Store, journal: Journal, lease: Intent, held: () =>
     return mail;
   });
 }
-export async function runDelivery(store: Store, journal: Journal, send: Transport, held: () => boolean = () => false) {
+export async function runDelivery(
+  store: Store,
+  journal: Journal,
+  send: Transport,
+  held: () => boolean = () => false
+) {
   if (held() || !store.config.subscribers || store.config.subscribers.paused) return 'idle';
   if (store.db.get('SELECT 1 FROM sender_control WHERE paused IS NOT NULL')) return 'idle';
   check(available(store), 503);

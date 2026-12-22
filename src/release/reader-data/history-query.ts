@@ -147,7 +147,8 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
       r.published >= from &&
       r.published < to + day &&
       r.published <= now &&
-      r.translations[l]?.trim() &&
+      (r.translations[l]?.trim() ||
+        (r.original && s.languages.includes(r.original) && r.translations[r.original]?.trim())) &&
       r.keys.length &&
       r.keys.every((key) => keys.has(key)) &&
       (!service || r.keys.includes(service))

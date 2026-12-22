@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { variantPrefix } from '../branding/variant.ts';
 import type { Snapshot } from '../public.ts';
 import { blockLimit, blockPath, chunk, decodeBlock, digest, hydrate, pointers, prefix } from './blocks.ts';
 
@@ -21,10 +22,15 @@ function syncDirectory(dir: string) {
     closeSync(fd);
   }
 }
-export function prune(dir: string, host: string, keep: string[]) {
-  const start = prefix(host);
+export function prune(dir: string, host: string, keep: string[], logo?: string) {
+  const start = prefix(host),
+    art = variantPrefix(host);
   for (const name of readdirSync(dir))
-    if (name.startsWith(start) && !keep.includes(name.slice(start.length))) rmSync(dir + '/' + name, { force: true });
+    if (
+      (name.startsWith(start) && !keep.includes(name.slice(start.length))) ||
+      (name.startsWith(art) && name.slice(art.length) !== logo)
+    )
+      rmSync(dir + '/' + name, { force: true });
 }
 export function invalidate(dir: string, host: string) {
   if (!/^[a-z0-9.-]+$/u.test(host)) throw Error('Bad projection host');

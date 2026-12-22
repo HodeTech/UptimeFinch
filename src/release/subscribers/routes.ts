@@ -24,7 +24,8 @@ import {
 } from './consent.ts';
 import { applyRemoval, available, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
 import { feedback, type Feedback } from './ledger.ts';
-import { copy, fields, screen, style, summary } from './views.ts';
+import { brandStyle, copy, fields, screen, style, summary } from './views.ts';
+import { replacement } from './languages.ts';
 export { origin };
 type Action = 'confirm' | 'preferences' | 'unsubscribe' | 'deletion';
 const key = (action: Action) => '__Host-uf-' + action;
@@ -82,14 +83,16 @@ function enroll(info: PageInfo, l: Language, f = new URLSearchParams(), invalid 
     l,
     copy(l).subscribe,
     `<form method="post" action="/p/${alias}/requests?lang=${l}">${hidden('binding', binding)}${fields(info, l, f, false, invalid)}</form>`,
-    info.settings.title,
+    info.brand,
     localeNav(info, l, '/p/' + alias + '/subscribe?binding=' + binding + '&amp;') + back(info, l)
   );
 }
 function edit(store: Store, digest: string, csrf: string, l: Language, input?: URLSearchParams, confirmed = false) {
   const { info, latest, c, row } = managed(store, digest);
   const w = copy(l);
+  const held = replacement(store, row.generation);
   const f = input ?? new URLSearchParams({ mode: c.all ? 'all' : 'selected', locale: c.locale });
+  if (held && !input) f.set('locale', '');
   if (!input) {
     for (const k of c.keys) f.append('key', k);
     if (c.incident) f.set('incident', 'on');
@@ -104,10 +107,10 @@ function edit(store: Store, digest: string, csrf: string, l: Language, input?: U
   return screen(
     l,
     w.preferences,
-    `${confirmed ? `<p role="status">${w.confirmed}</p>` : ''}${summary(info, c, l)}<p>${w.wider}</p>
- <form method="post" action="${path('preferences', l)}&amp;page=${info.scope.alias}">${hidden('csrf', csrf)}${hidden('version', latest.version)}${fields(info, l, f, true, !!input)}</form>
+    `${confirmed ? `<p role="status">${w.confirmed}</p>` : ''}${summary(info, c, l)}${held ? `<p role="status">${w.replacement}</p>` : ''}<p>${w.wider}</p>
+ <form method="post" action="${path('preferences', l)}&amp;page=${info.scope.alias}">${hidden('csrf', csrf)}${hidden('version', latest.version)}${held ? hidden('replacement', held) : ''}${fields(info, l, f, true, !!input)}</form>
  <footer>${links}</footer>`,
-    info.settings.title,
+    info.brand,
     localeNav(info, l, '/preferences?') + back(info, l)
   );
 }
@@ -208,7 +211,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
       check(c.req.header('origin') === origin, 403);
     await next();
   });
-  app.get('/subscriber.css', (c) => c.body(style, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
+  app.get('/subscriber.css', (c) => c.body(style + brandStyle, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
   app.get('/removed', (c) => {
     const l = language(c);
     return c.html(screen(l, copy(l).removed, nextSteps(c, l, store)));
@@ -290,7 +293,9 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     app.get('/' + route, (c) => {
       const l = language(c),
         w = copy(l);
-      return c.html(screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store)));
+      return c.html(
+        screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store))
+      );
     });
   app.get('/confirm', (c) => {
     open();
@@ -308,7 +313,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
         l,
         w.confirm,
         `<p>${w.purpose}</p>${summary(info, v, l)}<p>${w.terms}</p><form method="post" action="${path('confirm', l)}&amp;page=${info.scope.alias}">${hidden('csrf', csrf)}<button>${w.confirm}</button></form>`,
-        info.settings.title,
+        info.brand,
         localeNav(info, l, '/confirm?') + back(info, l)
       )
     );
@@ -346,10 +351,10 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     check(!held(), 503);
     const { digest, csrf } = session(c, journal, 'preferences');
     check(safeEqualText(field(f, 'csrf'), csrf), 403);
-    const l = language(c);
+    const { info } = managed(store, digest);
+    const l = language(c, info.settings.languages, info.settings.primary);
     try {
-      strict(f, [...preferenceFields, 'version', 'csrf']);
-      const { info } = managed(store, digest);
+      strict(f, [...preferenceFields, 'version', 'csrf', 'replacement']);
       return c.redirect(path(change(store, journal, digest, f), l) + '&page=' + info.scope.alias, 303);
     } catch (e) {
       if (e instanceof AppError && e.status === 422) return c.html(edit(store, digest, csrf, l, f), 422);

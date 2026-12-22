@@ -94,13 +94,22 @@ function transitions(store: Store, page: string, binding: number, watermark: num
   return changes;
 }
 
-export function projection(store: Store, page: string, binding: number, languages: Language[], plan: Plan): ReaderData {
+export function projection(
+  store: Store,
+  page: string,
+  binding: number,
+  languages: Language[],
+  plan: Plan,
+  preview = false
+): ReaderData {
   const { db, now } = store;
-  const generation = db.get<{ generation: number }>(
-    `INSERT INTO reader_generation VALUES(?,?,1)
+  const generation = preview
+    ? 0
+    : db.get<{ generation: number }>(
+        `INSERT INTO reader_generation VALUES(?,?,1)
   ON CONFLICT(page,binding) DO UPDATE SET generation=generation+1 RETURNING generation`,
-    [page, binding]
-  )!.generation;
+        [page, binding]
+      )!.generation;
   const today = Math.floor(now / day) * day;
   const from = today - 89 * day;
   const archiveDays = windowDays(store, page, binding, plan);
@@ -185,6 +194,8 @@ export function projection(store: Store, page: string, binding: number, language
     archiveDays,
     feed: plan !== 'launch',
     components,
-    ...archive(store, page, binding, languages, archiveDays),
+    ...(preview
+      ? { reports: [], changes: [], floor: 0, through: 0, epoch: '' }
+      : archive(store, page, binding, languages, archiveDays)),
   };
 }

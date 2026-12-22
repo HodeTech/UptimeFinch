@@ -155,7 +155,8 @@ export function archive(store: Store, page: string, binding: number, languages: 
       const withheld = JSON.parse(stale) as Language[];
       const copy: PublicReport['translations'] = {};
       for (const l of languages) if (values[l] && !withheld.includes(l)) copy[l] = values[l];
-      return { ...item, keys: JSON.parse(keys), translations: copy };
+      const original = !withheld.length && languages.some((l) => !copy[l]) ? languages.find((l) => copy[l]) : undefined;
+      return { ...item, keys: JSON.parse(keys), translations: copy, ...(original ? { original } : {}) };
     }
   );
   const { through, epoch } = head;

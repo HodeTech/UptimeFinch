@@ -52,6 +52,11 @@ const paths = new Set([
   '/v1/status',
   '/v1/updates',
   '/history',
+  '/languages',
+  '/brand',
+  '/brand/upload',
+  '/brand/asset',
+  '/brand/view',
 ]);
 function routeLabel(path: string) {
   if (paths.has(path)) return path.slice(1).replace('/', '_') || 'home';

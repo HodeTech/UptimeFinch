@@ -1,4 +1,7 @@
 import { projection, windowDays } from './reader-data/projection.ts';
+import { publicLabels } from './branding/locale-data.ts';
+import { presentBrand } from './branding/model.ts';
+import { verifyLogo } from './branding/files.ts';
 import { detach, invalidate, materialize, prune } from './reader-data/blocks-writer.ts';
 import { requireArchiveReady } from './reader-data/archive.ts';
 import { available } from './subscribers/journal.ts';
@@ -281,6 +284,8 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
       [row.id, id.binding, id.visible, JSON.stringify(items.map((n) => n.id))]
     )
     .map((x) => x.seq);
+  payload.labels = publicLabels(store, row.id, id.binding);
+  presentBrand(store, row, { ...s, plan: contract.plan }, payload, dir);
   check(validSnapshot(payload, row.host), 503);
   const value = JSON.stringify(detach(dir, payload));
   check(Buffer.byteLength(value) <= 4194304, 503);
@@ -349,6 +354,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         value === entry.payload && validSnapshot(materialize(dir, snapshot), row.host) && snapshot.expires > store.now,
         503
       );
+      verifyLogo(dir, snapshot);
       check(identity(store, row.id).binding === entry.binding, 503);
       const sequences = JSON.parse(entry.sequences) as number[];
       const prior = new Map(
@@ -397,7 +403,8 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
           row.verified,
         ]);
     });
-    prune(dir, row.host, (JSON.parse(entry.payload) as Snapshot).data?.blocks ?? []);
+    const saved = JSON.parse(entry.payload) as Snapshot;
+    prune(dir, row.host, saved.data?.blocks ?? [], saved.brand?.logo);
   } finally {
     rmSync(temp, { force: true });
   }
