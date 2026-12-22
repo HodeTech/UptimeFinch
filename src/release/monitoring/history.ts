@@ -36,7 +36,13 @@ export interface Daily extends PeriodCounts {
 
 // This is a sealed observation, before reader-time expiry. A missing watermark
 // never asserts health. Retired service keys do not belong in a new projection.
-export function liveDisplay(store: Store, page: string, binding: number, now = store.now) {
+export function liveDisplay(
+  store: Store,
+  page: string,
+  binding: number,
+  now = store.now,
+  until?: ReadonlyMap<string, number>
+) {
   const cursor = store.db.get<{ generation: number; watermark: number | null; display: string }>(
     'SELECT generation,watermark,display FROM m1_cursor JOIN page_identity USING(page,binding) WHERE page=? AND binding=?',
     [page, binding]
@@ -53,9 +59,18 @@ export function liveDisplay(store: Store, page: string, binding: number, now = s
   );
   const displayed = (JSON.parse(cursor.display) as LiveItem[]).filter((item) => active.has(item.key));
   const result = { generation: cursor.generation, watermark: cursor.watermark, items: displayed };
+  const continuous = (series: string, producer: string) => !until || (until.get(series + '/' + producer) ?? 0) > now;
   if (
     !displayed.length ||
-    (records.length === displayed.length && records.every((r) => allowed.has(r.revision) && granted(store, r, now)))
+    (records.length === displayed.length &&
+      records.every((r) => {
+        const source = r.source;
+        const writers = source.kind === 'probe' ? [source.producers.a, source.producers.b] : [source.producer];
+        return (
+          allowed.has(r.revision) &&
+          (until ? writers.every((w) => continuous(source.series, w)) : granted(store, r, now))
+        );
+      }))
   )
     return result;
 
@@ -73,6 +88,7 @@ export function liveDisplay(store: Store, page: string, binding: number, now = s
         const { source } = record;
         const producer =
           source.kind === 'traffic' ? source.producer : e.kind === 'probe' ? source.producers[e.region] : null;
+        if (until) return producer !== null && continuous(e.series, producer);
         return store.config.monitoring?.grants.some(
           (g) =>
             g.page === page &&

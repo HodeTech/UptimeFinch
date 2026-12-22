@@ -429,10 +429,7 @@ test('Consumer recovers from a missed delta page, throttling and connection loss
     ).state,
     'retry'
   );
-  await assert.rejects(
-    poll(async () => Response.json({ version: '2.0' })),
-    /Invalid updates/
-  );
+  assert.deepEqual(await poll(async () => Response.json({ version: '2.0' })), { state: 'retry', waitSeconds: 30 });
   assert.deepEqual(checkpoint(), current);
   const result = await poll();
   assert.equal(result.state, 'ready');

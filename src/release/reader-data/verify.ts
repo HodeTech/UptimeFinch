@@ -98,6 +98,7 @@ export function screened(s: Snapshot) {
   const keys = new Set(d.components.map((c) => c.key));
   if (!evidence(d, keys)) return false;
   const liveKeys = new Set(d.live.map((item) => item.key));
+  if (d.components.some((c) => c.active !== undefined && c.active !== liveKeys.has(c.key))) return false;
   const transitions = d.transitions ?? [];
   if (
     !Array.isArray(transitions) ||

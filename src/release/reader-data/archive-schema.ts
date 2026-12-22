@@ -24,6 +24,18 @@ INSERT INTO archive_sync VALUES(1,0,NULL);
 INSERT INTO archive_head(page,binding) SELECT page,binding FROM host_claim;
 -- Preserve the same durable references on independent upgrades of an older
 -- checkpoint. New reports still receive independent random identifiers.
+CREATE TABLE archive_state(
+ page TEXT NOT NULL,binding INTEGER NOT NULL,publicKey TEXT NOT NULL,notice INTEGER NOT NULL,
+ PRIMARY KEY(page,binding,publicKey),
+ FOREIGN KEY(page,notice,publicKey) REFERENCES notice_scope(page,notice,publicKey),
+ FOREIGN KEY(page,binding) REFERENCES archive_head(page,binding));
+-- A withdrawn or compacted resolution is still a barrier to older incidents.
+CREATE TRIGGER latest_state AFTER INSERT ON archive_report BEGIN
+ INSERT INTO archive_state(page,binding,publicKey,notice)
+ SELECT NEW.page,NEW.binding,s.publicKey,NEW.notice FROM notice_scope s
+ WHERE s.page=NEW.page AND s.notice=NEW.notice AND s.isState=1
+ ON CONFLICT(page,binding,publicKey) DO UPDATE SET notice=max(notice,excluded.notice);
+END;
 INSERT INTO archive_report(page,binding,notice,report,event,published,revision,sequence,reviewAt)
  SELECT e.page,e.binding,e.eventId,
  'r'||substr(uptimefinch_sha256(json_array('legacy-report',(SELECT stamp FROM authority),e.page,e.binding,e.eventId,n.at)),1,32),
@@ -38,7 +50,7 @@ UPDATE archive_head SET through=(SELECT count(*) FROM archive_report a WHERE a.p
 -- admission barrier even if its text must be erased before republication.
 CREATE TABLE publication_fence(page TEXT PRIMARY KEY,binding INTEGER NOT NULL,sequences TEXT NOT NULL,started INTEGER NOT NULL,
  FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
-CREATE TRIGGER preserve_boundary BEFORE DELETE ON projection_switch WHEN OLD.sequences<>'[]' BEGIN
+CREATE TRIGGER preserve_boundary BEFORE DELETE ON projection_switch WHEN OLD.started>=0 AND OLD.sequences<>'[]' BEGIN
  INSERT OR IGNORE INTO publication_fence VALUES(OLD.page,OLD.binding,OLD.sequences,OLD.started);
 END;
 CREATE VIEW awaiting_publication AS SELECT page FROM projection_switch UNION ALL SELECT page FROM publication_fence;

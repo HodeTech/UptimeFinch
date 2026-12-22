@@ -303,6 +303,12 @@ export function approveSource(store: Store, user: Actor, page: string, id: strin
         store.now,
         id,
       ]);
+      // Older generations cannot anticipate a newly approved cutover.
+      if (job.effective < store.now + 3 * minute) {
+        store.db.run('DELETE FROM projection_switch WHERE page=?', [page]);
+        store.db.run('UPDATE pages SET dirty=1,retry=0 WHERE id=?', [page]);
+        store.invalidateProjection?.(scope.r.host);
+      }
       store.event(user.id, 'source_approved', id);
       return id;
     });

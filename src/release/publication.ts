@@ -163,10 +163,9 @@ export function messages(store: Store, id: string): Notice[] {
         current: string;
       }
     >(
-      `WITH latest AS MATERIALIZED (SELECT a.publicKey,(SELECT s.notice FROM notice_scope s
-       JOIN archive_report r ON r.page=s.page AND r.notice=s.notice AND r.binding=i.binding
-       WHERE s.page=a.page AND s.publicKey=a.publicKey AND s.isState=1 ORDER BY s.notice DESC LIMIT 1) notice
-       FROM service a JOIN page_identity i USING(page) WHERE a.page=? AND a.retiredAt IS NULL),
+      `WITH latest AS MATERIALIZED (SELECT a.publicKey,s.notice
+       FROM service a JOIN page_identity i USING(page) JOIN archive_state s USING(page,binding,publicKey)
+       WHERE a.page=? AND a.retiredAt IS NULL),
       chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
        UNION SELECT notice FROM latest)
       SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,c.event,c.revision,json_group_array(a.label) affected,
@@ -290,7 +289,9 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
   check(validSnapshot(payload, row.host), 503);
   const value = JSON.stringify(detach(dir, payload));
   check(Buffer.byteLength(value) <= 4194304, 503);
-  const started = store.now;
+  // A negative value means the durable intent has not reached rename.
+  // Only a visible or uncertain switch may fence the eventual receipt.
+  const started = -1;
   db.run('INSERT INTO projection_switch VALUES(?,?,?,?,?,?)', [
     row.id,
     id.binding,
@@ -332,7 +333,12 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       chmodSync(temp, 0o640);
       entry.started = store.now;
       db.run('UPDATE projection_switch SET started=? WHERE page=?', [entry.started, row.id]);
-      renameSync(temp, path);
+      try {
+        renameSync(temp, path);
+      } catch (error) {
+        db.run('UPDATE projection_switch SET started=-1 WHERE page=?', [row.id]);
+        throw error;
+      }
       const fd = openSync(dir, 'r');
       try {
         fsyncSync(fd);

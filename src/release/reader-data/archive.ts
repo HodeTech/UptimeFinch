@@ -8,6 +8,12 @@ export { requireArchiveReady };
 export { archiveSchema } from './archive-schema.ts';
 export function validateArchive(db: DatabaseSync) {
   for (const invalid of [
+    `SELECT 1 FROM archive_state s LEFT JOIN archive_report a ON a.page=s.page AND a.notice=s.notice
+      JOIN notice_scope n ON n.page=s.page AND n.notice=s.notice AND n.publicKey=s.publicKey
+      WHERE a.binding IS NOT s.binding OR n.isState<>1`,
+    `SELECT 1 FROM notice_scope n JOIN archive_report a ON a.page=n.page AND a.notice=n.notice
+      LEFT JOIN archive_state s ON s.page=a.page AND s.binding=a.binding AND s.publicKey=n.publicKey
+      WHERE n.isState=1 AND (s.notice IS NULL OR s.notice<n.notice)`,
     `SELECT 1 FROM host_claim c LEFT JOIN archive_head h USING(page,binding) WHERE h.page IS NULL OR
     length(h.epoch)<>32 OR h.epoch GLOB '*[^a-f0-9]*' OR h.through<>coalesce((SELECT max(sequence) FROM archive_report a WHERE a.page=h.page AND a.binding=h.binding),0)`,
     `SELECT 1 FROM publication_event e LEFT JOIN archive_report a ON a.page=e.page AND a.notice=e.eventId

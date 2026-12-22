@@ -69,6 +69,12 @@ function transitions(store: Store, page: string, binding: number, watermark: num
     if (at && at > now && at < end) instants.add(at);
   };
   const config = store.config.monitoring;
+  for (const { effective } of store.db.all<{ effective: number }>(
+    "SELECT effective FROM source_draft WHERE page=? AND binding=? AND state='approved' AND effective>? AND effective<?",
+    [page, binding, now, end]
+  ))
+    consider(effective);
+  const until = new Map<string, number>();
   for (const r of registrations(store, page, binding, slot)) {
     consider(r.to);
     const source = r.source;
@@ -82,7 +88,10 @@ function transitions(store: Store, page: string, binding: number, watermark: num
       )?.expires
     );
     for (const producer of source.kind === 'probe' ? [source.producers.a, source.producers.b] : [source.producer]) {
-      const ends =
+      // Only a continuous chain of grants can keep this observed vote alive.
+      // A later grant after a gap must not resurrect it at an unrelated transition.
+      let through = now;
+      const grants =
         config?.grants
           .filter(
             (g) =>
@@ -90,16 +99,21 @@ function transitions(store: Store, page: string, binding: number, watermark: num
               g.binding === binding &&
               g.producer === producer &&
               g.series.includes(source.series) &&
-              active(g, now)
+              active(g, g.from)
           )
-          .map((g) => Math.min(g.expires, g.revoked ?? Infinity)) ?? [];
-      consider(Math.max(...ends));
+          .sort((a, b) => a.from - b.from) ?? [];
+      for (const g of grants) {
+        if (g.from > through) break;
+        through = Math.max(through, Math.min(g.expires, g.revoked ?? Infinity));
+      }
+      until.set(source.series + '/' + producer, through);
+      consider(through);
     }
   }
   const prior = new Map(live.map((item) => [item.key, JSON.stringify(item)]));
   const changes = [];
   for (const at of [...instants].sort((a, b) => a - b)) {
-    const items: PublicLive[] = liveDisplay(store, page, binding, at).items.map(
+    const items: PublicLive[] = liveDisplay(store, page, binding, at, until).items.map(
       ({ cleanStreak: _private, ...item }) => item
     );
     deadlines(store, page, binding, slot, items);

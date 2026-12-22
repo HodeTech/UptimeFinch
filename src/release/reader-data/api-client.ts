@@ -145,16 +145,16 @@ export async function pollUpdates(
     if (!save(null)) return { state: 'retry', waitSeconds: 1 };
     return response.status === 410 ? { state: 'resync', waitSeconds: 1 } : { state: 'stopped' };
   }
-  let page: WirePage;
+  let page: WirePage, state: Checkpoint;
   try {
     page = (await response.json()) as WirePage;
+    state = applyPage(prior, page, locale);
+    // During replay, additions may arrive before removals on later pages.
+    valid(state.reports.length <= (prior && !prior.snapshot && page.more ? 1024 : 512));
   } catch {
     return { state: 'retry', waitSeconds: 30 };
   }
-  const state = applyPage(prior, page, locale);
-  // During replay, additions may arrive before removals on later pages.
-  valid(state.reports.length <= (prior && !prior.snapshot && page.more ? 1024 : 512));
   if (!save(state)) return { state: 'retry', waitSeconds: 1 };
-  if (state.snapshot || page.more) return { state: 'loading', waitSeconds: 1 };
+  if (state.snapshot || page.more) return { state: 'loading', waitSeconds: 0.4 };
   return { state: 'ready', reports: state.reports, through: state.through, waitSeconds: 30 };
 }

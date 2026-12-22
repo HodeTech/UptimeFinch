@@ -415,3 +415,47 @@ test('a shared gateway stays registered until its dependents are removed', async
   assert.match(await response.text(), /Remove monitoring dependencies/);
   assert.equal(store.db.get('SELECT 1 FROM service WHERE retiredAt IS NOT NULL'), undefined);
 });
+
+import { issue } from './release-intake-fixture.ts';
+import { evaluateOne } from '../src/release/monitoring/evaluate.ts';
+import { load, vote } from './release-evaluate-fixture.ts';
+import { projection } from '../src/release/reader-data/projection.ts';
+
+test('approving a near manual cutover expires the existing file and the next generation drops the vote on time', async (t) => {
+  const { store, page, binding, register, config, submit, approve, advance } = await rehearsal(t);
+  const start = store.now,
+    source = probe('first');
+  if (source.kind !== 'probe') throw Error('expected probe');
+  const a = register(source);
+  for (const writer of Object.values(source.producers))
+    config.grants.push(issue(page, binding, writer, source.series, start).grant);
+  load(store, [vote(a, start, 'a'), vote(a, start, 'b')]);
+  advance(120001);
+  evaluateOne(store);
+  const effective = start + 3 * minute;
+  const d: Draft = {
+    version: '1.0',
+    pageId: page,
+    binding,
+    serviceId: a.key,
+    expectedVersion: 0,
+    effectiveFrom: formatUtc(effective),
+    map: 'manual',
+    release: 'manual',
+    source: { kind: 'manual' },
+    dependsOn: [],
+  };
+  const invalidated: string[] = [];
+  store.invalidateProjection = (h) => invalidated.push(h);
+  store.db.run('UPDATE pages SET dirty=0');
+  await submit(d);
+  assert.equal(sourceWork(store), 'passed');
+  assert.deepEqual(invalidated, []);
+  await approve(d);
+  assert.deepEqual(invalidated, ['status.example.com']);
+  assert.ok(store.db.get('SELECT 1 FROM pages WHERE dirty=1'));
+  const data = projection(store, page, binding, ['en', 'tr'], 'launch');
+  assert.equal(data.live[0]?.state, 'operational');
+  assert.equal(data.transitions?.[0]?.at, effective);
+  assert.equal(data.transitions?.[0]?.items[0]?.state, 'unknown');
+});

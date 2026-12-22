@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { day, minute, Store } from '../src/release/core.ts';
 import { publishOne } from '../src/release/publication.ts';
 import { approvePublication, identity } from '../src/release/identity.ts';
-import { reader } from '../src/release/public.ts';
+import { reader, validSnapshot } from '../src/release/public.ts';
 import { pollUpdates } from '../src/release/reader-data/api-client.ts';
 import type { Published } from '../src/release/reader-data/types.ts';
 import { materialize } from '../src/release/reader-data/blocks-writer.ts';
@@ -269,6 +269,9 @@ test('a new source without a first observation prevents an all-clear, a manual s
   publish();
   assert.equal(((await (await read('/v1/status')).json()) as { state: string }).state, 'unknown');
   assert.equal(snapshot().data.live.length, 2);
+  const incomplete = snapshot();
+  incomplete.data.live.pop();
+  assert.equal(validSnapshot(incomplete, incomplete.host), false);
   db.run('UPDATE source_registration SET ends=? WHERE key=?', [start + minute, source.key]);
   db.run('UPDATE pages SET dirty=1');
   publish();
@@ -296,7 +299,7 @@ test('a stopped evaluator cannot leave a partial day green or erase a vote gap a
   assert.equal(today(snapshot()).state, 'degraded');
 });
 test('long-running incident remains linked after count eviction, status preflight keeps incompatible copy off v1', async (t) => {
-  const { owner, post, start, publish, snapshot, read, advance } = await fixture(t);
+  const { owner, post, start, publish, snapshot, read, advance, app, store } = await fixture(t);
   post('Ongoing ' + 'a'.repeat(1000), start, 'incident');
   publish();
   const id = snapshot().data.reports[0]!.id;
@@ -306,6 +309,54 @@ test('long-running incident remains linked after count eviction, status prefligh
   advance(1000);
   publish();
   assert.ok(snapshot().data.truncated);
+  const cache = new DatabaseSync(':memory:');
+  t.after(() => cache.close());
+  const began = store.now;
+  for (let n = 0; n < 27; n++) {
+    const result = await pollUpdates(cache, origin, 'en', async (r) => app.request(r));
+    if (n < 26) {
+      assert.equal(result.state, 'loading');
+      advance(result.waitSeconds * 1000);
+    } else {
+      assert.equal(result.state, 'ready');
+      assert.equal(result.reports.length, 512);
+    }
+  }
+  assert.ok(store.now - began < 20000);
   assert.match(await (await read('/history')).text(), /512 most recent/u);
   assert.match(await (await read('/history?report=' + id)).text(), /Ongoing/u);
+});
+
+import { issue } from './release-intake-fixture.ts';
+test('grant rotations retain observed votes through continuous coverage only', async (t) => {
+  const { store, page, binding, register, run, start, publish, read, advance } = await fixture(t);
+  const a = register(gateway);
+  load(store, [vote(a, start, 'a'), vote(a, start, 'b')]);
+  const grants = store.config.monitoring!.grants;
+  grants[0]!.expires = start + 140000;
+  const next = issue(page, binding, 'runner-a', gateway.series, start + 130000).grant;
+  next.revoked = start + 160000;
+  grants.push(next);
+  run(start + 120001);
+  publish();
+  const initial = await read('/v1/status');
+  const etag = initial.headers.get('ETag')!;
+  const state = async (r: Response) => ((await r.json()) as { state: string }).state;
+  assert.equal(await state(initial), 'operational');
+  advance(39998);
+  assert.equal(await state(await read('/v1/status')), 'operational');
+  advance(1);
+  assert.equal(await state(await read('/v1/status', etag)), 'unknown');
+});
+test('an aborted staging write cannot backdate a publication receipt', async (t) => {
+  const { db, store, advance, post, publish } = await fixture(t);
+  post('First visible after retry');
+  db.run(
+    "CREATE TRIGGER abort_stage BEFORE UPDATE OF started ON projection_switch BEGIN SELECT RAISE(ABORT,'stage failed'); END"
+  );
+  assert.throws(publish, /stage failed/);
+  db.run('DROP TRIGGER abort_stage');
+  advance(30 * minute);
+  publish();
+  assert.equal(db.get<{ at: number }>('SELECT at FROM publication_receipt')?.at, store.now);
 });

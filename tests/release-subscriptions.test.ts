@@ -261,6 +261,7 @@ async function publish(env: Env, page = 'a', extra: Record<string, string> = {})
     notify: 'on',
     ...extra,
   };
+  if (extra.notify === '') Reflect.deleteProperty(update, 'notify');
   assert.equal((await env.owner.post('/manage', update)).status, 303);
   assert.ok(publishOne(env.store, env.dir));
   return update;
@@ -1385,4 +1386,30 @@ test('an archived correction cannot request an undeliverable notification', asyn
   assert.equal(res.status, 422);
   assert.match(await res.text(), /archive only/u);
   assert.equal(identity(env.store, 'a').allocated, 31);
+});
+
+test('dispatch counts the same thirty visible reports as the reader after a withdrawal', async (t) => {
+  const env = await setup(t);
+  const { store, db, owner, dir } = env;
+  await enroll(env, 'a');
+  for (let n = 0; n < 31; n++) await publish(env, 'a', { notify: '' });
+  const { version } = db.get<{ version: number }>("SELECT version FROM pages WHERE id='a'")!;
+  assert.equal(
+    (
+      await owner.post('/manage', {
+        id: 'a',
+        version: String(version),
+        claim: identity(store, 'a').alias,
+        action: 'withdraw',
+        notice: '31',
+        operation: randomToken(18),
+      })
+    ).status,
+    303
+  );
+  assert.ok(publishOne(store, dir));
+  await publish(env, 'a', { action: 'correct', notice: '1', text_en: 'Corrected', text_tr: 'Düzeltildi' });
+  assert.equal(fanout(store), 1);
+  assert.equal(await env.pump(), 'submitted');
+  assert.match(env.sent.at(-1)!.text, /Düzeltildi/u);
 });
