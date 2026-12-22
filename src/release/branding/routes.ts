@@ -119,6 +119,7 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
       .map((x) => '<li>' + esc([item.groups[x.publicKey], x.label].filter(Boolean).join(' · ')) + '</li>')
       .join('')}</ol>`;
   const targets = affectedHosts(scope, theme);
+  const unavailable = targets.filter((x) => scope.blocked.includes(x.id));
   const views = targets
     .map(
       ({ id, host, settings }) =>
@@ -138,7 +139,7 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
     ${compare(theme)}<ul>${views}</ul></section>
     <section><h2>${words[theme.mode]}</h2><p>${hosts.map((x) => esc(x)).join(', ')}</p>
     <p>${tr('Title and services change only on', 'Başlık ve hizmetlerin değişeceği tek sayfa')} ${esc(s.host)}</p>
-    ${form(c, '/brand', meta(scope) + hidden('preview', token) + `<label><input type="checkbox" required name="confirm"> ${tr('I reviewed all affected pages', 'Etkilenen tüm sayfaları inceledim')}</label>` + button(tr('Apply appearance', 'Görünümü uygula'), 'apply'), user)}
+    ${unavailable.length ? `<p role="alert">${tr('Verify these hosts before applying', 'Uygulamadan önce bu adresleri doğrulayın')} · ${unavailable.map((x) => esc(x.host)).join(', ')}</p>` : form(c, '/brand', meta(scope) + hidden('preview', token) + `<label><input type="checkbox" required name="confirm"> ${tr('I reviewed all affected pages', 'Etkilenen tüm sayfaları inceledim')}</label>` + button(tr('Apply appearance', 'Görünümü uygula'), 'apply'), user)}
     ${link(c, '/brand' + target(scope), tr('Return without applying', 'Uygulamadan dön'), true)}</section>`;
 }
 

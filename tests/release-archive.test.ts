@@ -348,7 +348,8 @@ test('an earlier untranslated report must be reviewed before adding a language a
   }
   const languages = async (de: boolean) => {
     const screen = async () => (await owner.get('/languages?id=p')).text();
-    const field = (html: string, name: string) => new RegExp('name="' + name + '" value="([^"]+)"', 'u').exec(html)![1]!;
+    const field = (html: string, name: string) =>
+      new RegExp('name="' + name + '" value="([^"]+)"', 'u').exec(html)![1]!;
     const controls = (html: string) => ({
       id: 'p',
       claim: field(html, 'claim'),
@@ -356,14 +357,16 @@ test('an earlier untranslated report must be reviewed before adding a language a
       operation: field(html, 'operation'),
     });
     assert.equal(
-      (await owner.post('/languages', {
-        ...controls(await screen()),
-        action: 'draft',
-        primary: 'en',
-        show_en: 'on',
-        show_tr: 'on',
-        ...(de ? { show_de: 'on', share_de: 'on' } : {}),
-      })).status,
+      (
+        await owner.post('/languages', {
+          ...controls(await screen()),
+          action: 'draft',
+          primary: 'en',
+          show_en: 'on',
+          show_tr: 'on',
+          ...(de ? { show_de: 'on', share_de: 'on' } : {}),
+        })
+      ).status,
       303
     );
     const preview = await screen();
@@ -436,6 +439,12 @@ test('populated v7 and v2 journals upgrade once without issuing any notification
   v2.run('INSERT INTO marker VALUES(?)', [randomToken()]);
   v2.close();
   const upgraded = new Store(dir + '/old', store.config, store.clock);
+  const visible = JSON.parse(
+    upgraded.db.get<{ appearance: string }>('SELECT appearance FROM brand_visible WHERE page=?', ['p'])!.appearance
+  );
+  assert.deepEqual(visible.languages, ['en', 'tr']);
+  assert.equal(visible.brand.title, 'Example');
+  assert.equal(visible.catalog[0].label, 'Web');
   const journal = new Journal(dir + '/journal', store.clock);
   t.after(() => {
     journal.db.close();

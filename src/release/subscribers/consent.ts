@@ -52,7 +52,19 @@ export function pageInfo(store: Store, page: string, binding: number) {
   const visible = visibleBrand(store, page, binding);
   const brand = visible?.brand ?? subscriberBrand(store, page);
   const labels = visible ? visible.labels : publicLabels(store, page, binding);
-  return { r, settings, contract, scope, brand, labels, catalog: services(store, page) };
+  const current = services(store, page);
+  if (!r.dirty) return { r, settings, contract, scope, brand, labels, catalog: current };
+  // Until readback, keep each name paired with its published key. Retirements
+  // take effect immediately, but additions must wait for the same projection.
+  const active = new Set(current.map((s) => s.publicKey));
+  const catalog = visible?.catalog.filter((s) => active.has(s.publicKey)) ?? [];
+  const languages = visible?.languages.filter((l) => settings.languages.includes(l)) ?? [];
+  const primary =
+    languages.find((l) => l === visible?.primary) ??
+    languages.find((l) => l === settings.primary) ??
+    languages[0] ??
+    settings.primary;
+  return { r, settings: { ...settings, primary, languages }, contract, scope, brand, labels, catalog };
 }
 export type PageInfo = ReturnType<typeof pageInfo>;
 export function displayName(info: PageInfo, service: PageInfo['catalog'][number], locale: Language) {
@@ -63,7 +75,11 @@ export function resolve(store: Store, alias: string, binding: string) {
     alias,
   ]);
   check(row && String(row.binding) === binding, 404);
-  return pageInfo(store, row.page, row.binding);
+  const info = pageInfo(store, row.page, row.binding);
+  // No common language or service means there is no valid enrollment form.
+  // Independent withdrawal does not depend on the subscription projection.
+  check(info.settings.languages.length && info.catalog.length, 503);
+  return info;
 }
 export function choices(info: PageInfo, f: URLSearchParams): Choices {
   const mode = field(f, 'mode'),

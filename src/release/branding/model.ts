@@ -13,6 +13,7 @@ import { checkPng } from './variant.ts';
 type Palette = { color: keyof typeof colors; hideBadge: boolean; alt: string; asset: string | null };
 type Settings = Palette & {
   defaultPalette?: true;
+  related?: string;
   sharedOnly?: true;
   rollback?: true;
   title: string;
@@ -62,7 +63,7 @@ export function validateBrand(db: DatabaseSync) {
     check(fingerprint(String(row.owner), String(row.domain), image) === row.asset, 503);
   }
   for (const row of db.prepare('SELECT * FROM brand_visible').iterate()) {
-    const { brand, labels } = JSON.parse(String(row.appearance));
+    const { brand, labels, catalog: items, languages: enabled, primary } = JSON.parse(String(row.appearance));
     check(
       (row.pending === 0 || row.pending === 1) &&
         db.prepare('SELECT 1 FROM page_identity WHERE page=? AND binding=?').get(row.page!, row.binding!),
@@ -76,14 +77,25 @@ export function validateBrand(db: DatabaseSync) {
         Object.hasOwn(colors, brand.color),
       503
     );
-    if (labels) {
+    check(
+      Array.isArray(enabled) &&
+        enabled.includes(primary) &&
+        enabled.every((l) => Object.hasOwn(languages, l)) &&
+        Array.isArray(items),
+      503
+    );
+    {
       const catalog = new Set(
         db
           .prepare('SELECT publicKey FROM service WHERE page=?')
           .all(row.page!)
           .map((x) => x.publicKey)
       );
-      for (const [key, values] of Object.entries(labels as Record<string, Record<string, string>>)) {
+      check(
+        items.every((x) => catalog.has(x.publicKey) && oneLine(x.label) === x.label),
+        503
+      );
+      for (const [key, values] of Object.entries((labels ?? {}) as Record<string, Record<string, string>>)) {
         check(catalog.has(key), 503);
         for (const [code, text] of Object.entries(values))
           check(Object.hasOwn(languages, code) && oneLine(text) === text, 503);
@@ -172,10 +184,11 @@ export function brandScope(store: Store, page: string, actor: Actor) {
     binding: number;
     custom: number;
     settings: string;
+    verified: number;
     locale: number;
     theme: number;
   }>(
-    `SELECT p.id,p.host,p.settings,i.binding,(SELECT liveRevision FROM page_locale WHERE page=p.id AND binding=i.binding) locale,(SELECT max(revision) FROM brand_revision WHERE binding=i.binding AND domain=p.domain AND owner=p.owner) theme,coalesce((SELECT json_extract(b.settings,'$.mode')='page' AND json_extract(b.settings,'$.plan')='scale'
+    `SELECT p.id,p.host,p.settings,p.verified,i.binding,(SELECT liveRevision FROM page_locale WHERE page=p.id AND binding=i.binding) locale,(SELECT max(revision) FROM brand_revision WHERE binding=i.binding AND domain=p.domain AND owner=p.owner) theme,coalesce((SELECT json_extract(b.settings,'$.mode')='page' AND json_extract(b.settings,'$.plan')='scale'
      FROM brand_revision b WHERE b.binding=i.binding AND b.domain=p.domain AND b.owner=p.owner ORDER BY revision DESC LIMIT 1),0) custom
      FROM pages p JOIN page_identity i ON i.page=p.id WHERE p.owner=? AND p.domain=? AND p.state='active' ORDER BY p.id`,
     [actor.id, r.domain]
@@ -192,12 +205,13 @@ export function brandScope(store: Store, page: string, actor: Actor) {
       s,
       locale,
       active,
-      pages,
       state.shared[0]?.revision,
       state.local[0]?.revision,
     ])
   );
-  return { ...state, s, r, binding, active, affected, base };
+  const related = store.hash('brand-related', JSON.stringify(affected.map(({ verified: _verified, ...x }) => x)));
+  const blocked = affected.filter((x) => !authorized(store, x) || x.verified > store.now).map((x) => x.id);
+  return { ...state, s, r, binding, active, affected, base, related, blocked };
 }
 export type Scope = ReturnType<typeof brandScope>;
 export function orderServices(scope: Scope, theme: Settings) {
@@ -253,7 +267,7 @@ function previous(scope: Scope, shared: boolean) {
   if (shared)
     return {
       ...scope.v,
-      sharedOnly: true,
+      sharedOnly: true as const,
       ...style(prior.defaultPalette ? { ...prior, color: scope.s.color } : prior),
       ...(prior.defaultPalette ? { defaultPalette: true as const } : {}),
       mode: 'shared' as const,
@@ -275,8 +289,17 @@ export function savePreview(store: Store, scope: Scope, f: URLSearchParams, imag
   const remove = field(f, 'remove') === 'on';
   check(!image || (!remove && field(f, 'mode') !== 'inherit' && action === 'preview'));
   const asset = image ? fingerprint(r.owner, r.domain, image) : remove ? null : v.asset;
-  const theme =
+  const theme: Settings =
     action === 'preview' ? candidate(scope, f, asset) : { ...previous(scope, action === 'undoShared'), rollback: true };
+  if (
+    theme.mode === 'shared' &&
+    !theme.sharedOnly &&
+    !scope.sharedTheme &&
+    scope.v.mode === 'shared' &&
+    samePalette(scope.v, theme)
+  )
+    theme.mode = 'inherit';
+  if (theme.mode === 'shared') theme.related = scope.related;
   if (image)
     store.db.run('INSERT OR IGNORE INTO brand_asset VALUES(?,?,?,?,?)', [
       r.domain,
@@ -306,7 +329,9 @@ export function draftTheme(store: Store, scope: Scope, token: string) {
     [r.id, binding, r.owner, r.domain, token, store.now]
   );
   check(preview && preview.base === base, 409);
-  return parse(preview);
+  const theme = parse(preview);
+  check(!theme.related || theme.related === scope.related, 409);
+  return theme;
 }
 function remember(store: Store, r: PageRecord, binding: number, settings: Settings, revision: number) {
   const args = [r.domain, r.owner, binding];
@@ -359,6 +384,7 @@ export function applyTheme(store: Store, scope: Scope, actor: Actor, token: stri
   for (const target of targets)
     check(!store.db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [target.id]), 409);
   for (const target of targets) {
+    check(authorized(store, target) && target.verified <= store.now, 403);
     const current = store.db.get<{ pending: number }>('SELECT pending FROM brand_visible WHERE page=? AND binding=?', [
       target.id,
       target.binding,
@@ -405,6 +431,9 @@ export function applyTheme(store: Store, scope: Scope, actor: Actor, token: stri
 export function recordVisibleBrand(store: Store, page: string, s: Snapshot) {
   const value = JSON.stringify({
     brand: { title: s.title, color: s.color, hideBadge: s.brand?.hideBadge ?? false },
+    primary: s.primary,
+    languages: s.languages,
+    catalog: s.data!.components.map((x) => ({ publicKey: x.key, label: x.label })),
     labels: s.labels,
   });
   store.db.run(
@@ -419,7 +448,13 @@ export function visibleBrand(store: Store, page: string, binding: number) {
     binding,
   ]);
   if (!last || last.appearance === '{}') return;
-  return JSON.parse(last.appearance) as { brand: ReturnType<typeof subscriberBrand>; labels: Snapshot['labels'] };
+  return JSON.parse(last.appearance) as {
+    brand: ReturnType<typeof subscriberBrand>;
+    labels: Snapshot['labels'];
+    catalog: ReturnType<typeof services>;
+    primary: Setup['primary'];
+    languages: Setup['languages'];
+  };
 }
 export function presentBrand(store: Store, r: PageRecord, s: Setup, payload: Snapshot, dir: string) {
   const { v } = effective(store, r, s, payload.binding!);
@@ -430,7 +465,7 @@ export function presentBrand(store: Store, r: PageRecord, s: Setup, payload: Sna
     return i === -1 ? Infinity : i;
   };
   if (v.order.length) {
-    components.sort((a, b) => rank(a.key) - rank(b.key));
+    components.sort((a, b) => rank(a.key) - rank(b.key) || s.services.indexOf(a.label) - s.services.indexOf(b.label));
     payload.services = components.map((x) => x.label);
   }
   const groups = Object.fromEntries(components.flatMap((x) => (v.groups[x.key] ? [[x.key, v.groups[x.key]!]] : [])));

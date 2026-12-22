@@ -159,7 +159,9 @@ test('Shared palette uses independent host references and excludes Scale overrid
   assert.equal(read('b').color, 'plum');
   const stale = await review(await upload(await fields()));
   store.db.run("UPDATE platforms SET plan='launch' WHERE domain='example.com'");
-  assert.equal((await owner.get(stale.path)).status, 403);
+  assert.equal((await owner.get(stale.path)).status, 409);
+  assert.equal((await owner.get('/brand?id=p')).status, 200);
+  assert.equal((await owner.get('/languages?id=p')).status, 200);
   flush();
   assert.equal(read('b').color, 'forest');
   assert.ok(!read('b').brand?.hideBadge);
@@ -218,4 +220,29 @@ test('Changing sibling locales invalidates a shared approval and restore rejects
   flush();
   store.db.run('UPDATE brand_revision SET binding=? WHERE binding=?', [read('b').binding!, read().binding!]);
   assert.throws(() => validateBrand(store.db.raw));
+});
+
+test('Independent Scale previews survive another page edit without changing the shared theme', async (t) => {
+  const { review, upload, fields, flush, read } = await fixture(t);
+  const a = await review(await upload(await fields())),
+    b = await review(await upload({ ...(await fields('b')), color: 'plum' }));
+  assert.equal((await b.apply()).status, 303);
+  assert.equal((await a.apply()).status, 303);
+  flush();
+  assert.equal(read().color, 'ocean');
+  assert.equal(read('b').color, 'plum');
+});
+test('A title edit preserves Team defaults and a failed sibling verification blocks the whole shared change', async (t) => {
+  const { review, upload, fields, flush, read, db } = await fixture(t, 'team');
+  db.run("UPDATE pages SET settings=json_set(settings,'$.color','plum'),dirty=1 WHERE id='b'");
+  flush();
+  const title = await review(await upload({ ...(await fields()), color: 'forest', title: 'Primary' }));
+  assert.equal((await title.apply()).status, 303);
+  flush();
+  assert.equal(read('b').color, 'plum');
+  const shared = await review(await upload(await fields()));
+  db.run("UPDATE pages SET verified=verified-86400001 WHERE id='b'");
+  assert.equal((await shared.apply()).status, 403);
+  assert.equal(db.get('SELECT 1 FROM brand_visible WHERE pending=1'), undefined);
+  assert.equal(read().color, 'forest');
 });

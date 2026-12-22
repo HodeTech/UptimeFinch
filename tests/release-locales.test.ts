@@ -217,8 +217,9 @@ test('A corrected message invalidates approval, publication preserves all five r
   assert.throws(() => validateLocales(db.raw));
 });
 
-test('Removing and restoring a language cannot silently resume the subscriber, a queued intent or a previous proof', async (t) => {
-  const { store, db, owner, claim, key, live, draft, apply, screen, advance } = await fixture(t);
+async function subscribed(t: TestContext) {
+  const env = await fixture(t);
+  const { store, claim, key } = env;
   const dir = directory(t);
   const journal = new Journal(dir + '/journal', store.clock, true);
   t.after(() => journal.db.close());
@@ -262,6 +263,67 @@ test('Removing and restoring a language cannot silently resume the subscriber, a
   const edit = async () => (await app.request(origin + '/preferences?lang=tr', { headers: { cookie } })).text();
   const current = await edit();
   const settings = { ...choices, csrf: value(current, 'csrf'), version: value(current, 'version') };
+  return { ...env, dir, app, start, subscribeFields, form, cookie, edit, settings, pump, sent, journal };
+}
+
+test('Subscription choices stay on one visible catalog until readback and honor removals immediately', async (t) => {
+  const { owner, store, key, screen, draft, apply, live, dir, app, start, subscribeFields, form, edit } =
+    await subscribed(t);
+  const enroll = (lang: string) =>
+    app.request(origin + start + '/subscribe?binding=' + subscribeFields.binding + '&lang=' + lang);
+  const update = async (fields: Record<string, string>) => {
+    assert.equal((await owner.post('/languages', fields)).status, 303);
+    assert.equal((await owner.post('/languages', apply(await screen()))).status, 303);
+  };
+  await update(draft(await screen(), { [key + '_de']: 'Name A' }));
+  assert.match(await (await enroll('es')).text(), /<html lang="tr"/u);
+  assert.equal((await form(start + '/requests', { ...subscribeFields, locale: 'es' })).status, 422);
+  assert.ok(publishOne(store, dir));
+  await update(draft(await screen(), { [key + '_de']: 'Name B' }));
+  const add = await owner.post('/manage', {
+    id: 'a',
+    action: 'settings',
+    services: 'Web\nName A',
+    version: String(live().r.version),
+    title: 'Acme',
+    host: live().r.host,
+    plan: 'team',
+    color: 'ocean',
+    show_de: 'on',
+    show_tr: 'on',
+    show_es: 'on',
+    primary: 'es',
+  });
+  assert.equal(add.status, 303);
+  const labels = async () =>
+    [...(await (await enroll('de')).text()).matchAll(/name="key" value="[^"]+"> ([^<]+)/gu)].map((m) => m[1]);
+  assert.deepEqual(await labels(), ['Name A']);
+  const added = services(store, 'a')[1]!.publicKey;
+  assert.equal((await form(start + '/requests', { ...subscribeFields, key: added })).status, 422);
+  assert.ok(publishOne(store, dir));
+  assert.deepEqual(await labels(), ['Name B', 'Name A']);
+
+  const replace: Record<string, string> = draft(await screen(), { primary: 'tr', share_tr: 'on' });
+  delete replace.show_de;
+  delete replace.show_es;
+  await update(replace);
+  assert.match(await (await enroll('de')).text(), /<html lang="tr"/u);
+  assert.ok(publishOne(store, dir));
+  const onlySpanish: Record<string, string> = draft(await screen(), { share_es: 'on' });
+  delete onlySpanish.show_tr;
+  delete onlySpanish.show_de;
+  await update(onlySpanish);
+  assert.equal((await enroll('es')).status, 503);
+  assert.equal((await form(start + '/requests', { ...subscribeFields, locale: 'es' })).status, 503);
+  assert.match(await edit(), /href="\/unsubscribe\?proof=/u);
+  assert.ok(publishOne(store, dir));
+  assert.match(await (await enroll('es')).text(), /<html lang="es"/u);
+});
+
+test('Removing and restoring a language cannot silently resume the subscriber, a queued intent or a previous proof', async (t) => {
+  const env = await subscribed(t);
+  const { store, db, owner, claim, live, draft, apply, screen, advance } = env;
+  const { dir, app, start, subscribeFields, form, cookie, edit, settings, pump, sent, journal } = env;
   const publish = async (project = true) => {
     const response = await owner.post('/manage', {
       id: 'a',

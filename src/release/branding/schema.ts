@@ -19,6 +19,17 @@ CREATE TABLE brand_preview(
 CREATE TABLE brand_visible(
  page TEXT PRIMARY KEY, binding INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 0,
  appearance TEXT NOT NULL, FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+-- Established claims already have a reader. Keep the last approved identity until readback.
+INSERT INTO brand_visible(page,binding,appearance)
+ SELECT i.page,i.binding,json_object(
+ 'brand',json_object('title',json_extract(p.settings,'$.title'),'color',json_extract(p.settings,'$.color'),'hideBadge',json('false')),
+ 'primary',json_extract(p.settings,'$.primary'),'languages',json_extract(p.settings,'$.languages'),
+ 'catalog',json((SELECT json_group_array(json_object('publicKey',publicKey,'label',label)) FROM service s WHERE s.page=i.page AND s.retiredAt IS NULL)))
+ FROM page_identity i JOIN pages p ON p.id=i.page WHERE p.state='active';
+CREATE TRIGGER brand_plan AFTER UPDATE OF plan ON platforms WHEN NEW.plan<>OLD.plan BEGIN
+ UPDATE pages SET settings=json_set(settings,'$.plan',NEW.plan), version=version+1 WHERE domain=NEW.domain AND owner=NEW.owner AND state='active';
+ DELETE FROM brand_preview WHERE domain=NEW.domain;
+END;
 CREATE TABLE brand_receipt(
  page TEXT NOT NULL, binding INTEGER NOT NULL, owner TEXT NOT NULL REFERENCES principals,
  token TEXT NOT NULL, base TEXT NOT NULL, at INTEGER NOT NULL,
