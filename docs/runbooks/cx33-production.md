@@ -87,11 +87,11 @@ Read back all four application origins including `subscribe.uptimefinch.com/subs
 
 ### Appearance and publishing compatibility
 
-**22 December 2026 UTC · [ADR-17](../decisions/17-branding-and-editorial.md) · [Local results](../evidence/phase03-publishing.md).** The development build adds platform v10/v11 and independent journal v4. Its installation is held. Keep the prior removal endpoint serving while testing copies. The receiver also refuses a v3 to v4 journal mismatch. Do not bypass that check.
+**22 December 2026 UTC · [ADR-17](../decisions/17-branding-and-editorial.md) · [Local results](../evidence/phase03-publishing.md).** The development build adds platform v10–v12 and independent journal v4. Its installation is held. Keep the prior removal endpoint serving while testing copies. The receiver also refuses a v3 to v4 journal mismatch. Do not bypass that check.
 
 1. Use the checkpoint's trusted release in isolation. Inventory the original store versions, page claims, subscriber and editorial restriction counts, generations, review state and independent journal witness. Preserve the current journal separately. Upgrade copies only, with commands, timers and delivery paused.
 2. Compare appearance and language settings with the current claim. Legacy pages retain the default presentation and stable service keys. Check old preference versions and their new approval cutoffs. Validate the [new storage invariants](../architecture/data.md#release-store--phase-03) and run the candidate's offline validator. Stop on identity disagreement, unknown fingerprints or a missing independent witness.
-3. Reconcile restrictions before regenerating data. Test one checkpoint before a first draft, one with an approved private draft and one with a published report. A v4 restriction must fence the workflow even when its public anchor is absent. A v3 manual restriction has no workflow. Verify the old URL, logo, timeline, pending handoffs, another tenant and all enabled languages. Keep an unresolved handoff held.
+3. Reconcile restrictions before regenerating data. Test one checkpoint before a first draft, one with an approved private draft and one with a published report. A v4 restriction must fence the workflow even when its public anchor is absent. A v3 manual restriction has no workflow. Reconcile it against the exact public anchor on its original claim. Stop if the restored report has a private workflow or a conflicting anchor. Verify the old URL, logo, timeline, pending handoffs, another tenant and all enabled languages. Keep an unresolved handoff held.
 4. Install compatible readers and validators first in the rehearsal. Rebuild from verified state. Compare the full readback before permitting the writer to progress. For an elapsed maintenance window require verification and skip a late start. Recheck primary and backup removal with the writer stopped.
 5. Qualify an uninterrupted removal transition including all intervening journal records before considering an activation decision. Until then keep the installed pair unchanged. After new writes use a compatible corrective build. Never downgrade the store or roll back a withdrawal. The [incident procedure](incident.md#reviewed-publishing-in-the-local-package) covers presentation reversal and replacement of a held bulletin.
 
@@ -107,6 +107,7 @@ These [pinned migration lists](../../tests/release-contract-docs.test.ts) are SH
 | Platform | 9 | `3ac58f7efc8dbc363e4722613a91c04e2aed58f5e2c0b0d5fd86005d3aa09688` |
 | Platform | 10 | `63130a15487fa93d897ab66b7cfcb2524adac4557132e166f454820bc9143a0c` |
 | Platform | 11 | `bfe8ba3323d04fcc9ce7297131c8fecd4be57f778e74148b1dde41f0e96fbe04` |
+| Platform | 12 | `ee69210b6724622e5c7c3ddaa5918ed1d67f7d9ec2fa5a21c620482815f1e262` |
 | Independent journal | 2 | `8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a` |
 | Independent journal | 3 | `8c9bfde5593b165d960e7973ebf7264d15f9f35f221884dddf0bb00db951775a` |
 | Independent journal | 4 | `49e182a79014a1c8e6276b6996925e52e4e79de641b260b45d2e12e052e0b033` |

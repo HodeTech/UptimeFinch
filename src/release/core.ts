@@ -1,9 +1,10 @@
 import { preferredLanguage } from '../lib/language.ts';
 import { bridgeSchema } from './editorial/bridge-schema.ts';
+import { retirementSchema } from './editorial/retirement-schema.ts';
 import { calendarSchema } from './editorial/calendar-schema.ts';
 import { engineSchema } from './editorial/engine-schema.ts';
 import { brandSchema } from './branding/schema.ts';
-import { localeSchema } from './branding/locale-schema.ts';
+import { localeRollbackSchema, localeSchema } from './branding/locale-schema.ts';
 import { monitoringReviewSchema } from './monitoring/review-schema.ts';
 import { readerReviewSchema } from './reader-data/review-schema.ts';
 import { archiveSchema } from './reader-data/archive-schema.ts';
@@ -222,6 +223,7 @@ export const migrationsForRelease = [
   { version: 9, name: 'monitoring-continuity', sql: monitoringReviewSchema + readerReviewSchema },
   { version: 10, name: 'page-appearance', sql: brandSchema + localeSchema },
   { version: 11, name: 'reviewed-publications', sql: bridgeSchema + engineSchema + calendarSchema },
+  { version: 12, name: 'publication-recovery', sql: localeRollbackSchema + retirementSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -612,10 +614,18 @@ function returnPath(c: Context, surface: Surface, signIn: boolean) {
     return '/signin?plan=' + intent;
   return '/signin';
 }
-function apiErrorCode(code: number) {
-  if (code === 401) return 'auth';
-  if (code === 403) return 'scope';
-  return code === 503 ? 'unavailable' : 'invalid';
+export function apiErrorCode(code: number, fallback: AppError['code'] = 'invalid') {
+  const codes = {
+    401: 'auth',
+    403: 'scope',
+    404: 'missing',
+    409: 'conflict',
+    412: 'version',
+    413: 'size',
+    429: 'throttled',
+    503: 'unavailable',
+  } as const;
+  return codes[code as keyof typeof codes] ?? fallback;
 }
 export function protect(app: Hono, surface: Surface) {
   const host = new URL(origins[surface]).host;
