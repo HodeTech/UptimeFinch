@@ -8,7 +8,7 @@
 
 **Phase 03 · Complete and merged.** [Two deliveries and four reviews](../evidence/phase03-publishing.md) cover branding, language changes, report timelines, approval and scheduled maintenance. All 10 PR threads closed. The PR passed validation and its quality gate. Qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) before considering a hosted rollout.
 
-**Next engineering item · [F04-01 · Separate customer and workforce identity](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) · Identity · Planned.** Compare issuer boundaries, account migration and recovery. Verify that a shared email across two issuers gives no additional access and that terminating a session stops a pending approval.
+**Phase 04 · In progress · 22 December 2026 UTC · Identity and Operations.** Start at `0abb8dd` with [ADR-18](../decisions/18-customer-operations.md). Deliver F04-01–04 together to verify identity, application, private readiness and team grants. Then deliver F04-05–08 to verify restricted access, term corrections, support and retirement. First checks cover a shared email across two issuers and termination during approval. Hosted issuers and participants remain unverified.
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
@@ -30,7 +30,7 @@
 | [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Complete and merged](../evidence/pr-3-remediation.md#merge-and-verification). Real dispatch held. |
 | [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 6/6 | [Complete and merged](../evidence/pr-4-remediation.md#merge-and-verification). Hosted observation and named consumer acceptance remain open. |
 | [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 5/5 | [Complete and merged](../evidence/phase03-publishing.md#merge-and-verification). Hosted migration and participant testing remain open. |
-| [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | Planned. Identity separation, signup, activation, invitations, SSO, private pages, licenses, support and exit. |
+| [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | In progress. Identity separation, signup, activation, invitations, SSO, private pages, licenses, support and exit. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 0/5 | Planned. Catalog, sponsor and payment lifecycle with controlled transport. Seller and processor inputs pending. |
 | [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | Planned. Start comparisons early. External acceptance held pending evidence and authority. |
 

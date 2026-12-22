@@ -21,5 +21,6 @@
 | [ADR-15](15-subscriber-delivery.md) | Publication receipts, consent and independent removal |
 | [ADR-16](16-monitoring-and-reader.md) | Scoped monitoring, responder ownership and independent public revisions |
 | [ADR-17](17-branding-and-editorial.md) | Versioned page appearance, reviewed editorial revisions and scheduled maintenance |
+| [ADR-18](18-customer-operations.md) | Customer identity, private activation, support and retirement |
 
 Use a successor for changed accepted decisions. Follow the [implementation workflow](../roadmap/current.md#implementation-and-review) and link validation evidence from the [completion record](../roadmap/completed-works.md).
