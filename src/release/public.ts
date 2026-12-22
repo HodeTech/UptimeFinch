@@ -1,5 +1,6 @@
 import { preferredLanguage } from '../lib/language.ts';
 import { details, plannedLabel, validStage, type Edition } from './editorial/display.ts';
+import { threadTarget } from './reader-data/history-query.ts';
 import { readThread } from './editorial/timeline.ts';
 import { readVariant } from './branding/variant.ts';
 import { serviceLabel, serviceList } from './reader-data/display.ts';
@@ -37,7 +38,6 @@ export interface Setup {
   color: keyof typeof colors;
 }
 export interface Notice {
-  workflow?: string | null;
   story?: import('./editorial/display.ts').Stage;
   report?: string;
   event?: string;
@@ -372,6 +372,12 @@ function groupReports(s: Snapshot) {
       entries.get(label)!.push(n);
     }
   }
+  // A resolved report is a useful fallback, never a barrier to a concurrent incident.
+  for (const [label, reports] of entries) {
+    if (latest.has(label)) continue;
+    const closed = reports.find((n) => n.story?.stage === 'resolved');
+    if (closed) latest.set(label, closed);
+  }
   const priority = (name: string) => kinds.indexOf(latest.get(name)?.kind ?? 'notice');
   const ordered = s.services.toSorted(
     (a, b) => priority(a) - priority(b) || (latest.get(b)?.id ?? 0) - (latest.get(a)?.id ?? 0)
@@ -404,6 +410,9 @@ function countLabel(l: Language, n: number, other: boolean) {
 function manualContext(l: Language, measured: boolean) {
   const hint = measured ? '' : '<small class="context">' + description[l][0] + '</small>';
   return hint + activityKey(l, measured);
+}
+function upcomingWindow(n: Notice, now: number) {
+  return n.story?.stage === 'scheduled' && n.story.begins !== undefined && n.story.begins > now;
 }
 function renderReports(s: Snapshot, l: Language, monitored: string, now: number) {
   const w = words[l],
@@ -465,7 +474,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
       <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}${link}</small></article>`;
   };
   const upcoming = s.items
-    .filter((n) => n.story?.stage === 'scheduled')
+    .filter((n) => upcomingWindow(n, now))
     .sort((a, b) => a.story!.begins! - b.story!.begins!);
   const planned = upcoming.length
     ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
@@ -477,7 +486,9 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
   const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
-  const highlight = lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${others}${report(lead)}` : '';
+  const heading = `<h2 class="heading" id="updates">${w[1]}</h2>`;
+  const highlight = lead ? heading + others + report(lead) : '';
+  const currentHeading = current.length && !lead && !remaining.length ? heading : '';
   const updateSection = lead ? 'history' : 'updates';
   const updateTitle = lead ? description[l][2] : w[1];
   const previous = remaining.length
@@ -485,7 +496,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
     : '';
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
-    ${highlight}${current.map(report).join('')}
+    ${highlight}${currentHeading}${current.map(report).join('')}
     ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
 }
@@ -538,7 +549,7 @@ export function renderSnapshot(
   const title = l === 'tr' ? esc(s.title) + ' hizmet durumu' : esc(s.title) + ' · ' + w[0];
   const monitored = s.data && !archive ? measurements(s as Published, l, present(s as Published, now), now) : '';
   let updates = '';
-  if (s.items.some((n) => n.story?.stage !== 'scheduled')) updates = `<a href="${home}#updates">${w[1]}</a>`;
+  if (s.items.some((n) => !upcomingWindow(n, now))) updates = `<a href="${home}#updates">${w[1]}</a>`;
   else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
   const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
@@ -562,7 +573,7 @@ function budget(rate: number, burst: number, capacity: number) {
   };
 }
 type Rendered = { html: string; tag: string; refresh: number; rendered: number; reusable: boolean };
-type Projection = { snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
+type Projection = { stamp: string; snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
 function orderedNotice(s: Snapshot, n: Notice, i: number) {
   return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
 }
@@ -645,6 +656,7 @@ async function decodeSnapshot(
   directory: string,
   host: string,
   path: string,
+  stamp: string,
   account: (bytes: number) => void
 ): Promise<Projection> {
   const text = await readFile(path, 'utf8');
@@ -669,7 +681,7 @@ async function decodeSnapshot(
     account(Buffer.byteLength(view.html) - Buffer.byteLength(views.get(key)?.html ?? ''));
     views.set(key, view);
   }
-  return { snapshot, views, remember };
+  return { stamp, snapshot, views, remember };
 }
 
 function snapshots(directory: string, capacity: number) {
@@ -699,7 +711,7 @@ function snapshots(directory: string, capacity: number) {
     }
     // Release idle generations even when no later request observes an unlink.
     const idle = setTimeout(() => evict(host), 60000).unref();
-    const entry: Cached = { key, size: 0, loading: decodeSnapshot(directory, host, path, account), idle };
+    const entry: Cached = { key, size: 0, loading: decodeSnapshot(directory, host, path, key, account), idle };
     cache.set(host, entry);
     if (cache.size > capacity) evict(cache.keys().next().value!);
     return entry;
@@ -793,6 +805,7 @@ function renderHome(s: Snapshot, l: Language, now: number): Rendered {
     .digest('base64url');
   const deadlines = [s.expires, now + 30000, (Math.floor(now / day) + 1) * day];
   for (const { story } of s.items) {
+    if (story?.begins) deadlines.push(story.begins);
     if (story?.until) deadlines.push(story.until);
     if (story?.next) deadlines.push(story.next + 1);
   }
@@ -842,7 +855,7 @@ function serve(
     if (!s.data) return apiError(c, 503);
     return api(c, s as Published, now, present(s as Published, now));
   }
-  return html(c, p, { ...s, subscribe: !!s.subscribe && subscriberReady() }, l, now, rows);
+  return html(c, p, { ...s, subscribe: s.subscribe && subscriberReady() }, l, now, rows);
 }
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[], subscriberReady = () => true) {
   const app = new Hono();
@@ -923,12 +936,12 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     const blocked = admission(c, false, host);
     if (blocked) return blocked;
     try {
-      const { snapshot: s } = await load(host);
+      const { snapshot: s, stamp: generation } = await load(host);
       const now = clock();
       if (!s.data || s.data.generated > now || s.expires <= now || s.brand?.logo !== hash) return c.notFound();
       const image = await readVariant(directory, s, size);
       // A replacement or withdrawal while reading bytes invalidates the old reference.
-      if ((await load(host)).snapshot !== s || s.expires <= clock()) return c.notFound();
+      if ((await load(host)).stamp !== generation || s.expires <= clock()) return c.notFound();
       c.header('Content-Type', 'image/png');
       return c.body(new Uint8Array(image));
     } catch (error) {
@@ -943,21 +956,23 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     return json ? apiError(c, 503) : htmlError(c, languageFor(c), 503);
   }
   async function readPage(c: Context, host: string, json: boolean) {
-    const projection = await load(host);
-    const s = projection.snapshot;
-    const report = c.req.query('report');
-    let rows: Edition[] | undefined;
-    if (
-      c.req.path === '/history' &&
-      s.data?.threads &&
-      report &&
-      /^r[a-f0-9]{32}$/u.test(report) &&
-      s.data.threads[report]
-    ) {
-      rows = await readThread(directory, s as Published, report, Number(c.req.query('part') ?? 0));
-      if ((await load(host)).snapshot !== s) return htmlError(c, languageFor(c), 503);
+    const query = c.req.path === '/history' ? new URL(c.req.url).searchParams : undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const projection = await load(host);
+      const s = projection.snapshot;
+      const target = query && s.data?.threads && threadTarget(s as Published, query);
+      if (!target) return serve(c, projection, clock(), json, subscriberReady);
+      try {
+        const rows = await readThread(directory, s as Published, target.report, target.part);
+        // Eviction can replace the in-memory object without changing the file.
+        if ((await load(host)).stamp === projection.stamp)
+          return serve(c, projection, clock(), json, subscriberReady, rows);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      // A writer may have pruned this part after atomically replacing the root.
     }
-    return serve(c, projection, clock(), json, subscriberReady, rows);
+    return htmlError(c, languageFor(c), 503);
   }
   app.on('GET', ['/', '/history', '/v1/status', '/v1/updates'], async (c) => {
     const json = c.req.path.startsWith('/v1/');

@@ -45,13 +45,20 @@ export interface Preference {
   choices: string;
   at: number;
 }
-export function pageInfo(store: Store, page: string, binding: number) {
+export function activePage(store: Store, page: string, binding: number) {
   const { r, settings, contract } = getPage(store, page);
   const scope = identity(store, page);
   check(contract && contract.until > store.now && authorized(store, r) && scope.binding === binding, 404);
+  return { r, settings, contract, scope };
+}
+export function pageInfo(store: Store, page: string, binding: number) {
+  const { r, settings, contract, scope } = activePage(store, page, binding);
   const visible = visibleBrand(store, page, binding);
-  const brand = visible?.brand ?? subscriberBrand(store, page);
-  const labels = visible ? visible.labels : publicLabels(store, page, binding);
+  // An applied first theme is still private until reader readback.
+  const brand = visible?.brand ?? (r.dirty
+    ? { title: 'UptimeFinch', color: 'forest' as const, hideBadge: false }
+    : subscriberBrand(store, page));
+  const labels = visible || r.dirty ? visible?.labels : publicLabels(store, page, binding);
   const current = services(store, page);
   if (!r.dirty) return { r, settings, contract, scope, brand, labels, catalog: current };
   // Until readback, keep each name paired with its published key. Retirements

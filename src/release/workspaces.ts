@@ -224,7 +224,7 @@ interface Workspace {
   enabled: boolean;
   role: string;
 }
-function timeline(c: Context, store: Store, workspace: Workspace, items: Notice[], recent: Set<number>) {
+function timeline(c: Context, store: Store, workspace: Workspace, items: ReturnType<typeof editorialPage>['items'], recent: Set<number>) {
   const { r, s, user, live, publisher, enabled } = workspace;
   const write = live && publisher;
   const claim = identity(store, r.id).alias;
@@ -538,16 +538,17 @@ function updateTeam(store: Store, r: PageRecord, contract: Contract, user: Actor
   check(
     action === 'member' && member && member.id !== user.id && ['editor', 'viewer', 'responder'].includes(permission)
   );
+  // Count the proposed member once across the platform, plus the owner.
+  const others = db.get<{ n: number }>(
+    'SELECT count(DISTINCT principal) n FROM members m JOIN pages p ON p.id=m.page WHERE p.domain=? AND principal<>?',
+    [r.domain, member.id]
+  )!.n;
+  check(others + 2 <= PLANS[contract.plan].staff, 409);
   db.run('INSERT INTO members VALUES(?,?,?) ON CONFLICT(page,principal) DO UPDATE SET role=excluded.role', [
     id,
     member.id,
     permission,
   ]);
-  const count = db.get<{ n: number }>(
-    'SELECT count(DISTINCT principal) n FROM members m JOIN pages p ON p.id=m.page WHERE p.domain=?',
-    [r.domain]
-  )!.n;
-  check(count < PLANS[contract.plan].staff, 409);
 }
 
 function teamError(c: Context, stale: boolean, status: number) {

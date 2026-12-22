@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { blockPath } from '../reader-data/blocks.ts';
 import type { Published } from '../reader-data/types.ts';
 import { allowedPublication } from './engine.ts';
@@ -113,18 +113,41 @@ export function projectThreads(store: Store, page: string, s: Snapshot, dir: str
   if (Object.keys(threads).length) s.data.threads = threads;
   return reviewed;
 }
+// saveBlock compares the complete bytes before every switch. Avoid reading and
+// decoding them twice when a previously verified immutable file is unchanged.
+// Keep only file identity, validation context and bounds. Recovery always
+// decodes every edition to rebuild the exact readback set.
+type Verification = { stamp: string; scope: string; first: number; last: number; latest: number };
+const verified = new Map<string, Verification>();
+function verifyPart(path: string, hash: string, report: string, s: Published, scope: string,
+  remember?: (report: string, revision: number) => void) {
+  const file = statSync(path, { bigint: true });
+  const stamp = [file.dev, file.ino, file.size, file.ctimeNs].join('/');
+  const known = verified.get(path);
+  if (!remember && known?.stamp === stamp && known.scope === scope && known.latest <= s.data.generated) return known;
+  const rows = decodeThread(readFileSync(path, 'utf8'), hash, report, s);
+  if (remember) for (const row of rows) remember(report, row.revision);
+  const result = {
+    stamp, scope, first: rows[0]!.revision, last: rows.at(-1)!.revision,
+    latest: Math.max(...rows.map((row) => row.at)),
+  };
+  if (verified.size >= 2048) verified.delete(verified.keys().next().value!);
+  verified.set(path, result);
+  return result;
+}
 export function verifyThreads(dir: string, s: Snapshot, remember?: (report: string, revision: number) => void) {
   if (!s.data?.threads) return;
   const heads = new Map(s.data.reports.map((r) => [r.id, r.story]));
   for (const n of s.items) if (n.report) heads.set(n.report, n.story);
+  const context = JSON.stringify([s.page, s.binding, s.languages, s.data.components.map((c) => c.key)]);
   for (const [report, hashes] of Object.entries(s.data.threads)) {
+    const revision = heads.get(report)?.revision;
+    const scope = JSON.stringify([context, report, revision]);
     let previous = Infinity;
     for (const [part, hash] of hashes.entries()) {
-      const raw = readFileSync(blockPath(dir, s.host, hash), 'utf8');
-      const rows = decodeThread(raw, hash, report, s as Published);
-      check(rows[0]!.revision < previous && (part > 0 || rows[0]!.revision === heads.get(report)?.revision), 503);
-      if (remember) for (const row of rows) remember(report, row.revision);
-      previous = rows.at(-1)!.revision;
+      const bounds = verifyPart(blockPath(dir, s.host, hash), hash, report, s as Published, scope, remember);
+      check(bounds.first < previous && (part > 0 || bounds.first === revision), 503);
+      previous = bounds.last;
     }
   }
 }

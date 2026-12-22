@@ -125,6 +125,9 @@ try {
       WHERE s.page=n.page AND s.notice=n.id AND a.retiredAt IS NULL AND a.label=n.service)`,
     `SELECT 1 FROM notice_scope s JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey WHERE a.retiredAt IS NOT NULL`,
     `SELECT 1 FROM notice_scope s JOIN notices n ON n.page=s.page AND n.id=s.notice WHERE s.isState<>(n.kind<>'notice' AND NOT EXISTS(SELECT 1 FROM editorial_event t WHERE t.page=n.page AND t.notice=n.id))`,
+    `SELECT 1 FROM notice_scope s WHERE NOT EXISTS (
+      SELECT 1 FROM publication_event e, json_each(e.scope) j
+      WHERE e.page=s.page AND e.eventId=s.notice AND j.value=s.publicKey)`,
     `SELECT 1 FROM publication_event e JOIN notices n ON n.id=e.eventId WHERE e.schemaVersion<>1 OR e.page<>n.page OR (e.kind<>n.kind AND NOT EXISTS(SELECT 1 FROM editorial_event t WHERE t.page=e.page AND t.seq=e.seq AND t.head=0)) OR
       NOT EXISTS(SELECT 1 FROM notices r WHERE r.page=e.page AND r.id=e.report) OR
       json_array_length(e.scope)=0 OR EXISTS (SELECT value FROM json_each(e.scope) EXCEPT SELECT publicKey FROM notice_scope WHERE page=e.page AND notice=e.eventId)

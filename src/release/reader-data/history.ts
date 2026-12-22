@@ -1,4 +1,4 @@
-import { details, timeline, type Edition } from '../editorial/display.ts';
+import { details, timeline, timelineLabel, type Edition } from '../editorial/display.ts';
 import { EVIDENCE_TTL_MS } from '../../domain/m1/expiry.ts';
 import { DAY_MS as day, isoDateOf } from '../../domain/time.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -259,7 +259,7 @@ function timelinePaging(s: Published, l: Language, w: Copy, f: Filters, report: 
   const uri = (value: number) => path(l, { report: report.id, tz: f.tz, part: String(value) }) + '#timeline';
   const newer = part > 0 ? `<a rel="prev" href="${uri(part - 1)}">← ${w.newer}</a>` : '';
   const older = s.data.threads?.[report.id]?.[part + 1] ? `<a rel="next" href="${uri(part + 1)}">${w.older} →</a>` : '';
-  if (newer || older) return `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
+  if (newer || older) return `<nav class="paging" aria-label="${timelineLabel[l]}">${newer}${older}</nav>`;
   return '';
 }
 

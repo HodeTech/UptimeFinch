@@ -123,6 +123,14 @@ export function details(v: Stage, l: Language, now: number, clock: (n: number) =
   const line = [stageName(v.stage, l), change, reasons[v.reason][l]].filter(Boolean);
   const parts = [`<strong>${[...new Set(line)].join(' · ')}</strong> · ${clock(v.at)}`];
   if (v.begins !== undefined && v.ends !== undefined) parts.push(`${clock(v.begins)} – ${clock(v.ends)}`);
+  if (current && v.stage === 'scheduled' && v.begins !== undefined && v.begins <= now)
+    parts.push(localized(
+      'Start unconfirmed. Check the latest update.',
+      'Başlangıç doğrulanmadı. Son güncellemeyi kontrol edin.',
+      'Beginn nicht bestätigt. Letzte Meldung prüfen.',
+      'Début non confirmé. Consultez la dernière mise à jour.',
+      'Inicio sin confirmar. Consulta la última actualización.'
+    )[l]);
   if (current && v.impact && v.until && v.until > now)
     parts.push(
       `${localized('Reported impact until', 'Bildirilen etki bitişi', 'Gemeldete Auswirkung bis', 'Impact signalé jusqu’au', 'Impacto comunicado hasta')[l]} ${clock(v.until)} · ${effects[v.impact][l]}`

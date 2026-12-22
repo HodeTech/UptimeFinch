@@ -208,7 +208,7 @@ export const brandStyle =
   '[data-accent] strong,[data-accent] a{color:var(--accent)}[data-accent] button{background:var(--accent)}[data-accent] input{accent-color:var(--accent)}';
 export function screen(l: Language, title: string, body: string, brand?: PageInfo['brand'], links = '') {
   const name = esc(brand?.title ?? 'UptimeFinch');
-  const accent = brand ? ` data-accent="${brand.color}"` : '';
+  const accent = brand ? ` data-accent="${esc(brand.color)}"` : '';
   const badge = brand && !brand.hideBadge ? '<footer><small>UptimeFinch</small></footer>' : '';
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${name}</title><link rel="stylesheet" href="/subscriber.css"></head><body${accent}><main>${links}<article><strong>${name}</strong><h1>${esc(title)}</h1>${body}</article>${badge}</main></body></html>`;
 }

@@ -14,6 +14,7 @@ import {
   managed,
   networkLimit,
   origin,
+  activePage,
   pageInfo,
   pending,
   requestProof,
@@ -264,9 +265,9 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
   }
   app.get('/p/:page/status', (c) => {
     const alias = c.req.param('page');
-    const scope = store.db.get<{ binding: number }>('SELECT binding FROM page_identity WHERE alias=?', [alias]);
+    const scope = store.db.get<{ page: string; binding: number }>('SELECT page,binding FROM page_identity WHERE alias=?', [alias]);
     check(scope, 404);
-    const info = resolve(store, alias, String(scope.binding));
+    const info = activePage(store, scope.page, scope.binding);
     return c.redirect(
       'https://' + info.r.host + '/?lang=' + language(c, info.settings.languages, info.settings.primary),
       303

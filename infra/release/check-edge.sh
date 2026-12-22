@@ -160,6 +160,12 @@ if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com
   exit 1
 fi
 grep -qi 'certificate required' /tmp/denial
+# A maintenance hold still honors the versioned management error contract.
+code=$(curl -qsS --max-time 5 --connect-to management.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
+  https://management.uptimefinch.com/v1/pages/p/updates --json '{}' -D /tmp/headers -o /tmp/result -w "$httpCodeFormat")
+[[ $code == 503 ]]
+grep -qi '^retry-after: 60' /tmp/headers
+node -e 'const {error,reference}=JSON.parse(require("node:fs").readFileSync("/tmp/result")); if(error!=="unavailable" || !reference?.startsWith("ref-")) process.exit(1)'
 rm /tmp/controls/hold /tmp/controls/initialize
 [[ $(subscriber_status) == 200 ]]
 fetch management.uptimefinch.com '/signin?control=ACCESS_LOG_TEST'

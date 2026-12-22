@@ -19,7 +19,7 @@ function entries(
   where: string,
   params: (string | number)[],
   limit: number
-): (Notice & { report: string })[] {
+): (Notice & { report: string; workflow: string | null })[] {
   requireArchiveReady(store);
   return store.db
     .all<Entry>(

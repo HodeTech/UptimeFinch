@@ -306,7 +306,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     color: s.color,
     languages: s.languages,
     services: s.services,
-    subscribe: available(store),
+    subscribe: store.config.subscribers ? available(store) : undefined,
     page: id.alias,
     binding: id.binding,
     items,
@@ -434,7 +434,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         ])?.generation ?? 0;
       if (
         snapshot.data?.measurement === current &&
-        snapshot.subscribe === available(store) &&
+        !!snapshot.subscribe === available(store) &&
         snapshot.expires === Math.min(contract.until, row.verified + day)
       )
         db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [

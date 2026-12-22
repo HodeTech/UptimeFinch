@@ -16,6 +16,7 @@ export function validateThreads(s: Published) {
         anchors.has(id) &&
         Array.isArray(hashes) &&
         hashes.length &&
+        new Set(hashes).size === hashes.length &&
         hashes.every((h) => typeof h === 'string' && /^[a-f0-9]{64}$/u.test(h))
     )
   );
@@ -23,6 +24,7 @@ export function validateThreads(s: Published) {
 export function decodeThread(raw: string, hash: string, report: string, s: Published): Edition[] {
   if (Buffer.byteLength(raw) > blockLimit || digest(raw) !== hash) throw new Error('Bad timeline block');
   const block = JSON.parse(raw);
+  if (!block || typeof block !== 'object' || Array.isArray(block)) throw new Error('Invalid timeline block');
   const keys = new Set(s.data.components.map((x) => x.key));
   const validCopy = (v: Edition) => {
     if (!v.text || typeof v.text !== 'object' || Array.isArray(v.text)) return false;

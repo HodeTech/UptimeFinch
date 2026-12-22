@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { day, minute, type Actor } from '../src/release/core.ts';
@@ -9,8 +9,13 @@ import { validateBridge, deliveryState } from '../src/release/editorial/bridge.t
 import { interval, runCalendar } from '../src/release/editorial/calendar.ts';
 import type { Candidate, Command, Action } from '../src/release/editorial/types.ts';
 import { applyTheme, brandScope, savePreview } from '../src/release/branding/model.ts';
+import { verifyThreads } from '../src/release/editorial/project.ts';
+import { gauges } from '../src/release/diagnostics.ts';
 import { identity } from '../src/release/identity.ts';
 import { publishOne } from '../src/release/publication.ts';
+import { blockPath, digest } from '../src/release/reader-data/blocks.ts';
+import { decodeThread } from '../src/release/editorial/timeline.ts';
+import type { Published } from '../src/release/reader-data/types.ts';
 import { validateArchive } from '../src/release/reader-data/archive.ts';
 import { locales, reader, type Snapshot } from '../src/release/public.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
@@ -175,6 +180,7 @@ test('Reviewed five-language timeline keeps its original link and scopes after c
     sourceRevision: first.live!.revision,
     reason: 'correction',
     notify: true,
+    verified: true,
     keys: keys.slice(1),
   });
   assert.equal(first.anchor, updated.anchor);
@@ -202,6 +208,8 @@ test('Reviewed five-language timeline keeps its original link and scopes after c
   publish('one', 'Fixed', { stage: 'resolved', reason: 'recovery', next: null, verified: true });
   flush();
   assert.match(await (await read(report)).text(), /Resolved/u);
+  assert.equal(store.db.get('SELECT 1 FROM archive_state'), undefined);
+  assert.match(await (await read('/?lang=en')).text(), /aria-label="[^"]+ · Resolved"/u);
   assert.match(await (await read('/history?view=incident')).text(), /Fixed en/u);
   assert.doesNotMatch(await (await read('/history?view=maintenance')).text(), /Fixed en/u);
   publish('one', 'Back');
@@ -271,7 +279,7 @@ test('A maintenance clock and concurrent open incidents preserve separate audien
   assert.equal(fanout(store), 0);
 });
 test('Older timeline pages are claim bound and retain every revision across the count window', async (t) => {
-  const { publish, flush, read, advance } = await setup(t);
+  const { publish, flush, read, advance, snapshot, dir } = await setup(t);
   let link = '';
   for (let i = 0; i < 15; i++) {
     link = '/history?report=' + publish('issue', 'Message ' + i).anchor;
@@ -283,7 +291,29 @@ test('Older timeline pages are claim bound and retain every revision across the 
   assert.doesNotMatch(page, /Message 0 en/u);
   const older = await (await read(link + '&part=1')).text();
   assert.match(older, /Message 0 en/u);
-  assert.equal((await read(link + '&part=2')).status, 400);
+  assert.match(older, /aria-label="Timeline"/u);
+  assert.equal((await read(link + '&part=1', 'status-b.example.org')).status, 400);
+  const s = snapshot() as Published;
+  const id = s.items[0]!.report!;
+  const hashes = s.data.threads![id]!;
+  const path = blockPath(dir, s.host, hashes[1]!);
+  const saved = readFileSync(path, 'utf8');
+  verifyThreads(dir, s);
+  assert.throws(() => verifyThreads(dir, { ...s, binding: s.binding + 1 }));
+  writeFileSync(path, saved.replace('Message', 'Changed'));
+  assert.throws(() => verifyThreads(dir, s), /Bad timeline block/u);
+  rmSync(path);
+  for (const part of ['2', '01', '1e0', '1.0', '1&part=1'])
+    assert.equal((await read(link + '&part=' + part)).status, 400);
+  assert.equal((await read(link + '&part=1')).status, 503);
+  assert.equal((await read(link)).status, 200);
+  writeFileSync(path, saved);
+  assert.equal((await read(link + '&part=1')).status, 200);
+  assert.throws(() => decodeThread('null', digest('null'), id, s), /Invalid timeline block/u);
+  assert.throws(() => decodeThread(saved, hashes[1]!, id, { ...s, binding: s.binding + 1 }), /Bad timeline content/u);
+  hashes[1] = hashes[0]!;
+  writeFileSync(dir + '/' + s.host + '.json', JSON.stringify(s));
+  assert.equal((await read(link)).status, 503);
 });
 test('Limits are independent for the current API, retained history and the active HTML set', async (t) => {
   const { publish, read, advance, flush, snapshot } = await setup(t);
@@ -514,3 +544,40 @@ for (const damaged of [true, false])
       assert.equal(page.includes('Interrupted en'), !damaged);
     }
   );
+
+test('a held maintenance window leaves upcoming at its start and stays visible for intervention', async (t) => {
+  const { store, advance, flush, publish, read } = await setup(t);
+  publish('care', 'Scheduled work', {
+    stage: 'scheduled',
+    reason: 'maintenance',
+    interval: interval('UTC', '2026-12-21T00:01', '2026-12-21T00:03', '+00:00', '+00:00'),
+    next: null,
+  });
+  flush();
+  const home = async () => (await read('/?lang=en')).text();
+  assert.match(await home(), /href="#planned"/u);
+  store.db.run("DELETE FROM members WHERE page='p'");
+  advance(minute);
+  assert.ok(runCalendar(store));
+  assert.equal(gauges(store).maintenance_held, 1);
+  for (const delta of [0, 3 * minute]) {
+    advance(delta);
+    const html = await home();
+    assert.doesNotMatch(html, /Upcoming maintenance|href="#planned"/u);
+    assert.match(html, /Start unconfirmed/u);
+    assert.match(html, /href="#updates"/u);
+    assert.match(html, /id="updates"/u);
+  }
+});
+
+test('resolution preserves the other live report for the same service', async (t) => {
+  const { publish, flush, read } = await setup(t);
+  publish('still-open', 'Unrelated failure');
+  publish('closed', 'Under investigation');
+  publish('closed', 'Monitoring', { stage: 'monitoring', reason: 'progress' });
+  publish('closed', 'Recovered', { stage: 'resolved', reason: 'recovery', verified: true, next: null });
+  flush();
+  const home = await (await read('/?lang=en')).text();
+  assert.match(home, /Unrelated failure en/u);
+  assert.doesNotMatch(home, /aria-label="[^"]+ · Resolved"/u);
+});

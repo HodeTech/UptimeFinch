@@ -114,6 +114,14 @@ function filterErrors({ start, today }: Filters, tz?: string, view?: string, fro
   return errors;
 }
 
+export function threadTarget(s: Published, q: URLSearchParams) {
+  const report = q.get('report');
+  if (!report || q.getAll('report').length !== 1 || q.getAll('part').length > 1 || !validTarget(s, report, q))
+    return;
+  const part = Number(q.get('part') ?? 0);
+  if (s.data.threads?.[report]?.[part]) return { report, part };
+}
+
 function validTarget(s: Published, id: string | null, q: URLSearchParams) {
   if ((id !== null && !idPattern.test(id)) || (q.has('before') && q.has('after'))) return false;
   if (
@@ -141,7 +149,7 @@ function currentReport(s: Published, id: string, l: Language, now: number): Publ
         keys,
         kind: current.kind,
         story: current.story,
-        published: current.at,
+        published: current.story?.at ?? current.at,
         corrected: (current.wasCorrected ?? current.revision > 1) ? current.edited : null,
         translations: current.translations,
       };

@@ -26,7 +26,7 @@ import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { identity, services } from '../src/release/identity.ts';
 import { refreshOne, publishOne } from '../src/release/publication.ts';
 import { day } from '../src/release/core.ts';
-import { target } from '../src/release/subscribers/consent.ts';
+import { pageInfo, target } from '../src/release/subscribers/consent.ts';
 import { restoreUnits, inspect } from '../src/release/subscribers/recovery.ts';
 import { subscribe, origin } from '../src/release/subscribers/routes.ts';
 import { runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
@@ -243,7 +243,7 @@ async function enroll(env: Env, page = 'a', fields: Record<string, string> = {})
     )!.generation,
   };
 }
-async function publish(env: Env, page = 'a', extra: Record<string, string> = {}) {
+async function publish(env: Env, page = 'a', extra: Record<string, string> = {}, project = true) {
   const { version } = env.db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [page])!;
   const update = {
     id: page,
@@ -264,7 +264,7 @@ async function publish(env: Env, page = 'a', extra: Record<string, string> = {})
   };
   if (extra.notify === '') Reflect.deleteProperty(update, 'notify');
   assert.equal((await env.owner.post('/manage', update)).status, 303);
-  assert.ok(publishOne(env.store, env.dir));
+  if (project) assert.ok(publishOne(env.store, env.dir));
   return update;
 }
 function event(env: Env, mail: Envelope, kind: Feedback['kind'] = 'delivered', at = env.store.now): Feedback {
@@ -1452,4 +1452,32 @@ test('dispatch counts the same thirty visible reports as the reader after a with
   assert.equal(fanout(store), 1);
   assert.equal(await env.pump(), 'submitted');
   assert.match(env.sent.at(-1)!.text, /Düzeltildi/u);
+});
+
+test('status stays reachable without exposing an unprojected first theme to subscribers', async (t) => {
+  const { store, db, app } = await setup(t);
+  const { alias, binding } = identity(store, 'a');
+  db.run("UPDATE brand_visible SET appearance='{}',pending=1 WHERE page='a'");
+  db.run("UPDATE pages SET settings=json_set(settings,'$.title','Unreleased'),dirty=1 WHERE id='a'");
+  const info = pageInfo(store, 'a', binding);
+  assert.equal(info.brand.title, 'UptimeFinch');
+  assert.equal(info.labels, undefined);
+  const url = origin + '/p/' + alias;
+  assert.equal((await app.request(url + '/subscribe?binding=' + binding)).status, 503);
+  const redirect = await app.request(url + '/status?lang=tr');
+  assert.equal(redirect.status, 303);
+  assert.equal(redirect.headers.get('location'), 'https://status.a.example.com/?lang=tr');
+  db.run("UPDATE platforms SET until=0");
+  assert.equal((await app.request(url + '/status')).status, 404);
+});
+
+test('a legacy update includes consent confirmed after allocation but before first visibility', async (t) => {
+  const env = await setup(t);
+  const { csrf, token } = await challenge(env);
+  await publish(env, 'a', {}, false);
+  assert.equal((await form(env, '/confirm', { csrf }, token)).status, 303);
+  assert.ok(env.db.get('SELECT 1 FROM editorial_preference WHERE allocated=1'));
+  assert.ok(publishOne(env.store, env.dir));
+  assert.equal(fanout(env.store), 1);
+  assert.equal(await env.pump(), 'submitted');
 });
