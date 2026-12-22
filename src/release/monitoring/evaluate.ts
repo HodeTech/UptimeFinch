@@ -75,8 +75,7 @@ export function resumeMonitoring(store: Store, domain: string, owner: string, no
      WHERE c.due IS NULL AND (c.page,c.binding) IN (
        SELECT i.page,i.binding FROM page_identity i JOIN pages p ON p.id=i.page
        WHERE p.domain=? AND p.owner=? AND p.state='active'
-     ) AND EXISTS (SELECT 1 FROM source_registration r WHERE r.page=c.page AND r.binding=c.binding
-       AND r.suspended=0 AND (r.ends IS NULL OR r.ends>c.nextSlot))`,
+     )`,
     [now, now, dueAt(0), domain, owner]
   );
 }

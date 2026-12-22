@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
 import { seedMonitor } from './support/monitors.ts';
+import { synchronize } from '../src/release/identity.ts';
 import { bucket, load, traffic } from './release-evaluate-fixture.ts';
 import { cleanHistory, evaluateOne } from '../src/release/monitoring/evaluate.ts';
 import { day, minute } from '../src/release/core.ts';
@@ -444,6 +445,8 @@ test('renewal wakes the current monitoring binding across the domain without los
   advance(2 * minute + 1);
   load(store, [bucket(route, start, 20), bucket(route, start + minute, 20)]);
   assert.equal(evaluateOne(store), 'observed');
+  // Retiring the only source after receipt cannot discard its last outstanding minute.
+  synchronize(store, sibling.page, ['API']);
   advance(minute);
   cleanHistory(store);
   const cursor = (page = 'sibling') =>
@@ -466,6 +469,7 @@ test('renewal wakes the current monitoring binding across the domain without los
   assert.equal(cursor('other').due, null);
   assert.equal(cursor('scheduled').due, start + 4 * minute + 1);
   assert.equal(evaluateOne(store), 'observed');
+  assert.ok(db.get("SELECT 1 FROM m1_slot WHERE page='sibling' AND slot=?", [pending]));
   assert.equal(cursor().watermark, pending + minute);
   assert.deepEqual(dirty(), []);
 });
