@@ -13,27 +13,54 @@ export function estimate(
   candidate: Candidate,
   notice: number | null
 ): Estimate {
-  const category = candidate.interval ? 'maintenance' : 'incident';
+  const category = candidate.interval || candidate.draftWindow ? 'maintenance' : 'incident';
   const digest = createHash('sha256').update(
     JSON.stringify([page, binding, category, candidate.keys, candidate.notify])
   );
   let count = 0;
-  // A reviewed audience is an upper bound. Dispatch still requires all
-  // subsequent preferences, withdrawal checks and a positive handoff decision.
+  // A receipt can arrive after this decision. Include possible acceptances
+  // in the upper bound, tracing each inherited key to a direct match with
+  // uninterrupted consent. Dispatch still requires actual acceptance.
   const rows = store.db.raw.prepare(`SELECT m.generation,p.version,p.choices FROM enrollment m
  JOIN preference p ON p.generation=m.generation AND p.version=(SELECT max(version) FROM preference WHERE generation=m.generation)
  JOIN destination d ON d.generation=m.generation
  WHERE m.page=? AND m.binding=? AND m.withdrawn IS NULL
  AND NOT EXISTS(SELECT 1 FROM locale_hold h WHERE h.generation=m.generation AND h.version>0)
  AND json_extract(p.choices,?)=1 AND (json_extract(p.choices,'$.all')=1
- OR EXISTS(SELECT 1 FROM json_each(p.choices,'$.keys') k WHERE k.value IN (SELECT value FROM json_each(?))
- OR EXISTS(SELECT 1 FROM report_consent rc,json_each(rc.keys) old WHERE rc.generation=m.generation AND rc.report=? AND old.value=k.value)))
+ OR EXISTS(SELECT 1 FROM json_each(p.choices,'$.keys') k WHERE k.value IN (SELECT value FROM json_each(?)))
+ OR EXISTS(
+   WITH prior(seq,keys) AS (
+     SELECT seq,keys FROM report_consent WHERE generation=m.generation AND report=?
+     UNION ALL
+     SELECT seq,eligibleKeys FROM delivery_intent INDEXED BY deliveries_order WHERE generation=m.generation AND report=?
+       AND page=m.page AND binding=m.binding AND accepted IS NULL AND state IN ('submitting','uncertain','abandoned'))
+   SELECT 1 FROM prior JOIN publication_event e ON e.page=m.page AND e.seq=prior.seq, json_each(prior.keys) k
+   WHERE e.binding=m.binding AND e.category=? AND k.value IN (SELECT value FROM json_each(e.scope))
+   AND k.value IN (SELECT value FROM json_each(p.choices,'$.keys'))
+   AND NOT EXISTS(SELECT 1 FROM preference v WHERE v.generation=m.generation AND v.boundary>=prior.seq
+     AND (json_extract(v.choices,?) IS NOT 1 OR (json_extract(v.choices,'$.all') IS NOT 1 AND
+       k.value NOT IN (SELECT value FROM json_each(v.choices,'$.keys')))))))
  ORDER BY m.id`);
-  for (const row of rows.iterate(page, binding, '$.' + category, JSON.stringify(candidate.keys), notice)) {
+  const field = '$.' + category;
+  for (const row of rows.iterate(page, binding, field, JSON.stringify(candidate.keys), notice, notice, category, field)) {
     count++;
     digest.update(JSON.stringify([row.generation, row.version, row.choices]));
   }
   return { count, digest: digest.digest('hex') };
+}
+
+// The receipt trigger queues every opt-in. Without a subscriber worker an
+// empty reviewed audience can finish here, in the readback transaction.
+export function finishEmptyFanout(store: Store, page: string, seq: number) {
+  if (store.config.subscribers) return;
+  store.db.run(
+    `UPDATE fanout SET finished=? WHERE page=? AND seq=? AND finished IS NULL AND EXISTS(
+      SELECT 1 FROM editorial_event e JOIN editorial_report p USING(page,binding,notice)
+      JOIN editorial_revision r USING(page,binding,report,revision)
+      WHERE e.page=fanout.page AND e.seq=fanout.seq AND e.head=1
+        AND r.state='published' AND json_extract(r.entry,'$.audience.count')=0)`,
+    [store.now, page, seq]
+  );
 }
 
 export function deliveryState(store: Store, page: string, notice: number) {

@@ -68,7 +68,19 @@ CREATE TRIGGER retain_restriction BEFORE DELETE ON editorial_withdrawal BEGIN SE
 CREATE TRIGGER witness_restriction AFTER INSERT ON editorial_withdrawal BEGIN INSERT INTO progress VALUES(NEW.token); END;
 `,
 };
-export const journalMigrations = [schema, hardening, editorial];
+// A checkpoint may contain a reviewed draft but predate its public anchor.
+// Journal v3 and simple manual notices have no private report identity.
+const workflows = {
+  version: 4,
+  name: 'withdrawn-workflows',
+  sql: `
+ALTER TABLE editorial_withdrawal ADD COLUMN workflow TEXT
+ CHECK(workflow IS NULL OR (length(workflow) BETWEEN 1 AND 64 AND workflow GLOB '[a-z]*'
+ AND workflow NOT GLOB '*[^a-z0-9-]*'));
+CREATE UNIQUE INDEX withdrawn_workflow ON editorial_withdrawal(page,binding,workflow) WHERE workflow IS NOT NULL;
+`,
+};
+export const journalMigrations = [schema, hardening, editorial, workflows];
 export const journalFingerprint = sha256Hex(JSON.stringify(journalMigrations));
 export type Removal = 'unsubscribe' | 'deletion' | 'one-click';
 export function proof(store: Store, action: Removal | 'preferences' | 'confirm', id: string) {

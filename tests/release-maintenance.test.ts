@@ -334,3 +334,20 @@ test('one page pending readback never blocks another tenant with the same report
   assert.equal(read().live?.candidate.stage, 'active');
   validateCalendar(store.db.raw);
 });
+test('The clock returns a pending edit for comparison and invalidates its independent approval', async (t) => {
+  const { store, advance, get, publish, act, schedule } = await setup(t);
+  publish('work', schedule());
+  const revised = schedule('12:00', '13:00');
+  revised.text.en = 'Private changes';
+  act('work', 'save', revised);
+  act('work', 'submit');
+  act('work', 'approve');
+  advance(600 * minute);
+  assert.ok(runCalendar(store));
+  const result = get('work');
+  assert.equal(result.live!.candidate.stage, 'active');
+  assert.equal(result.draft!.state, 'returned');
+  assert.equal(result.draft!.candidate.text.en, 'Private changes');
+  assert.throws(() => act('work', 'publish'), { status: 409 });
+  validateEditorial(store.db.raw);
+});

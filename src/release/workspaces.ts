@@ -255,7 +255,11 @@ function timeline(
 }
 function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: Contract, draft?: Draft) {
   const tr = t(c),
-    labels: Record<string, string> = { viewer: tr('Read only', 'Okuyucu'), editor: tr('Publisher', 'Yayıncı') };
+    labels: Record<string, string> = {
+      viewer: tr('Read only', 'Okuyucu'),
+      responder: tr('Responder · drafts only', 'Müdahale ekibi · yalnızca taslak'),
+      editor: tr('Publisher', 'Yayıncı'),
+    };
   const members = store.db.all<{ id: string; email: string; role: string }>(
     'SELECT p.id,p.email,m.role FROM members m JOIN principals p ON m.principal=p.id WHERE page=?',
     [r.id]
@@ -511,7 +515,9 @@ function updateTeam(store: Store, r: PageRecord, contract: Contract, user: Actor
     email(field(f, 'email')),
   ]);
   const permission = field(f, 'role');
-  check(action === 'member' && member && member.id !== user.id && ['editor', 'viewer'].includes(permission));
+  check(
+    action === 'member' && member && member.id !== user.id && ['editor', 'viewer', 'responder'].includes(permission)
+  );
   db.run('INSERT INTO members VALUES(?,?,?) ON CONFLICT(page,principal) DO UPDATE SET role=excluded.role', [
     id,
     member.id,
@@ -841,8 +847,9 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
-    const enabled = role !== 'viewer' && available(store);
-    if (role !== 'viewer')
+    const publisher = owner || role === 'editor';
+    const enabled = publisher && available(store);
+    if (publisher)
       tabs.delivery = enabled
         ? tr('Email delivery', 'E-posta teslimatı')
         : tr('Email delivery paused', 'E-posta teslimatı duraklatıldı');
@@ -886,7 +893,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           items,
           new Set(current.map((n) => n.id)),
           user,
-          live && role !== 'viewer',
+          live && publisher,
           enabled,
           role === 'owner' || role === 'editor'
         );
@@ -897,9 +904,9 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
           ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
           ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
-        if (live && role !== 'viewer') {
+        if (live && (publisher || role === 'responder')) {
           const help = contract.plan === 'launch' ? '' : pollingExample(lang(c));
-          const tools = `<div class="row">${link(c, '/updates?id=' + encodeURIComponent(r.id), tr('Incidents and maintenance', 'Olaylar ve bakım'), true)}${contract.plan === 'launch' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</div>`;
+          const tools = `<div class="row">${link(c, '/updates?id=' + encodeURIComponent(r.id), tr('Incidents and maintenance', 'Olaylar ve bakım'), true)}${!publisher || contract.plan === 'launch' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</div>`;
           content = tools + statusReadiness(lang(c), s.languages, current) + help + content;
         }
       }
@@ -921,7 +928,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       if (review) return manageDraft(c, store, f, user, action, 200);
       const tab = db.transaction(() => {
         const { r, role, contract, settings } = getPage(store, id, user);
-        check(contract && role !== 'viewer', 403);
+        check(contract && (role === 'owner' || role === 'editor'), 403);
         check(
           (contract.until > store.now && authorized(store, r)) || action === 'remove' || action === 'withdraw',
           403

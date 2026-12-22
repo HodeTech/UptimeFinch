@@ -1,5 +1,6 @@
 import { projection, windowDays } from './reader-data/projection.ts';
-import { metadata, projectThreads } from './editorial/project.ts';
+import { finishEmptyFanout } from './editorial/bridge.ts';
+import { metadata, projectThreads, verifyThreads } from './editorial/project.ts';
 import { publicLabels } from './branding/locale-data.ts';
 import { presentBrand, recordVisibleBrand } from './branding/model.ts';
 import { verifyLogo } from './branding/files.ts';
@@ -300,7 +301,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     .map((x) => x.seq);
   payload.labels = publicLabels(store, row.id, id.binding);
   presentBrand(store, row, { ...s, plan: contract.plan }, payload, dir);
-  projectThreads(store, row.id, payload, dir);
+  const reviewed = projectThreads(store, row.id, payload, dir);
   check(validSnapshot(payload, row.host), 503);
   const value = JSON.stringify(detach(dir, payload));
   check(Buffer.byteLength(value) <= 4194304, 503);
@@ -320,6 +321,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     binding: id.binding,
     version: row.version,
     payload: value,
+    reviewed,
     sequences: JSON.stringify(sequences),
     started,
   };
@@ -364,12 +366,12 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
     }
     db.transaction(() => {
       const value = readFileSync(path, 'utf8');
-      const snapshot = JSON.parse(value) as Snapshot;
-      check(
-        value === entry.payload && validSnapshot(materialize(dir, snapshot), row.host) && snapshot.expires > store.now,
-        503
-      );
+      const snapshot = materialize(dir, JSON.parse(value) as Snapshot);
+      check(value === entry.payload && validSnapshot(snapshot, row.host) && snapshot.expires > store.now, 503);
       verifyLogo(dir, snapshot);
+      verifyThreads(dir, snapshot);
+      for (const seq of entry.reviewed)
+        db.run('INSERT INTO editorial_readback VALUES(?,?,?)', [row.id, seq, store.now]);
       recordVisibleBrand(store, row.id, snapshot);
       check(identity(store, row.id).binding === entry.binding, 503);
       const sequences = JSON.parse(entry.sequences) as number[];
@@ -384,6 +386,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       for (const seq of sequences) {
         const at = Math.min(prior.get(seq) ?? entry.started, entry.started);
         db.run('INSERT INTO publication_receipt VALUES(?,?,?,?)', [row.id, seq, at, digest]);
+        finishEmptyFanout(store, row.id, seq);
       }
       if (sequences.length) {
         // Resolve every gap within this switch, including revisions outside the reader's bounded history.

@@ -1,9 +1,15 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { release } from './support/release.ts';
 import { seedMonitor } from './support/monitors.ts';
 import { day, minute, origins, type Actor } from '../src/release/core.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
+import { fanout, runDelivery } from '../src/release/subscribers/worker.ts';
+import { finish, type Result } from '../src/release/subscribers/ledger.ts';
+import { publishOne } from '../src/release/publication.ts';
 import {
   allowedPublication,
   decisions,
@@ -14,9 +20,9 @@ import {
   timeline,
   validateEditorial,
 } from '../src/release/editorial/engine.ts';
-import { validateBridge } from '../src/release/editorial/bridge.ts';
+import { deliveryState, estimate, validateBridge } from '../src/release/editorial/bridge.ts';
 import { interval, held, runCalendar } from '../src/release/editorial/calendar.ts';
-import { randomToken } from '../src/lib/crypto.ts';
+import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import type { Action, Candidate, Command } from '../src/release/editorial/types.ts';
 import { AppError } from '../src/lib/errors.ts';
 
@@ -98,6 +104,123 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' = 'team') {
   };
 }
 const status = (code: number) => (err: unknown) => err instanceof AppError && err.status === code;
+
+function projection(t: TestContext, store: ReturnType<typeof release>['store']) {
+  const dir = mkdtempSync(join(tmpdir(), 'editorial-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return () => {
+    for (let i = 0; i < 4 && publishOne(store, dir); i++);
+    assert.equal(store.db.get("SELECT 1 FROM pages WHERE id='p' AND dirty=1"), undefined);
+  };
+}
+
+async function cohort(t: TestContext) {
+  const env = await fixture(t);
+  const { store, db, journal, binding, keys } = env;
+  const flush = projection(t, store);
+  const address = 'visitor@example.invalid';
+  store.config.subscribers = {
+    mode: 'qualification',
+    from: 'updates@alerts.uptimefinch.com',
+    account: 'sandbox',
+    region: 'eu',
+    key: randomToken(),
+    callback: randomToken(),
+    daily: 100,
+    rate: 10,
+    recipients: [sha256Hex(address)],
+  };
+  assert.ok(reconcile(store, journal));
+  const generation = randomToken();
+  journal.register(store, generation, 'example.com', 'p');
+  db.run("INSERT INTO enrollment(generation,page,binding,lookup,verified) VALUES(?,'p',?,'member',?)", [
+    generation,
+    binding,
+    store.now,
+  ]);
+  db.run('INSERT INTO destination VALUES(?,?)', [generation, store.seal('destination/' + generation, address)]);
+  function preference(version: number, boundary: number, incident: boolean) {
+    const choices = { locale: 'en', all: false, incident, maintenance: true, keys: keys.slice(0, 1), policy: '1' };
+    db.run('INSERT INTO preference VALUES(?,?,?,?,?,?)', [
+      generation,
+      version,
+      boundary,
+      JSON.stringify(choices),
+      store.now,
+      store.now,
+    ]);
+  }
+  preference(1, 0, true);
+  return { ...env, flush, preference };
+}
+
+for (const accepted of [true, false]) {
+  test(`a late ${accepted ? 'acceptance' : 'refusal'} cannot expand the reviewed follow-up audience`, async (t) => {
+    const { publish, current, store, journal, keys, flush } = await cohort(t);
+    publish({ notify: true, keys: keys.slice(0, 1) });
+    flush();
+    assert.equal(fanout(store), 1);
+    let complete!: (result: Result) => void;
+    const sending = runDelivery(store, journal, () => new Promise<Result>((resolve) => {
+      complete = resolve;
+    }));
+    publish({ notify: true, keys: keys.slice(1) });
+    assert.equal(current().live!.audience.count, 1);
+    flush();
+    assert.equal(fanout(store), 1);
+    complete(accepted ? { result: 'accepted', message: randomToken(), at: store.now } : { result: 'refused' });
+    assert.equal(await sending, accepted ? 'submitted' : 'failed');
+    let calls = 0;
+    const result = await runDelivery(store, journal, async () => {
+      calls++;
+      return { result: 'accepted', message: randomToken(), at: store.now };
+    });
+    assert.equal(result, accepted ? 'submitted' : 'preferences');
+    assert.equal(calls, Number(accepted));
+  });
+}
+
+test('uncertain receipts count once and a consent gap ends inherited eligibility', async (t) => {
+  const { publish, current, store, journal, keys, flush, db, c, page, binding, preference } = await cohort(t);
+  publish({ notify: true, keys: keys.slice(0, 1) });
+  flush();
+  assert.equal(fanout(store), 1);
+  assert.equal(await runDelivery(store, journal, async () => ({ result: 'unknown' })), 'uncertain');
+  const audience = () => estimate(store, page, binding, { ...c, keys: keys.slice(1), notify: true }, current().notice);
+  const preview = audience();
+  assert.equal(preview.count, 1);
+  const { id, token } = db.get<{ id: string; token: string }>(
+    "SELECT id,token FROM delivery_intent WHERE state='uncertain'"
+  )!;
+  assert.equal(finish(store, id, token, { result: 'accepted', message: randomToken(), at: store.now }), 'submitted');
+  assert.deepEqual(audience(), preview);
+  preference(2, 1, false);
+  const draftWindow = { zone: 'UTC', start: '', end: '', startOffset: '+00:00', endOffset: '+00:00' };
+  assert.equal(estimate(store, page, binding, { ...c, stage: 'scheduled', draftWindow }, null).count, 1);
+  preference(3, 1, true);
+  assert.equal(audience().count, 0);
+});
+
+test('readback closes only empty reviewed fanout without subscriber configuration', async (t) => {
+  const { publish, current, store, db } = await fixture(t);
+  const flush = projection(t, store);
+  const first = publish({ notify: true });
+  const state = () => deliveryState(store, 'p', current().notice!);
+  assert.equal(state().state, 'planning');
+  flush();
+  assert.equal(state().state, 'finished');
+  assert.equal(db.get('SELECT 1 FROM delivery_intent'), undefined);
+  publish({ change: 'correction', reason: 'correction', sourceRevision: first.revision });
+  assert.equal(current().live!.candidate.change, 'correction');
+});
+
+test('nonempty reviewed fanout survives missing subscriber configuration', async (t) => {
+  const { publish, current, store, flush } = await cohort(t);
+  delete store.config.subscribers;
+  publish({ notify: true });
+  flush();
+  assert.equal(deliveryState(store, 'p', current().notice!).state, 'planning');
+});
 
 test('two editors bind review to one private revision and replay only under a current grant', async (t) => {
   const { store, db, act, command, submit, c, owner, editor, current, binding, report } = await fixture(t);

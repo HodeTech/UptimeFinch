@@ -107,7 +107,8 @@ export function matchesValidator(header: string | undefined, tag: string) {
 function status(c: Context, s: Published, now: number, display: Presentation, lang: string) {
   if (lang !== 'en' && lang !== 'tr') return apiError(c, 404);
   if (!s.languages.includes('en') || !s.languages.includes('tr')) return apiError(c, 503);
-  const effective = Math.min(display.expiresAt, s.expires);
+  const impactExpiry = s.items.flatMap(({ story }) => (story?.until && story.until > now ? [story.until] : []));
+  const effective = Math.min(display.expiresAt, s.expires, ...impactExpiry);
   // v1 exposes whole seconds. Never round validity beyond the actual
   // evidence deadline. In the last fraction, return a no-store response.
   const deadline = Math.floor(effective / 1000) * 1000;

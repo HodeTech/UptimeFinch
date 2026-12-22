@@ -51,7 +51,11 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' = 'team') {
     body.append('keys', keys[1]!);
     return apps.management.request(origins.management + '/updates', {
       method: 'POST',
-      headers: { origin: origins.management, cookie: owner.token, accept: json ? 'application/json' : 'text/html' },
+      headers: {
+        origin: origins.management,
+        cookie: owner.token,
+        accept: json ? 'application/json' : 'text/html',
+      },
       body,
     });
   };
@@ -206,4 +210,136 @@ test('bounded report navigation, scoped revocation and a stable back page', asyn
   store.db.run("DELETE FROM members WHERE page='p' AND principal=?", [reviewer.principal]);
   assert.equal((await reviewer.get(next)).status, 403);
   assert.equal((await owner.get('/updates?id=p&before=invalid')).status, 400);
+});
+
+test('only a new update can opt in to a second notification at the same stage', async (t) => {
+  const { owner, save, submit, vote, read, store } = await fixture(t, 'launch');
+  const decide = (action: string) => owner.post('/updates', vote(action));
+  assert.equal((await submit(save())).status, 303);
+  assert.equal((await decide('submit')).status, 303);
+  assert.equal((await decide('publish')).status, 303);
+  const changed = { tr: 'Gecikmeleri inceliyoruz.', reason: 'progress' };
+  for (const notify of ['yes', 'policy']) {
+    assert.equal((await submit({ ...save(), ...changed, notify })).status, 303);
+    const invalid = await decide('submit');
+    assert.equal(invalid.status, 422);
+    assert.match(await invalid.text(), /select Translation only/u);
+  }
+  assert.equal((await submit({ ...save(), ...changed, change: 'translation', sourceRevision: '1' })).status, 303);
+  assert.equal((await decide('submit')).status, 303);
+  assert.equal((await decide('publish')).status, 409);
+  assert.equal(read().live!.revision, 1);
+  assert.equal(store.db.all('SELECT 1 FROM publication_event').length, 1);
+  assert.equal(
+    (await submit({ ...save(), ...changed, en: 'Work continues on the queue.', notify: 'yes' })).status,
+    303
+  );
+  assert.equal((await decide('submit')).status, 303);
+  assert.equal((await decide('publish')).status, 303);
+  assert.equal(store.db.all('SELECT 1 FROM publication_event WHERE notify=1').length, 2);
+});
+
+test('a downgraded page recovers template text as a new manual draft', async (t) => {
+  const { owner, store, save, path, read, vote } = await fixture(t);
+  const form = await (await owner.get('/templates?id=p')).text();
+  const field = (key: string) => form.match(new RegExp('name="' + key + '" value="([^"]+)"', 'u'))![1]!;
+  const template = field('template');
+  const saved = await owner.post('/templates', {
+    id: 'p',
+    action: 'save',
+    claim: field('claim'),
+    operation: field('operation'),
+    template,
+    revision: '0',
+    name: 'Queue',
+    category: 'incident',
+    review: 'on',
+    text_en: 'Service delay',
+    text_tr: 'Hizmet gecikmesi',
+  });
+  assert.equal(saved.status, 303);
+  assert.equal((await owner.post('/updates', { ...save(), action: 'apply', template: template + '.1' })).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  store.db.run("UPDATE platforms SET plan='launch' WHERE domain='example.com'");
+  store.db.run("UPDATE pages SET settings=json_set(settings,'$.plan','launch') WHERE id='p'");
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 409);
+  const edit = await (await owner.get(path + '&edit=1')).text();
+  assert.match(edit, /Service delay/u);
+  assert.match(edit, /name="pin" value=""/u);
+  assert.doesNotMatch(edit, /Use a template/u);
+  const recovered = { ...save(), pin: '', en: 'Service delay', tr: 'Hizmet gecikmesi' };
+  assert.equal((await owner.post('/updates', recovered)).status, 303);
+  assert.equal(read().draft?.candidate.template, undefined);
+  assert.equal(read().draft?.state, 'draft');
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 409);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
+});
+
+test('switching editing language preserves invalid and conflicting fields without a save', async (t) => {
+  const { owner, save, submit, read } = await fixture(t);
+  const draft = {
+    ...save(),
+    en: 'Private <text>',
+    zone: 'Europe/Berlin',
+    stage: 'scheduled',
+    reason: 'maintenance',
+    start: '2027-03-28T02:30',
+    end: '2027-03-28T04:00',
+    startOffset: '+01:00',
+    endOffset: '+02:00',
+  };
+  const error = await owner.post('/updates', draft);
+  assert.equal(error.status, 422);
+  assert.match(
+    await error.text(),
+    /form="draft" name="action" value="language" formnovalidate formaction="\/updates\?lang=tr"/u
+  );
+  const toggle = { ...draft, action: 'language' };
+  const changed = await owner.post('/updates?lang=tr', toggle);
+  assert.equal(changed.status, 200);
+  const html = await changed.text();
+  assert.match(html, /Kaydedilmemiş değişiklikler/u);
+  assert.match(html, /Private &lt;text&gt;/u);
+  assert.match(html, /name="start" value="2027-03-28T02:30"/u);
+  assert.match(html, /name="keys" type="checkbox" value="[^"]+" checked/u);
+  assert.equal(read().version, 0);
+  assert.equal((await submit({ ...draft, start: '2027-03-28T01:30', en: 'Current' })).status, 303);
+  const stale = await owner.post('/updates?lang=tr', toggle);
+  assert.equal(stale.status, 412);
+  assert.match(await stale.text(), /Son kayıtlı sürüm/u);
+  const comparison = await owner.post('/updates?lang=en', { ...toggle, version: '1', conflict: '1' });
+  const contents = await comparison.text();
+  assert.match(contents, /Latest saved revision/u);
+  assert.match(contents, /Current/u);
+  assert.match(contents, /Private &lt;text&gt;/u);
+  assert.match(contents, /name="reconcile" required/u);
+  assert.equal(read().version, 1);
+});
+
+test('unfinished maintenance times survive autosave and cannot produce a schedule before completion', async (t) => {
+  const { owner, save, submit, vote, path, read, store } = await fixture(t);
+  const window = {
+    stage: 'scheduled',
+    reason: 'maintenance',
+    zone: 'Europe/Istanbul',
+    start: '2026-12-21T16:00',
+    end: '',
+    startOffset: '+03:00',
+    endOffset: '+03:00',
+  };
+  assert.equal((await submit({ ...save(), ...window }, true)).status, 200);
+  const preview = await (await owner.get(path)).text();
+  assert.match(preview, /Complete the maintenance window/u);
+  assert.doesNotMatch(preview, /value="submit"/u);
+  const recovered = await (await owner.get(path + '&edit=1&lang=tr')).text();
+  assert.match(recovered, /Gecikmeler inceleniyor/u);
+  assert.match(recovered, /name="start" value="2026-12-21T16:00"/u);
+  assert.match(recovered, /name="zone" value="Europe\/Istanbul"/u);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 422);
+  assert.equal(store.db.get('SELECT 1 FROM maintenance_job'), undefined);
+  assert.equal((await submit({ ...save(), ...window, end: '2026-12-21T17:00' })).status, 303);
+  assert.equal(read().draft?.candidate.draftWindow, undefined);
+  assert.equal(read().draft?.candidate.interval?.begins, Date.UTC(2026, 11, 21, 13));
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
 });

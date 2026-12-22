@@ -55,12 +55,13 @@ export function publicationHead(
   page: string,
   binding: number,
   notice: number,
-  revision: number
+  revision: number,
+  historical = false
 ): Report | undefined {
   const row = store.db.get<RecordRow & { report: string; anchor: string; version: number }>(
     `SELECT r.*,p.anchor,p.version FROM editorial_report p JOIN editorial_revision r USING(page,binding,report)
-  WHERE p.page=? AND p.binding=? AND p.notice=? AND p.withdrawn=0 AND p.live=r.revision AND r.revision=? AND r.entry IS NOT NULL`,
-    [page, binding, notice, revision]
+  WHERE p.page=? AND p.binding=? AND p.notice=? AND p.withdrawn=0 AND (? OR p.live=r.revision) AND r.revision=? AND r.entry IS NOT NULL`,
+    [page, binding, notice, Number(historical), revision]
   );
   if (row)
     return {
@@ -76,7 +77,9 @@ export function publicationHead(
 }
 export function listReports(store: Store, page: string, binding: number, before = Number.MAX_SAFE_INTEGER) {
   check(Number.isSafeInteger(before) && before > 0);
-  return store.db.all<Head>(columns + ' AND id<? ORDER BY id DESC LIMIT 21', [page, binding, before]).map(head);
+  return store.db
+    .all<Head>(columns + ' AND version>0 AND id<? ORDER BY id DESC LIMIT 21', [page, binding, before])
+    .map(head);
 }
 export const key = (r: Report) => [r.page, r.binding, r.report];
 export const selector = 'page=? AND binding=? AND report=?';
@@ -116,9 +119,11 @@ export function validateEditorial(db: DatabaseSync) {
  LEFT JOIN editorial_revision d ON d.page=p.page AND d.binding=p.binding AND d.report=p.report AND d.revision=p.draft
  LEFT JOIN editorial_revision l ON l.page=p.page AND l.binding=p.binding AND l.report=p.report AND l.revision=p.live
  WHERE (p.notice IS NULL)<>(p.anchor IS NULL) OR p.anchor IS NOT a.report
- OR p.withdrawn<>(a.removed IS NOT NULL OR a.compacted IS NOT NULL)
+ OR (p.notice IS NOT NULL AND p.withdrawn<>(a.removed IS NOT NULL OR a.compacted IS NOT NULL))
+ OR (p.withdrawn=1 AND (p.draft IS NOT NULL OR p.live IS NOT NULL))
+ OR (p.version=0 AND (p.withdrawn<>1 OR p.notice IS NOT NULL))
  OR p.version<>(SELECT count(*) FROM editorial_decision x WHERE x.page=p.page AND x.binding=p.binding AND x.report=p.report)
- OR p.version IS NOT (SELECT max(x.version) FROM editorial_decision x WHERE x.page=p.page AND x.binding=p.binding AND x.report=p.report)
+ OR p.version IS NOT (SELECT coalesce(max(x.version),0) FROM editorial_decision x WHERE x.page=p.page AND x.binding=p.binding AND x.report=p.report)
  OR (p.draft IS NOT NULL AND (d.entry IS NULL OR d.state IN ('published','cancelled')))
  OR (p.live IS NOT NULL AND (l.entry IS NULL OR l.state<>'published'))
  OR (p.notice IS NOT NULL AND p.withdrawn=0 AND NOT EXISTS(
@@ -153,6 +158,7 @@ export function validateEditorial(db: DatabaseSync) {
       .prepare(
         `SELECT 1 FROM editorial_decision d JOIN editorial_revision r USING(page,binding,report,revision)
  WHERE (d.action IN ('save','submit') AND r.entry IS NOT NULL AND d.actor IS NOT json_extract(r.entry,'$.author'))
+ OR (r.entry IS NULL AND d.reason<>'')
  OR (d.action IN ('approve','return','reject') AND d.actor IS NOT r.reviewer)
  OR (d.action='publish' AND d.actor IS NOT r.publisher)
  OR (d.action IN ('active','awaiting-verification') AND d.actor<>'calendar') LIMIT 1`

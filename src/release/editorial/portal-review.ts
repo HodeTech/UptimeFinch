@@ -47,7 +47,9 @@ function info(c: Context, s: Scope, e: Entry) {
     .map(esc)
     .join(' · ');
   const audience =
-    s.role === 'responder' ? '' : `<p>${tr('Estimated audience', 'Tahmini alıcı sayısı')} · ${e.audience.count}</p>`;
+    s.role === 'responder' || v.draftWindow
+      ? ''
+      : `<p>${tr('Estimated audience', 'Tahmini alıcı sayısı')} · ${e.audience.count}</p>`;
   return `<p><strong>${names.stage[v.stage]} · ${names.change[v.change]}</strong> · ${names.reason[v.reason]}
  ${v.sourceRevision ? ' · ' + tr('Source', 'Kaynak') + ' r' + v.sourceRevision : ''}</p>
  <p>${tr('Affected services', 'Etkilenen hizmetler')} · ${services || '—'}</p>
@@ -225,7 +227,7 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
   const submit = e.state === 'draft' && own;
   const publish = publisher && (direct ? e.state === 'submitted' : e.state === 'approved');
   const complete = s.s.languages.every((l) => e.candidate.text[l]);
-  const ready = (submit || approve || publish) && !expired && complete;
+  const ready = (submit || approve || publish) && !expired && complete && !e.candidate.draftWindow;
   const conflicts = overlaps(store, r.page, r.binding, r.report, e.candidate);
   const overlap = conflicts.length
     ? `<p>${tr('Overlapping work', 'Çakışan bakımlar')} · ${conflicts.map((key, i) => link(c, path(r.page, key), '#' + (i + 1))).join(' · ')}</p>`
@@ -238,19 +240,29 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
     : approve
       ? tr('Approve revision', 'Sürümü onayla')
       : tr('Publish revision', 'Sürümü yayımla');
-  const instructions = expired
-    ? tr('Review expired. Edit and resubmit.', 'İnceleme süresi doldu. Düzenleyip tekrar gönderin.')
-    : !complete
-      ? tr('Complete all required translations.', 'Gerekli tüm çevirileri tamamlayın.')
-      : ready
-        ? label
-        : e.state === 'submitted'
-          ? tr('Waiting for another publisher.', 'Başka bir yayıncı bekleniyor.')
-          : e.state === 'approved'
-            ? tr('Waiting for publication.', 'Yayın bekleniyor.')
-            : tr('The author can submit after saving edits.', 'Yazar değişiklikleri kaydettikten sonra gönderebilir.');
+  const instructions = e.candidate.draftWindow
+    ? tr('Complete the maintenance window before review.', 'İncelemeden önce bakım aralığını tamamlayın.')
+    : e.state === 'returned' && r.live && r.live.revision > e.revision
+      ? tr(
+          'Maintenance advanced. Compare the latest publication, then edit and resubmit.',
+          'Bakım aşaması değişti. Son yayını karşılaştırın, ardından düzenleyip tekrar gönderin.'
+        )
+      : expired
+        ? tr('Review expired. Edit and resubmit.', 'İnceleme süresi doldu. Düzenleyip tekrar gönderin.')
+        : !complete
+          ? tr('Complete all required translations.', 'Gerekli tüm çevirileri tamamlayın.')
+          : ready
+            ? label
+            : e.state === 'submitted'
+              ? tr('Waiting for another publisher.', 'Başka bir yayıncı bekleniyor.')
+              : e.state === 'approved'
+                ? tr('Waiting for publication.', 'Yayın bekleniyor.')
+                : tr(
+                    'The author can submit after saving edits.',
+                    'Yazar değişiklikleri kaydettikten sonra gönderebilir.'
+                  );
   const warning =
-    e.candidate.stage === 'scheduled'
+    e.candidate.stage === 'scheduled' && !e.candidate.draftWindow
       ? `<p>${e.candidate.notify ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.') : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.')}</p>`
       : '';
   const confirm = `<label><input type="checkbox" name="confirm" required> ${tr('I confirm this revision, services and notification choice', 'Bu sürümü, hizmetleri ve bildirim kararını onaylıyorum')} · ${sent(c, e)}</label>`;

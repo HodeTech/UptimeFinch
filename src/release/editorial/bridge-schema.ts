@@ -9,6 +9,10 @@ CREATE TABLE editorial_event(
  FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding),
  FOREIGN KEY(page,notice) REFERENCES notices(page,id), FOREIGN KEY(page,seq) REFERENCES publication_event(page,seq),
  CHECK(head IN (0,1) AND active IN (0,1) AND boundary>0 AND boundary<=seq));
+-- Multiple approved versions can become readable together. They all need
+-- a readback boundary, even when only the latest can create a delivery.
+CREATE TABLE editorial_readback(page TEXT NOT NULL,seq INTEGER NOT NULL,at INTEGER NOT NULL,
+ PRIMARY KEY(page,seq),FOREIGN KEY(page,seq) REFERENCES editorial_event(page,seq));
 CREATE UNIQUE INDEX one_editorial_head ON editorial_event(page,binding,notice) WHERE head=1;
 CREATE INDEX editorial_current ON editorial_event(page,binding,active,seq DESC) WHERE head=1;
 CREATE INDEX event_notice_seq ON editorial_event(page,notice,seq);

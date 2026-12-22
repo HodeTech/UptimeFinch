@@ -147,7 +147,7 @@ async function setup(t: TestContext) {
     act(id, 'publish');
     return state(id);
   };
-  return { ...env, session, keys, read, flush, sent, enroll, pump, dir, snapshot, state, publish, act };
+  return { ...env, session, editor, keys, read, flush, sent, enroll, pump, dir, snapshot, state, publish, act };
 }
 test('Reviewed five-language timeline keeps its original link and scopes after correction, reopening and urgent withdrawal', async (t) => {
   const { store, read, flush, advance, publish, act, snapshot, dir, keys, session } = await setup(t);
@@ -198,6 +198,8 @@ test('Reviewed five-language timeline keeps its original link and scopes after c
   publish('one', 'Fixed', { stage: 'resolved', reason: 'recovery', next: null, verified: true });
   flush();
   assert.match(await (await read(report)).text(), /Resolved/u);
+  assert.match(await (await read('/history?view=incident')).text(), /Fixed en/u);
+  assert.doesNotMatch(await (await read('/history?view=maintenance')).text(), /Fixed en/u);
   publish('one', 'Back');
   flush();
   assert.equal(snapshot().items[0]!.report, first.anchor);
@@ -346,4 +348,83 @@ test('Expired accounts can still restrict a reviewed report via the emergency ma
   assert.equal((await session.post('/manage', input)).status, 303);
   assert.equal(state('issue').withdrawn, true);
   assert.equal(store.db.get('SELECT 1 FROM editorial_revision WHERE entry IS NOT NULL'), undefined);
+});
+test('Reported impact and overdue messages change at the exact instant even in a cached home view', async (t) => {
+  const { store, publish, advance, flush, read } = await setup(t);
+  const boundary = store.now + 5000;
+  publish('transient', 'Check', { impact: 'down', until: boundary, next: boundary });
+  flush();
+  const page = async () => (await read('/')).text();
+  assert.match(await page(), /Reported impact until/u);
+  const response = await read('/v1/status');
+  const status = (await response.json()) as { expires: string; notices: { until?: string }[] };
+  assert.ok(Date.parse(status.expires) <= boundary);
+  assert.ok(status.notices[0]!.until);
+  advance(5000);
+  assert.doesNotMatch(await page(), /Reported impact until|Overdue/u);
+  advance(1);
+  assert.match(await page(), /Overdue/u);
+});
+test('A missing timeline after rename blocks every receipt and retries without duplicate planning', async (t) => {
+  const { store, dir, advance, publish, flush, enroll, pump, sent } = await setup(t);
+  await enroll();
+  publish('missing', 'Published', { notify: true });
+  assert.throws(() =>
+    publishOne(store, dir, () => {
+      const file = readdirSync(dir).find((f) => f.startsWith('.history-'))!;
+      assert.ok(file);
+      rmSync(dir + '/' + file);
+    })
+  );
+  assert.equal(store.db.get('SELECT 1 FROM publication_receipt'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM editorial_readback'), undefined);
+  assert.equal(fanout(store), 0);
+  advance(minute);
+  flush();
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  assert.equal(sent.length, 2);
+  assert.equal(fanout(store), 0);
+});
+test('Revocation before first readback holds the switch. Renewed authority can review a replacement without exposing the held text', async (t) => {
+  const { store, flush, read, publish, editor, dir } = await setup(t);
+  const first = publish('reviewed', 'Visible');
+  const link = '/history?report=' + first.anchor;
+  flush();
+  publish('reviewed', 'Held text');
+  store.db.run("DELETE FROM members WHERE page='p'");
+  assert.throws(() => publishOne(store, dir), { status: 409 });
+  assert.match(await (await read(link)).text(), /Visible en/u);
+  store.db.run("INSERT INTO members VALUES('p',?,'editor')", [editor.principal]);
+  publish('reviewed', 'Replacement');
+  flush();
+  const html = await (await read(link)).text();
+  assert.match(html, /Visible en/u);
+  assert.match(html, /Replacement en/u);
+  assert.doesNotMatch(html, /Held text/u);
+});
+test('A responder can use the draft workflow without receiving legacy publisher controls or delivery access', async (t) => {
+  const { session, editor, snapshot, store } = await setup(t);
+  assert.equal(
+    (
+      await session.post('/manage', {
+        id: 'p',
+        version: String(snapshot().version),
+        email: 'customer@one.test',
+        role: 'responder',
+        action: 'member',
+      })
+    ).status,
+    303
+  );
+  const page = await (await editor.get('/page?id=p')).text();
+  assert.match(page, /Incidents and maintenance/u);
+  assert.doesNotMatch(page, /value="publish"|href="\/templates|tab=delivery/u);
+  assert.equal((await editor.get('/page?id=p&tab=delivery')).status, 403);
+  assert.equal(
+    (await editor.post('/manage', { id: 'p', action: 'publish', version: String(snapshot().version + 1) })).status,
+    403
+  );
+  assert.equal((await editor.get('/updates?id=p&new=incident')).status, 200);
+  assert.ok(store.db.get("SELECT 1 FROM members WHERE role='responder'"));
 });

@@ -5,7 +5,7 @@
   const output = document.getElementById('autosave');
   if (!draft || !output || draft.hasAttribute('data-conflict')) return;
   const tr = (en, turkish) => (document.documentElement.lang === 'tr' ? turkish : en);
-  let edits = 0,
+  let edits = draft.hasAttribute('data-unsaved') ? 1 : 0,
     saved = 0,
     timer,
     saving,
@@ -52,12 +52,6 @@
       output.textContent =
         revision === edits ? tr('Private draft saved', 'Özel taslak kaydedildi') + ' · v' + result.version : dirty;
       history.replaceState(null, '', result.location);
-      const alternate = document.querySelector('.utilities a[hreflang]');
-      if (alternate) {
-        const destination = new URL(result.location, location.href);
-        destination.searchParams.set('lang', alternate.hreflang);
-        alternate.href = destination.href;
-      }
       const version = draft.querySelector('[data-version]');
       if (version) version.textContent = 'v' + result.version;
     } catch {

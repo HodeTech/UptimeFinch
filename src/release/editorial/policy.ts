@@ -65,6 +65,14 @@ export function draft(c: Candidate, catalog: Service[]) {
     else c.text[l] = plain(value, 1500);
   }
   const w = c.interval;
+  if (c.draftWindow) {
+    const { zone, start, end, startOffset, endOffset } = c.draftWindow;
+    valid(!w && work(c.stage) && (!start || !end), 'interval');
+    valid(typeof zone === 'string' && zone.length <= 64, 'zone');
+    for (const v of [start, end])
+      valid(typeof v === 'string' && (!v || /^\d{4}-\d\d-\d\dT\d\d:\d\d$/u.test(v)), 'interval');
+    for (const v of [startOffset, endOffset]) valid(typeof v === 'string' && v.length <= 6, 'interval');
+  }
   if (w) {
     const resolved = interval(w.zone, w.start, w.end, w.startOffset, w.endOffset);
     valid(w.begins === resolved.begins && w.ends === resolved.ends, 'interval');
@@ -90,11 +98,21 @@ function schedule(c: Candidate, previous: Candidate | undefined, now: number) {
 function sameKeys(c: Candidate, old: Candidate) {
   return c.keys.length === old.keys.length && c.keys.every((k) => old.keys.includes(k));
 }
+function changedImpactOrTiming(c: Candidate, old: Candidate) {
+  return (
+    !sameKeys(c, old) ||
+    c.impact !== old.impact ||
+    c.until !== old.until ||
+    c.next !== old.next ||
+    c.interval?.begins !== old.interval?.begins ||
+    c.interval?.ends !== old.interval?.ends
+  );
+}
 function revision(c: Candidate, live: Entry | undefined, s: Setup) {
   check(live && c.sourceRevision === live.revision, 412);
   const old = live.candidate;
   check(c.stage === old.stage, 409);
-  const material = !sameKeys(c, old) || c.impact !== old.impact || c.until !== old.until || c.next !== old.next;
+  const material = changedImpactOrTiming(c, old);
   if (c.change === 'translation') {
     valid(!material && !c.notify && old.text[s.primary] === c.text[s.primary], 'notify');
     valid(
@@ -118,6 +136,7 @@ export function ready(
   recovery: boolean
 ) {
   const old = live?.candidate;
+  valid(!c.draftWindow, 'interval');
   valid(c.keys.length > 0, 'keys');
   for (const l of s.languages) valid(c.text[l], 'text_' + l);
   valid(c.stage === 'scheduled' || closed(c.stage) ? c.next === null : c.next !== null && c.next > now, 'next');
@@ -141,6 +160,18 @@ export function ready(
   if (work(c.stage)) schedule(c, old, now);
   else valid(!c.interval, 'interval');
   if (c.change === 'correction' || c.change === 'translation') return revision(c, live, s);
+  // A rewritten secondary locale needs a source-bound review even if the
+  // author left the revision type at Update. This also preserves the pending
+  // delivery guard for silent translations.
+  if (
+    old &&
+    c.stage === old.stage &&
+    !changedImpactOrTiming(c, old) &&
+    c.text[s.primary] === old.text[s.primary] &&
+    !(c.reason === 'confirmed-impact' && old.reason !== 'confirmed-impact')
+  ) {
+    valid(!locales.some((l) => c.text[l] !== old.text[l]) && !c.notify, 'translation');
+  }
   valid(c.sourceRevision === undefined, 'sourceRevision');
   if (c.change === 'analysis') {
     check(old?.stage === 'resolved' && c.stage === 'resolved' && sameKeys(c, old), 409);

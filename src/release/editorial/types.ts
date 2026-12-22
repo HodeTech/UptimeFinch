@@ -24,6 +24,8 @@ export interface Candidate {
   impact?: RawState;
   until?: number;
   interval?: Interval;
+  /** Private form fields only. Never a schedulable interval. */
+  draftWindow?: Omit<Interval, 'begins' | 'ends'>;
   verified?: boolean;
   template?: { id: string; revision: number };
 }

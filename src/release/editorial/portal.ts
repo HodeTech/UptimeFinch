@@ -103,6 +103,11 @@ function issue(c: Context, code: number, key: string) {
       'Record responder verification before proceeding.',
       'Devam etmeden önce müdahale sorumlusunun doğrulamasını kaydedin.'
     );
+  if (key === 'translation')
+    return tr(
+      'For a translation change, select Translation only and Page only. A repeat notification needs a new update.',
+      'Çeviri değişikliği için Yalnızca çeviri ve Yalnızca sayfa seçeneklerini seçin. Tekrar bildirim için yeni bir güncelleme gerekir.'
+    );
   if (key === 'notify')
     return tr(
       'Check your notification decision. Translations must keep the original primary text, scope and timing and use page only.',
@@ -131,7 +136,9 @@ function detail(
 ) {
   const tr = t(c);
   const key = String(error?.detail?.key ?? '').replace(/^text_/u, '');
-  const stale = !!error && ([409, 412].includes(error.status) || r.version !== Number(f?.get('version')));
+  const stale =
+    f?.get('conflict') === '1' ||
+    (!!error && ([409, 412].includes(error.status) || r.version !== Number(f?.get('version'))));
   const notice = error
     ? `<p id="field-error" role="alert" tabindex="-1" autofocus>${issue(c, error.status, key)}</p>`
     : '';
@@ -142,13 +149,23 @@ function detail(
           ? `<section><h2>${tr('Latest saved revision', 'Son kayıtlı sürüm')}</h2>${summary(c, state, (r.draft ?? r.live)!)}</section>`
           : '') + editForm(c, store, user, state, r, work, f, key, stale)
       : review(c, store, user, state, r, f);
+  const alternate = tr('tr', 'en');
+  // The first submitter in document order handles Enter in a text input.
+  const defaultSubmit = '<input type="submit" hidden form="draft" name="action" value="save">';
+  const toggle =
+    edit && !r.withdrawn
+      ? defaultSubmit +
+        `<button class="secondary" form="draft" name="action" value="language" formnovalidate formaction="/updates?lang=${alternate}" lang="${alternate}">${tr('Türkçe', 'English')}</button>`
+      : `<a hreflang="${alternate}" href="${esc(path(r.page, r.report))}&amp;lang=${alternate}">${tr('Türkçe', 'English')}</a>`;
   return c.html(
     page(
       c,
       'management',
       edit ? tr('Prepare an update', 'Duyuru hazırla') : tr('Review and publish', 'İncele ve yayımla'),
       header(c, user, state) + notice + content,
-      user
+      user,
+      false,
+      toggle
     ),
     (error?.status ?? 200) as 200
   );
@@ -233,17 +250,27 @@ export function editorialRoutes(management: Hono, store: Store) {
     check(field(f, 'binding') === String(state.binding), 403);
     check(isContractId(report), 400);
     const apply = field(f, 'action') === 'apply';
-    const action = (apply ? 'save' : field(f, 'action')) as Action;
+    const language = field(f, 'action') === 'language';
+    const action = (apply || language ? 'save' : field(f, 'action')) as Action;
     check(['save', 'submit', 'approve', 'return', 'reject', 'cancel', 'publish', 'withdraw'].includes(action), 400);
     const editing = action === 'save';
     parseFields(f, action, editing);
     const json = editing && !apply && c.req.header('accept') === 'application/json';
     const r = getReport(store, id, state.binding, report);
     try {
+      if (language) {
+        check(Number(field(f, 'version')) === r.version, 412);
+        return detail(c, store, user, state, r, true, isWork(field(f, 'stage')), f);
+      }
+      if (editing && field(f, 'conflict') === '1') check(field(f, 'reconcile') === 'on', 412);
       const receipt = execute(store, user, command(store, r, f, action, apply, state));
       const target = path(id, receipt.report);
       if (json)
-        return c.json({ version: receipt.version, operation: randomToken(18), location: url(c, target + '&edit=1') });
+        return c.json({
+          version: receipt.version,
+          operation: randomToken(18),
+          location: url(c, target + '&edit=1'),
+        });
       return c.redirect(url(c, target), 303);
     } catch (error) {
       if (!(error instanceof AppError) || ![409, 412, 422, 429].includes(error.status)) throw error;

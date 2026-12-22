@@ -789,6 +789,10 @@ function renderHome(s: Snapshot, l: Language, now: number): Rendered {
     )
     .digest('base64url');
   const deadlines = [s.expires, now + 30000, (Math.floor(now / day) + 1) * day];
+  for (const { story } of s.items) {
+    if (story?.until) deadlines.push(story.until);
+    if (story?.next) deadlines.push(story.next + 1);
+  }
   let reusable = s.items.length === 0;
   if (s.data) {
     const display = evidenceDeadlines(s as Published, now, deadlines);

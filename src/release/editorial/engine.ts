@@ -283,8 +283,15 @@ function currentAuthority(store: Store, r: Report, revision: number) {
     throw error;
   }
 }
-export function allowedPublication(store: Store, page: string, binding: number, notice: number, revision: number) {
-  const report = publicationHead(store, page, binding, notice, revision);
+export function allowedPublication(
+  store: Store,
+  page: string,
+  binding: number,
+  notice: number,
+  revision: number,
+  historical = false
+) {
+  const report = publicationHead(store, page, binding, notice, revision, historical);
   return !!report && !!currentAuthority(store, report, revision);
 }
 // The approved start is tied to the original cohort. Do not recalculate the
@@ -317,9 +324,20 @@ export function advanceWindow(
     delete c.until;
   }
   const entry: Entry = { ...old, candidate: c, revision: nextRevision(store, r), at: now, state: 'published' };
-  supersede(store, r);
+  // A clock transition invalidates a vote. Keep the editor's private text
+  // available for comparison, even when the browser was offline at the boundary.
+  const pending = r.draft;
+  if (pending) {
+    store.db.run(
+      "UPDATE editorial_revision SET state='returned' WHERE " +
+        selector +
+        " AND revision=? AND state IN ('draft','submitted','approved')",
+      [...key(r), pending.revision]
+    );
+  }
   insert(store, r, entry, row);
   publish(store, r, entry, 'calendar');
+  if (pending) r.draft = pending;
   decision(store, r, entry, 'calendar', stage, 'maintenance');
   return true;
 }

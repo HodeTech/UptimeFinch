@@ -140,7 +140,9 @@ function install(db, i) {
     .update('trial-lineage\0' + JSON.stringify([customer, platform]))
     .digest('hex');
   db.prepare("INSERT INTO principals VALUES(?,'management',?,?,0)").run(
-    customer, email, encryptText(config.secret, 'factor/' + customer, generateTotpSecret())
+    customer,
+    email,
+    encryptText(config.secret, 'factor/' + customer, generateTotpSecret())
   );
   db.prepare('INSERT INTO platforms VALUES(?,?,?,?,?)').run(
     domain,
@@ -251,6 +253,96 @@ function install(db, i) {
     }
   }
 }
+// Use the packaged portal, worker and isolated reader for both sides of a
+// restart. The synthetic editor has rights to the generic fixture alone.
+async function reviewedWindow(db, writer) {
+  const id = 'page2',
+    host = hosts[2],
+    report = 'maintenance';
+  const { binding } = db.prepare('SELECT binding FROM page_identity WHERE page=?').get(id);
+  const keys = db.prepare('SELECT publicKey FROM service WHERE page=? ORDER BY serviceId').all(id);
+  const owner = config.customers[2].customer,
+    editor = 'editor';
+  db.prepare("INSERT INTO principals VALUES(?,'management',?,?,0)").run(
+    editor,
+    'editor@example.test',
+    encryptText(config.secret, 'factor/' + editor, generateTotpSecret())
+  );
+  db.prepare("INSERT INTO members VALUES(?,?,'editor')").run(id, editor);
+  const management = 'management.uptimefinch.com';
+  function actor(principal) {
+    const cookie = secret(),
+      csrf = secret();
+    db.prepare('INSERT INTO sessions VALUES(?,?,?,?,?,?)').run(
+      digest(cookie),
+      principal,
+      csrf,
+      start + 120001,
+      start + 3600000,
+      'team'
+    );
+    return async (action, version, values = {}) => {
+      const form = new URLSearchParams({
+        id,
+        binding,
+        csrf,
+        report,
+        operation: randomBytes(18).toString('base64url'),
+        action,
+        version,
+        ...values,
+      });
+      if (action === 'save') for (const { publicKey } of keys) form.append('keys', publicKey);
+      const res = await call('writer/portals', management, '/updates', form.toString(), {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: 'https://' + management,
+        cookie: '__Host-uf-session=' + cookie,
+      });
+      assert.equal(res.status, 303, 'maintenance ' + action + ' returned ' + res.status);
+    };
+  }
+  const author = actor(owner),
+    reviewer = actor(editor);
+  const vote = { confirm: 'on', review_en: 'on', review_tr: 'on' };
+  await author('save', 0, {
+    stage: 'scheduled',
+    reason: 'maintenance',
+    change: 'update',
+    notify: 'no',
+    en: 'Window review',
+    tr: 'Planlı bakım',
+    zone: 'Europe/Istanbul',
+    startOffset: '+03:00',
+    endOffset: '+03:00',
+    start: '2026-12-01T03:02',
+    end: '2026-12-01T03:03',
+  });
+  await author('submit', 1, vote);
+  await reviewer('approve', 2, vote);
+  await author('publish', 3, vote);
+  const ready = (stage) =>
+    db
+      .prepare(
+        'SELECT 1 FROM editorial_event t JOIN pages p ON p.id=t.page WHERE t.page=? AND head=1 AND t.stage=? AND p.dirty=0'
+      )
+      .get(id, stage);
+  await until(() => ready('scheduled'), 'schedule projection');
+  const { anchor } = db.prepare('SELECT anchor FROM editorial_report WHERE page=? AND report=?').get(id, report);
+  const route = '/history?lang=en&report=' + anchor;
+  assert.match((await call('reader/public', host, route)).data, /Window review/u);
+  assert.equal((await call('reader/public', hosts[0], route)).status, 404);
+  await stop(writer);
+  clock(300001);
+  assert.match((await call('reader/public', host, route)).data, /Window review/u);
+  await boot('writer');
+  await until(() => ready('awaiting-verification'), 'late restart must skip activation');
+  assert.match((await call('reader/public', host, route)).data, /Awaiting verification/u);
+  assert.equal(db.prepare("SELECT count(*) n FROM editorial_event WHERE stage='active'").get().n, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM maintenance_job').get().n, 0);
+  console.log(
+    'Packaged two-publisher review, tenant isolation, independent timeline and late maintenance restart passed.'
+  );
+}
 let db;
 try {
   for (const name of ['reader', 'writer', 'control', 'public', 'journal', 'checkpoint']) mkdirSync(path(name));
@@ -351,7 +443,7 @@ try {
     db.prepare('UPDATE pages SET dirty=1,version=version+1 WHERE id=?').run(page);
     db.exec('COMMIT');
   }
-  await boot('writer');
+  const publisher = await boot('writer');
   for (const [i, host] of hosts.entries()) {
     const page = 'page' + i;
     await until(() => db.prepare('SELECT 1 FROM pages WHERE id=? AND dirty=0').get(page), 'archive projection');
@@ -365,6 +457,7 @@ try {
     assert.equal((await call('reader/public', host, '/v1/updates?lang=en&after=' + cursors[(i + 1) % 3])).status, 410);
   }
   assert.equal(count('publication_receipt'), 3);
+  await reviewedWindow(db, publisher);
   db.prepare('VACUUM INTO ?').run(path('checkpoint/platform.sqlite'));
   function validate() {
     return spawnSync(process.execPath, ['/bundle/validate.mjs'], {

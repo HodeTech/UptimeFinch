@@ -92,6 +92,7 @@ export const editFields = [
   'pin',
   'sourceRevision',
   'reconcile',
+  'conflict',
   ...locales,
 ];
 
@@ -151,14 +152,15 @@ export function candidateFrom(
   if (impact) candidate.impact = impact;
   const until = time(f, 'until');
   if (until) candidate.until = until;
-  if (isWork(stage))
-    candidate.interval = interval(
-      field(f, 'zone'),
-      field(f, 'start'),
-      field(f, 'end'),
-      field(f, 'startOffset'),
-      field(f, 'endOffset')
-    );
+  if (isWork(stage)) {
+    const zone = field(f, 'zone'),
+      start = field(f, 'start'),
+      end = field(f, 'end');
+    const startOffset = field(f, 'startOffset'),
+      endOffset = field(f, 'endOffset');
+    if (!apply && (!start || !end)) candidate.draftWindow = { zone, start, end, startOffset, endOffset };
+    else candidate.interval = interval(zone, start, end, startOffset, endOffset);
+  }
   const ref = templateRef(field(f, apply ? 'template' : 'pin'));
   if (ref) candidate.template = ref;
   if (apply) {
@@ -198,7 +200,7 @@ export function editForm(
   const val = (key: string, fallback = '') => f?.get(key) ?? fallback;
   const selected = r.draft?.candidate;
   const stage = val('stage', initial?.stage ?? (work ? 'scheduled' : 'investigating'));
-  const win = initial?.interval;
+  const win = initial?.interval ?? initial?.draftWindow;
   const bad = (name: string) => (problem === name ? ' aria-invalid="true" aria-describedby="field-error"' : '');
   const stamp = (name: string, label: string, time: string) =>
     input(name, label, val(name, time), 'type="datetime-local"' + bad(name));
@@ -248,7 +250,11 @@ export function editForm(
     state.s.plan === 'launch'
       ? []
       : templates(store, r.page, r.binding).filter((v) => v.category === (work ? 'maintenance' : 'incident'));
-  const pin = val('pin', selected?.template ? selected.template.id + '.' + selected.template.revision : '');
+  // A downgraded page can still recover the copied text as a new manual draft.
+  const pin =
+    state.s.plan === 'launch'
+      ? ''
+      : val('pin', selected?.template ? selected.template.id + '.' + selected.template.revision : '');
   const useTemplate = choicesByPlan.length
     ? `<details><summary>${tr('Use a template', 'Şablon kullan')}</summary>
     ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choicesByPlan.map((x) => [x.id + '.' + x.revision, x.name + ' · v' + x.revision])), val('template', pin), bad('template'))}
@@ -257,8 +263,8 @@ export function editForm(
   const notify = val('notify', selected ? (selected.notify ? 'yes' : 'no') : 'policy');
   const option = (value: string, label: string) =>
     `<label><input name="notify" type="radio" value="${value}"${tick(notify === value)}>${label}</label>`;
-  return `<form id="draft" method="post" action="${esc(url(c, '/updates'))}"${stale ? ' data-conflict' : ''}>
-    <input type="submit" hidden name="action" value="save">${hidden('csrf', user.csrf)}${controls(r)}${hidden('pin', pin)}
+  return `<form id="draft" method="post" action="${esc(url(c, '/updates'))}"${stale ? ' data-conflict' : ''}${f ? ' data-unsaved' : ''}>
+    ${hidden('csrf', user.csrf)}${controls(r)}${hidden('pin', pin)}
     <section><div class="record"><h2>${work ? tr('Maintenance', 'Bakım') : tr('Incident', 'Olay')}</h2><span class="tag">${tr('Private draft', 'Özel taslak')} · <span data-version>v${r.version}</span></span></div>
     <p>${tr('Saving replaces the working draft and clears previous approvals. Save and preview before submitting.', 'Kaydettiğinizde taslak yenilenir ve önceki onaylar kalkar. Göndermeden önce kaydedip önizleyin.')}</p>
     <div class="grid">${metadata}</div>
@@ -278,6 +284,6 @@ export function editForm(
     ${option('policy', tr('Use stage defaults and review the result', 'Aşama varsayılanını kullan ve sonucu incele'))}
     ${option('yes', tr('Notify matching subscribers', 'İlgili abonelere bildir'))}${option('no', tr('Page only', 'Yalnızca sayfa'))}
     <small>${tr('Default on for openings, impact changes, reopening, resolution and maintenance changes. Typos and translations are page only. Email is paused.', 'Açılış, etki değişikliği, yeniden açılış, çözüm ve bakım değişikliklerinde varsayılan olarak açık. Yazım ve çeviri yalnızca sayfada. E-posta duraklatıldı.')}</small></fieldset>
-    ${stale ? `<label><input type="checkbox" name="reconcile" required> ${tr('I compared my changes with the latest revision and want a new draft.', 'Değişikliklerimi son sürümle karşılaştırdım ve yeni taslak istiyorum.')}</label>` : ''}
-    <div class="row">${button(tr('Save draft and preview', 'Taslağı kaydet ve önizle'), 'save')}<output id="autosave"></output></div></section></form><script defer src="/ui/editorial.js"></script>`;
+    ${stale ? hidden('conflict', '1') + `<label><input type="checkbox" name="reconcile" required> ${tr('I compared my changes with the latest revision and want a new draft.', 'Değişikliklerimi son sürümle karşılaştırdım ve yeni taslak istiyorum.')}</label>` : ''}
+    <div class="row">${button(tr('Save draft and preview', 'Taslağı kaydet ve önizle'), 'save')}<output id="autosave">${f ? tr('Unsaved changes', 'Kaydedilmemiş değişiklikler') : ''}</output></div></section></form><script defer src="/ui/editorial.js"></script>`;
 }

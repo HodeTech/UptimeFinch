@@ -152,7 +152,8 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
       (view === 'both' ||
         view === 'reports' ||
         r.kind === view ||
-        (view === 'maintenance' && r.story?.begins !== undefined)) &&
+        (view === 'maintenance' && r.story?.begins !== undefined) ||
+        (view === 'incident' && r.story && r.story.begins === undefined)) &&
       r.published >= from &&
       r.published < to + day &&
       r.published <= now &&

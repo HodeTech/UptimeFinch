@@ -50,7 +50,7 @@ def copy_and_verify(source, dest):
     if len(migrations) >= 10:
         required.update({"brand_asset", "brand_revision", "brand_preview", "brand_receipt", "brand_visible", "page_locale", "locale_receipt", "locale_hold"})
     if len(migrations) >= 11:
-        required.update({"editorial_event", "editorial_report", "editorial_revision", "editorial_decision",
+        required.update({"editorial_event", "editorial_readback", "editorial_report", "editorial_revision", "editorial_decision",
                          "editorial_receipt", "editorial_attempt", "editorial_grant", "editorial_template",
                          "template_receipt", "maintenance_job"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
