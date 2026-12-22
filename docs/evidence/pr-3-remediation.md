@@ -25,6 +25,12 @@ The review also covered invisible revisions, inherited labels, browser contexts,
 - An intermediate run reported a contrast violation on the team contact submit button. Forty isolated repeats did not reproduce it. The browser check now waits for fonts, short transitions and a painted frame and records diagnostic detail on failure. No accessibility rule was disabled.
 - The [earlier timing observations](phase01-subscriptions.md) were informal. The checks above do not reproduce them or establish a hosted latency budget.
 
+## Retry timing review · 22 December 2026 UTC
+
+The [PR 3 quality gate](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&pullRequest=3) at `bfc6cc3` failed only the new-code security rating. SonarCloud reported one S2245 finding in the [delivery ledger](../../src/release/subscribers/ledger.ts). The value staggered retries after temporary delivery failures. It had no role in generating a proof or granting access.
+
+At `5716d86` the worker uses Node's `randomInt` for a whole-millisecond delay from zero through 20% of the scheduled interval. The [retry contract](../reference/delivery.md#delivery-ledger) and expiry rules are unchanged. The [worker test](../../tests/release-subscriptions.test.ts) exercises all four intervals and a longer gateway delay. Type checking, lint, 326 tests and the isolated 65-file package rehearsal passed. LCOV counted 27,665 of 29,531 mapped lines across 113 loaded TypeScript files. Two independent review rounds found no further changes. Refer to the checks on the current PR revision for the hosted result.
+
 ## Compatibility and rollback
 
 Platform v6 uses schema fingerprint `9798e1bd5d6a9fca17adaf32861132b11b2ddda813a317a873a772391e90847a`. Independent journal v2 uses `8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a`. Both fingerprints describe migration lists. Neither identifies an archive.
