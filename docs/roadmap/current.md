@@ -1,19 +1,12 @@
 # UptimeFinch · Current work
 
-**22 December 2026 UTC · Phase 01 complete.** [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged S5, S6 and all five subscription tasks into Master at `d42c9f1`. The package passed CI with intercepted delivery. The last recorded private installation is still `87787ee`.
+**22 December 2026 UTC · Master baseline.** [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged S5, S6 and all five subscription tasks into Master at `d42c9f1`. The package passed CI with intercepted delivery. The last recorded private installation is still `87787ee`.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
-**In progress · 22 December 2026 UTC · Reliability and integrations · start `91a680b`.** [Phase 02](phase02-monitoring-history-and-api.md) uses [ADR-16](../decisions/16-monitoring-and-reader.md) for isolated engineering. No missing local input. External acceptance remains separate.
+**Phase 02 · 6/6 locally verified on `development` at `80de2fa`.** [Monitoring, history and API](phase02-monitoring-history-and-api.md) passed two reviews per delivery and [isolated package checks](../evidence/phase02-monitoring.md). [ADR-16](../decisions/16-monitoring-and-reader.md) keeps live probes, public percentages and hosted rollout under separate review. PR review is pending.
 
-| Task | Next verification |
-| --- | --- |
-| F02-01 | Verify replacement at capacity, drift and zero-effect preview. |
-| F02-02 | Replay authenticated wire examples and region loss across restart. |
-| F02-03 | Compare both minute editions, the UTC month and overlaps. |
-| F02-04 | Exercise staffed case escalation, acknowledgement and clean recovery without publication. |
-| F02-05 | Compare retained and visible dates after recovery. |
-| F02-06 | Resume an independent reader through correction, withdrawal and rebinding. |
+**Next · F03-01 · Product · Planned.** [Publish customer branding](phase03-branding-and-publishing.md#f03-01--publish-customer-branding). Verify upload rejection, removal of private assets and theme rollback with a cached variant at 320 and 1360 px.
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
@@ -28,13 +21,13 @@
 
 ## Delivery phases
 
-**5 of 40 engineering items complete, 35 remaining.** Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
+**11 of 40 engineering items complete, 29 remaining.** Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
 | [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Complete and merged](../evidence/pr-3-remediation.md#merge-and-verification). Real dispatch held. |
-| [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 0/6 | **Next.** Two observers, incident alerts, archive, public JSON and revision feed. |
-| [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 0/5 | Planned. Logos, themes, templates, publication approval and timed maintenance. |
+| [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 6/6 | [Complete locally](../evidence/phase02-monitoring.md). Hosted observation and named consumer acceptance remain open. |
+| [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 0/5 | **Next.** Logos, themes, templates, publication approval and timed maintenance. |
 | [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | Planned. Signup, activation, invitations, SSO, private pages, licenses, support and exit. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 0/5 | Planned. Catalog, sponsor and payment lifecycle with controlled transport. Seller and processor inputs pending. |
 | [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | Planned. Start comparisons early. External acceptance held pending evidence and authority. |
@@ -63,8 +56,8 @@ Proposed capacities from [offers](../../website/offers.mjs) and [domain plans](.
 | One trial per customer and platform | 15 days | 15 days | 15 days | First page approval today. Usable readiness in [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once). |
 | Verified subscriptions | 250 | 2,000 | 10,000 | Enforced in controlled qualification |
 | Accepted subscriber emails per month | 1,500 | 10,000 | 60,000 | Enforced in controlled qualification |
-| HTTPS targets / aggregate series | 3 / 5 | 8 / 15 | 25 / 40 | Target in 02 |
-| Daily measurements / editorial archive | 90 / 90 days | 90 / up to 365 days | 90 / up to 365 days | Target in 02 |
+| HTTPS targets / aggregate series | 3 / 5 | 8 / 15 | 25 / 40 | Enforced in local registration |
+| Daily measurements / editorial archive | 90 / 90 days | 90 / up to 365 days | 90 / up to 365 days | 90 days default. [Reviewed extensions](../reference/public-updates.md#expiry-and-retry) tested locally |
 
 | Proposed capability after qualification | Launch | Team | Scale | Gate |
 | --- | --- | --- | --- | --- |
@@ -127,7 +120,7 @@ Each phase distinguishes the installed release, reference implementations and pr
 
 ### Migration and rollback sequence
 
-1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) now ends at [v6](../../src/release/subscribers/schema.ts) and includes the [v2 schema](../../src/release/schema.ts). The independent [withdrawal journal](../../src/release/subscribers/journal.ts) has its own v2 migration and fingerprint. Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
+1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) includes [v6 subscriptions](../../src/release/subscribers/schema.ts), v7 monitoring and [v8 public history](../../src/release/reader-data/archive-schema.ts). The independent [withdrawal journal](../../src/release/subscribers/journal.ts) has its own v3 migration and fingerprint. Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
 2. Change [restore validation](../../src/release/validate.ts), [archive](../../infra/release/archive.py), [snapshot](../../infra/release/snapshot.py) and [recovery](../../infra/release/recover.py) checks with the new schema and file inventory. Test supported older snapshots in isolation. Reject unknown versions and unverified mappings. Stop on unmatched counts, conflicts or unresolved ownership.
 3. Prepare compatible readers and validators first. Backfill in resumable batches with effects disabled. Compare projected and stored results for two tenants. Enable one reviewed scope, check actual readback and recovery, then widen deliberately. The [package](../../scripts/package-release.mjs) builds writer, reader, independent withdrawal process and offline validator separately. Preserve the journal independently of platform checkpoints. The build isolates the entry points and excludes tests, fixtures, scripts and `src/journey` dependencies.
 4. On mismatch stop the affected commands and workers. Before the first new write use only a build compatible with the actual schema. Afterwards prefer a compatible corrective build. Restore in quarantine if needed and reconcile later writes, withdrawals, revocations and external receipts before resumption. Record the last safe generation and independent release decision.

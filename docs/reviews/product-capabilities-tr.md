@@ -1,5 +1,7 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
+**22 Aralık 2026 · `development` · [Faz 02 doğrulaması](../evidence/phase02-monitoring.md).** Altı geliştirme işi yerel pakette tamamlandı. Kaynak seçimi ile JSON içe aktarma aynı denetimlerden geçiyor. Ekipler iki bölgeden gelen ölçümleri, veri boşluklarını ve özel inceleme kayıtlarını görebiliyor. Ziyaretçiler hizmete ve tarihe göre geçmişi inceleyebiliyor. [Durum API’si ve güncelleme akışı](../reference/public-updates.md) sentetik verilerle sınandı. Canlı ölçüm, dış istemci kabulü ve sunucuya kurulum bekliyor. Aşağıdaki Master ve özel kurulum kayıtları kendi sürümlerini anlatıyor.
+
 **22 Aralık 2026 · Master `d42c9f1` · [PR #3 ve doğrulama sonuçları](../evidence/pr-3-remediation.md#merge-and-verification)**
 
 [Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
@@ -64,10 +66,10 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-**Sıradaki iş [F02-01 · Ölçüm kaynaklarını kaydetme ve onaylama](../roadmap/phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).** Kurulum sihirbazı ve JSON içe aktarma aynı kuralları kullanacak. Müşteri, dış istek gönderilmeden hangi hizmetlerin etkilendiğini ve kotasının nasıl değişeceğini görebilecek.
+**Sıradaki iş [F03-01 · Müşteri markasını yayımlama](../roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding).** Logo ve renklerin önizlemesini, yetki sınırlarını ve güvenli geri dönüşü ele alacağız.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
-2. **Ölçüm, arşiv ve süreklilik.** Dış kontrolleri, toplu ölçümü, verisiz aralıkları, 90 günlük görünümü, paket bazlı arşivi, bakım takvimini ve bağımsız yedek yayını önce sentetik verilerle doğrula. Canlı ölçüm için ayrıca onay al. [Ölçüm](../../src/services/evaluator.ts), [geçmiş](../../src/services/history.ts) ve [yedek duyuru](../../src/services/bulletin.ts) kodu bugünkü pakete dahil değil.
+2. **Ölçüm, arşiv ve süreklilik.** Faz 02 adayında 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, planlı bakım takvimi ve bağımsız yedek yayın için ilgili fazların kabul koşulları sürüyor.
 3. **Ticari paket farkları.** Logo ve tema yönetimi, Team ve Scale için şablonlar ve yayın onayı, destek koşulları ve taşıma süreçlerini tamamla. Paket düşürme ve sınır aşımını da doğrula.
 4. **Satış ve işletim kabulü.** Müşteri açılışını, yetkilendirmeyi, [ödeme akışını](../../src/journey/billing.ts), ücretsiz şirket içi hakları ve kesinti sonrası kurtarmayı gerçek sağlayıcılarla kanıtla. Relavium ve LearnStack için alan adı ve bildirim teslimini ayrı ayrı doğrula.
 

@@ -2,6 +2,8 @@
 
 **For implementers and reliability reviewers · Proposed.** How do two readers reproduce the same month? Compute one raw classification per scoped UTC minute. Count that minute once. Confirm transitions separately for the live display. Preserve unknowns and the method revision. Next [worked vectors](examples.md) and [event format](contracts.md).
 
+The [phase 02 full-month exercise](../evidence/phase02-monitoring.md#full-month) compares original and revised November UTC editions in the release store. The [reader](public-updates.md#current-state) recomputes expiry and rollup without querying the writer. Public numeric approval remains separate.
+
 ## What each source can prove
 
 | Source | Primary evidence for | Cannot establish |

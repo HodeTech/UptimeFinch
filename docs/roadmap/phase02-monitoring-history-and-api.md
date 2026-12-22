@@ -4,15 +4,15 @@
 
 **Outcome.** Operators see a reproducible signal, a distinct investigation and the limits of the evidence. Visitors can distinguish a measured disruption, a manual announcement and a gap. A public client can read the same approved state and track corrections.
 
-**Next · F02-01 · Planned as of 22 December 2026 UTC.** [Phase 01 merged at `d42c9f1`](../evidence/pr-3-remediation.md#merge-and-verification). Begin with the [source registration case](#f02-01--register-and-approve-sources) using synthetic inputs. Preview and import must leave the network, public status and usage counters untouched. Live checks and sender activation require separate approval.
+**Complete · 6/6 · 22 December 2026 UTC · `development` at `80de2fa`.** [Reviews and verification](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Polling contract](../reference/public-updates.md). All six outcomes passed with synthetic inputs. External producer qualification, live observers, R14 and sender activation remain separate decisions.
 
-Use [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers and [F01-04](phase01-subscriptions-and-notifications.md#f01-04--freeze-the-audience-and-run-the-delivery-worker) delivery rules. Work on source contracts and deterministic evaluation can start in parallel. The [M1 implementation](../../src/domain/m1), [intake](../../src/services/intake.ts), [evaluator](../../src/services/evaluator.ts) and [history](../../src/services/history.ts) are reference behavior. The current reader’s manual activity strip supplies no measured minutes.
+Use [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers and [F01-04](phase01-subscriptions-and-notifications.md#f01-04--freeze-the-audience-and-run-the-delivery-worker) delivery rules. Work on source contracts and deterministic evaluation can start in parallel. The [M1 implementation](../../src/domain/m1), [intake](../../src/services/intake.ts), [evaluator](../../src/services/evaluator.ts) and [history](../../src/services/history.ts) are reference behavior. At the starting revision `91a680b`, the manual activity strip supplied no measured minutes.
 
 ## Engineering contract
 
-Use the [shared conventions](current.md#technical-conventions), [slot engine](../../src/domain/m1/slot.ts), [expiry functions](../../src/domain/m1/expiry.ts), [map validation](../../src/integrations/onboarding.ts) and [ingest reference](../../src/web/ingest.ts). Integrate via a separately authorized ingestion surface. The public proxy strips credentials and the current writer recognizes only registered portal hosts. Register the machine origin, authenticate the peer and producer, retain the public header stripping and never route observations through the visitor application.
+Use the [shared conventions](current.md#technical-conventions), [slot engine](../../src/domain/m1/slot.ts), [expiry functions](../../src/domain/m1/expiry.ts), [map validation](../../src/integrations/onboarding.ts) and [ingest reference](../../src/web/ingest.ts). Integrate via a separately authorized ingestion surface. The public proxy strips credentials and the baseline portal writer recognizes only registered portal hosts. Register the machine origin, authenticate the peer and producer, retain the public header stripping and never route observations through the visitor application.
 
-| Scope | Proposed store and lookup | Commit rule |
+| Scope | Store and lookup | Commit rule |
 | --- | --- | --- |
 | Registration | Source, revision, service ID, map, region, permitted producer, effective minute range. Index by scope, series, region and start. | No overlapping writers within a slot. Require historical map match and current authority. |
 | Intake | Unique producer event ID within scope and unique series, region, slot, revision within scope. Save normalized digest, durable receipt time and eligibility reason. | Commit event, replay receipt and pending evaluation pointer together. Return the original receipt only after current authorization. |
@@ -29,7 +29,7 @@ At t+120s seal the original decision for live actions. A later accepted replacem
 
 ### F02-01 · Register and approve sources
 
-- [ ] A reviewed, authorized source can be enabled without executing the submitted configuration during import.
+- [x] A reviewed, authorized source can be enabled without executing the submitted configuration during import.
 
 **Integration inputs** [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · **Regression starting point** [onboarding](../../tests/onboarding.test.ts) · [contracts](../../tests/contracts.test.ts)
 
@@ -43,7 +43,7 @@ Enforce the [target and series limits](current.md#offer-boundaries) under concur
 
 ### F02-02 · Operate two independent observers and authenticated intake
 
-- [ ] Both observer paths produce durable scoped evidence and loss on one path stays visible.
+- [x] Both observer paths produce durable scoped evidence and loss on one path stays visible.
 
 **Integration inputs** [F02-01](#f02-01--register-and-approve-sources) · **Regression starting point** [contracts](../../tests/contracts.test.ts) · [m1-slot](../../tests/m1-slot.test.ts) · [relavium](../../tests/relavium.test.ts)
 
@@ -59,7 +59,7 @@ Deduplicate by source, slot and revision. Acknowledge after durability. Bound qu
 
 ### F02-03 · Integrate M1 and reproduce the month
 
-- [ ] Independent recomputation matches the recorded month, including gaps and late evidence.
+- [x] Independent recomputation matches the recorded month, including gaps and late evidence.
 
 **Integration inputs** [F02-02](#f02-02--operate-two-independent-observers-and-authenticated-intake) · **Regression starting point** [m1-classification](../../tests/m1-classification.test.ts) · [m1-metrics](../../tests/m1-metrics.test.ts) · [m1-examples](../../tests/m1-examples.test.ts) · [m1-graph-display](../../tests/m1-graph-display.test.ts)
 
@@ -73,7 +73,7 @@ Recompute [worked vectors](../reference/examples.md) independently through day a
 
 ### F02-04 · Detect automatically and notify the right people
 
-- [ ] One symptom produces one staff case and no unapproved visitor communication.
+- [x] One symptom produces one staff case and no unapproved visitor communication.
 
 **Integration inputs** [F02-03](#f02-03--integrate-m1-and-reproduce-the-month) · **Regression starting point** [publication](../../tests/publication.test.ts) · [editorial-review](../../tests/editorial-review.test.ts)
 
@@ -89,7 +89,7 @@ Offer a prefilled private draft with affected services. Require the publication 
 
 ### F02-05 · Build history and incident archive
 
-- [ ] The archive distinguishes measured, manual and missing periods at every plan boundary.
+- [x] The archive distinguishes measured, manual and missing periods at every plan boundary.
 
 **Integration inputs** [F02-03](#f02-03--integrate-m1-and-reproduce-the-month) · **Regression starting point** [m1-performance-expiry](../../tests/m1-performance-expiry.test.ts) · [publication](../../tests/publication.test.ts)
 
@@ -103,13 +103,13 @@ Test overlapping maintenance, a report older than the visible list, a late corre
 
 ### F02-06 · Ship the public JSON API and revision feed
 
-- [ ] An independent polling client recovers edits and removals without leaking restricted content.
+- [x] An independent polling client recovers edits and removals without leaking restricted content.
 
 **Integration inputs** [F02-05](#f02-05--build-history-and-incident-archive) · **Regression starting point** [contracts](../../tests/contracts.test.ts) · [m1-performance-expiry](../../tests/m1-performance-expiry.test.ts) · [release-experience](../../tests/release-experience.test.ts)
 
-Add `GET /v1/status` and a separate `GET /v1/updates?lang=tr&after=…` on the verified host. V1 status preserves its EN/TR contract and existing field meanings. Require approved EN and TR copy and compatible content for both. A page may offer more languages in HTML and the feed. Do not publish disabled languages in JSON. Qualify a versioned successor for other combinations before advertising them. Feed pages have a proposed default of 20 and cap of 50 events. Opaque cursors bind host generation, locale and last sequence. Serve ascending changes, stable report ID, revision, action, publication time and approved link. A removal carries identifiers only. Return 410 and a full resync action for an expired cursor on an otherwise valid binding. A first read returns a snapshot reference and high-water sequence from one generation. Replace local state on resync. Persist each page of changes and next cursor together. If a valid page contains no surviving entries, advance over removed entries so polling cannot loop.
+Add `GET /v1/status` and a separate `GET /v1/updates?lang=tr&after=…` on the verified host. V1 status preserves its EN/TR contract and existing field meanings. Require approved EN and TR copy and compatible content for both. A page may offer more languages in HTML and the feed. Do not publish disabled languages in JSON. Qualify a versioned successor for other combinations before advertising them. Feed pages have a default of 20 and cap of 50 events. Opaque cursors bind host generation, locale and last sequence. Serve ascending changes, stable report ID, revision, action, publication time and approved link. A removal carries identifiers only. Return 410 and a full resync action for an expired cursor on an otherwise valid binding. A first read returns a snapshot reference and high-water sequence from one generation. Replace local state on resync. Persist each page of changes and next cursor together. If a valid page contains no surviving entries, advance over removed entries so polling cannot loop.
 
-Propose current-state JSON on every offer and the feed on Team and Scale. Budget both read paths together under the v1 host and client limits. On downgrade revoke feed capabilities at the entitlement boundary, clear cursors and retain eligible HTML history and correction links.
+Provide current-state JSON on every offer and the feed on Team and Scale. Budget both read paths together under the v1 host and client limits. On downgrade revoke feed capabilities at the entitlement boundary, clear cursors and retain eligible HTML history and correction links.
 
 Serve the [current v1 representation](../reference/contracts.md#public-read) and a separately versioned, bounded public update feed. Use a single sanitized snapshot generation for HTML, JSON and feed. Document examples, locale negotiation, freshness, schema, event ID, revision, ordering, pagination, correction links, removal markers, rate limits and retry. Preserve existing v1 semantics. Decide the additive history contract with consumers before expanding v1. Provide a polling example in the Management Portal.
 

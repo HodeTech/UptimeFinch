@@ -4,6 +4,19 @@
 
 **Through 22 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
+## Phase 02 · 22 December 2026
+
+[Two delivery reviews per step, fixes and local results](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). Verified on `development` from `91a680b` through `80de2fa`. PR and hosted acceptance remain separate.
+
+| Task | Result | Reviewed through |
+| --- | --- | --- |
+| F02-01 | Scoped registration, diagnostics and approved minute cutover | `c7652a3` |
+| F02-02 | Two synthetic regional paths, authenticated intake, replay and isolation | `c7652a3` |
+| F02-03 | Both M1 editions and 43,200-minute UTC comparison | `c7652a3` |
+| F02-04 | Private investigations, duty routing, escalation and recovery | `c7652a3` |
+| F02-05 | Independent history, archive, durable correction links and withdrawal | `80de2fa` |
+| F02-06 | Current JSON, versioned changes and independent polling | `80de2fa` |
+
 ## Phase 01 · 21–22 December 2026
 
 **Complete · F01-01 through F01-05.** [Merged on 22 December 2026 UTC](../evidence/pr-3-remediation.md#merge-and-verification) · [Local release evidence](../evidence/phase01-subscriptions.md) · [Five completed items](phase01-subscriptions-and-notifications.md) · [Recovery](../runbooks/delivery.md)
@@ -13,7 +26,7 @@
 | F01-01 | `2334718` → `767fa41` → `9097cef` | Scoped keys, generation changes, explicit approval, readback and interrupted projection recovery. |
 | F01-02–05 | `dee2f3d` → `554a009` → `7d6d024`, fixture corrections and tests through `d15a471` | Five-language enrollment, preferences, independent removal, bounded delivery, feedback, two-person decisions and metering in the package. |
 
-The initial two-tenant run recorded two challenges, two applicable notices and one correction. The final rehearsal also checked a pending verification and post-checkpoint accounting. All transport was intercepted. Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).
+The initial two-tenant run recorded two challenges, two applicable notices and one correction. The final rehearsal also checked a pending verification and post-checkpoint accounting. All transport was intercepted.
 
 ### PR 3 review · 22 December 2026 UTC
 

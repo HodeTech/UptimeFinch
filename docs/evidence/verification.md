@@ -28,6 +28,8 @@ R12 includes two checkpoints. ST-05-03 gates the opening decision. ST-05-04 supp
 | R15 · [F04-05](../roadmap/phase04-customer-and-support-operations.md#team-and-restricted-audiences) | Two enterprises exercise SSO, restricted audience membership, authorized export and revocation. | No private content reaches public caches, feeds, bulletin or unintended viewers. Require independent destination proof and revocation before any webhook or chat expansion. |
 | R16 · [F06-11](../roadmap/phase06-continuity-and-production-acceptance.md#ordered-release-decisions) | Record a buyer and cost decision for comparative performance charts. If accepted, show sample populations, coverage and missing points. | Reject misleading comparisons, unapproved data or unverified comprehension. Review branding separately under [F03-01](../roadmap/phase03-branding-and-publishing.md#identity-and-display). |
 
+**R14 held · 22 December 2026 UTC.** The [local client](../../src/release/reader-data/api-client.ts) exercised [replacement, correction and deletion](phase02-monitoring.md#observed-results) against the release reader at `80de2fa`. Integrations must record a named external consumer, its revision and evidence of the [cache and withdrawal behavior](../reference/public-updates.md#expiry-and-retry) before opening R14.
+
 R14–R16 remain separate from the 19 original acceptance IDs. Record new capability evidence in the relevant phase and [offer review](../roadmap/phase06-continuity-and-production-acceptance.md#ordered-release-decisions). A passing historical checklist cannot certify a new feature.
 
 ## Portal supplement H

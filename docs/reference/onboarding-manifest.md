@@ -36,6 +36,35 @@ Record the checked file revision and scope, command result, staging evidence, ap
 
 The [local commercial rehearsal](../runbooks/local-commercial.md#create-and-inspect-a-customer-workspace) uses this same parser for a saved draft and independent workforce review. After placement, pass the same request reference and approved manifest to `node --import tsx scripts/commercial-signals.ts rehearse REQUEST MANIFEST.json`. The first scoped receipt appears in the private workspace. The receipt stays separate from the measurement used by public readers. A saved customer draft does not replace the approved manifest or the selected scope.
 
+## Existing page source draft
+
+**22 December 2026 UTC · [Local release package](../evidence/phase02-monitoring.md).** The owner opens `/sources?id=p` for an admitted page. The guided selector and pasted JSON use the same [draft parser](../../src/release/monitoring/sources-policy.ts) and [source definition](../../src/integrations/onboarding.ts). This operation changes one existing service. Full tenant import remains under F04-02.
+
+Use the page ID, binding, immutable service key and last draft version displayed in the authorized workspace. Supply exactly ten fields in UTF-8 JSON of at most 65,536 bytes. The following synthetic example assumes a matching policy, a new draft and an aligned effective minute less than ten minutes ahead.
+
+```json
+{
+  "version": "1.0",
+  "pageId": "p",
+  "binding": 1,
+  "serviceId": "s00000000000000000000000000000001",
+  "expectedVersion": 0,
+  "effectiveFrom": "2026-12-22T12:00:00Z",
+  "map": "map-seven",
+  "release": "build-nine",
+  "source": {
+    "kind": "probe",
+    "series": "entry",
+    "targetRevision": "target-one",
+    "url": "https://api.example.com/ready",
+    "producers": {"a": "runner-a", "b": "runner-b"}
+  },
+  "dependsOn": []
+}
+```
+
+Use distinct producer IDs for the two regions. List dependencies by existing service key. A manual source uses `{"kind":"manual"}` with no dependencies. The preview checks the registered target, ownership, quota and graph without dispatch, measurement, alerting or public changes. Submission schedules a diagnostic using pre-recorded synthetic results. Its proof expires after ten minutes. An independent scoped reviewer uses the Admin Portal for approval. Approval of a near-term switch invalidates the old projection. Activation rechecks the exact target, proof, map, authority, capacity and aligned minute. A failed check holds the change. Never put a token or real request in a draft.
+
 ## Customer import contract
 
 **Planned · 2026-12-20.** Both paths in the [wizard](../product/customer-journey.md#setup-wizard) end at the same service. Reuse the [v1 parser](../../src/integrations/onboarding.ts), [duplicate-key check](../../src/lib/strict-json.ts) and graph validation. A CLI schema pass covers only the supplied documents. Hosting adds the following controls.
