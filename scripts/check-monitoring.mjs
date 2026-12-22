@@ -356,6 +356,7 @@ try {
   for (const flag of ['hold', 'initialize']) writeFileSync(path('control/' + flag), '');
   await stop(await boot('writer'));
   db = new DatabaseSync(path('platform.sqlite'));
+  db.function('uptimefinch_now', () => Math.floor(Date.now() / 1000));
   db.exec('PRAGMA busy_timeout=1500;');
   for (let i = 0; i < domains.length; i++) install(db, i);
   config.monitoring = monitoring;
