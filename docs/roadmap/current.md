@@ -13,7 +13,7 @@
 | Scope | Last recorded state | Pending action |
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
-| Master | [PR 3 checks](../evidence/pr-3-remediation.md#merge-and-verification) passed on `fa4ffb0`. The merged package passed validation on `d42c9f1`. | Resolve the SonarCloud organization limit, repeat Master analysis and verify coverage import. Complete maintenance review and owner UAT before promotion. |
+| Master | [PR 3 validation and quality gate](../evidence/pr-3-remediation.md#merge-and-verification) passed on `fa4ffb0`. Package validation passed on `d42c9f1`. | Resolve the organization limit and repeat Master analysis. Verify LCOV import separately on an eligible [development PR](../runbooks/journey.md#quality-and-release-evidence). Complete maintenance review and owner UAT. |
 | Earlier implementations | Local monitoring, portfolio and payment scenarios have [separate evidence](completed-works.md). | Integrate and prove the behavior in the [actual package](../../scripts/package-release.mjs). A simulator or a former deployment cannot close a hosted requirement. |
 | Commercial acceptance | 19 outstanding decisions across six evidence stages. 16 open and 3 blocked. | P1-UAT needs analysis capacity. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
@@ -74,7 +74,7 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 
 | ID | Status / record | Required evidence | Responsible work and lead |
 | --- | --- | --- | --- |
-| P1-UAT | Blocked | [Master analysis exceeded the organization limit](../evidence/pr-3-remediation.md#merge-and-verification). Restore capacity, verify the candidate analysis and LCOV import, triage remaining findings and record owner UAT. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the SonarCloud administrator |
+| P1-UAT | Blocked | [Master analysis exceeded the organization limit](../evidence/pr-3-remediation.md#merge-and-verification). Restore capacity and verify Master. Confirm PR coverage import, triage remaining findings and record owner UAT. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the SonarCloud administrator |
 | P1-HOST | Open | Comparable hosted runtime results, identity recovery and J01–J02 | [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) with [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) · Platform |
 | P2-PROOF | Open | Ownership, transfer, minimization and J03–J05 | [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Privacy |
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers | [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) with [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Integration |

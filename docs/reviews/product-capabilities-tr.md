@@ -45,7 +45,7 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 | Kurulum desteği | Kendi kurulumu | Rehberli kurulum | Taşıma desteği | Sihirbaz, JSON ve rehber var. İnsan destekli geçiş hizmeti tanımlı değil. |
 | Destek seviyesi | Mesai saatleri | Öncelikli | Sözleşmeli | Talepler işlenebilir. Pakete bağlı yanıt süresi ve destek taahhüdü yok. |
 
-Referanstaki hizmet bazlı bildirim, bağımsız yedek duyuru sayfası ve ileri tarihli bakım otomasyonu da açık. Müşteri özel sayfası, kurumsal tek oturum açma ve denetim kaydı dışa aktarımı sözleşmeyle satılabilir durumda değil.
+[İki müşterili provada](../evidence/phase01-subscriptions.md) yalnızca Web hizmetine abone olan ziyaretçiye, sadece API’yi etkileyen duyuru gönderilmedi. Gerçek alıcılara bildirim gönderimi, bağımsız yedek duyuru sayfası ve ileri tarihli bakım otomasyonu henüz devrede değil. Müşteri özel sayfası, kurumsal tek oturum açma ve denetim kaydı dışa aktarımı sözleşmeyle satılabilir durumda değil.
 
 ## Müşteri yolculuğu ve sınırlar
 

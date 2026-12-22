@@ -15,7 +15,11 @@
 
 **Release decision.** Keep the private installation at its last recorded revision `87787ee`. The release owner retains authority over promotion. No host was inspected or changed. The package rehearsal used synthetic recipients and intercepted transport. The [HodeMail hold](../integrations/hodemail.md), sender qualification and independent recovery requirements still apply.
 
-**Remaining P1-UAT evidence.** The organization administrator must resolve analysis capacity. Then verify a successful analysis of the exact candidate, check actual LCOV ingestion, reconcile the [historical findings](journey-evidence.md) with the current report and record a disposition for the 77 PR findings. Product still owns the EN/TR walkthrough, physical QR scan, two-person approval, tenant denial and incident preview. Track these in the [acceptance register](../roadmap/current.md#acceptance-register).
+### Remaining P1-UAT evidence
+
+1. The organization administrator resolves analysis capacity. Verify a successful Master analysis against the intended merge SHA.
+2. The [workflow](../../.github/workflows/production.yml) can import LCOV only on an eligible same-repository PR from `development` with CI analysis enabled. Follow the [coverage procedure](../runbooks/journey.md#quality-and-release-evidence) and match the imported report to the exact PR revision. Repeating a Master build alone skips this step.
+3. Reconcile the [historical findings](journey-evidence.md) with the current report and record a disposition for the 77 PR findings. Product owns the EN/TR walkthrough, physical QR scan, two-person approval, tenant denial and incident preview. Track these in the [acceptance register](../roadmap/current.md#acceptance-register).
 
 ## Review history
 
