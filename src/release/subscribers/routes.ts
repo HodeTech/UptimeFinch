@@ -98,7 +98,7 @@ function edit(store: Store, digest: string, csrf: string, l: Language, input?: U
   const links = (['unsubscribe', 'deletion'] as const)
     .map(
       (x) =>
-        `<a href="/${x}?proof=${proof(store, x, row.generation)}&amp;lang=${l}&amp;page=${info.scope.alias}">${w[x]}</a>`
+        `<a href="/${x}?proof=${proof(store, x, row.generation)}&amp;lang=${l}&amp;page=${info.scope.alias}&amp;site=${sha256Hex(info.r.host)}">${w[x]}</a>`
     )
     .join('');
   return screen(
@@ -116,10 +116,17 @@ function pageAlias(c: Context) {
   const value = pages?.length === 1 ? pages[0] : undefined;
   return value && /^p[a-f0-9]{32}$/u.test(value) ? encodeURIComponent(value) : '';
 }
+function siteHint(c: Context) {
+  const values = c.req.queries('site');
+  const site = values?.length === 1 ? values[0] : undefined;
+  return site && /^[a-f0-9]{64}$/u.test(site) ? encodeURIComponent(site) : '';
+}
 function aliasParameter(c: Context, html = false) {
   const alias = pageAlias(c);
   if (!alias) return '';
-  return (html ? '&amp;' : '&') + 'page=' + alias;
+  const site = siteHint(c);
+  const separator = html ? '&amp;' : '&';
+  return separator + 'page=' + alias + (site ? separator + 'site=' + site : '');
 }
 function landing(c: Context, journal: Journal, action: Action, validate: (digest: string) => void) {
   const raw = c.req.query('proof');
@@ -140,8 +147,11 @@ function confirmLanding(store: Store, journal: Journal, digest: string) {
 }
 function nextSteps(c: Context, l: Language, store?: Store) {
   const page = pageAlias(c);
+  const home = `<a href="https://uptimefinch.com/${l === 'tr' ? 'tr.html' : ''}" rel="noreferrer">UptimeFinch</a>`;
   if (!store && page) {
-    return `<a href="/p/${page}/status?lang=${l}" rel="noreferrer">${copy(l).back}</a>`;
+    const site = siteHint(c);
+    const target = site ? `/return/${site}/${page}` : `/p/${page}/status`;
+    return `<a href="${target}?lang=${l}" rel="noreferrer">${copy(l).back}</a> ${home}`;
   }
   if (store)
     try {
@@ -159,7 +169,7 @@ function nextSteps(c: Context, l: Language, store?: Store) {
     } catch {
       /* No unverified return hosts. */
     }
-  return `<a href="https://uptimefinch.com/${l === 'tr' ? 'tr.html' : ''}" rel="noreferrer">UptimeFinch</a>`;
+  return home;
 }
 export function removals(getJournal: () => Journal, store?: Store, held: () => boolean = () => false) {
   const app = new Hono();

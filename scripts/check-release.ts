@@ -142,13 +142,22 @@ try {
   };
   let scans = 0;
   const accessibility = async () => {
+    // Text resizing can trigger font reflow and short CSS transitions.
+    // Let the browser paint the final frame before sampling contrast.
+    await page.evaluate(`(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.getAnimations()
+        .filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime <= 1000)
+        .map(a => a.finished.catch(() => undefined)));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
     await page.evaluate(axe.source);
     const violations = await page.evaluate(async () => {
       const api = (globalThis as unknown as { axe: typeof axe }).axe;
       const result = await api.run({
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
       });
-      return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)]);
+      return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => [node.target, node.failureSummary])]);
     });
     assert.deepEqual(violations, [], new URL(page.url()).pathname + ' ' + JSON.stringify(violations));
     scans++;

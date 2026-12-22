@@ -111,6 +111,32 @@ test('removal links use one page alias and a configured locale on the independen
   }
 });
 
+test('return after removal requires the same admitted, current projection with the writer stopped', async (t) => {
+  const env = await setup(t);
+  const { store, journal, dir } = env;
+  const { alias } = identity(store, 'a');
+  const removal = removals(() => journal);
+  const host = 'status.a.example.com';
+  const hint = sha256Hex(host);
+  const html = await (await removal.request(origin + '/removed?lang=tr&page=' + alias + '&site=' + hint)).text();
+  const path = '/return/' + hint + '/' + alias + '?lang=tr';
+  assert.ok(html.includes('href="' + path + '"'));
+  const status = reader(dir, store.clock, store.config.hosts, () => false);
+  const back = await status.request(origin + path);
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.get('location'), 'https://' + host + '/?lang=tr');
+  assert.equal(back.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal((await status.request('https://' + host + path)).status, 404);
+  assert.equal(
+    (await status.request(origin + path.replace(hint, sha256Hex('status.unknown.example.com')))).status,
+    404
+  );
+  const other = await status.request(origin + path.replace(alias, identity(store, 'b').alias));
+  assert.equal(other.headers.get('location'), 'https://uptimefinch.com/tr.html');
+  const expired = reader(dir, () => store.now + 2 * day, store.config.hosts);
+  assert.equal((await expired.request(origin + path)).headers.get('location'), 'https://uptimefinch.com/tr.html');
+});
+
 test('command and feedback order preserves stored UTF-16 keys and entry boundaries', () => {
   const fields = [
     ['text_en', 'Z'],

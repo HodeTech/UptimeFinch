@@ -550,6 +550,36 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     c.header('Referrer-Policy', 'no-referrer');
     await next();
   });
+  // The public hostname digest is a lookup hint only. Resolve it exclusively
+  // against admission and a fresh snapshot, without any subscriber storage.
+  const destinations = new Map((hosts ?? []).map((host) => [createHash('sha256').update(host).digest('hex'), host]));
+  const returns = budget(2, 10, 2000);
+  app.get('/return/:site/:page', async (c) => {
+    if ((c.req.header('host') ?? new URL(c.req.url).host) !== 'subscribe.uptimefinch.com') return c.notFound();
+    const host = destinations.get(c.req.param('site'));
+    if (!host || !admittedHost(host, hosts)) return c.notFound();
+    let client;
+    try {
+      client = networkKey(c.req.header('x-real-ip') ?? '127.0.0.1');
+    } catch {
+      return c.text('Invalid address', 403);
+    }
+    if (!returns(client, Date.now()) || !global('', Date.now())) {
+      c.header('Retry-After', '1');
+      return c.text('Too many requests', 429);
+    }
+    const lang = c.req.query('lang');
+    try {
+      const { snapshot } = await load(host);
+      if (snapshot.page === c.req.param('page') && snapshot.expires > clock()) {
+        const selected = snapshot.languages.find((l) => l === lang) ?? snapshot.primary;
+        return c.redirect('https://' + snapshot.host + '/?lang=' + selected, 303);
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failure(e);
+    }
+    return c.redirect('https://uptimefinch.com/' + (lang === 'tr' ? 'tr.html' : ''), 303);
+  });
   app.get('/', async (c) => {
     const raw = c.req.header('host') ?? new URL(c.req.url).host;
     const host = admittedHost(raw, hosts);

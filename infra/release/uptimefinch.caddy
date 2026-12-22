@@ -69,6 +69,14 @@ subscribe.uptimefinch.com {
 	import uf_guard
 	log_skip
 	header X-Robots-Tag "noindex, nofollow"
+	handle /return/* {
+		reverse_proxy unix//run/uf-reader/public.sock {
+			header_up Host {host}
+			header_up X-Real-IP {http.request.remote.host}
+			header_up -Cookie
+			header_up -X-UF-Client
+		}
+	}
 	@removal path /unsubscribe /deletion /removed /subscriber.css
 	handle @removal {
 		reverse_proxy unix//run/uf-withdrawal/removal.sock unix//run/uf-writer/subscriptions.sock {

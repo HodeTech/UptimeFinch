@@ -3,7 +3,7 @@ import { check, day, minute } from '../core.ts';
 import type { Language } from '../public.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { PublicationEvent } from '../identity.ts';
-import { randomToken } from '../../lib/crypto.ts';
+import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { available, guarded, proof, senderIdentity, type Journal } from './journal.ts';
 import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
@@ -159,7 +159,8 @@ function message(store: Store, job: Intent, info: PageInfo) {
     '&lang=' +
     locale +
     '&page=' +
-    info.scope.alias;
+    info.scope.alias +
+    (action === 'unsubscribe' || action === 'deletion' ? '&site=' + sha256Hex(info.r.host) : '');
   if (job.challenge) {
     const pending = db.get<Challenge>('SELECT * FROM challenge WHERE id=? AND page=? AND binding=? AND expires>?', [
       job.challenge,
