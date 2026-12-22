@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { decryptText } from '../../lib/crypto.ts';
 import type { Store } from '../core.ts';
+import { transcriptLimit } from './model.ts';
 
 export const supportSchema = `
 CREATE TABLE support_case(
@@ -43,7 +44,8 @@ CREATE INDEX support_receipt ON support_command(ticket,at);
 CREATE INDEX support_command_expiry ON support_command(at);
 CREATE TABLE support_export(
  id TEXT PRIMARY KEY,ticket TEXT NOT NULL REFERENCES support_case ON DELETE CASCADE,actor TEXT NOT NULL REFERENCES principals,
- session TEXT NOT NULL,version INTEGER NOT NULL,digest TEXT NOT NULL,expires INTEGER NOT NULL,redeemed INTEGER);
+ session TEXT NOT NULL,version INTEGER NOT NULL,afterOrdinal INTEGER NOT NULL CHECK(afterOrdinal>=0 AND afterOrdinal<version),
+ digest TEXT NOT NULL,expires INTEGER NOT NULL,redeemed INTEGER);
 CREATE INDEX support_export_expiry ON support_export(expires);
 CREATE INDEX support_export_copies ON support_export(ticket,actor);
 CREATE TABLE support_notice(
@@ -120,7 +122,8 @@ export function validateSupport(db: DatabaseSync, secret?: string) {
     `SELECT 1 FROM support_assignment a JOIN support_case c ON c.id=a.ticket JOIN principals p ON p.id=a.agent
     WHERE p.portal<>'admin' OR c.category<>a.purpose OR (c.archived IS NOT NULL AND a.ended IS NULL)`,
     `SELECT 1 FROM support_export x JOIN support_case c ON c.id=x.ticket WHERE c.customer<>x.actor OR c.archived IS NOT NULL
-     OR length(x.digest)<>64 OR x.version>c.publicVersion OR x.redeemed>=x.expires`,
+     OR length(x.digest)<>64 OR x.version>c.publicVersion OR x.redeemed>=x.expires
+     OR x.afterOrdinal % ${transcriptLimit}<>0`,
     `SELECT 1 FROM support_notice n JOIN support_case c ON c.id=n.ticket JOIN support_message m USING(ticket,ordinal)
       WHERE c.customer<>n.recipient OR n.at<>m.at OR m.actor=c.customer`,
     'SELECT 1 FROM support_link WHERE length(proof)<>64 OR consumed>=expires',

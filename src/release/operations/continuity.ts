@@ -48,14 +48,15 @@ export function exitScope(store: Store, domain: string) {
   return store.hash('exit-scope', JSON.stringify([domain, term, rows, privatePage]));
 }
 
-// This ledger is in the independent withdrawal directory, never inside a
+// This ledger is in its own private directory, never inside a
 // restorable checkpoint. A durable fence precedes any destructive effects.
 export class Continuity {
   readonly db: Database;
   readonly stamp: string;
   private readonly pending = new Set<string>();
+  private uncertain = false;
   get paused() {
-    return this.pending.size > 0;
+    return this.uncertain || this.pending.size > 0;
   }
   retry() {
     const domain = this.pending.values().next().value;
@@ -86,6 +87,7 @@ export class Continuity {
       if (!local) store.db.run('INSERT INTO continuity_anchor(id,stamp) VALUES(1,?)', [this.stamp]);
       this.reconcile();
       store.continuity = this;
+      store.db.beforeCommit = () => this.checkpoint();
     } catch (error) {
       this.db.close();
       throw error;
@@ -128,11 +130,22 @@ export class Continuity {
     });
   }
   checkpoint() {
+    check(!this.uncertain, 503);
     const local = anchor(this.store);
     check(local?.stamp === this.stamp, 503);
     const record = this.db.get<{ revision: number }>('SELECT revision FROM anchor WHERE id=1');
     check(record && record.revision <= local.revision, 503);
-    if (record.revision !== local.revision) this.db.run('UPDATE anchor SET revision=? WHERE id=1', [local.revision]);
+    if (record.revision === local.revision) return;
+    // The independent revision must be durable before visibility. If COMMIT
+    // then fails, do not allow another transaction to reuse that revision.
+    check(
+      this.db.run('UPDATE anchor SET revision=? WHERE id=1 AND revision=?', [local.revision, record.revision])
+        .changes === 1,
+      503
+    );
+    return () => {
+      this.uncertain = true;
+    };
   }
   reconcile() {
     const { store } = this;
@@ -200,8 +213,12 @@ function withdraw(store: Store, domain: string, at: number) {
   const pages = 'SELECT id FROM pages WHERE domain=?';
   db.run(
     `DELETE FROM sessions WHERE principal IN (SELECT principal FROM team_grant WHERE domain=?
-   UNION SELECT principal FROM members WHERE page IN (${pages}) UNION SELECT owner FROM platforms WHERE domain=?)`,
-    [domain, domain, domain]
+   UNION SELECT principal FROM members WHERE page IN (${pages}) UNION SELECT owner FROM platforms WHERE domain=?)
+   AND principal NOT IN (
+     SELECT p.owner FROM platforms p JOIN platform_term t USING(domain) WHERE p.domain<>? AND t.retired IS NULL
+     UNION SELECT principal FROM team_grant WHERE domain<>?
+     UNION SELECT m.principal FROM members m JOIN pages p ON p.id=m.page WHERE p.domain<>?)`,
+    [domain, domain, domain, domain, domain, domain]
   );
   db.run("UPDATE team_request SET state='cancelled' WHERE domain=? AND state IN ('review','pending')", [domain]);
   db.run('DELETE FROM team_grant WHERE domain=?', [domain]);

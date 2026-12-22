@@ -33,7 +33,7 @@ export function sso(app: Hono, store: Store) {
           c,
           'management',
           tr('Scale staff sign-in', 'Scale ekip girişi'),
-          '<form method="get"><label>' +
+          '<form method="get"><input type="hidden" name="confirm" value="1"><label>' +
             tr('Organization domain', 'Kuruluş alan adı') +
             '<input name="domain" required maxlength="238" autocomplete="off"></label><input type="hidden" name="lang" value="' +
             lang(c) +
@@ -45,6 +45,22 @@ export function sso(app: Hono, store: Store) {
     store.limit('sso-start', ip(c), 30, minute);
     const trust = metadata(store, domain);
     check(trust, 403);
+    // Keep the form navigation on this origin. Start the external redirect
+    // from a link so form-action 'self' remains in force.
+    if (c.req.query('confirm') === '1')
+      return c.html(
+        page(
+          c,
+          'management',
+          tr('Confirm your organization', 'Kuruluşunuzu doğrulayın'),
+          link(
+            c,
+            '/sso/start?domain=' + encodeURIComponent(domain),
+            tr('Continue to ', 'Devam et · ') + new URL(trust.entry).host,
+            true
+          )
+        )
+      );
     const relay = randomToken(),
       browser = randomToken(),
       challenge = newChallenge();

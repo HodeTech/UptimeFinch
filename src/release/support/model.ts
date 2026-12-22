@@ -46,6 +46,13 @@ export interface Entry {
   action: string;
 }
 export const inactiveDue = 8640000000000000;
+export const transcriptLimit = 500;
+
+export function transcriptRange(total: number, after: number) {
+  check(Number.isSafeInteger(after) && after >= 0 && after < total && after % transcriptLimit === 0);
+  const end = after + transcriptLimit;
+  return { after, next: end < total ? end : null, total };
+}
 
 // Synthetic calendar v1. Keep each edition with the case even if the plan changes.
 // Business hours are weekdays 09:00–17:00 UTC with no holiday exceptions.

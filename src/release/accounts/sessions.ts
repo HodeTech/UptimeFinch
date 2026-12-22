@@ -114,6 +114,11 @@ export function currentSession(store: Store, id: string, digest: string | undefi
   const session = digest && sessionState(store, id, digest);
   return !!session && (!fresh || session.issued > store.now - 5 * minute);
 }
+export function freshUntil(store: Store, actor: Actor) {
+  const session = actor.sessionId && sessionState(store, actor.id, actor.sessionId);
+  check(session && session.issued + 5 * minute > store.now, 401);
+  return Math.min(session.expires, session.issued + 5 * minute);
+}
 export function freshActor(store: Store, actor: Actor) {
   check(store.config.operations && actor.operations && currentSession(store, actor.id, actor.sessionId, true), 401);
 }

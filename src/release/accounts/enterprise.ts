@@ -78,6 +78,14 @@ export function staffLink(store: Store, id: string, revision: number) {
   );
 }
 
+export function staffDomain(store: Store, id: string) {
+  return store.db.get<{ domain: string }>(
+    `SELECT domain FROM account_saml WHERE principal=? AND revision=(
+    SELECT max(revision) FROM account_link WHERE principal=?)`,
+    [id, id]
+  )?.domain;
+}
+
 export const enterpriseSchema = `
 CREATE TABLE account_saml(principal TEXT NOT NULL,revision INTEGER NOT NULL,domain TEXT NOT NULL REFERENCES platforms,
  stamp TEXT NOT NULL CHECK(length(stamp)=64), PRIMARY KEY(principal,revision),

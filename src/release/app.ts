@@ -97,11 +97,6 @@ export function portals(store: Store, metrics?: Telemetry) {
     });
   protect(management, 'management', store.config.operations && !!store.config.enterprise);
   if (store.config.operations) {
-    for (const app of [management, admin])
-      app.use('*', async (c, next) => {
-        await next();
-        if (c.req.method === 'POST') store.continuity?.checkpoint();
-      });
     accountRoutes(management, admin, store);
     admissionRoutes(management, admin, store);
     teamRoutes(management, admin, store);

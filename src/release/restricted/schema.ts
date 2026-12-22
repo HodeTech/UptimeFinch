@@ -59,9 +59,12 @@ CREATE TRIGGER restricted_retirement AFTER UPDATE OF retired,pool ON platform_te
  WHEN NEW.retired IS NOT NULL OR OLD.pool<>NEW.pool BEGIN
  UPDATE restricted_binding SET state='held' WHERE domain=OLD.domain AND state<>'held';
 END;
+-- Ending a Management session invalidates proposals from that session. Only
+-- suspension or recovery also withdraws the independently approved audience.
 CREATE TRIGGER restricted_recovery AFTER UPDATE OF generation,status ON account_state
  WHEN OLD.generation<>NEW.generation OR NEW.status<>'active' BEGIN
- UPDATE restricted_binding SET state='held' WHERE owner=OLD.principal AND state<>'held';
+ UPDATE restricted_binding SET state='held' WHERE owner=OLD.principal
+  AND (state='pending' OR (state='active' AND NEW.status<>'active'));
 END;
 CREATE TRIGGER restricted_terminal BEFORE UPDATE OF state ON restricted_binding
  WHEN OLD.state='held' AND NEW.state<>'held' BEGIN SELECT RAISE(ABORT,'Review a new binding'); END;

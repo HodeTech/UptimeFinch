@@ -312,7 +312,7 @@ export function teamRoutes(management: Hono, admin: Hono, store: Store) {
           if (command.action === 'accept' && !result.replay) {
             const session = sessionState(store, user.id, user.sessionId!);
             check(session, 401);
-            issue(c, store, user.id, user.plan, session.issued, session.started, session.revision);
+            issue(c, store, user.id, user.plan, session.issued, session.started, session.revision, session.expires);
           }
           return result.id;
         });

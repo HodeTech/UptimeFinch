@@ -25,6 +25,9 @@ export class Database {
   readonly path: string;
   readonly raw: DatabaseSync;
   private closed = false;
+  // Optional independent durability check for the outermost transaction.
+  // A successful check may provide a fail-closed handler for a lost commit.
+  beforeCommit?: () => (() => void) | undefined;
   private transactionDepth = 0;
   private savepointCounter = 0;
 
@@ -132,8 +135,10 @@ export class Database {
       if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;');
     }
     this.transactionDepth = 1;
+    let interrupted: (() => void) | undefined;
     try {
       const result = execute();
+      interrupted = this.beforeCommit?.();
       this.raw.exec('COMMIT');
       return result;
     } catch (error) {
@@ -142,6 +147,7 @@ export class Database {
       } catch {
         // Preserve the original failure.
       }
+      interrupted?.();
       throw error;
     } finally {
       this.transactionDepth = 0;

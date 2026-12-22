@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { day, minute, Store } from '../src/release/core.ts';
-import { publishOne, refreshOne } from '../src/release/publication.ts';
+import { getPage, publishOne, refreshOne } from '../src/release/publication.ts';
 import { invalidate } from '../src/release/reader-data/blocks-writer.ts';
 import { validateTerms } from '../src/release/operations/terms.ts';
 import { reminderWork, reminders, term, validateDecisions } from '../src/release/operations/deadlines.ts';
@@ -71,7 +71,26 @@ async function fixture(t: TestContext) {
     assert.equal(review.status, 200);
     return { domain, action: 'confirm', proposal: hidden(await review.text(), 'proposal') };
   };
-  return { ...env, db, ledger, ledgerPath, dir, owner, other, first, second, proposal, propose, cap };
+  const redeem = async (kind: 'percent' | 'days') => {
+    db.run("INSERT INTO promotions VALUES('promo','use',?,'trial',?,1,NULL,NULL,?,?,1,1,1,NULL,NULL)", [
+      store.hash('code', 'local'),
+      kind,
+      store.now,
+      store.now + day,
+    ]);
+    const page = { id: 'ready', version: String(getPage(store, 'ready').r.version) };
+    const preview = await owner.post('/redeem', { ...page, action: 'preview', code: 'local' });
+    assert.equal(preview.status, 200);
+    const html = await preview.text();
+    return owner.post('/redeem', {
+      ...page,
+      action: 'apply',
+      promotion: hidden(html, 'promotion'),
+      stamp: hidden(html, 'stamp'),
+      at: hidden(html, 'at'),
+    });
+  };
+  return { ...env, db, ledger, ledgerPath, dir, owner, other, first, second, proposal, propose, redeem, cap };
 }
 test('Only two current trial managers can shorten and restore the same term within 360 hours', async (t) => {
   const { store, owner, first, second, other, db, cap, proposal, propose } = await fixture(t);
@@ -127,6 +146,61 @@ test('Milestones are deduplicated by claim, discard superseded revisions and nev
   assert.equal((await later.post('/portfolio', proposal(cap + 1000))).status, 409);
   assert.equal(reminderWork(store), 'idle');
 });
+test('A discount preserves the corrected trial deadline and its reminders across reconciliation', async (t) => {
+  const { store, cap, db, first, second, proposal, propose, advance, redeem, ledger } = await fixture(t);
+  assert.equal((await second.post('/portfolio', await propose(cap - day))).status, 303);
+  assert.equal((await redeem('percent')).status, 303);
+  assert.equal((await first.post('/portfolio', proposal(cap, '2'))).status, 409);
+  assert.equal(term(store, domain).until, cap - day);
+  advance(7 * day);
+  assert.equal(reminderWork(store), 'recorded');
+  ledger.reconcile();
+  advance(4 * day);
+  assert.equal(reminderWork(store), 'recorded');
+  assert.equal(db.all("SELECT 1 FROM term_notice WHERE reference LIKE 'days/%'").length, 2);
+  validateTerms(db.raw);
+  validateDecisions(db.raw);
+});
+test('Campaign service days supersede pending trial reminders even after reconciliation', async (t) => {
+  const { store, cap, advance, redeem, ledger } = await fixture(t);
+  assert.equal((await redeem('days')).status, 303);
+  assert.equal(term(store, domain).until, cap + day);
+  advance(8 * day);
+  assert.equal(reminderWork(store), 'obsolete');
+  ledger.reconcile();
+  advance(4 * day);
+  assert.equal(reminderWork(store), 'idle');
+});
+test('A discount during grace leaves an existing publication and its proof deadline unchanged', async (t) => {
+  const { store, dir, second, propose, advance, redeem } = await fixture(t);
+  const verified = store.now;
+  assert.equal((await second.post('/portfolio', await propose(verified + minute))).status, 303);
+  assert.equal(publishOne(store, dir), true);
+  const file = join(dir, host + '.json');
+  const snapshot = readFileSync(file, 'utf8');
+  advance(2 * minute);
+  assert.equal((await redeem('percent')).status, 303);
+  assert.equal(getPage(store, 'ready').r.verified, verified);
+  assert.equal(publishOne(store, dir), false);
+  assert.equal(readFileSync(file, 'utf8'), snapshot);
+});
+for (const kind of ['percent', 'days'] as const)
+  test(`Only a service extension can restore publication at expiry (${kind})`, async (t) => {
+    const { store, db, dir, second, propose, advance, redeem } = await fixture(t);
+    const deadline = store.now + minute;
+    assert.equal((await second.post('/portfolio', await propose(deadline))).status, 303);
+    advance(minute);
+    db.run('UPDATE pages SET verified=0');
+    assert.equal(await refreshOne(store), 'idle');
+    assert.equal((await redeem(kind)).status, 303);
+    const extended = kind === 'days';
+    assert.equal(getPage(store, 'ready').r.verified, extended ? store.now : 0);
+    assert.equal(term(store, domain).until, extended ? deadline + day : deadline);
+    assert.equal(publishOne(store, dir), true);
+    assert.equal(existsSync(join(dir, host + '.json')), extended);
+    validateTerms(db.raw);
+    validateDecisions(db.raw);
+  });
 test('Grace is bounded by the latest proof, never creates new host authority and stops exactly at the boundary', async (t) => {
   const { db, store, dir, cap, advance } = await fixture(t);
   advance(15 * day - minute);
@@ -206,4 +280,66 @@ test('Withdrawal survives an interrupted purge and restore to the checkpoint tak
   assert.throws(() => old.db.run('UPDATE pages SET verified=?', [store.now]));
   assert.equal(old.db.all('SELECT 1 FROM trial_history').length, 1);
   validateDecisions(old.db.raw);
+});
+
+test('A missing independent write rolls back term and custody decisions before a response', async (t) => {
+  const { ledger, db, store, first, second, owner, cap, propose, dir, ledgerPath } = await fixture(t);
+  const proposal = await propose(cap - day);
+  const prior = join(dir, 'prior.sqlite');
+  db.run('VACUUM INTO ?', [prior]);
+  ledger.db.exec('PRAGMA query_only=ON');
+  assert.equal((await second.post('/portfolio', proposal)).status, 503);
+  assert.equal(term(store, domain).until, cap);
+  assert.equal(db.get('SELECT 1 FROM term_decision'), undefined);
+  assert.equal((await owner.post('/account', { action: 'terminate' })).status, 503);
+  assert.equal((await owner.get('/account')).status, 200);
+  ledger.db.exec('PRAGMA query_only=OFF');
+  assert.equal((await second.post('/portfolio', proposal)).status, 303);
+  const old = new Store(prior, store.config, store.clock);
+  t.after(() => old.db.close());
+  assert.throws(() => new Continuity(old, ledgerPath));
+  assert.equal((await first.get(path)).status, 200);
+});
+
+test('A lost local commit after the independent fence holds the writer for reconciliation', async (t) => {
+  const { store, db, ledger } = await fixture(t);
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        db.exec(
+          "PRAGMA defer_foreign_keys=ON; UPDATE account_state SET generation=generation+1; INSERT INTO team_scope VALUES ('missing',1)"
+        );
+      }),
+    /FOREIGN KEY/u
+  );
+  assert.equal(ledger.paused, true);
+  assert.throws(() => db.transaction(() => db.run('UPDATE account_state SET generation=generation+1')));
+  assert.equal(term(store, domain).version, 1);
+});
+
+test('Retirement leaves a shared owner signed into their other platform and preserves a closure receipt', async (t) => {
+  const { db, store, cap, first, owner } = await fixture(t);
+  const other = 'example.org';
+  db.run("INSERT INTO trial_history VALUES('other',?,?)", [other, store.now]);
+  db.run("INSERT INTO platforms VALUES(?,?,'launch',?,?)", [other, owner.principal, cap, cap]);
+  const request = { domain, scope: exitScope(store, domain), confirm: domain, action: 'request' };
+  assert.equal((await owner.post('/retirement', request)).status, 303);
+  const closed = '/retirement?domain=' + domain;
+  const reference = hidden(await (await first.get(closed)).text(), 'reference');
+  assert.equal((await first.post('/retirement', { ...request, action: 'confirm', reference })).status, 303);
+  assert.equal((await owner.get('/page?id=ready')).status, 403);
+  assert.equal((await owner.get('/portfolio?domain=' + other)).status, 200);
+  assert.match(await (await owner.get(closed)).text(), /Access withdrawn/);
+});
+
+test('Trial managers can repair invalid dates without losing reason or time zone', async (t) => {
+  const { first, cap, proposal } = await fixture(t);
+  const form = { ...proposal(cap - day), zone: 'America/New_York' };
+  const retry = await first.post('/portfolio', { ...form, deadline: '2027-02-30' });
+  assert.equal(retry.status, 422);
+  const html = await retry.text();
+  assert.match(html, /2027-02-30/);
+  assert.match(html, /Scheduled end correction/);
+  assert.match(html, /America\/New_York/);
+  assert.match((await first.post('/portfolio', form)).headers.get('location')!, /zone=America\/New_York/);
 });

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import axe from 'axe-core';
 import test from 'node:test';
@@ -11,6 +12,35 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
   env.staff[0]!.roles.push('terms', 'support');
   env.staff[0]!.supportDomains = ['alpha.example.com'];
   const app = await fixture(env, 'person@example.test', 'scale');
+  const certificate = execFileSync(
+    'openssl',
+    [
+      'req',
+      '-new',
+      '-x509',
+      '-nodes',
+      '-sha256',
+      '-newkey',
+      'rsa:2048',
+      '-keyout',
+      '/dev/null',
+      '-days',
+      '2',
+      '-subj',
+      '/CN=staff.invalid',
+    ],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+  );
+  env.store.config.enterprise = [
+    {
+      domain: 'example.com',
+      issuer: 'https://staff.invalid/idp',
+      entry: 'https://staff.invalid/start',
+      certificate,
+      revision: 1,
+      evidence: 'a'.repeat(64),
+    },
+  ];
   const browser = await chromium.launch({
     executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
   });
@@ -106,6 +136,16 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await check('/retirement?domain=' + app.fields.domain);
       await check('/retirement', true);
     }
+    // Real GET form navigation must stay on-origin under form-action 'self'.
+    const elapsed = Date.now() - env.store.now;
+    env.advance(elapsed);
+    await check('/sso/start');
+    await page.locator('input[name=domain]').fill('example.com');
+    await page.locator('input[name=domain]').press('Enter');
+    await check('');
+    const start = page.getByRole('link', { name: /staff\.invalid/u });
+    assert.match((await start.getAttribute('href'))!, /^\/sso\/start\?domain=example\.com&lang=(en|tr)$/u);
+    env.advance(-elapsed);
     await context.close();
   }
   assert.deepEqual(errors, []);

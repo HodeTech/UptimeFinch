@@ -1,7 +1,7 @@
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
-import { currentSession } from '../accounts/sessions.ts';
+import { currentSession, freshUntil } from '../accounts/sessions.ts';
 import { subscriberBrand } from '../branding/model.ts';
-import { check, field, minute, type Store, type Actor } from '../core.ts';
+import { check, field, type Store, type Actor } from '../core.ts';
 import { oneLine } from '../publication.ts';
 import { teamRole } from '../team/authority.ts';
 import { reference, type Access } from './access.ts';
@@ -139,7 +139,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
         sha256Hex(render(store, a, afterReport)),
         afterReport,
         now,
-        now + 15 * minute,
+        freshUntil(store, actor),
       ]
     );
     store.event(actor.id, 'migration_request', id);
@@ -156,15 +156,17 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
     store.event(actor.id, 'migration_revoke', grant.id);
     return;
   }
-  check(grant.owner === a.r.owner && currentSession(store, grant.owner, grant.session), 403);
+  check(grant.owner === a.r.owner && currentSession(store, grant.owner, grant.session, true), 403);
   check(a.context === grant.context, 409);
   if (action === 'approve') {
     check(a.privacy && actor.id !== grant.owner, 403);
     check(!grant.reviewer && sha256Hex(render(store, a, grant.afterReport)) === grant.digest, 409);
+    const approved = store.now;
+    check(approved < grant.expires && approved < freshUntil(store, actor), 409);
     db.run('UPDATE migration_export SET reviewer=?,reviewSession=?,approved=? WHERE id=?', [
       actor.id,
       actor.sessionId!,
-      now,
+      approved,
       grant.id,
     ]);
     store.event(actor.id, 'migration_approve', grant.id);

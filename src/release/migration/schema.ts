@@ -89,7 +89,7 @@ export function validateMigration(db: DatabaseSync) {
  OR e.kind IS NOT 'notice' OR e.actor IS NOT b.reviewer OR e.approvedAt IS NOT b.approved
  OR json_extract(e.scope,'$[0]') IS NOT i.service OR EXISTS(SELECT 1 FROM publication_event p WHERE p.page=i.page AND p.eventId=i.notice AND p.notify=1)
  OR (b.state='reversed' AND i.held=0 AND a.removed IS NULL)))`,
-    `SELECT 1 FROM migration_export WHERE expires<>created+900000 OR length(digest)<>64 OR digest GLOB '*[^a-f0-9]*'
+    `SELECT 1 FROM migration_export WHERE expires<=created OR expires>created+300000 OR length(digest)<>64 OR digest GLOB '*[^a-f0-9]*'
  OR (reviewer IS NULL)<>(approved IS NULL) OR (reviewer IS NULL)<>(reviewSession IS NULL)
  OR approved<created OR approved>=expires OR (redeemed IS NOT NULL AND (approved IS NULL OR redeemed<approved OR redeemed>=expires OR revoked=1))`,
     `SELECT 1 FROM migration_consent WHERE (result='missing')<>(evidence IS NULL)`,

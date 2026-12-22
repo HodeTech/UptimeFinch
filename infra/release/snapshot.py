@@ -67,7 +67,7 @@ def verify_schema(dest):
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
     if len(migrations) >= 14:
-        required.update({"term_proposal", "term_decision", "term_notice", "term_reminder", "exit_request",
+        required.update({"account_saml", "term_proposal", "term_decision", "term_notice", "term_reminder", "exit_request",
                          "exit_receipt", "continuity_anchor", "restricted_binding", "restricted_grant",
                          "restricted_session", "restricted_export", "restricted_request", "restricted_receipt",
                          "migration_batch", "migration_item", "migration_export", "migration_consent",

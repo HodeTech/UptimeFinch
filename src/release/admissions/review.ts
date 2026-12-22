@@ -2,6 +2,7 @@ import { reminders } from '../operations/deadlines.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { isContractId } from '../../domain/contracts.ts';
 import { randomToken } from '../../lib/crypto.ts';
+import { staffDomain } from '../accounts/enterprise.ts';
 import { accountActive, currentSession, freshActor } from '../accounts/sessions.ts';
 import { check, clean, day, minute, type Store, type Actor } from '../core.ts';
 import { policyFor } from '../monitoring/sources-policy.ts';
@@ -154,7 +155,7 @@ function capacity(store: Store, a: Application, d: Candidate, organization: stri
 function evidence(store: Store, a: Application, organization: string, product: string, checked: number) {
   check(a.state === 'submitted' || a.state === 'preparing', 409);
   check(isContractId(organization) && isContractId(product));
-  check(accountActive(store, a.owner), 403);
+  check(accountActive(store, a.owner) && !staffDomain(store, a.owner), 403);
   const d = recheck(store, a);
   check(
     store.db.get(
@@ -383,6 +384,9 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     reminders(store, a.domain);
     store.event(actor.id, 'workspace_ready', a.id);
     // Last step before writer commit. If the witness fails no workspace becomes usable.
-    store.continuity?.consume({ domain: a.domain, lineage: r.lineage, started: ready }, { product: r.product, receipt });
+    store.continuity?.consume(
+      { domain: a.domain, lineage: r.lineage, started: ready },
+      { product: r.product, receipt }
+    );
   });
 }

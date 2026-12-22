@@ -1,3 +1,4 @@
+import { staffDomain } from '../accounts/enterprise.ts';
 import { randomBytes } from 'node:crypto';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
@@ -103,6 +104,7 @@ export function acceptOwner(store: Store, principal: string, address: string, se
   });
 }
 export function startApplication(store: Store, owner: string, plan: Plan, locale: Locale, origin = 'self') {
+  check(!staffDomain(store, owner), 403);
   const id = 'a' + randomBytes(16).toString('hex');
   const candidate = JSON.stringify(template(id, plan, locale));
   store.db.run(

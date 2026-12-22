@@ -1,3 +1,4 @@
+import { staffDomain } from '../accounts/enterprise.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { accountActive, currentSession, freshActor, linked, principal } from '../accounts/sessions.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
@@ -40,7 +41,10 @@ function manager(store: Store, domain: string, id: string) {
   check(teamRole(store, domain, id, 'admin'), 403);
 }
 
-function subject(store: Store, id: string, removing = false) {
+function subject(store: Store, id: string, domain: string, purpose: Purpose) {
+  const removing = purpose === 'remove';
+  const staff = staffDomain(store, id);
+  check(removing || !staff || (staff === domain && purpose !== 'transfer'), 403);
   const p = principal(store, id);
   check(p?.portal === 'management' && (removing || accountActive(store, id)), 422);
   const link = linked(store, id);
@@ -58,7 +62,7 @@ function eligible(store: Store, r: Request) {
   manager(store, r.domain, r.issuer);
   check(r.purpose === 'remove' || p.until > store.now, 403);
   check(currentSession(store, r.issuer, r.session) && needsWitness(store, r) === r.witness, 403);
-  check(subject(store, r.target, r.purpose === 'remove') === r.subject, 409);
+  check(subject(store, r.target, r.domain, r.purpose) === r.subject, 409);
   if (r.purpose === 'transfer') check(p.owner === r.issuer, 403);
   if (r.page) check(binding(store, r.domain, r.page) === r.binding, 409);
 }
@@ -109,7 +113,7 @@ function reserve(store: Store, user: Actor, c: Command, purpose: Purpose) {
   check(c.version === p.version, 409);
   const { target, roles: requested = [], page = '' } = c;
   check(target && target !== user.id, 403);
-  const claim = subject(store, target, purpose === 'remove');
+  const claim = subject(store, target, c.domain, purpose);
   const duties = [...new Set(requested)].sort();
   check(duties.length === requested.length && duties.every((x) => roles.includes(x)));
   check(
@@ -291,10 +295,11 @@ function apply(store: Store, r: Request) {
   // Rebuilding a membership revokes its queued editorial work. Custody
   // replacements and other non-editorial changes leave that authority intact.
   if (duties.some((role) => ['viewer', 'responder', 'publisher', 'backup'].includes(role))) {
-    const pages = db.all<{ id: string }>(
-      "SELECT id FROM pages WHERE domain=? AND state='active' AND (?='' OR id=?)",
-      [r.domain, r.page, r.page]
-    );
+    const pages = db.all<{ id: string }>("SELECT id FROM pages WHERE domain=? AND state='active' AND (?='' OR id=?)", [
+      r.domain,
+      r.page,
+      r.page,
+    ]);
     for (const { id } of pages) applyPageRoles(store, r.domain, id, r.target);
   }
   if (r.purpose !== 'remove') checkCapacity(store, r.domain);
@@ -321,7 +326,7 @@ function transition(store: Store, r: Request, user: Actor, c: Command) {
   if (action === 'resend') {
     check(
       r.issuer === user.id &&
-        r.subject === subject(store, r.target, r.purpose === 'remove') &&
+        r.subject === subject(store, r.target, r.domain, r.purpose) &&
         binding(store, r.domain, r.page) === r.binding,
       403
     );

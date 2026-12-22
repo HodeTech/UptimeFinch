@@ -333,6 +333,8 @@ function files(c: Context, store: Store, user: Actor, a: Access) {
               : tr('Awaiting review', 'İnceleme bekliyor')
             : tr('Page changed. Request a new export.', 'Sayfa değişti. Yeniden dışa aktarma isteyin.')) +
           ' · ' +
+          tr('Expires', 'Bitiş') +
+          ' ' +
           stamp(g.expires) +
           '</p><code>' +
           esc(g.digest) +
@@ -348,8 +350,8 @@ function files(c: Context, store: Store, user: Actor, a: Access) {
     tr('Export public content', 'Açık içeriği dışa aktar') +
     '</h2><p>' +
     tr(
-      'The owner can download approved page settings, service keys and retained reports as JSON after independent privacy review. Each request expires in 15 minutes. Keep the file private and delete it within 24 hours.',
-      'Sayfa sahibi bağımsız gizlilik incelemesinden sonra onaylı ayarları, hizmet anahtarlarını ve saklanan kayıtları JSON olarak indirebilir. Talep 15 dakika geçerlidir. Dosyayı gizli tutun ve 24 saat içinde silin.'
+      'The owner can download approved page settings, service keys and retained reports as JSON after independent privacy review. Finish the review and download within five minutes of the owner’s verification, before either session ends. Keep the file private and delete it within 24 hours.',
+      'Sayfa sahibi bağımsız gizlilik incelemesinden sonra onaylı ayarları, hizmet anahtarlarını ve saklanan kayıtları JSON olarak indirebilir. İnceleme ve indirme işlemlerini sayfa sahibinin doğrulamasından sonraki beş dakika içinde, her iki oturum da açıkken tamamlayın. Dosyayı gizli tutun ve 24 saat içinde silin.'
     ) +
     '</p><p>' +
     tr(

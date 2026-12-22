@@ -1,5 +1,5 @@
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
-import { accountActive, freshActor } from '../accounts/sessions.ts';
+import { accountActive, freshActor, freshUntil } from '../accounts/sessions.ts';
 import { check, clean, field, minute, type Actor, type Store } from '../core.ts';
 import { platform } from '../team/authority.ts';
 import {
@@ -14,6 +14,8 @@ import {
   target,
   ticket,
   transcript,
+  transcriptLimit,
+  transcriptRange,
   type Category,
   type Priority,
   type State,
@@ -34,9 +36,10 @@ interface Open {
 }
 type Interaction =
   | { action: 'claim'; purpose: string }
-  | { action: 'release' | 'export' }
+  | { action: 'release' }
+  | { action: 'export'; after: number }
   | { action: 'handoff'; target: string }
-  | { action: 'download'; grant: string }
+  | { action: 'download'; grant: string; after: number }
   | { action: 'note' | 'escalate'; note: string }
   | { action: 'reply' | 'reopen' | 'wait' | 'investigate' | 'resolve' | 'close'; message: string; audience: string };
 type Command = Open | ({ id: string; version: number } & Interaction);
@@ -84,12 +87,13 @@ function decode(f: URLSearchParams): Command {
       case 'claim':
         return { ...common, action, purpose: read('purpose') };
       case 'export':
+        return { ...common, action, after: Number(read('exportAfter')) };
       case 'release':
         return { ...common, action };
       case 'handoff':
         return { ...common, action, target: read('target') };
       case 'download':
-        return { ...common, action, grant: read('grant') };
+        return { ...common, action, grant: read('grant'), after: Number(read('exportAfter')) };
       case 'escalate':
       case 'note':
         return { ...common, action, note: text('note') };
@@ -168,7 +172,7 @@ function changeAssignment(
   store: Store,
   user: Actor,
   r: Ticket,
-  x: Extract<Interaction, { action: 'claim' | 'handoff' | 'release' | 'export' }>
+  x: Extract<Interaction, { action: 'claim' | 'handoff' | 'release' }>
 ) {
   check(user.portal === 'admin', 403);
   const { db, now } = store;
@@ -249,38 +253,46 @@ function respond(store: Store, user: Actor, r: Ticket, x: Reply) {
   );
   if (staff) db.run('INSERT INTO support_notice VALUES(?,?,?,?)', [r.id, ordinal, r.customer, now]);
 }
-function exportCase(store: Store, user: Actor, r: Ticket, grant?: string) {
+function exportCase(store: Store, user: Actor, r: Ticket, after: number, grant?: string) {
   check(user.portal === 'management' && r.customer === user.id, 403);
   freshActor(store, user);
-  const { db, now } = store;
-  check(r.publicVersion <= 500, 409);
+  const { db } = store;
+  const range = transcriptRange(r.publicVersion, after);
+  const multiple = range.total > transcriptLimit;
+  const last = range.next ?? range.total;
+  const messages = transcript(store, r, user, after, transcriptLimit);
+  check(messages.length === last - after, 409);
   const data = JSON.stringify({
     reference: r.id,
     domain: r.domain,
     category: r.category,
     subject: store.open('support/subject/' + r.id, r.subject),
-    messages: transcript(store, r, user, 0, 500),
+    ...(multiple ? { range } : {}),
+    messages,
   });
   const digest = sha256Hex(data);
   if (grant === undefined) {
-    db.run('INSERT INTO support_export VALUES(?,?,?,?,?,?,?,NULL)', [
+    db.run('INSERT INTO support_export VALUES(?,?,?,?,?,?,?,?,NULL)', [
       randomToken(18),
       r.id,
       user.id,
       user.sessionId!,
       r.publicVersion,
+      after,
       digest,
-      now + 15 * minute,
+      freshUntil(store, user),
     ]);
     return;
   }
+  const redeemed = store.now;
   const row = db.get(
     `UPDATE support_export SET redeemed=? WHERE id=? AND ticket=? AND actor=? AND session=? AND
-   version=? AND digest=? AND expires>? AND redeemed IS NULL RETURNING id`,
-    [now, grant, r.id, user.id, user.sessionId!, r.publicVersion, digest, now]
+   version=? AND afterOrdinal=? AND digest=? AND expires>? AND redeemed IS NULL RETURNING id`,
+    [redeemed, grant, r.id, user.id, user.sessionId!, r.publicVersion, after, digest, redeemed]
   );
   check(row, 403);
-  return data;
+  const suffix = multiple ? '-' + (after + 1) + '-' + last : '';
+  return { content: data, filename: 'case-' + r.id + suffix + '.json' };
 }
 function apply(store: Store, user: Actor, r: Ticket, x: Interaction) {
   switch (x.action) {
@@ -310,7 +322,7 @@ function apply(store: Store, user: Actor, r: Ticket, x: Interaction) {
     }
     case 'export':
     case 'download':
-      return exportCase(store, user, r, x.action === 'download' ? x.grant : undefined);
+      return exportCase(store, user, r, x.after, x.action === 'download' ? x.grant : undefined);
     default:
       respond(store, user, r, x);
   }
@@ -319,6 +331,7 @@ export function supportAction(store: Store, user: Actor, fields: URLSearchParams
   const operation = field(fields, 'operation');
   check(/^[\w-]{24}$/u.test(operation));
   const x = decode(fields);
+  const exportAfter = x.action === 'export' ? x.after : undefined;
   const digest = store.hash('support-command', JSON.stringify(x));
   return store.db.transaction(() => {
     authorize(store, user);
@@ -331,9 +344,9 @@ export function supportAction(store: Store, user: Actor, fields: URLSearchParams
       check(x.action !== 'download' && prior.digest === digest, 409);
       const r = ticket(store, user, prior.ticket);
       if (user.portal === 'admin') assigned(store, r, user);
-      return { id: r.id, data: undefined };
+      return { id: r.id, data: undefined, exportAfter };
     }
-    let id: string, data: string | undefined;
+    let id: string, data: ReturnType<typeof exportCase>;
     if (x.action === 'open') id = create(store, user, x);
     else {
       const r = ticket(store, user, x.id);
@@ -344,6 +357,6 @@ export function supportAction(store: Store, user: Actor, fields: URLSearchParams
     }
     db.run('INSERT INTO support_command VALUES(?,?,?,?,?,?)', [user.id, operation, digest, id, x.action, store.now]);
     store.event(user.id, 'support_' + x.action, id);
-    return { id: x.action === 'release' || x.action === 'handoff' ? '' : id, data };
+    return { id: x.action === 'release' || x.action === 'handoff' ? '' : id, data, exportAfter };
   });
 }

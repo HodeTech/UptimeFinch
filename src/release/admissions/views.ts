@@ -1,3 +1,4 @@
+import { staffDomain } from '../accounts/enterprise.ts';
 import { recordName } from '../publication.ts';
 import type { Context } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
@@ -209,6 +210,18 @@ export function customer(
   invalid = ''
 ) {
   const tr = t(c);
+  if (staffDomain(store, user.id))
+    return wrap(
+      c,
+      user,
+      tr('Applications', 'Başvurular'),
+      '<p>' +
+        tr(
+          'Your Scale staff account can only work on its assigned platform. Use a separate owner account to apply.',
+          'Scale ekip hesabınız yalnızca atandığı platformda kullanılabilir. Başvuru için ayrı bir sahip hesabı kullanın.'
+        ) +
+        '</p>'
+    );
   if (!id) {
     const rows = store.db.all<Application>(
       'SELECT id,locale,state,version,plan,updated FROM admission_application WHERE owner=? ORDER BY updated DESC,id LIMIT 25',

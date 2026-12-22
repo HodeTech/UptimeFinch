@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import type { Hono, Context } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -83,8 +84,7 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
   const [deadline, domain] = after.split('/');
   const customer = user.portal === 'management';
   const restriction = customer
-    ? `AND (p.owner=? OR (t.retired IS NULL AND EXISTS(SELECT 1 FROM team_grant g
-   WHERE g.domain=p.domain AND g.role='billing' AND g.principal=? AND g.page='')))`
+    ? `AND p.domain IN (SELECT domain FROM platforms WHERE owner=? UNION SELECT g.domain FROM team_grant g JOIN platform_term scoped USING(domain) WHERE g.role='billing' AND g.principal=? AND g.page='' AND scoped.retired IS NULL)`
     : '';
   const now = store.now;
   const params = filter === 'soon' ? [now, now + 7 * day] : filter === 'active' || filter === 'expired' ? [now] : [];
@@ -130,24 +130,28 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
   return controls + (content || '<p>' + tr('No matching platforms.', 'Eşleşen platform yok.') + '</p>') + next;
 }
 
-function approvals(c: Context, store: Store, user: Actor, row: Term, zone: string) {
+function approvals(c: Context, store: Store, user: Actor, row: Term, zone: string, draft?: URLSearchParams) {
   const tr = t(c);
   if (row.benefit || row.retired !== null || row.until <= store.now) return '';
   const proposals = store.db.all<Proposal>(
     `SELECT * FROM term_proposal WHERE domain=? AND owner=? AND version=? AND at>? ORDER BY at DESC,id LIMIT 20`,
     [row.domain, row.owner, row.version, store.now - 5 * minute]
   );
-  const domain = hidden('domain', row.domain);
+  const domain = hidden('domain', row.domain) + hidden('zone', zone);
   const issue = form(
     c,
     path,
     domain +
       hidden('version', row.version) +
-      input('deadline', tr('New UTC end (ISO 8601)', 'Yeni UTC bitişi (ISO 8601)'), new Date(row.until).toISOString()) +
+      input(
+        'deadline',
+        tr('New UTC end (ISO 8601)', 'Yeni UTC bitişi (ISO 8601)'),
+        draft?.get('deadline')?.slice(0, 36) ?? new Date(row.until).toISOString()
+      ) +
       input(
         'reason',
         tr('Reason shown to the customer', 'Müşteriye gösterilecek neden'),
-        '',
+        draft?.get('reason')?.slice(0, 240) ?? '',
         'required minlength="5" maxlength="240"'
       ) +
       button(tr('Propose for independent review', 'Bağımsız incelemeye gönder'), 'propose'),
@@ -370,18 +374,45 @@ export function portfolioRoutes(management: Hono, admin: Hono, store: Store) {
     check(authority(user), 403);
     store.limit('term', user.id, 30, minute);
     const domain = field(f, 'domain'),
-      action = field(f, 'action');
+      action = field(f, 'action'),
+      zone = field(f, 'zone') || 'Europe/Istanbul';
+    check(zones.includes(zone));
     check(action === 'confirm' || action === 'propose');
     if (action === 'confirm') confirmTerm(store, user, domain, field(f, 'proposal'));
-    else {
-      const value = field(f, 'deadline');
-      check(
-        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value) &&
-          Number.isFinite(Date.parse(value)) &&
-          new Date(value).toISOString() === value
-      );
-      propose(store, user, domain, Number(field(f, 'version')), Date.parse(value), field(f, 'reason'));
-    }
-    return c.redirect(url(c, path + '?domain=' + encodeURIComponent(domain)), 303);
+    else
+      try {
+        const value = field(f, 'deadline');
+        check(
+          /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value) &&
+            Number.isFinite(Date.parse(value)) &&
+            new Date(value).toISOString() === value
+        );
+        propose(store, user, domain, Number(field(f, 'version')), Date.parse(value), field(f, 'reason'));
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 422) throw error;
+        const row = term(store, domain),
+          tr = t(c);
+        check(Number(field(f, 'version')) === row.version, 409);
+        return c.html(
+          page(
+            c,
+            'admin',
+            tr('Review the trial correction', 'Deneme düzeltmesini inceleyin'),
+            '<p role="alert" tabindex="-1" autofocus>' +
+              tr(
+                'Enter a future UTC time through the original maximum using YYYY-MM-DDTHH:mm:ss.sssZ and a reason of 5–240 characters.',
+                'İlk üst sınırı geçmeyen ileri bir UTC zamanını YYYY-MM-DDTHH:mm:ss.sssZ biçiminde ve 5–240 karakterlik bir neden girin.'
+              ) +
+              '</p><h2>' +
+              esc(row.domain) +
+              '</h2>' +
+              instant(c, row.hardEnd, zone) +
+              approvals(c, store, user, row, zone, f),
+            user
+          ),
+          422
+        );
+      }
+    return c.redirect(url(c, path + '?domain=' + encodeURIComponent(domain) + '&zone=' + zone), 303);
   });
 }

@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { button, check, form, hidden, input, lang, link, minute, t, type Actor, type Store } from '../core.ts';
+import { button, check, form, hidden, input, lang, link, minute, t, url, type Actor, type Store } from '../core.ts';
 import {
   assigned,
   categories,
@@ -14,6 +14,8 @@ import {
   states,
   ticket,
   transcript,
+  transcriptLimit,
+  transcriptRange,
   type Summary,
   type Ticket,
 } from './model.ts';
@@ -212,28 +214,49 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
 }
 function customerActions(c: Context, store: Store, user: Actor, r: Ticket) {
   const tr = t(c);
+  const { after, next, total } = transcriptRange(r.publicVersion, Number(c.req.query('exportAfter') ?? 0));
+  const cursor = hidden('exportAfter', after);
+  const jump = (start: number, label: string) => {
+    const href = url(c, '/support?id=' + r.id + '&exportAfter=' + start);
+    return `<a href="${esc(href)}#transcript">${esc(label)}</a>`;
+  };
+  const parts =
+    total > transcriptLimit
+      ? `<p>${tr('Messages in this file', 'Bu dosyadaki mesajlar')} · ${after + 1}–${next ?? total} / ${total}. ` +
+        tr('Request each file separately.', 'Her dosyayı ayrı ayrı isteyin.') +
+        '</p>' +
+        (after ? jump(after - transcriptLimit, tr('Previous file', 'Önceki dosya')) + ' ' : '') +
+        (next ? jump(next, tr('Next file', 'Sonraki dosya')) : '')
+      : '';
   const grant = store.db.get<{ id: string; expires: number }>(
     `SELECT id,expires FROM support_export
- WHERE ticket=? AND actor=? AND version=? AND session=? AND redeemed IS NULL AND expires>? ORDER BY expires DESC LIMIT 1`,
-    [r.id, user.id, r.publicVersion, user.sessionId!, store.now]
+ WHERE ticket=? AND actor=? AND version=? AND afterOrdinal=? AND session=? AND redeemed IS NULL AND expires>?
+ ORDER BY expires DESC,rowid DESC LIMIT 1`,
+    [r.id, user.id, r.publicVersion, after, user.sessionId!, store.now]
   );
   return (
-    '<section><h2>' +
+    '<section id="transcript"><h2>' +
     tr('Transcript', 'Yazışma') +
     '</h2><p>' +
     tr(
-      'Sign in again if your verification is over five minutes old. Request and download in the same session.',
-      'Doğrulamanızın üzerinden beş dakika geçtiyse tekrar giriş yapın. Aynı oturumda isteyin ve indirin.'
+      'Request and download in the same session within five minutes of verification. If time runs out, verify again and request a new transcript.',
+      'Doğrulamadan sonraki beş dakika içinde aynı oturumda isteyin ve indirin. Süre dolarsa tekrar doğrulama yapıp yeni bir yazışma kopyası isteyin.'
     ) +
     '</p>' +
+    parts +
     (grant
       ? '<p>' +
         tr('Expires', 'Bitiş') +
         ' ' +
-        stamp(grant.expires) +
+        new Date(grant.expires).toISOString() +
         '</p>' +
-        command(c, user, hidden('grant', grant.id) + button(tr('Download once', 'Bir kez indir'), 'download'), r)
-      : command(c, user, button(tr('Request transcript', 'Yazışmayı iste'), 'export'), r)) +
+        command(
+          c,
+          user,
+          cursor + hidden('grant', grant.id) + button(tr('Download once', 'Bir kez indir'), 'download'),
+          r
+        )
+      : command(c, user, cursor + button(tr('Request transcript', 'Yazışmayı iste'), 'export'), r)) +
     '</section>'
   );
 }

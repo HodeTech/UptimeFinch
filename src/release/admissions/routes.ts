@@ -1,10 +1,19 @@
+import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
 import { account, body, check, field, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
-import { application, inviteOwner, notify, offerRevision, startApplication, termsRevision, type Application } from './entry.ts';
+import {
+  application,
+  inviteOwner,
+  notify,
+  offerRevision,
+  startApplication,
+  termsRevision,
+  type Application,
+} from './entry.ts';
 import { exact, guided, parseManifest, readCandidate, recheck, validateProposal, type Candidate } from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
 import { multipart } from './upload.ts';
@@ -94,6 +103,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
 }
 async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
+  check(!staffDomain(store, actor.id), 403);
   store.limit('application', actor.id, 120, minute);
   const multi = c.req.header('content-type')?.startsWith('multipart/');
   const f = multi ? await multipart(c) : await body(c, 160000);
@@ -150,7 +160,10 @@ async function applicant(c: Context, store: Store) {
         'This application changed. Review the latest saved values below before making your changes again.',
         'Başvuru değişti. Değişikliklerinizi yeniden yapmadan önce aşağıdaki son kayıtlı değerleri inceleyin.'
       );
-      return c.html(customer(c, store, user, id, undefined, `<p role="alert" tabindex="-1" autofocus>${changed}</p>`), 409);
+      return c.html(
+        customer(c, store, user, id, undefined, `<p role="alert" tabindex="-1" autofocus>${changed}</p>`),
+        409
+      );
     }
     const message =
       error.status === 409
@@ -186,13 +199,7 @@ async function applicant(c: Context, store: Store) {
 }
 // Duplicate submissions on this writer can share a pending proof. Reserve the
 // check budget before awaiting the adapter without holding a database write lock.
-function prove(
-  store: Store,
-  pending: Map<string, Promise<boolean>>,
-  digest: string,
-  a: Application,
-  action: string
-) {
+function prove(store: Store, pending: Map<string, Promise<boolean>>, digest: string, a: Application, action: string) {
   const existing = pending.get(digest);
   if (existing) return existing;
   check(store.config.prove, 409);
@@ -244,7 +251,10 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
   }
   const result = request.commit(() => {
     const live = application(store, id);
-    check(live.version === a.version && live.proof === a.proof && live.host === a.host && live.domain === a.domain, 409);
+    check(
+      live.version === a.version && live.proof === a.proof && live.host === a.host && live.domain === a.domain,
+      409
+    );
     const current = task(store, live);
     if (action === 'retry') {
       check(
@@ -284,7 +294,7 @@ export function admissionRoutes(management: Hono, admin: Hono, store: Store) {
   management.get(path + '/template', (c) => {
     const user = account(c, store, 'management'),
       a = application(store, c.req.query('id') ?? '', user.id);
-    check(a.state === 'draft', 403);
+    check(!staffDomain(store, user.id) && a.state === 'draft', 403);
     c.header('Content-Disposition', 'attachment; filename="manifest.json"');
     return c.json((JSON.parse(a.candidate) as Candidate).manifest);
   });

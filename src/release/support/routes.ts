@@ -21,13 +21,14 @@ export function supportRoutes(management: Hono, admin: Hono, store: Store) {
       store.limit('support', user.id, 90);
       if (field(fields, 'action') === 'open') store.limit('support-open', user.id, 10);
       try {
-        const { id, data } = supportAction(store, user, fields);
+        const { id, data, exportAfter } = supportAction(store, user, fields);
         if (data) {
-          c.header('Content-Disposition', 'attachment; filename="case-' + id + '.json"');
+          c.header('Content-Disposition', 'attachment; filename="' + data.filename + '"');
           c.header('Content-Type', 'application/json; charset=utf-8');
-          return c.body(data);
+          return c.body(data.content);
         }
-        return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')), 303);
+        const part = exportAfter === undefined ? '' : '&exportAfter=' + exportAfter + '#transcript';
+        return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')) + part, 303);
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         if (error.status === 403 && portal === 'management' && field(fields, 'action') === 'open') {

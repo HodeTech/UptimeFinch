@@ -78,6 +78,7 @@ interface Options {
   key?: string;
   expired?: boolean;
   authenticated?: number;
+  sessionEnd?: number;
   context?: string;
 }
 function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Options) {
@@ -93,12 +94,13 @@ function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Opt
   const correlation = options.request ?? request;
   const at = new Date(Date.now() - (options.expired ? 10 * minute : 1000)).toISOString();
   const expires = new Date(Date.now() + (options.expired ? -1 : 2) * minute).toISOString();
+  const session = options.sessionEnd ? ' SessionNotOnOrAfter="' + new Date(options.sessionEnd).toISOString() + '"' : '';
   const xml = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_${randomToken()}" Version="2.0" IssueInstant="${at}">
  <saml:Issuer>${issuer}</saml:Issuer>
  <saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">${subject}</saml:NameID>
  <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="${correlation}" Recipient="${recipient}" NotOnOrAfter="${expires}"/></saml:SubjectConfirmation></saml:Subject>
  <saml:Conditions NotBefore="${at}" NotOnOrAfter="${expires}"><saml:AudienceRestriction><saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>
- <saml:AuthnStatement AuthnInstant="${options.authenticated ? new Date(options.authenticated).toISOString() : at}"><saml:AuthnContext><saml:AuthnContextClassRef>${options.context ?? 'urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport'}</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
+ <saml:AuthnStatement AuthnInstant="${options.authenticated ? new Date(options.authenticated).toISOString() : at}"${session}><saml:AuthnContext><saml:AuthnContextClassRef>${options.context ?? 'urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport'}</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
  <saml:AttributeStatement><saml:Attribute Name="ufRole"><saml:AttributeValue>${role}</saml:AttributeValue></saml:Attribute><saml:Attribute Name="email"><saml:AttributeValue>same@synthetic.test</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>`;
   const response = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_${randomToken()}" Version="2.0" IssueInstant="${at}" InResponseTo="${correlation}" Destination="${destination}">
  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${issuer}</saml:Issuer>
@@ -291,7 +293,16 @@ test('verified metadata replacement retires prior issuer, audiences and in-fligh
   await j.grant(next);
   assert.equal((await (await j.begin(next))()).status, 403);
   const newer = await j.login(next, { key: two.key });
-  assert.equal((await j.request('/logout/' + next.id, newer.cookie, { csrf: newer.csrf })).status, 204);
+  const logout = await j.request('/logout/' + next.id + '?lang=tr', newer.cookie, { csrf: newer.csrf });
+  assert.equal(logout.status, 303);
+  assert.match(logout.headers.get('set-cookie')!, /Max-Age=0/u);
+  assert.equal(logout.headers.get('location'), '/signed-out?lang=tr');
+  const landing = await j.request(logout.headers.get('location')!);
+  assert.equal(landing.status, 200);
+  assert.match(landing.headers.get('cache-control')!, /no-store/u);
+  const confirmation = await landing.text();
+  assert.match(confirmation, /Oturum kapatıldı/u);
+  assert.doesNotMatch(confirmation, /Unlisted|example|Attachment|Private report|<form/u);
   assert.equal((await j.request('/page/' + next.id, newer.cookie)).status, 403);
   validateRestricted(j.db.raw);
 });
@@ -305,7 +316,17 @@ test('custodian is limited to holding the binding, viewer and operator remain se
   assert.doesNotMatch(custodian.html, /Unlisted|Private report/u);
   assert.equal((await j.request('/attachment/' + b.id, custodian.cookie)).status, 403);
   assert.equal((await j.request('/hold/' + b.id, viewer.cookie, { csrf: viewer.csrf })).status, 403);
-  assert.equal((await j.request('/hold/' + b.id, custodian.cookie, { csrf: custodian.csrf })).status, 204);
+  const hold = await j.request('/hold/' + b.id, custodian.cookie, { csrf: custodian.csrf });
+  assert.equal(hold.status, 303);
+  assert.match(hold.headers.get('set-cookie')!, /Max-Age=0/u);
+  assert.equal(hold.headers.get('location'), '/withdrawn?lang=en');
+  const landing = await j.request(hold.headers.get('location')!);
+  assert.equal(landing.status, 200);
+  assert.match(landing.headers.get('cache-control')!, /no-store/u);
+  const confirmation = await landing.text();
+  assert.match(confirmation, /Page withdrawn/u);
+  assert.doesNotMatch(confirmation, /Unlisted|example|Attachment|Private report|<form/u);
+  assert.equal((await j.request('/page/' + b.id, custodian.cookie)).status, 403);
   assert.equal((await j.request('/page/' + b.id, viewer.cookie)).status, 403);
   assert.equal((await j.request('/signin/' + b.id)).status, 403);
   assert.equal((await j.owner.get('/restricted')).status, 200);
@@ -421,6 +442,23 @@ test('Scale reserves each preparing or ready product once, even before its publi
   await j.approve(b);
   await j.approve(await j.propose());
   assert.equal(db.all("SELECT id FROM restricted_binding WHERE state='active'").length, 1);
+});
+test('ending owner sessions cancels pending reviews and preserves the active private audience', async (t) => {
+  const j = await setup(t);
+  const b = await j.approve(await j.propose());
+  const g = await j.grant(b);
+  const viewer = await j.login(b);
+  const download = await j.allow(b, g);
+  const replacement = await j.propose();
+  assert.equal((await j.owner.post('/account', { action: 'terminate' })).status, 303);
+  assert.equal((await j.owner.get('/account')).status, 401);
+  assert.ok(j.db.get("SELECT 1 FROM restricted_binding WHERE id=? AND state='held'", [replacement.id]));
+  assert.equal((await post(j.reviewer, 'approve', ref(replacement))).status, 403);
+  assert.equal((await j.request(download, viewer.cookie, { csrf: viewer.csrf })).status, 403);
+  assert.equal((await j.request('/page/' + b.id, viewer.cookie)).status, 200);
+  assert.equal((await j.request('/attachment/' + b.id, viewer.cookie)).status, 200);
+  await j.login(b);
+  validateRestricted(j.db.raw);
 });
 test('term, grant and session expiry, retirement, owner transfer and recovery close direct access', async (t) => {
   for (const reason of [
@@ -635,6 +673,15 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
   assert.equal((await member.get('/account')).status, 401);
   const { management, admin } = portals(store);
   const base = origins.management;
+  const entry = await management.request(base + '/sso/start?lang=tr');
+  assert.match(await entry.text(), /name="confirm" value="1"/u);
+  assert.match(entry.headers.get('content-security-policy')!, /form-action 'self'/u);
+  const confirmation = await management.request(base + '/sso/start?domain=' + domain + '&confirm=1&lang=tr', {
+    headers: { 'x-real-ip': '192.0.2.3' },
+  });
+  assert.equal(confirmation.status, 200);
+  assert.equal(confirmation.headers.get('location'), null);
+  assert.match(await confirmation.text(), /href="\/sso\/start\?domain=example\.com&amp;lang=tr">Devam et · one\.invalid/u);
   async function start(options: Options = {}) {
     const res = await management.request(base + '/sso/start?domain=' + domain, {
       headers: { 'x-real-ip': '192.0.2.3' },
@@ -663,23 +710,73 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
     const post = await start(opts);
     assert.equal((await post()).status, 403);
   }
-  const post = await start();
+  const sessionEnd = store.now + 10 * minute;
+  const post = await start({ sessionEnd });
   const answer = await post();
   assert.equal(answer.status, 200);
-  const token = answer.headers
-    .getSetCookie()
-    .find((x) => x.startsWith('__Host-uf-session='))!
-    .split(';')[0]!;
+  const sessionCookie = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .find((x) => x.startsWith('__Host-uf-session='))!
+      .split(';')[0]!;
+  let token = sessionCookie(answer);
   const account = () => management.request(base + '/account', { headers: { cookie: token } });
   assert.equal((await post()).status, 403);
-  assert.equal((await account()).status, 200);
+  const active = await account();
+  assert.equal(active.status, 200);
+  const csrf = (await active.text()).match(/name="csrf" value="([^"]+)"/u)![1]!;
   assert.equal((await admin.request(origins.admin + '/account', { headers: { cookie: token } })).status, 401);
   assert.equal(db.get('SELECT 1 FROM restricted_grant'), undefined);
+  const request = { domain, target: member.principal, version: '1', operation: operation() };
+  assert.equal((await owner.post('/team', { ...request, action: 'transfer' })).status, 403);
+  db.run("INSERT INTO platforms VALUES('example.org',?,'scale',?,?)", [
+    owner.principal,
+    store.now + 15 * day,
+    store.now + 15 * day,
+  ]);
+  const invite = { ...request, operation: operation(), action: 'invite', role: 'viewer', domain: 'example.org' };
+  assert.equal((await owner.post('/team', invite)).status, 403);
+  assert.equal(db.get('SELECT 1 FROM team_request WHERE target=?', [member.principal]), undefined);
+  const draft = db.get<{ id: string }>("SELECT id FROM admission_application WHERE owner=? AND state='draft'", [
+    member.principal,
+  ])!;
+  const template = await management.request(base + '/applications/template?id=' + draft.id, {
+    headers: { cookie: token },
+  });
+  assert.equal(template.status, 403);
+  db.run("DELETE FROM admission_application WHERE id=? AND state='draft'", [draft.id]);
+  const create = await management.request(base + '/applications', {
+    method: 'POST',
+    headers: { cookie: token, origin: base, 'x-real-ip': '192.0.2.3' },
+    body: new URLSearchParams({ csrf, action: 'create', plan: 'scale', operation: operation() }),
+  });
+  assert.equal(create.status, 403);
+  assert.equal(db.get('SELECT 1 FROM admission_application WHERE owner=?', [member.principal]), undefined);
+  assert.equal((await account()).status, 200);
+  const sameDomain = { ...invite, domain, role: 'support', operation: operation() };
+  assert.equal((await owner.post('/team', sameDomain)).status, 303);
+  const { id } = db.get<{ id: string }>('SELECT id FROM team_request WHERE target=?', [member.principal])!;
+  const review = { action: 'approve', request: id, domain, operation: operation(), version: '1' };
+  assert.equal((await alice.post('/team', review)).status, 303);
+  assert.equal((await bo.post('/team', { ...review, operation: operation(), version: '2' })).status, 303);
+  const accept = await management.request(base + '/team', {
+    method: 'POST',
+    headers: { cookie: token, origin: base, 'x-real-ip': '192.0.2.3' },
+    body: new URLSearchParams({ ...review, csrf, operation: operation(), action: 'accept', version: '3' }),
+  });
+  assert.equal(accept.status, 303);
+  const renewed = sessionCookie(accept);
+  assert.notEqual(renewed, token);
+  token = renewed;
+  assert.equal((await account()).status, 200);
+  const session = db.get<{ expires: number }>('SELECT expires FROM sessions WHERE principal=?', [member.principal]);
+  assert.equal(session?.expires, sessionEnd);
   const stale = await start();
   cfg.revision++;
   assert.equal((await stale()).status, 403);
   assert.equal((await account()).status, 401);
   cfg.revision--;
   db.run('DELETE FROM members');
+  db.run('DELETE FROM team_grant WHERE principal=?', [member.principal]);
   assert.equal((await account()).status, 401);
 });

@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { body, button, check, field, form, hidden, ip, lang, link, minute, t, type Store } from '../core.ts';
+import { body, button, check, field, form, hidden, ip, lang, link, minute, t, url, type Store } from '../core.ts';
 import { approvalWindow, binding, hold, member, reviewAuthority, subjectKey, type Download } from './policy.ts';
 import { available, readContent, withdraw } from './storage.ts';
 import { assertion, federation, newChallenge, origin } from './federation.ts';
@@ -214,7 +214,7 @@ export function restrictedReader(store: Store) {
     hold(store, b.id);
     store.event(g.id, 'restricted-hold', b.id);
     setCookie(c, cookie, '', { ...flags, maxAge: 0 });
-    return c.body(null, 204);
+    return c.redirect(url(c, '/withdrawn'), 303);
   });
   app.post('/logout/:id', async (c) => {
     const { s, g, b } = access(c, store, await body(c, 1024));
@@ -222,7 +222,9 @@ export function restrictedReader(store: Store) {
     store.db.run('DELETE FROM restricted_session WHERE digest=?', [s.digest]);
     store.event(g.id, 'restricted-logout', b.id);
     setCookie(c, cookie, '', { ...flags, maxAge: 0 });
-    return c.body(null, 204);
+    return c.redirect(url(c, '/signed-out'), 303);
   });
+  app.get('/withdrawn', (c) => screen(c, '<h1>' + t(c)('Page withdrawn', 'Sayfa geri çekildi') + '</h1>'));
+  app.get('/signed-out', (c) => screen(c, '<h1>' + t(c)('Signed out', 'Oturum kapatıldı') + '</h1>'));
   return app;
 }

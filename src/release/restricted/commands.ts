@@ -1,6 +1,6 @@
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { currentSession, freshActor } from '../accounts/sessions.ts';
+import { currentSession, freshActor, freshUntil } from '../accounts/sessions.ts';
 import { check, clean, day, field, minute, type Store, type Actor } from '../core.ts';
 import {
   binding,
@@ -26,8 +26,8 @@ function endpoint(value: string) {
 }
 function active(store: Store, pool: string) {
   return (
-    store.db.get<{ id: string }>("SELECT id FROM restricted_binding WHERE pool=? AND state='active'", [pool])
-      ?.id ?? null
+    store.db.get<{ id: string }>("SELECT id FROM restricted_binding WHERE pool=? AND state='active'", [pool])?.id ??
+    null
   );
 }
 function checkCapacity(store: Store, pool: string, domain: string) {
@@ -55,16 +55,10 @@ function proposal(store: Store, a: Actor, f: URLSearchParams) {
   const previous = active(store, pool);
   if (previous)
     check(
-      store.db.get('SELECT 1 FROM restricted_binding WHERE id=? AND owner=? AND domain=?', [
-        previous,
-        a.id,
-        domain,
-      ]),
+      store.db.get('SELECT 1 FROM restricted_binding WHERE id=? AND owner=? AND domain=?', [previous, a.id, domain]),
       403
     );
-  const pending = store.db.get<Binding>("SELECT * FROM restricted_binding WHERE pool=? AND state='pending'", [
-    pool,
-  ]);
+  const pending = store.db.get<Binding>("SELECT * FROM restricted_binding WHERE pool=? AND state='pending'", [pool]);
   if (pending) {
     check(pending.expires <= store.now, 409);
     hold(store, pending.id);
@@ -137,18 +131,15 @@ function grant(store: Store, b: Binding, f: URLSearchParams) {
     409
   );
   const id = randomToken(18);
-  store.db.run(
-    'INSERT INTO restricted_grant(id,binding,subject,reference,role,linked,expires) VALUES(?,?,?,?,?,?,?)',
-    [
-      id,
-      b.id,
-      key,
-      store.seal('restricted-member/' + id, field(f, 'subject')),
-      role,
-      role === 'custodian' ? b.owner : null,
-      expires,
-    ]
-  );
+  store.db.run('INSERT INTO restricted_grant(id,binding,subject,reference,role,linked,expires) VALUES(?,?,?,?,?,?,?)', [
+    id,
+    b.id,
+    key,
+    store.seal('restricted-member/' + id, field(f, 'subject')),
+    role,
+    role === 'custodian' ? b.owner : null,
+    expires,
+  ]);
   store.event(b.owner, 'restricted-grant', id);
 }
 function revoke(store: Store, id: string) {
@@ -209,11 +200,8 @@ function change(store: Store, a: Actor, f: URLSearchParams) {
   check(action === 'request' && g.role === 'viewer');
   const purpose = clean(field(f, 'purpose'), 160);
   const ref = randomToken(18),
-    expires = Math.min(store.now + approvalWindow, g.expires);
-  const scope = store.hash(
-    'restricted-export',
-    JSON.stringify([ref, b.digest, g.id, g.generation, purpose, expires])
-  );
+    expires = Math.min(freshUntil(store, a), g.expires);
+  const scope = store.hash('restricted-export', JSON.stringify([ref, b.digest, g.id, g.generation, purpose, expires]));
   store.db.run(
     `INSERT INTO restricted_export(id,member,generation,requestedBy,requesterSession,purpose,digest,expires)
  VALUES(?,?,?,?,?,?,?,?)`,

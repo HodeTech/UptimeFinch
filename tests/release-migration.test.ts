@@ -502,6 +502,29 @@ test('Changed content, stale assurance, privacy revocation and retirement withho
   validateMigration(db.raw);
 });
 
+test('Export review and redemption end at the owner’s original verification deadline', async (t) => {
+  const { owner, reviewer, db, store, request, post, advance, signIn, location } = await setup(t);
+  const deadline = store.now + 5 * minute;
+  advance(4 * minute);
+  const fresh = await signIn('management', 'reviewer@example.test', 'team', reviewer.key);
+  const approved = await request();
+  const pending = await request();
+  const expires = db.get<{ expires: number }>('SELECT expires FROM migration_export WHERE id=?', [
+    pending.command.grant,
+  ])!.expires;
+  assert.equal(expires, deadline);
+  const review = await (await fresh.get(location)).text();
+  assert.ok(review.includes(new Date(deadline).toISOString()));
+  advance(minute - 1);
+  assert.equal((await post(fresh, 'approve', approved.command)).status, 303);
+  assert.equal((await post(owner, 'download', approved.command)).status, 200);
+  advance(1);
+  assert.equal((await post(fresh, 'approve', pending.command)).status, 409);
+  assert.ok(!(await (await fresh.get(location)).text()).includes(pending.command.grant));
+  assert.equal(db.get('SELECT 1 FROM migration_export WHERE approved IS NOT NULL AND redeemed IS NULL'), undefined);
+  validateMigration(db.raw);
+});
+
 test('Commercial expiry preserves authorized exports but ends import approval. Grants and previews expire independently', async (t) => {
   const { owner, reviewer, author, domain, store, db, request, post, advance, stage, signIn } = await setup(t);
   const batch = await stage();
