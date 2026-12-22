@@ -1,3 +1,8 @@
+import type { MonitoringSettings } from './monitoring/types.ts';
+import { sourceSchema } from './monitoring/sources-schema.ts';
+import { intakeSchema } from './monitoring/intake-schema.ts';
+import { evaluationSchema } from './monitoring/evaluate-schema.ts';
+import { caseSchema } from './monitoring/cases-schema.ts';
 import { continuity, subscriptions, type Sender } from './subscribers/schema.ts';
 import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
@@ -50,10 +55,13 @@ export interface Staff {
   name: string;
   factor: string;
   roles: Duty[];
+  monitorDomains?: string[];
   privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
   const { staff, mailKey, from, subscribers: s } = settings;
+  if (settings.monitoring !== undefined)
+    check(process.env.UF_DISPOSABLE === '1' && settings.monitoring && !settings.monitoring.observer);
   if (s !== undefined) {
     check(
       process.env.UF_DISPOSABLE === '1' &&
@@ -95,6 +103,7 @@ export interface Settings {
   secret: string;
   staff: readonly Staff[];
   from: string;
+  monitoring?: MonitoringSettings;
   subscribers?: Sender;
   hosts?: string[];
   customers?: Invitation[];
@@ -102,6 +111,7 @@ export interface Settings {
 }
 export interface Actor {
   scope?: string;
+  monitored?: boolean;
   id: string;
   email: string;
   portal: Surface;
@@ -170,6 +180,7 @@ export const migrationsForRelease = [
   publicationSchema,
   subscriptions,
   continuity,
+  { version: 7, name: 'scoped-monitoring', sql: sourceSchema + intakeSchema + evaluationSchema + caseSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -229,6 +240,10 @@ export class Store {
           Array.isArray(s.roles) &&
           s.roles.length &&
           s.roles.every((r) => duties.includes(r)) &&
+          (s.monitorDomains === undefined ||
+            (Array.isArray(s.monitorDomains) &&
+              s.monitorDomains.length <= 500 &&
+              s.monitorDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
           (!s.roles.includes('privacy') ||
             (s.roles.includes('operations') &&
               Array.isArray(s.privacyDomains) &&
@@ -348,7 +363,13 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
   const contract = scope
     ? store.db.get<{ plan: Plan }>('SELECT plan FROM platforms WHERE owner=? AND domain=?', [actor.id, scope])
     : undefined;
-  return { ...actor, plan: contract?.plan ?? actor.plan, scope, roles: person?.roles ?? [] };
+  return {
+    ...actor,
+    plan: contract?.plan ?? actor.plan,
+    scope,
+    monitored: !!store.config.monitoring && (portal === 'management' || !!person?.monitorDomains?.length),
+    roles: person?.roles ?? [],
+  };
 }
 export const field = (f: URLSearchParams, key: string) => {
   check(f.getAll(key).length <= 1, 400);
@@ -415,8 +436,19 @@ function portalName(c: Context, surface: Surface) {
   return '';
 }
 const portalPages = {
-  admin: ['/', '/signin', '/verify', '/inbox', '/reviews', '/customers', '/promotions', '/diagnostics'],
-  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help'],
+  admin: [
+    '/',
+    '/signin',
+    '/verify',
+    '/inbox',
+    '/reviews',
+    '/customers',
+    '/promotions',
+    '/diagnostics',
+    '/sources',
+    '/cases',
+  ],
+  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help', '/sources'],
 } as const;
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');

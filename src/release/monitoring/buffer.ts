@@ -1,0 +1,183 @@
+import { validateObservationV1 } from '../../domain/contracts.ts';
+import type { Region } from '../../domain/m1/types.ts';
+import type { ObservationDelivery, ObservationReceiver } from '../../integrations/export-buffer.ts';
+import { sha256Hex, randomToken } from '../../lib/crypto.ts';
+import { parseStrictJson } from '../../lib/strict-json.ts';
+import type { Store } from '../core.ts';
+
+const lifetime = 15 * 60000;
+const retries = [2000, 5000, 15000, 30000, 60000];
+
+interface Pending {
+  producer: string;
+  event: string;
+  body: string;
+  attempts: number;
+  expires: number;
+}
+
+function expire(store: Store, page: string, binding: number) {
+  const count = store.db.run('DELETE FROM observation_queue WHERE page=? AND binding=? AND expires<=?', [
+    page,
+    binding,
+    store.now,
+  ]).changes;
+  if (count) store.event('system', 'observation_expired', JSON.stringify([page, binding, count]));
+}
+
+// The sender owns this buffer. No request handler polls the receiver or waits
+// for a delivery. Only the bounded v1 payload is saved, never the grant.
+export function enqueueObservation(store: Store, page: string, binding: number, body: unknown) {
+  const { db, now } = store;
+  const raw = JSON.stringify(body);
+  const event = validateObservationV1(parseStrictJson(raw, 8192), { nowMs: now });
+  const digest = sha256Hex(JSON.stringify(event));
+  const scope = [page, binding];
+  const key = [...scope, event.producer, event.id];
+  return db.transaction(() => {
+    expire(store, page, binding);
+    const prior = db.get<{ digest: string }>(
+      'SELECT digest FROM observation_queue WHERE page=? AND binding=? AND producer=? AND event=?',
+      key
+    );
+    if (prior) return prior.digest === digest;
+    const expires = Math.min(now, event.observedAt) + lifetime;
+    if (expires <= now) {
+      store.event('system', 'observation_expired', JSON.stringify(scope));
+      return false;
+    }
+    const { n } = db.get<{ n: number }>(
+      'SELECT count(*) AS n FROM observation_queue WHERE page=? AND binding=?',
+      scope
+    )!;
+    if (n >= 1800) {
+      store.event('system', 'observation_overflow', JSON.stringify(scope));
+      // Do not evict an in-flight handoff or split a replacement chain.
+      const evicted = db.run(
+        `DELETE FROM observation_queue WHERE rowid=(
+        SELECT q.rowid FROM observation_queue q WHERE q.page=? AND q.binding=? AND q.expires<=?
+        AND (q.lease IS NULL OR q.due<=?) AND NOT(q.producer=? AND q.event=?)
+        AND NOT EXISTS(SELECT 1 FROM observation_queue p WHERE q.page=p.page AND q.binding=p.binding
+          AND p.producer=q.producer AND p.predecessor=q.event)
+        ORDER BY q.expires,q.rowid LIMIT 1)`,
+        [...scope, expires, now, event.producer, event.replaces ?? '']
+      ).changes;
+      if (!evicted) return false;
+    }
+    db.run(
+      `INSERT INTO observation_queue(page,binding,producer,event,lane,slot,revision,predecessor,digest,body,expires,due)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        ...key,
+        event.kind === 'traffic' ? 'traffic' : event.region,
+        event.startAt,
+        event.revision,
+        event.replaces ?? null,
+        digest,
+        raw,
+        expires,
+        now,
+      ]
+    );
+    return true;
+  });
+}
+
+async function deliver(
+  receiver: ObservationReceiver,
+  pending: Pending,
+  remaining: number
+): Promise<ObservationDelivery> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<ObservationDelivery>((resolve) => {
+      timer = setTimeout(
+        () => {
+          controller.abort();
+          resolve({ status: 503 });
+        },
+        Math.min(2000, remaining)
+      );
+    });
+    return await Promise.race([
+      timeout,
+      receiver({ idempotencyKey: pending.event, body: JSON.parse(pending.body), signal: controller.signal }),
+    ]);
+  } catch {
+    return { status: 503 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function classify(result: ObservationDelivery, id: string) {
+  const { status, receipt } = result;
+  const message = receipt as { id?: string; state?: string; error?: string } | undefined;
+  if (status === 202 || status === 200)
+    return message?.id === id && message.state === (status === 202 ? 'stored' : 'duplicate') ? 'ack' : 'retry';
+  // A missing predecessor may itself be in transit. Leave this revision
+  // pending and prioritize the predecessor if it arrives in the meantime.
+  if (status === 409 && message?.error === 'predecessor') return 'retry';
+  return status === 429 || status >= 500 ? 'retry' : 'reject';
+}
+
+// Claim a bounded batch one request at a time. The lease prevents an expired
+// attempt from overwriting a receipt obtained by a replacement dispatcher.
+export async function flushObservations(
+  store: Store,
+  page: string,
+  binding: number,
+  lane: Region | 'traffic',
+  receiver: ObservationReceiver,
+  limit = 8,
+  random: () => number = Math.random
+) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid observation batch');
+  const { db } = store;
+  const scope = [page, binding];
+  let attempted = 0;
+  while (attempted < limit && !store.onHold()) {
+    const lease = randomToken();
+    const pending = db.transaction(() => {
+      expire(store, page, binding);
+      return db.get<Pending>(
+        `UPDATE observation_queue SET lease=?,due=? WHERE rowid=(
+        SELECT q.rowid FROM observation_queue q WHERE q.page=? AND q.binding=? AND q.lane=? AND q.due<=?
+        AND (q.predecessor IS NULL OR NOT EXISTS(SELECT 1 FROM observation_queue p WHERE q.page=p.page
+          AND q.binding=p.binding AND q.producer=p.producer AND p.event=q.predecessor))
+        ORDER BY q.slot DESC,q.revision,q.rowid LIMIT 1)
+        RETURNING producer,event,body,expires,attempts`,
+        [lease, store.now + 5000, ...scope, lane, store.now]
+      );
+    });
+    if (!pending) break;
+    attempted++;
+    const result = await deliver(receiver, pending, pending.expires - store.now);
+    const action = classify(result, pending.event);
+    const key = [...scope, pending.producer, pending.event, lease];
+    db.transaction(() => {
+      if (action === 'retry' && store.now < pending.expires) {
+        const delay = retries[Math.min(pending.attempts, retries.length - 1)]!;
+        const jitter = Math.floor(delay * 0.2 * Math.max(0, Math.min(1, random())));
+        const wait = Math.max(delay + jitter, Number.isFinite(result.retryAfterMs) ? result.retryAfterMs! : 0);
+        db.run(
+          `UPDATE observation_queue SET lease=NULL,attempts=attempts+1,due=?
+          WHERE page=? AND binding=? AND producer=? AND event=? AND lease=?`,
+          [Math.min(pending.expires, store.now + wait), ...key]
+        );
+      } else if (
+        db.run('DELETE FROM observation_queue WHERE page=? AND binding=? AND producer=? AND event=? AND lease=?', key)
+          .changes &&
+        action !== 'ack'
+      ) {
+        store.event(
+          pending.producer,
+          action === 'reject' ? 'observation_rejected' : 'observation_expired',
+          JSON.stringify(scope)
+        );
+      }
+    });
+  }
+  return attempted;
+}

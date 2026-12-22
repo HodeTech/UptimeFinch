@@ -47,6 +47,8 @@ const paths = new Set([
   '/help',
   '/customers',
   '/diagnostics',
+  '/sources',
+  '/cases',
 ]);
 function routeLabel(path: string) {
   if (paths.has(path)) return path.slice(1) || 'home';

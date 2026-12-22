@@ -1,0 +1,204 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { day, minute } from '../src/release/core.ts';
+import {
+  cleanHistory,
+  dailyHistory,
+  dirtySlot,
+  evaluateOne,
+  liveDisplay,
+  monthHistory,
+  validateEvaluation,
+} from '../src/release/monitoring/evaluate.ts';
+import { validateIntake } from '../src/release/monitoring/intake-events.ts';
+import { seedMonitor } from './support/monitors.ts';
+import { issue } from './release-intake-fixture.ts';
+import { arrangement, bucket, gateway, load, traffic, vote } from './release-evaluate-fixture.ts';
+
+test('observed admission includes 120s and corrections never advance live health or alerts', async (t) => {
+  for (const reverse of [false, true]) {
+    const { store, start, register, run, current, totals, db, page, binding } = await arrangement(t);
+    const reg = register(traffic());
+    const receipts = [
+      bucket(reg, start, 4, 16, 120000),
+      bucket(reg, start, 19, 1, 121000, 2),
+      bucket(reg, start + minute, 19, 1),
+      bucket(reg, start + 2 * minute, 0),
+      bucket(reg, start + 3 * minute, 18, 1),
+    ];
+    load(store, reverse ? receipts.reverse() : receipts);
+    assert.equal(run(start + 2 * minute), 'idle');
+    assert.equal(current().watermark, null);
+    assert.equal(run(start + 121000), 'observed');
+    assert.equal(current().items[0]?.state, 'degraded');
+    assert.equal(totals(reg.key, 'observed').D, 1);
+    assert.equal(totals(reg.key).G, 1);
+    assert.equal(totals(reg.key).correction, start + 121000);
+    run(start + 5 * minute + 1);
+    assert.equal(current().items[0]?.state, 'unknown');
+    assert.equal(current().items[0]?.lowVolume, true);
+    const original = totals(reg.key, 'observed');
+    assert.deepEqual(
+      [original.D, original.G, original.H, original.U, original.attempts, original.ok, original.complete],
+      [1, 1, 0, 2, 59, 41, 4]
+    );
+    assert.deepEqual(
+      db.all<{ symptom: string }>('SELECT symptom FROM investigation ORDER BY symptom').map((x) => x.symptom),
+      ['coverage', 'impact', 'sparse']
+    );
+    const { items, watermark } = current();
+    const cases = db.all('SELECT * FROM investigation');
+    load(store, [bucket(reg, start, 0, 0, 5 * minute + 1, 3, false)]);
+
+    assert.equal(evaluateOne(store), 'revised');
+    assert.deepEqual([current().items, current().watermark], [items, watermark]);
+    assert.deepEqual(db.all('SELECT * FROM investigation'), cases);
+    assert.deepEqual(totals(reg.key, 'observed'), original);
+    const revised = totals(reg.key);
+    assert.deepEqual(
+      [revised.D, revised.G, revised.H, revised.U, revised.attempts, revised.ok, revised.complete],
+      [0, 1, 0, 3, 39, 37, 3]
+    );
+    assert.equal(revised.correction, start + 5 * minute + 1);
+    assert.equal(revised.revision, 3);
+    dirtySlot(store, page, binding, start);
+    evaluateOne(store);
+    assert.deepEqual(totals(reg.key), revised);
+    validateIntake(db.raw);
+    validateEvaluation(db.raw);
+    assert.throws(() => db.run("UPDATE m1_minute SET raw=raw WHERE edition='observed'"));
+    assert.equal(db.get('SELECT 1 FROM publication_event'), undefined);
+  }
+});
+
+test('measured evidence propagates before confirmation, silence interrupts and only three clean slots recover', async (t) => {
+  const { store, db, start, register, keys, current, run, totals } = await arrangement(t, [
+    'Gateway',
+    'Family',
+    'Control',
+  ]);
+  const root = register(gateway);
+  const route = register(traffic(), { key: keys[1], dependsOn: [root.key] });
+  const control = register(traffic('other'), { key: keys[2] });
+  const expected = ['degraded', 'down', 'unknown', 'degraded', 'degraded', 'operational'];
+  for (let i = 0; i < expected.length; i++) {
+    const slot = start + i * minute;
+    const result = i < 2 ? 'timeout' : 'pass';
+    load(store, [
+      vote(root, slot, 'a', result),
+      ...(i === 2 ? [] : [vote(root, slot, 'b', result)]),
+      bucket(control, slot, 20),
+      bucket(route, slot, i === 0 ? 0 : 20),
+    ]);
+    run(slot + 2 * minute + 1);
+    const { items } = current();
+    assert.equal(items.find((x) => x.key === root.key)?.state, expected[i]);
+    const item = items.find((x) => x.key === route.key)!;
+    assert.equal(item.state, expected[i]);
+    assert.equal(item.recoveryChecks, [0, 0, 0, 1, 2, 0][i]);
+    if (i === 0)
+      assert.deepEqual([item.evidenceAt, item.inheritedFailure, item.inheritedEvidenceAt], [null, true, start + 4000]);
+    if (i === 2) assert.equal(items.find((x) => x.key === root.key)?.regions?.b.state, 'missing');
+    assert.equal(items.find((x) => x.key === control.key)?.state, 'operational');
+  }
+  assert.equal(totals('page').G, 2);
+  assert.equal(totals(root.key).votes, 11);
+  assert.equal(totals(route.key).D, 2);
+  assert.equal(totals(control.key).H, 6);
+  assert.equal(current().items[0]?.cleanStreak, 3);
+  assert.equal(db.get('SELECT 1 FROM delivery_intent'), undefined);
+  validateEvaluation(db.raw);
+});
+
+test('a failed case transaction leaves its cursor, totals and receipts intact while another page proceeds', async (t) => {
+  const { db, start, register, store, principal, page, binding, current, run, advance } = await arrangement(t);
+  const second = seedMonitor(store, principal, { page: 'other', domain: 'example.org' });
+  const firstReg = register(traffic());
+  const secondReg = second.register(traffic());
+  store.config.monitoring!.grants.push(issue(second.page, second.binding, 'exporter', 'route', start).grant);
+  load(store, [bucket(firstReg, start, 0, 20), bucket(secondReg, start, 20)]);
+  db.exec("CREATE TEMP TRIGGER pause_case BEFORE INSERT ON investigation BEGIN SELECT raise(ABORT,'pause'); END");
+  assert.throws(() => run(start + 120001), /pause/u);
+  assert.equal(current().watermark, null);
+  assert.equal(db.get('SELECT 1 FROM m1_minute'), undefined);
+  assert.equal(db.get('SELECT 1 FROM m1_day'), undefined);
+  assert.equal(db.get('SELECT 1 FROM staff_signal'), undefined);
+  assert.equal(db.all('SELECT * FROM m1_dirty').length, 2);
+  assert.equal(evaluateOne(store), 'observed');
+  assert.equal(liveDisplay(store, second.page, second.binding).items[0]?.state, 'operational');
+  assert.deepEqual(liveDisplay(store, page, second.binding).items, []);
+  assert.deepEqual(dailyHistory(store, page, second.binding, start, 1), []);
+  db.exec('DROP TRIGGER pause_case');
+  advance(5000);
+  assert.equal(evaluateOne(store), 'observed');
+  assert.equal(evaluateOne(store), 'idle');
+  assert.equal(db.all('SELECT * FROM investigation').length, 1);
+  validateEvaluation(db.raw);
+  db.run("UPDATE pages SET proof='reclaimed' WHERE id=?", [page]);
+  assert.deepEqual(liveDisplay(store, page, binding).items, []);
+  assert.equal(run(start + 3 * minute + 1), 'observed');
+  assert.equal(db.all('SELECT 1 FROM m1_slot WHERE page=?', [page]).length, 1);
+});
+
+test('UTC rollover carries streaks, registration changes reset them, and replay uses the earlier graph', async (t) => {
+  const boundary = Date.UTC(2027, 0, 1);
+  const { store, start, db, register, keys, current, totals, run } = await arrangement(t, undefined, boundary - day);
+  const a = register(gateway, { from: boundary - minute });
+  const route = register(traffic(), { from: a.from, key: keys[1], dependsOn: [a.key] });
+  const b = register({ ...gateway, targetRevision: 'new-host' }, { from: boundary + minute });
+  for (const slot of [a.from, boundary, b.from]) {
+    const active = slot < b.from ? a : b;
+    load(store, [vote(active, slot, 'a', 'timeout'), vote(active, slot, 'b', 'timeout'), bucket(route, slot, 20)]);
+    run(slot + 120001);
+    const sealed = JSON.parse(db.get<{ display: string }>('SELECT display FROM m1_cursor')!.display) as {
+      key: string;
+      state: string;
+    }[];
+    assert.equal(sealed.find((x) => x.key === route.key)?.state, slot === boundary ? 'down' : 'degraded');
+    if (slot < b.from) assert.equal(current().items.find((x) => x.key === route.key)?.state, 'unknown');
+  }
+  const displayed = current().items;
+  load(store, [vote(a, a.from, 'a', 'pass', 5 * minute, 2), vote(a, a.from, 'b', 'pass', 5 * minute, 2)]);
+  run(a.from + 5 * minute);
+  assert.equal(totals(route.key, 'observed', boundary - day).D, 1);
+  assert.equal(totals(route.key, 'revised', boundary - day).H, 1);
+  assert.equal(totals(route.key, 'revised', boundary).D, 2);
+  assert.deepEqual(current().items, displayed);
+  assert.equal(monthHistory(store, a.page, a.binding, a.key, start - 30 * day).provisional, true);
+  validateEvaluation(db.raw);
+});
+
+test('revoked scope becomes unknown and the final retirement stops scheduling without erasing history', async (t) => {
+  const { store, start, db, register, current, run, totals, advance } = await arrangement(t);
+  const reg = register(traffic(), { to: start + minute });
+  load(store, [bucket(reg, start, 20)]);
+  run(start + 120001);
+  assert.equal(current().items[0]?.state, 'unknown');
+  assert.equal(totals(reg.key).H, 1);
+  assert.equal(run(start + 180001), 'observed');
+  assert.deepEqual(current().items, []);
+  assert.equal(run(start + day), 'idle');
+  assert.equal(totals(reg.key).H, 1);
+  advance(6 * day);
+  cleanHistory(store);
+  assert.equal(db.get('SELECT 1 FROM m1_slot'), undefined);
+  assert.equal(db.get('SELECT 1 FROM m1_minute'), undefined);
+  assert.equal(totals(reg.key).H, 1);
+  validateEvaluation(db.raw);
+  advance(393 * day);
+  cleanHistory(store);
+  assert.equal(db.get('SELECT 1 FROM m1_day'), undefined);
+});
+
+test('expired grants and suspended targets hide a previous healthy observation', async (t) => {
+  const { store, start, db, register, current, run } = await arrangement(t);
+  const source = register(traffic());
+  load(store, [bucket(source, start, 20)]);
+  run(start + 120001);
+  assert.equal(current().items[0]?.state, 'operational');
+  db.run('UPDATE source_registration SET suspended=1');
+  assert.equal(current().items[0]?.state, 'unknown');
+  db.run('UPDATE source_registration SET suspended=0');
+  store.config.monitoring!.grants[0]!.expires = store.now;
+  assert.equal(current().items[0]?.state, 'unknown');
+});

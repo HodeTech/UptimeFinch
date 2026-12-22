@@ -1,0 +1,307 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { hasFreshRecovery } from '../../domain/m1/expiry.ts';
+import type { ComponentSlotResult } from '../../domain/m1/slot.ts';
+import { sha256Hex } from '../../lib/crypto.ts';
+import { check, clean, day, minute, type Actor, type Staff, type Store } from '../core.ts';
+import type { Registration } from './types.ts';
+
+type Stage = 'open' | 'acknowledged' | 'mitigating' | 'watching' | 'closed';
+type Symptom = 'coverage' | 'impact' | 'sparse';
+type Scope = Pick<Registration, 'page' | 'binding' | 'key'>;
+export interface Investigation extends Scope {
+  id: number;
+  generation: number;
+  series: string;
+  version: number;
+  symptom: Symptom;
+  state: Stage;
+  firstEvidence: string;
+  lastEvidence: string;
+  opened: number;
+  lastSlot: number;
+  impact: string;
+  owner: string | null;
+  checkpoint: number;
+  escalated: number | null;
+  closed: number | null;
+  reference: string | null;
+  credential: string | null;
+  requested: number | null;
+  reviewer: string | null;
+  draft: string | null;
+}
+interface Counters {
+  slot: number;
+  clean: number;
+  gaps: number;
+  evidence: number | null;
+  missing: string;
+}
+const windowMs = 30 * 60000;
+const scopeValues = (r: Scope) => [r.page, r.binding, r.key];
+function signal(store: Store, r: Scope, reason: string, incident?: Pick<Investigation, 'id' | 'generation'>) {
+  store.db.run(
+    `INSERT INTO staff_signal(page,binding,key,investigation,generation,reason,opened,due)
+ VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(investigation,generation,reason) DO NOTHING`,
+    [...scopeValues(r), incident?.id ?? null, incident?.generation ?? 0, reason, store.now, store.now]
+  );
+}
+function attach(store: Store, r: Registration, slot: number, symptom: Symptom, result: ComponentSlotResult) {
+  const { db, now } = store;
+  const key = [...scopeValues(r), r.source.series, symptom];
+  const last = db.get<Investigation>(
+    'SELECT * FROM investigation WHERE page=? AND binding=? AND key=? AND series=? AND symptom=? ORDER BY id DESC LIMIT 1',
+    key
+  );
+  const evidence = JSON.stringify(result.raw.sources?.map((s) => s.eventId).sort() ?? []);
+  const impact = JSON.stringify({
+    state: result.raw.state,
+    inherited: result.raw.inherited,
+    regions: result.raw.failedRegions,
+    slot,
+    revision: r.revision,
+  });
+  if (last && last.closed === null) {
+    db.run(
+      `UPDATE investigation SET lastEvidence=?,impact=?,lastSlot=?,version=version+1,
+  reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
+      [evidence, impact, slot, last.id]
+    );
+    return;
+  }
+  const reopen = last?.closed != null && now - last.closed <= windowMs;
+  const current = reopen
+    ? db.get<Investigation>(
+        `UPDATE investigation SET state='open',generation=generation+1,owner=NULL,acknowledged=NULL,
+ opened=?,checkpoint=?,escalated=NULL,closed=NULL,firstEvidence=?,lastEvidence=?,lastSlot=?,impact=?,draft=NULL,version=version+1 WHERE id=? RETURNING *`,
+        [now, now + windowMs, evidence, evidence, slot, impact, last.id]
+      )!
+    : db.get<Investigation>(
+        `INSERT INTO investigation(page,binding,key,series,symptom,opened,checkpoint,previous,firstEvidence,lastEvidence,lastSlot,impact)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`,
+        [...key, now, now + windowMs, last?.id ?? null, evidence, evidence, slot, impact]
+      )!;
+  signal(store, r, reopen ? 'reopen' : 'open', current);
+  store.event('measurement', reopen ? 'case_reopen' : 'case_open', String(current.id));
+}
+
+// Only called in the observed minute transaction. History corrections cannot enter this path.
+export function observeCase(store: Store, r: Registration, slot: number, result: ComponentSlotResult) {
+  const key = [...scopeValues(r), r.source.series];
+  const previous = store.db.get<Counters>(
+    'SELECT * FROM symptom WHERE page=? AND binding=? AND key=? AND series=?',
+    key
+  );
+  if (previous && previous.slot >= slot) return;
+  if (previous)
+    store.db.run(
+      `UPDATE investigation SET reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,version=version+1
+     WHERE page=? AND binding=? AND key=? AND series=? AND closed IS NULL AND reviewer IS NOT NULL`,
+      key
+    );
+  const prior = previous && previous.slot === slot - minute && !result.configurationChanged ? previous : undefined;
+  const { raw } = result;
+  const gaps = raw.state === 'unknown' ? (prior?.gaps ?? 0) + 1 : 0;
+  const clean = raw.state === 'operational' ? Math.min(3, (prior?.clean ?? 0) + 1) : 0;
+  const missing = (['a', 'b'] as const).filter((region) => raw.regions?.[region].state === 'missing');
+  store.db.run(
+    `INSERT INTO symptom VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(page,binding,key,series)
+ DO UPDATE SET slot=excluded.slot,clean=excluded.clean,gaps=excluded.gaps,evidence=excluded.evidence,missing=excluded.missing`,
+    [...key, slot, gaps, clean, missing.join(''), raw.evidenceAt]
+  );
+  for (const region of missing) if (!prior?.missing.includes(region)) signal(store, r, 'runner-' + region);
+  if (raw.state === 'degraded' || raw.state === 'down') attach(store, r, slot, 'impact', result);
+  if (gaps >= 2) attach(store, r, slot, 'coverage', result);
+  if (raw.traffic?.lowVolumeFailure) attach(store, r, slot, 'sparse', result);
+}
+
+export const responder = (person: Staff | undefined, domain: string) =>
+  !!person?.roles.includes('operations') && !!person.monitorDomains?.includes(domain);
+
+function checkpoint(store: Store) {
+  const { db, now } = store;
+  const item = db.get<Investigation>(
+    `SELECT i.* FROM investigation i JOIN page_identity p USING(page,binding)
+    JOIN pages a ON a.id=i.page WHERE i.closed IS NULL AND i.checkpoint<=? AND a.state='active' ORDER BY i.checkpoint LIMIT 1`,
+    [now]
+  );
+  if (!item) return;
+  signal(store, item, 'escalate-' + item.checkpoint, item);
+  db.run('UPDATE investigation SET checkpoint=?,escalated=? WHERE id=?', [now + windowMs, now, item.id]);
+  store.event('duty', 'case_escalated', String(item.id));
+}
+
+// Delivery is an atomic write to the scoped workforce inbox. Never involve visitor or account mail.
+export function alertWork(store: Store) {
+  return store.db.transaction(() => {
+    const { db, now } = store;
+    checkpoint(store);
+    const pending = db.get<Scope & { id: number; attempts: number }>(
+      'SELECT * FROM staff_signal WHERE delivered IS NULL AND held=0 AND due<=? ORDER BY due,id LIMIT 1',
+      [now]
+    );
+    if (!pending) return 'idle';
+    const page = db.get<{ domain: string }>(
+      `SELECT p.domain FROM page_identity i JOIN pages p ON p.id=i.page
+ WHERE i.page=? AND i.binding=? AND p.state='active'`,
+      [pending.page, pending.binding]
+    );
+    if (!page || store.onHold()) {
+      if (!page) db.run('UPDATE staff_signal SET held=1 WHERE id=?', [pending.id]);
+      return 'held';
+    }
+    const recipients = store.config.staff.filter((p) => responder(p, page.domain)).map((p) => store.credential(p));
+    if (!recipients.length) {
+      db.run('UPDATE staff_signal SET due=?,attempts=attempts+1 WHERE id=?', [
+        now + Math.min(minute, 2000 * 2 ** Math.min(5, pending.attempts)),
+        pending.id,
+      ]);
+      if (!pending.attempts) store.event('duty', 'unstaffed', String(pending.id));
+      return 'failed';
+    }
+    db.run('UPDATE staff_signal SET delivered=?,attempts=attempts+1,recipients=? WHERE id=?', [
+      now,
+      JSON.stringify(recipients),
+      pending.id,
+    ]);
+    return 'delivered';
+  });
+}
+
+export interface Detail extends Investigation, Counters {
+  host: string;
+  domain: string;
+  label: string;
+  assigned: string | null;
+}
+export const caseQuery = `SELECT i.*,s.slot,s.gaps,s.clean,s.evidence,s.missing,v.label,p.host,p.domain,o.email assigned
+ FROM investigation i JOIN symptom s USING(page,binding,key,series) JOIN page_identity b USING(page,binding)
+ JOIN service v ON v.page=i.page AND v.publicKey=i.key JOIN pages p ON p.id=i.page
+ LEFT JOIN principals o ON i.owner=o.id WHERE p.state='active'`;
+export const recovered = (r: Detail, now: number) =>
+  hasFreshRecovery(
+    {
+      state: r.clean === 3 ? 'operational' : null,
+      last_at: r.evidence,
+      watermark: r.slot + minute,
+      clean_streak: r.clean,
+    },
+    now
+  );
+export const actions = {
+  open: ['acknowledged'],
+  acknowledged: ['mitigating', 'watching'],
+  mitigating: ['watching'],
+  watching: ['mitigating', 'closed'],
+  closed: [],
+} satisfies Record<Stage, string[]>;
+
+export interface Command {
+  id: number;
+  version: number;
+  operation: string;
+  action: string;
+  reference: string;
+  draft?: string;
+}
+function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
+  check(/^false-alert-[a-z0-9-]{1,40}$/u.test(ref));
+  const pending = item.requested !== null && store.now - item.requested <= windowMs;
+  if (pending) {
+    check(item.reference === ref, 409);
+    check(item.reviewer !== actor.id, 403);
+    const first = store.db.get<{ email: string; factor: string }>(
+      "SELECT email,factor FROM principals WHERE id=? AND portal='admin'",
+      [item.reviewer]
+    );
+    const member = first && store.person(first.email);
+    check(
+      first &&
+        member &&
+        responder(member, item.domain) &&
+        item.credential === first.factor &&
+        first.factor === store.credential(member) &&
+        first.factor !== store.credential(store.person(actor.email)!),
+      403
+    );
+    return true;
+  }
+  store.db.run(
+    `UPDATE investigation SET reviewer=?,credential=?,reference=?,requested=?,version=version+1 WHERE id=?`,
+    [actor.id, store.credential(store.person(actor.email)!), ref, store.now, item.id]
+  );
+  return false;
+}
+
+export function respond(store: Store, actor: Actor, cmd: Command) {
+  const { db, now } = store;
+  const item = db.get<Detail>(caseQuery + ' AND i.id=?', [cmd.id]);
+  check(item && actor.portal === 'admin' && responder(store.person(actor.email), item.domain), 403);
+  check(/^[\w-]{16,64}$/u.test(cmd.operation) && Number.isSafeInteger(cmd.version));
+  const digest = sha256Hex(
+    JSON.stringify([item.page, item.binding, cmd.id, cmd.version, cmd.action, cmd.reference, cmd.draft])
+  );
+  const prior = db.get<{ digest: string }>('SELECT digest FROM case_command WHERE actor=? AND operation=?', [
+    actor.id,
+    cmd.operation,
+  ]);
+  if (prior) {
+    check(digest === prior.digest, 409);
+    return;
+  }
+  check(item.version === cmd.version && item.closed === null, 409);
+  const reason = cmd.action === 'dismiss';
+  if (cmd.action === 'draft') {
+    check(!cmd.reference);
+    db.run('UPDATE investigation SET draft=?,version=version+1 WHERE id=?', [clean(cmd.draft ?? '', 1000), item.id]);
+    store.event(actor.id, 'case_draft', String(item.id));
+  } else {
+    check(!cmd.draft);
+    const stage = reason ? 'closed' : cmd.action;
+    check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
+    if (!reason && stage === 'closed') check(recovered(item, now), 409);
+    const move = !reason || dismissal(store, actor, item, cmd.reference);
+    if (move) {
+      db.run(
+        `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
+ reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
+        [stage, actor.id, now, now + windowMs, stage === 'closed' ? now : null, item.id]
+      );
+      signal(store, item, 'transition-' + item.version + '-' + stage, item);
+    }
+
+    store.event(actor.id, reason ? (move ? 'dismiss_review' : 'dismiss_request') : 'case_' + stage, String(cmd.id));
+  }
+  db.run('INSERT INTO case_command VALUES(?,?,?,?,?,?,?)', [
+    actor.id,
+    cmd.operation,
+    digest,
+    cmd.id,
+    now,
+    cmd.action,
+    cmd.reference || null,
+  ]);
+}
+
+export function cleanCases(store: Store) {
+  for (const [table, column] of [
+    ['investigation', 'closed'],
+    ['staff_signal', 'opened'],
+    ['case_command', 'at'],
+  ] as const)
+    store.db.run(
+      `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${column}<? ${table === 'staff_signal' ? 'AND investigation IS NULL' : ''} LIMIT 500)`,
+      [store.now - 90 * day]
+    );
+}
+export function validateCases(db: DatabaseSync) {
+  for (const sql of [
+    'SELECT 1 FROM symptom WHERE slot%60000<>0 OR gaps<0 OR clean NOT BETWEEN 0 AND 3',
+    `SELECT 1 FROM investigation i JOIN symptom s USING(page,binding,key,series) WHERE generation<1 OR i.lastSlot>s.slot
+ OR json_valid(impact)=0 OR json_valid(firstEvidence)=0 OR json_valid(lastEvidence)=0 OR (reviewer IS NULL)<>(reference IS NULL)`,
+    `SELECT 1 FROM staff_signal a LEFT JOIN investigation i ON i.id=a.investigation WHERE
+ (a.delivered IS NULL)<>(a.recipients IS NULL) OR (a.investigation IS NOT NULL AND
+ (a.page<>i.page OR a.key<>i.key OR a.binding<>i.binding OR a.generation>i.generation))`,
+  ])
+    check(!db.prepare(sql).get());
+}

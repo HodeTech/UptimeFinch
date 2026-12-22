@@ -4,7 +4,16 @@
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
-**Next · [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) · Planned · Reliability and integrations.** Register and approve measurement sources against the stable F01-01 identities. Start with one validator for the wizard and JSON import. Preview scope and quota changes without sending requests. Test a replacement at the Launch limit, stale approval and simultaneous additions using synthetic inputs.
+**In progress · 22 December 2026 UTC · Reliability and integrations · start `91a680b`.** [Phase 02](phase02-monitoring-history-and-api.md) uses [ADR-16](../decisions/16-monitoring-and-reader.md) for isolated engineering. No missing local input. External acceptance remains separate.
+
+| Task | Next verification |
+| --- | --- |
+| F02-01 | Verify replacement at capacity, drift and zero-effect preview. |
+| F02-02 | Replay authenticated wire examples and region loss across restart. |
+| F02-03 | Compare both minute editions, the UTC month and overlaps. |
+| F02-04 | Exercise staffed case escalation, acknowledgement and clean recovery without publication. |
+| F02-05 | Compare retained and visible dates after recovery. |
+| F02-06 | Resume an independent reader through correction, withdrawal and rebinding. |
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 

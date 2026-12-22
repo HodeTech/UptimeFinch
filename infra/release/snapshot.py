@@ -27,7 +27,8 @@ def copy_and_verify(source, dest):
     required.update({"challenges","budget","members","notices","promotions","approvals","trial_history"})
     migrations = dest.execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
-                (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity")]
+                (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
+                (7, "scoped-monitoring")]
     if len(migrations) < 3 or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -38,6 +39,10 @@ def copy_and_verify(source, dest):
                          "removal", "fanout", "delivery_intent", "tenant_turn", "usage_entry", "feedback", "feedback_match", "report_consent", "unmatched", "sender_vote"})
     if len(migrations) >= 6:
         required.update({"publication_skip", "restricted_review", "restored_usage","usage_archive"})
+    if len(migrations) >= 7:
+        required.update({"source_registration", "source_draft", "source_command", "observation", "observer_run",
+                         "observation_attempt", "observation_queue", "m1_cursor", "m1_dirty", "m1_slot", "m1_minute",
+                         "m1_day", "symptom", "investigation", "staff_signal", "case_command"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables or not required.issubset(tables):
         raise ValueError("Missing production tables or recovery hold")

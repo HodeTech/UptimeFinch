@@ -1,0 +1,325 @@
+import type { Context, Hono } from 'hono';
+import { formatUtc, minuteStartOf } from '../../domain/time.ts';
+import { randomToken } from '../../lib/crypto.ts';
+import { AppError } from '../../lib/errors.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  field,
+  form,
+  hidden,
+  input,
+  link,
+  minute,
+  page,
+  t,
+  url,
+  type Store,
+  type Actor,
+} from '../core.ts';
+import { granted } from './intake-grants.ts';
+import { services } from '../identity.ts';
+import { date, select } from '../setup.ts';
+import { approveSource, latestJobs, previewSource, submitSource, usage, type SourceJob } from './sources.ts';
+import {
+  currentTargets,
+  parseDraft,
+  registrations,
+  sourceScope,
+  targets,
+  valid,
+  type Draft,
+} from './sources-policy.ts';
+
+type Scope = ReturnType<typeof sourceScope>;
+type Translate = ReturnType<typeof t>;
+const title = (c: Context) => t(c)('Monitoring sources', 'Ölçüm kaynakları');
+const path = (id: string) => '/sources?id=' + encodeURIComponent(id);
+const signed = (n: number) => (n > 0 ? '+' + n : String(n));
+function quota(n: ReturnType<typeof usage>, tr: Translate, checks = 0, series = 0) {
+  return `HTTPS · ${n.checks}/${n.maxChecks} (${signed(checks)}) · ${tr('Aggregate series', 'Toplu veri serileri')} · ${n.series}/${n.maxSeries} (${signed(series)})`;
+}
+function list(c: Context, store: Store, user: Actor) {
+  const tr = t(c),
+    admin = user.portal === 'admin';
+  const domains = admin
+    ? store.person(user.email)?.monitorDomains
+    : store.config.customers?.filter((x) => x.access === 'owner' && x.email === user.email).map((x) => x.domain);
+  check(domains?.length && (!admin || user.roles.includes('review')), 403);
+  const after = c.req.query('after') ?? '';
+  const rows = store.db.all<{ host: string; id: string }>(
+    `SELECT host,id FROM pages WHERE state='active' AND domain IN
+ (SELECT value FROM json_each(?)) AND (? OR owner=?) AND id>? ORDER BY id LIMIT 21`,
+    [JSON.stringify(domains), Number(admin), user.id, after]
+  );
+  const content = rows.length
+    ? '<ul>' +
+      rows
+        .slice(0, 20)
+        .map((r) => '<li>' + link(c, path(r.id), r.host) + '</li>')
+        .join('') +
+      '</ul>'
+    : '<p>' + tr('No eligible pages.', 'Uygun sayfa yok.') + '</p>';
+  return c.html(
+    page(
+      c,
+      user.portal,
+      title(c),
+      content +
+        (rows.length > 20 ? link(c, '/sources?after=' + encodeURIComponent(rows[19]!.id), tr('Next', 'Sonraki')) : ''),
+      user
+    )
+  );
+}
+function choices(store: Store, s: Scope) {
+  const jobs = latestJobs(store, s);
+  const allowed = targets(store, s.r.id, s.binding);
+  const items = services(store, s.r.id);
+  return items.flatMap(({ publicKey: key, label }) => {
+    const version = jobs.find((j) => j.key === key)?.version ?? 0;
+    return [...allowed.filter((x) => x.key === key), undefined].map((p) => {
+      const draft: Draft = {
+        pageId: s.r.id,
+        binding: s.binding,
+        version: '1.0',
+        serviceId: key,
+        expectedVersion: version,
+        effectiveFrom: formatUtc(minuteStartOf(store.now) + 5 * minute),
+        dependsOn: [],
+        map: p?.map ?? 'manual',
+        release: p?.release ?? 'manual',
+        source: p?.source ?? { kind: 'manual' },
+      };
+      const token = store.hash('source-option', JSON.stringify([s.r.id, s.binding, key, version, p]));
+      return { label, token, draft };
+    });
+  });
+}
+
+function describe(tr: Translate, src: Draft['source']) {
+  if (src.kind === 'manual') return tr('Manual', 'Manuel');
+  const regions = src.kind === 'probe' ? 'HTTPS · a + b' : tr('Aggregate', 'Toplu veri') + ' · ' + src.region;
+  return regions + ' · ' + esc(src.series) + ' · ' + esc(src.targetRevision);
+}
+
+function diff(store: Store, s: Scope, d: Draft, tr: Translate) {
+  const info = previewSource(store, s, d);
+  const labels = new Map(services(store, s.r.id).map((x) => [x.publicKey, x.label]));
+  const labelsOf = (keys: string[]) => keys.map((x) => esc(labels.get(x) ?? '—')).join(', ') || '—';
+  const html = `<h2>${esc(labels.get(d.serviceId)!)}</h2>
+ <p>${describe(tr, info.previous?.source ?? { kind: 'manual' })} → ${describe(tr, d.source)}</p>
+ <p>${tr('Dependencies', 'Bağımlılıklar')} · ${labelsOf(info.previous?.dependsOn ?? [])} → ${labelsOf(d.dependsOn)}</p>
+ <p>M1 · ${esc(d.map)} · ${esc(d.release)} · ${esc(d.effectiveFrom)}</p>
+ <p>${tr('Target owner', 'Hedef sahibi')} · ${esc(info.owner)} · ${tr('Expected marker', 'Beklenen işaret')} · ${esc(info.marker)}</p>
+ <p>${quota(info.counts, tr, info.checks, info.series)}</p>`;
+  return { html, stamp: info.stamp };
+}
+function editor(c: Context, store: Store, user: Actor, s: Scope, f?: URLSearchParams) {
+  const tr = t(c),
+    options = choices(store, s);
+  const first = options.find((o) => o.draft.source.kind !== 'manual') ?? options[0]!;
+  const labels = Object.fromEntries(options.map((o) => [o.token, o.label + ' · ' + describe(tr, o.draft.source)]));
+  const sample = JSON.stringify(first.draft, null, 2);
+  const ref = hidden('id', s.r.id);
+  const pick = f?.get('option') ?? first.token;
+  const guided =
+    select('option', tr('Service and approved source', 'Hizmet ve onaylı kaynak'), labels, pick, ' required') +
+    input(
+      'effectiveFrom',
+      tr('Activation minute in UTC', 'UTC etkinleştirme dakikası'),
+      f?.get('effectiveFrom') ?? first.draft.effectiveFrom
+    ) +
+    `<fieldset><legend>${tr('Depends on', 'Bağlı olduğu hizmetler')}</legend>${services(store, s.r.id)
+      .map(
+        (x) =>
+          `<label><input type="checkbox" name="dependsOn" value="${esc(x.publicKey)}"${f?.getAll('dependsOn').includes(x.publicKey) ? ' checked' : ''}> ${esc(x.label)}</label>`
+      )
+      .join('')}</fieldset>`;
+  const example = `<details><summary>${tr('Example for this page', 'Bu sayfa için örnek')}</summary><label>JSON · v1.0<textarea rows="10" readonly>${esc(sample)}</textarea></label></details>`;
+  if (user.portal === 'admin') return example;
+  return (
+    `<h2>${tr('Change a source', 'Kaynağı değiştir')}</h2><p>${tr('Choose a minute within the next ten minutes. Only pre-approved targets are listed.', 'Önümüzdeki on dakika içinde bir dakika seçin. Yalnızca önceden onaylanmış hedefler listelenir.')}</p>` +
+    form(c, '/sources', ref + guided + button(tr('Preview change', 'Değişikliği önizle'), 'preview'), user) +
+    `<h2>${tr('Import one service', 'Bir hizmeti içe aktar')}</h2>` +
+    example +
+    form(
+      c,
+      '/sources',
+      ref +
+        `<label>JSON · v1.0 · 64 KiB<textarea rows="7" name="manifest" required></textarea></label>` +
+        button(tr('Preview JSON', 'JSON önizlemesi'), 'import'),
+      user
+    )
+  );
+}
+interface Dashboard {
+  now: number;
+  active: ReturnType<typeof registrations>;
+  labels: Map<string, string>;
+  counts: ReturnType<typeof usage>;
+}
+function jobCard(c: Context, user: Actor, job: SourceJob, { now, active, labels, counts }: Dashboard) {
+  const tr = t(c);
+  const states = {
+    queued: tr('Awaiting diagnostic', 'Test bekleniyor'),
+    failed: tr('Test failed', 'Test başarısız'),
+    passed: tr('Test passed', 'Test başarılı'),
+    approved: tr('Scheduled', 'Planlandı'),
+    active: tr('Applied', 'Uygulandı'),
+    held: tr('On hold', 'Beklemede'),
+    superseded: tr('Replaced', 'Değiştirildi'),
+  };
+  const d = parseDraft(job.candidate);
+  const result =
+    job.result === 'matched'
+      ? tr('Match', 'Eşleşti')
+      : job.result === 'limits'
+        ? tr('Limit exceeded', 'Sınır aşıldı')
+        : job.result === 'mismatch'
+          ? tr('Marker mismatch', 'İşaret uyuşmuyor')
+          : tr('Unavailable', 'Kullanılamıyor');
+  const age = job.tested
+    ? `<p>${result} · ${Math.floor((now - job.tested) / 1000)} ${tr('seconds ago', 'saniye önce')} · ${tr('Valid until', 'Geçerlilik sonu')} ${date(job.expires!)}</p>`
+    : '';
+  let action = '';
+  const fresh = job.expires && job.expires > now && job.effective > now;
+  if (job.state === 'passed' && fresh && user.portal === 'admin') {
+    action = form(
+      c,
+      '/sources',
+      hidden('id', job.page) +
+        hidden('job', job.id) +
+        hidden('stamp', job.stamp) +
+        hidden('operation', randomToken(18)) +
+        button(tr('Approve activation', 'Etkinleştirmeyi onayla'), 'approve'),
+      user
+    );
+  }
+  const old = active.find((x) => x.key === job.key);
+  const delta = (kind: 'probe' | 'traffic') => Number(d.source.kind === kind) - Number(old?.source.kind === kind);
+  return `<section><h3>${esc(labels.get(job.key)!)} · ${states[job.state]}</h3>
+ <p>${describe(tr, old?.source ?? { kind: 'manual' })} → ${describe(tr, d.source)} · M1 · ${date(job.effective)}</p>
+ <p>${tr('Dependencies', 'Bağımlılıklar')} · ${d.dependsOn.map((key) => esc(labels.get(key) ?? '—')).join(', ') || '—'} · ${esc(d.map)} · ${esc(d.release)}</p>
+ <p>${tr('Target owner', 'Hedef sahibi')} · ${esc(job.owner)} · ${tr('Expected marker', 'Beklenen işaret')} · ${esc(job.marker)}</p>
+ <p>${quota(counts, tr, delta('probe'), delta('traffic'))}</p>
+ <small>${esc(job.id)} · v${job.version}</small>${age}${!fresh && job.state === 'passed' ? tr('Expired. Submit a new check.', 'Süresi doldu. Yeni test gönderin.') : ''}${action}</section>`;
+}
+function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: URLSearchParams) {
+  const tr = t(c),
+    jobs = latestJobs(store, s);
+  const now = store.now;
+  const active = registrations(store, s.r.id, s.binding, now);
+  const allowed = currentTargets(store, s.r.id, s.binding, now);
+  const counts = usage(store, s, now);
+  const labels = services(store, s.r.id);
+  const dashboard = { now, active, counts, labels: new Map(labels.map((x) => [x.publicKey, x.label])) };
+  const live = labels
+    .map((x) => {
+      const r = active.find((a) => a.key === x.publicKey);
+      const held =
+        r && (!allowed.has(r.revision) || !granted(store, r)) ? ' · ' + tr('Authority changed', 'Yetki değişti') : '';
+      return `<li>${esc(x.label)} · ${describe(tr, r?.source ?? { kind: 'manual' })}${held}</li>`;
+    })
+    .join('');
+  return page(
+    c,
+    user.portal,
+    title(c),
+    alert +
+      `<p class="lead">${esc(s.r.host)} · ${quota(counts, tr)}</p>
+ <p>${tr('Offline review. Test results do not count towards uptime.', 'Çevrimdışı inceleme. Test sonuçları çalışma süresine dahil edilmez.')}</p>
+ <h2>${tr('Current sources', 'Mevcut kaynaklar')}</h2><ul>${live}</ul>` +
+      (jobs.length
+        ? `<h2>${tr('Diagnostics and approvals', 'Testler ve onaylar')}</h2>` +
+          jobs.map((j) => jobCard(c, user, j, dashboard)).join('')
+        : '') +
+      editor(c, store, user, s, f),
+    user
+  );
+}
+function fields(f: URLSearchParams, ...keys: string[]) {
+  const allowed = ['csrf', 'action', 'id', ...keys];
+  for (const key of f.keys()) check(allowed.includes(key) && (key === 'dependsOn' || f.getAll(key).length === 1), 400);
+}
+function draft(store: Store, s: Scope, f: URLSearchParams) {
+  if (field(f, 'action') === 'preview') {
+    fields(f, 'option', 'effectiveFrom', 'dependsOn');
+    const option = choices(store, s).find((o) => o.token === field(f, 'option'));
+    valid(option, 'source', 409);
+    return parseDraft(
+      JSON.stringify({ ...option.draft, effectiveFrom: field(f, 'effectiveFrom'), dependsOn: f.getAll('dependsOn') })
+    );
+  }
+  fields(f, 'manifest', ...(field(f, 'action') === 'submit' ? ['operation', 'stamp'] : []));
+  return parseDraft(field(f, 'manifest'));
+}
+
+export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
+  for (const surface of ['management', 'admin'] as const) {
+    const app = surface === 'management' ? management : admin;
+    app.get('/sources', (c) => {
+      const user = account(c, store, surface);
+      check(store.config.monitoring, 403);
+      const id = c.req.query('id');
+      if (!id) return list(c, store, user);
+      return c.html(view(c, store, user, sourceScope(store, id, user)));
+    });
+    app.post('/sources', async (c) => {
+      const f = await body(c, 200 * 1024);
+      const user = account(c, store, surface, f),
+        id = field(f, 'id'),
+        tr = t(c);
+      const s = sourceScope(store, id, user);
+      try {
+        const action = field(f, 'action');
+        if (surface === 'admin') {
+          check(action === 'approve', 403);
+          fields(f, 'job', 'operation', 'stamp');
+          approveSource(store, user, id, field(f, 'job'), field(f, 'operation'), field(f, 'stamp'));
+        } else {
+          check(['submit', 'preview', 'import'].includes(action), 403);
+          const d = draft(store, s, f);
+          check(d.pageId === id && d.binding === s.binding, 403);
+          if (action === 'submit') submitSource(store, user, d, field(f, 'operation'), field(f, 'stamp'));
+          else {
+            const { html, stamp } = diff(store, s, d, tr);
+            const confirm = form(
+              c,
+              '/sources',
+              hidden('id', id) +
+                hidden('manifest', JSON.stringify(d)) +
+                hidden('operation', randomToken(18)) +
+                hidden('stamp', stamp) +
+                button(tr('Submit for offline testing', 'Çevrimdışı test için gönder'), 'submit'),
+              user
+            );
+            return c.html(
+              page(
+                c,
+                surface,
+                tr('Source preview', 'Kaynak önizlemesi'),
+                `<p>${esc(s.r.host)} · ${tr('No changes saved', 'Değişiklik kaydedilmedi')}</p>` +
+                  html +
+                  confirm +
+                  link(c, path(id), tr('Cancel', 'İptal')),
+                user
+              )
+            );
+          }
+        }
+        return c.redirect(url(c, path(id)), 303);
+      } catch (error) {
+        if (!(error instanceof AppError) || ![400, 409, 422].includes(error.status)) throw error;
+        const msg =
+          error.status === 409
+            ? tr('Review the latest version, capacity and proof.', 'Son sürümü, kapasiteyi ve kanıtı kontrol edin.')
+            : tr('Check this field and the approved example.', 'Bu alanı ve onaylı örneği kontrol edin.');
+        const alert = `<p role="alert" tabindex="-1" autofocus>${msg} · ${esc(String(error.detail?.path ?? 'manifest'))}</p>`;
+        return c.html(view(c, store, user, s, alert, f), error.status as 400 | 409 | 422);
+      }
+    });
+  }
+}

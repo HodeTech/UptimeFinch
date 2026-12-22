@@ -1,3 +1,5 @@
+import { observeCase, alertWork } from '../src/release/monitoring/cases.ts';
+import { identity, services } from '../src/release/identity.ts';
 import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { runDelivery } from '../src/release/subscribers/worker.ts';
@@ -19,6 +21,7 @@ const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrom
 accessSync(executablePath, constants.X_OK);
 const staff = {
   email: 'alice@example.test',
+  monitorDomains: ['example.com'],
   name: 'Alice',
   factor: generateTotpSecret(),
   roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
@@ -471,6 +474,28 @@ try {
         assert.equal(await page.locator('button[value=approve]').count(), 0);
         await submit('/logout');
         continue;
+      }
+      const activePage=store.db.get<{id:string}>("SELECT id FROM pages WHERE state='active'")!.id;
+      const scope={page:activePage,binding:identity(store,activePage).binding,key:services(store,activePage)[0]!.publicKey};
+      const source={kind:'traffic' as const,series:'checkout',targetRevision:'marker-one',producer:'gateway',region:'all' as const};
+      const target={...scope,source,map:'map-one',release:'build-one',marker:'ready',owner:'team'};
+      store.config.monitoring={targets:[{...target,expires:store.now+86400000}],grants:[]};
+      const slot=Math.floor(store.now/60000)*60000-120000;
+      const result={display:'degraded' as const,recoveryChecks:0 as const,latched:true,lastEvidenceAt:slot+60000,inheritedEvidenceAt:null,configurationChanged:false,
+        raw:{state:'degraded' as const,ownState:'degraded' as const,manual:false,inherited:false,inheritedFailure:false,
+          inheritedFrom:[],missingRegions:[],failedRegions:[],validVotes:0,evidenceAt:slot+60000}};
+      store.db.transaction(()=>observeCase(store,{...target,from:slot,to:null,dependsOn:[],revision:'first'},slot,result));
+      assert.equal(alertWork(store),'delivered');
+      for(const locale of ['en','tr']){
+        for(const route of ['/sources?id='+activePage,'/cases?id=1']){
+          await page.goto(origins.admin+route+'&lang='+locale);
+          assert.equal(await page.locator('[role=alert]').count(),0);
+          if(route.startsWith('/cases'))await page.locator('main details').evaluateAll(nodes=>nodes.forEach(node=>node.setAttribute('open','')));
+          await layout();await accessibility();
+        }
+        await page.goto(origins.management+'/sources?id='+activePage+'&lang='+locale);
+        await page.locator('main select[name=option]').waitFor({state:'attached'});
+        await layout();await accessibility();
       }
       monitor.sample(gauges(store));
       for (const route of ['/customers', '/promotions', '/diagnostics']) {

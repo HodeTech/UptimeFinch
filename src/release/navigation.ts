@@ -9,6 +9,8 @@ const paths = {
   '/customers': 'M2 21h20M5 21V3h10v18M15 9h4v12M9 8h2M9 12h2M9 16h2',
   '/inbox': 'M3 5h18v14H3zM3 6l9 7 9-7',
   '/promotions': 'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M9 15l6-6 M9 9h.1 M15 15h.1',
+  '/sources': 'M3 5h18v14H3z M6 12h3l2-4 3 8 2-4h2',
+  '/cases': 'M4 4h16v16H4z M8 9h8 M8 14h5',
   '/diagnostics': 'M2 12h5l3-9 4 18 3-9h5',
 };
 export type Route = keyof typeof paths;
@@ -19,6 +21,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   const routes: Destination[] = [{ path: '/', label: tr('Overview', 'Genel bakış') }];
   if (user.portal === 'management') {
     if (user.scope) routes.push({ path: '/setup', label: tr('New page', 'Yeni sayfa') });
+    if (user.scope && user.monitored) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
     routes.push({ path: '/help', label: tr('Guide', 'Rehber') });
     return routes;
   }
@@ -28,6 +31,8 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
     routes.push({ path: '/inbox', label: tr('Inquiries', 'İletişim kutusu') });
   if (has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });
   if (has('promotions')) routes.push({ path: '/promotions', label: tr('Promotions', 'Kampanyalar') });
+  if (user.monitored && has('review')) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
+  if (user.monitored && has('operations')) routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
   if (has('operations') && diagnostics)
     routes.push({ path: '/diagnostics', label: tr('Service health', 'Sistem sağlığı') });
   return routes;

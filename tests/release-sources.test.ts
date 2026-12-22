@@ -1,0 +1,378 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { release } from './support/release.ts';
+import { seedMonitor } from './support/monitors.ts';
+
+test('owner can open a source dashboard only for an approved page', async (t) => {
+  const { store, signIn } = release(t);
+  const user = await signIn('management', 'owner@one.test');
+  seedMonitor(store, user.principal);
+  assert.equal((await user.get('/sources?id=p')).status, 200);
+  const other = await signIn('management', 'other@one.test');
+  assert.equal((await other.get('/sources?id=p')).status, 403);
+});
+
+import { minute } from '../src/release/core.ts';
+import { sha256Hex } from '../src/lib/crypto.ts';
+import { formatUtc } from '../src/domain/time.ts';
+import {
+  currentTarget,
+  registrations,
+  sourceWork,
+  validateSources,
+  validateTargets,
+  type SourceJob,
+} from '../src/release/monitoring/sources.ts';
+import type { Draft } from '../src/release/monitoring/sources-policy.ts';
+import type { Registration, TargetPolicy } from '../src/release/monitoring/types.ts';
+
+function probe(name: string): Registration['source'] {
+  return {
+    kind: 'probe',
+    series: 'series-' + name,
+    url: 'https://api.example.com/ready/' + name,
+    targetRevision: 'rev-' + name,
+    producers: { a: 'west-' + name, b: 'east-' + name },
+  };
+}
+function traffic(name: string): Registration['source'] {
+  return {
+    kind: 'traffic',
+    series: 'series-' + name,
+    producer: 'exporter',
+    targetRevision: 'rev-' + name,
+    region: 'all',
+  };
+}
+
+async function rehearsal(t: Parameters<typeof release>[0]) {
+  const f = release(t),
+    { store, signIn } = f;
+  const owner = await signIn('management', 'owner@one.test');
+  f.staff[1]!.monitorDomains = ['example.com'];
+  const reviewer = await signIn('admin', 'bo@two.test');
+  const seed = seedMonitor(store, owner.principal, {
+    plan: 'launch',
+    services: ['Web', 'API', 'Portal', 'Chat', 'Mail', 'Voice', 'Media'],
+  });
+  const { keys, page, binding } = seed,
+    config = store.config.monitoring!;
+  const from = store.now + 2 * minute;
+  function propose(index: number, source: Registration['source'], expectedVersion = 0): Draft {
+    const key = keys[index]!,
+      map = 'map-seven',
+      release = 'build-nine';
+    const target: TargetPolicy = {
+      key,
+      page,
+      binding,
+      map,
+      release,
+      source,
+      owner: 'platform',
+      marker: 'ready',
+      expires: from + minute,
+    };
+    config.targets.push(target);
+    const writers = source.kind === 'probe' ? Object.entries(source.producers) : [[source.region, source.producer]];
+    for (const [region, producer] of writers) {
+      const grant = config.grants.find((g) => g.producer === producer);
+      if (grant) grant.series.push(source.series);
+      else
+        config.grants.push({
+          page,
+          binding,
+          audience: 'ingest.uptimefinch.com',
+          series: [source.series],
+          producer: producer!,
+          from: store.now,
+          expires: from + minute,
+          digest: sha256Hex('bearer/' + producer),
+          certificate: sha256Hex('cert/' + producer),
+        });
+      (config.diagnostics ??= []).push({
+        key,
+        page,
+        binding,
+        region: region as 'a' | 'b' | 'all',
+        targetRevision: source.targetRevision,
+        marker: target.marker,
+        durationMs: 500,
+        bytes: 40,
+      });
+    }
+    return {
+      version: '1.0',
+      pageId: page,
+      binding,
+      serviceId: key,
+      expectedVersion,
+      effectiveFrom: formatUtc(from),
+      map,
+      release,
+      source,
+      dependsOn: [],
+    };
+  }
+  const preview = (d: Draft | string) =>
+    owner.post('/sources', { id: page, action: 'import', manifest: typeof d === 'string' ? d : JSON.stringify(d) });
+  const latest = (d: Draft) =>
+    store.db.get<SourceJob>('SELECT * FROM source_draft WHERE key=? ORDER BY version DESC LIMIT 1', [d.serviceId])!;
+  const submit = async (d: Draft) => {
+    const result = await preview(d);
+    assert.equal(result.status, 200);
+    const submitFields = hidden(await result.text(), 'submit');
+    assert.equal((await owner.post('/sources', submitFields)).status, 303);
+    return submitFields;
+  };
+  const approve = async (d: Draft) => {
+    const id = latest(d).id;
+    const v = await reviewer.get('/sources?id=p');
+    assert.equal(v.status, 200);
+    const approval = hidden(await v.text(), 'approve', id);
+    assert.equal((await reviewer.post('/sources', approval)).status, 303);
+    return approval;
+  };
+  return { ...f, ...seed, owner, reviewer, config, propose, from, preview, submit, approve, latest };
+}
+function hidden(html: string, action: string, id = ''): Record<string, string> {
+  const f = html.match(/<form .*?<\/form>/gsu)?.find((x) => x.includes('value="' + action + '"') && x.includes(id));
+  assert.ok(f, action + ' form');
+  return {
+    action,
+    ...Object.fromEntries(
+      [...f.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/gu)].map((m) => [
+        m[1],
+        m[2]!.replaceAll('&quot;', '"'),
+      ])
+    ),
+  };
+}
+
+test('guided and JSON previews agree. At full capacity cut over producers exactly at T without touching public state', async (t) => {
+  const {
+    store,
+    advance,
+    config,
+    owner,
+    reviewer,
+    keys,
+    register,
+    propose,
+    from,
+    preview,
+    approve,
+    latest,
+    page,
+    binding,
+  } = await rehearsal(t);
+  const prior = register(probe('old'));
+  register(probe('beta'), { key: keys[1] });
+  register(probe('gamma'), { key: keys[2] });
+  const d = propose(0, probe('next'));
+  validateTargets(config);
+  const before = store.db.all('SELECT * FROM pages');
+  const screen = await (await owner.get('/sources?id=p&lang=tr')).text();
+  assert.match(screen, /Ölçüm kaynakları/u);
+  const option = screen.match(/<option value="([a-f0-9]+)"[^>]*>Web · HTTPS · a \+ b · series-next/u)![1]!;
+  const guided = await owner.post('/sources', { action: 'preview', id: page, option, effectiveFrom: d.effectiveFrom });
+  assert.equal(guided.status, 200);
+  const form = hidden(await guided.text(), 'submit');
+  const json = await (await preview(d)).text();
+  assert.match(json, /3\/3 \(0\)/u);
+  assert.equal(form.stamp, hidden(json, 'submit').stamp);
+  assert.equal(latest(d), undefined);
+  assert.deepEqual(store.db.all('SELECT * FROM pages'), before);
+  for (let attempt = 0; attempt < 2; attempt++) assert.equal((await owner.post('/sources', form)).status, 303);
+  assert.equal(latest(d).state, 'queued');
+  assert.equal((await owner.post('/sources', { ...form, stamp: 'stale' })).status, 409);
+  assert.equal(sourceWork(store), 'passed');
+  assert.equal(sourceWork(store), 'idle');
+  assert.equal(latest(d).expires, store.now + 10 * minute);
+  const approval = await approve(d);
+  assert.equal((await reviewer.post('/sources', approval)).status, 303);
+  assert.equal(latest(d).state, 'approved');
+  assert.equal(sourceWork(store), 'idle');
+  advance(2 * minute);
+  assert.equal(currentTarget(store, prior, from), false);
+  assert.equal(currentTarget(store, prior, from - 1), true);
+  assert.equal(sourceWork(store), 'active');
+  const beforeT = registrations(store, page, binding, from - 1).find((x) => x.key === keys[0])!;
+  assert.deepEqual(beforeT, { ...prior, to: from });
+  const active = registrations(store, page, binding, from);
+  assert.equal(active.length, 3);
+  const live = active.find((x) => x.key === keys[0])!;
+  assert.deepEqual(live.source, d.source);
+  assert.ok(currentTarget(store, live, from));
+  assert.equal(currentTarget(store, prior, from), false);
+  assert.equal(latest(d).state, 'active');
+  assert.deepEqual(store.db.all('SELECT * FROM pages'), before);
+  for (const table of ['observation', 'usage_entry', 'publication_event', 'investigation'])
+    assert.equal(store.db.get('SELECT 1 FROM ' + table), undefined);
+  validateSources(store.db.raw);
+  config.targets.at(-1)!.marker = 'changed';
+  assert.equal(currentTarget(store, live), false);
+  store.db.run("UPDATE source_registration SET series='invalid' WHERE ends IS NOT NULL");
+  assert.throws(() => validateSources(store.db.raw));
+});
+
+test('two simultaneous additions to a Launch page with two targets leave one on hold', async (t) => {
+  const { store, register, keys, propose, submit, approve, advance, page, binding } = await rehearsal(t);
+  register(probe('one'));
+  register(probe('two'), { key: keys[1] });
+  const requests = [propose(2, probe('three')), propose(3, probe('four'))];
+  await Promise.all(requests.map(submit));
+  for (const _ of requests) assert.equal(sourceWork(store), 'passed');
+  await Promise.all(requests.map(approve));
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'active');
+  assert.equal(sourceWork(store), 'held');
+  assert.equal(registrations(store, page, binding, store.now).length, 3);
+  assert.equal(sourceWork(store), 'idle');
+});
+
+test('target edits supersede evidence and deny stale approvals and withdrawn staff', async (t) => {
+  const { store, staff, owner, reviewer, propose, submit, latest, approve, advance } = await rehearsal(t);
+  const one = propose(0, probe('old'));
+  await submit(one);
+  assert.equal(sourceWork(store), 'passed');
+  const stale = hidden(await (await reviewer.get('/sources?id=p')).text(), 'approve');
+  const two = propose(0, probe('edited'), 1);
+  await submit(two);
+  assert.equal(latest(two).tested, null);
+  assert.equal((await reviewer.post('/sources', stale)).status, 409);
+  assert.equal((await owner.post('/sources', stale)).status, 403);
+  assert.equal(sourceWork(store), 'passed');
+  const approval = await approve(two);
+  staff[1]!.monitorDomains = [];
+  assert.equal((await reviewer.post('/sources', approval)).status, 403);
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'held');
+  assert.equal(store.db.get('SELECT 1 FROM source_registration'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM m1_cursor'), undefined);
+});
+
+test('stale credentials, policy drift, absent diagnostics and wrong markers cannot establish evidence', async (t) => {
+  const { store, config, propose, submit, approve, advance, latest } = await rehearsal(t);
+  const a = propose(0, probe('one')),
+    b = propose(1, traffic('two')),
+    c = propose(2, traffic('three')),
+    d = propose(3, probe('four'));
+  await submit(a);
+  config.diagnostics![0]!.marker = 'wrong';
+  assert.equal(sourceWork(store), 'failed');
+  assert.equal(latest(a).result, 'mismatch');
+  await submit(b);
+  config.diagnostics!.splice(2, 1);
+  assert.equal(sourceWork(store), 'failed');
+  assert.equal(latest(b).result, 'unavailable');
+  for (const request of [c, d]) {
+    await submit(request);
+    assert.equal(sourceWork(store), 'passed');
+    await approve(request);
+  }
+  config.grants.find((g) => g.producer === 'exporter')!.revoked = store.now;
+  config.targets[3]!.expires = store.now + minute;
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'held');
+  assert.equal(sourceWork(store), 'held');
+  assert.equal(store.db.get('SELECT 1 FROM source_registration'), undefined);
+});
+test('strict import, endpoint scope, duplicate keys, inactive dependencies and stale credentials', async (t) => {
+  const { store, propose, preview, keys, config, staff, signIn, owner } = await rehearsal(t);
+  const d = propose(0, probe('safe'));
+  for (const [payload, status] of [
+    [JSON.stringify(d).replace('"source":', '"so\\u0075rce":{},"source":'), 400],
+    ['{', 400],
+    [JSON.stringify(d).padEnd(65537), 413],
+    [{ ...d, extra: 'field' }, 422],
+    [{ ...d, version: '1.1' }, 422],
+    [{ ...d, binding: 9 }, 403],
+    [{ ...d, pageId: 'foreign' }, 403],
+    [{ ...d, expectedVersion: 1 }, 409],
+    [{ ...d, dependsOn: [keys[0]] }, 422],
+    [{ ...d, dependsOn: [keys[1]] }, 422],
+    [{ ...d, dependsOn: [keys[1], keys[1]] }, 422],
+    [{ ...d, serviceId: 'retired' }, 422],
+    [{ ...d, effectiveFrom: '2026-12-21T00:00:01Z' }, 422],
+    [{ ...d, effectiveFrom: formatUtc(store.now) }, 409],
+    ...[
+      'http://api.example.com',
+      'https://status.example.com/',
+      'https://127.0.0.1/',
+      'https://a.example:1234/',
+      'https://api.example.com/outside',
+      'https://api.example.com/?private=never-echo',
+    ].map((url) => [{ ...d, source: { ...d.source, url } }, 422]),
+  ]) {
+    const result = await preview(payload as Draft);
+    assert.equal(result.status, status);
+    assert.doesNotMatch(await result.text(), /never-echo/u);
+  }
+  assert.equal((await preview(JSON.stringify(d).padEnd(65536))).status, 200);
+  assert.equal(
+    (await owner.post('/sources', { id: 'p', action: 'import', manifest: JSON.stringify(d), csrf: 'bad' })).status,
+    403
+  );
+  staff[0]!.monitorDomains = ['other.test'];
+  const wrong = await signIn('admin', 'alice@one.test');
+  assert.equal((await wrong.get('/sources?id=p')).status, 403);
+  assert.doesNotMatch(await (await wrong.get('/sources')).text(), /status.example.com/u);
+  assert.equal(store.db.get('SELECT 1 FROM source_draft'), undefined);
+  config.targets.push(config.targets[0]!);
+  assert.throws(() => validateTargets(config));
+});
+
+test('manual cutover closes the old interval, retains history, and rejects an occupied live slot', async (t) => {
+  const { store, register, keys, from, page, binding, submit, approve, advance } = await rehearsal(t);
+  register(probe('first'));
+  const prior = register(probe('second'), { key: keys[1] });
+  for (const key of keys.slice(0, 2)) {
+    const manual: Draft = {
+      version: '1.0',
+      pageId: page,
+      binding,
+      serviceId: key,
+      source: { kind: 'manual' },
+      expectedVersion: 0,
+      map: 'manual',
+      release: 'manual',
+      dependsOn: [],
+      effectiveFrom: formatUtc(from),
+    };
+    await submit(manual);
+    assert.equal(sourceWork(store), 'passed');
+    await approve(manual);
+  }
+  store.db.run(
+    `INSERT INTO observer_run(page,binding,series,slot,region,registration,producer,heartbeat,started)
+  VALUES(?,?,?,?,'a',?,'west-second',?,?)`,
+    [page, binding, prior.source.series, from, prior.revision, from, from]
+  );
+  advance(2 * minute);
+  assert.deepEqual([sourceWork(store), sourceWork(store)].sort(), ['active', 'held']);
+  assert.deepEqual(registrations(store, page, binding, from), [prior]);
+  assert.equal(registrations(store, page, binding, from - 1).length, 2);
+  validateSources(store.db.raw);
+});
+
+test('aggregate capacity, dependency closure and suspended authority survive independent changes', async (t) => {
+  const { store, register, keys, propose, preview, binding, page, advance } = await rehearsal(t);
+  const regs = keys.slice(0, 5).map((key, index) => register(traffic('n' + index), { key }));
+  const full = await preview(propose(5, traffic('extra')));
+  assert.equal(full.status, 409);
+  assert.match(await full.text(), /source.quota/u);
+  const first = regs[0]!;
+  assert.equal(currentTarget(store, first, store.now), true);
+  advance(minute);
+  store.db.run('UPDATE service SET retiredAt=? WHERE page=? AND publicKey=?', [store.now, page, first.key]);
+  assert.equal(currentTarget(store, first, store.now), false);
+  assert.equal(registrations(store, page, binding, store.now).length, 4);
+  assert.equal(registrations(store, page, binding, store.now - minute).length, 5);
+  const d = propose(5, traffic('fresh'));
+  assert.equal((await preview({ ...d, dependsOn: [first.key] })).status, 422);
+  assert.equal((await preview({ ...d, dependsOn: [regs[1]!.key] })).status, 200);
+  store.db.run("UPDATE pages SET proof='replacement'");
+  assert.equal(currentTarget(store, regs[1]!, store.now), false);
+  assert.equal((await preview(d)).status, 403);
+});
