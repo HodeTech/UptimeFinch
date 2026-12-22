@@ -4,6 +4,17 @@
 
 **Through 22 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
+## Phase 03 · 22 December 2026
+
+**Complete locally on `development` · F03-01 through F03-05.** [Scope, reviews, observed checks and reversal](../evidence/phase03-publishing.md) · [ADR-17](../decisions/17-branding-and-editorial.md). PR review pending.
+
+| Tasks | Observed outcome | Implementation and review fixes |
+| --- | --- | --- |
+| F03-01, F03-02 | Owners can preview, apply and reverse scoped branding. Language changes require reviewed copy and preserve the subscriber's choice. | `aa84971` → `7c17677` → `ac3084f` |
+| F03-03, F03-04, F03-05 | Visitors can follow one report across updates. Operators can review multilingual templates and publish scheduled work through a late restart. | `a437593` → `baf1bdc` → `adb5fab` |
+
+Customer dispatch, live qualification and activation remain held. Continue with [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) after review.
+
 ## Phase 02 · 22 December 2026
 
 **Complete · F02-01 through F02-06.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged `bdd9319` into Master at `3352ff8`. [Two review rounds per delivery](../evidence/phase02-monitoring.md#scope-and-reviews) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). The table identifies the original reviewed deliveries.

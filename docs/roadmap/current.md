@@ -6,7 +6,9 @@
 
 **Phase 02 · Complete and merged.** [Both deliveries](../evidence/phase02-monitoring.md#scope-and-reviews) passed two review rounds each. All 21 PR threads are resolved. The PR passed validation and its quality gate. The [Master checks](../evidence/pr-4-remediation.md#merge-and-verification) remain blocked. Live observation, named consumer acceptance and public uptime percentages still require separate evidence.
 
-**In progress · F03-03–05 · Communications · 22 December 2026 UTC · `ac3084f`.** The appearance and language delivery passed two local reviews, 505 tests and the packaged rehearsal. [Maintain one incident timeline](phase03-branding-and-publishing.md#f03-03--maintain-a-multi-service-incident-timeline), bind approvals to reviewed translations and verify rescheduling through a late restart per [ADR-17](../decisions/17-branding-and-editorial.md).
+**Phase 03 · Complete locally on `development` · `adb5fab`.** [Two deliveries and four reviews](../evidence/phase03-publishing.md) cover branding, language changes, report timelines, approval and scheduled maintenance. Review the PR before merging. Keep the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) and hosted decision separate.
+
+**Next engineering item · [F04-01 · Separate customer and workforce identity](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) · Identity · Planned.** Review issuer boundaries, account migration and recovery. Verify that neither realm accepts the other's sessions.
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
@@ -21,13 +23,13 @@
 
 ## Delivery phases
 
-**11 of 40 engineering items complete and merged, 29 remaining.** Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
+**16 of 40 engineering items implemented, 24 remaining.** Master contains 11. Five await PR review on `development`. Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
 | [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Complete and merged](../evidence/pr-3-remediation.md#merge-and-verification). Real dispatch held. |
 | [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 6/6 | [Complete and merged](../evidence/pr-4-remediation.md#merge-and-verification). Hosted observation and named consumer acceptance remain open. |
-| [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 0/5 | **In progress.** Logos, themes, templates, publication approval and timed maintenance. |
+| [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 5/5 | [Complete locally](../evidence/phase03-publishing.md). PR review pending. |
 | [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | Planned. Signup, activation, invitations, SSO, private pages, licenses, support and exit. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 0/5 | Planned. Catalog, sponsor and payment lifecycle with controlled transport. Seller and processor inputs pending. |
 | [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | Planned. Start comparisons early. External acceptance held pending evidence and authority. |
@@ -120,7 +122,7 @@ Each phase distinguishes the installed release, reference implementations and pr
 
 ### Migration and rollback sequence
 
-1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) includes [v6 subscriptions](../../src/release/subscribers/schema.ts), v7 monitoring, [v8 public history](../../src/release/reader-data/archive-schema.ts) and v9 [monitoring](../../src/release/monitoring/review-schema.ts) and [publication continuity](../../src/release/reader-data/review-schema.ts). The independent [withdrawal journal](../../src/release/subscribers/journal.ts) has its own v3 migration and fingerprint. Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
+1. Record the deployed fingerprint and reproducible counts by scope. The [migration list](../../src/release/core.ts) includes [v6 subscriptions](../../src/release/subscribers/schema.ts), v7 monitoring, [v8 public history](../../src/release/reader-data/archive-schema.ts) and v9 [monitoring](../../src/release/monitoring/review-schema.ts) and [publication continuity](../../src/release/reader-data/review-schema.ts). [Appearance and publishing](../architecture/data.md#release-store--phase-03) add v10 and v11 on `development`. The independent [withdrawal journal](../../src/release/subscribers/journal.ts) advances from v3 to v4 with a separate compatibility check. Append migrations. Preserve historical names, SQL and order. Document new indexes, expected cardinality, data owner and retention. Rehearse empty, populated and interrupted upgrades.
 2. Change [restore validation](../../src/release/validate.ts), [archive](../../infra/release/archive.py), [snapshot](../../infra/release/snapshot.py) and [recovery](../../infra/release/recover.py) checks with the new schema and file inventory. Test supported older snapshots in isolation. Reject unknown versions and unverified mappings. Stop on unmatched counts, conflicts or unresolved ownership.
 3. Prepare compatible readers and validators first. Backfill in resumable batches with effects disabled. Compare projected and stored results for two tenants. Enable one reviewed scope, check actual readback and recovery, then widen deliberately. The [package](../../scripts/package-release.mjs) builds writer, reader, independent withdrawal process and offline validator separately. Preserve the journal independently of platform checkpoints. The build isolates the entry points and excludes tests, fixtures, scripts and `src/journey` dependencies.
 4. On mismatch stop the affected commands and workers. Before the first new write use only a build compatible with the actual schema. Afterwards prefer a compatible corrective build. Restore in quarantine if needed and reconcile later writes, withdrawals, revocations and external receipts before resumption. Record the last safe generation and independent release decision.

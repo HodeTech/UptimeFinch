@@ -40,6 +40,12 @@ Set the public stage to investigating for an uncertain impact report. Only a con
 
 A publisher may emphasize **reported impact** independently with a reason and a UTC expiry up to 60 minutes from approval. Renewal requires fresh evidence and an audited revision. Always show observations alongside, never override a down measurement to green. Expiry removes the emphasis, retains the report and marks missed updates overdue. Close a report with known impact, duration, remaining uncertainty and follow-up. Optional reviewed post-incident analysis attaches as a later dated revision.
 
+### Local review and expiry
+
+[Phase 03](../evidence/phase03-publishing.md) binds every private revision to its author, scope, page claim, locale and plan. Saving edits invalidates approval. The 15-minute review deadline starts on submission. A rejection or return requires a new draft before another vote. Reopening is allowed within 30 minutes of resolution on the same service set. Later or unrelated incidents require a new report. An analysis follows resolution without restarting that clock.
+
+An expired emphasis may be kept as history or cleared in a silent correction. Historical next-update promises never create an overdue warning on a later resolution. An ongoing incident can share its service with another incident or a maintenance window. The [reader](public-updates.md) keeps each report separate from measured state.
+
 ## Planned maintenance
 
 Draft → scheduled with aligned UTC begin and end, affected keys and expected action → active at begin → awaiting verification at end → completed after responder check and publisher approval. Cancel before start with explanation. Extend by approved revision before end or publish late work as a specific update. Unexpected harm opens a separate incident. A late scheduler uses the recorded interval for the banner and flags late notices. Never send an obsolete start after end.

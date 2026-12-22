@@ -8,7 +8,7 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 **Master · 22 December 2026 UTC.** [PR 4 merged at `3352ff8`](docs/evidence/pr-4-remediation.md#merge-and-verification). The package now includes source approval, two synthetic observers, M1 measurements, private investigations, history and [public polling](docs/reference/public-updates.md) alongside [visitor subscriptions](docs/evidence/pr-3-remediation.md#merge-and-verification).
 
-**Next · [F03-01 · Customer branding](docs/roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding).** The PR checks and local merge rehearsal passed. Master validation and analysis remain blocked. The last recorded private CX33 installation remains `87787ee`. Live observation and named consumer acceptance are pending.
+**Development · 22 December 2026 UTC.** [Phase 03](docs/evidence/phase03-publishing.md) adds page branding, language controls, reviewed incident timelines and scheduled maintenance. Both deliveries passed two local reviews. PR review is next. [F04-01 · Customer and workforce identity](docs/roadmap/phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) starts the next engineering phase. Master validation and analysis remain blocked. The last recorded private CX33 installation remains `87787ee`.
 
 **CX33 pilot.** [Implementation and review log](docs/evidence/master-release.md) · [Deployment and Relavium onboarding](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). Subscriber delivery is disabled by default. See the [acceptance register](docs/roadmap/current.md#acceptance-register) before promotion.
 

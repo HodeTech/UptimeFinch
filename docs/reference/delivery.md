@@ -22,6 +22,12 @@ Every message identifies product, incident, stage, time, public link, preference
 
 Use a separately verified sending domain, provider authentication records, no attachments and a bounded plain-text alternative. Isolate staging with a local sink and no production permission. Set delivery pace below approved rolling daily and per-second quotas. Preserve unsubscribe capacity during spikes. A public feed is a second-product option for polling published revisions. Defer outbound webhooks and chat until destination proof, replay protection, recipient scope, rate limits and channel-specific revocation are tested. Internal responder alerts need their own independent channel.
 
+### Reviewed publication cutoff
+
+For [reviewed reports](../decisions/17-branding-and-editorial.md), save the latest allocated publication sequence with every preference revision. A participant must already match at publication approval and must retain consent until handoff. Also require the first verified public receipt. The earlier simple-publisher contract continues to use visibility. For example, a visitor confirming after approval and before reader verification may receive a later update. The approved message and any preauthorized start for that same schedule exclude this visitor.
+
+Preview a conservative recipient count. An in-flight earlier handoff can contribute to the estimate for a correction or closure. Actual inheritance requires acceptance and uninterrupted consent on an originally matched service. Routine progress uses its own current scope. The rendered service list reflects the new approved scope. A changed message identity, revoked publisher, obsolete window or superseded body stops that send. The message preview omits personal links. See [tests of delayed outcomes](../../tests/release-editorial.test.ts) and [recovery](../runbooks/incident.md#reviewed-publishing-in-the-local-package).
+
 ## Release package
 
 [ADR-15](../decisions/15-subscriber-delivery.md) · [Observed local results](../evidence/phase01-subscriptions.md) · [Delivery recovery](../runbooks/delivery.md#packaged-recovery)

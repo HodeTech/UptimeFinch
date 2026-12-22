@@ -19,6 +19,15 @@ The document review identified a conflict with the earlier English-first proposa
 
 Use a current-host lookup for each logo request. Keep originals out of storage and use the existing 4 MiB root budget. Replacing a logo retires its old URL. Keep rollback data private. Limit multipart requests to 1 MiB plus 32 KiB framing on the dedicated management route. Only the owner can save a preview or apply it. Separate simultaneous report heads from the latest service state. A completed maintenance window cannot resolve an incident.
 
+## Decisions after local review
+
+The [two local deliveries](../evidence/phase03-publishing.md) finished on `development` at `adb5fab`. The decision remains proposed for PR review. Release authority stays with the owner.
+
+- Review expires 15 minutes after submission. Each substantive edit needs a fresh revision. A change to the displayed identity or catalog invalidates the preview. The approval freezes the resolved notification choice even when the author chose stage defaults.
+- The reviewed recipient set is an upper bound at allocation. Enforce continuity of consent until handoff. Keep the earlier visibility rule for the existing simple publisher. A scheduled start inherits the approved window's cutoff. Only corrections and closure may inherit an earlier direct match.
+- A reader switch can install multiple approved versions of one report. Record the verified versions separately from the single eligible delivery head. After interruption, recover visibility only from the matching, validated root and timeline files. Missing authority prevents a new exposure. A new authorized review can replace a held head.
+- The independent journal needs the private workflow ID to recognize a restored draft from before the public anchor existed. Keep the ID opaque and the journal free of report copy. The [new fingerprint](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) requires a separately qualified transition.
+
 ## Compatibility and reversal
 
 Keep existing commands, claim-bound report links, v1 status and update replay compatible. Check status limits separately from HTML. Preserve older readers for fixtures. Install a compatible reader first, then the writer and scheduler. Exercise fresh and populated upgrades, two unrelated tenants, stale approvals, replay, withdrawal, recovery and a late clock. Use bounded history and keep sensitive data out of links, diagnostics and public copies. Invalidate old copies on withdrawal and retain independent restrictions through restore.

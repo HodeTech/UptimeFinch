@@ -90,7 +90,7 @@ The example illustrates a two-failure scenario distinct from the private traffic
 
 ## Editorial command
 
-Staff-only `POST /v1/pages/{page}/updates` with independent authenticated session, origin and anti-forgery checks, `If-Match` for the **editorial** version and a unique idempotency key per intent. A background observation cannot change the editorial version. Require a scoped publisher for public transitions. Responders may draft privately. Example after preview approval:
+The [release route](../../src/release/editorial/api.ts) accepts `POST /v1/pages/{page}/updates` on the Management Portal with an independent authenticated session, matching Origin, `X-CSRF-Token`, `Content-Type: application/json` and no content encoding. Use the quoted decimal `If-Match` for this report's **editorial** version (initially `"0"`) and a new lowercase opaque `Idempotency-Key` per intent. A background observation cannot change the editorial version. Require a scoped publisher for public transitions. Responders may draft privately. Example after preview approval:
 
 ```json
 {
@@ -103,7 +103,9 @@ Staff-only `POST /v1/pages/{page}/updates` with independent authenticated sessio
 
 All fields required. Action is `draft`, `publish`, `correct` or `translate`. One page-scoped report or maintenance ID, stage per lifecycle, distinct active keys, plain text, locale, explicit notify boolean, reason from `confirmed-impact`, `uncertain-impact`, `progress`, `recovery`, `correction` or `maintenance` and next UTC update (null for terminal or scheduled states). Corrections and translations require `sourceRevision`. Scheduling requires `begins` and `ends`. Optional override adds `impact` (M1 state) and `until` per lifecycle. Server sets author, time, revision and audience evidence. No HTML or arbitrary URLs. Reject drafts or translation-only commands requesting delivery.
 
-Return 201 with report, immutable revision and `pending` projection state. Repeat identical intent returns original result before version comparison after reauthorization. A saved draft returns 201 with `private` state and never requests projection. Stale editor gets 412, reload and explicitly reconcile. Private command receipts retained 90 days, never replay an older command automatically. Delivery waits for publication confirmation. Subscription and unsubscribe forms use separate [consent rules](delivery.md), with no public list endpoint.
+Keep each request within 8 KiB. A v1 draft supplies one language. Complete and review translations in the [private workflow](../runbooks/incident.md#reviewed-publishing-in-the-local-package). A public action must match an already reviewed candidate, including its service keys, localized text, timing and notification choice. Sending a different language cannot replace the approved set. A change to the reviewed decision requires another preview and vote.
+
+Return 201 with `report`, immutable `revision`, the next `editorialVersion` and `projection` set to `pending`. Repeat identical intent returns original result before version comparison after reauthorization. A saved draft returns 201 with `private` state and never requests projection. Stale editor gets 412, reload and explicitly reconcile. Private command receipts retained 90 days, never replay an older command automatically. Delivery waits for publication confirmation. Subscription and unsubscribe forms use separate [consent rules](delivery.md), with no public list endpoint.
 
 ## Failure and evolution
 

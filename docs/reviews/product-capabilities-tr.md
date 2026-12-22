@@ -2,6 +2,16 @@
 
 **22 Aralık 2026 · Master `3352ff8` · [PR #4 ve doğrulama sonuçları](../evidence/pr-4-remediation.md#merge-and-verification).** Faz 02’nin altı geliştirme işi Master dalına alındı. Ekipler iki bölgeden gelen ölçümleri, veri boşluklarını ve özel inceleme kayıtlarını görebiliyor. Ziyaretçiler hizmete ve tarihe göre geçmişi inceleyebiliyor. [Durum API’si ve güncelleme akışı](../reference/public-updates.md) sentetik verilerle sınandı. Canlı ölçüm, dış istemci kabulü ve sunucuya kurulum bekliyor.
 
+## Faz 03 · Development dalında yerel olarak doğrulanan özellikler
+
+[Beş iş iki adımda tamamlandı](../evidence/phase03-publishing.md). `adb5fab` sürümü PR incelemesini bekliyor. Aşağıdaki özellikler henüz Master’a veya özel kuruluma geçmedi.
+
+- Sayfa sahibi, logo ve renklerle birlikte hizmet gruplarını ve sırasını mobil ve masaüstünde önizleyebilir. Önceki görünüme dönebilir. Team aynı platformda ortak tema, Scale ayrıca sayfa bazlı görünüm sunar.
+- Ziyaretçi etkin diller arasında geçiş yapabilir. Ekibin eksik çevirileri tamamlaması gerekir. Dili kaldırılan abonenin yeni dil seçimi beklenir.
+- Birden fazla hizmeti etkileyen olay, düzeltme ve yeniden açılma sonrasında aynı bağlantıdan izlenebilir. Bildirilen etki, ölçülen süreyi değiştirmez.
+- Launch’ta yetkili yayıncı önizlemeyi onaylar. Team ve Scale’de şablon kullanılabilir ve yazardan farklı bir yayıncı inceleme yapar. Gönderim kararı, onaylanan metne ve alıcı kapsamına bağlıdır.
+- Planlı bakım ayrı görünür. Bitiş saati geldiğinde ekip sonucu doğrular. Gecikmiş bir başlangıç bildirimi gönderilmez. [Gerçek e-posta çalışmaları](../integrations/hodemail.md) beklemede.
+
 ## Faz 02 · Master paketinde doğrulanan özellikler
 
 | Alan | Sentetik verilerle doğrulanan kapsam |
@@ -80,11 +90,11 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-**Sıradaki iş [F03-01 · Müşteri markasını yayımlama](../roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding).** Logo ve renklerin önizlemesini, yetki sınırlarını ve güvenli geri dönüşü ele alacağız.
+**Sıradaki geliştirme [F04-01 · Müşteri ve çalışan kimliklerini ayırma](../roadmap/phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity).** Hesap taşıma, oturum ayrımı ve erişimi geri kazanma ilk doğrulama konuları.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
 2. **Ölçüm, arşiv ve süreklilik.** Faz 02 paketinde 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, planlı bakım takvimi ve bağımsız yedek yayın için ilgili fazların kabul koşulları sürüyor.
-3. **Ticari paket farkları.** Logo ve tema yönetimi, Team ve Scale için şablonlar ve yayın onayı, destek koşulları ve taşıma süreçlerini tamamla. Paket düşürme ve sınır aşımını da doğrula.
+3. **Ticari paket farkları.** Faz 03’teki marka ve yayın yetkilerini destek, taşıma ve ticari paket değişiklikleriyle birlikte doğrula.
 4. **Satış ve işletim kabulü.** Müşteri açılışını, yetkilendirmeyi, [ödeme akışını](../../src/journey/billing.ts), ücretsiz şirket içi hakları ve kesinti sonrası kurtarmayı gerçek sağlayıcılarla kanıtla. Relavium ve LearnStack için alan adı ve bildirim teslimini ayrı ayrı doğrula.
 
 [Önceki ticari hedefler](../product/commercialization.md) · [Açık kabul işleri](../roadmap/current.md#acceptance-register) · [İlk sunucu kararı](../decisions/14-cx33-release.md) · [İki inceleme turu ve yerel kanıtlar](../evidence/master-release.md)
