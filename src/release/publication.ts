@@ -189,7 +189,7 @@ export function messages(store: Store, id: string): Notice[] {
       `WITH latest AS MATERIALIZED (SELECT a.publicKey,s.notice
        FROM service a JOIN page_identity i USING(page) JOIN archive_state s USING(page,binding,publicKey)
        WHERE a.page=? AND a.retiredAt IS NULL),
-      chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
+      chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY published DESC,notice DESC LIMIT 30)
        UNION SELECT notice FROM latest
        UNION SELECT notice FROM editorial_event JOIN page_identity USING(page,binding) WHERE page=? AND head=1 AND active=1
        UNION SELECT notice FROM (SELECT notice FROM editorial_event JOIN page_identity USING(page,binding) WHERE page=? AND head=1 ORDER BY seq DESC LIMIT 30))
@@ -278,6 +278,12 @@ function recoverVisibility(store: Store, row: PageRecord, dir: string, pending: 
    WHERE a.page=? AND a.binding=? AND a.report=? AND t.revision=? AND t.candidate IS NOT NULL`);
   for (const [report, revision] of editions) remember.run(pending.started, row.id, pending.binding, report, revision);
 }
+// The synthetic continuity window preserves an already verified publication.
+// Commercial actions still use the original half-open term, including renewal.
+export function readUntil(store: Store, contract: Contract, row: PageRecord) {
+  const until = contract.until + (store.config.operations ? day : 0);
+  return Math.min(until, row.verified + day);
+}
 function prepare(store: Store, row: PageRecord, contract: Contract, dir: string) {
   requireArchiveReady(store);
   const { db } = store;
@@ -325,7 +331,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     page: id.alias,
     binding: id.binding,
     items,
-    expires: Math.min(contract.until, row.verified + day),
+    expires: readUntil(store, contract, row),
     version: row.version,
   };
   const sequences = db
@@ -368,7 +374,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
   const contract = db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [row.owner, row.domain]);
   const path = dir + '/' + row.host + '.json',
     temp = path + '.tmp';
-  if (!authorized(store, row) || !contract || contract.until <= store.now) {
+  if (!authorized(store, row) || !contract || readUntil(store, contract, row) <= store.now) {
     invalidate(dir, row.host);
     db.transaction(() => {
       db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
@@ -450,7 +456,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       if (
         snapshot.data?.measurement === current &&
         !!snapshot.subscribe === available(store) &&
-        snapshot.expires === Math.min(contract.until, row.verified + day)
+        snapshot.expires === readUntil(store, contract, row)
       )
         db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
           row.id,
@@ -495,8 +501,16 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
 }
 export async function refreshOne(store: Store) {
   const r = store.db.get<PageRecord>(
-    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? AND (p.verified>0 OR NOT EXISTS (SELECT 1 FROM team_transfer x WHERE x.domain=p.domain)) ORDER BY checked LIMIT 1",
-    [JSON.stringify(store.config.hosts ?? []), store.now, store.now - 10 * 60000, store.now - 5 * 60000]
+    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain JOIN platform_term t ON t.domain=a.domain WHERE t.retired IS NULL AND p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND (a.until>? OR (? AND a.until>? AND verified>?)) AND verified<=? AND checked<=? AND (p.verified>0 OR NOT EXISTS (SELECT 1 FROM team_transfer x WHERE x.domain=p.domain)) ORDER BY checked LIMIT 1",
+    [
+      JSON.stringify(store.config.hosts ?? []),
+      store.now,
+      Number(!!store.config.operations),
+      store.now - day,
+      store.now - day,
+      store.now - 10 * 60000,
+      store.now - 5 * 60000,
+    ]
   );
   if (!r) return 'idle';
   const valid = await probe(store, r);

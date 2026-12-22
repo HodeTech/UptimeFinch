@@ -37,7 +37,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle")]
     if len(migrations) < 3 or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -66,6 +66,13 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 14:
+        required.update({"term_proposal", "term_decision", "term_notice", "term_reminder", "exit_request",
+                         "exit_receipt", "continuity_anchor", "restricted_binding", "restricted_grant",
+                         "restricted_session", "restricted_export", "restricted_request", "restricted_receipt",
+                         "migration_batch", "migration_item", "migration_export", "migration_consent",
+                         "support_case", "support_message", "support_note", "support_assignment",
+                         "support_link", "support_command", "support_export", "support_notice"})
     if len(migrations) >= 13:
         required.update({"platform_term", "grant_attribution", "opening_service",
                          "admission_application", "admission_workspace", "admission_placement", "admission_task",

@@ -1,0 +1,67 @@
+import type { Hono } from 'hono';
+import { AppError } from '../../lib/errors.ts';
+import { account, body, field, page, t, url, type Store } from '../core.ts';
+import { supportAction } from './commands.ts';
+import { detail, queue } from './views.ts';
+
+export function supportRoutes(management: Hono, admin: Hono, store: Store) {
+  for (const [app, portal] of [
+    [management, 'management'],
+    [admin, 'admin'],
+  ] as const) {
+    app.get('/support', (c) => {
+      const user = account(c, store, portal);
+      const id = c.req.query('id');
+      const content = id ? detail(c, store, user, id) : queue(c, store, user);
+      return c.html(page(c, portal, t(c)('Support cases', 'Destek talepleri'), content, user));
+    });
+    app.post('/support', async (c) => {
+      const fields = await body(c, 40000),
+        user = account(c, store, portal, fields);
+      store.limit('support', user.id, 90);
+      if (field(fields, 'action') === 'open') store.limit('support-open', user.id, 10);
+      try {
+        const { id, data } = supportAction(store, user, fields);
+        if (data) {
+          c.header('Content-Disposition', 'attachment; filename="case-' + id + '.json"');
+          c.header('Content-Type', 'application/json; charset=utf-8');
+          return c.body(data);
+        }
+        return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')), 303);
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        if ((error.status === 409 || error.status === 403) && portal === 'admin' && user.roles.includes('support')) {
+          const tr = t(c);
+          const warning =
+            '<p role="alert" tabindex="-1" autofocus>' +
+            tr(
+              'The case or assignment changed. Open it from the updated queue and review the latest reply.',
+              'Talep veya atama değişti. Güncel listeden açıp son yanıtı inceleyin.'
+            ) +
+            '</p>';
+          return c.html(
+            page(c, portal, tr('Review the case', 'Talebi inceleyin'), warning + queue(c, store, user), user),
+            error.status
+          );
+        }
+        if (error.status !== 422) throw error;
+        const tr = t(c),
+          id = field(fields, 'id');
+        const problem = `<p role="alert" tabindex="-1" autofocus>${tr(
+          'Check your selections. Use 1–3000 characters without control characters. Re-enter any confirmation code.',
+          'Seçimlerinizi kontrol edin. Kontrol karakterleri olmadan 1–3000 karakter yazın. Varsa doğrulama kodunu yeniden girin.'
+        )}</p>`;
+        return c.html(
+          page(
+            c,
+            portal,
+            tr('Check your case', 'Talebinizi kontrol edin'),
+            problem + (id ? detail(c, store, user, id, fields) : queue(c, store, user, fields)),
+            user
+          ),
+          422
+        );
+      }
+    });
+  }
+}

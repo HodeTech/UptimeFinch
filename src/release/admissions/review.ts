@@ -1,3 +1,4 @@
+import { reminders } from '../operations/deadlines.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { isContractId } from '../../domain/contracts.ts';
 import { randomToken } from '../../lib/crypto.ts';
@@ -100,6 +101,7 @@ function evidenceInput(store: Store, a: Application, d: Candidate) {
 function capacity(store: Store, a: Application, d: Candidate, organization: string, product: string, lineage: string) {
   const { db } = store;
   check(!db.get('SELECT 1 FROM trial_history WHERE domain=? OR lineage=?', [a.domain, lineage]), 409);
+  check(!store.continuity?.blocked(a.domain, lineage), 409);
   const cap = PLANS[a.plan];
   const others = db.all<{ candidate: string; owner: string; plan: string }>(
     `SELECT b.candidate,coalesce(w.owner,b.owner) AS owner,b.plan FROM admission_task t JOIN admission_application b ON b.id=t.application AND b.version=t.version
@@ -107,8 +109,13 @@ function capacity(store: Store, a: Application, d: Candidate, organization: stri
  WHERE t.organization=? AND t.state IN ('preparing','ready') AND t.application<>? AND p.retired IS NULL LIMIT 11`,
     [organization, a.id]
   );
+  const restricted = db.get(
+    `SELECT 1 FROM restricted_binding WHERE pool=? AND
+    (state='active' OR (state='pending' AND expires>?))`,
+    ['org/' + store.hash('organization', organization), store.now]
+  );
   check(
-    others.length < cap.pages &&
+    others.length + Number(!!restricted) < cap.pages &&
       others.every((x) => x.plan === a.plan) &&
       (!others.length || others.some((x) => x.owner === a.owner)),
     409
@@ -369,6 +376,15 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     db.run("UPDATE admission_task SET state='ready' WHERE application=? AND version=?", [a.id, a.version]);
     db.run("UPDATE admission_application SET state='ready',updated=? WHERE id=?", [ready, a.id]);
     notify(store, a.id + '/' + a.version + '/ready', a.owner, 'ready');
+    reminders(store, a.domain);
     store.event(actor.id, 'workspace_ready', a.id);
   });
+  if (store.continuity) {
+    const claim = db.get<{ domain: string; lineage: string; started: number }>(
+      'SELECT h.* FROM trial_history h JOIN admission_workspace w USING(domain,lineage) WHERE w.id=?',
+      [id]
+    );
+    check(claim, 503);
+    store.continuity.consume(claim);
+  }
 }

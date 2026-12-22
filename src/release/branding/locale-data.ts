@@ -106,7 +106,7 @@ export function localeDependencies(store: Store, page: string, binding: number, 
     `WITH chosen AS (
       SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? AND published>=?
         ORDER BY published DESC,report DESC LIMIT ?)
-      UNION SELECT notice FROM (SELECT notice,published FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30) WHERE published>=?
+      UNION SELECT notice FROM (SELECT notice,published FROM current_archive WHERE page=? ORDER BY published DESC,notice DESC LIMIT 30) WHERE published>=?
       UNION SELECT st.notice FROM archive_state st JOIN notices n ON n.page=st.page AND n.id=st.notice
         WHERE st.page=? AND st.binding=? AND (n.at>=? OR n.kind IN ('incident','maintenance'))
       UNION SELECT notice FROM editorial_event WHERE page=? AND binding=? AND head=1 AND (active=1 OR at>=?)

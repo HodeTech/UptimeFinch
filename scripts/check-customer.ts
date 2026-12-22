@@ -8,7 +8,9 @@ import { release } from '../tests/support/release.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
   const env = release(t, true);
-  const app = await fixture(env);
+  env.staff[0]!.roles.push('terms', 'support');
+  env.staff[0]!.supportDomains = ['alpha.example.com'];
+  const app = await fixture(env, 'person@example.test', 'scale');
   const browser = await chromium.launch({
     executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
   });
@@ -96,6 +98,13 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await check('/applications/workspace?id=' + app.id);
       await check('/opening?id=' + app.id);
       await check('/team?domain=' + app.fields.domain);
+      for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
+        await check(path);
+        await check(path, true);
+      }
+      await check('/migration');
+      await check('/retirement?domain=' + app.fields.domain);
+      await check('/retirement', true);
     }
     await context.close();
   }

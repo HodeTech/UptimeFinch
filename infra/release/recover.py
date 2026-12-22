@@ -47,6 +47,18 @@ def quarantine(db):
     db.execute("UPDATE delivery_intent SET state='uncertain',reason='reconcile' WHERE state='submitting'")
     db.execute("UPDATE delivery_intent SET state='withheld',reason='restore' WHERE state IN ('leased','pending','held')")
     db.execute("UPDATE fanout SET finished=unixepoch()*1000 WHERE finished IS NULL")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=14").fetchone():
+        db.execute("DELETE FROM term_reminder")
+        db.execute("DELETE FROM exit_request")
+        db.execute("UPDATE restricted_binding SET state='held' WHERE state IN ('active','pending')")
+        db.execute("DELETE FROM restricted_session")
+        db.execute("DELETE FROM restricted_export")
+        db.execute("DELETE FROM restricted_request")
+        db.execute("DELETE FROM support_export")
+        db.execute("UPDATE support_assignment SET ended=unixepoch()*1000 WHERE ended IS NULL")
+        db.execute("DELETE FROM support_link WHERE consumed IS NULL")
+        db.execute("UPDATE migration_export SET revoked=1 WHERE redeemed IS NULL")
+        db.execute("UPDATE migration_batch SET state='expired' WHERE state='staged'")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=13").fetchone():
         db.execute("DELETE FROM account_challenge")
         # Preserve the witnessed old staff factors, never the recovery permission.

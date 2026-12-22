@@ -63,6 +63,7 @@ function stamp(store: Store, p: Principal, revision: number) {
       p.factor,
       staff?.roles,
       staff?.monitorDomains,
+      staff?.supportDomains,
       staff?.privacyDomains,
       trust?.server,
       trust?.clientId,

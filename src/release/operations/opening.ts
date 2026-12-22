@@ -51,9 +51,9 @@ function ready(store: Store, owner: string, id: string) {
 
 function gates(store: Store, item: Ready) {
   const used = store.db.get<{ n: number }>(
-    `SELECT count(*) n FROM pages p JOIN platform_term t USING(domain)
+    `SELECT EXISTS(SELECT 1 FROM restricted_binding WHERE pool=? AND state IN ('active','pending') AND (state='active' OR expires>?)) + count(*) n FROM pages p JOIN platform_term t USING(domain)
     WHERE t.pool=? AND t.retired IS NULL AND p.state='active'`,
-    [item.pool]
+    [item.pool, store.now, item.pool]
   )!.n;
   return {
     staff: staffed(store, item.domain),
@@ -163,10 +163,12 @@ function confirmLabels(store: Store, r: PageRecord, settings: Setup, f: URLSearc
     if (component) store.db.run('INSERT INTO opening_service VALUES(?,?,?,?)', [r.id, binding, component, publicKey]);
   }
   check(catalog.length === settings.services.length && !labelBlockers(catalog, { ...settings, labels }).length);
-  store.db.run(
-    'INSERT INTO page_locale(page,binding,revision,liveRevision,labels,updated) VALUES(?,?,1,1,?,?)',
-    [r.id, binding, JSON.stringify(labels), store.now]
-  );
+  store.db.run('INSERT INTO page_locale(page,binding,revision,liveRevision,labels,updated) VALUES(?,?,1,1,?,?)', [
+    r.id,
+    binding,
+    JSON.stringify(labels),
+    store.now,
+  ]);
 }
 
 async function open(store: Store, user: Actor, id: string, receipt: string) {

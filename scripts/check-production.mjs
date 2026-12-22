@@ -23,7 +23,7 @@ const staff = {
 };
 const children = [];
 let logs = '';
-for (const name of ['control', 'state', 'public', 'writer', 'reader', 'private']) mkdirSync(dir + '/' + name);
+for (const name of ['control', 'state', 'public', 'writer', 'reader', 'ledger', 'private']) mkdirSync(dir + '/' + name);
 writeFileSync(
   dir + '/private/production.json',
   JSON.stringify({
@@ -85,7 +85,7 @@ async function start(name, disposable = false) {
     ['--enable-source-maps', '--import', dir + '/provider.mjs', root + '/' + name + '.mjs'],
     {
       env: {
-        ...(disposable ? { UF_DISPOSABLE: '1' } : {}),
+        ...(disposable ? { UF_DISPOSABLE: '1', UF_CUSTOMER_LEDGER: dir+'/ledger' } : {}),
         RUNTIME_DIRECTORY: dir + '/' + name,
         CREDENTIALS_DIRECTORY: dir + (name === 'writer' ? '/private' : ''),
         UF_PUBLIC: dir + '/public',

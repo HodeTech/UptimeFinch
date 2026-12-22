@@ -1,6 +1,10 @@
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
+import { migrationSchema } from './migration/schema.ts';
+import { restrictedSchema } from './restricted/schema.ts';
+import { supportSchema, cleanupSupport } from './support/schema.ts';
+import { portfolioSchema } from './operations/portfolio-schema.ts';
 import { termSchema } from './operations/schema.ts';
 import { preferredLanguage } from '../lib/language.ts';
 import { localAllowed, sessionState } from './accounts/sessions.ts';
@@ -52,6 +56,7 @@ export const duties = [
   'suppression',
   'custody',
   'terms',
+  'finance',
 ] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
@@ -73,6 +78,7 @@ export interface Staff {
   factor: string;
   roles: Duty[];
   monitorDomains?: string[];
+  supportDomains?: string[];
   privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
@@ -240,6 +246,11 @@ export const migrationsForRelease = [
   { version: 11, name: 'reviewed-publications', sql: bridgeSchema + engineSchema + calendarSchema },
   { version: 12, name: 'publication-recovery', sql: localeRollbackSchema + retirementSchema },
   { version: 13, name: 'customer-operations', sql: accountSchema + termSchema + admissionSchema + teamSchema },
+  {
+    version: 14,
+    name: 'customer-lifecycle',
+    sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema,
+  },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -275,6 +286,7 @@ export function checkSchema(db: Database, migrations: Migration[]) {
 }
 export class Store {
   readonly db: Database;
+  continuity?: import('./operations/continuity.ts').Continuity;
   invalidateProjection?: (host: string) => void;
   registry?: import('./subscribers/journal.ts').Journal;
   onHold = () => false;
@@ -300,6 +312,10 @@ export class Store {
           Array.isArray(s.roles) &&
           s.roles.length &&
           s.roles.every((r) => duties.includes(r)) &&
+          (s.supportDomains === undefined ||
+            (Array.isArray(s.supportDomains) &&
+              s.supportDomains.length <= 500 &&
+              s.supportDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
           (s.monitorDomains === undefined ||
             (Array.isArray(s.monitorDomains) &&
               s.monitorDomains.length <= 500 &&
@@ -418,6 +434,10 @@ export class Store {
     ]);
   }
   cleanup() {
+    if (this.config.operations) {
+      cleanupSupport(this);
+      this.db.run("UPDATE migration_batch SET state='expired' WHERE state='staged' AND expires<=?", [this.now]);
+    }
     for (const table of ['sessions', 'budget', 'challenges'])
       this.db.run('DELETE FROM ' + table + ' WHERE expires<=?', [this.now]);
     this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
@@ -542,6 +562,11 @@ const portalPages = {
     '/recover',
     '/applications',
     '/team',
+    '/portfolio',
+    '/support',
+    '/migration',
+    '/restricted',
+    '/retirement',
     '/inbox',
     '/reviews',
     '/customers',
@@ -558,6 +583,11 @@ const portalPages = {
     '/applications',
     '/applications/workspace',
     '/team',
+    '/portfolio',
+    '/support',
+    '/migration',
+    '/restricted',
+    '/retirement',
     '/opening',
     '/signup',
     '/verify',

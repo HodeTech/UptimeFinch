@@ -60,7 +60,7 @@ export async function bind(name: string, fetch: (req: Request) => Response | Pro
   });
   server.listen(socket);
   await once(server, 'listening');
-  chmodSync(socket, name === 'monitor' || name === 'observations' ? 0o600 : 0o660);
+  chmodSync(socket, name === 'monitor' || name === 'observations' || name === 'restricted' ? 0o600 : 0o660);
   servers.push(server);
 }
 export async function monitor(healthy: () => boolean, subscriberReady?: () => boolean) {

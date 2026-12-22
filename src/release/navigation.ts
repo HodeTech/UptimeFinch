@@ -2,6 +2,11 @@ import { escapeHtml as esc } from '../web/html.ts';
 import type { Actor } from './core.ts';
 
 const paths = {
+  '/portfolio': 'M3 4h18v16H3z M3 10h18 M9 10v10',
+  '/retirement': 'M5 4h14v16H5z M8 8h8 M10 15h4',
+  '/support': 'M4 14V9a8 8 0 1 1 16 0v8l-6 4 M3 11h4v6H3z M17 11h4v6h-4z',
+  '/migration': 'M4 8h15l-4-4 M20 16H5l4 4',
+  '/restricted': 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
   '/account': 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 1 1 16 0',
   '/applications': 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3',
   '/team': 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20a7 6 0 0 1 14 0 M16 5a4 4 0 0 1 0 7 M17 14q5 1 5 6',
@@ -28,6 +33,14 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
       routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
     if (customer || user.roles.includes('review'))
       routes.push({ path: '/team', label: tr('Team access', 'Ekip erişimi') });
+    if (customer || user.roles.includes('operations') || user.roles.includes('terms'))
+      routes.push({ path: '/portfolio', label: tr('Portfolio', 'Portföy') });
+    if (customer || user.roles.includes('support')) routes.push({ path: '/support', label: tr('Support', 'Destek') });
+    if (customer || user.roles.includes('review'))
+      routes.push({ path: '/restricted', label: tr('Private pages', 'Özel sayfalar') });
+    if (customer) routes.push({ path: '/migration', label: tr('Import and export', 'Veri aktarımı') });
+    if (!customer && user.roles.includes('review'))
+      routes.push({ path: '/retirement', label: tr('Closure requests', 'Kapanış talepleri') });
     routes.push({ path: '/account', label: tr('Account', 'Hesap') });
   }
   if (user.portal === 'management') {
@@ -41,7 +54,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   if (!user.operations && has('review')) routes.push({ path: '/reviews', label: tr('Setup reviews', 'Başvurular') });
   if (has('sales') || has('support') || has('integrations'))
     routes.push({ path: '/inbox', label: tr('Inquiries', 'İletişim kutusu') });
-  if (has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });
+  if (!user.operations && has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });
   if (has('promotions')) routes.push({ path: '/promotions', label: tr('Promotions', 'Kampanyalar') });
   if (user.monitored && has('review')) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
   if (user.monitored && has('operations')) routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });

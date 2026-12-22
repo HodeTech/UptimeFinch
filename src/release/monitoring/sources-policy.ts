@@ -146,6 +146,8 @@ export function validateTargets(settings: MonitoringSettings, hosts: readonly st
 
 export function sourceScope(store: Store, page: string, user?: Actor) {
   const { r, contract } = getPage(store, page);
+  if (store.config.operations)
+    check(store.db.get('SELECT 1 FROM platform_term WHERE domain=? AND retired IS NULL', [r.domain]), 403);
   if (user) {
     if (user.portal === 'management') check(user.id === r.owner, 403);
     else

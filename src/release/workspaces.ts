@@ -105,6 +105,13 @@ export function overview(c: Context, store: Store, user: Actor) {
   );
 }
 function terms(c: Context, store: Store, term: Contract) {
+  if (store.config.operations)
+    return link(
+      c,
+      '/portfolio?domain=' + encodeURIComponent(term.domain),
+      t(c)('Usage, deadlines and renewal', 'Kullanım, bitiş ve yenileme'),
+      true
+    );
   const tr = t(c),
     remaining = Math.max(0, Math.ceil((term.trialEnd - store.now) / day));
   return `<div class="metrics"><div>${tr('Plan', 'Paket')}<strong>${PLANS[term.plan].name}</strong></div><div>${tr('Trial days left', 'Kalan deneme günü')}<strong>${remaining}</strong></div><div>${tr('Service until', 'Hizmet bitişi')}<strong>${date(term.until)}</strong></div></div>`;
@@ -365,6 +372,13 @@ function snapshotStatus(
   p: Pick<PageRecord, 'host' | 'verified' | 'dirty'>
 ) {
   const tr = t(c);
+  if (
+    store.config.operations &&
+    contract.until <= store.now &&
+    contract.until + day > store.now &&
+    authorized(store, p)
+  )
+    return tr('Expired · temporary public access', 'Süre doldu · geçici açık yayın');
   if (contract.until <= store.now) return tr('Expired', 'Süresi doldu');
   if (!authorized(store, p)) return tr('Suspended', 'Askıda');
   return p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi');
@@ -1166,6 +1180,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       );
     }
   });
+  if (store.config.operations) return;
   admin.get('/customers', (c) => {
     const user = account(c, store, 'admin'),
       tr = t(c);

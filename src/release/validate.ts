@@ -1,3 +1,7 @@
+import { validateDecisions } from './operations/deadlines.ts';
+import { validateSupport } from './support/schema.ts';
+import { validateRestricted } from './restricted/schema.ts';
+import { validateMigration } from './migration/schema.ts';
 import { validateTerms } from './operations/terms.ts';
 import { validateTeam } from './team/schema.ts';
 import { validateAccounts } from './accounts/schema.ts';
@@ -48,13 +52,20 @@ const db = new DatabaseSync(file, { readOnly: true });
 try {
   const revision = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version;
   const legacy = revision === 12;
-  const migrations = legacy ? migrationsForRelease.slice(0, 12) : migrationsForRelease;
+  const older = legacy || revision === 13;
+  const migrations = older ? migrationsForRelease.slice(0, Number(revision)) : migrationsForRelease;
   verifyMigrations(db, migrations, true);
-  const reference = legacy ? new Database(':memory:', migrations, Date.now) : key.db;
+  const reference = older ? new Database(':memory:', migrations, Date.now) : key.db;
   try {
     check(JSON.stringify(db.prepare(releaseSchema).all()) === JSON.stringify(reference.all(releaseSchema)));
   } finally {
-    if (legacy) reference.close();
+    if (older) reference.close();
+  }
+  if (!older) {
+    validateDecisions(db);
+    validateSupport(db, config.secret);
+    validateRestricted(db);
+    validateMigration(db);
   }
   if (!legacy) {
     validateAccounts(db);

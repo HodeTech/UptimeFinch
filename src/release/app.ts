@@ -1,6 +1,11 @@
 import { accountRoutes } from './accounts/routes.ts';
 import { admissionRoutes } from './admissions/routes.ts';
 import { teamRoutes } from './team/routes.ts';
+import { portfolioRoutes } from './operations/portfolio.ts';
+import { retirementRoutes } from './operations/retirement.ts';
+import { migrationRoutes } from './migration/routes.ts';
+import { restrictedRoutes } from './restricted/routes.ts';
+import { supportRoutes } from './support/routes.ts';
 import { openingRoutes } from './operations/opening.ts';
 import { editorialRoutes } from './editorial/portal.ts';
 import { apiRoutes } from './editorial/api.ts';
@@ -38,6 +43,11 @@ function operations(c: Context, user: Actor, store: Store) {
   const tr = t(c);
   const routes = portalRoutes(c, user).slice(1);
   const descriptions = {
+    '/portfolio': tr('Dates, usage and reviewed trial changes', 'Tarihler, kullanım ve deneme değişiklikleri'),
+    '/retirement': tr('Review closure and withdrawal', 'Kapanışı ve erişim sonunu inceleyin'),
+    '/support': tr('Assigned customer cases and response times', 'Atanan müşteri talepleri ve yanıt süreleri'),
+    '/restricted': tr('Private page and identity approvals', 'Özel sayfa ve kimlik onayları'),
+    '/migration': tr('History imports and authorized exports', 'Geçmiş aktarımı ve yetkili dışa aktarımlar'),
     '/account': tr('Sessions and recovery', 'Oturumlar ve hesap kurtarma'),
     '/applications': tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
     '/team': tr('Review access and team duties', 'Erişim ve ekip sorumluluklarını inceleyin'),
@@ -87,10 +97,20 @@ export function portals(store: Store, metrics?: Telemetry) {
     });
   protect(management, 'management');
   if (store.config.operations) {
+    for (const app of [management, admin])
+      app.use('*', async (c, next) => {
+        await next();
+        if (c.req.method === 'POST') store.continuity?.checkpoint();
+      });
     accountRoutes(management, admin, store);
     admissionRoutes(management, admin, store);
     teamRoutes(management, admin, store);
     openingRoutes(management, store);
+    portfolioRoutes(management, admin, store);
+    retirementRoutes(management, admin, store);
+    supportRoutes(management, admin, store);
+    migrationRoutes(management, admin, store);
+    restrictedRoutes(management, admin, store);
   }
   sourceRoutes(management, admin, store);
   localeRoutes(management, store);

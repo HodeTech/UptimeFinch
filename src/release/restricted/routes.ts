@@ -1,0 +1,191 @@
+import type { Hono, Context } from 'hono';
+import { X509Certificate } from 'node:crypto';
+import { randomToken } from '../../lib/crypto.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import {
+  account,
+  body,
+  button,
+  check,
+  form,
+  hidden,
+  input,
+  page,
+  t,
+  url,
+  type Store,
+  type Actor,
+} from '../core.ts';
+import { origin, acs, entity } from './federation.ts';
+import { command } from './commands.ts';
+import type { Binding, Download, Member } from './policy.ts';
+export { restrictedReader } from './reader.ts';
+
+const path = '/restricted';
+function screen(c: Context, store: Store, a: Actor) {
+  const admin = a.portal === 'admin',
+    tr = t(c);
+  function control(content: string, label: string, action: string, row?: { id: string; digest: string }) {
+    return form(
+      c,
+      path,
+      hidden('operation', randomToken(18)) +
+        (row ? hidden('id', row.id) + hidden('digest', row.digest) : '') +
+        content +
+        button(label, action),
+      a
+    );
+  }
+  function area(key: string, label: string) {
+    return '<label>' + esc(label) + '<textarea name="' + key + '" required rows="4"></textarea></label>';
+  }
+  let html =
+    '<p>' +
+    tr(
+      'Sign in again before a change. Reviews expire after five minutes.',
+      'Değişiklikten önce yeniden giriş yapın. İnceleme süresi beş dakikadır.'
+    ) +
+    '</p>';
+  if (!admin)
+    html +=
+      '<h2>' +
+      tr('New or replacement Scale page', 'Yeni veya yenilenen Scale sayfası') +
+      '</h2><p>' +
+      tr(
+        'Approval replaces existing access. Reissue every grant after a change. Use synthetic records only.',
+        'Onay eski erişimi sonlandırır. İzinleri yeniden verin. Yalnızca sentetik kayıt kullanın.'
+      ) +
+      '</p>' +
+      control(
+        input('domain', tr('Verified domain', 'Doğrulanmış alan adı')) +
+          input('issuer', tr('SAML issuer URL (.invalid)', 'SAML sağlayıcı adresi (.invalid)')) +
+          input('entry', tr('Sign-in URL (.invalid)', 'Giriş adresi (.invalid)')) +
+          area('certificate', tr('Signing certificate (PEM)', 'İmza sertifikası (PEM)')) +
+          input('evidence', tr('Privacy and metadata review SHA-256', 'Gizlilik ve üst veri incelemesi SHA-256')) +
+          input('title', tr('Private title', 'Özel başlık')) +
+          area('report', tr('Report', 'Rapor')) +
+          area('attachment', tr('Plain text attachment', 'Düz metin eki')),
+        tr('Submit for review', 'İncelemeye gönder'),
+        'propose'
+      );
+  const rows = store.db.all<Binding>(
+    `SELECT b.* FROM restricted_binding b JOIN platforms p USING(domain,owner) JOIN platform_term t USING(domain,pool)
+ WHERE state<>'held' AND retired IS NULL AND until>? AND (?=1 OR b.owner=?) ORDER BY state DESC,proposed DESC LIMIT 100`,
+    [store.now, Number(admin), a.id]
+  );
+  for (const b of rows) {
+    const pending = b.state === 'pending';
+    html +=
+      '<section><h2>' +
+      esc(b.domain) +
+      ' · ' +
+      (pending ? tr('Review', 'İnceleme') : tr('Active', 'Etkin')) +
+      '</h2><p>' +
+      esc(b.issuer) +
+      ' · ' +
+      esc(b.entry) +
+      '</p><p>SHA-256 <code>' +
+      new X509Certificate(b.certificate).fingerprint256 +
+      '</code></p><p>' +
+      tr('Evidence', 'Kanıt') +
+      ' <code>' +
+      esc(b.evidence) +
+      '</code></p><p>SP <code>' +
+      entity(b.id) +
+      '</code> ACS <code>' +
+      acs +
+      '</code></p>';
+    if (pending) {
+      html +=
+        '<p>' +
+        tr('Verify control', 'Sahipliği doğrula') +
+        ' · status.' +
+        esc(b.domain) +
+        ' <code>' +
+        esc(b.proof) +
+        '</code> · ' +
+        new Date(b.expires).toISOString() +
+        '</p>';
+      if (admin && b.expires > store.now)
+        html += control('', tr('Verify and approve', 'Doğrula ve onayla'), 'approve', b);
+    } else if (!admin) {
+      html +=
+        '<p>' + tr('Audience sign-in', 'İzleyici girişi') + ' <code>' + origin + '/signin/' + b.id + '</code></p>';
+      html += control(
+        input('subject', tr('Persistent NameID', 'Kalıcı NameID')) +
+          input('days', tr('Days of access', 'Erişim günü'), '1', 'type="number" min="1" max="90" required') +
+          '<label>ufRole<select name="role"><option value="viewer">' +
+          tr('Viewer', 'İzleyici') +
+          '</option><option value="custodian">' +
+          tr('Owner emergency hold only', 'Yalnızca sahip için acil durdurma') +
+          '</option></select></label>',
+        tr('Grant access', 'Erişim ver'),
+        'grant',
+        b
+      );
+      const grants = store.db.all<Member>(
+        'SELECT * FROM restricted_grant WHERE binding=? AND revoked IS NULL AND expires>? LIMIT 100',
+        [b.id, store.now]
+      );
+      for (const g of grants) {
+        const ref = hidden('member', g.id);
+        const tail = Array.from(store.open('restricted-member/' + g.id, g.reference))
+          .slice(-4)
+          .join('');
+        html +=
+          '<h3>' +
+          (g.role === 'viewer' ? tr('Viewer', 'İzleyici') : tr('Emergency hold', 'Acil durdurma')) +
+          ' · …' +
+          esc(tail) +
+          '</h3><p>' +
+          esc(g.id) +
+          ' · ' +
+          new Date(g.expires).toISOString() +
+          '</p>';
+        if (g.role === 'viewer')
+          html += control(
+            ref + input('purpose', tr('Export purpose', 'Dışa aktarma amacı')),
+            tr('Request one download', 'Tek indirme iste'),
+            'request',
+            b
+          );
+        html += control(ref, tr('Revoke access', 'Erişimi kaldır'), 'revoke', b);
+      }
+    } else {
+      const exports = store.db.all<Download>(
+        `SELECT e.* FROM restricted_export e JOIN restricted_grant g ON g.id=e.member WHERE g.binding=? AND e.reviewer IS NULL AND e.expires>? LIMIT 100`,
+        [b.id, store.now]
+      );
+      for (const e of exports)
+        html += control(
+          '<p>' + esc(e.member) + ' · ' + esc(e.purpose) + ' · ' + new Date(e.expires).toISOString() + '</p>',
+          tr('Allow one download', 'Tek indirmeye izin ver'),
+          'allow',
+          e
+        );
+    }
+    html +=
+      control('', tr('Withdraw binding and access', 'Bağlantıyı ve erişimi geri çek'), 'hold', b) + '</section>';
+  }
+  return page(c, a.portal, tr('Restricted access', 'Kısıtlı erişim'), html, a);
+}
+export function restrictedRoutes(management: Hono, admin: Hono, store: Store) {
+  if (!store.config.operations) return;
+  for (const portal of ['management', 'admin'] as const) {
+    const app = portal === 'management' ? management : admin;
+    function user(c: Context, f?: URLSearchParams) {
+      const a = account(c, store, portal, f);
+      check(
+        store.config.operations && !store.onHold() && (portal === 'management' || a.roles.includes('review')),
+        403
+      );
+      return a;
+    }
+    app.get(path, (c) => c.html(screen(c, store, user(c))));
+    app.post(path, async (c) => {
+      const f = await body(c, 128 * 1024);
+      await command(store, user(c, f), f);
+      return c.redirect(url(c, path), 303);
+    });
+  }
+}

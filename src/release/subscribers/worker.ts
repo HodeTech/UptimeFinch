@@ -1,3 +1,4 @@
+import { teamRole } from '../team/authority.ts';
 import { allowedPublication } from '../editorial/engine.ts';
 import { followsPrior } from '../editorial/bridge.ts';
 import { notificationContent } from '../editorial/notification.ts';
@@ -222,6 +223,10 @@ function deliverySource(store: Store, job: Intent, info: PageInfo, generation: s
   if (story === false) return 'superseded';
   if (
     !e ||
+    (!story &&
+      store.config.operations &&
+      !teamRole(store, job.domain, e.actor, 'publisher', job.page) &&
+      !teamRole(store, job.domain, e.actor, 'backup', job.page)) ||
     (!story &&
       !db.get(
         "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
