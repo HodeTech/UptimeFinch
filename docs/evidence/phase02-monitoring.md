@@ -1,8 +1,8 @@
 # Phase 02 · Monitoring, history and public data
 
-**22 December 2026 UTC · Local engineering complete on `development`.** [Phase contract](../roadmap/phase02-monitoring-history-and-api.md) · [Decision and review](../decisions/16-monitoring-and-reader.md) · [Current plan](../roadmap/current.md). Reliability owns M1, Integrations owns observation and reader compatibility, Communications owns public copies. The release owner controls any external transition.
+**22 December 2026 UTC · Engineering complete and merged into Master at `3352ff8`.** [Phase contract](../roadmap/phase02-monitoring-history-and-api.md) · [Decision and review](../decisions/16-monitoring-and-reader.md) · [Current plan](../roadmap/current.md). Reliability owns M1, Integrations owns observation and reader compatibility, Communications owns public copies. The release owner controls any external transition.
 
-This page records the original two delivery groups through `80de2fa`. The [PR 4 follow-up](pr-4-remediation.md) supersedes its review status, counts and recovery procedure. Each delivery had two agent reviews. The table links the deliverables by commit, without asserting independent human approval or archived reviewer transcripts.
+This page records the original two delivery groups through `80de2fa`. The [PR 4 merge record](pr-4-remediation.md#merge-and-verification) supersedes its review status, counts and recovery procedure. Each delivery had two agent reviews. The table links the deliverables by commit, without asserting independent human approval or archived reviewer transcripts.
 
 ## Scope and reviews
 
@@ -69,4 +69,4 @@ The [packaged exercise](../../scripts/check-monitoring.mjs) seeded synthetic reg
 
 ## External decisions held
 
-The pre-PR exercise was local. [PR 4](pr-4-remediation.md) subsequently ran hosted validation and SonarCloud analysis. No hosted migration, live probe, paid inference, sibling repository change, real notification or public deployment was part of the exercise. The [HodeMail hold](../integrations/hodemail.md) remains. No external producer or named customer polling client has qualified this revision. R14 and the [commercial register](../roadmap/current.md#acceptance-register) remain open under their existing gates. No release approval is implied.
+The pre-PR exercise was local. [PR 4](pr-4-remediation.md#merge-and-verification) subsequently passed PR validation and SonarCloud analysis. Post-merge verification on GitHub remains incomplete. No hosted migration, live probe, paid inference, sibling repository change, real notification or public deployment was part of the exercise. The [HodeMail hold](../integrations/hodemail.md) remains. No external producer or named customer polling client has qualified this revision. R14 and the [commercial register](../roadmap/current.md#acceptance-register) remain open under their existing gates. No release approval is implied.

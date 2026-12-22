@@ -1,10 +1,10 @@
 # UptimeFinch · Current work
 
-**22 December 2026 UTC · Master baseline.** [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged S5, S6 and all five subscription tasks into Master at `d42c9f1`. The package passed CI with intercepted delivery. The last recorded private installation is still `87787ee`.
+**22 December 2026 UTC · Master `3352ff8`.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged all six monitoring, history and API tasks after [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) delivered the five subscription tasks. The last recorded private CX33 installation remains `87787ee`.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
-**Phase 02 · 6/6 locally verified on `development` at `80de2fa`.** [Monitoring, history and API](phase02-monitoring-history-and-api.md) passed two reviews per delivery and [isolated package checks](../evidence/phase02-monitoring.md). [ADR-16](../decisions/16-monitoring-and-reader.md) keeps live probes, public percentages and hosted rollout under separate review. The [PR 4 review and corrections](../evidence/pr-4-remediation.md) follow this baseline. The pull request remains open.
+**Phase 02 · Complete and merged.** [Both deliveries](../evidence/phase02-monitoring.md#scope-and-reviews) passed two review rounds each. All 21 PR threads are resolved. The PR passed validation and its quality gate. The [Master checks](../evidence/pr-4-remediation.md#merge-and-verification) remain blocked. Live observation, named consumer acceptance and public uptime percentages still require separate evidence.
 
 **Next · F03-01 · Product · Planned.** [Publish customer branding](phase03-branding-and-publishing.md#f03-01--publish-customer-branding). Verify upload rejection, removal of private assets and theme rollback with a cached variant at 320 and 1360 px.
 
@@ -15,18 +15,18 @@
 | Scope | Last recorded state | Pending action |
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
-| Master | [PR 3 validation and quality gate](../evidence/pr-3-remediation.md#merge-and-verification) passed on `fa4ffb0`. Package validation passed on `d42c9f1`. | Resolve the organization limit and repeat Master analysis. Verify LCOV import separately on an eligible [development PR](../runbooks/journey.md#quality-and-release-evidence). Complete maintenance review and owner UAT. |
-| Earlier implementations | Local monitoring, portfolio and payment scenarios have [separate evidence](completed-works.md). | Integrate and prove the behavior in the [actual package](../../scripts/package-release.mjs). A simulator or a former deployment cannot close a hosted requirement. |
-| Commercial acceptance | 19 outstanding decisions across six evidence stages. 16 open and 3 blocked. | P1-UAT needs analysis capacity. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
+| Master | PR head `bdd9319` and merge `3352ff8` have identical trees. Local checks passed on the merge. GitHub blocked the Master build before it started and the separate SonarCloud analysis failed. | [Restore Actions capacity and verify both checks](../evidence/pr-4-remediation.md#merge-and-verification). Keep the installed build unchanged. |
+| Earlier implementations | The [portfolio and payment scenarios](completed-works.md) have local reference implementations. | Integrate them into the [release package](../../scripts/package-release.mjs) in phases 04 and 05. Verify hosted behavior separately. |
+| Commercial acceptance | 19 outstanding decisions across six evidence stages. 16 open and 3 blocked. | P1-UAT needs a verified Master build and analysis. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
 ## Delivery phases
 
-**11 of 40 engineering items complete, 29 remaining.** Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
+**11 of 40 engineering items complete and merged, 29 remaining.** Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
 | [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Complete and merged](../evidence/pr-3-remediation.md#merge-and-verification). Real dispatch held. |
-| [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 6/6 | [Complete locally](../evidence/phase02-monitoring.md). Hosted observation and named consumer acceptance remain open. |
+| [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 6/6 | [Complete and merged](../evidence/pr-4-remediation.md#merge-and-verification). Hosted observation and named consumer acceptance remain open. |
 | [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 0/5 | **Next.** Logos, themes, templates, publication approval and timed maintenance. |
 | [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | Planned. Signup, activation, invitations, SSO, private pages, licenses, support and exit. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 0/5 | Planned. Catalog, sponsor and payment lifecycle with controlled transport. Seller and processor inputs pending. |
@@ -68,7 +68,7 @@ Proposed capacities from [offers](../../website/offers.mjs) and [domain plans](.
 | SAML and restricted reader | No | No | Subject to R15, one private page within the ten | F04-05 |
 | Support | Published business hours | Prioritized, guided onboarding | Negotiated commitments | F04-07 and F06-11 |
 
-Use the [commercial proposal](../product/commercialization.md) for packaging and the five-language requirement above for visitor pages. F05-01 must reconcile the older bilingual wording with all five supported locales before a catalog is approved. A contract with fewer enabled visitor languages still requires complete copy for every enabled language. Keep proposed rows out of the hosted feature promises until verified. The existing activity strip shows manual reports. R14 feed, R15 private audiences and advanced branding now have explicit engineering work. Other expansion decisions have an owner at [F06-11](phase06-continuity-and-production-acceptance.md#f06-11--approve-each-offer-and-decide-extensions).
+Use the [commercial proposal](../product/commercialization.md) for packaging and the five-language requirement above for visitor pages. F05-01 must reconcile the older bilingual wording with all five supported locales before a catalog is approved. A contract with fewer enabled visitor languages still requires complete copy for every enabled language. Keep proposed rows out of the hosted feature promises until verified. The package separates manual reports from measured history. [R14](../evidence/verification.md#expanded-scope) still needs an external polling client. Private audiences and advanced branding have planned engineering work. Other expansion decisions have an owner at [F06-11](phase06-continuity-and-production-acceptance.md#f06-11--approve-each-offer-and-decide-extensions).
 
 ## Acceptance register
 
@@ -76,7 +76,7 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 
 | ID | Status / record | Required evidence | Responsible work and lead |
 | --- | --- | --- | --- |
-| P1-UAT | Blocked | [Master analysis exceeded the organization limit](../evidence/pr-3-remediation.md#merge-and-verification). Restore capacity and verify Master. Confirm PR coverage import, triage remaining findings and record owner UAT. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the SonarCloud administrator |
+| P1-UAT | Blocked | [Master verification](../evidence/pr-4-remediation.md#merge-and-verification) requires GitHub Actions capacity and a successful SonarCloud analysis. Check [PR coverage import](../runbooks/journey.md#quality-and-release-evidence), triage remaining findings and record owner UAT. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the GitHub and SonarCloud administrators |
 | P1-HOST | Open | Comparable hosted runtime results, identity recovery and J01–J02 | [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) with [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) · Platform |
 | P2-PROOF | Open | Ownership, transfer, minimization and J03–J05 | [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Privacy |
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers | [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) with [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Integration |

@@ -1,21 +1,21 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**22 Aralık 2026 · `development` · [Faz 02 doğrulaması](../evidence/phase02-monitoring.md).** Altı geliştirme işi yerel pakette tamamlandı. Kaynak seçimi ile JSON içe aktarma aynı denetimlerden geçiyor. Ekipler iki bölgeden gelen ölçümleri, veri boşluklarını ve özel inceleme kayıtlarını görebiliyor. Ziyaretçiler hizmete ve tarihe göre geçmişi inceleyebiliyor. [Durum API’si ve güncelleme akışı](../reference/public-updates.md) sentetik verilerle sınandı. Canlı ölçüm, dış istemci kabulü ve sunucuya kurulum bekliyor. Aşağıdaki Master ve özel kurulum kayıtları kendi sürümlerini anlatıyor.
+**22 Aralık 2026 · Master `3352ff8` · [PR #4 ve doğrulama sonuçları](../evidence/pr-4-remediation.md#merge-and-verification).** Faz 02’nin altı geliştirme işi Master dalına alındı. Ekipler iki bölgeden gelen ölçümleri, veri boşluklarını ve özel inceleme kayıtlarını görebiliyor. Ziyaretçiler hizmete ve tarihe göre geçmişi inceleyebiliyor. [Durum API’si ve güncelleme akışı](../reference/public-updates.md) sentetik verilerle sınandı. Canlı ölçüm, dış istemci kabulü ve sunucuya kurulum bekliyor.
 
-## Faz 02 · Yerel geliştirme paketi
+## Faz 02 · Master paketinde doğrulanan özellikler
 
-| Alan | `development` üzerinde doğrulanan kapsam |
+| Alan | Sentetik verilerle doğrulanan kapsam |
 | --- | --- |
 | Ölçüm | İki bölgeden sentetik HTTP sonuçları ve toplu trafik ölçümleri. Canlı hedeflere istek gönderilmiyor. |
 | İnceleme | Görevli ekibe özel kayıtlar, bağlantılı vakalar ve iki kişinin onayı. Otomatik müşteri bildirimi kapalı. |
 | Geçmiş | 90 günlük ölçüm, hizmet ve tarih süzgeçleri, eksik dakika sayısı ve kaldırılmış hizmet açıklaması. Son 30 duyurudan bağımsız olarak arşivde en fazla 512 kayıt. |
-| API | Tüm paketlerde İngilizce ve Türkçe güncel durum. Team ve Scale paketlerinde etkin dillerde değişiklik akışı. Dış istemci kabulü bekliyor. |
+| API | Tüm paketlerde `/v1/status` için İngilizce ve Türkçe içerik birlikte hazır olmalı. Team ve Scale paketlerinde `/v1/updates` etkin ziyaretçi dillerinde çalışır. |
 
-[PR 4 incelemesi ve testleri](../evidence/pr-4-remediation.md) yerel sürümle sınırlı. Aşağıdaki fiyat ve yetenek tabloları Master ve son özel kurulum için geçerlidir.
+PR’daki paket doğrulaması, SonarCloud kalite kontrolü ve birleştirilen sürümün yerel testleri geçti. [Master doğrulaması](../evidence/pr-4-remediation.md#merge-and-verification) için GitHub Actions hesap engelinin giderilmesi ve SonarCloud analizinin başarıyla tamamlanması gerekiyor.
 
 ## Master ve özel kurulum
 
-**22 Aralık 2026 · Master `d42c9f1` · [PR #3 ve doğrulama sonuçları](../evidence/pr-3-remediation.md#merge-and-verification)**
+**Faz 01 · [PR #3 ile eklenen abonelikler](../evidence/pr-3-remediation.md#merge-and-verification) · `d42c9f1`**
 
 [Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
 
@@ -23,7 +23,7 @@
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Bir kesintiyi otomatik tespit etme, ilgili abonelere bildirme ve sonrasında ölçülmüş hizmet geçmişi gösterme zinciri henüz tamamlanmadı. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
-Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`. PR #3 birleştirildiğinde dağıtım yapılmadı. Tablolardaki yetenekler canlı müşteri ortamında ayrıca doğrulanmalı.
+Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`. PR #3 ve PR #4 birleştirildiğinde GitHub dağıtım adımını atladı. Tablolardaki yetenekler canlı müşteri ortamında ayrıca doğrulanmalı.
 
 ## Master · Fiyat ekranında bugün gösterilebilecekler
 
@@ -51,10 +51,10 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 | --- | --- | --- | --- | --- |
 | Doğrulanmış ziyaretçi aboneliği | 250 | 2.000 | 10.000 | Yerel pakette sayfa veya hizmet seçimi, doğrulama, tercih yönetimi ve çıkış çalışıyor. |
 | Aylık abone e-postası | 1.500 | 10.000 | 60.000 | Yerel pakette doğrulama ve bildirim kabulü bir kez sayılıyor. Hesap ve başvuru e-postaları hariç. |
-| Otomatik HTTP kontrol hedefi | 3 | 8 | 25 | Yok. DNS sahiplik kontrolü hizmet sağlığı ölçmez. |
-| Toplu ölçüm serisi | 5 | 15 | 40 | Yok. Müşteri ölçümleri için canlı veri alımı ve gösterimi bağlı değil. |
-| Günlük ölçüm geçmişi | 90 gün | 90 gün | 90 gün | Yok. Ziyaretçinin gördüğü şerit elle yayımlanmış kayıtlardan oluşur. |
-| Olay arşivi | 90 gün | 365 güne kadar | 365 güne kadar | Kısmi. Son 30 duyuruya ek olarak her hizmetin son durum kaydı gösterilir. Eksiksiz dönem arşivi taahhüdü yok. |
+| Otomatik HTTP kontrol hedefi | 3 | 8 | 25 | Kayıt, hedef sınırı ve iki bölgeden kontrol akışı yerelde doğrulandı. Canlı kontroller kapalı. |
+| Toplu ölçüm serisi | 5 | 15 | 40 | Kaynak onayı, kimliği doğrulanmış veri alımı ve dakika hesabı yerelde doğrulandı. Dış veri kaynağı kabulü bekliyor. |
+| Günlük ölçüm geçmişi | 90 gün | 90 gün | 90 gün | Hizmet ve tarih filtreleriyle ölçüm geçmişi ve eksik dakikalar gösteriliyor. Herkese açık çalışma süresi yüzdeleri ayrı onay gerektiriyor. |
+| Olay arşivi | 90 gün | 365 güne kadar | 365 güne kadar | Varsayılan süre 90 gün. Arşivde en fazla 512 kayıt yer alır. Team ve Scale için 365 güne uzatma, onaylı saklama kuralıyla yerel provada sınandı. |
 | Markalama | Logo ve renk | Ortak tema ve rozeti kaldırma | Sayfaya özel marka | Kısmi. Sayfa başlığı ve dört vurgu rengi var. Logo yükleme, rozet kaldırma ve marka kütüphanesi yok. |
 | Olay yayını | Duyuru ve düzeltme | Şablon ve onay | Şablon ve onay | Tüm paketlerde elle duyuru ve düzeltme var. Şablon yok. İki yönetici onayı kurulum içindir. |
 | Kurulum desteği | Kendi kurulumu | Rehberli kurulum | Taşıma desteği | Sihirbaz, JSON ve rehber var. İnsan destekli geçiş hizmeti tanımlı değil. |
@@ -70,7 +70,8 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 | [Müşteri girişi](../../src/release/access.ts) | Davetli hesap, e-posta kodu, ilk kayıtta doğrulayıcı QR kodu ve sonraki girişlerde tek kullanımlık kod. Seçilen paket kurulum yolculuğunda korunur. | Müşterinin ve platformun önceden işletmeci tarafından tanımlanması gerekiyor. Açık kayıt yok. Yönetici tek başına panelden yeni bir müşteri tanımlayamıyor. |
 | [Kurulum ve inceleme](../../src/release/setup.ts) | Adım adım kurulum veya doğrulanan JSON, önizleme, düzeltme, yeniden başvuru, TXT ve CNAME kontrolü, on dakika içinde iki farklı yetkilinin aynı sürümü onaylaması. | Gerçek alan adı, HTTPS ve yayın iznini işletmeci hazırlamalı. JSON sayfa ayarlarını taşır. Uygulama telemetrisini bağlamaz. |
 | [Yönetim Paneli](../../src/release/workspaces.ts) | Rehber, sayfa ve ekip yönetimi. Sahip, yayıncı ve görüntüleyici erişimi. Kayıtlı hesaba rol atama. Hizmet bazlı olay, bakım, çözüm, genel duyuru ve düzeltme. | Otomatik kullanıcı daveti, tam yayın onay süreci ve zamanlanmış bakım başlangıç/bitiş işlemleri eksik. |
-| [Ziyaretçi sayfası](../../src/release/public.ts) | EN, TR, DE, FR, ES arasından müşteri seçim yapar. Varsayılan dil seçilenlerden biridir. Yeni yayında tüm seçili dillerin metni gerekir. Eşzamanlı olaylar, diğer etkilenen hizmetler, tarih ve duyuru bağlantıları JavaScript olmadan okunur. | Çeviriyi müşteri sağlar. Son yayın tarihiyle biten 30 günlük şeritte boş bir gün ölçüm veya kesintisiz çalışma kanıtı sayılmaz. Abonelik ve tercih yönetimi yerel pakette doğrulandı. Canlı abone gönderimi kapalı. Herkese açık JSON akışı henüz yok. |
+| [Ölçüm ve inceleme](../evidence/phase02-monitoring.md) | Kaynak önizleme, bağımsız onay, ölçüm geçmişi ve görevli ekibe özel inceleme kayıtları. Süre uzatıldığında bekleyen geçerli ölçümler işlenir. Sözleşme dışındaki dakikalar için alarm üretilmez. | Canlı gözlem noktaları, dış veri kaynağı doğrulaması ve gerçek görevli ekiple prova bekliyor. |
+| [Ziyaretçi sayfası](../../src/release/public.ts) | EN, TR, DE, FR, ES arasından müşteri seçim yapar. Varsayılan dil seçilenlerden biridir. Yeni yayında tüm seçili dillerin metni gerekir. Eşzamanlı olaylar, diğer etkilenen hizmetler, tarih ve duyuru bağlantıları JavaScript olmadan okunur. | Çeviriyi müşteri sağlar. Son yayın tarihiyle biten 30 günlük şeritte boş bir gün ölçüm veya kesintisiz çalışma kanıtı sayılmaz. Abonelik ve tercih yönetimi yerel pakette doğrulandı. Canlı abone gönderimi kapalı. JSON güncelleme akışı için dış istemciyle doğrulama bekliyor. |
 | [Admin Portalı](../../src/release/navigation.ts) | Yetkiye göre başvurular, platformlar, kalan deneme süresi, bitiş ve DNS durumu, kampanyalar, sistem sağlığı. İletişim kutusunda sorumlu, geçen süre, işlem geçmişi, bekletme, kapatma ve yeniden açma. | Çalışan için ayrı cihaz sertifikası ve ön kayıtlı doğrulayıcı gerekir. Normal girişte QR üretilmez. Tam müşteri hesabı yaşam döngüsü, finans ve müşteriyle karşılıklı destek yazışması eksik. |
 | [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Serbest deneme düzenleme, otomatik tahsilat, yenileme, fatura, iade, başarısız ödeme takibi ve kalıcı ücretsiz Scale hakkı yok. |
 | [İşletim](../runbooks/cx33-production.md) | Platform veritabanı için tek SQLite yazıcısı, ayrı okuma süreci, bağımsız abonelikten çıkış ve silme hizmeti, yayın kopyaları, günlükler, metrikler, tanılama, yedekleme ve geri dönüş araçları var. | Tek sunucu kaybına karşı bağımsız hizmet sürekliliği, dış izleme ve gerçek ortamda yedekten dönüş kanıtı gerekiyor. |
@@ -82,7 +83,7 @@ Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı plan
 **Sıradaki iş [F03-01 · Müşteri markasını yayımlama](../roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding).** Logo ve renklerin önizlemesini, yetki sınırlarını ve güvenli geri dönüşü ele alacağız.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
-2. **Ölçüm, arşiv ve süreklilik.** Faz 02 adayında 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, planlı bakım takvimi ve bağımsız yedek yayın için ilgili fazların kabul koşulları sürüyor.
+2. **Ölçüm, arşiv ve süreklilik.** Faz 02 paketinde 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, planlı bakım takvimi ve bağımsız yedek yayın için ilgili fazların kabul koşulları sürüyor.
 3. **Ticari paket farkları.** Logo ve tema yönetimi, Team ve Scale için şablonlar ve yayın onayı, destek koşulları ve taşıma süreçlerini tamamla. Paket düşürme ve sınır aşımını da doğrula.
 4. **Satış ve işletim kabulü.** Müşteri açılışını, yetkilendirmeyi, [ödeme akışını](../../src/journey/billing.ts), ücretsiz şirket içi hakları ve kesinti sonrası kurtarmayı gerçek sağlayıcılarla kanıtla. Relavium ve LearnStack için alan adı ve bildirim teslimini ayrı ayrı doğrula.
 

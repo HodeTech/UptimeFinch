@@ -6,9 +6,9 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 **[Current roadmap](docs/roadmap/current.md)** · [Six implementation phases](docs/roadmap/current.md#delivery-phases) · [Completed work](docs/roadmap/completed-works.md) · [Deferred findings](docs/roadmap/deferred-tasks.md)
 
-**Master · 22 December 2026 UTC.** [PR 3 merged at `d42c9f1`](docs/evidence/pr-3-remediation.md#merge-and-verification) with verified subscriptions, independent withdrawal, publishing and plan selection improvements. CI verified the package with intercepted delivery. The last recorded private CX33 installation remains `87787ee`.
+**Master · 22 December 2026 UTC.** [PR 4 merged at `3352ff8`](docs/evidence/pr-4-remediation.md#merge-and-verification). The package now includes source approval, two synthetic observers, M1 measurements, private investigations, history and [public polling](docs/reference/public-updates.md) alongside [visitor subscriptions](docs/evidence/pr-3-remediation.md#merge-and-verification).
 
-**Development · 22 December 2026 UTC.** [Phase 02 passed local package checks](docs/evidence/phase02-monitoring.md) for source approval, two synthetic observers, M1, private investigations, history and [public polling](docs/reference/public-updates.md). Live observers and named consumer acceptance remain open. [F03-01 · Customer branding](docs/roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding) is next.
+**Next · [F03-01 · Customer branding](docs/roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding).** The PR checks and local merge rehearsal passed. Master validation and analysis remain blocked. The last recorded private CX33 installation remains `87787ee`. Live observation and named consumer acceptance are pending.
 
 **CX33 pilot.** [Implementation and review log](docs/evidence/master-release.md) · [Deployment and Relavium onboarding](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). Subscriber delivery is disabled by default. See the [acceptance register](docs/roadmap/current.md#acceptance-register) before promotion.
 

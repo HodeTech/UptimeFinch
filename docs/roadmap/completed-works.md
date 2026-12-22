@@ -6,7 +6,7 @@
 
 ## Phase 02 · 22 December 2026
 
-[Two delivery reviews per step, fixes and local results](../evidence/phase02-monitoring.md) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). Verified on `development` from `91a680b` through `80de2fa`. The table records the second review of each delivery. Both were tested together through `80de2fa` and again with the [PR 4 corrections](../evidence/pr-4-remediation.md). PR and hosted acceptance remain separate.
+**Complete · F02-01 through F02-06.** [PR 4](../evidence/pr-4-remediation.md#merge-and-verification) merged `bdd9319` into Master at `3352ff8`. [Two review rounds per delivery](../evidence/phase02-monitoring.md#scope-and-reviews) · [ADR-16](../decisions/16-monitoring-and-reader.md) · [Reader contract](../reference/public-updates.md). The table identifies the original reviewed deliveries.
 
 | Task | Result | Original delivery review |
 | --- | --- | --- |
@@ -16,6 +16,8 @@
 | F02-04 | Private investigations, duty routing, escalation and recovery | `c7652a3` |
 | F02-05 | Independent history, archive, durable correction links and withdrawal | `80de2fa` |
 | F02-06 | Current JSON, versioned changes and independent polling | `80de2fa` |
+
+All 21 review threads closed. The final corrections covered renewal across a lapse, removal of stale probes, confirmed translations and language switching. Local checks passed on the merge, including the isolated archive. The [Master build and analysis](../evidence/pr-4-remediation.md#merge-and-verification) remain outstanding under P1-UAT. [F03-01](phase03-branding-and-publishing.md#f03-01--publish-customer-branding) is the next planned task.
 
 ## Phase 01 · 21–22 December 2026
 

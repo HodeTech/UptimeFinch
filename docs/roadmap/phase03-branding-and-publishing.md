@@ -4,6 +4,8 @@
 
 **Outcome.** A customer can preview the correct brand, prepare a multilingual update, see who will receive it and follow it through publication, revision and recovery. Visitors can see current impact and planned work even when the customer application is down.
 
+**Planned · 0/5 · 22 December 2026 UTC.** [Phase 02 merged](../evidence/pr-4-remediation.md#merge-and-verification) at `3352ff8`. Start with [F03-01](#f03-01--publish-customer-branding). The [HodeMail hold](../integrations/hodemail.md) remains in force for email work.
+
 Start with the [packaged workspace](../../src/release/workspaces.ts), [publication queue](../../src/release/publication.ts), [reader](../../src/release/public.ts) and [reference editorial workflow](../../src/services/editorial.ts). Use the phase 01 event and recipient contracts and phase 02 service identifiers and history. Retain support for manual-only pages. Apply the [design review](../reviews/portal-experience.md) and [status experience](../reviews/status-experience.md).
 
 ## Engineering contract
