@@ -311,6 +311,28 @@ export class Store {
       }
     );
     this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
+    // Local to the sole writable connection. Remove old authority before its
+    // replacement commits, even if the async publisher is stopped. Recovery
+    // builds a separate quarantined copy without these filesystem callbacks.
+    this.db.raw.function('withdraw_projection', (host) => {
+      check(typeof host === 'string', 503);
+      this.invalidateProjection?.(host);
+      return 1;
+    });
+    this.db.exec(`
+      CREATE TEMP TRIGGER restrict_plan BEFORE UPDATE OF plan,until ON main.platforms
+      WHEN NEW.plan<>OLD.plan OR NEW.until<OLD.until BEGIN
+        SELECT withdraw_projection(host) FROM pages WHERE domain=OLD.domain AND state='active';
+        UPDATE pages SET dirty=1,retry=0 WHERE domain=OLD.domain AND state='active';
+      END;
+      CREATE TEMP TRIGGER restrict_claim BEFORE UPDATE OF binding ON main.page_identity WHEN NEW.binding<>OLD.binding BEGIN
+        SELECT withdraw_projection(host) FROM host_claim WHERE binding=OLD.binding;
+      END;
+      CREATE TEMP TRIGGER restrict_page BEFORE UPDATE OF state,verified ON main.pages
+      WHEN OLD.state='active' AND (NEW.state<>'active' OR NEW.verified<OLD.verified) BEGIN
+        SELECT withdraw_projection(OLD.host);
+      END;
+    `);
   }
   get now() {
     return this.clock();

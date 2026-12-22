@@ -134,6 +134,27 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
       (!service || r.keys.includes(service))
   );
   if (id === null) return paginate(s, filters, rows, q);
-  const report = rows.find((r) => r.id === id);
+  let report = rows.find((r) => r.id === id);
+  if (!report) {
+    // An open report stays reachable even after it leaves the bounded archive.
+    const current = s.items.find(
+      (n) => n.report === id && n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance')
+    );
+    if (current && current.translations[l] && current.at <= now) {
+      const labels = new Set(current.affected ?? [current.service]);
+      const keys = s.data.components.filter((c) => labels.has(c.label)).map((c) => c.key);
+      if (keys.length === labels.size && current.event && current.revision)
+        report = {
+          id,
+          event: current.event,
+          revision: current.revision,
+          keys,
+          kind: current.kind,
+          published: current.at,
+          corrected: current.revision > 1 ? current.edited : null,
+          translations: current.translations,
+        };
+    }
+  }
   return report ? { filters, status: 200, reports: [report], detail: true } : missing;
 }

@@ -70,7 +70,14 @@ export function choices(info: PageInfo, f: URLSearchParams): Choices {
       new Set(keys).size === keys.length &&
       keys.every((key) => info.catalog.some((x) => x.publicKey === key))
   );
-  return { all: mode === 'all', keys: mode === 'all' ? [] : keys.sort(compareText), incident, maintenance, locale, policy: '1' };
+  return {
+    all: mode === 'all',
+    keys: mode === 'all' ? [] : keys.sort(compareText),
+    incident,
+    maintenance,
+    locale,
+    policy: '1',
+  };
 }
 export function validChoices(info: PageInfo, c: Choices) {
   return (
@@ -183,7 +190,7 @@ export function intendedGeneration(store: Store, row: Challenge) {
   return row.previous ?? store.hash('generation', row.id);
 }
 function revision(store: Store, info: PageInfo, generation: string, choices: Choices, submitted: number) {
-  check(!store.db.get('SELECT 1 FROM projection_switch WHERE page=?', [info.r.id]), 503);
+  check(!store.db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [info.r.id]), 503);
   const previous = preference(store, generation);
   store.db.run('INSERT INTO preference VALUES(?,?,?,?,?,?)', [
     generation,
@@ -217,7 +224,7 @@ export function confirm(store: Store, journal: Journal, digest: string, landing?
     const info = pageInfo(store, row.page, row.binding);
     const address = store.open('challenge/' + row.id, row.destination);
     const c = JSON.parse(row.choices) as Choices;
-    check(!db.get('SELECT 1 FROM projection_switch WHERE page=?', [row.page]), 503);
+    check(!db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [row.page]), 503);
     check(validChoices(info, c) && qualified(store, address) && !journal.blocked(target(store, address)), 410);
     const current = db.get<Member>('SELECT * FROM enrollment WHERE page=? AND lookup=? AND withdrawn IS NULL', [
       row.page,

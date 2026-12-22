@@ -44,6 +44,10 @@ export class Database {
     const target = staging ? path.join(staging, 'store.sqlite') : filePath;
     const connect = (file: string) => {
       const raw = new DatabaseSync(file);
+      raw.function('uptimefinch_sha256', { deterministic: true, directOnly: true }, (input) => {
+        if (typeof input !== 'string') throw new Error('Expected a canonical string');
+        return createHash('sha256').update(input).digest('hex');
+      });
       raw.function('uptimefinch_now', () => Math.floor(clock() / 1000));
       raw.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
       return raw;

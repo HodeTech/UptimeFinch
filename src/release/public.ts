@@ -32,6 +32,8 @@ export interface Setup {
 }
 export interface Notice {
   report?: string;
+  event?: string;
+  revision?: number;
   current?: string[];
   stale?: Language[];
   affected?: string[];
@@ -692,6 +694,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
             .digest('base64url');
           const deadlines = s.data
             ? [
+                s.data.pendingFrom === undefined ? undefined : s.data.pendingFrom + 120001,
                 ...s.data.live.flatMap((x) => [
                   x.until,
                   ...[x.regions?.a, x.regions?.b].map((r) =>

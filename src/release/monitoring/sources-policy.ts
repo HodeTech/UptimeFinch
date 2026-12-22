@@ -164,13 +164,13 @@ export function sourceScope(store: Store, page: string, user?: Actor) {
   return { r, contract, binding, lineage };
 }
 
-export function targets(store: Store, page: string, binding: number) {
+export function targets(store: Store, page: string, binding: number, at = store.now) {
   const unsafe = new Set(store.config.hosts);
   return (store.config.monitoring?.targets ?? []).filter(
     (p) =>
       p.page === page &&
       p.binding === binding &&
-      p.expires > store.now &&
+      p.expires > at &&
       (p.source.kind !== 'probe' || !unsafe.has(new URL(p.source.url).hostname))
   );
 }
@@ -245,7 +245,7 @@ function allowedRows(
        AND NOT EXISTS (SELECT 1 FROM source_draft d WHERE d.page=r.page AND d.binding=r.binding AND d.key=r.key AND d.state='approved' AND d.effective<=?)))`,
       [page, binding, revision ?? null, revision ?? null, at ?? null, at ?? null, at ?? null, at ?? null]
     );
-    const policies = targets(store, page, binding);
+    const policies = targets(store, page, binding, Math.max(at ?? 0, store.now));
     return rows.filter((row) => {
       const source = JSON.parse(row.source);
       const matches = policies.filter((p) => p.key === row.key && p.source.targetRevision === source.targetRevision);

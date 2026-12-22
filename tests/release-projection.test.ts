@@ -1,3 +1,4 @@
+import { atTime } from '../src/release/reader-data/presentation.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
@@ -144,6 +145,8 @@ test('95 measured and 100 editorial days are bounded per plan and a removed proj
   const url = '/history?report=' + snapshot().data.reports.at(-1)!.id;
   assert.equal((await read(url)).status, 200);
   db.run("UPDATE platforms SET plan='launch'");
+  assert.equal((await read('/v1/updates?after=' + feed.next)).status, 503);
+  assert.equal((await read(url)).status, 503);
   publish();
   assert.equal((await read(url)).status, 404);
   assert.equal((await read('/v1/updates')).status, 404);
@@ -209,6 +212,7 @@ test('independent polling over the real reader skips withdrawn revision 41, evic
       !latest.reports.some((r) => r.report === report.id)
   );
   db.run("UPDATE pages SET proof='replacement'");
+  assert.equal((await read('/v1/status')).status, 503);
   publish();
   assert.equal((await poll()).state, 'resync');
   assert.equal(snapshot().data.reports.length, 0);
@@ -228,4 +232,80 @@ test('rolling read windows are shared by status and updates and isolated by clie
   assert.equal(limit('x', 'a', 40000), 20);
   assert.equal(limit('x', 'b', 40000), 60);
   assert.equal(limit('x', 'a', 60000), 0);
+});
+
+test('cached projections reclassify one expired grant, then remove inherited impact at target expiry', async (t) => {
+  const { store, start, register, keys, run, advance, publish, read, current } = await fixture(t);
+  const a = register(gateway);
+  const b = register(traffic(), { key: keys[1], dependsOn: [a.key] });
+  load(store, [vote(a, start, 'a', 'timeout'), vote(a, start, 'b', 'timeout'), bucket(b, start, 20)]);
+  store.config.monitoring!.grants.find((g) => g.producer === 'runner-b')!.expires = start + 130000;
+  store.config.monitoring!.targets[0]!.expires = start + 140000;
+  run(start + 120001);
+  publish();
+  const tag = (await read('/v1/status')).headers.get('ETag')!;
+  for (const [at, state] of [
+    [130000, 'degraded'],
+    [140000, 'unknown'],
+  ] as const) {
+    advance(start + at - store.now);
+    const next = await read('/v1/status', tag);
+    assert.equal(next.status, 200);
+    const body = (await next.json()) as { components: { state: string }[] };
+    assert.deepEqual(
+      body.components.slice(0, 2).map((c) => c.state),
+      [state, state]
+    );
+    assert.ok(current().items.every((i) => i.state === state));
+  }
+});
+
+test('a new source without a first observation prevents an all-clear, a manual service stays outside the rollup', async (t) => {
+  const { store, register, start, keys, run, publish, read, db, snapshot } = await fixture(t);
+  const source = register(gateway);
+  load(store, [vote(source, start, 'a'), vote(source, start, 'b')]);
+  run(start + 120001);
+  register(traffic(), { key: keys[1], from: start + 2 * minute });
+  publish();
+  assert.equal(((await (await read('/v1/status')).json()) as { state: string }).state, 'unknown');
+  assert.equal(snapshot().data.live.length, 2);
+  db.run('UPDATE source_registration SET ends=? WHERE key=?', [start + minute, source.key]);
+  db.run('UPDATE pages SET dirty=1');
+  publish();
+  assert.equal(snapshot().data.components[0]?.active, false);
+  assert.equal(snapshot().data.live.length, 1);
+});
+
+test('a stopped evaluator cannot leave a partial day green or erase a vote gap at page level', async (t) => {
+  const { store, keys, start, register, run, publish, snapshot } = await fixture(t, Date.UTC(2026, 11, 19, 11));
+  const a = register(gateway),
+    b = register(traffic(), { key: keys[1] });
+  load(store, [vote(a, start, 'a'), vote(a, start, 'b'), bucket(b, start, 20)]);
+  run(start + 120001);
+  publish();
+  const s = snapshot();
+  const today = (r: Published) => r.data.days.find((d) => d.key === 'page')!;
+  assert.equal(today(s).state, 'operational');
+  assert.equal(today(atTime(s, start + 180000)).gap, false);
+  assert.equal(today(atTime(s, start + 180001)).state, 'unknown');
+  assert.equal(today(atTime(s, start + 14 * 60 * minute)).gap, true);
+  load(store, [vote(a, start + minute, 'a', 'timeout'), bucket(b, start + minute, 20)]);
+  run(start + 180001);
+  publish();
+  assert.equal(today(snapshot()).gap, true);
+  assert.equal(today(snapshot()).state, 'degraded');
+});
+test('long-running incident remains linked after count eviction, status preflight keeps incompatible copy off v1', async (t) => {
+  const { owner, post, start, publish, snapshot, read, advance } = await fixture(t);
+  post('Ongoing ' + 'a'.repeat(1000), start, 'incident');
+  publish();
+  const id = snapshot().data.reports[0]!.id;
+  assert.equal((await read('/v1/status')).status, 503);
+  assert.match(await (await owner.get('/page?id=p')).text(), /Status API needs review/u);
+  for (let i = 1; i <= 512; i++) post('timeline ' + i, start + i);
+  advance(1000);
+  publish();
+  assert.ok(snapshot().data.truncated);
+  assert.match(await (await read('/history')).text(), /512 most recent/u);
+  assert.match(await (await read('/history?report=' + id)).text(), /Ongoing/u);
 });

@@ -16,6 +16,8 @@ function metadata(d: ReaderData, s: Snapshot) {
     d.generated < s.expires &&
     positive(d.generation) &&
     timestamp(d.measurement) &&
+    (d.pendingFrom === undefined || (timestamp(d.pendingFrom) && d.pendingFrom % 60000 === 0)) &&
+    (d.truncated === undefined || typeof d.truncated === 'boolean') &&
     (d.watermark === null || (timestamp(d.watermark) && d.watermark <= d.generated && d.watermark % 60000 === 0)) &&
     Array.isArray(d.components) &&
     d.components.length === s.services.length &&
@@ -25,6 +27,11 @@ function metadata(d: ReaderData, s: Snapshot) {
       (c) =>
         /^s[a-f0-9]{32}$/u.test(c.key) &&
         s.services.includes(c.label) &&
+        (c.active === undefined || typeof c.active === 'boolean') &&
+        (c.scheduledDays === undefined ||
+          (Array.isArray(c.scheduledDays) &&
+            c.scheduledDays.length <= 90 &&
+            c.scheduledDays.every((d) => timestamp(d) && d % day === 0))) &&
         (c.monitoringSince === undefined || timestamp(c.monitoringSince))
     ) &&
     (d.archiveDays === 90 || (d.archiveDays === 365 && d.feed)) &&
@@ -90,6 +97,20 @@ export function screened(s: Snapshot) {
     return false;
   const keys = new Set(d.components.map((c) => c.key));
   if (!evidence(d, keys)) return false;
+  const liveKeys = new Set(d.live.map((item) => item.key));
+  const transitions = d.transitions ?? [];
+  if (
+    !Array.isArray(transitions) ||
+    transitions.length > 200 ||
+    !transitions.every(
+      ({ at, items }, i) =>
+        timestamp(at) &&
+        at > (transitions[i - 1]?.at ?? d.generated) &&
+        at < d.generated + 180000 &&
+        evidence({ ...d, live: items, days: [] }, liveKeys)
+    )
+  )
+    return false;
   const seen = new Map(d.reports.map((r) => [r.id, r]));
   const from = (Math.floor(d.generated / day) - d.archiveDays + 1) * day;
   if (

@@ -374,6 +374,7 @@ test('populated v7 and v2 journals upgrade once without issuing any notification
     [store.now]
   );
   previous.run('UPDATE page_identity SET allocated=1');
+  previous.run('VACUUM INTO ?', [dir + '/second']);
   previous.close();
   const v2 = new Database(dir + '/journal', journalMigrations.slice(0, 2), store.clock);
   v2.run('INSERT INTO marker VALUES(?)', [randomToken()]);
@@ -394,5 +395,17 @@ test('populated v7 and v2 journals upgrade once without issuing any notification
   const current = new Store(dir + '/old', store.config, store.clock);
   assert.ok(reconcile(current, journal));
   assert.deepEqual(archive(current, 'p', 1, ['en', 'tr'], 90), before);
+  const op = randomToken(18);
+  current.db.transaction(() => {
+    current.db.run("INSERT INTO publication_command VALUES('p','a',?,?,?)", [op, '1'.repeat(64), store.now]);
+    withdrawReport(current, 'p', host, 'a', op, 1);
+  });
   current.db.close();
+  const restored = new Store(dir + '/second', store.config, store.clock);
+  assert.ok(reconcile(restored, journal));
+  const clean = archive(restored, 'p', 1, ['en', 'tr'], 90);
+  assert.equal(clean.changes[0]?.report, before.reports[0]?.id);
+  assert.equal(clean.changes[0]?.action, 'remove');
+  assert.deepEqual(clean.reports, []);
+  restored.db.close();
 });

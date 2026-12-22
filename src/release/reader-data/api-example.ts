@@ -1,3 +1,27 @@
+import { compatibleNoticeText } from '../../domain/contracts.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import type { Language, Notice } from '../public.ts';
+
+export function statusReadiness(lang: 'en' | 'tr', languages: Language[], items: Notice[]) {
+  const tr = lang === 'tr';
+  const checks: string[] = [];
+  if (!languages.includes('en') || !languages.includes('tr'))
+    checks.push(tr ? 'İngilizce ve Türkçeyi etkinleştirin.' : 'Enable English and Turkish.');
+  const current = items.filter((item) => item.current?.length);
+  if (current.length > 20)
+    checks.push(tr ? 'Güncel duyuru sayısı 20 sınırını aşıyor.' : 'More than 20 current updates.');
+  for (const item of current) {
+    const errors = (['en', 'tr'] as const).filter(
+      (l) => languages.includes(l) && (!compatibleNoticeText(item.translations[l]) || item.stale?.includes(l))
+    );
+    if (errors.length) checks.push(esc(item.service) + ' · #' + item.id + ' · ' + errors.join(', ').toUpperCase());
+  }
+  if (!checks.length) return '';
+  return `<aside><h2>${tr ? 'Durum API’si için düzenleme gerekiyor' : 'Status API needs review'}</h2>
+ <p>${tr ? 'Sayfa yayında kalır. V1 için her dilde bağlantı ve HTML içermeyen en fazla 1.000 karakterlik metin kullanın.' : 'The HTML page remains available. Use up to 1,000 characters of plain text per language without links or HTML for v1.'}</p>
+ <ul>${checks.map((issue) => '<li>' + issue + '</li>').join('')}</ul></aside>`;
+}
+
 // Static Management Portal help. Rendering it never contacts the public host.
 export function pollingExample(lang: 'en' | 'tr'): string {
   const tr = lang === 'tr';

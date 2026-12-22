@@ -101,7 +101,7 @@ export function archive(store: Store, page: string, binding: number, languages: 
     else if (visible.has(report))
       changes.push({ sequence, report, revision, event, published, action: revision === 1 ? 'publish' : 'correct' });
   }
-  return { reports, changes, through, floor, epoch };
+  return { reports, changes, through, floor, epoch, ...(edge ? { truncated: true } : {}) };
 }
 
 // Preserve unresolved impact through the retention boundary. Revisit it on

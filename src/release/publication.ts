@@ -169,7 +169,7 @@ export function messages(store: Store, id: string): Notice[] {
        FROM service a JOIN page_identity i USING(page) WHERE a.page=? AND a.retiredAt IS NULL),
       chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
        UNION SELECT notice FROM latest)
-      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,json_group_array(a.label) affected,
+      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,c.event,c.revision,json_group_array(a.label) affected,
         json_group_array(a.label) FILTER (WHERE l.notice=n.id) current
       FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id
       CROSS JOIN current_archive c ON c.page=n.page AND c.notice=n.id
@@ -186,6 +186,13 @@ export function messages(store: Store, id: string): Notice[] {
       stale: JSON.parse(r.stale),
       translations: JSON.parse(r.translations),
     }));
+}
+export function frontPage(store: Store, page: string, plan: Plan) {
+  const days = windowDays(store, page, identity(store, page).binding, plan);
+  const firstDay = (Math.floor(store.now / day) - days + 1) * day;
+  return messages(store, page).filter(
+    (n) => n.at >= firstDay || ((n.current?.length ?? 0) > 0 && (n.kind === 'incident' || n.kind === 'maintenance'))
+  );
 }
 export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
@@ -249,20 +256,15 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
   const labels = services(store, row.id);
   check(labels.length === s.services.length && labels.every((x) => s.services.includes(x.label)), 503);
   const data = projection(store, row.id, id.binding, s.languages, contract.plan);
-  const firstDay = (Math.floor(data.generated / day) - data.archiveDays + 1) * day;
-  const items = messages(store, row.id)
-    .filter(
-      (n) => n.at >= firstDay || ((n.current?.length ?? 0) > 0 && (n.kind === 'incident' || n.kind === 'maintenance'))
-    )
-    .map(({ stale: _private, ...n }) => ({
-      ...n,
-      translations: Object.fromEntries(
-        s.languages.map((l) => {
-          check(n.translations[l] && !_private?.includes(l), 503);
-          return [l, n.translations[l]];
-        })
-      ),
-    }));
+  const items = frontPage(store, row.id, contract.plan).map(({ stale: _private, ...n }) => ({
+    ...n,
+    translations: Object.fromEntries(
+      s.languages.map((l) => {
+        check(n.translations[l] && !_private?.includes(l), 503);
+        return [l, n.translations[l]];
+      })
+    ),
+  }));
   const payload: Snapshot = {
     data,
     title: s.title,
@@ -325,6 +327,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
   try {
     const digest = sha256Hex(entry.payload);
     if (!existsSync(path) || readFileSync(path, 'utf8') !== entry.payload) {
+      rmSync(temp, { force: true });
       writeFileSync(temp, entry.payload, { mode: 0o600, flag: 'wx', flush: true });
       chmodSync(temp, 0o640);
       entry.started = store.now;
@@ -347,8 +350,15 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       );
       check(identity(store, row.id).binding === entry.binding, 503);
       const sequences = JSON.parse(entry.sequences) as number[];
-      for (const seq of sequences)
-        db.run('INSERT INTO publication_receipt VALUES(?,?,?,?)', [row.id, seq, entry.started, digest]);
+      const fence = db.get<{ started: number; sequences: string }>(
+        'SELECT started,sequences FROM publication_fence WHERE page=? AND binding=?',
+        [row.id, entry.binding]
+      );
+      const prior = new Set<number>(fence ? JSON.parse(fence.sequences) : []);
+      for (const seq of sequences) {
+        const at = fence && prior.has(seq) ? Math.min(fence.started, entry.started) : entry.started;
+        db.run('INSERT INTO publication_receipt VALUES(?,?,?,?)', [row.id, seq, at, digest]);
+      }
       if (sequences.length) {
         // Resolve every gap within this switch, including revisions outside the reader's bounded history.
         db.run(
@@ -366,6 +376,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         ]).changes,
         503
       );
+      db.run('DELETE FROM publication_fence WHERE page=?', [row.id]);
       const current =
         db.get<{ generation: number }>('SELECT generation FROM m1_cursor WHERE page=? AND binding=?', [
           row.id,

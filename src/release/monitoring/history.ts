@@ -36,14 +36,13 @@ export interface Daily extends PeriodCounts {
 
 // This is a sealed observation, before reader-time expiry. A missing watermark
 // never asserts health. Retired service keys do not belong in a new projection.
-export function liveDisplay(store: Store, page: string, binding: number) {
+export function liveDisplay(store: Store, page: string, binding: number, now = store.now) {
   const cursor = store.db.get<{ generation: number; watermark: number | null; display: string }>(
     'SELECT generation,watermark,display FROM m1_cursor JOIN page_identity USING(page,binding) WHERE page=? AND binding=?',
     [page, binding]
   );
   if (!cursor) return { generation: 0, watermark: null, items: [] as LiveItem[] };
   if (!cursor.watermark) return { generation: cursor.generation, watermark: null, items: [] as LiveItem[] };
-  const { now } = store;
   const allowed = currentTargets(store, page, binding, now);
   const slot = cursor.watermark - MINUTE_MS;
   const records = registrations(store, page, binding, slot);

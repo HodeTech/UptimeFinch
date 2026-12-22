@@ -1,5 +1,5 @@
 import { registrations } from './monitoring/sources-policy.ts';
-import { pollingExample } from './reader-data/api-example.ts';
+import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
 import { advanceTranslation, editorialNotice, editorialPage, translatedArchive } from './reader-data/archive-editor.ts';
 import { windowDays } from './reader-data/projection.ts';
 import { withdrawReport } from './reader-data/archive-restrictions.ts';
@@ -37,6 +37,7 @@ import { colors, languages, locales, kinds, type Kind, type Notice, type Setup }
 import {
   getPage,
   messages,
+  frontPage,
   allTranslations,
   authorized,
   fromFields,
@@ -168,7 +169,8 @@ function updateForm(
   claim: string,
   enabled: boolean,
   n?: Notice,
-  draft?: Draft
+  draft?: Draft,
+  archiveOnly = false
 ) {
   const tr = t(c);
   const f = draft?.fields;
@@ -190,7 +192,9 @@ function updateForm(
       fields += `<details${affected.length ? ' open' : ''}><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${s.services.map((label) => `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(label)}</label>`).join('')}</details>`;
   }
   fields += messageFields(c, s, n, draft);
-  if (n?.kind !== 'notice') fields += audience(c, enabled, !!n, draft);
+  if (archiveOnly)
+    fields += `<p>${tr('Corrections to archived updates appear in history only.', 'Arşivlenmiş duyurulardaki düzeltmeler yalnızca geçmişte görünür.')}</p>`;
+  else if (n?.kind !== 'notice') fields += audience(c, enabled, !!n, draft);
   fields += n
     ? draftButton(c, draft, 'correct', tr('Update publication', 'Yayını güncelle'))
     : draftButton(c, draft, 'publish', tr('Publish', 'Yayımla'));
@@ -211,6 +215,7 @@ function timeline(
   r: PageRecord,
   s: Setup,
   items: Notice[],
+  recent: Set<number>,
   user: Actor,
   write: boolean,
   enabled: boolean
@@ -232,7 +237,7 @@ function timeline(
                   .map((k) => k.toUpperCase())
                   .join(
                     ' · '
-                  )}</summary>${updateForm(c, user, r, s, claim, enabled, n)}</details>${withdrawalForm(c, user, r, claim, n)}`
+                  )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>${withdrawalForm(c, user, r, claim, n)}`
               : ''
           }</section>`
       )
@@ -342,6 +347,7 @@ function saveNotice(
     check(prior, 409);
     const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
     const correction = values[settings.primary] !== prior.translations[settings.primary];
+    if (notify && !frontPage(store, id, settings.plan).some((n) => n.id === prior.id)) reject('archive');
     if (notify && (!correction || prior.kind === 'notice')) reject('notify');
     if (correction) approvePublication(store, id, prior.id, actor, notify);
     else if (changed) advanceTranslation(store, id, prior.id);
@@ -557,6 +563,14 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
         'E-posta gönderimi duraklatıldı. E-postasız tekrar deneyin veya gönderimin açılmasını bekleyin.'
       ),
     ];
+  if (key === 'archive')
+    return [
+      tr(
+        'This correction is archive only. Clear the notification choice.',
+        'Bu düzeltme arşivle sınırlı. Bildirim seçimini kaldırın.'
+      ),
+      'notify',
+    ];
   if (key === 'notify')
     return [
       tr(
@@ -742,12 +756,26 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         const before = c.req.query('before');
         const { items, next } = editorialPage(store, r.id, before);
         const base = '/page?id=' + r.id + '&tab=updates';
-        content = timeline(c, identity(store, r.id).alias, r, s, items, user, live && role !== 'viewer', enabled);
+        const current = frontPage(store, r.id, contract.plan);
+        content = timeline(
+          c,
+          identity(store, r.id).alias,
+          r,
+          s,
+          items,
+          new Set(current.map((n) => n.id)),
+          user,
+          live && role !== 'viewer',
+          enabled
+        );
         if (before || next)
           content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
           ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
           ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
-        if (live && role !== 'viewer' && contract.plan !== 'launch') content += pollingExample(lang(c));
+        if (live && role !== 'viewer') {
+          content += statusReadiness(lang(c), s.languages, current);
+          if (contract.plan !== 'launch') content += pollingExample(lang(c));
+        }
       }
     }
     const status = publicationStatus(c, store, r, contract, live);
@@ -809,7 +837,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         if (
           action !== 'remove' &&
           action !== 'withdraw' &&
-          db.get('SELECT 1 FROM projection_switch WHERE page=?', [id])
+          db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [id])
         )
           reject('projection', 409);
         if (String(r.version) !== field(f, 'version')) reject('version', 409);

@@ -5,6 +5,13 @@ function text(en: string, tr: string, de: string, fr: string, es: string): Recor
 }
 
 const labels = {
+  truncated: text(
+    'The archive lists the 512 most recent updates. Earlier updates may be missing.',
+    'Arşiv en son 512 duyuruyu gösterir. Daha eski duyurular eksik olabilir.',
+    'Das Archiv zeigt die letzten 512 Meldungen. Ältere Meldungen können fehlen.',
+    'Les archives affichent les 512 dernières publications. Des publications antérieures peuvent manquer.',
+    'El archivo muestra los últimos 512 avisos. Pueden faltar avisos anteriores.'
+  ),
   history: text('History', 'Geçmiş', 'Verlauf', 'Historique', 'Historial'),
   service: text('Service', 'Hizmet', 'Dienst', 'Service', 'Servicio'),
   all: text('All services', 'Tüm hizmetler', 'Alle Dienste', 'Tous les services', 'Todos los servicios'),

@@ -29,6 +29,7 @@ export function prune(dir: string, host: string, keep: string[]) {
 export function invalidate(dir: string, host: string) {
   if (!/^[a-z0-9.-]+$/u.test(host)) throw Error('Bad projection host');
   rmSync(dir + '/' + host + '.json', { force: true });
+  rmSync(dir + '/' + host + '.json.tmp', { force: true });
   prune(dir, host, []);
   syncDirectory(dir);
 }

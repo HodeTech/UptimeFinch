@@ -1337,3 +1337,52 @@ test('narrowing remains possible during sender drift, wider grants stay pending'
   assert.match(wider.headers.get('location')!, /^\/paused/u);
   assert.equal(env.db.get('SELECT 1 FROM challenge'), undefined);
 });
+
+test('withdrawing an unrelated notice retains the first visibility boundary and original delivery deadline', async (t) => {
+  const env = await setup(t);
+  const { store, owner, db, dir } = env;
+  const first = await publish(env);
+  const pending = await challenge(env);
+  const second = { ...first, version: '2', operation: randomToken(18), text_en: 'Second notification' };
+  assert.equal((await owner.post('/manage', second)).status, 303);
+  const displayed = store.now;
+  assert.throws(() =>
+    publishOne(store, dir, () => {
+      throw Error('interrupted after rename');
+    })
+  );
+  const withdrawal = {
+    action: 'withdraw',
+    claim: first.claim,
+    id: 'a',
+    notice: '1',
+    version: '3',
+    operation: randomToken(18),
+  };
+  assert.equal((await owner.post('/manage', withdrawal)).status, 303);
+  assert.equal((await form(env, '/confirm', { csrf: pending.csrf }, pending.token)).status, 503);
+  env.advance(minute);
+  assert.ok(publishOne(store, dir));
+  assert.ok(db.get("SELECT 1 FROM publication_receipt WHERE page='a' AND seq=2 AND at=?", [displayed]));
+  assert.equal((await form(env, '/confirm', { csrf: pending.csrf }, pending.token)).status, 303);
+  assert.ok(db.get('SELECT 1 FROM preference WHERE boundary=2'));
+});
+
+test('an archived correction cannot request an undeliverable notification', async (t) => {
+  const env = await setup(t);
+  const first = await publish(env);
+  await publish(env, 'a', { kind: 'resolved' });
+  for (let n = 0; n < 29; n++) await publish(env, 'a', { kind: 'incident' });
+  const fields = {
+    ...first,
+    action: 'correct',
+    notice: '1',
+    operation: randomToken(18),
+    version: '32',
+    text_en: 'Revised incident',
+  };
+  const res = await env.owner.post('/manage', fields);
+  assert.equal(res.status, 422);
+  assert.match(await res.text(), /archive only/u);
+  assert.equal(identity(env.store, 'a').allocated, 31);
+});

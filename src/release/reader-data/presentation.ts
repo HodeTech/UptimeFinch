@@ -6,7 +6,20 @@ const day = 86400000;
 export function atTime(s: Published, now: number): Published {
   const { data } = s;
   const today = Math.floor(now / day) * day;
-  if (today === Math.floor(data.generated / day) * day) return s;
+  const overdue = data.pendingFrom !== undefined && now > data.pendingFrom + 120000;
+  if (today === Math.floor(data.generated / day) * day && !overdue) return s;
+  const days = data.days
+    .filter((d) => d.day >= today - 89 * day)
+    .map((d) => {
+      const delayed = overdue && d.day + day > data.pendingFrom!;
+      if (!delayed && !(d.partial && d.day < today)) return d;
+      return {
+        ...d,
+        provisional: d.provisional || delayed,
+        gap: true,
+        state: d.state === 'operational' ? ('unknown' as const) : d.state,
+      };
+    });
   const reports = data.reports.filter((r) => r.published >= today - (data.archiveDays - 1) * day);
   const ids = new Set(reports.map((r) => r.id));
   const changes = data.changes.filter((e) => e.action === 'remove' || ids.has(e.report));
@@ -15,13 +28,23 @@ export function atTime(s: Published, now: number): Published {
       n.at >= today - (data.archiveDays - 1) * day ||
       ((n.current?.length ?? 0) > 0 && (n.kind === 'incident' || n.kind === 'maintenance'))
   );
-  return { ...s, items, data: { ...data, reports, changes, days: data.days.filter((d) => d.day >= today - 89 * day) } };
+  return { ...s, items, data: { ...data, reports, changes, days } };
 }
 
 export function present(s: Published, now: number): Presentation {
-  const { generated, watermark, live } = s.data;
+  const { generated, watermark, transitions = [] } = s.data;
+  const active = new Map(s.data.live.map((item) => [item.key, item]));
+  let boundary = s.expires;
+  for (const change of transitions) {
+    if (change.at > now) {
+      boundary = Math.min(boundary, change.at);
+      break;
+    }
+    for (const item of change.items) active.set(item.key, item);
+  }
+  const live = [...active.values()];
   const evaluated = evaluateSnapshot({ generatedAt: generated, watermarkAt: watermark, evidence: live, now });
-  let expiresAt = Math.min(s.expires, evaluated.expiresAt);
+  let expiresAt = Math.min(boundary, evaluated.expiresAt);
   const stale = evaluated.stale || evaluated.noWatermark || generated > now || now >= s.expires;
   const items = evaluated.items.map((item, i) => {
     if (stale || (item.expired && live[i]!.state !== 'unknown') || (item.until !== undefined && item.until <= now)) {

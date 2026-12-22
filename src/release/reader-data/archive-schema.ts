@@ -22,13 +22,26 @@ CREATE VIEW current_archive AS
 CREATE TABLE archive_sync(id INTEGER PRIMARY KEY CHECK(id=1),cursor INTEGER NOT NULL,token TEXT);
 INSERT INTO archive_sync VALUES(1,0,NULL);
 INSERT INTO archive_head(page,binding) SELECT page,binding FROM host_claim;
-INSERT INTO archive_report(page,binding,notice,published,revision,sequence,reviewAt)
- SELECT e.page,e.binding,e.eventId,n.at,max(max(e.revision),1+(n.at<>n.edited)),
+-- Preserve the same durable references on independent upgrades of an older
+-- checkpoint. New reports still receive independent random identifiers.
+INSERT INTO archive_report(page,binding,notice,report,event,published,revision,sequence,reviewAt)
+ SELECT e.page,e.binding,e.eventId,
+ 'r'||substr(uptimefinch_sha256(json_array('legacy-report',(SELECT stamp FROM authority),e.page,e.binding,e.eventId,n.at)),1,32),
+ 'e'||substr(uptimefinch_sha256(json_array('legacy-event',(SELECT stamp FROM authority),e.page,e.binding,e.eventId,n.at,n.edited,max(e.seq))),1,32),
+ n.at,max(max(e.revision),1+(n.at<>n.edited)),
  row_number() OVER (PARTITION BY e.page,e.binding ORDER BY max(e.seq)),(n.at/86400000+400)*86400000
  FROM publication_event e JOIN notices n ON e.page=n.page AND n.id=e.eventId
  JOIN publication_event original ON original.page=e.page AND original.eventId=e.eventId AND original.revision=1 AND original.binding=e.binding
  GROUP BY e.page,e.binding,e.eventId;
 UPDATE archive_head SET through=(SELECT count(*) FROM archive_report a WHERE a.page=archive_head.page AND a.binding=archive_head.binding);
+-- A switch may already have been visible before the crash. Keep a body-free
+-- admission barrier even if its text must be erased before republication.
+CREATE TABLE publication_fence(page TEXT PRIMARY KEY,binding INTEGER NOT NULL,sequences TEXT NOT NULL,started INTEGER NOT NULL,
+ FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+CREATE TRIGGER preserve_boundary BEFORE DELETE ON projection_switch WHEN OLD.sequences<>'[]' BEGIN
+ INSERT OR IGNORE INTO publication_fence VALUES(OLD.page,OLD.binding,OLD.sequences,OLD.started);
+END;
+CREATE VIEW awaiting_publication AS SELECT page FROM projection_switch UNION ALL SELECT page FROM publication_fence;
 DELETE FROM projection_switch;
 UPDATE pages SET dirty=1,retry=0 WHERE state='active';
 CREATE TRIGGER archive_binding AFTER INSERT ON host_claim BEGIN

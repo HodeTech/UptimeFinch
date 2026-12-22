@@ -95,7 +95,7 @@ export function measurements(s: Published, l: Language, display: Presentation, n
   for (const c of s.data.components.toSorted((a, b) => order(a.key) - order(b.key))) {
     const item = items.get(c.key);
     const name = esc(c.label);
-    if (!item && c.monitoringSince === undefined && !days.has(c.key)) {
+    if (!item && (c.active === false || (c.monitoringSince === undefined && !days.has(c.key)))) {
       manual.push(name);
       continue;
     }
@@ -152,12 +152,18 @@ function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time
     const d = days.get(at);
     const period = month(at);
     if (!groups.has(period)) groups.set(period, []);
+    const scheduled = components.some(
+      (c) =>
+        c.scheduledDays?.includes(at) ||
+        (c.active === true && at > s.data.generated) ||
+        (c.active === undefined && c.monitoringSince !== undefined)
+    );
     const content = d
       ? badge(w, d.state) +
         (d.gap ? `<small>${w.gap}</small>` : '') +
         (d.provisional || at + 2 * day > s.data.generated ? `<small>${w.provisional}</small>` : '') +
         correction(w, time, d.correction, d.revision)
-      : `<span>${since !== Infinity && at + day <= since ? w.prelaunch : w.missing}</span>`;
+      : `<span>${since !== Infinity && at + day <= since ? w.prelaunch : scheduled ? w.missing : w.manual}</span>`;
     groups.get(period)!.push(`<li><time datetime="${isoDateOf(at)}">${date(at)}</time>${content}</li>`);
   }
   const lines = Array.from(
@@ -200,9 +206,12 @@ export function history(
   if (f.view === 'measured') return { status, body };
   const labels = new Map(s.data.components.map((c) => [c.key, c.label]));
   body += `<h2 id="reports" class="heading">${w.reports}</h2>`;
+  if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
   body += reports.length
     ? reports.map((r) => reportHtml(l, w, f, labels, time, r)).join('')
-    : `<p class="sheet">${w.empty}</p>`;
+    : s.data.truncated
+      ? ''
+      : `<p class="sheet">${w.empty}</p>`;
   if (before || after) {
     const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
     const newer = after ? `<a rel="prev" href="${path(l, { ...filters, after })}#reports">← ${w.newer}</a>` : '';

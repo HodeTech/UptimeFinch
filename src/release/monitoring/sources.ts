@@ -368,6 +368,7 @@ function activate(store: Store, job: SourceJob, d: Draft) {
       to: null,
     });
   store.db.run("UPDATE source_draft SET state='active' WHERE id=?", [job.id]);
+  store.db.run('UPDATE pages SET dirty=1,retry=0 WHERE id=?', [page]);
   store.event(job.reviewer!, 'source_activated', job.id);
 }
 

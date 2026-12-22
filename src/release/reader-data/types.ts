@@ -4,6 +4,7 @@ import type { RawState } from '../../domain/m1/index.ts';
 
 export type PublicLive = Omit<LiveItem, 'cleanStreak'> & { until?: number };
 export interface HistoryDay {
+  partial?: boolean;
   provisional?: boolean;
   key: string;
   day: number;
@@ -31,6 +32,7 @@ export interface PublicChange {
   published?: number;
 }
 export interface Archive {
+  truncated?: boolean;
   reports: PublicReport[];
   changes: PublicChange[];
   floor: number;
@@ -43,8 +45,10 @@ export interface ReaderData extends Archive {
   generation: number;
   measurement: number;
   watermark: number | null;
-  components: { key: string; label: string; monitoringSince?: number }[];
+  pendingFrom?: number;
+  components: { key: string; label: string; monitoringSince?: number; active?: boolean; scheduledDays?: number[] }[];
   live: PublicLive[];
+  transitions?: { at: number; items: PublicLive[] }[];
   days: HistoryDay[];
   archiveDays: 90 | 365;
   feed: boolean;
