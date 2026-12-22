@@ -719,6 +719,19 @@ function manageDraft(
   );
 }
 
+// A redirect can request confirmation, but its contents never become markup.
+function confirmedWithdrawal(store: Store, pageId: string, value: string | undefined) {
+  if (!value || !/^[1-9]\d{0,15}$/u.test(value)) return false;
+  const notice = Number(value);
+  return (
+    Number.isSafeInteger(notice) &&
+    !!store.db.get(
+      'SELECT 1 FROM archive_report a JOIN page_identity i USING(page,binding) WHERE page=? AND notice=? AND removed IS NOT NULL',
+      [pageId, notice]
+    )
+  );
+}
+
 export function workspaces(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/page', (c) => {
@@ -793,17 +806,9 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           enabled,
           role === 'owner' || role === 'editor'
         );
-        const withdrawn = c.req.query('withdrawn');
-        if (
-          withdrawn &&
-          /^[1-9]\d{0,15}$/u.test(withdrawn) &&
-          db.get(
-            'SELECT 1 FROM archive_report a JOIN page_identity i USING(page,binding) WHERE page=? AND notice=? AND removed IS NOT NULL',
-            [r.id, withdrawn]
-          )
-        )
-          content =
-            '<p role="status">' + tr('Update withdrawn', 'Duyuru kaldırıldı') + ' · ' + withdrawn + '</p>' + content;
+        if ((role === 'owner' || role === 'editor') && confirmedWithdrawal(store, r.id, c.req.query('withdrawn'))) {
+          content = '<p role="status">' + tr('Update withdrawn', 'Duyuru kaldırıldı') + '</p>' + content;
+        }
         if (before || next)
           content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
           ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}

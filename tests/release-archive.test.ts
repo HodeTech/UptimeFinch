@@ -430,6 +430,12 @@ test('the same authenticated publisher can remove text after subscription or hos
   const receipt = await owner.post('/manage', command('withdraw', { notice: '1' }));
   assert.equal(receipt.status, 303);
   assert.match(receipt.headers.get('location')!, /withdrawn=1/u);
+  const acknowledgement = async (value: string) =>
+    (await owner.get('/page?id=p&lang=en&withdrawn=' + encodeURIComponent(value))).text();
+  assert.match(await acknowledgement('1'), /<p role="status">Update withdrawn<\/p>/u);
+  for (const other of ['2', '01', 'unknown', '9007199254740992']) {
+    assert.doesNotMatch(await acknowledgement(other), /Update withdrawn/u);
+  }
   db.run("UPDATE platforms SET until=? WHERE domain='example.com'", [store.now + day]);
   db.run("UPDATE pages SET verified=0 WHERE id='p'");
   assert.equal((await editor.post('/manage', command('withdraw', { notice: '2' }))).status, 303);

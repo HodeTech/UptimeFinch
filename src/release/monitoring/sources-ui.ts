@@ -421,7 +421,8 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
           'Use one JSON document up to 64 KiB.',
           'En fazla 64 KiB boyutunda tek bir JSON belgesi kullanın.'
         );
-        const alert = `<p id="source-error" role="alert" tabindex="-1" autofocus>${error.status === 413 ? size : msg} · ${esc(String(error.detail?.path ?? 'manifest'))}</p>`;
+        const issue = error.detail?.path;
+        const alert = `<p id="source-error" role="alert" tabindex="-1" autofocus>${error.status === 413 ? size : msg} · ${esc(typeof issue === 'string' ? issue : 'manifest')}</p>`;
         return c.html(view(c, store, user, s, alert, f), error.status as 400 | 409 | 413 | 422);
       }
     });

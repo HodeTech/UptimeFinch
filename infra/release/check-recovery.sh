@@ -293,7 +293,7 @@ done
 paused_write() {
   local status
   status=$(curl -qsS --max-time 2 --unix-socket /run/uf-writer/portals.sock \
-    http://management.uptimefinch.com/sources --data '' -o /tmp/paused -w '%{http_code}')
+    -H 'Host: management.uptimefinch.com' http://localhost/sources --data '' -o /tmp/paused -w '%{http_code}')
   [[ $status == 503 ]]
   grep -q 'UptimeFinch maintenance' /tmp/paused
 }

@@ -465,7 +465,8 @@ export function sourceWork(store: Store): string {
       });
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
-      const reason = error.status === 403 ? 'authority' : String(error.detail?.path ?? 'source');
+      const path = error.detail?.path;
+      const reason = error.status === 403 ? 'authority' : typeof path === 'string' ? path : 'source';
       store.db.run("UPDATE source_draft SET state='held',holdReason=? WHERE id=?", [reason, job.id]);
       if (
         job.state === 'approved' &&

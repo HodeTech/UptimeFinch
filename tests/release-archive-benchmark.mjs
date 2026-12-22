@@ -38,7 +38,7 @@ test('rebinding with 10000 prior incidents across 50 services', async (t) => {
       ms.push(performance.now() - started);
       assert.equal(results.length, expected);
     }
-    return ms.sort((a, b) => a - b)[15].toFixed(3);
+    return ms.toSorted((a, b) => a - b)[15].toFixed(3);
   };
   console.log('prior binding median ms', lookup(30));
   db.run("UPDATE pages SET proof='new'");
