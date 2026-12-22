@@ -38,3 +38,8 @@ UPDATE delivery_intent SET state='withheld',reason='preferences'
 WHERE state IN ('pending','held','leased') AND (generation IN (SELECT generation FROM locale_hold)
   OR (challenge IS NOT NULL AND NOT EXISTS(SELECT 1 FROM challenge c WHERE c.id=delivery_intent.challenge)));
 `;
+
+// One private rollback candidate. Removing the claim deletes it with page_locale.
+export const localeRollbackSchema = `
+ALTER TABLE page_locale ADD COLUMN prior TEXT CHECK(length(prior) BETWEEN 2 AND 160000);
+`;

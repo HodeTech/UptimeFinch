@@ -59,7 +59,25 @@ if RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentia
 else
   [[ $? == 1 && ! -e $STATE_DIRECTORY/platform.sqlite && ! -e $UF_JOURNAL/revocations.sqlite ]]
 fi
-RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs > /tmp/writer.log 2>&1 &
+# Observe the real writer fork used by the authenticated multipart rehearsal.
+cat >/tmp/check-logo.mjs <<'LOGO'
+import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
+import { realpathSync } from 'node:fs';
+const worker = realpathSync('logo-worker.mjs');
+channel('child_process').subscribe(({ process: child }) => {
+  child.once('spawn', () => {
+    if (child.spawnargs.at(-1) !== worker) return;
+    assert.deepEqual(child.spawnargs, [
+      process.execPath, '--permission', '--allow-fs-read=' + worker,
+      '--max-old-space-size=64', '--wasm-max-mem-pages=2048', worker
+    ]);
+    console.log('Verified packaged logo worker limits');
+  });
+});
+LOGO
+chmod 0644 /tmp/check-logo.mjs
+RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node --import /tmp/check-logo.mjs writer.mjs > /tmp/writer.log 2>&1 &
 writer=$!
 # Check production unit directives. Simulate the filesystem restrictions with Node
 # permissions in this container, where systemd mount namespaces are unavailable.
@@ -136,28 +154,6 @@ assert upload["match"] == [{"method": ["POST"], "path_regexp": {"name": "logo", 
 assert any(r.get("group") == upload["group"] and "match" not in r and '"max_size": 180000' in json.dumps(r)
            for r in routes)
 LIMIT
-# Run the actual packaged worker without node_modules or file access to writer state.
-setpriv --reuid=1201 --regid=1301 --clear-groups node --input-type=module <<'LOGO'
-import {fork} from 'node:child_process';
-import {once} from 'node:events';
-import assert from 'node:assert/strict';
-import {realpathSync} from 'node:fs';
-const worker = realpathSync('logo-worker.mjs');
-const logo = fork(worker, [], {
-  execArgv: ['--permission', '--allow-fs-read=' + worker, '--max-old-space-size=64', '--wasm-max-mem-pages=2048'],
-  env: {}, timeout: 5000, killSignal: 'SIGKILL', serialization: 'advanced',
-});
-const result = once(logo,'message');
-const closed = once(logo,'close');
-logo.send(Buffer.from('UklGRlYAAABXRUJQVlA4WAoAAAAQAAAAAQAAAAAAQUxQSAMAAAAArKwAVlA4ICwAAADQAQCdASoCAAEAAUAmJaACdLoB+AADsAD+9Ykf/jduMN+C7/z8zu3F/OYAAA==','base64'));
-assert.equal((await closed)[0], 0);
-const [variants] = await result;
-for (const bytes of [variants.small, variants.large]) {
-  assert.equal(bytes.toString('hex', 0, 8), '89504e470d0a1a0a');
-  assert.equal(bytes.readUInt32BE(16), 2);
-  assert.equal(bytes.readUInt32BE(20), 1);
-}
-LOGO
 if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 \
   --cacert "$ca" -H "X-UF-Client: $fingerprint" https://admin.uptimefinch.com/signin -o /tmp/result 2>/tmp/denial; then
   echo 'Client certificate required' >&2
@@ -208,6 +204,7 @@ fetch subscribe.uptimefinch.com /subscriber.css
 fetch subscribe.uptimefinch.com /removed
 mv /run/uf-withdrawal/hidden.sock /run/uf-withdrawal/removal.sock
 subscriber_test
+grep -qx 'Verified packaged logo worker limits' /tmp/writer.log
 # A platform hold hides only the optional CTA, without publishing any pending changes.
 touch /tmp/controls/hold
 for ((i=0;i<50;i++)); do

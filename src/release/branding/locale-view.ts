@@ -84,7 +84,7 @@ function review(
       )
       .join('');
     return `<h3>${languageName(l)}${l === draft.primary ? tr(' · Default', ' · Varsayılan') : ''}</h3>
-      <section lang="${l}" class="page-preview" data-color="${brand.color}">
+      <section lang="${l}" class="page-preview" data-color="${esc(brand.color)}">
       <small>${esc(state.r.host)}</small><h4>${esc(brand.title)}</h4><ul>${names}</ul>${examples}</section>
       <label><input type="checkbox" name="review_${l}" required> ${tr('I reviewed this preview', 'Bu önizlemeyi kontrol ettim')} · ${languageName(l)}</label>`;
   });
@@ -135,6 +135,12 @@ export function translationIssues(c: Context, missing: ReturnType<typeof localeB
           : tr('Missing translation', 'Çeviri eksik')
       }</li>`
   );
+}
+
+function restoreForm(c: Context, state: LocalePage, user: Actor) {
+  if (!state.prior || state.saved) return '';
+  const label = t(c)('Load previous languages and names as a draft', 'Önceki dilleri ve adları taslağa yükle');
+  return form(c, '/languages', controls(state) + button(label, 'restore', true), user);
 }
 
 export function localeView(
@@ -208,12 +214,13 @@ export function localeView(
       : `<button class="secondary" form="language-editor" name="action" value="options" formnovalidate formaction="/languages?lang=${alternate}">${languages[alternate]}</button>`;
   const preview =
     state.saved && !input && status !== 409 ? review(c, store, state, user, sources, issues.length > 0) : '';
+  const restore = !input && status === 200 ? restoreForm(c, state, user) : '';
   return c.html(
     page(
       c,
       'management',
       tr('Languages and service names', 'Diller ve hizmet adları'),
-      intro + summary + editor + preview,
+      intro + summary + editor + preview + restore,
       user,
       false,
       toggle

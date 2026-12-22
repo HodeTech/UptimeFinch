@@ -86,6 +86,18 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' | 'scale' = 'scal
   return { owner, other, db, site, store, flush, advance, read, upload, review, base, fields };
 }
 
+test('Appearance changes count conflicts per authenticated actor and reset after 15 minutes', async (t) => {
+  const { owner, other, advance, db } = await fixture(t);
+  const request = { id: 'p', action: 'undo', base: 'outdated' };
+  assert.equal((await owner.post('/brand', { ...request, csrf: 'invalid' })).status, 403);
+  for (let i = 0; i < 120; i++) assert.equal((await owner.post('/brand', request)).status, 409);
+  assert.equal((await owner.post('/brand', request)).status, 429);
+  assert.equal((await other.post('/brand', { ...request, id: 'c' })).status, 409);
+  advance(15 * minute);
+  assert.equal((await owner.post('/brand', request)).status, 409);
+  assert.equal(db.get('SELECT 1 FROM brand_revision'), undefined);
+});
+
 test('Private artwork and sorted services reach only the current claim, then removal and previewed rollback replace the warmed URL', async (t) => {
   const { owner, other, db, site, flush, read, upload, review, base, fields } = await fixture(t);
   const f = await fields();

@@ -22,7 +22,7 @@ test('logo decoding keeps proportions, strips private data and returns small, in
       .webp()
       .toBuffer(),
   ]) {
-    const { small, large } = await decodeLogo(input);
+    const { small, large } = await decodeLogo(input, 'owner');
     for (const [bytes, width] of [
       [small, 64],
       [large, 192],
@@ -37,7 +37,7 @@ test('logo decoding keeps proportions, strips private data and returns small, in
       assert.equal((await sharp(bytes).raw().toBuffer())[3], 176);
     }
   }
-  const { small } = await decodeLogo(await picture(1, 1).png().toBuffer());
+  const { small } = await decodeLogo(await picture(1, 1).png().toBuffer(), 'owner');
   assert.equal((await sharp(small).metadata()).width, 1);
 });
 
@@ -79,26 +79,69 @@ test('rejects unsupported, animated, inconsistent, corrupt, oversized and append
     pixels(Buffer.concat([deflateSync(Buffer.alloc(5)), Buffer.from('extra image data')])),
     pixels(deflateSync(Buffer.alloc(1024 * 1024))),
   ])
-    await assert.rejects(decodeLogo(bytes), { status: 422 });
-  await assert.rejects(decodeLogo(Buffer.alloc(1024 * 1024 + 1)), { status: 413 });
+    await assert.rejects(decodeLogo(bytes, 'owner'), { status: 422 });
+  await assert.rejects(decodeLogo(Buffer.alloc(1024 * 1024 + 1), 'owner'), { status: 413 });
 });
 
-test('accepts the largest image and rejects concurrent decoding without queuing', async () => {
+test('WebP tolerates empty EXIF and XMP but still requires zero RIFF padding', async () => {
+  const webp = await picture(3, 3).webp().toBuffer();
+  assert.equal(webp.toString('ascii', 12, 16), 'VP8X');
+  const empty = Buffer.concat([webp, Buffer.from('EXIF\0\0\0\0XMP \0\0\0\0')]);
+  empty[20] = empty[20]! | 12;
+  empty.writeUInt32LE(empty.length - 8, 4);
+  const { small } = await decodeLogo(empty, 'owner');
+  assert.equal((await sharp(small).metadata()).width, 3);
+  const badPad = Buffer.concat([empty, Buffer.from([1, 2])]);
+  badPad.writeUInt32LE(1, empty.length - 4);
+  badPad.writeUInt32LE(badPad.length - 8, 4);
+  await assert.rejects(decodeLogo(badPad, 'owner'), { status: 422 });
+});
+
+test('the largest decode leaves one place for another owner and failures release the worker', async () => {
   const png = await picture(2048, 2048).png().toBuffer();
-  const first = decodeLogo(png);
-  await assert.rejects(decodeLogo(png), { status: 429 });
+  const tiny = await picture(1, 1).png().toBuffer();
+  const first = decodeLogo(png, 'owner');
+  await assert.rejects(decodeLogo(png, 'owner'), { status: 429 });
+  const second = decodeLogo(tiny, 'other');
+  await assert.rejects(decodeLogo(tiny, 'third'), { status: 429 });
   assert.equal((await sharp((await first).large).metadata()).height, 192);
+  assert.equal((await sharp((await second).small).metadata()).height, 1);
+  const failed = assert.rejects(decodeLogo(Buffer.from('invalid'), 'owner'), { status: 422 });
+  const next = decodeLogo(tiny, 'other');
+  await failed;
+  assert.equal((await sharp((await next).large).metadata()).width, 1);
 });
 
 const app = new Hono();
 app.post('/brand/upload', async (c) => {
-  const { fields, file } = await readLogoForm(c);
+  const { fields, file } = await readLogoForm(c, c.req.query('actor') ?? 'owner');
   return c.json({ fields: Object.fromEntries(fields), size: file?.byteLength });
 });
 app.onError((e, c) => c.text('Declined', e instanceof AppError ? (e.status as 400) : 500));
 function upload(data: FormData) {
   return app.request('/brand/upload', { method: 'POST', body: data });
 }
+
+test('a slow actor cannot use all eight body readers and each released slot is reusable', async () => {
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+  const slow = (actor: string) =>
+    app.request('/brand/upload?actor=' + actor, {
+      method: 'POST',
+      headers: { 'Content-Type': 'multipart/form-data; boundary=demo' },
+      body: new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } }),
+      duplex: 'half',
+    } as RequestInit);
+  const fields = new FormData();
+  fields.set('title', 'One');
+  const pending = [slow('a'), slow('a')];
+  assert.equal((await slow('a')).status, 429);
+  assert.equal((await upload(fields)).status, 200);
+  for (const actor of ['b', 'c', 'd']) pending.push(slow(actor), slow(actor));
+  assert.equal((await upload(fields)).status, 429);
+  for (const controller of streams) controller.close();
+  for (const response of await Promise.all(pending)) assert.equal(response.status, 400);
+  assert.equal((await app.request('/brand/upload?actor=a', { method: 'POST', body: fields })).status, 200);
+});
 
 test('multipart accepts one selected file or the empty browser control, with bounded text', async () => {
   const fields = new FormData();
@@ -113,7 +156,7 @@ test('multipart accepts one selected file or the empty browser control, with bou
   ]);
   fields.set('logo', new File([exact], 'private.png', { type: 'image/png' }));
   assert.deepEqual(await (await upload(fields)).json(), { fields: { title: 'Önizleme' }, size: 1024 * 1024 });
-  assert.ok((await decodeLogo(exact)).large.length < 256);
+  assert.ok((await decodeLogo(exact, 'owner')).large.length < 256);
   fields.set('logo', new File([exact, 'x'], 'large.png', { type: 'image/png' }));
   assert.equal((await upload(fields)).status, 413);
   fields.delete('logo');

@@ -33,7 +33,7 @@ function parseDraft(f: URLSearchParams, state: LocalePage): Draft {
   return { languages, primary, labels };
 }
 function checkFields(f: URLSearchParams, state: LocalePage, action: string) {
-  check(['draft', 'apply', 'discard', 'options'].includes(action), 400);
+  check(['draft', 'apply', 'discard', 'options', 'restore'].includes(action), 400);
   const keys = new Set(['id', 'expectedRevision', 'claim', 'operation', 'csrf', 'action']);
   if (action === 'draft' || action === 'options') {
     keys.add('primary');
@@ -51,8 +51,7 @@ function checkFields(f: URLSearchParams, state: LocalePage, action: string) {
     check(keys.has(key) && f.getAll(key).length === 1 && (!/^(?:show|share|review)_/u.test(key) || v === 'on'), 400);
 }
 
-function apply(store: Store, state: LocalePage, user: Actor) {
-  const { draft, settings, scope, r, catalog } = state;
+function translatedNames({ draft, catalog }: LocalePage): Labels {
   const labels: Labels = {};
   for (const { publicKey, label } of catalog) {
     for (const l of draft.languages) {
@@ -63,6 +62,12 @@ function apply(store: Store, state: LocalePage, user: Actor) {
       }
     }
   }
+  return labels;
+}
+
+function apply(store: Store, state: LocalePage, user: Actor) {
+  const { draft, settings, scope, r, catalog } = state;
+  const labels = translatedNames(state);
   const next = { ...settings, languages: draft.languages, primary: draft.primary };
   const removed = settings.languages.some((l) => !draft.languages.includes(l));
   const changedSet = removed || draft.languages.length !== settings.languages.length;
@@ -70,14 +75,15 @@ function apply(store: Store, state: LocalePage, user: Actor) {
   const changedLabels = catalog.some(({ publicKey }) =>
     draft.languages.some((l) => prior?.[publicKey]?.[l] !== labels[publicKey]?.[l])
   );
+  const changed = changedSet || changedLabels || settings.primary !== draft.primary;
   store.db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(next), r.id]);
-  store.db.run('UPDATE page_locale SET liveRevision=liveRevision+1,labels=? WHERE page=? AND binding=?', [
-    JSON.stringify(labels),
-    r.id,
-    scope.binding,
-  ]);
+  store.db.run(
+    `UPDATE page_locale SET liveRevision=liveRevision+1,labels=?,prior=coalesce(?,prior)
+     WHERE page=? AND binding=?`,
+    [JSON.stringify(labels), changed ? JSON.stringify(state.live) : null, r.id, scope.binding]
+  );
   if (removed) holdRemovedLocales(store, scope, draft.languages);
-  if (changedSet || changedLabels || settings.primary !== draft.primary) invalidateApprovals(store, scope);
+  if (changed) invalidateApprovals(store, scope);
   if (changedSet)
     store.db.run('UPDATE archive_head SET epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=?', [
       r.id,
@@ -160,6 +166,23 @@ function checkPreview(
     );
 }
 
+function requestedDraft(action: string, f: URLSearchParams, state: LocalePage) {
+  if (action === 'restore') return state.saved ? undefined : state.prior;
+  if (action === 'draft' || action === 'options') return parseDraft(f, state);
+}
+
+function saveLocale(store: Store, state: LocalePage, user: Actor, action: string, input?: Draft) {
+  const { r, scope, revision } = state;
+  store.db.run(
+    `INSERT INTO page_locale(page,binding,revision,liveRevision,draft,labels,updated)
+      VALUES(?,?,?,0,?,'{}',?) ON CONFLICT(page,binding) DO UPDATE SET
+      revision=excluded.revision,draft=excluded.draft,updated=excluded.updated`,
+    [r.id, scope.binding, revision + 1, input ? JSON.stringify(input) : null, store.now]
+  );
+  if (action === 'apply') apply(store, state, user);
+  else store.event(user.id, 'locale_' + action, r.id);
+}
+
 function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
   const state = localePage(store, field(f, 'id'), user);
   const { r, scope, revision } = state;
@@ -179,14 +202,14 @@ function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
   );
   const tr = t(c);
   if (saved?.digest === digest) return redirect(saved.revision);
-  const input = action === 'draft' || action === 'options' ? parseDraft(f, state) : undefined;
+  const input = requestedDraft(action, f, state);
   const conflict = () =>
     localeView(
       c,
       store,
       user,
       state,
-      input,
+      action === 'restore' ? undefined : input,
       tr(
         'This version has changed. Compare your entries with the saved draft before retrying.',
         'Sürüm değişti. Yeniden denemeden önce girdilerinizi kayıtlı taslakla karşılaştırın.'
@@ -195,6 +218,7 @@ function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
     );
   if (saved || String(revision) !== field(f, 'expectedRevision')) return conflict();
   checkFields(f, state, action);
+  if (action === 'restore' && !input) return conflict();
   if (input) {
     const issue = checkDraft(c, store, user, state, input, action);
     if (issue) return issue;
@@ -204,14 +228,7 @@ function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
     if (issue) return issue;
   }
   if (action === 'discard' && !state.saved) return conflict();
-  store.db.run(
-    `INSERT INTO page_locale(page,binding,revision,liveRevision,draft,labels,updated)
-      VALUES(?,?,?,0,?,'{}',?) ON CONFLICT(page,binding) DO UPDATE SET
-      revision=excluded.revision,draft=excluded.draft,updated=excluded.updated`,
-    [r.id, scope.binding, revision + 1, input ? JSON.stringify(input) : null, store.now]
-  );
-  if (action === 'apply') apply(store, state, user);
-  else store.event(user.id, 'locale_' + action, r.id);
+  saveLocale(store, state, user, action, input);
   store.db.run('INSERT INTO locale_receipt VALUES(?,?,?,?,?,?,?)', [
     r.id,
     scope.binding,

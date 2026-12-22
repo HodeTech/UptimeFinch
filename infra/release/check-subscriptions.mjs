@@ -36,6 +36,11 @@ function signedPath(mail, action, alias, siteHint = '') {
 async function http(host, path, form, cookie = '') {
   assert.ok([subscriber, portal, site, 'status.example.net'].includes(host));
   assert.ok(/^\/[a-z0-9/-]*(?:\?[a-z0-9=&]+)?$/u.test(path) && !path.includes('//'));
+  const payload = form && new Request('https://' + host + path, {
+    method: 'POST',
+    body: form instanceof FormData ? form : new URLSearchParams(form),
+  });
+  const body = payload ? Buffer.from(await payload.arrayBuffer()) : undefined;
   return new Promise((resolve, reject) => {
     const req = request(
       'https://127.0.0.1:9443',
@@ -47,7 +52,7 @@ async function http(host, path, form, cookie = '') {
         headers: {
           host,
           cookie,
-          ...(form ? { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://' + host } : {}),
+          ...(payload ? { 'content-type': payload.headers.get('content-type'), origin: 'https://' + host } : {}),
         },
       },
       (res) => {
@@ -64,8 +69,35 @@ async function http(host, path, form, cookie = '') {
       }
     );
     req.on('error', reject);
-    req.end(form ? new URLSearchParams(form).toString() : undefined);
+    req.end(body);
   });
+}
+
+async function previewLogo(page, session, token) {
+  const cookie = '__Host-uf-session=' + session;
+  const editor = await http(portal, '/brand?id=' + page, null, cookie);
+  assert.equal(editor.status, 200);
+  const base = editor.html.match(/name="base" value="([^"]+)"/u)[1];
+  const form = new FormData();
+  const fields = { id: page, base, csrf: token, action: 'preview', mode: 'page', title: 'Controlled', color: 'forest' };
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  const keys = db.prepare('SELECT publicKey FROM service WHERE page=? ORDER BY publicKey').all(page);
+  keys.forEach(({ publicKey }, i) => form.set('order_' + publicKey, String(i + 1)));
+  const webp = Buffer.from(
+    'UklGRlYAAABXRUJQVlA4WAoAAAAQAAAAAQAAAAAAQUxQSAMAAAAArKwAVlA4ICwAAADQAQCdASoCAAEAAUAmJaACdLoB+AADsAD+9Ykf/jduMN+C7/z8zu3F/OYAAA==',
+    'base64'
+  );
+  form.set('logo', new Blob([webp], { type: 'image/webp' }), 'logo.webp');
+  assert.equal((await http(portal, '/brand/upload', form, cookie)).status, 303);
+  const variants = db.prepare(
+    'SELECT a.small,a.large FROM brand_preview p JOIN brand_asset a USING(domain,owner,asset) WHERE p.page=?'
+  ).get(page);
+  for (const variant of [variants.small, variants.large]) {
+    const bytes = Buffer.from(variant);
+    assert.equal(bytes.toString('hex', 0, 8), '89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16), 2);
+    assert.equal(bytes.readUInt32BE(20), 1);
+  }
 }
 const csrf = (html) => html.match(/name="csrf" value="([^"]+)"/u)[1];
 const db = new DatabaseSync('/var/lib/uf-writer/platform.sqlite');
@@ -169,6 +201,7 @@ if (process.argv.includes('--stopped')) {
     db.exec('COMMIT');
     const clean = () => !db.prepare('SELECT dirty FROM pages WHERE id=?').get(page).dirty;
     await untilReady(clean);
+    if (!index) await previewLogo(page, session, token);
     let status = await http(site, '/');
     for (let n = 0; n < 40 && !status.html.includes('subscribe.uptimefinch.com'); n++) {
       await wait(100);

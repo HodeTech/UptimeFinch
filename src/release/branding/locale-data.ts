@@ -16,6 +16,7 @@ interface State {
   revision: number;
   liveRevision: number;
   draft: string | null;
+  prior: string | null;
   labels: string;
 }
 
@@ -25,6 +26,17 @@ export function publicLabels(store: Store, page: string, binding: number): Label
     [page, binding]
   );
   return row && row.labels !== '{}' ? JSON.parse(row.labels) : undefined;
+}
+
+// Preserve names by immutable service key. A service created after the saved
+// version has no approved translation there, even if it reuses an old name.
+function completeLabels(catalog: Service[], enabled: Language[], labels: Labels, shared: boolean): Labels {
+  return Object.fromEntries(
+    catalog.map(({ publicKey, label }) => [
+      publicKey,
+      Object.fromEntries(enabled.map((l) => [l, labels[publicKey]?.[l] ?? (shared ? label : '')])),
+    ])
+  );
 }
 
 export function localePage(store: Store, id: string, user: Actor) {
@@ -43,22 +55,15 @@ export function localePage(store: Store, id: string, user: Actor) {
   const scope = identity(store, id);
   const state = store.db.get<State>('SELECT * FROM page_locale WHERE page=? AND binding=?', [id, scope.binding]);
   const catalog = services(store, id);
-  const live = (state ? JSON.parse(state.labels) : {}) as Labels;
   // The v1 setup explicitly presents one common name in every selected language.
   // Only existing languages inherit that choice. Newly enabled labels start blank.
-  const initial = Object.fromEntries(
-    catalog.map(({ publicKey, label }) => [
-      publicKey,
-      Object.fromEntries(settings.languages.map((l) => [l, live[publicKey]?.[l] ?? label])),
-    ])
-  );
-  const draft: Draft = state?.draft
-    ? JSON.parse(state.draft)
-    : {
-        languages: settings.languages,
-        primary: settings.primary,
-        labels: initial,
-      };
+  const live: Draft = {
+    languages: settings.languages,
+    primary: settings.primary,
+    labels: completeLabels(catalog, settings.languages, state ? JSON.parse(state.labels) : {}, true),
+  };
+  const draft: Draft = state?.draft ? JSON.parse(state.draft) : live;
+  const prior: Draft | undefined = state?.prior ? JSON.parse(state.prior) : undefined;
   return {
     r,
     settings,
@@ -66,6 +71,8 @@ export function localePage(store: Store, id: string, user: Actor) {
     scope,
     catalog,
     draft,
+    live,
+    prior,
     saved: !!state?.draft,
     revision: state?.revision ?? 0,
     liveRevision: state?.liveRevision ?? 0,
@@ -174,9 +181,19 @@ export function labelBlockers(catalog: Service[], draft: Draft) {
 // Preserve renames and removals made with existing shared-name forms. Never
 // retarget a translation to a newly created service with the same spelling.
 export function reconcileCatalog(store: Store, page: string, binding: number, enabled: Language[]) {
+  const saved = store.db.get<{ prior: string | null }>('SELECT prior FROM page_locale WHERE page=? AND binding=?', [
+    page,
+    binding,
+  ]);
   const labels = publicLabels(store, page, binding);
-  if (!labels) return true;
+  if (!labels && !saved?.prior) return true;
   const catalog = services(store, page);
+  if (saved?.prior) {
+    const prior = JSON.parse(saved.prior) as Draft;
+    prior.labels = completeLabels(catalog, prior.languages, prior.labels, false);
+    store.db.run('UPDATE page_locale SET prior=? WHERE page=? AND binding=?', [JSON.stringify(prior), page, binding]);
+  }
+  if (!labels) return true;
   for (const locale of enabled) {
     const names = new Set<string>();
     if (catalog.some((s) => labelProblem(labels[s.publicKey]?.[locale] ?? s.label, names))) return false;
@@ -241,8 +258,9 @@ export function validateLocales(db: DatabaseSync) {
       const names = new Set<string>();
       for (const s of active) check(!labelProblem(labels[s.publicKey]?.[l] ?? s.label, names));
     }
-    if (row.draft !== null) {
-      const draft = JSON.parse(String(row.draft)) as Draft;
+    for (const value of [row.draft, row.prior]) {
+      if (value === null) continue;
+      const draft = JSON.parse(String(value)) as Draft;
       check(Array.isArray(draft.languages) && draft.languages.every((l) => locales.includes(l)));
       check(new Set(draft.languages).size === draft.languages.length && draft.languages.includes(draft.primary));
       validateLabels(draft.labels, draft.languages, active, true);

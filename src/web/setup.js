@@ -33,7 +33,7 @@ function enhance(editor) {
     if (marked?.validity.valid) clearError();
   });
   editor.addEventListener('invalid', (event) => explain(event.target), true);
-  const all = locales.map((box) => new Option(box.nextElementSibling.textContent, box.dataset.locale));
+  const all = locales.map((box) => new Option(box.labels?.[0]?.textContent.trim() || box.dataset.locale, box.dataset.locale));
   function syncLanguages() {
     if (!locales.length) return;
     const previous = primary.value;

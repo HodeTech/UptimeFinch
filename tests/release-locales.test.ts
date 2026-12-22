@@ -80,6 +80,7 @@ async function fixture(t: TestContext) {
     owner,
     other,
     key,
+    base,
     route,
     screen,
     draft,
@@ -135,6 +136,83 @@ function directory(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('The previous locale set restores to a private draft and requires a fresh review on its original claim', async (t) => {
+  const { owner, other, base, screen, draft, apply, key, live, claim, store, db } = await fixture(t);
+  const dir = directory(t);
+  const save = async (fields: Record<string, string>) => {
+    assert.equal((await owner.post('/languages', fields)).status, 303);
+    assert.equal((await owner.post('/languages', apply(await screen()))).status, 303);
+    while (publishOne(store, dir)) {}
+  };
+  const restore = async () => ({ ...base(await screen()), action: 'restore' });
+  assert.equal((await owner.post('/languages', await restore())).status, 409);
+  await save(draft(await screen()));
+  const stale = await restore();
+  const { show_de: _de, ...remove } = draft(await screen(), { [key + '_tr']: 'Yeni site', primary: 'tr' });
+  await save(remove);
+  assert.equal((await owner.post('/languages', stale)).status, 409);
+  const html = await screen();
+  assert.match(html, /value="restore"/u);
+  assert.doesNotMatch(html, /Webseite/u);
+  const load = await restore();
+  assert.equal((await other.post('/languages', load)).status, 403);
+  assert.equal((await owner.post('/languages', { ...load, primary: 'de' })).status, 400);
+  assert.equal((await owner.post('/languages', load)).status, 303);
+  assert.equal((await owner.post('/languages', load)).status, 303);
+  const preview = await screen();
+  assert.match(preview, /Webseite/u);
+  assert.doesNotMatch(preview, /value="restore"/u);
+  assert.equal((await owner.post('/languages', await restore())).status, 409);
+  const { review_de: _vote, ...partial } = apply(preview);
+  assert.equal((await owner.post('/languages', partial)).status, 422);
+  validateLocales(db.raw);
+  assert.deepEqual(live().settings.languages, ['tr', 'es']);
+  assert.equal(publicLabels(store, 'a', claim.binding)?.[key]?.tr, 'Yeni site');
+  assert.equal(publicLabels(store, 'a', claim.binding)?.[key]?.de, undefined);
+  const home = () => readFileSync(dir + '/status.example.com.json', 'utf8');
+  assert.doesNotMatch(home(), /Webseite/u);
+  assert.equal((await owner.post('/languages', apply(preview))).status, 303);
+  assert.equal(live().settings.primary, 'es');
+  assert.equal(publicLabels(store, 'a', claim.binding)?.[key]?.tr, 'Site');
+  assert.ok(publishOne(store, dir));
+  assert.match(home(), /Webseite/u);
+  db.run("UPDATE page_locale SET prior='{}' WHERE page='a'");
+  assert.throws(() => validateLocales(db.raw));
+});
+
+test('A previous locale revision cannot assign retired labels to a new service with the same name', async (t) => {
+  const { owner, screen, base, draft, apply, live, store, db, key } = await fixture(t);
+  const update = async (fields: Record<string, string>) => {
+    assert.equal((await owner.post('/languages', fields)).status, 303);
+    assert.equal((await owner.post('/languages', apply(await screen()))).status, 303);
+  };
+  await update(draft(await screen()));
+  const { show_de: _de, ...remove } = draft(await screen());
+  await update(remove);
+  for (const names of ['API', 'API\nWeb']) {
+    assert.equal((await owner.post('/manage', {
+      id: 'a',
+      action: 'settings',
+      services: names,
+      version: String(live().r.version),
+      title: 'Acme',
+      host: live().r.host,
+      plan: 'team',
+      color: 'ocean',
+      show_tr: 'on',
+      show_es: 'on',
+      primary: 'es',
+    })).status, 303);
+  }
+  assert.ok(services(store, 'a').every((service) => service.publicKey !== key));
+  assert.equal((await owner.post('/languages', { ...base(await screen()), action: 'restore' })).status, 303);
+  validateLocales(db.raw);
+  const html = await screen();
+  assert.doesNotMatch(html, /Webseite/u);
+  assert.match(html, /Deutsch · Web · Enter a name/u);
+  assert.equal((await owner.post('/languages', apply(html))).status, 422);
+});
 
 test('Changing every enabled language keeps only the approved primary original in earlier timeline rows', async (t) => {
   const { store, db, owner, other, key, claim, screen, draft, apply } = await fixture(t);

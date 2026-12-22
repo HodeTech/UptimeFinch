@@ -65,8 +65,10 @@ function webpChunk(bytes: Buffer, offset: number, seen: Set<string>) {
   const name = bytes.toString('latin1', offset, offset + 4);
   const length = bytes.readUInt32LE(offset + 4);
   const next = offset + 8 + length + (length & 1);
+  // RFC 9649 §2.3 requires zero padding. Tolerate empty optional metadata,
+  // which is discarded by the PNG re-encode, but never empty pixel chunks.
   valid(next <= bytes.length && (length % 2 === 0 || bytes[next - 1] === 0));
-  valid(!seen.has(name) && length > 0);
+  valid(!seen.has(name) && (length > 0 || name === 'EXIF' || name === 'XMP '));
   seen.add(name);
   const data = bytes.subarray(offset + 8, offset + 8 + length);
   return { name, length, data, next };

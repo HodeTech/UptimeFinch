@@ -162,7 +162,13 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
   check(l && width, 400);
   const data = projection(store, r.id, binding, s.languages, s.plan, true);
   const ordered = orderServices(scope, theme);
-  data.components = ordered.map((x) => data.components.find((y) => y.key === x.publicKey)!);
+  const components = new Map(data.components.map((item) => [item.key, item]));
+  check(components.size === ordered.length, 409);
+  data.components = ordered.map((x) => {
+    const component = components.get(x.publicKey);
+    check(component && component.label === x.label, 409);
+    return component;
+  });
   const logo = theme.asset && width !== '0' ? '0'.repeat(64) : undefined;
   const items = frontPage(store, r.id, s.plan).filter((n) => !n.stale?.includes(l) && n.translations[l]);
   const snap: Snapshot = {
@@ -250,7 +256,7 @@ export function brandRoutes(app: Hono, store: Store) {
   app.post('/brand/upload', async (c) => {
     const actor = account(c, store, 'management');
     store.limit('brand-upload', actor.id, 20, minute);
-    const { fields: f, file } = await readLogoForm(c);
+    const { fields: f, file } = await readLogoForm(c, actor.id);
     const user = account(c, store, 'management', f),
       id = field(f, 'id');
     const scope = brandScope(store, id, user);
@@ -273,7 +279,7 @@ export function brandRoutes(app: Hono, store: Store) {
       400
     );
     try {
-      const image = file ? await decodeLogo(file) : undefined;
+      const image = file ? await decodeLogo(file, user.id) : undefined;
       const token = store.db.transaction(() => {
         const current = account(c, store, 'management', f);
         return savePreview(store, brandScope(store, id, current), f, image);
@@ -304,8 +310,9 @@ export function brandRoutes(app: Hono, store: Store) {
   });
   app.post('/brand', async (c) => {
     const f = await body(c);
+    const actor = account(c, store, 'management', f);
+    store.limit('brand', actor.id, 120);
     return store.db.transaction(() => {
-      const actor = account(c, store, 'management', f);
       const scope = brandScope(store, field(f, 'id'), actor);
       const action = field(f, 'action');
       const allowed = new Set(['action', 'csrf', 'id', 'base', ...(action === 'apply' ? ['confirm', 'preview'] : [])]);
