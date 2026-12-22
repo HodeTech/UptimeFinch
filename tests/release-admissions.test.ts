@@ -141,6 +141,68 @@ test('An expired or revoked reviewer cannot authorize the final activation', asy
   assert.equal(env.store.db.all('SELECT 1 FROM trial_history').length, 0);
 });
 
+test('Proof checks respect receipts, cooldown and current ownership before approval', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  await app.apply();
+  const { first, second, act } = await reviewers(env, app);
+  assert.equal((await act(first, 'claim')).status, 303);
+  const request = { ...app.data(), action: 'check', organization: 'company', product: 'first' };
+  let checks = 0;
+  env.store.config.prove = async () => {
+    checks++;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return true;
+  };
+  const concurrent = await Promise.all([first.post(path, request), first.post(path, request)]);
+  assert.deepEqual(concurrent.map((response) => response.status), [303, 303]);
+  assert.equal((await first.post(path, request)).status, 303);
+  assert.equal((await first.post(path, { ...request, product: 'other' })).status, 409);
+  assert.equal((await first.post(path, { ...request, operation: nonce() })).status, 429);
+  assert.equal(checks, 1);
+  const evidence = env.store.db.get<{ evidence: string }>('SELECT evidence FROM admission_task')!.evidence;
+  assert.equal((await act(first, 'recommend', { evidence })).status, 303);
+  const approve = { ...app.data(), action: 'approve', evidence };
+  env.store.config.prove = async () => false;
+  assert.equal((await second.post(path, approve)).status, 409);
+  assert.equal(app.get().state, 'submitted');
+  assert.equal(env.store.db.get('SELECT 1 FROM trial_history'), undefined);
+  env.store.config.prove = async () => true;
+  assert.equal((await second.post(path, approve)).status, 303);
+  env.store.config.prove = async () => false;
+  assert.equal((await second.post(path, approve)).status, 303);
+});
+
+test('After an interrupted placement, a fresh review can activate the revision without duplicate notices', async (t) => {
+  const env = release(t, true);
+  const { db } = env.store;
+  const app = await fixture(env);
+  await app.apply();
+  const original = await reviewers(env, app);
+  const approve = await original.verify();
+  db.exec("CREATE TRIGGER pause BEFORE INSERT ON admission_workspace BEGIN SELECT RAISE(ABORT,'pause'); END;");
+  assert.equal((await original.second.post(path, approve)).status, 503);
+  db.exec('DROP TRIGGER pause');
+  const notice = db.get("SELECT * FROM admission_notice WHERE kind='approved'");
+  assert.ok(notice);
+  const { reservation } = db.get<{ reservation: string }>('SELECT reservation FROM admission_task')!;
+  env.store.config.prove = async () => false;
+  assert.equal((await original.act(original.second, 'retry', { reservation })).status, 409);
+  assert.equal((await original.second.post(path, approve)).status, 409);
+  assert.equal(db.get('SELECT 1 FROM trial_history'), undefined);
+  env.advance(6 * minute);
+  const next = await reviewers(env, app);
+  assert.equal((await next.act(next.first, 'reopen')).status, 303);
+  const renewed = await next.verify();
+  assert.equal((await next.second.post(path, approve)).status, 409);
+  assert.equal((await next.second.post(path, renewed)).status, 303);
+  assert.equal(app.get().state, 'ready');
+  assert.deepEqual(db.all("SELECT * FROM admission_notice WHERE kind='approved'"), [notice]);
+  assert.equal(db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
+  assert.equal(db.all('SELECT 1 FROM trial_history').length, 1);
+  validateAdmissions(db.raw, env.store.config.secret);
+});
+
 test('The trial begins at private readback after five days in review, with a half-open 360 hour window', async (t) => {
   const env = release(t, true);
   const start = Date.UTC(2027, 0, 10, 9);

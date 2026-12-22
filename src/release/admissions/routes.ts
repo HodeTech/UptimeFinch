@@ -4,9 +4,9 @@ import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
 import { account, body, check, field, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
-import { application, inviteOwner, notify, offerRevision, startApplication, termsRevision } from './entry.ts';
+import { application, inviteOwner, notify, offerRevision, startApplication, termsRevision, type Application } from './entry.ts';
 import { exact, guided, parseManifest, readCandidate, recheck, validateProposal, type Candidate } from './proposal.ts';
-import { activate, mayReview, review, sync, task } from './review.ts';
+import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
 import { multipart } from './upload.ts';
 import { confirm, customer, decision, path, queue, target, workspace } from './views.ts';
 
@@ -23,20 +23,23 @@ function command(store: Store, user: Actor, f: URLSearchParams) {
         .sort(),
     ])
   );
-  return (apply: () => string) =>
+  const receipt = () => {
+    const old = store.db.get<{ digest: string; result: string }>(
+      'SELECT * FROM admission_command WHERE actor=? AND operation=?',
+      [user.id, operation]
+    );
+    if (old) check(old.digest === digest, 409);
+    return old?.result;
+  };
+  const commit = (apply: () => string) =>
     store.db.transaction(() => {
-      const old = store.db.get<{ digest: string; result: string }>(
-        'SELECT * FROM admission_command WHERE actor=? AND operation=?',
-        [user.id, operation]
-      );
-      if (old) {
-        check(old.digest === digest, 409);
-        return old.result;
-      }
+      const old = receipt();
+      if (old) return old;
       const result = apply();
       store.db.run('INSERT INTO admission_command VALUES(?,?,?,?,?)', [user.id, operation, digest, result, store.now]);
       return result;
     });
+  return { digest, receipt, commit };
 }
 function change(store: Store, user: Actor, f: URLSearchParams) {
   const action = field(f, 'action'),
@@ -99,11 +102,7 @@ async function applicant(c: Context, store: Store) {
     id = field(f, 'id');
   if (action === 'create') {
     exact(f, ['plan']);
-    const created = command(
-      store,
-      user,
-      f
-    )(() => {
+    const created = command(store, user, f).commit(() => {
       check(
         !store.db.get(
           "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','preparing','changes')",
@@ -139,7 +138,7 @@ async function applicant(c: Context, store: Store) {
       const proposal = validateProposal(store, a, d);
       return c.html(confirm(c, user, a, proposal.d, proposal.digest));
     }
-    const result = command(store, user, f)(() => change(store, user, f));
+    const result = command(store, user, f).commit(() => change(store, user, f));
     if (action === 'submit') sync(store);
     return c.redirect(url(c, target(result)), 303);
   } catch (error) {
@@ -177,7 +176,24 @@ async function applicant(c: Context, store: Store) {
     );
   }
 }
-async function staff(c: Context, store: Store) {
+// Duplicate submissions on this writer can share a pending proof. Reserve the
+// check budget before awaiting the adapter without holding a database write lock.
+function prove(
+  store: Store,
+  pending: Map<string, Promise<boolean>>,
+  digest: string,
+  a: Application,
+  action: string
+) {
+  const existing = pending.get(digest);
+  if (existing) return existing;
+  check(store.config.prove, 409);
+  if (action === 'check') store.limit('admission-check', a.id + '/' + a.version, 1, minute);
+  const result = store.config.prove(a.domain, a.host, a.proof).finally(() => pending.delete(digest));
+  pending.set(digest, result);
+  return result;
+}
+async function staff(c: Context, store: Store, pending: Map<string, Promise<boolean>>) {
   const f = await body(c, 4096),
     user = account(c, store, 'admin', f);
   freshActor(store, user);
@@ -186,11 +202,9 @@ async function staff(c: Context, store: Store) {
   if (action === 'invite') {
     exact(f, ['email', 'plan', 'locale']);
     check(user.roles.includes('sales'), 403);
-    const receipt = command(
-      store,
-      user,
-      f
-    )(() => inviteOwner(store, user, field(f, 'email'), plan(field(f, 'plan')), field(f, 'locale')));
+    const receipt = command(store, user, f).commit(() =>
+      inviteOwner(store, user, field(f, 'email'), plan(field(f, 'plan')), field(f, 'locale'))
+    );
     return c.redirect(url(c, path + '?sent=' + receipt), 303);
   }
   const id = field(f, 'id'),
@@ -198,12 +212,8 @@ async function staff(c: Context, store: Store) {
     row = task(store, a);
   check(mayReview(store, user, row), 403);
   check(String(a.version) === field(f, 'version'), 409);
-  if (action === 'check') {
-    exact(f, ['organization', 'product']);
-    check(row.reviewer === user.id && row.reviewerSession === user.sessionId && row.state === 'open', 403);
-    check(store.config.prove && (await store.config.prove(a.domain, a.host, a.proof)), 409);
-    account(c, store, 'admin', f);
-  } else
+  if (action === 'check') exact(f, ['organization', 'product']);
+  else
     exact(
       f,
       action === 'retry'
@@ -214,13 +224,19 @@ async function staff(c: Context, store: Store) {
             ? ['evidence']
             : []
     );
-  const result = command(
-    store,
-    user,
-    f
-  )(() => {
+  const request = command(store, user, f);
+  const placing = action === 'approve' || action === 'retry';
+  const prior = action === 'check' || placing ? request.receipt() : undefined;
+  if ((action === 'check' && !prior) || (placing && (!prior || row.state !== 'ready'))) {
+    if (action === 'check') checkOwnership(store, user, a, row, field(f, 'organization'), field(f, 'product'));
+    else if (action === 'approve' && !prior) checkApproval(store, user, a, row, field(f, 'evidence'));
+    else placement(store, id, user, prior ?? field(f, 'reservation'));
+    check(await prove(store, pending, request.digest, a, action), 409);
+    freshActor(store, account(c, store, 'admin', f));
+  }
+  const result = request.commit(() => {
     const live = application(store, id);
-    check(live.version === a.version, 409);
+    check(live.version === a.version && live.proof === a.proof && live.host === a.host && live.domain === a.domain, 409);
     const current = task(store, live);
     if (action === 'retry') {
       check(
@@ -244,7 +260,7 @@ async function staff(c: Context, store: Store) {
     store.event(user.id, 'admission_' + action, id);
     return task(store, live).reservation ?? id;
   });
-  if (action === 'approve' || action === 'retry') {
+  if (placing) {
     const current = task(store, a);
     check(current.reservation === result && current.approver === user.id, 409);
     if (current.state !== 'ready') activate(store, id, user, result);
@@ -273,5 +289,6 @@ export function admissionRoutes(management: Hono, admin: Hono, store: Store) {
       id = c.req.query('id');
     return c.html(id ? decision(c, store, user, id) : queue(c, store, user));
   });
-  admin.post(path, (c) => staff(c, store));
+  const pending = new Map<string, Promise<boolean>>();
+  admin.post(path, (c) => staff(c, store, pending));
 }

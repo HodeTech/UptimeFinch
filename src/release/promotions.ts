@@ -371,7 +371,12 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         )!;
         check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
         if (preview) return { r, p, grant, stamp, contract };
-        if (verified) db.run('UPDATE pages SET verified=? WHERE id=?', [store.now, id]);
+        // A promotion may extend the agreement while the new owner is still
+        // rebuilding the team. Only explicit renewal can reopen that claim.
+        if (verified) {
+          const transferred = db.get('SELECT 1 FROM team_transfer WHERE domain=?', [r.domain]);
+          db.run('UPDATE pages SET verified=? WHERE id=?', [transferred ? 0 : store.now, id]);
+        }
         grant.at = store.now;
         if (p.kind === 'days') grant.until = Math.max(contract.until, grant.at) + p.amount * day;
         db.run('INSERT INTO grants VALUES(?,?,?,?,?,?)', [

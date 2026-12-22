@@ -1,3 +1,4 @@
+import { recordName } from '../publication.ts';
 import type { Context } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
@@ -145,7 +146,8 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
    c,
    user,
    a,
-   info +
+   '<input type="submit" hidden name="action" value="preview">' +
+     info +
      `<h2>${tr('2 · Services', '2 · Hizmetler')}</h2><p>${tr('Start with a service such as Sign-in or API. Use your product domain for HTTPS checks. Aggregate traffic requires an approved source.', 'Oturum açma veya API gibi bir hizmetle başlayın. HTTPS kontrolü için ürün alan adınızı kullanın. Toplu trafik için onaylı bir kaynak gerekir.')}</p><p>${m.components.length}/${cap.components} · HTTPS ${cap.checks} · ${tr('Series', 'Seri')} ${cap.series}</p>
  <details><summary>${tr('Import JSON instead', 'JSON ile aktar')}</summary>${link(c, path + '/template?id=' + a.id, tr('Download my template', 'Şablonumu indir')) + upload + button(tr('Preview file', 'Dosyayı önizle'), 'import', true)}</details>` +
      guide +
@@ -235,7 +237,7 @@ export function customer(
   }
   if (a.state === 'submitted' || a.state === 'changes')
     actions =
-      `<p>${esc(a.reason) || tr('Your application is awaiting review. Editing cancels this submission.', 'Başvurunuz inceleme bekliyor. Düzenleme bu gönderimi iptal eder.')}</p><p>TXT · _uf.${esc(a.domain)} · <code>${esc(a.proof)}</code></p>` +
+      `<p>${esc(a.reason) || tr('Your application is awaiting review. Editing cancels this submission.', 'Başvurunuz inceleme bekliyor. Düzenleme bu gönderimi iptal eder.')}</p><p>TXT · ${esc(recordName(a.domain))} · <code>${esc(a.proof)}</code></p>` +
       form(c, path, revision(a) + button(tr('Edit application', 'Başvuruyu düzenle'), 'edit'), user);
   if (a.state === 'declined')
     actions =

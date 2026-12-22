@@ -76,7 +76,16 @@ export function chooser(c: Context) {
       <div class="offer-actions">${link(c, '/signup?plan=' + key, tr('Continue with ' + p.name, p.name + ' ile devam et') + ' →', true)}
       ${link(c, '/signin?plan=' + key, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))}</div></div></details>`;
   });
-  return `<p class="lead">${tr('Capacity is per platform domain. All plans include manual updates and five languages.', 'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.')}</p>
+  const capacity = c.get('qualifyingAccounts')
+    ? tr(
+        'New products share one plan. Seats and page limits are shared across the organization’s domains.',
+        'Yeni ürünler aynı paketi kullanır. Kuruluşun tüm alan adları için üye ve sayfa sınırları ortaktır.'
+      )
+    : tr(
+        'Capacity is per platform domain. All plans include manual updates and five languages.',
+        'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.'
+      );
+  return `<p class="lead">${capacity}</p>
   <div class="plan-picker"><div class="offers">${options.join('')}</div>
   <aside class="plan-note"><strong>${tr('15 days free', '15 gün ücretsiz')}</strong>
   <p>${c.get('qualifyingAccounts') ? tr('Your trial starts when your private workspace is ready.', 'Denemeniz özel çalışma alanınız hazır olduğunda başlar.') : tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
@@ -91,12 +100,58 @@ function accessHelp(c: Context, portal: Portal) {
       : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`;
   return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
+interface EmailRetry {
+  status: 429 | 422;
+  fields: URLSearchParams;
+}
+function emailField(c: Context, retry?: EmailRetry) {
+  const tr = t(c);
+  return input(
+    'email',
+    tr('Work email', 'İş e-postası'),
+    retry?.fields.get('email')?.slice(0, 254) ?? '',
+    'type="email" maxlength="254" required autocomplete="username"' +
+      (retry?.status === 422 ? ' aria-invalid="true" aria-describedby="access-error"' : '')
+  );
+}
+function emailProblem(c: Context, retry?: EmailRetry) {
+  if (!retry) return '';
+  const tr = t(c);
+  const message = retry.status === 422
+    ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.')
+    : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.');
+  return `<p id="access-error" role="alert" tabindex="-1" autofocus>${message}</p>`;
+}
+function recoveryScreen(c: Context, portal: Portal, retry?: EmailRetry) {
+  const tr = t(c);
+  const locale = tr('tr', 'en');
+  return c.html(
+    page(
+      c,
+      portal,
+      tr('Recover access', 'Erişimi kurtar'),
+      '<p>' +
+        tr(
+          'Verify your email. Use a recovery code or ask two custodians to confirm your identity. Staff need a replacement device and authenticator.',
+          'E-postanızı doğrulayın. Kurtarma kodunuzu kullanın veya iki yetkiliden kimliğinizi doğrulamasını isteyin. Personel yeni cihaz ve doğrulayıcı kullanmalıdır.'
+        ) +
+        '</p>' +
+        emailProblem(c, retry) +
+        form(c, '/access', hidden('recover', '1') + emailField(c, retry) + button(tr('Continue', 'Devam edin'))) +
+        link(c, '/signin', tr('Sign in', 'Giriş yapın')),
+      undefined,
+      true,
+      `<a hreflang="${locale}" href="/recover?lang=${locale}">${tr('Türkçe', 'English')}</a>`
+    ),
+    retry?.status ?? 200
+  );
+}
 function start(
   c: Context,
   portal: Portal,
   offer?: Plan,
   intent?: Plan,
-  retry?: { status: 429 | 422; fields: URLSearchParams }
+  retry?: EmailRetry
 ) {
   const tr = t(c);
   const staff = portal === 'admin';
@@ -132,13 +187,7 @@ function start(
     hidden('plan', offer ?? '') +
     hidden('intent', intent ?? '') +
     hidden('ticket', ticket) +
-    input(
-      'email',
-      tr('Work email', 'İş e-postası'),
-      retry?.fields.get('email')?.slice(0, 254) ?? '',
-      'type="email" maxlength="254" required autocomplete="username"' +
-        (retry?.status === 422 ? ' aria-invalid="true" aria-describedby="access-error"' : '')
-    ) +
+    emailField(c, retry) +
     button(tr('Email my code', 'Kod gönder'));
   const customerLink = offer
     ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))
@@ -151,9 +200,7 @@ function start(
       : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
   const content =
     `<p class="eyebrow">${tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${selected}<p>${context}</p>` +
-    (retry
-      ? `<p id="access-error" role="alert" tabindex="-1" autofocus>${retry.status === 422 ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.') : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.')}</p>`
-      : '') +
+    emailProblem(c, retry) +
     form(c, '/access', fields) +
     (staff ? '' : customerLink) +
     (c.get('issuerAccess')
@@ -302,6 +349,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
     c.set('issuerAccess', store.config.operations === true && !!store.config.accounts?.[portal]);
     await next();
   });
+  if (store.config.operations) app.get('/recover', (c) => recoveryScreen(c, portal));
   app.get('/signin', (c) => {
     const key = c.req.query('plan');
     check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
@@ -342,6 +390,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       to = email(field(f, 'email'));
     } catch (error) {
       if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 429)) throw error;
+      if (recover) return recoveryScreen(c, portal, { status: error.status, fields: f });
       return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, {
         status: error.status,
         fields: f,

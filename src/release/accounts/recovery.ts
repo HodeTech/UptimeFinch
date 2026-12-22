@@ -116,8 +116,13 @@ export function custody(
   const oldLink = linked(store, target);
   let previous = '';
   if (p.portal === 'admin' && action === 'recover') {
-    const existing = pending(store, p);
-    if (p.status === 'recovery' && existing) previous = existing.previous;
+    // The old device baseline survives expiry and quarantine. It can inform a
+    // new dual decision, but only pending() can authorize factor replacement.
+    const baseline = db.get<{ previous: string }>(
+      'SELECT previous FROM account_recovery WHERE principal=? AND generation=?',
+      [p.id, p.generation]
+    );
+    if (p.status === 'recovery' && baseline) previous = baseline.previous;
     else {
       const staff = store.person(p.email);
       const factors = staffFactors(store, p);

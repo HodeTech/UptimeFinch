@@ -29,30 +29,6 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
     const app = realm === 'admin' ? admin : management;
     issuerRoutes(app, store, realm);
     passkeyRoutes(app, store, realm);
-    app.get('/recover', (c) => {
-      const tr = t(c);
-      return c.html(
-        page(
-          c,
-          realm,
-          tr('Recover access', 'Erişimi kurtar'),
-          '<p>' +
-            tr(
-              'Verify your email. Use a recovery code or ask two custodians to confirm your identity. Staff need a replacement device and authenticator.',
-              'E-postanızı doğrulayın. Kurtarma kodunuzu kullanın veya iki yetkiliden kimliğinizi doğrulamasını isteyin. Personel yeni cihaz ve doğrulayıcı kullanmalıdır.'
-            ) +
-            '</p>' +
-            form(
-              c,
-              '/access',
-              hidden('recover', '1') +
-                input('email', tr('Work email', 'İş e-postası'), '', 'type="email" required maxlength="254"') +
-                button(tr('Continue', 'Devam edin'))
-            ) +
-            link(c, '/signin', tr('Sign in', 'Giriş yapın'))
-        )
-      );
-    });
     app.get('/account', (c) => {
       const actor = account(c, store, realm);
       const tr = t(c);

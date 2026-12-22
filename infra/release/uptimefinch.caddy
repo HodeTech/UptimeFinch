@@ -68,7 +68,7 @@ management.uptimefinch.com {
 	header X-Robots-Tag "noindex, nofollow"
 	@labels {
 		method POST
-		path /languages
+		path /languages /opening/renew
 	}
 	handle @labels {
 		request_body {

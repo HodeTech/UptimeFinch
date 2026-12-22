@@ -1,3 +1,4 @@
+import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { validateSourceMap, readSource } from '../../integrations/onboarding.ts';
 import { minuteStartOf, parseUtc } from '../../domain/time.ts';
 import { PLANS } from '../../domain/plans.ts';
@@ -360,7 +361,7 @@ export function approveSource(store: Store, user: Actor, page: string, id: strin
       currentReview(store, scope, job);
       store.db.run("UPDATE source_draft SET state='approved',reviewer=?,credential=?,reviewed=? WHERE id=?", [
         user.id,
-        store.credential(store.person(user.email)!),
+        endorse(store,user),
         store.now,
         id,
       ]);
@@ -403,7 +404,7 @@ function activate(store: Store, job: SourceJob, d: Draft) {
   check(
     person?.roles.includes('review') &&
       person.monitorDomains?.includes(domain) &&
-      store.credential(person) === job.credential,
+      endorsedBy(store,job.reviewer!,person,job.credential),
     403
   );
   check(

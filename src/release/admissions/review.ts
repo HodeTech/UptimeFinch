@@ -158,7 +158,7 @@ function evidence(store: Store, a: Application, organization: string, product: s
     'admission-proof',
     JSON.stringify([a.digest, a.version, a.proof, lineage, results, checked, expires])
   );
-  return { digest, expires, lineage, d };
+  return { digest, checked, expires, lineage, d };
 }
 function approvedEvidence(store: Store, a: Application, r: Task) {
   check(r.checked <= store.now && r.expires > store.now && r.claimed + 15 * minute > store.now, 409);
@@ -190,6 +190,37 @@ function person(store: Store, id: string) {
   check(p && p.roles.includes('review'), 403);
   return p.identity ?? p.email;
 }
+function checkClaim(store: Store, user: Actor, row: Task) {
+  check(
+    row.reviewer === user.id && row.reviewerSession === user.sessionId && row.claimed + 15 * minute > store.now,
+    403
+  );
+}
+export function checkOwnership(
+  store: Store,
+  user: Actor,
+  a: Application,
+  row: Task,
+  organization: string,
+  product: string
+) {
+  check(row.state === 'open' && a.state === 'submitted', 409);
+  checkClaim(store, user, row);
+  check(!row.checked || row.checked + minute <= store.now, 429);
+  return evidence(store, a, organization, product, store.now);
+}
+export function checkApproval(store: Store, user: Actor, a: Application, row: Task, proof: string) {
+  check(row.state === 'open' && a.state === 'submitted', 409);
+  check(
+    row.reviewer !== user.id &&
+      person(store, row.reviewer) !== person(store, user.id) &&
+      row.recommended &&
+      row.recommended + 5 * minute > store.now,
+    403
+  );
+  check(proof === row.evidence, 409);
+  approvedEvidence(store, a, row);
+}
 export function review(
   store: Store,
   user: Actor,
@@ -218,29 +249,32 @@ export function review(
     db.run("UPDATE admission_task SET state='held' WHERE application=? AND version=?", [a.id, a.version]);
     return;
   }
-  check(row.state === 'open' && a.state === 'submitted', 409);
-  const mine = row.reviewer === user.id && row.reviewerSession === user.sessionId;
   if (action === 'approve') {
-    check(
-      !mine &&
-        row.reviewer !== user.id &&
-        person(store, row.reviewer) !== person(store, user.id) &&
-        row.recommended &&
-        row.recommended + 5 * minute > store.now,
-      403
-    );
-    check(proof === row.evidence, 409);
-    approvedEvidence(store, a, row);
+    checkApproval(store, user, a, row, proof);
     const reservation = randomToken(18);
     db.run(
       `UPDATE admission_task SET state='preparing', approver=?,approverSession=?,approved=?,reservation=? WHERE application=? AND version=?`,
       [user.id, user.sessionId!, store.now, reservation, a.id, a.version]
     );
     db.run("UPDATE admission_application SET state='preparing',updated=? WHERE id=?", [store.now, a.id]);
-    notify(store, a.id + '/' + a.version + '/approved', a.owner, 'approved');
+    // Keep the original notice when renewing an expired placement for the same revision.
+    const reference = a.id + '/' + a.version + '/approved';
+    if (
+      !db.get("SELECT 1 FROM admission_notice WHERE reference=? AND recipient=? AND kind='approved'", [reference, a.owner])
+    )
+      notify(store, reference, a.owner, 'approved');
     return;
   }
-  check(mine && row.claimed + 15 * minute > store.now, 403);
+  if (action === 'check') {
+    const verified = checkOwnership(store, user, a, row, organization, product);
+    db.run(
+      'UPDATE admission_task SET organization=?,product=?,lineage=?,evidence=?,checked=?,expires=?,recommended=NULL WHERE application=? AND version=?',
+      [organization, product, verified.lineage, verified.digest, verified.checked, verified.expires, a.id, a.version]
+    );
+    return;
+  }
+  check(row.state === 'open' && a.state === 'submitted', 409);
+  checkClaim(store, user, row);
   if (action === 'changes' || action === 'declined') {
     db.run("UPDATE admission_task SET state='closed' WHERE application=? AND version=?", [a.id, a.version]);
     db.run('UPDATE admission_application SET state=?,reason=?,updated=? WHERE id=?', [
@@ -252,21 +286,11 @@ export function review(
     notify(store, a.id + '/' + a.version + '/' + action, a.owner, action);
     return;
   }
-  if (action === 'check') {
-    const now = store.now;
-    check(!row.checked || row.checked + minute <= now, 429);
-    const verified = evidence(store, a, organization, product, now);
-    db.run(
-      'UPDATE admission_task SET organization=?,product=?,lineage=?,evidence=?,checked=?,expires=?,recommended=NULL WHERE application=? AND version=?',
-      [organization, product, verified.lineage, verified.digest, now, verified.expires, a.id, a.version]
-    );
-    return;
-  }
   check(action === 'recommend' && proof === row.evidence, 409);
   approvedEvidence(store, a, row);
   db.run('UPDATE admission_task SET recommended=? WHERE application=? AND version=?', [store.now, a.id, a.version]);
 }
-function placement(store: Store, id: string, actor: Actor, reservation: string) {
+export function placement(store: Store, id: string, actor: Actor, reservation: string) {
   const a = application(store, id),
     r = task(store, a);
   freshActor(store, actor);

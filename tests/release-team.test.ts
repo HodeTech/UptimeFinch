@@ -10,7 +10,11 @@ import { template, settings } from '../src/release/admissions/proposal.ts';
 import { seats, platform } from '../src/release/team/authority.ts';
 import { validateTeam, type Role } from '../src/release/team/schema.ts';
 import type { Request } from '../src/release/team/commands.ts';
-import { validateTerms } from '../src/release/operations/terms.ts';
+import { registerPool, validateTerms } from '../src/release/operations/terms.ts';
+import { publicLabels, validateLocales } from '../src/release/branding/locale-data.ts';
+import { identity, services } from '../src/release/identity.ts';
+import { authorized, getPage } from '../src/release/publication.ts';
+import { hidden } from './support/admissions.ts';
 
 const domain = 'example.org',
   other = 'example.net';
@@ -86,7 +90,7 @@ function fixture(t: TestContext) {
     if (fields)
       for (const [key, values] of Object.entries(fields)) for (const value of [values].flat()) data.append(key, value);
     const response = await app.request(origin + path, {
-      headers: { cookie, origin },
+      headers: { cookie, origin, 'x-real-ip': '192.0.2.1' },
       ...(fields ? { method: 'POST', body: data } : {}),
     });
     const updated = response.headers.get('set-cookie');
@@ -291,13 +295,15 @@ test('A transfer retires the old binding and preserves the original trial and pr
   validateTerms(db.raw);
 });
 
-test('Private Launch can bind only after consent to all duties. Losing authority stops a pending review', async (t) => {
-  const { db, store, http, post, authorize, accepted, proposal, change, advance, login } = fixture(t);
+async function openLaunch(t: TestContext) {
+  const env = fixture(t);
+  const { db, store, http, authorize } = env;
   const draft = template('trial', 'launch', 'en');
   draft.host = 'status.' + domain;
   draft.domain = domain;
   draft.title = 'Subscription service';
   const manifest = JSON.stringify(draft.manifest);
+  registerPool(store, domain, 'org');
   store.config.hosts = [draft.host];
   store.config.prove = async (_domain, host, proof) => host === draft.host && proof === 'proof';
   db.run(
@@ -327,12 +333,72 @@ test('Private Launch can bind only after consent to all duties. Losing authority
     db.get<{ role: string }>("SELECT role FROM members WHERE page='trial' AND principal='deputy'")?.role,
     'editor'
   );
+  return env;
+}
+
+test('Private Launch can bind only after consent to all duties. Losing authority stops a pending review', async (t) => {
+  const { db, post, accepted, proposal, change, advance, login } = await openLaunch(t);
   const request = await accepted('owner', proposal('spare', ['viewer']));
   await login('owner');
   assert.equal((await post('deputy', change(request, 'approve'))).status, 403);
   await accepted('owner', change(request, 'resend'));
   advance(5 * minute);
   assert.equal((await post('deputy', change(request, 'approve'))).status, 401);
+  validateTeam(db.raw);
+});
+
+test('A promotion extends a transferred term without reopening. The new owner confirms fresh service names', async (t) => {
+  const { db, store, http, accepted, proposal, approve, change, authorize } = await openLaunch(t);
+  const initial = platform(store, domain);
+  const request = await accepted('owner', proposal('deputy', [], 'transfer'));
+  await approve(request);
+  await accepted('deputy', change(request, 'accept'));
+  const current = () => getPage(store, 'trial').r;
+  const version = () => ({ id: 'trial', version: String(current().version) });
+  const { binding } = identity(store, 'trial');
+  const key = services(store, 'trial')[0]!.publicKey;
+  assert.equal(publicLabels(store, 'trial', binding), undefined);
+  store.config.prove = async () => true;
+  db.run("INSERT INTO promotions VALUES('promo','use',?,'trial','days',1,NULL,NULL,?,?,1,1,1,NULL,NULL)", [
+    store.hash('code', 'local'),
+    store.now,
+    store.now + day,
+  ]);
+  const preview = await http('deputy', '/redeem', { ...version(), action: 'preview', code: 'local' });
+  assert.equal(preview.status, 200);
+  const html = await preview.text();
+  const applied = await http('deputy', '/redeem', {
+    ...version(),
+    action: 'apply',
+    promotion: hidden(html, 'promotion'),
+    stamp: hidden(html, 'stamp'),
+    at: hidden(html, 'at'),
+  });
+  assert.equal(applied.status, 303);
+  assert.equal(platform(store, domain).until, initial.until + day);
+  assert.equal(authorized(store, current()), false);
+  const renew = (fields: Fields) => http('deputy', '/opening/renew', { ...version(), ...fields });
+  assert.equal((await renew({})).status, 409);
+  await authorize('deputy', 'spare', ['admin', 'publisher', 'custodian']);
+  await authorize('spare', 'deputy', ['custodian', 'backup']);
+  const form = await (await http('deputy', '/page?id=trial&lang=tr')).text();
+  assert.match(form, /Herkese açık hizmet adlarını inceleyin/u);
+  assert.equal(hidden(form, key + '_en'), 'API');
+  assert.equal((await renew({})).status, 409);
+  const names = { reviewLabels: 'on', [key + '_en']: 'API' };
+  assert.equal((await renew(names)).status, 422);
+  assert.equal((await renew({ ...names, [key + '_tr']: ['Hizmet', 'Başka'] })).status, 400);
+  assert.equal(publicLabels(store, 'trial', binding), undefined);
+  assert.equal(authorized(store, current()), false);
+  assert.equal((await renew({ ...names, [key + '_tr']: 'Hizmet' })).status, 303);
+  assert.deepEqual(publicLabels(store, 'trial', binding)?.[key], { en: 'API', tr: 'Hizmet' });
+  assert.equal(authorized(store, current()), true);
+  assert.equal(db.all('SELECT 1 FROM opening_service WHERE publicKey=?', [key]).length, 2);
+  db.run("UPDATE pages SET verified=0 WHERE id='trial'");
+  assert.equal((await renew({})).status, 303);
+  assert.deepEqual(publicLabels(store, 'trial', binding)?.[key], { en: 'API', tr: 'Hizmet' });
+  validateLocales(db.raw);
+  validateTerms(db.raw);
   validateTeam(db.raw);
 });
 

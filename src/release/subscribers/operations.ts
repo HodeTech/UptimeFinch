@@ -1,3 +1,4 @@
+import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { inspect, rebind, restoreUnits } from './recovery.ts';
 import { continuity, senderMatches } from './journal.ts';
 import { PLANS } from '../../domain/plans.ts';
@@ -153,12 +154,13 @@ function vote(store: Store, user: Actor, action: string, item: string, domain?: 
   const { db, now } = store;
   const staff = store.person(user.email)!;
   const identity = staff.identity ?? user.id;
+  const credential=endorse(store,user);
   const first = db.get<{ identity: string; principal: string; credential: string; at: number }>(
     'SELECT * FROM sender_vote WHERE action=? AND item=?',
     [action, item]
   );
   if (first) {
-    const peer = store.config.staff.find((x) => store.credential(x) === first.credential);
+    const peer = store.config.staff.find((x) => endorsedBy(store,first.principal,x,first.credential));
     if (
       peer?.roles.includes('operations') &&
       (!domain || (peer.roles.includes('privacy') && peer.privacyDomains?.includes(domain))) &&
@@ -176,7 +178,7 @@ function vote(store: Store, user: Actor, action: string, item: string, domain?: 
     item,
     identity,
     user.id,
-    store.credential(staff),
+    credential,
     now,
   ]);
   store.event(user.id, 'request_' + action, item);

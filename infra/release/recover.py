@@ -49,7 +49,11 @@ def quarantine(db):
     db.execute("UPDATE fanout SET finished=unixepoch()*1000 WHERE finished IS NULL")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=13").fetchone():
         db.execute("DELETE FROM account_challenge")
-        db.execute("DELETE FROM account_recovery")
+        # Preserve the witnessed old staff factors, never the recovery permission.
+        db.execute("DELETE FROM account_recovery WHERE principal NOT IN "
+                   "(SELECT id FROM principals JOIN account_state ON id=principal "
+                   "WHERE portal='admin' AND status='recovery')")
+        db.execute("UPDATE account_recovery SET expires=0,proof=''")
         db.execute("DELETE FROM account_decision WHERE confirmedBy IS NULL")
         db.execute("UPDATE team_request SET state='cancelled' WHERE state IN ('review','pending')")
         db.execute("UPDATE admission_task SET state='held' WHERE state IN ('queued','open','preparing')")

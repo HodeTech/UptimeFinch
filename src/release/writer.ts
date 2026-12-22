@@ -1,3 +1,4 @@
+import { qualification } from './operations/qualification.ts';
 import { runCalendar } from './editorial/calendar.ts';
 import { editorialCleanup } from './editorial/engine-store.ts';
 import { cleanBrands } from './branding/model.ts';
@@ -15,7 +16,7 @@ import { fanout, runDelivery } from './subscribers/worker.ts';
 import { cleanSubscriptions } from './subscribers/ledger.ts';
 import { origin } from './subscribers/routes.ts';
 import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, readdirSync } from 'node:fs';
-import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
+import { runDir, bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
 import { invalidate } from './reader-data/blocks-writer.ts';
@@ -37,12 +38,13 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
+const offline = settings.operations ? qualification(runDir) : undefined;
 const store = new Store(database, {
   staff,
   monitoring,
   retention: settings.retention,
   operations: settings.operations,
-  accounts: settings.accounts,
+  prove: offline?.prove,
   secret,
   from,
   hosts,
@@ -56,7 +58,7 @@ store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
-  send = settings.operations ? async () => 'held' as const : resend(mailKey);
+  send = offline?.send ?? resend(mailKey);
 let journal: Journal | undefined;
 let visitor: ReturnType<typeof subscriptions> | undefined;
 const journalDir = process.env.UF_JOURNAL;
@@ -195,6 +197,7 @@ schedule('maintenance', 1000, () => (runCalendar(store) ? 'advanced' : 'idle'));
 schedule('evaluation', 500, () => evaluateOne(store));
 schedule('staff_signal', 500, () => alertWork(store));
 let turn = 0;
+if (offline) schedule('offline',60000,()=>{ offline.purge(); return 'idle'; });
 schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store));
@@ -230,6 +233,7 @@ await monitor(
 );
 shutdown(
   () => {
+    offline?.close();
     journal?.db.close();
     db.close();
   },

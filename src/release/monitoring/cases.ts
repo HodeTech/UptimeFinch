@@ -1,3 +1,4 @@
+import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { dependencyDeadlines, liveDisplay } from './history.ts';
 import { registrations } from './sources-policy.ts';
@@ -277,6 +278,7 @@ export interface Command {
 }
 function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
   check(/^false-alert-[a-z0-9-]{1,40}$/u.test(ref));
+  const credential=endorse(store,actor);
   const pending = item.requested !== null && store.now >= item.requested && store.now - item.requested <= windowMs;
   if (pending) {
     check(item.reference === ref, 409);
@@ -290,7 +292,7 @@ function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
       first &&
         member &&
         responder(member, item.domain) &&
-        item.credential === first.factor &&
+        endorsedBy(store,item.reviewer!,member,item.credential) &&
         first.factor === store.credential(member) &&
         first.factor !== store.credential(store.person(actor.email)!),
       403
@@ -299,7 +301,7 @@ function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
   }
   store.db.run(
     `UPDATE investigation SET reviewer=?,credential=?,reference=?,requested=?,version=version+1 WHERE id=?`,
-    [actor.id, store.credential(store.person(actor.email)!), ref, store.now, item.id]
+    [actor.id, credential, ref, store.now, item.id]
   );
   signal(store, item, 'review-' + item.version, item);
   return false;

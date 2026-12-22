@@ -29,6 +29,7 @@
     "preview:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --serve",
     "rehearse:education": "node scripts/rehearse-education.mjs",
     "compare:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/compare.ts",
+    "check:customer": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-customer.ts",
     "check:release": "node website/build.mjs --release && node --disable-warning=ExperimentalWarning --import tsx scripts/check-release.ts",
     "build:production": "node website/build.mjs --release && node --import tsx scripts/package-release.mjs",
     "bench:archive": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-archive-benchmark.mjs"

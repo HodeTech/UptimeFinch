@@ -1,4 +1,4 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import type { OnboardingManifest } from '../../integrations/manifest.ts';
@@ -11,6 +11,7 @@ import {
   field,
   form,
   hidden,
+  input,
   link,
   page,
   t,
@@ -20,8 +21,9 @@ import {
 } from '../core.ts';
 import { applyPageRoles, checkCapacity, staffed } from '../team/authority.ts';
 import { identity, services } from '../identity.ts';
-import { getPage, validate } from '../publication.ts';
-import { labelBlockers } from '../branding/locale-data.ts';
+import { getPage, oneLine, validate, type PageRecord } from '../publication.ts';
+import { languages, type Setup } from '../public.ts';
+import { labelBlockers, type Labels } from '../branding/locale-data.ts';
 
 interface Ready {
   id: string;
@@ -101,6 +103,72 @@ function opened(store: Store, item: Ready) {
   ]);
 }
 
+// The original manifest suggests names only for the same immutable service.
+// A replacement claim has no locale approvals. An ordinary proof refresh
+// keeps the current binding's settings and the pilot's shared names intact.
+function renewalCatalog(store: Store, r: PageRecord) {
+  const workspace = store.db.get<{ settings: string; binding: number }>(
+    `SELECT w.settings,i.binding FROM admission_workspace w JOIN page_identity i ON i.page=w.id
+     WHERE w.id=? AND w.domain=? AND w.owner=?
+       AND NOT EXISTS (SELECT 1 FROM page_locale WHERE page=i.page AND binding=i.binding)`,
+    [r.id, r.domain, r.owner]
+  );
+  if (!workspace) return;
+  const catalog = store.db.all<{ publicKey: string; label: string; component: string | null }>(
+    `SELECT s.publicKey,s.label,o.component FROM service s LEFT JOIN opening_service o
+       ON o.page=s.page AND o.publicKey=s.publicKey
+       AND o.binding=(SELECT min(binding) FROM opening_service WHERE page=?)
+     WHERE s.page=? AND s.retiredAt IS NULL ORDER BY s.serviceId`,
+    [r.id, r.id]
+  );
+  return { ...workspace, catalog };
+}
+
+export function renewalFields(c: Context, store: Store, r: PageRecord, settings: Setup) {
+  const review = renewalCatalog(store, r);
+  if (!review) return '';
+  const { labels } = JSON.parse(review.settings) as { labels: Labels };
+  const tr = t(c);
+  const fields = review.catalog.flatMap(({ publicKey, label, component }) =>
+    settings.languages.map((l) =>
+      input(
+        publicKey + '_' + l,
+        label + ' · ' + languages[l],
+        (component && labels[component]?.[l]) || '',
+        'required maxlength="240"'
+      )
+    )
+  );
+  return (
+    '<fieldset><legend>' +
+    tr('Review public service names', 'Herkese açık hizmet adlarını inceleyin') +
+    '</legend>' +
+    fields.join('') +
+    '<label><input type="checkbox" name="reviewLabels" value="on" required> ' +
+    tr('I approve these names for publication.', 'Bu adların yayımlanmasını onaylıyorum.') +
+    '</label></fieldset>'
+  );
+}
+
+function confirmLabels(store: Store, r: PageRecord, settings: Setup, f: URLSearchParams) {
+  const review = renewalCatalog(store, r);
+  if (!review) return;
+  check(field(f, 'reviewLabels') === 'on', 409);
+  const { catalog, binding } = review;
+  const labels: Labels = {};
+  for (const { publicKey, component } of catalog) {
+    labels[publicKey] = Object.fromEntries(
+      settings.languages.map((l) => [l, oneLine(field(f, publicKey + '_' + l), 240)])
+    );
+    if (component) store.db.run('INSERT INTO opening_service VALUES(?,?,?,?)', [r.id, binding, component, publicKey]);
+  }
+  check(catalog.length === settings.services.length && !labelBlockers(catalog, { ...settings, labels }).length);
+  store.db.run(
+    'INSERT INTO page_locale(page,binding,revision,liveRevision,labels,updated) VALUES(?,?,1,1,?,?)',
+    [r.id, binding, JSON.stringify(labels), store.now]
+  );
+}
+
 async function open(store: Store, user: Actor, id: string, receipt: string) {
   freshActor(store, user);
   const item = ready(store, user.id, id);
@@ -120,22 +188,23 @@ async function open(store: Store, user: Actor, id: string, receipt: string) {
 
 export function openingRoutes(management: Hono, store: Store) {
   management.post('/opening/renew', async (c) => {
-    const f = await body(c);
+    const f = await body(c, 573440);
     const actor = account(c, store, 'management', f);
     store.limit('reprove', actor.id, 20);
     const id = field(f, 'id');
     function authorizedOwner() {
       freshActor(store, actor);
-      const { r, contract, role } = getPage(store, id, actor, field(f, 'version'));
+      const { r, contract, role, settings } = getPage(store, id, actor, field(f, 'version'));
       check(role === 'owner' && contract && contract.until > store.now && !store.onHold(), 403);
       check(!r.verified && store.config.hosts?.includes(r.host) && staffed(store, r.domain), 409);
-      return r;
+      return { r, settings };
     }
-    const before = authorizedOwner();
+    const { r: before } = authorizedOwner();
     check(await store.config.prove?.(before.domain, before.host, before.proof), 409);
     store.db.transaction(() => {
-      const current = authorizedOwner();
+      const { r: current, settings } = authorizedOwner();
       check(current.proof === before.proof && before.host === current.host, 409);
+      confirmLabels(store, current, settings, f);
       store.db.run('UPDATE pages SET verified=?,checked=?,dirty=1,retry=0,version=version+1 WHERE id=?', [
         store.now,
         store.now,

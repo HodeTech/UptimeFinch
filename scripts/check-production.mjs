@@ -79,12 +79,13 @@ writeFileSync(
   `import {writeFileSync} from 'node:fs';
 globalThis.fetch=async()=>{writeFileSync(process.env.STATE_DIRECTORY+'/sending','');await new Promise(r=>setTimeout(r,650));return Response.json({id:'local'})};`
 );
-async function start(name) {
+async function start(name, disposable = false) {
   const proc = spawn(
     process.execPath,
     ['--enable-source-maps', '--import', dir + '/provider.mjs', root + '/' + name + '.mjs'],
     {
       env: {
+        ...(disposable ? { UF_DISPOSABLE: '1' } : {}),
         RUNTIME_DIRECTORY: dir + '/' + name,
         CREDENTIALS_DIRECTORY: dir + (name === 'writer' ? '/private' : ''),
         UF_PUBLIC: dir + '/public',
@@ -224,6 +225,22 @@ try {
   assert.ok(logs.slice(before).includes('management_help_read'));
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
   await stop(children.at(-1));
+  const settingsPath = dir + '/private/production.json';
+  const pilot = readFileSync(settingsPath, 'utf8');
+  writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(pilot), operations: true }));
+  rmSync(dir + '/state/sending');
+  await start('writer', true);
+  const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
+  assert.equal(admission.status, 200);
+  const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
+  const access = fixture.prepare('SELECT code FROM inbox WHERE recipient=? AND expires>?');
+  for (let n = 0; n < 100 && !access.get('applicant@example.test',Date.now()); n++) await wait(30);
+  assert.ok(/^\d{8}$/u.test(access.get('applicant@example.test',Date.now())?.code));
+  fixture.close();
+  assert.ok(!existsSync(dir + '/state/sending'));
+  await stop(children.at(-1));
+  assert.ok(!existsSync(dir + '/writer/qualification.sqlite'));
+  writeFileSync(settingsPath, pilot);
   const future = new DatabaseSync(dir + '/state/platform.sqlite');
   future.exec("INSERT INTO schema_migrations VALUES (999,'next-version','2030-01-01','invalid')");
   future.close();

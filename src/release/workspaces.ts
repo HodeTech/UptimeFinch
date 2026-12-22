@@ -51,6 +51,7 @@ import {
 } from './publication.ts';
 import { date, details, dns, editor, revision, select, setupDraft, setupProblem } from './setup.ts';
 import { benefit } from './promotions.ts';
+import { renewalFields } from './operations/opening.ts';
 
 function stateName(c: Context, r: PageRecord) {
   const tr = t(c);
@@ -1095,7 +1096,10 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         form(
           c,
           '/opening/renew',
-          hidden('id', r.id) + hidden('version', r.version) + button(tr('Verify and reopen', 'Doğrula ve yeniden aç')),
+          hidden('id', r.id) +
+            hidden('version', r.version) +
+            renewalFields(c, store, r, s) +
+            button(tr('Verify and reopen', 'Doğrula ve yeniden aç')),
           user
         ) +
         '</section>' +

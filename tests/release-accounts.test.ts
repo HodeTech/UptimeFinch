@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { currentSession, principal } from '../src/release/accounts/sessions.ts';
+import { canRecover } from '../src/release/accounts/recovery.ts';
 import { validateAccounts, type Realm } from '../src/release/accounts/schema.ts';
 import { minute } from '../src/release/core.ts';
 import { release } from './support/release.ts';
@@ -205,4 +206,65 @@ test('Staff recovery verifies a replacement certificate and separate authenticat
     200
   );
   validateAccounts(j.store.db.raw);
+});
+test('Staff can restart an expired or quarantined replacement only after two fresh approvals', async (t) => {
+  for (const restored of [false, true]) {
+    const j = release(t, true);
+    const { a, b } = await custodians(j);
+    const person = {
+      email: 'replacement@company.test',
+      name: 'Reviewer',
+      identity: 'reviewer',
+      factor: generateTotpSecret(),
+      certificate: 'a'.repeat(64),
+      roles: ['review'] as ['review'],
+    };
+    j.staff.push(person);
+    j.store.db.run("INSERT INTO principals VALUES('reviewer','admin',?,?,?)", [
+      person.email,
+      j.store.credential(person),
+      -1,
+    ]);
+    const command = { target: 'reviewer', action: 'recover', evidence };
+    for (const staff of [a, b]) assert.equal((await staff.post('/account/custody', command)).status, 303);
+    person.factor = generateTotpSecret();
+    person.certificate = 'b'.repeat(64);
+    if (restored) {
+      j.store.db.run('UPDATE account_recovery SET expires=0');
+      j.advance(minute);
+    } else j.advance(15 * minute);
+    const first = await j.signIn('admin', 'alice@one.test');
+    const second = await j.signIn('admin', 'bo@two.test');
+    assert.equal(canRecover(j.store, command.target), false);
+    assert.equal((await first.post('/account/custody', command)).status, 303);
+    assert.equal(canRecover(j.store, command.target), false);
+    assert.equal((await second.post('/account/custody', command)).status, 303);
+    assert.equal(canRecover(j.store, command.target), true);
+    person.certificate = 'a'.repeat(64);
+    assert.equal(canRecover(j.store, command.target), false);
+    validateAccounts(j.store.db.raw);
+  }
+});
+test('Recovery retries keep the action and locale after invalid input and throttling', async (t) => {
+  for (const realm of ['management', 'admin'] as const) {
+    const j = release(t, true);
+    for (const locale of ['en', 'tr']) {
+      if (locale === 'tr') for (let i = 1; i < 15; i++) await j.request(realm, '/access', { email: 'invalid' });
+      const reply = await j.request(realm, '/access?lang=' + locale, { email: 'invalid', recover: '1' });
+      assert.equal(reply.status, locale === 'tr' ? 429 : 422);
+      const html = await reply.text();
+      assert.match(html, /name="recover" value="1"/u);
+      assert.match(html, /name="email" value="invalid"/u);
+      assert.match(html, /role="alert" tabindex="-1" autofocus/u);
+      assert.ok(html.includes('action="/access?lang=' + locale + '"'));
+      assert.ok(html.includes('href="/recover?lang=' + (locale === 'tr' ? 'en' : 'tr') + '"'));
+    }
+  }
+});
+test('The plan chooser describes the active capacity policy', async (t) => {
+  const pilot = release(t);
+  const env = release(t, true);
+  assert.match(await (await pilot.request('management', '/signup')).text(), /per platform domain/u);
+  assert.match(await (await env.request('management', '/signup')).text(), /shared across/u);
+  assert.match(await (await env.request('management', '/signup?lang=tr')).text(), /ortak/u);
 });
