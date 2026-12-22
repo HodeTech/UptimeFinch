@@ -65,6 +65,22 @@ export function startMonitoring(store: Store, page: string, binding: number, fro
   check(db.get('SELECT 1 FROM m1_cursor WHERE page=? AND binding=? AND nextSlot<=?', [page, binding, from]), 409);
 }
 
+// Expiry parks each page in the platform. Resume only its current bindings.
+// Late corrections are due immediately. Unsealed minutes retain the inclusive cutoff.
+export function resumeMonitoring(store: Store, domain: string, owner: string, now: number) {
+  store.db.run(
+    `UPDATE m1_cursor AS c SET due=CASE WHEN EXISTS (
+       SELECT 1 FROM m1_dirty d WHERE d.page=c.page AND d.binding=c.binding AND d.slot<c.nextSlot
+     ) THEN ? ELSE max(?,c.nextSlot+?) END
+     WHERE c.due IS NULL AND (c.page,c.binding) IN (
+       SELECT i.page,i.binding FROM page_identity i JOIN pages p ON p.id=i.page
+       WHERE p.domain=? AND p.owner=? AND p.state='active'
+     ) AND EXISTS (SELECT 1 FROM source_registration r WHERE r.page=c.page AND r.binding=c.binding
+       AND r.suspended=0 AND (r.ends IS NULL OR r.ends>c.nextSlot))`,
+    [now, now, dueAt(0), domain, owner]
+  );
+}
+
 export function dirtySlot(store: Store, page: string, binding: number, startAt: number) {
   store.db.run('INSERT INTO m1_dirty(page,binding,slot) VALUES(?,?,?) ON CONFLICT DO NOTHING', [
     page,

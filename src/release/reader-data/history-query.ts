@@ -178,17 +178,18 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
   return report ? { filters, status: 200, reports: [report], detail: true } : missing;
 }
 
-// Rebuild locale-bound navigation from an already validated page. A language
-// without the anchor starts at the latest page instead of carrying a stale token.
-export function localizedPage(s: Published, query: URLSearchParams, filters: Filters, language: Language) {
+// Use the same visibility rules and clock as the destination request.
+// An available anchor does not guarantee a nonempty translated page.
+export function localizedPage(s: Published, query: URLSearchParams, filters: Filters, language: Language, now: number) {
   const params = new URLSearchParams(query);
   params.set('lang', language);
-  for (const field of ['before', 'after']) {
-    const id = params.get(field)?.split('.', 1)[0];
-    if (!id) continue;
-    const row = s.data.reports.find((r) => r.id === id && r.translations[language]?.trim());
+  const field = ['before', 'after', 'report'].find((key) => params.has(key));
+  if (!field || language === filters.locale) return params;
+  if (field !== 'report') {
+    const id = params.get(field)!.split('.', 1)[0];
+    const row = s.data.reports.find((r) => r.id === id);
     if (row) params.set(field, cursor(s, { ...filters, locale: language }, row));
-    else params.delete(field);
   }
+  if (!selectHistory(s, language, now, params).reports.length) params.delete(field);
   return params;
 }

@@ -367,13 +367,15 @@ function saveNotice(
     const key = field(f, 'notice');
     const prior = editorialNotice(store, id, key);
     check(prior, 409);
-    const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
     const correction = values[settings.primary] !== prior.translations[settings.primary];
     if (notify && !frontPage(store, id, settings.plan).some((n) => n.id === prior.id)) reject('archive');
     if (notify && (!correction || prior.kind === 'notice')) reject('notify');
+    const stale = reviewTranslations(f, settings, prior, values, correction);
+    const changed = settings.languages.some(
+      (l) => values[l] !== prior.translations[l] || (prior.stale?.includes(l) && !stale.has(l))
+    );
     if (correction) approvePublication(store, id, prior.id, actor, notify);
     else if (changed) advanceTranslation(store, id, prior.id);
-    const stale = reviewTranslations(f, settings, prior, values, correction);
     db.run('UPDATE notices SET translations=?,stale=?,edited=? WHERE page=? AND id=?', [
       JSON.stringify(values),
       JSON.stringify([...stale]),

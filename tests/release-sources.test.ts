@@ -487,6 +487,33 @@ test('same-scope downgrade allows a net reduction despite both quotas still bein
   assert.equal((await preview(propose(5, traffic('overflow')))).status, 409);
   assert.equal((await preview(propose(5, probe('overflow-probe')))).status, 409);
 });
+test('a manual transition can retire one of two now protected probes without changing the other', async (t) => {
+  const { store, page, binding, keys, from, register, config, submit, approve, advance } = await rehearsal(t);
+  register(probe('first'));
+  const retained = register(probe('second'), { key: keys[1] });
+  config.targets = [];
+  config.bulletinHosts = ['api.example.com'];
+  const manual: Draft = {
+    version: '1.0',
+    pageId: page,
+    binding,
+    serviceId: keys[0]!,
+    expectedVersion: 0,
+    effectiveFrom: formatUtc(from),
+    map: 'manual',
+    release: 'manual',
+    source: { kind: 'manual' },
+    dependsOn: [],
+  };
+  await submit(manual);
+  assert.equal(sourceWork(store), 'passed');
+  await approve(manual);
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'active');
+  assert.equal(registrations(store, page, binding, from - 1).length, 2);
+  assert.deepEqual(registrations(store, page, binding, from), [retained]);
+  assert.equal(currentTarget(store, retained), false);
+});
 test('the source checker rejects status and independent bulletin targets, duplicate diagnostics and oversized requests', async (t) => {
   const { config, preview, propose, owner, request } = await rehearsal(t);
   const d = propose(0, probe('safe'));

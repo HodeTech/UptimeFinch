@@ -198,6 +198,36 @@ test('translation edits use the archive sequence only, authority and the current
   assert.equal((await owner.post('/manage', command('withdraw', { notice: '1', claim: rebound.alias }))).status, 409);
 });
 
+test('confirming unchanged stale public text advances the archive exactly once, without delivery', async (t) => {
+  const { store, owner, db, save, command, data, advance } = await fixture(t);
+  assert.equal((await save({ text_de: 'Hinweis' })).status, 303);
+  db.run(`UPDATE notices SET stale='["tr","de"]' WHERE id=1`);
+  const before = data();
+  assert.equal(before.reports[0]!.translations.tr, undefined);
+  advance(1000);
+  const review = (extra = {}) =>
+    owner.post(
+      '/manage',
+      command('correct', {
+        notice: '1',
+        text_en: 'Impact',
+        text_tr: 'Etki',
+        confirm_tr: 'on',
+        ...extra,
+      })
+    );
+  assert.equal((await review()).status, 303);
+  const after = data();
+  assert.equal(after.through, before.through + 1);
+  assert.equal(after.reports[0]!.revision, 2);
+  assert.notEqual(after.reports[0]!.event, before.reports[0]!.event);
+  assert.equal(after.reports[0]!.corrected, store.now);
+  assert.equal(after.reports[0]!.translations.tr, 'Etki');
+  assert.equal((await review({ confirm_de: 'on' })).status, 303);
+  assert.deepEqual(data(), after);
+  assert.equal(db.all('SELECT 1 FROM publication_event').length, 1);
+  assert.equal(db.get('SELECT 1 FROM fanout'), undefined);
+});
 test('a failure between independent commits fences re-publication until the journal replays', async (t) => {
   const { owner, store, journal, db, data, save } = await fixture(t);
   assert.equal((await save()).status, 303);

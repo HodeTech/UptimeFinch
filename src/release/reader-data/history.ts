@@ -236,5 +236,5 @@ export function history(
   const title = report
     ? [w[report.kind], ...report.keys.map((key) => labels.get(key)), isoDateOf(report.published)].join(' · ')
     : undefined;
-  return { status, body, title, localize: (language) => localizedPage(s, query, f, language) };
+  return { status, body, title, localize: (language) => localizedPage(s, query, f, language, now) };
 }

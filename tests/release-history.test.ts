@@ -379,7 +379,9 @@ test('out-of-window active reports require a current translation and distinct de
     },
   ];
   assert.match(show(s, q).title!, /Maintenance · API & <edge> · /u);
+  assert.equal(show(s, q).localize!('tr').get('report'), r.id);
   s.items[0]!.stale = ['tr'];
+  assert.equal(show(s, q).localize!('tr').has('report'), false);
   assert.equal(show(s, q, 'tr').status, 404);
   assert.equal(show(s, q, 'en').status, 200);
   assert.equal(validSnapshot(s, s.host), false);
@@ -395,4 +397,35 @@ test('a cursor is locale-bound but the language switcher builds an authorized al
   const alternate = next.localize!('tr');
   assert.notEqual(alternate.get('before'), q.get('before'));
   assert.match(show(s, alternate.toString(), 'tr').body, /tr &lt;Report 001&gt;/u);
+});
+
+test('language links fall back to the localized list for missing detail or empty pages in either direction', () => {
+  const s = page();
+  s.data.reports = Array.from({ length: 22 }, (_, i) => report(22 - i));
+  const first = show(s, 'service=' + api + '&view=reports&tz=Europe/Istanbul');
+  const older = link(first.body, 'before').toString();
+  const newer = link(show(s, older).body, 'after').toString();
+  for (const [i, r] of s.data.reports.entries()) {
+    if (i >= 20) delete r.translations.tr;
+    else delete r.translations.de;
+  }
+  for (const [query, language, key] of [
+    [older, 'tr', 'before'],
+    [newer, 'de', 'after'],
+  ] as const) {
+    const result = show(s, query);
+    const params = result.localize!(language);
+    assert.equal(params.has(key), false);
+    assert.equal(params.get('service'), api);
+    assert.equal(params.get('tz'), 'Europe/Istanbul');
+    assert.equal(show(s, params.toString(), language).status, 200);
+    assert.ok(result.localize!('fr').has(key));
+  }
+  const reportId = s.data.reports[0]!.id;
+  const detail = show(s, 'report=' + reportId + '&tz=Europe/Istanbul');
+  assert.equal(detail.localize!('fr').get('report'), reportId);
+  const list = detail.localize!('de');
+  assert.equal(list.has('report'), false);
+  assert.equal(list.get('tz'), 'Europe/Istanbul');
+  assert.equal(show(s, list.toString(), 'de').status, 200);
 });

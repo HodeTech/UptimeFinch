@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
+import { seedMonitor } from './support/monitors.ts';
+import { bucket, load, traffic } from './release-evaluate-fixture.ts';
+import { cleanHistory, evaluateOne } from '../src/release/monitoring/evaluate.ts';
 import { day, minute } from '../src/release/core.ts';
 import { locales, reader } from '../src/release/public.ts';
 import { getPage, publishOne, refreshOne, validate } from '../src/release/publication.ts';
@@ -426,6 +429,45 @@ test('free days start on confirmation after expiry', async (t) => {
   advance(4 * minute);
   assert.equal((await apply()).status, 303);
   assert.equal(db.get<{ ms: number }>('SELECT until-at ms FROM grants')!.ms, day);
+});
+test('renewal wakes the current monitoring binding across the domain without losing its pending minute', async (t) => {
+  const { store, db, issue, id, owner, signIn, advance, confirm } = await campaigns(t);
+  const code = await issue({ amount: '1' });
+  const sibling = seedMonitor(store, owner.principal, { page: 'sibling' });
+  const other = seedMonitor(store, owner.principal, { page: 'other', domain: 'example.org' });
+  const scheduled = seedMonitor(store, owner.principal, { page: 'scheduled' });
+  advance(15 * day - 3 * minute);
+  const start = store.now;
+  const route = sibling.register(traffic());
+  other.register(traffic(), { from: start + minute });
+  scheduled.register(traffic(), { from: start + 2 * minute });
+  advance(2 * minute + 1);
+  load(store, [bucket(route, start, 20), bucket(route, start + minute, 20)]);
+  assert.equal(evaluateOne(store), 'observed');
+  advance(minute);
+  cleanHistory(store);
+  const cursor = (page = 'sibling') =>
+    db.get<{ nextSlot: number; watermark: number | null; due: number | null }>(
+      'SELECT nextSlot,watermark,due FROM m1_cursor WHERE page=?',
+      [page]
+    )!;
+  const dirty = () => db.all<{ slot: number }>("SELECT slot FROM m1_dirty WHERE page='sibling'");
+  const pending = start + minute;
+  assert.deepEqual({ ...cursor() }, { nextSlot: pending, watermark: pending, due: null });
+  const user = await signIn('management', 'owner@one.test', '', owner.key);
+  const apply = await confirm(code, id, user);
+  assert.equal(evaluateOne(store), 'idle');
+  assert.equal((await apply()).status, 303);
+  assert.deepEqual({ ...cursor() }, { nextSlot: pending, watermark: pending, due: store.now });
+  assert.deepEqual(
+    dirty().map((r) => r.slot),
+    [pending]
+  );
+  assert.equal(cursor('other').due, null);
+  assert.equal(cursor('scheduled').due, start + 4 * minute + 1);
+  assert.equal(evaluateOne(store), 'observed');
+  assert.equal(cursor().watermark, pending + minute);
+  assert.deepEqual(dirty(), []);
 });
 test('changing an approved host stops publication and stale drafts need review', async (t) => {
   const { activate, owner, store } = await workspace(t);

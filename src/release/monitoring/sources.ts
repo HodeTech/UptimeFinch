@@ -184,7 +184,9 @@ function validateDraftGraph(store: Store, d: Draft, active: ReturnType<typeof se
     return remaining.find((x) => x.key === key) ?? { key, source: { kind: 'manual' as const }, dependsOn: [] };
   });
   try {
-    validateSourceMap(graph, protectedHosts(store, pageId));
+    // Manual cutover only removes a target. Keep every retained edge in
+    // graph validation without reauthorizing any existing endpoint.
+    validateSourceMap(graph, source.kind === 'manual' ? new Set() : protectedHosts(store, pageId));
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     const path = message.includes('producer') ? 'source.producer' : 'dependsOn';
