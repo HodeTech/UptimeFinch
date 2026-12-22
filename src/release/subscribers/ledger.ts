@@ -166,7 +166,8 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
   );
   return true;
 }
-function retryDelay(minutes: number, jitter?: number) {
+function retryDelay(minutes: number | undefined, jitter?: number) {
+  if (minutes === undefined) return 0;
   const base = minutes * minute;
   const maxExtra = base / 5;
   const extra = jitter === undefined ? randomInt(maxExtra + 1) : Math.ceil(maxExtra * Math.max(0, Math.min(1, jitter)));
@@ -183,17 +184,10 @@ export function finish(store: Store, id: string, token: string, result: Result, 
       store.registry?.db.run('UPDATE handoffs SET outcome=? WHERE token=? AND outcome IS NULL', [result.result, token]);
       db.run('DELETE FROM usage_entry WHERE intent=? AND accepted IS NULL', [id]);
       const delay = [1, 5, 20, 60][job.attempts - 1];
-      const due =
-        now +
-        Math.max(
-          delay ? retryDelay(delay, jitter) : 0,
-          result.result === 'temporary' ? (result.retryAfter ?? 0) : 0
-        );
-      const state = job.canceled
-        ? 'withheld'
-        : result.result === 'temporary' && delay && due < job.expires
-          ? 'pending'
-          : 'failed';
+      const minimum = result.result === 'temporary' ? (result.retryAfter ?? 0) : 0;
+      const due = now + Math.max(retryDelay(delay, jitter), minimum);
+      const outcome = result.result === 'temporary' && delay !== undefined && due < job.expires ? 'pending' : 'failed';
+      const state = job.canceled ? 'withheld' : outcome;
       db.run('UPDATE delivery_intent SET state=?,due=?,started=NULL,reason=? WHERE id=?', [
         state,
         due,
