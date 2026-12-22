@@ -241,6 +241,19 @@ function deliverySource(store: Store, job: Intent, info: PageInfo, generation: s
   return { e, story, sealed: entry.sealed };
 }
 
+function addPriorKeys(
+  store: Store,
+  generation: string,
+  e: PublicationEvent,
+  job: Intent,
+  choices: Choices,
+  keys: string[]
+) {
+  const eligible = JSON.parse(job.eligibleKeys) as string[];
+  for (const k of priorKeys(store, generation, e, false))
+    if (eligible.includes(k) && intersect([k], choices, e.category).length) keys.push(k);
+}
+
 function publicationMessage(store: Store, job: Intent, info: PageInfo, generation: string, base: string) {
   const source = deliverySource(store, job, info, generation);
   if (typeof source === 'string') return source;
@@ -252,9 +265,7 @@ function publicationMessage(store: Store, job: Intent, info: PageInfo, generatio
   const choices = JSON.parse(current.choices) as Choices;
   if (!stillEligible(store, job, e, keys, story?.boundary)) return 'preferences';
   if (!story && (e.kind === 'resolved' || e.revision > 1)) {
-    const eligible = JSON.parse(job.eligibleKeys) as string[];
-    for (const k of priorKeys(store, generation, e, false))
-      if (eligible.includes(k) && intersect([k], choices, e.category).length) keys.push(k);
+    addPriorKeys(store, generation, e, job, choices, keys);
   }
   const locale = choices.locale;
   const text = JSON.parse(e.translations)[locale];

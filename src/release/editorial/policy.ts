@@ -134,6 +134,20 @@ function revision(c: Candidate, live: Entry | undefined, s: Setup, now: number) 
     if (!material && c.notify) valid(c.verified && old.text[s.primary] !== c.text[s.primary], 'verified');
   }
 }
+function checkTiming(c: Candidate, old: Candidate | undefined, now: number, silent: boolean) {
+  valid(
+    c.stage === 'scheduled' || closed(c.stage)
+      ? c.next === null
+      : c.next !== null && (c.next > now || (silent && c.next === old?.next)),
+    'next'
+  );
+  valid(c.reason !== 'uncertain-impact' || (c.stage === 'investigating' && c.impact !== 'down'), 'reason');
+  valid((c.impact === undefined) === (c.until === undefined), 'until');
+  if (c.until !== undefined) {
+    const unchanged = silent && c.until === old?.until && c.impact === old.impact;
+    valid(!closed(c.stage) && (c.until > now || unchanged) && c.until <= now + 60 * minute, 'until');
+  }
+}
 export function ready(
   c: Candidate,
   live: Entry | undefined,
@@ -149,19 +163,7 @@ export function ready(
   // A silent edit can retain an overdue checkpoint or an already expired
   // emphasis. The source revision check below still binds both to the live copy.
   const editing = c.change === 'correction' || c.change === 'translation';
-  const silent = editing && !c.notify;
-  valid(
-    c.stage === 'scheduled' || closed(c.stage)
-      ? c.next === null
-      : c.next !== null && (c.next > now || (silent && c.next === old?.next)),
-    'next'
-  );
-  valid(c.reason !== 'uncertain-impact' || (c.stage === 'investigating' && c.impact !== 'down'), 'reason');
-  valid((c.impact === undefined) === (c.until === undefined), 'until');
-  if (c.until !== undefined) {
-    const unchanged = silent && c.until === old?.until && c.impact === old.impact;
-    valid(!closed(c.stage) && (c.until > now || unchanged) && c.until <= now + 60 * minute, 'until');
-  }
+  checkTiming(c, old, now, editing && !c.notify);
   if (recovery) {
     // A held clock cannot borrow a renewed grant. A fresh decision can move
     // only to the current phase of this exact window, without belated mail.
@@ -179,6 +181,9 @@ export function ready(
   if (work(c.stage)) schedule(c, old, now);
   else valid(!c.interval, 'interval');
   if (editing) return revision(c, live, s, now);
+  return checkTransition(c, old, s, now, resolvedAt);
+}
+function checkTransition(c: Candidate, old: Candidate | undefined, s: Setup, now: number, resolvedAt: number | null) {
   // A rewritten secondary locale needs a source-bound review even if the
   // author left the revision type at Update. This also preserves the pending
   // delivery guard for silent translations.

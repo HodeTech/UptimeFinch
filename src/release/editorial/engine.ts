@@ -1,6 +1,6 @@
 import { isContractId, type ValidatedEditorialCommandV1 } from '../../domain/contracts.ts';
 import { AppError } from '../../lib/errors.ts';
-import { check, day, minute, type Actor, type Store } from '../core.ts';
+import { check, compareText, day, minute, type Actor, type Store } from '../core.ts';
 import { scope, liveAuthority, verifyGrants } from './access.ts';
 import { emit, estimate, mask } from './bridge.ts';
 import { held, replaceJobs } from './calendar.ts';
@@ -211,7 +211,7 @@ function compareWire(r: Report, w: ValidatedEditorialCommandV1) {
 }
 function normalize(_key: string, value: unknown) {
   if (value && typeof value === 'object' && !Array.isArray(value))
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => compareText(a, b)));
   return value;
 }
 function attempt(store: Store, page: string, actor: string) {

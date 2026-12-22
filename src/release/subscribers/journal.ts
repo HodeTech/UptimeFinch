@@ -279,7 +279,7 @@ type Control = {
 export function continuity(store: Store, journal: Journal) {
   journal.current();
   const state = store.db.get<Control>('SELECT * FROM sender_control WHERE id=1');
-  check(state && state.anchor === store.hash('subscriber-journal', journal.anchor), 503);
+  check(state?.anchor === store.hash('subscriber-journal', journal.anchor), 503);
   check(journal.db.get('SELECT 1 FROM suppression_namespace WHERE scope=?', [state.suppression_scope]), 503);
   if (state.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
   const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;

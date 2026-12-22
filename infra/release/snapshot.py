@@ -23,6 +23,14 @@ def copy_and_verify(source, dest):
     authority = dest.execute("SELECT id,length(stamp) FROM authority").fetchall()
     if baseline != [("finch-release",)] or authority != [(1,64)]:
         raise ValueError("Unrecognized production authority")
+    verify_schema(dest)
+    if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("Snapshot integrity check failed")
+    if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise ValueError("Snapshot references failed")
+
+
+def verify_schema(dest):
     required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
     required.update({"challenges","budget","members","notices","promotions","approvals","trial_history"})
     migrations = dest.execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
@@ -58,10 +66,6 @@ def copy_and_verify(source, dest):
         raise ValueError("Database is under recovery hold")
     if not required.issubset(tables):
         raise ValueError("Missing production tables")
-    if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-        raise ValueError("Snapshot integrity check failed")
-    if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise ValueError("Snapshot references failed")
 
 
 # Publish only after closing the validated copy. A failed or interrupted attempt

@@ -230,12 +230,15 @@ function timeline(c: Context, store: Store, workspace: Workspace, items: Notice[
   const claim = identity(store, r.id).alias;
   const tr = t(c),
     names = updateNames(c);
+  const empty = items.length
+    ? ''
+    : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`;
   const compose = write
     ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, claim, enabled)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
-    ${items.length ? '' : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`}` +
+    ${empty}` +
     items
       .map((n) => {
         let edit = '';
@@ -713,6 +716,114 @@ function publicationFeedback(c: Context, action: string, key?: string): [string,
   return [tr('Choose a listed service and update type.', 'Listeden bir hizmet ve duyuru türü seçin.'), key];
 }
 
+interface DraftContext {
+  user: Actor;
+  r: PageRecord;
+  original: PageRecord;
+  settings: Setup;
+  draft: Draft;
+  action: string;
+  comparing: boolean;
+}
+
+function draftAccess(store: Store, f: URLSearchParams, user: Actor, action: string) {
+  const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
+  const update = action === 'correct' || action === 'publish' || action === 'withdraw';
+  check(contract && (role === 'owner' || (update && role === 'editor')), 403);
+  check(action === 'remove' || action === 'withdraw' || (contract.until > store.now && authorized(store, r)), 403);
+  return { r, update, contract, settings };
+}
+
+function comparison(c: Context, store: Store, context: DraftContext) {
+  const {
+    r,
+    settings,
+    action,
+    draft: { fields: f },
+  } = context;
+  const tr = t(c);
+  if (action !== 'settings') {
+    check(field(f, 'claim') === identity(store, r.id).alias, 409);
+    f.delete('operation');
+    f.delete('notify');
+    for (const l of locales) f.delete('confirm_' + l);
+  }
+  return `<h2>${tr('Current version', 'Güncel sürüm')}</h2>` + details(c, settings);
+}
+
+function updateDraft(c: Context, store: Store, context: DraftContext) {
+  const { r, original, user, settings, draft, action, comparing } = context;
+  const f = draft.fields,
+    tr = t(c);
+  let current = '',
+    content: string;
+  const prior = action === 'correct' ? editorialNotice(store, r.id, field(f, 'notice')) : undefined;
+  const claim = identity(store, r.id).alias;
+  if (comparing) {
+    if (action === 'publish') {
+      const previous = [field(f, 'service'), ...f.getAll('affected')].filter(Boolean);
+      current += `<p role="alert">${tr('Select the services again and check their latest status. Previous selection', 'Hizmetleri tekrar seçin ve güncel durumlarını kontrol edin. Önceki seçim')} · ${previous.map((x) => esc(x)).join(' · ')}</p>`;
+      f.delete('service');
+      f.delete('affected');
+    }
+    const item = prior ?? messages(store, r.id)[0];
+    if (item)
+      current += `<section><h3>${esc(item.service)} · ${updateNames(c)[item.kind]} · ${date(item.edited)}</h3>${Object.entries(
+        item.translations
+      )
+        .map(([l, value]) => `<p class="verbatim" lang="${esc(l)}">${esc(value)}</p>`)
+        .join('')}</section>`;
+  }
+  if (action === 'correct' && !prior) {
+    content = form(
+      c,
+      '/manage',
+      command(original, claim, draft) +
+        hidden('notice', field(f, 'notice')) +
+        messageFields(c, settings, undefined, draft),
+      user
+    );
+  } else content = updateForm(c, user, original, settings, claim, available(store), { n: prior, draft });
+  return { current, content };
+}
+
+function designDraft(c: Context, store: Store, context: DraftContext, contract: Contract, key?: string) {
+  const { r, original, user, settings, draft, action } = context;
+  const { fields: f, issue } = draft;
+  const tr = t(c);
+  let current = '',
+    content: string;
+  const values = { ...setupDraft(c, f, user), host: r.host, plan: contract.plan };
+  if (key === 'locale-workflow') {
+    const sources = localeDependencies(store, r.id, identity(store, r.id).binding, contract.plan);
+    const missing = localeBlockers(values.languages, sources);
+    if (missing.length) current += '<ul>' + translationIssues(c, missing).join('') + '</ul>';
+  }
+  // Read-only fields on a retry must use live values, including after a conflict.
+  values.primary = settings.primary;
+  values.languages = settings.languages;
+  const locked = branded(store, r);
+  if (locked) {
+    values.title = settings.title;
+    values.color = settings.color;
+    if (key === 'brand-workflow') values.services = settings.services;
+  }
+  content =
+    action === 'rename'
+      ? renameForm(c, store, user, original, draft)
+      : form(
+          c,
+          '/manage',
+          revision(original) +
+            editor(c, values, true, issue, undefined, locked) +
+            draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
+          user
+        );
+  content += link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'));
+  content += link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
+  return { current, content };
+}
+
 function manageDraft(
   c: Context,
   store: Store,
@@ -722,10 +833,7 @@ function manageDraft(
   status: 200 | 409 | 422 | 429,
   key?: string
 ) {
-  const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
-  const update = action === 'correct' || action === 'publish' || action === 'withdraw';
-  check(contract && (role === 'owner' || (update && role === 'editor')), 403);
-  check(action === 'remove' || action === 'withdraw' || (contract.until > store.now && authorized(store, r)), 403);
+  const { r, update, contract, settings } = draftAccess(store, f, user, action);
   const tr = t(c);
   const comparing = status === 200;
   // Only an explicit comparison may prepare a fresh revision. It never publishes.
@@ -739,78 +847,21 @@ function manageDraft(
       ]
     : feedback(c, action, status, key);
   const draft = { fields: f, issue, stale: key === 'version' || key === 'operation' };
-  let current = '';
-  if (comparing) {
-    if (action !== 'settings') {
-      check(field(f, 'claim') === identity(store, r.id).alias, 409);
-      f.delete('operation');
-      f.delete('notify');
-      for (const l of locales) f.delete('confirm_' + l);
-    }
-    current = `<h2>${tr('Current version', 'Güncel sürüm')}</h2>` + details(c, settings);
-  }
+  const context = { r, original, user, settings, draft, action, comparing };
+  let current = comparing ? comparison(c, store, context) : '';
   let content = '',
     tab = 'updates';
   if (action === 'withdraw') {
     content = `<p>${tr('Reload the update and review it before withdrawing it.', 'Duyuruyu kaldırmadan önce sayfayı yenileyip içeriği gözden geçirin.')}</p>`;
   } else if (update) {
-    const prior = action === 'correct' ? editorialNotice(store, r.id, field(f, 'notice')) : undefined;
-    const claim = identity(store, r.id).alias;
-    if (comparing) {
-      if (action === 'publish') {
-        const previous = [field(f, 'service'), ...f.getAll('affected')].filter(Boolean);
-        current += `<p role="alert">${tr('Select the services again and check their latest status. Previous selection', 'Hizmetleri tekrar seçin ve güncel durumlarını kontrol edin. Önceki seçim')} · ${previous.map((x) => esc(x)).join(' · ')}</p>`;
-        f.delete('service');
-        f.delete('affected');
-      }
-      const item = prior ?? messages(store, r.id)[0];
-      if (item)
-        current += `<section><h3>${esc(item.service)} · ${updateNames(c)[item.kind]} · ${date(item.edited)}</h3>${Object.entries(
-          item.translations
-        )
-          .map(([l, value]) => `<p class="verbatim" lang="${esc(l)}">${esc(value)}</p>`)
-          .join('')}</section>`;
-    }
-    if (action === 'correct' && !prior) {
-      content = form(
-        c,
-        '/manage',
-        command(original, claim, draft) +
-          hidden('notice', field(f, 'notice')) +
-          messageFields(c, settings, undefined, draft),
-        user
-      );
-    } else content = updateForm(c, user, original, settings, claim, available(store), { n: prior, draft });
+    const result = updateDraft(c, store, context);
+    current += result.current;
+    content = result.content;
   } else if (action === 'settings' || action === 'rename') {
     tab = 'design';
-    const values = { ...setupDraft(c, f, user), host: r.host, plan: contract.plan };
-    if (key === 'locale-workflow') {
-      const sources = localeDependencies(store, r.id, identity(store, r.id).binding, contract.plan);
-      const missing = localeBlockers(values.languages, sources);
-      if (missing.length) current += '<ul>' + translationIssues(c, missing).join('') + '</ul>';
-    }
-    // Read-only fields on a retry must use live values, including after a conflict.
-    values.primary = settings.primary;
-    values.languages = settings.languages;
-    const locked = branded(store, r);
-    if (locked) {
-      values.title = settings.title;
-      values.color = settings.color;
-      if (key === 'brand-workflow') values.services = settings.services;
-    }
-    content =
-      action === 'rename'
-        ? renameForm(c, store, user, original, draft)
-        : form(
-            c,
-            '/manage',
-            revision(original) +
-              editor(c, values, true, issue, undefined, locked) +
-              draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
-            user
-          );
-    content += link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'));
-    content += link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
+    const result = designDraft(c, store, context, contract, key);
+    current += result.current;
+    content = result.content;
   } else {
     tab = 'team';
     content = personnel(c, store, original, user, contract, draft);

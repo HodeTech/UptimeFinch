@@ -168,11 +168,12 @@ export function localeView(
     ? link(c, '/page?id=' + r.id + '&tab=updates', tr('Review translations', 'Çevirileri kontrol et'))
     : '';
   const reload = status === 409 ? link(c, path(r.id), tr('Open saved version', 'Kayıtlı sürümü aç')) : '';
+  const list = issues.length ? `<ul>${issues.join('')}</ul>` : '';
   const summary =
     error || issues.length
       ? `<section id="language-errors" role="alert" tabindex="-1" autofocus>
     <strong>${esc(error || tr('Complete these fields before publishing', 'Yayımlamadan önce bu alanları tamamlayın'))}</strong>
-    ${issues.length ? `<ul>${issues.join('')}</ul>` : ''}
+    ${list}
     ${translations}${reload}</section>`
       : '';
   const receipt = c.req.query('receipt') ?? '';

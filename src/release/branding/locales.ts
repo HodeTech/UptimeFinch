@@ -26,7 +26,8 @@ function parseDraft(f: URLSearchParams, state: LocalePage): Draft {
     labels[publicKey] = {};
     for (const l of languages) {
       const name = f.get(publicKey + '_' + l) ?? state.draft.labels[publicKey]?.[l] ?? '';
-      labels[publicKey]![l] = name.trim() ? name : field(f, 'share_' + l) === 'on' ? label : '';
+      const fallback = field(f, 'share_' + l) === 'on' ? label : '';
+      labels[publicKey]![l] = name.trim() ? name : fallback;
     }
   }
   return { languages, primary, labels };
@@ -56,7 +57,10 @@ function apply(store: Store, state: LocalePage, user: Actor) {
   for (const { publicKey, label } of catalog) {
     for (const l of draft.languages) {
       const translated = draft.labels[publicKey]![l]!;
-      if (translated !== label) (labels[publicKey] ??= {})[l] = translated;
+      if (translated !== label) {
+        labels[publicKey] ??= {};
+        labels[publicKey][l] = translated;
+      }
     }
   }
   const next = { ...settings, languages: draft.languages, primary: draft.primary };
@@ -82,6 +86,78 @@ function apply(store: Store, state: LocalePage, user: Actor) {
   // An addition can leave the last complete projection readable until the atomic switch.
   if (removed) store.invalidateProjection?.(r.host);
   touch(store, r.id, user, 'locale_apply');
+}
+
+function checkDraft(c: Context, store: Store, user: Actor, state: LocalePage, input: Draft, action: string) {
+  const tr = t(c);
+  if (!input.languages.length || (!input.languages.includes(input.primary) && action !== 'options'))
+    return localeView(
+      c,
+      store,
+      user,
+      state,
+      input,
+      tr('Choose a default from the selected languages.', 'Seçili dillerden birini varsayılan dil olarak belirleyin.'),
+      422
+    );
+  if (action === 'options') return localeView(c, store, user, state, input);
+  if (labelBlockers(state.catalog, input).some((b) => b.problem === 'invalid')) {
+    return localeView(
+      c,
+      store,
+      user,
+      state,
+      input,
+      tr('Check the service names.', 'Hizmet adlarını kontrol edin.'),
+      422
+    );
+  }
+  for (const names of Object.values(input.labels))
+    for (const l of input.languages) if (names[l]) names[l] = oneLine(names[l]!);
+}
+
+function checkPreview(
+  c: Context,
+  store: Store,
+  user: Actor,
+  state: LocalePage,
+  f: URLSearchParams,
+  conflict: () => Response
+) {
+  const tr = t(c);
+  const { r, scope } = state;
+  const dependencies = localeDependencies(store, r.id, scope.binding, state.plan);
+  if (!state.saved || field(f, 'preview') !== previewId(store, state, dependencies)) return conflict();
+  if (
+    labelBlockers(state.catalog, state.draft).length ||
+    localeBlockers(state.draft.languages, dependencies).length ||
+    state.draft.languages.some((l) => field(f, 'review_' + l) !== 'on')
+  )
+    return localeView(
+      c,
+      store,
+      user,
+      state,
+      undefined,
+      tr(
+        'Resolve all issues and review every language before publishing.',
+        'Yayımlamadan önce tüm eksikleri giderip her dili kontrol edin.'
+      ),
+      422
+    );
+  if (store.db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [r.id]))
+    return localeView(
+      c,
+      store,
+      user,
+      state,
+      undefined,
+      tr(
+        'A publication is pending. Check again after it completes.',
+        'Bekleyen bir yayın var. Tamamlandığında yeniden kontrol edin.'
+      ),
+      409
+    );
 }
 
 function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
@@ -120,67 +196,12 @@ function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
   if (saved || String(revision) !== field(f, 'expectedRevision')) return conflict();
   checkFields(f, state, action);
   if (input) {
-    if (!input.languages.length || (!input.languages.includes(input.primary) && action !== 'options'))
-      return localeView(
-        c,
-        store,
-        user,
-        state,
-        input,
-        tr(
-          'Choose a default from the selected languages.',
-          'Seçili dillerden birini varsayılan dil olarak belirleyin.'
-        ),
-        422
-      );
-    if (action === 'options') return localeView(c, store, user, state, input);
-    if (labelBlockers(state.catalog, input).some((b) => b.problem === 'invalid')) {
-      return localeView(
-        c,
-        store,
-        user,
-        state,
-        input,
-        tr('Check the service names.', 'Hizmet adlarını kontrol edin.'),
-        422
-      );
-    }
-    for (const names of Object.values(input.labels))
-      for (const l of input.languages) if (names[l]) names[l] = oneLine(names[l]!);
+    const issue = checkDraft(c, store, user, state, input, action);
+    if (issue) return issue;
   }
   if (action === 'apply') {
-    const dependencies = localeDependencies(store, r.id, scope.binding, state.plan);
-    if (!state.saved || field(f, 'preview') !== previewId(store, state, dependencies)) return conflict();
-    if (
-      labelBlockers(state.catalog, state.draft).length ||
-      localeBlockers(state.draft.languages, dependencies).length ||
-      state.draft.languages.some((l) => field(f, 'review_' + l) !== 'on')
-    )
-      return localeView(
-        c,
-        store,
-        user,
-        state,
-        undefined,
-        tr(
-          'Resolve all issues and review every language before publishing.',
-          'Yayımlamadan önce tüm eksikleri giderip her dili kontrol edin.'
-        ),
-        422
-      );
-    if (store.db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [r.id]))
-      return localeView(
-        c,
-        store,
-        user,
-        state,
-        undefined,
-        tr(
-          'A publication is pending. Check again after it completes.',
-          'Bekleyen bir yayın var. Tamamlandığında yeniden kontrol edin.'
-        ),
-        409
-      );
+    const issue = checkPreview(c, store, user, state, f, conflict);
+    if (issue) return issue;
   }
   if (action === 'discard' && !state.saved) return conflict();
   store.db.run(

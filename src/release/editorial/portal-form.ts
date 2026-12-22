@@ -60,12 +60,15 @@ export const controls = (r: Report) =>
 const maintenanceStages: readonly string[] = EDITORIAL_STAGES.slice(4);
 export const isWork = (stage: string) => maintenanceStages.includes(stage);
 const terminal = (stage: string) => ['scheduled', 'resolved', 'completed', 'cancelled'].includes(stage);
-const iso = (n?: number | null) => (n ? new Date(n).toISOString().slice(0, n % 60000 ? 19 : 16) : '');
+function iso(n?: number | null) {
+  if (!n) return '';
+  return new Date(n).toISOString().slice(0, n % 60000 ? 19 : 16);
+}
 const time = (f: URLSearchParams, key: string) => {
   const v = field(f, key);
   if (!v) return null;
   const n = Date.parse(v + 'Z');
-  if (!Number.isSafeInteger(n) || ![16, 19].includes(v.length) || new Date(n).toISOString().slice(0, v.length) !== v)
+  if (!Number.isSafeInteger(n) || ![16, 19].includes(v.length) || !new Date(n).toISOString().startsWith(v))
     throw new AppError(422, 'invalid', 'Invalid UTC time', { detail: { key } });
   return n;
 };
@@ -292,6 +295,7 @@ export function editForm(
   const copy = (l: Language) =>
     `<label><span lang="${l}">${languages[l]}</span>${state.s.primary === l ? tr(' · Primary', ' · Ana dil') : ''}<textarea lang="${l}" rows="4" name="${l}" maxlength="1500"${bad(l)}>${esc(val(l, initial?.text[l]))}</textarea></label>`;
   const extra = locales.filter((l) => !state.s.languages.includes(l));
+  const expanded = extra.some((l) => val(l, initial?.text[l])) ? ' open' : '';
   const { pin, useTemplate } = templateFields(c, store, state, r, work, val, bad);
   const notify = val('notify', notificationChoice(selected));
   const option = (value: string, label: string) =>
@@ -312,7 +316,7 @@ export function editForm(
     <section><h2>${tr('Visitor message', 'Ziyaretçi mesajı')}</h2>
     <p>${tr('Explain the impact, what visitors should do and when to expect news. Use plain text without links. For the status API, limit each message to 1,000 characters.', 'Etkiyi, ziyaretçilerin yapması gerekenleri ve sonraki güncelleme zamanını belirtin. Bağlantısız düz metin kullanın. Durum API’si için mesaj başına sınır 1.000 karakterdir.')}</p>
     ${useTemplate}<div class="grid">${state.s.languages.map(copy).join('')}</div>
-    ${extra.length ? `<details${extra.some((l) => val(l, initial?.text[l])) ? ' open' : ''}><summary>${tr('Prepare other languages', 'Diğer dilleri hazırla')}</summary>${extra.map(copy).join('')}</details>` : ''}
+    ${extra.length ? `<details${expanded}><summary>${tr('Prepare other languages', 'Diğer dilleri hazırla')}</summary>${extra.map(copy).join('')}</details>` : ''}
     <fieldset><legend>${tr('Subscriber notification', 'Abone bildirimi')}</legend>
     ${option('policy', tr('Use stage defaults and review the result', 'Aşama varsayılanını kullan ve sonucu incele'))}
     ${option('yes', tr('Notify matching subscribers', 'İlgili abonelere bildir'))}${option('no', tr('Page only', 'Yalnızca sayfa'))}

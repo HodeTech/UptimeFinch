@@ -31,8 +31,7 @@ export function localePage(store: Store, id: string, user: Actor) {
   const { r, contract, role, settings } = getPage(store, id, user);
   check(
     role === 'owner' &&
-      contract &&
-      contract.owner === user.id &&
+      contract?.owner === user.id &&
       settings.plan === contract.plan &&
       contract.until > store.now &&
       r.verified <= store.now &&

@@ -15,12 +15,9 @@ import type { Action, Command, Report } from './types.ts';
 function header(c: Context, user: Actor, state: Scope, index = false) {
   const tr = t(c),
     { role, r, s } = state;
-  const grant =
-    role === 'owner'
-      ? tr('Owner', 'Sahip')
-      : role === 'editor'
-        ? tr('Publisher', 'Yayıncı')
-        : tr('Responder', 'Müdahale sorumlusu');
+  let grant = tr('Responder', 'Müdahale sorumlusu');
+  if (role === 'owner') grant = tr('Owner', 'Sahip');
+  else if (role === 'editor') grant = tr('Publisher', 'Yayıncı');
   return `<div class="workspace-meta">${link(c, '/page?id=' + encodeURIComponent(r.id), r.host)}<small>${esc(user.email)} · ${grant}</small></div>
  <nav class="row workspace-tabs" aria-label="${tr('Publishing', 'Yayın')}">
  ${link(c, path(r.id), tr('All reports', 'Tüm kayıtlar'))}

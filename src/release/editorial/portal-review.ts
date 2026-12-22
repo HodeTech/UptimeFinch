@@ -52,6 +52,7 @@ function info(c: Context, s: Scope, e: Entry) {
     .map((k) => s.catalog.find((x) => x.publicKey === k)?.label ?? k)
     .map(esc)
     .join(' · ');
+  const until = v.until ? reviewTime(v.until) : '—';
   const audience =
     s.role === 'responder' || v.draftWindow
       ? ''
@@ -61,7 +62,7 @@ function info(c: Context, s: Scope, e: Entry) {
  <p>${tr('Affected services', 'Etkilenen hizmetler')} · ${services || '—'}</p>
  ${w ? `<p>${esc(w.zone)} · ${esc(w.start)} ${esc(w.startOffset)} – ${esc(w.end)} ${esc(w.endOffset)}<br>${date(w.begins)} – ${date(w.ends)}</p>` : ''}
  ${v.next ? `<p>${tr('Next update', 'Sonraki güncelleme')} · ${reviewTime(v.next)}</p>` : ''}
- ${v.impact && v.impact !== 'operational' ? `<p>${names.impact[v.impact]} · ${v.until ? reviewTime(v.until) : '—'}</p>` : ''}
+ ${v.impact && v.impact !== 'operational' ? `<p>${names.impact[v.impact]} · ${until}</p>` : ''}
  ${v.verified ? `<p>${tr('Verified by responder', 'Müdahale sorumlusu doğruladı')}</p>` : ''}
  ${v.template ? `<p>${tr('Template', 'Şablon')} · ${esc(v.template.id)} · v${v.template.revision}</p>` : ''}
  ${audience}<p><strong>${sent(c, e)}</strong></p>`;
@@ -226,7 +227,7 @@ function reviewInstructions(c: Context, e: Entry, r: Report, expired: boolean, c
   if (e.state === 'approved') return tr('Waiting for publication.', 'Yayın bekleniyor.');
   return tr('The author can submit after saving edits.', 'Yazar değişiklikleri kaydettikten sonra gönderebilir.');
 }
-export function review(c: Context, store: Store, user: Actor, s: Scope, r: Report, f?: URLSearchParams) {
+function reviewHeader(c: Context, user: Actor, s: Scope, r: Report, f?: URLSearchParams) {
   const tr = t(c),
     e = r.draft,
     publisher = s.role !== 'responder',
@@ -236,11 +237,13 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
     !publisher && e && e.author !== user.id ? '' : link(c, path(r.page, r.report) + '&edit=1', editLabel, !e);
   const mask =
     publisher && r.live ? decision(c, user, r, 'withdraw', tr('Urgent withdrawal', 'Acil geri çekme'), f) : '';
-  const heading = `<section class="review-state"><div><span class="eyebrow">v${r.version} · ${status(c, r)}</span><h2>${esc(s.s.title)}</h2>
+  return `<section class="review-state"><div><span class="eyebrow">v${r.version} · ${status(c, r)}</span><h2>${esc(s.s.title)}</h2>
  <small>${direct ? tr('Direct publication after preview', 'Önizleme sonrası doğrudan yayın') : tr('A publisher other than the author must approve and publish', 'Yazardan farklı bir yayıncı onaylamalı ve yayımlamalı')}</small></div>${edit}${mask}</section>`;
-  const revisions = timeline(store, r.page, r.binding, r.report);
-  const tail = publication(c, store, s, r) + history(c, store, s, r, revisions);
-  if (!e) return heading + tail;
+}
+function reviewAction(c: Context, store: Store, user: Actor, s: Scope, e: Entry) {
+  const tr = t(c),
+    direct = s.s.plan === 'launch',
+    publisher = s.role !== 'responder';
   const own = e.author === user.id,
     expired = !!e.deadline && store.now >= e.deadline;
   const approve = e.state === 'submitted' && !direct && publisher && !own;
@@ -248,10 +251,6 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
   const publish = publisher && (direct ? e.state === 'submitted' : !own && e.state === 'approved');
   const complete = s.s.languages.every((l) => e.candidate.text[l]);
   const ready = (submit || approve || publish) && !expired && complete && !e.candidate.draftWindow;
-  const conflicts = overlaps(store, r.page, r.binding, r.report, e.candidate);
-  const overlap = conflicts.length
-    ? `<p>${tr('Overlapping work', 'Çakışan bakımlar')} · ${conflicts.map((key, i) => link(c, path(r.page, key), '#' + (i + 1))).join(' · ')}</p>`
-    : '';
   let step: 'submit' | 'approve' | 'publish' = 'publish';
   if (submit) step = 'submit';
   else if (approve) step = 'approve';
@@ -260,11 +259,34 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
     approve: tr('Approve revision', 'Sürümü onayla'),
     publish: tr('Publish revision', 'Sürümü yayımla'),
   }[step];
-  const instructions = reviewInstructions(c, e, r, expired, complete, ready ? label : '');
+  return { own, submit, approve, expired, complete, ready, step, label };
+}
+function reviewWarnings(c: Context, s: Scope, e: Entry) {
+  const tr = t(c);
   const reminder = e.candidate.notify
     ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.')
     : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.');
   const warning = e.candidate.stage === 'scheduled' && !e.candidate.draftWindow ? `<p>${reminder}</p>` : '';
+  const issues = s.s.languages.filter((l) => e.candidate.text[l] && !compatibleNoticeText(e.candidate.text[l]));
+  const guidance = issues.length
+    ? `<p>${tr('Status API needs review. Use up to 1,000 plain characters for', 'Durum API’si için en fazla 1.000 karakterlik düz metin kullanın')} · ${issues.map((l) => languages[l]).join(', ')}</p>`
+    : '';
+  return { warning, guidance };
+}
+export function review(c: Context, store: Store, user: Actor, s: Scope, r: Report, f?: URLSearchParams) {
+  const tr = t(c),
+    e = r.draft;
+  const heading = reviewHeader(c, user, s, r, f);
+  const revisions = timeline(store, r.page, r.binding, r.report);
+  const tail = publication(c, store, s, r) + history(c, store, s, r, revisions);
+  if (!e) return heading + tail;
+  const { own, submit, approve, expired, complete, ready, step, label } = reviewAction(c, store, user, s, e);
+  const conflicts = overlaps(store, r.page, r.binding, r.report, e.candidate);
+  const overlap = conflicts.length
+    ? `<p>${tr('Overlapping work', 'Çakışan bakımlar')} · ${conflicts.map((key, i) => link(c, path(r.page, key), '#' + (i + 1))).join(' · ')}</p>`
+    : '';
+  const instructions = reviewInstructions(c, e, r, expired, complete, ready ? label : '');
+  const { warning, guidance } = reviewWarnings(c, s, e);
   const confirm = `<label><input type="checkbox" name="confirm" required> ${tr('I confirm this revision, services and notification choice', 'Bu sürümü, hizmetleri ve bildirim kararını onaylıyorum')} · ${sent(c, e)}</label>`;
   const note = submit
     ? input(
@@ -273,10 +295,6 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
         f?.get('note') ?? '',
         'maxlength="240"'
       )
-    : '';
-  const issues = s.s.languages.filter((l) => e.candidate.text[l] && !compatibleNoticeText(e.candidate.text[l]));
-  const guidance = issues.length
-    ? `<p>${tr('Status API needs review. Use up to 1,000 plain characters for', 'Durum API’si için en fazla 1.000 karakterlik düz metin kullanın')} · ${issues.map((l) => languages[l]).join(', ')}</p>`
     : '';
   const content = preview(c, store, s, r, e, ready);
   const confirmForm = ready

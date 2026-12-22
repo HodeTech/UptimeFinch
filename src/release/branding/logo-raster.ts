@@ -60,6 +60,18 @@ export function pngRaster(bytes: Buffer, limit: number) {
   throw new Error('Incomplete PNG');
 }
 
+function webpChunk(bytes: Buffer, offset: number, seen: Set<string>) {
+  valid(offset + 8 <= bytes.length);
+  const name = bytes.toString('latin1', offset, offset + 4);
+  const length = bytes.readUInt32LE(offset + 4);
+  const next = offset + 8 + length + (length & 1);
+  valid(next <= bytes.length && (length % 2 === 0 || bytes[next - 1] === 0));
+  valid(!seen.has(name) && length > 0);
+  seen.add(name);
+  const data = bytes.subarray(offset + 8, offset + 8 + length);
+  return { name, length, data, next };
+}
+
 // WebP extended headers describe a canvas independently of the compressed
 // frame. Bound both, require an exact match, and reject animation or extra data.
 export function webpRaster(bytes: Buffer) {
@@ -68,14 +80,7 @@ export function webpRaster(bytes: Buffer) {
   let canvas, frame;
   const seen = new Set<string>();
   for (let offset = 12; offset < bytes.length;) {
-    valid(offset + 8 <= bytes.length);
-    const name = bytes.toString('latin1', offset, offset + 4);
-    const length = bytes.readUInt32LE(offset + 4);
-    const next = offset + 8 + length + (length & 1);
-    valid(next <= bytes.length && (length % 2 === 0 || bytes[next - 1] === 0));
-    valid(!seen.has(name) && length > 0);
-    seen.add(name);
-    const data = bytes.subarray(offset + 8, offset + 8 + length);
+    const { name, length, data, next } = webpChunk(bytes, offset, seen);
     if (name === 'VP8X') {
       valid(offset === 12 && length === 10 && (data.readUInt32LE() & ~0x3c) === 0);
       canvas = dimensions(data.readUIntLE(4, 3) + 1, data.readUIntLE(7, 3) + 1, 2048);

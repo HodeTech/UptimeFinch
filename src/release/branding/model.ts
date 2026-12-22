@@ -150,7 +150,8 @@ function effective(store: Store, r: PageRecord, s: Setup, binding: number) {
   const last = shared[0] && parse(shared[0]);
   const sharedTheme = last?.defaultPalette ? undefined : last;
   const inherit = s.plan !== 'launch' && !(s.plan === 'scale' && current?.plan === 'scale' && current.mode === 'page');
-  const source = inherit ? sharedTheme : current?.plan === s.plan ? current : undefined;
+  const pageTheme = current?.plan === s.plan ? current : undefined;
+  const source = inherit ? sharedTheme : pageTheme;
   const v: Settings = {
     mode: inherit ? 'shared' : 'page',
     title: s.title,
@@ -334,7 +335,7 @@ export function draftTheme(store: Store, scope: Scope, token: string) {
     'SELECT * FROM brand_preview WHERE page=? AND binding=? AND owner=? AND domain=? AND token=? AND expires>?',
     [r.id, binding, r.owner, r.domain, token, store.now]
   );
-  check(preview && preview.base === base, 409);
+  check(preview?.base === base, 409);
   const theme = parse(preview);
   check(!theme.related || theme.related === scope.related, 409);
   return theme;

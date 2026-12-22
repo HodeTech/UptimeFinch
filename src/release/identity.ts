@@ -157,8 +157,7 @@ export function approvePublication(
   actor: string,
   notify: boolean,
   keys?: string[],
-  timeline?: 'incident' | 'maintenance',
-  approvedAt = store.now
+  { timeline, approvedAt = store.now }: { timeline?: 'incident' | 'maintenance'; approvedAt?: number } = {}
 ) {
   const { db } = store;
   const { binding, allocated } = identity(store, page);

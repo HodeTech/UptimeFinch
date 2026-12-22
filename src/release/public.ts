@@ -936,6 +936,12 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       return c.notFound();
     }
   });
+  function readFailure(c: Context, error: unknown, json: boolean) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (!hosts) return json ? apiError(c, 404) : c.notFound();
+    } else failure(error);
+    return json ? apiError(c, 503) : htmlError(c, languageFor(c), 503);
+  }
   async function readPage(c: Context, host: string, json: boolean) {
     const projection = await load(host);
     const s = projection.snapshot;
@@ -967,10 +973,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     try {
       return await readPage(c, host, json);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        if (!hosts) return json ? apiError(c, 404) : c.notFound();
-      } else failure(error);
-      return json ? apiError(c, 503) : htmlError(c, languageFor(c), 503);
+      return readFailure(c, error, json);
     }
   });
   app.all('/v1/*', (c) => apiError(c, 404));

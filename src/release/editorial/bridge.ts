@@ -181,7 +181,7 @@ export function emit(store: Store, actorId: string, report: Report, entry: Entry
       ]).lastInsertRowid
     );
   }
-  approvePublication(store, page, notice, actorId, c.notify, c.keys, category, now);
+  approvePublication(store, page, notice, actorId, c.notify, c.keys, { timeline: category, approvedAt: now });
   const { allocated } = identity(store, page);
   db.run('INSERT INTO editorial_event VALUES(?,?,?,?,?,?,?,?,1,?,?)', [
     page,

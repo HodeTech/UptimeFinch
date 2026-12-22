@@ -75,8 +75,18 @@ function strip(days: Map<number, HistoryDay>, from: number, to: number, date: (m
     const reading = days.get(from + i * day);
     return `<i class="${reading?.state ?? 'unknown'}${reading?.gap ? ' gap' : ''}"></i>`;
   });
+  const link = linkText ? `<span>${linkText} →</span>` : '';
   return `<span class="bars" aria-hidden="true">${cells.join('')}</span>
-    <span class="range"><span><span class="wide-date">${date(from)}</span><span class="short-date">${date(Math.max(from, to - 29 * day))}</span> – ${date(to)} UTC</span>${linkText ? `<span>${linkText} →</span>` : ''}</span>`;
+    <span class="range"><span><span class="wide-date">${date(from)}</span><span class="short-date">${date(Math.max(from, to - 29 * day))}</span> – ${date(to)} UTC</span>${link}</span>`;
+}
+
+function indexDays(readings: HistoryDay[]) {
+  const days = new Map<string, Map<number, HistoryDay>>();
+  for (const d of readings) {
+    if (!days.has(d.key)) days.set(d.key, new Map());
+    days.get(d.key)!.set(d.day, d);
+  }
+  return days;
 }
 
 const priority = { down: 0, degraded: 1, unknown: 2, operational: 3 };
@@ -85,11 +95,7 @@ export function measurements(s: Published, l: Language, display: Presentation, n
     time = clock(l),
     date = new Intl.DateTimeFormat(l, { timeZone: 'UTC', dateStyle: 'medium' }).format,
     today = Math.floor(now / day) * day;
-  const days = new Map<string, Map<number, HistoryDay>>();
-  for (const d of s.data.days) {
-    if (!days.has(d.key)) days.set(d.key, new Map());
-    days.get(d.key)!.set(d.day, d);
-  }
+  const days = indexDays(s.data.days);
   const items = new Map(display.items.map((item) => [item.key, item]));
   const manual: string[] = [],
     rows: ServiceRow[] = [];
@@ -228,6 +234,21 @@ function reportHtml(
       <a href="${link}">${w.permalink}</a></div></article>`;
 }
 
+function reportPaging(l: Language, w: Copy, f: Filters, before?: string, after?: string) {
+  if (!before && !after) return '';
+  const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
+  const newer = after ? `<a rel="prev" href="${path(l, { ...filters, after })}#reports">← ${w.newer}</a>` : '';
+  const older = before ? `<a rel="next" href="${path(l, { ...filters, before })}#reports">${w.older} →</a>` : '';
+  return `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
+}
+function timelinePaging(s: Published, l: Language, w: Copy, f: Filters, report: PublicReport, part: number) {
+  const uri = (value: number) => path(l, { report: report.id, tz: f.tz, part: String(value) }) + '#timeline';
+  const newer = part > 0 ? `<a rel="prev" href="${uri(part - 1)}">← ${w.newer}</a>` : '';
+  const older = s.data.threads?.[report.id]?.[part + 1] ? `<a rel="next" href="${uri(part + 1)}">${w.older} →</a>` : '';
+  if (newer || older) return `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
+  return '';
+}
+
 export function history(
   s: Published,
   l: Language,
@@ -252,22 +273,11 @@ export function history(
   if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
   if (reports.length) body += reports.map((r) => reportHtml(l, w, f, labels, time, r, now)).join('');
   else body += `<p class="sheet">${s.data.truncated ? w.noMatch : w.empty}</p>`;
-  if (before || after) {
-    const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
-    const newer = after ? `<a rel="prev" href="${path(l, { ...filters, after })}#reports">← ${w.newer}</a>` : '';
-    const older = before ? `<a rel="next" href="${path(l, { ...filters, before })}#reports">${w.older} →</a>` : '';
-    body += `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
-  }
+  body += reportPaging(l, w, f, before, after);
   const report = detail ? reports[0] : undefined;
   if (report && rows?.length) {
-    const part = Number(query.get('part') ?? 0);
-    const uri = (value: number) => path(l, { report: report.id, tz: f.tz, part: String(value) }) + '#timeline';
     body += timeline(rows, l, now, time, labels);
-    const newer = part > 0 ? `<a rel="prev" href="${uri(part - 1)}">← ${w.newer}</a>` : '';
-    const older = s.data.threads?.[report.id]?.[part + 1]
-      ? `<a rel="next" href="${uri(part + 1)}">${w.older} →</a>`
-      : '';
-    if (newer || older) body += `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
+    body += timelinePaging(s, l, w, f, report, Number(query.get('part') ?? 0));
   }
   const title = report
     ? [w[report.kind], ...report.keys.map((key) => labels.get(key)), isoDateOf(report.published)].join(' · ')

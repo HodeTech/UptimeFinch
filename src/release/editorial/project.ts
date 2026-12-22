@@ -91,7 +91,9 @@ export function projectThreads(store: Store, page: string, s: Snapshot, dir: str
   function flush() {
     if (!batch.length) return;
     const hash = saveBlock(dir, s.host, JSON.stringify({ page: s.page, binding: s.binding, report, rows: batch }));
-    (threads[report] ??= []).push(hash);
+    const parts = threads[report] ?? [];
+    parts.push(hash);
+    threads[report] = parts;
     batch = [];
   }
   for (const anchor of anchors)

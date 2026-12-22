@@ -233,7 +233,8 @@ export function fields(info: PageInfo, l: Language, f: URLSearchParams, edit = f
     `<label><input type="checkbox" name="${name}" value="${esc(value)}"${tick(f.getAll(name).includes(value))}> ${esc(label)}</label>`;
   const scope = (key: 'all' | 'selected') =>
     `<label><input type="radio" name="mode" value="${key}" required${tick(f.get('mode') === key)}> ${w[key]}</label>`;
-  const alert = error ? `<p role="alert" tabindex="-1" autofocus>${edit ? w.invalidEdit : w.invalid}</p>` : '';
+  const problem = edit ? w.invalidEdit : w.invalid;
+  const alert = error ? `<p role="alert" tabindex="-1" autofocus>${problem}</p>` : '';
   const email = edit
     ? ''
     : `<label>${w.email}<input type="email" autocomplete="email" required maxlength="254" name="email" value="${esc((f.get('email') ?? '').slice(0, 254))}"></label>`;

@@ -76,6 +76,7 @@ function edit(c: Context, scope: Scope, user: Actor, f?: URLSearchParams) {
         `<div class="brand-service"><strong>${esc(label)}</strong>${input('order_' + key, tr('Position', 'Sıra'), value('order_' + key, String(i + 1)), position)}${input('group_' + key, tr('Group', 'Grup'), value('group_' + key, v.groups[key]), 'maxlength="48"')}</div>`
     )
     .join('');
+  const logoLabel = sharedTheme?.asset ? tr('Logo', 'Logo') : tr('No logo', 'Logo yok');
   const hide = f ? f.has('hide') : v.hideBadge;
   const badge =
     s.plan === 'launch'
@@ -94,7 +95,7 @@ function edit(c: Context, scope: Scope, user: Actor, f?: URLSearchParams) {
       : '';
   return `<section><h2>${tr('Identity', 'Kimlik')}</h2>
     <p>${esc(s.host)} · ${words[v.mode]} · v${local[0]?.revision ?? 1}${s.plan === 'launch' ? '' : ' / ' + tr('Shared', 'Ortak') + ' v' + (shared[0]?.revision ?? 1)}</p>
-    ${sharedTheme ? `<p>${words.shared} · ${words.colors[sharedTheme.color]} · ${esc(sharedTheme.alt || (sharedTheme.asset ? tr('Logo', 'Logo') : tr('No logo', 'Logo yok')))}</p>` : ''}
+    ${sharedTheme ? `<p>${words.shared} · ${words.colors[sharedTheme.color]} · ${esc(sharedTheme.alt || logoLabel)}</p>` : ''}
     <form enctype="multipart/form-data" action="${esc(url(c, '/brand/upload'))}" method="post">
       ${meta(scope)}${hidden('csrf', user.csrf)}
       ${input('title', tr('Page title', 'Sayfa başlığı'), value('title', s.title), 'required maxlength="64"')}
