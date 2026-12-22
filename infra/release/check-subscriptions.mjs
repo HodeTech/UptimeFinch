@@ -13,12 +13,33 @@ const subscriber = 'subscribe.uptimefinch.com',
   portal = 'management.uptimefinch.com';
 const key = () => randomBytes(32).toString('base64url');
 const hash = (x) => createHash('sha256').update(x).digest('hex');
+async function untilReady(fn) {
+  for (let i = 0; i < 100; i++) {
+    if (fn()) return;
+    await wait(75);
+  }
+  throw new Error('Subscriber checkpoint timeout');
+}
+function signedPath(mail, action, alias, siteHint = '') {
+  const line = mail.text.split(/\s+/u).find((value) => value.startsWith('https://' + subscriber + '/' + action + '?'));
+  assert.ok(line, 'Missing subscriber action');
+  const proof = new URL(line).searchParams.get('proof') ?? '';
+  assert.ok(/^[a-f0-9]{64}$/u.test(proof), 'Unexpected proof format');
+  const params = new URLSearchParams({ proof, lang: 'en', page: alias });
+  if (siteHint) params.set('site', siteHint);
+  const expected = '/' + action + '?' + params;
+  assert.ok(line === 'https://' + subscriber + expected, 'Unexpected subscriber action URL');
+  return expected;
+}
+// Use a fixed local endpoint. Verify the exact expected response links separately.
+// Never follow a response-supplied request target.
 async function http(host, path, form, cookie = '') {
+  assert.ok([subscriber, portal, site, 'status.example.net'].includes(host));
+  assert.ok(/^\/[a-z0-9/-]*(?:\?[a-z0-9=&]+)?$/u.test(path) && !path.includes('//'));
   return new Promise((resolve, reject) => {
     const req = request(
+      'https://127.0.0.1:9443',
       {
-        hostname: '127.0.0.1',
-        port: 9443,
         servername: host,
         method: form ? 'POST' : 'GET',
         path,
@@ -51,23 +72,30 @@ const db = new DatabaseSync('/var/lib/uf-writer/platform.sqlite');
 db.exec('PRAGMA busy_timeout=3000');
 const file = '/run/uf-subscriber/visitor';
 if (process.argv.includes('--stopped')) {
-  const path = readFileSync(file, 'utf8');
-  const landing = await http(subscriber, path);
+  const { alias } = db.prepare("SELECT alias FROM page_identity WHERE page='public0'").get();
+  const suffix = 'lang=en&page=' + alias + '&site=' + hash(site);
+  const proof = readFileSync(file, 'utf8');
+  assert.ok(/^[a-f0-9]{64}$/u.test(proof));
+  const landing = await http(subscriber, '/unsubscribe?proof=' + encodeURIComponent(proof) + '&' + suffix);
   assert.equal(landing.status, 303);
-  const form = await http(subscriber, landing.headers.location, null, landing.cookie);
+  const target = '/unsubscribe?' + suffix;
+  assert.equal(landing.headers.location, target);
+  const form = await http(subscriber, target, null, landing.cookie);
   assert.equal(form.status, 200);
   const action = form.html.match(/<form method="post" action="([^"]+)"/u)[1].replaceAll('&amp;', '&');
-  assert.ok(action.startsWith('/unsubscribe?') && !action.includes('proof='));
-  const removed = await http(subscriber, action, { csrf: csrf(form.html) }, landing.cookie);
+  assert.equal(action, target);
+  const removed = await http(subscriber, target, { csrf: csrf(form.html) }, landing.cookie);
   assert.equal(removed.status, 303);
-  const done = await http(subscriber, removed.headers.location);
+  assert.equal(removed.headers.location, '/removed?' + suffix);
+  const done = await http(subscriber, '/removed?' + suffix);
   assert.equal(done.status, 200);
   const link = done.html.match(/href="(\/return\/[^"]+)"/u)[1];
-  const back = await http(subscriber, link);
+  const backPath = '/return/' + hash(site) + '/' + alias + '?lang=en';
+  assert.equal(link, backPath);
+  const back = await http(subscriber, backPath);
   assert.equal(back.status, 303);
-  const destination = new URL(back.headers.location);
-  assert.equal(destination.origin, 'https://' + site);
-  assert.equal((await http(site, destination.pathname + destination.search)).status, 200);
+  assert.equal(back.headers.location, 'https://' + site + '/?lang=en');
+  assert.equal((await http(site, '/?lang=en')).status, 200);
   const j = new DatabaseSync('/var/lib/uf-journal/revocations.sqlite', { readOnly: true });
   assert.equal(j.prepare("SELECT count(*) n FROM revocation WHERE action='unsubscribe'").get().n, 1);
   j.close();
@@ -139,13 +167,6 @@ if (process.argv.includes('--stopped')) {
       now
     );
     db.exec('COMMIT');
-    async function untilReady(fn) {
-      for (let i = 0; i < 100; i++) {
-        if (fn()) return;
-        await wait(75);
-      }
-      throw new Error('Subscriber checkpoint timeout');
-    }
     const clean = () => !db.prepare('SELECT dirty FROM pages WHERE id=?').get(page).dirty;
     await untilReady(clean);
     let status = await http(site, '/');
@@ -156,10 +177,12 @@ if (process.argv.includes('--stopped')) {
     assert.equal(status.status, 200);
     assert.ok(!status.cookie);
     const link = status.html.match(/href="https:\/\/subscribe\.uptimefinch\.com([^"]+)"/u)[1].replaceAll('&amp;', '&');
-    const form = await http(subscriber, link);
+    const { alias, binding } = db.prepare('SELECT * FROM page_identity WHERE page=?').get(page);
+    const enrollment = '/p/' + alias + '/subscribe?binding=' + binding + '&lang=en';
+    assert.equal(link, enrollment);
+    const form = await http(subscriber, enrollment);
     assert.equal(form.status, 200);
     assert.match(form.headers['cache-control'], /no-store/u);
-    const { alias, binding } = db.prepare('SELECT * FROM page_identity WHERE page=?').get(page);
     const submit = await http(subscriber, '/p/' + alias + '/requests', {
       binding,
       email: 'reader@example.invalid',
@@ -175,13 +198,14 @@ if (process.argv.includes('--stopped')) {
     });
     assert.equal(submit.status, 303);
     await untilReady(() => messages.length === 2 * index + 1);
-    const confirmation = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
-
-    const landing = await http(subscriber, confirmation.pathname + confirmation.search);
+    const confirmation = signedPath(messages.at(-1), 'confirm', alias);
+    const landing = await http(subscriber, confirmation);
     assert.equal(landing.status, 303);
     assert.match(landing.headers['referrer-policy'], /no-referrer/u);
     assert.match(landing.headers['cache-control'], /no-store/u);
-    const review = await http(subscriber, landing.headers.location, null, landing.cookie);
+    const reviewPath = '/confirm?lang=en&page=' + alias;
+    assert.equal(landing.headers.location, reviewPath);
+    const review = await http(subscriber, reviewPath, null, landing.cookie);
     assert.equal(review.status, 200);
     assert.equal(db.prepare('SELECT count(*) n FROM enrollment').get().n, index);
     assert.equal((await http(subscriber, '/confirm', { csrf: csrf(review.html) }, landing.cookie)).status, 303);
@@ -218,8 +242,8 @@ if (process.argv.includes('--stopped')) {
     assert.equal(messages.length, 2 * (index + 1));
     assert.ok(messages.at(-1).text.includes('Service delay ' + domain));
     if (!index) {
-      const remove = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+\/unsubscribe[^\s]+/u)[0]);
-      writeFileSync(file, remove.pathname + remove.search, { mode: 0o600, flag: 'wx' });
+      const remove = signedPath(messages.at(-1), 'unsubscribe', alias, hash(site));
+      writeFileSync(file, new URLSearchParams(remove.split('?')[1]).get('proof'), { mode: 0o600, flag: 'wx' });
     } else {
       const notice = db.prepare('SELECT id FROM notices WHERE page=?').get(page).id;
       await publish({ action: 'correct', notice, text_en: 'Correction for ' + domain }, true);
@@ -248,11 +272,13 @@ if (process.argv.includes('--stopped')) {
   );
   for (let i = 0; i < 100 && messages.length < 6; i++) await wait(75);
   assert.equal(messages.length, 6);
-  const fresh = new URL(messages.at(-1).text.match(/https:\/\/subscribe[^\s]+/u)[0]);
-  writeFileSync('/run/uf-subscriber/old-confirm', fresh.pathname + fresh.search, { mode: 0o600, flag: 'wx' });
-  const old = await http(subscriber, fresh.pathname + fresh.search);
+  const fresh = signedPath(messages.at(-1), 'confirm', alias);
+  writeFileSync('/run/uf-subscriber/old-confirm', fresh, { mode: 0o600, flag: 'wx' });
+  const old = await http(subscriber, fresh);
   assert.equal(old.status, 303);
-  assert.equal((await http(subscriber, old.headers.location, null, old.cookie)).status, 200);
+  const reviewPath = '/confirm?lang=en&page=' + alias;
+  assert.equal(old.headers.location, reviewPath);
+  assert.equal((await http(subscriber, reviewPath, null, old.cookie)).status, 200);
   gateway.close();
   console.log(
     'Packaged TLS scanner, two tenants, scoped enrollment, two notices, one correction and a pending verification (six accepted units) passed.'
