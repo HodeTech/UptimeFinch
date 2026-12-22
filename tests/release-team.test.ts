@@ -157,9 +157,13 @@ test('Launch reservations serialize by pool, expire, decline and accept once und
   const { db, store, create, http, post, proposal, accepted, change, request, approve, advance, login } = fixture(t);
   create('shared.example', 'owner');
   db.run('UPDATE platform_term SET pool=? WHERE domain=?', ['domain/' + domain, 'shared.example']);
+  const custody = { ...proposal('spare', ['custodian'], 'custody'), replaces: 'deputy' };
   const first = proposal('deputy', ['admin', 'publisher', 'custodian']);
   const id = await accepted('owner', first);
   assert.equal(await accepted('owner', first), id);
+  const conflict = await post('owner', custody);
+  assert.equal(conflict.status, 409);
+  assert.match(await conflict.text(), /name="replaces" value="deputy"/u);
   assert.equal((await post('owner', { ...first, target: 'spare' })).status, 409);
   assert.equal((await post('owner', change(id, 'approve'))).status, 403);
   assert.equal((await post('deputy', change(id, 'approve'))).status, 403);
@@ -180,7 +184,7 @@ test('Launch reservations serialize by pool, expire, decline and accept once und
   const a = proposal('spare', ['viewer']);
   const b = { ...proposal('extra', ['responder']), domain: 'shared.example', version: '1' };
   const results = await Promise.all([post('owner', a), post('owner', b)]);
-  assert.deepEqual(results.map((x) => x.status).sort(), [303, 409]);
+  assert.deepEqual(results.map((x) => x.status).sort((a, b) => a - b), [303, 409]);
   assert.deepEqual(seats(store, domain), { used: 2, reserved: 1, limit: 3 });
   const pending = db.get<{ id: string; domain: string }>("SELECT id,domain FROM team_request WHERE state='review'")!;
   await accepted('owner', { ...change(pending.id, 'cancel'), domain: pending.domain });

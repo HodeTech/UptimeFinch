@@ -174,11 +174,13 @@ function evidence(store: Store, a: Application, organization: string, product: s
   );
   return { digest, checked, expires, lineage, d };
 }
-function approvedEvidence(store: Store, a: Application, r: Task) {
-  check(r.checked <= store.now && r.expires > store.now && r.claimed + 15 * minute > store.now, 409);
+function approvedEvidence(store: Store, a: Application, r: Task, started?: number) {
+  const at = started ?? store.now;
+  check(r.checked <= at && r.expires > at && r.claimed + 15 * minute > at, 409);
   const fresh = evidence(store, a, r.organization, r.product, r.checked);
   check(fresh.digest === r.evidence && fresh.lineage === r.lineage && fresh.expires === r.expires, 409);
-  check(currentSession(store, r.reviewer, r.reviewerSession), 403);
+  if (started === undefined) check(currentSession(store, r.reviewer, r.reviewerSession), 403);
+  else check(accountActive(store, r.reviewer), 403);
   return fresh.d;
 }
 export function assign(store: Store, user: Actor, a: Application, row: Task) {
@@ -235,6 +237,17 @@ export function checkApproval(store: Store, user: Actor, a: Application, row: Ta
   check(proof === row.evidence, 409);
   approvedEvidence(store, a, row);
 }
+// The independent receipt survives a lost writer commit. Reopening would discard its reservation.
+export function witnessedPlacement(store: Store, a: Application, r: Task) {
+  if (!store.continuity) return;
+  const placed = store.db.get<{ receipt: string }>('SELECT receipt FROM admission_placement WHERE reservation=?', [
+    r.reservation,
+  ]);
+  const started = store.continuity.resume(a.domain, r.lineage, r.product, placed?.receipt ?? '');
+  if (started === undefined) return;
+  check(placed, 409);
+  return { started, receipt: placed.receipt };
+}
 export function review(
   store: Store,
   user: Actor,
@@ -260,6 +273,7 @@ export function review(
           !currentSession(store, row.approver, row.approverSession)),
       409
     );
+    check(!witnessedPlacement(store, a, row), 409);
     db.run("UPDATE admission_task SET state='held' WHERE application=? AND version=?", [a.id, a.version]);
     return;
   }
@@ -311,20 +325,18 @@ export function placement(store: Store, id: string, actor: Actor, reservation: s
   const a = application(store, id),
     r = task(store, a);
   freshActor(store, actor);
-  check(
-    a.state === 'preparing' &&
-      r.state === 'preparing' &&
-      r.approved + 5 * minute > store.now &&
-      r.reservation === reservation,
-    409
-  );
+  check(a.state === 'preparing' && r.state === 'preparing' && r.reservation === reservation, 409);
+  const witnessed = witnessedPlacement(store, a, r);
+  const started = witnessed?.started;
+  const at = started ?? store.now;
+  check(r.approved <= at && at < r.approved + 5 * minute, 409);
   check(
     r.approver === actor.id &&
-      r.approverSession === actor.sessionId &&
+      (witnessed || r.approverSession === actor.sessionId) &&
       person(store, r.approver) !== person(store, r.reviewer),
     403
   );
-  const d = approvedEvidence(store, a, r);
+  const d = approvedEvidence(store, a, r, started);
   const payload = JSON.stringify([
     reservation,
     a.id,
@@ -339,7 +351,7 @@ export function placement(store: Store, id: string, actor: Actor, reservation: s
     a.candidate,
   ]);
   const receipt = store.hash('private-placement', payload);
-  const started = store.continuity?.resume(a.domain, r.lineage, r.product, receipt);
+  if (witnessed) check(witnessed.receipt === receipt, 409);
   return { a, r, d, payload, receipt, started };
 }
 // The local placement adapter and private readback are separate commits.
@@ -359,7 +371,10 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     check(placed && placed.payload === payload && placed.receipt === receipt, 409);
     const ready = started ?? store.now,
       end = ready + 15 * day;
-    check(placed.staged <= ready && ready < r.expires, 409);
+    check(
+      r.approved <= placed.staged && placed.staged <= ready && ready < r.expires && ready < r.approved + 5 * minute,
+      409
+    );
     db.run('INSERT INTO trial_history VALUES(?,?,?)', [r.lineage, a.domain, ready]);
     db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [a.domain, a.owner, a.plan, end, end]);
     registerPool(store, a.domain, r.organization);

@@ -38,6 +38,17 @@ The following were observed on the final implementation `f8a3b24` using Node 22.
 - `npm run build:production` built 70 files. `bash infra/release/verify.sh` passed the isolated Docker rehearsal, including startup refusal, independent reading and removal, checkpoint quarantine, compatible recovery and the opt-in inbox. The harness observed no provider call for the synthetic applicant. The education rehearsal and both onboarding fixtures passed with 22 stored observations, 22 duplicate receipts and zero sends in the onboarding run.
 - During the second review, `npm audit --audit-level=high` reported zero findings at `2208c50`. `npm run qualify:local` and `npm run compare:local` passed there. The comparison held runtime selection. The lockfile did not change afterward.
 
+## PR 6 compatibility checks
+
+**23 December 2026, Istanbul.** The application writer and portal keep the same private form fields, placement receipt and UTC millisecond clock. The [customer operations contract](../reference/contracts.md#customer-operations) changes no public v1 payload, measurement map or Portal export. Eight of 71 focused tests failed against `340bd0b` with the updated assertions. All 71 passed with the fixes.
+
+| Synthetic case | Before | After |
+| --- | --- | --- |
+| [Import](../../tests/release-admissions.test.ts) and [opening](../../tests/release-opening.test.ts) | A label containing `API--b` failed with boundary `b`. An active probe on another page could overlap the requested host. | Preserve the label. Check the host at admission and again after ownership proof. Expired targets release the name. |
+| Interrupted private placement | A retry after one day and one minute returned 409 despite independent consumption. | The same approver signs in again and completes the exact placement once. A changed receipt or failed ownership proof still blocks it. Without prior consumption, renew expired approval through review. |
+| [Trial correction](../../tests/release-portfolio.test.ts) and [case review](../../tests/release-cases.test.ts) | A failed write could leave a withdrawn page off the queue. An invalid vote blocked replacement. | Rebuild from current authority after rollback. Replace an invalid vote with a first vote. |
+| [Support](../../tests/release-support.test.ts) and [custody](../../tests/release-team.test.ts) conflicts | Edits were lost. | Preserve the submitted text for manual review. Private notes remain hidden. |
+
 ## Unverified and reversal
 
 Keep [the owner’s mail hold](../integrations/hodemail.md), pilot invitations and existing account mail settings. No external issuer, provider, live DNS, live observation, real person, sibling project, receipt of funds or deployment was used. Hosted CI and the PR quality gate are pending. Synthetic cases cannot close hosted J01–J12 or J14. A named identity administrator, two authorized enterprise participants and Privacy must still review the use case, metadata, certificate lifecycle, independent access and revocation for R15. Global IdP logout, real staff devices, accessibility participants, staffing, holidays and commercial response terms remain unverified.

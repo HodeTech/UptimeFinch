@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { compareIdentifiers } from '../src/domain/identifiers.ts';
 import { randomToken } from '../src/lib/crypto.ts';
 import { day, minute } from '../src/release/core.ts';
 import { target, type Ticket } from '../src/release/support/model.ts';
@@ -112,6 +113,14 @@ test('Assistance has separate visibility, stale handoffs fail and customer trans
   const html = await (await customer.get(path)).text();
   assert.ok(html.includes('Visible response one') && html.includes('Visible response two') && !html.includes(marker));
   assert.match(html, /Shared history · 3/u);
+  const conflict = await post(customer, 'reply', 1, { message: 'Unsaved <draft>' });
+  assert.equal(conflict.status, 409);
+  const form = await conflict.text();
+  assert.match(form, /thread changed/u);
+  assert.match(form, /Unsaved &lt;draft&gt;<\/textarea>/u);
+  assert.ok(form.includes('Visible response two') && !form.includes(marker));
+  assert.match(form, /Shared history · 3/u);
+  assert.equal(row(id).version, 6);
   const search = await (await customer.get('/support?reference=' + id)).text();
   assert.match(search, /Messages 3/u);
   assert.ok(!search.includes(marker));
@@ -259,7 +268,7 @@ test('The support form pairs each topic with an eligible scope and preserves dra
 });
 test('Queue pages stay bounded across tied deadlines, filters and tenant boundaries', async (t) => {
   const { db, store, customer, other, first } = await setup(t);
-  const ids = Array.from({ length: 2500 }, () => randomToken(18)).sort();
+  const ids = Array.from({ length: 2500 }, () => randomToken(18)).sort(compareIdentifiers);
   db.transaction(() => {
     const insert = db.raw
       .prepare(`INSERT INTO support_case(id,domain,customer,category,locale,subject,priority,calendar,
@@ -352,6 +361,11 @@ test('Private entries never change public pagination or the scope of a pending t
   assert.ok(one.includes('Shared 25 end') && !one.includes('Shared 26 end'));
   assert.ok(two.includes('Shared 26 end') && !two.includes('Shared 25 end'));
   assert.ok(!(one + two).includes('Never show note'));
+  const stale = await send(customer, 'reply', { id, version: '25', message: 'Please check again' });
+  assert.equal(stale.status, 409);
+  const form = await stale.text();
+  assert.ok(form.includes('Shared 26 end') && !form.includes('Never show note'));
+  assert.equal(value(form, 'version'), '26');
   assert.equal((await send(customer, 'export', { id, version: '26' })).status, 303);
   const grant = value(await (await customer.get(path)).text(), 'grant');
   assert.equal((await send(customer, 'reply', { id, version: '26', message: 'New text after grant' })).status, 303);

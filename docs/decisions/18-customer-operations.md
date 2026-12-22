@@ -1,6 +1,6 @@
 # ADR-18 · Customer access, activation and exit
 
-**Accepted for isolated engineering · 22 December 2026 UTC (23 December in Istanbul).** Identity, Product and Operations. [Phase 04](../roadmap/phase04-customer-and-support-operations.md) starts at `0abb8dd`. This records local implementation choices for the [packaged writer](14-cx33-release.md). The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) keeps provider work and delivery paused. Public admissions, hosted identity, real records, DNS and external acceptance require separate decisions.
+**Accepted for isolated engineering · 22 December 2026 UTC (23 December in Istanbul).** Cemil ILIK owns this decision for Identity, Product and Operations. See the [local acceptance evidence](../evidence/phase04-operations.md#observed-checks). [Phase 04](../roadmap/phase04-customer-and-support-operations.md) starts at `0abb8dd`. This records local implementation choices for the [packaged writer](14-cx33-release.md). The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) keeps provider work and delivery paused. Public admissions, hosted identity, real records, DNS and external acceptance require separate decisions.
 
 ## Scope and choices
 

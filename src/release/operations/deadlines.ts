@@ -88,7 +88,8 @@ export function propose(store: Store, actor: Actor, domain: string, version: num
 
 export function confirmTerm(store: Store, actor: Actor, domain: string, id: string) {
   const { db } = store;
-  db.transaction(() => {
+  let withdrawing = false;
+  function applyCorrection() {
     const row = term(store, domain);
     const p = db.get<Proposal>('SELECT * FROM term_proposal WHERE domain=? AND id=?', [domain, id]);
     check(
@@ -119,6 +120,7 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
       ]).changes,
       409
     );
+    withdrawing = p.deadline < p.previous;
     check(
       db.run('UPDATE platforms SET until=? WHERE domain=? AND until=? AND owner=?', [
         p.deadline,
@@ -135,7 +137,14 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
     db.run('INSERT INTO term_notice VALUES(?,?,?,?,?)', [domain, id, row.owner, version, store.now]);
     reminders(store, domain);
     store.event(actor.id, 'term_corrected', id);
-  });
+  }
+  try {
+    db.transaction(applyCorrection);
+  } catch (error) {
+    // The restrict_plan trigger removes files before commit. A rollback only restores SQLite.
+    if (withdrawing) db.run("UPDATE pages SET dirty=1,retry=0 WHERE domain=? AND state='active'", [domain]);
+    throw error;
+  }
 }
 
 // Only the local qualification outbox consumes these notices. A later revision

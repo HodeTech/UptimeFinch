@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { hmacSha256Hex } from '../../lib/crypto.ts';
-import { check } from '../core.ts';
+import { check, minute } from '../core.ts';
 import { normalize, settings } from './proposal.ts';
 
 export function validateAdmissions(db: DatabaseSync, secret: string) {
@@ -18,7 +18,8 @@ export function validateAdmissions(db: DatabaseSync, secret: string) {
     `SELECT 1 FROM admission_workspace w JOIN admission_application a ON w.application=a.id JOIN platform_term x ON w.domain=x.domain
  JOIN admission_task t ON t.application=a.id AND t.version=a.version LEFT JOIN admission_placement m ON m.reservation=t.reservation
  WHERE m.receipt IS NOT w.receipt OR w.id<>a.id OR w.digest<>a.digest OR w.lineage<>t.lineage OR w.organization<>t.organization
- OR w.host<>a.host OR w.domain<>a.domain OR (w.proof<>a.proof)<>EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=w.domain) OR w.ready<>x.originT OR a.owner<>x.originalOwner OR m.staged<t.approved OR m.staged>w.ready OR w.ready>=t.expires`,
+ OR w.host<>a.host OR w.domain<>a.domain OR (w.proof<>a.proof)<>EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=w.domain) OR w.ready<>x.originT OR a.owner<>x.originalOwner
+ OR m.staged<t.approved OR m.staged>w.ready OR w.ready>=t.expires OR w.ready>=t.approved+${5 * minute}`,
   ])
     check(!db.prepare(sql + ' LIMIT 1').get());
   const hash = (purpose: string, input: string) => hmacSha256Hex(secret, purpose + '\0' + input);

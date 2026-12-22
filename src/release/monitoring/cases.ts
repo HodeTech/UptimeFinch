@@ -276,25 +276,27 @@ export interface Command {
   reference: string;
   draft?: string;
 }
+export function pendingReviewer(store: Store, item: Detail) {
+  const now = store.now;
+  if (!item.reviewer || item.requested === null || now < item.requested || now - item.requested > windowMs) return;
+  const first = store.db.get<{ email: string; factor: string }>(
+    "SELECT email,factor FROM principals WHERE id=? AND portal='admin'",
+    [item.reviewer]
+  );
+  const member = first && store.person(first.email);
+  if (member && first.factor === store.credential(member) && endorsedBy(store, item.reviewer, member, item.credential))
+    return member;
+}
+
 function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
   check(/^false-alert-[a-z0-9-]{1,40}$/u.test(ref));
-  const credential=endorse(store,actor);
-  const pending = item.requested !== null && store.now >= item.requested && store.now - item.requested <= windowMs;
+  const credential = endorse(store, actor);
+  const pending = pendingReviewer(store, item);
   if (pending) {
     check(item.reference === ref, 409);
     check(item.reviewer !== actor.id, 403);
-    const first = store.db.get<{ email: string; factor: string }>(
-      "SELECT email,factor FROM principals WHERE id=? AND portal='admin'",
-      [item.reviewer]
-    );
-    const member = first && store.person(first.email);
     check(
-      first &&
-        member &&
-        responder(member, item.domain) &&
-        endorsedBy(store,item.reviewer!,member,item.credential) &&
-        first.factor === store.credential(member) &&
-        first.factor !== store.credential(store.person(actor.email)!),
+      responder(pending, item.domain) && store.credential(pending) !== store.credential(store.person(actor.email)!),
       403
     );
     return true;

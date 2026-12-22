@@ -166,8 +166,16 @@ export function settings(d: Candidate) {
     labels: Object.fromEntries(d.manifest.components.map((c) => [c.key, c.labels])),
   });
 }
+export function checkProbeHost(store: Store, page: string, host: string) {
+  const now = store.now;
+  const conflict = store.config.monitoring?.targets.some(
+    (p) => p.page !== page && p.expires > now && p.source.kind === 'probe' && new URL(p.source.url).hostname === host
+  );
+  check(!conflict, 409);
+}
 export function validateProposal(store: Store, a: Application, data: Candidate) {
   const d = normalize(a.id, data);
+  checkProbeHost(store, a.id, d.host);
   const reserved = new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])]);
   check(
     !reserved.has(d.host) &&

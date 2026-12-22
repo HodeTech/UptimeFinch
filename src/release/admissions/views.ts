@@ -8,7 +8,7 @@ import { button, check, form, hidden, input, link, minute, page, t, url, type Ac
 import { date, offers, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
 import { application, termsRevision, type Application } from './entry.ts';
-import { mayReview, sync, task, type Task } from './review.ts';
+import { mayReview, sync, task, witnessedPlacement, type Task } from './review.ts';
 import type { Candidate } from './proposal.ts';
 
 export const path = '/applications';
@@ -438,7 +438,8 @@ export function decision(c: Context, store: Store, user: Actor, id: string) {
       actions = act(
         hidden('reservation', r.reservation) + button(tr('Resume private placement', 'Özel kuruluma devam et'), 'retry')
       );
-    actions += act(button(tr('Reopen expired review', 'Süresi biten incelemeyi yeniden aç'), 'reopen', true));
+    if (!witnessedPlacement(store, a, r))
+      actions += act(button(tr('Reopen expired review', 'Süresi biten incelemeyi yeniden aç'), 'reopen', true));
   } else if (r.state === 'open' && r.reviewer === user.id) {
     actions = act(
       input('organization', tr('Verified organization ID', 'Doğrulanmış kuruluş kimliği'), r.organization ?? '') +

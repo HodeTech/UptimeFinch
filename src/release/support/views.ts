@@ -324,7 +324,9 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
   if (staff) assigned(store, r, user);
   const tr = t(c),
     labels = names(c);
-  const after = Number(c.req.query('after') ?? 0);
+  const after = !staff && draft?.get('action') === 'reply'
+    ? Math.max(0, r.publicVersion - 25)
+    : Number(c.req.query('after') ?? 0);
   check(Number.isSafeInteger(after) && after >= 0);
   const rows = transcript(store, r, user, after);
   const next =

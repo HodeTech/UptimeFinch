@@ -1,6 +1,6 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { AppError } from '../../lib/errors.ts';
-import { account, body, field, page, t, url, type Store } from '../core.ts';
+import { account, body, field, page, t, url, type Actor, type Store } from '../core.ts';
 import { supportAction } from './commands.ts';
 import { detail, queue } from './views.ts';
 
@@ -30,59 +30,59 @@ export function supportRoutes(management: Hono, admin: Hono, store: Store) {
         const part = exportAfter === undefined ? '' : '&exportAfter=' + exportAfter + '#transcript';
         return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')) + part, 303);
       } catch (error) {
-        if (!(error instanceof AppError)) throw error;
-        if (error.status === 403 && portal === 'management' && field(fields, 'action') === 'open') {
-          const tr = t(c);
-          const warning =
-            '<p role="alert" tabindex="-1" autofocus>' +
-            tr(
-              'Check the platform, topic and any inquiry receipt. Choose an available topic and re-enter any linking code.',
-              'Platformu, konuyu ve varsa ileti referansını kontrol edin. Geçerli bir konu seçin ve varsa bağlantı kodunu yeniden girin.'
-            ) +
-            '</p>';
-          return c.html(
-            page(
-              c,
-              portal,
-              tr('Check your case', 'Talebinizi kontrol edin'),
-              warning + queue(c, store, user, fields),
-              user
-            ),
-            403
-          );
-        }
-        if ((error.status === 409 || error.status === 403) && portal === 'admin' && user.roles.includes('support')) {
-          const tr = t(c);
-          const warning =
-            '<p role="alert" tabindex="-1" autofocus>' +
-            tr(
-              'The case or assignment changed. Open it from the updated queue and review the latest reply.',
-              'Talep veya atama değişti. Güncel listeden açıp son yanıtı inceleyin.'
-            ) +
-            '</p>';
-          return c.html(
-            page(c, portal, tr('Review the case', 'Talebi inceleyin'), warning + queue(c, store, user), user),
-            error.status
-          );
-        }
-        if (error.status !== 422) throw error;
-        const tr = t(c),
-          id = field(fields, 'id');
-        const problem = `<p role="alert" tabindex="-1" autofocus>${tr(
-          'Check your selections. Use 1–3000 characters without control characters. Re-enter any confirmation code.',
-          'Seçimlerinizi kontrol edin. Kontrol karakterleri olmadan 1–3000 karakter yazın. Varsa doğrulama kodunu yeniden girin.'
-        )}</p>`;
-        return c.html(
-          page(
-            c,
-            portal,
-            tr('Check your case', 'Talebinizi kontrol edin'),
-            problem + (id ? detail(c, store, user, id, fields) : queue(c, store, user, fields)),
-            user
-          ),
-          422
-        );
+        return failure(c, store, user, fields, error);
       }
     });
   }
+}
+
+function failure(c: Context, store: Store, user: Actor, fields: URLSearchParams, error: unknown) {
+  const { portal } = user;
+  if (!(error instanceof AppError)) throw error;
+  const tr = t(c);
+  const action = field(fields, 'action');
+  if (error.status === 403 && portal === 'management' && action === 'open') {
+    const warning =
+      '<p role="alert" tabindex="-1" autofocus>' +
+      tr(
+        'Check the platform, topic and any inquiry receipt. Choose an available topic and re-enter any linking code.',
+        'Platformu, konuyu ve varsa ileti referansını kontrol edin. Geçerli bir konu seçin ve varsa bağlantı kodunu yeniden girin.'
+      ) +
+      '</p>';
+    return c.html(
+      page(c, portal, tr('Check your case', 'Talebinizi kontrol edin'), warning + queue(c, store, user, fields), user),
+      403
+    );
+  }
+  if ((error.status === 409 || error.status === 403) && portal === 'admin' && user.roles.includes('support')) {
+    const warning =
+      '<p role="alert" tabindex="-1" autofocus>' +
+      tr(
+        'The case or assignment changed. Open it from the updated queue and review the latest reply.',
+        'Talep veya atama değişti. Güncel listeden açıp son yanıtı inceleyin.'
+      ) +
+      '</p>';
+    return c.html(
+      page(c, portal, tr('Review the case', 'Talebi inceleyin'), warning + queue(c, store, user), user),
+      error.status
+    );
+  }
+  const conflict = error.status === 409 && portal === 'management' && action === 'reply';
+  if (!conflict && error.status !== 422) throw error;
+  const id = field(fields, 'id');
+  const message = conflict
+    ? tr(
+        'The thread changed. Review the latest messages before sending your reply again.',
+        'Yazışma değişti. Yanıtınızı yeniden göndermeden önce son mesajları inceleyin.'
+      )
+    : tr(
+        'Check your selections. Use 1–3000 characters without control characters. Re-enter any confirmation code.',
+        'Seçimlerinizi kontrol edin. Kontrol karakterleri olmadan 1–3000 karakter yazın. Varsa doğrulama kodunu yeniden girin.'
+      );
+  const warning = `<p role="alert" tabindex="-1" autofocus>${message}</p>`;
+  const content = id ? detail(c, store, user, id, fields) : queue(c, store, user, fields);
+  return c.html(
+    page(c, portal, tr('Check your case', 'Talebinizi kontrol edin'), warning + content, user),
+    conflict ? 409 : 422
+  );
 }

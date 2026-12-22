@@ -36,6 +36,30 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   const { store, signIn } = env;
   const { db } = store;
   const app = await fixture(env);
+  const target = {
+    page: 'another',
+    binding: 1,
+    key: 'check',
+    owner: 'verified',
+    marker: 'ready',
+    map: 'map',
+    release: 'release',
+    expires: store.now + day,
+    source: {
+      kind: 'probe' as const,
+      url: 'https://' + app.fields.host + '/ready',
+      series: 'check',
+      targetRevision: 'v1',
+      producers: { a: 'west', b: 'east' },
+    },
+  };
+  store.config.monitoring = { targets: [target], grants: [] };
+  const preview = () => app.raw({ ...app.data(), ...app.wizard, action: 'preview' });
+  assert.equal((await preview()).status, 409);
+  target.page = app.id;
+  assert.equal((await preview()).status, 200);
+  target.page = 'another';
+  target.expires = store.now;
   app.wizard.tr0 = 'ğ'.repeat(240);
   await app.apply();
   const { verify, first, second } = await reviewers(env, app);
@@ -88,6 +112,13 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   assert.equal((await submit()).status, 409);
   assert.equal(db.get('SELECT 1 FROM host_claim'), undefined);
   db.run("UPDATE account_state SET status='active' WHERE principal=?", [deputy.principal]);
+  store.config.prove = async () => {
+    target.expires = store.now + day;
+    return true;
+  };
+  assert.equal((await submit()).status, 409);
+  assert.equal(db.get('SELECT 1 FROM host_claim'), undefined);
+  target.expires = store.now;
   store.config.prove = async () => true;
   assert.deepEqual(
     (await Promise.all([submit(), submit()])).map((r) => r.status),

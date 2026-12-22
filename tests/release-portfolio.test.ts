@@ -285,16 +285,25 @@ test('Withdrawal survives an interrupted purge and restore to the checkpoint tak
 test('A missing independent write rolls back term and custody decisions before a response', async (t) => {
   const { ledger, db, store, first, second, owner, cap, propose, dir, ledgerPath } = await fixture(t);
   const proposal = await propose(cap - day);
+  const file = join(dir, host + '.json');
+  assert.equal(publishOne(store, dir), true);
+  assert.ok(existsSync(file));
+  db.run('UPDATE pages SET retry=?', [cap]);
   const prior = join(dir, 'prior.sqlite');
   db.run('VACUUM INTO ?', [prior]);
   ledger.db.exec('PRAGMA query_only=ON');
   assert.equal((await second.post('/portfolio', proposal)).status, 503);
   assert.equal(term(store, domain).until, cap);
   assert.equal(db.get('SELECT 1 FROM term_decision'), undefined);
+  assert.equal(existsSync(file), false);
+  assert.ok(db.get("SELECT 1 FROM pages WHERE id='ready' AND dirty=1 AND retry=0"));
+  assert.equal(publishOne(store, dir), true);
+  assert.ok(existsSync(file));
   assert.equal((await owner.post('/account', { action: 'terminate' })).status, 503);
   assert.equal((await owner.get('/account')).status, 200);
   ledger.db.exec('PRAGMA query_only=OFF');
   assert.equal((await second.post('/portfolio', proposal)).status, 303);
+  assert.equal(existsSync(file), false);
   const old = new Store(prior, store.config, store.clock);
   t.after(() => old.db.close());
   assert.throws(() => new Continuity(old, ledgerPath));

@@ -91,6 +91,45 @@ test('Wizard and UTF-8 v1 import agree for all plans and locales, invalid import
       validateAdmissions(store.db.raw, store.config.secret);
     }
 });
+test('Multipart imports recognize full boundary lines across chunks and preserve boundary-like labels', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  const manifest = JSON.parse(app.get().candidate).manifest as Candidate['manifest'];
+  manifest.components[0]!.labels.en = 'API--b';
+  const fields = { csrf: app.user.csrf, ...app.fields, ...app.data(), action: 'import' };
+  const header =
+    Object.entries(fields)
+      .map(([key, value]) => '--b\r\nContent-Disposition: form-data; name="' + key + '"\r\n\r\n' + value + '\r\n')
+      .join('') +
+    '--b\r\nContent-Disposition: form-data; name="manifest"; filename="a--b.json"\r\nContent-Type: application/json\r\n\r\n';
+  const send = (payload: string, trailer = '\r\n--b--') => {
+    const data = Buffer.from(header + payload + trailer);
+    return env.apps.management.request(origins.management + path, {
+      method: 'POST',
+      headers: {
+        origin: origins.management,
+        cookie: app.user.token,
+        'content-type': 'multipart/form-data; boundary=b',
+      },
+      body: new ReadableStream({
+        start(controller) {
+          for (let i = 0; i < data.length; i += 3) controller.enqueue(data.subarray(i, i + 3));
+          controller.close();
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+  };
+  const body = JSON.stringify(manifest);
+  for (const end of ['\r\n--b--', '\r\n--b--\r\n']) {
+    const result = await send(body, end);
+    assert.equal(result.status, 200);
+    assert.match(await result.text(), /API--b/u);
+  }
+  assert.equal((await send(body, '\r\n--b-X')).status, 400);
+  assert.equal((await send(body, '\r\n--b--\r\nextra')).status, 400);
+  assert.equal((await send(body + '\r\n--bX' + ' '.repeat(65536))).status, 413);
+});
 test('A stale wizard cannot reapply indexed edits to services replaced by another tab', async (t) => {
   const app = await fixture(release(t, true));
   const stale = { ...app.data(), ...app.wizard, en0: 'Stale label', remove0: 'on', action: 'preview' };
@@ -257,8 +296,18 @@ test('Only the witnessed placement can resume after the final writer commit is i
   assert.equal(ledger.db.get<{ started: number }>('SELECT started FROM consumed')!.started, start);
   const { lineage, domain } = ledger.db.get<{ lineage: string; domain: string }>('SELECT * FROM consumed')!;
   assert.throws(() => ledger.resume(domain, lineage, 'first', 'different-placement'));
-  env.advance(minute);
-  assert.equal((await second.post(path, approve)).status, 303);
+  env.advance(day + minute);
+  const next = await reviewers(env, app);
+  const { reservation } = store.db.get<{ reservation: string }>('SELECT reservation FROM admission_task')!;
+  const review = await (await next.second.get(path + '?id=' + app.id)).text();
+  assert.match(review, /value="retry"/u);
+  assert.doesNotMatch(review, /value="reopen"/u);
+  assert.equal((await next.act(next.first, 'reopen')).status, 409);
+  assert.equal((await next.act(next.first, 'retry', { reservation })).status, 403);
+  store.config.prove = async () => false;
+  assert.equal((await next.act(next.second, 'retry', { reservation })).status, 409);
+  store.config.prove = async () => true;
+  assert.equal((await next.act(next.second, 'retry', { reservation })).status, 303);
   assert.equal(app.get().state, 'ready');
   assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
   assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
@@ -370,6 +419,8 @@ test('After an interrupted placement, a fresh review can activate the revision w
   assert.equal(db.get('SELECT 1 FROM trial_history'), undefined);
   env.advance(6 * minute);
   const next = await reviewers(env, app);
+  assert.equal((await next.act(next.second, 'retry', { reservation })).status, 409);
+  assert.equal(db.get('SELECT 1 FROM trial_history'), undefined);
   assert.equal((await next.act(next.first, 'reopen')).status, 303);
   const renewed = await next.verify();
   assert.equal((await next.second.post(path, approve)).status, 409);

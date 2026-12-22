@@ -96,6 +96,23 @@ test('false alarm needs two current responders on unchanged evidence, recurrence
   sample('degraded');
   assert.ok(store.db.get('SELECT 1 FROM investigation WHERE id=2 AND previous=1'));
 });
+test('A stale dismissal vote is replaceable and can never supply the second approval', async (t) => {
+  const { db, staff, second, sample } = await rehearsal(t);
+  const dismiss = (version: number, reference = 'false-alert-replaced') => command(version, 'dismiss', { reference });
+  sample('degraded');
+  assert.equal((await staff.post('/cases', dismiss(1, 'false-alert-original'))).status, 303);
+  db.run("UPDATE investigation SET credential='expired' WHERE id=1");
+  const form = await (await staff.get('/cases?id=1')).text();
+  assert.match(form, /value="dismiss"/u);
+  assert.doesNotMatch(form, /Pending second review/u);
+  assert.equal((await staff.post('/cases', dismiss(2))).status, 303);
+  assert.equal((await staff.post('/cases', dismiss(3))).status, 403);
+  db.run("UPDATE investigation SET credential='expired' WHERE id=1");
+  assert.equal((await second.post('/cases', dismiss(3))).status, 303);
+  assert.ok(db.get('SELECT 1 FROM investigation WHERE id=1 AND closed IS NULL AND reviewer=?', [second.principal]));
+  assert.equal((await staff.post('/cases', dismiss(4))).status, 303);
+  assert.ok(db.get("SELECT 1 FROM investigation WHERE id=1 AND disposition='dismissed'"));
+});
 test('unstaffed alerts retry privately, missed checkpoints escalate once and recovery expires', async (t) => {
   const { store, signIn, sample, advance } = await rehearsal(t);
   sample('down');

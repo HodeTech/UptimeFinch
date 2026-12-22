@@ -221,7 +221,7 @@ function manage(c: Context, store: Store, user: Actor, domain: string, draft?: U
     )}</p>
     ${command(c, user, domain, p.version, ['invite'], invitation)}
     <details><summary>${names.custody}</summary>
-    ${command(c, user, domain, p.version, ['custody'], who + input('replaces', tr('Previous custodian reference', 'Önceki sorumlu referansı')) + hidden('role', 'custodian'))}</details>
+    ${command(c, user, domain, p.version, ['custody'], who + input('replaces', tr('Previous custodian reference', 'Önceki sorumlu referansı'), draft?.get('replaces')?.slice(0, 128) ?? '') + hidden('role', 'custodian'))}</details>
     ${transfer}</section><h2>${tr('Access requests', 'Erişim istekleri')}</h2>` +
     queue(c, store, user, domain)
   );

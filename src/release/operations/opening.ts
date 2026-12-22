@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import type { OnboardingManifest } from '../../integrations/manifest.ts';
+import { checkProbeHost } from '../admissions/proposal.ts';
 import { freshActor } from '../accounts/sessions.ts';
 import {
   account,
@@ -69,6 +70,7 @@ function bind(store: Store, item: Ready, user: Actor) {
   const { labels, ...copy } = JSON.parse(item.settings);
   const { settings } = validate({ ...copy, version: 1, host, services: components.map((c) => c.key) });
   check(settings.plan === item.plan && host.endsWith('.' + domain), 409);
+  checkProbeHost(store, id, host);
   checkCapacity(store, domain);
   check(!db.get('SELECT 1 FROM pages WHERE id=? OR host=?', [id, host]), 409);
   const now = store.now;
