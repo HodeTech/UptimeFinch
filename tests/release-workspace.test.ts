@@ -245,7 +245,7 @@ test('permission checks, complete visible languages, atomic publication and inde
   const dir = mkdtempSync(tmpdir() + '/uf-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.ok(publishOne(store, dir));
-  const read = reader(dir, store.clock);
+  const read = reader(dir, store.clock, [setup.host]);
   const url = 'https://' + setup.host + '/';
   const snapshot = readFileSync(dir + '/' + setup.host + '.json', 'utf8');
   assert.doesNotMatch(snapshot, /Interruption|owner|example\.test|proof|domain/u);
@@ -308,6 +308,7 @@ test('permission checks, complete visible languages, atomic publication and inde
   store.config.prove = async () => false;
   advance(day);
   assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.throws(() => readFileSync(file), { code: 'ENOENT' });
   assert.equal((await read.request(url)).status, 503);
 });
 const offer = {
