@@ -6,7 +6,10 @@ export const pageSize = 12;
 export function validateThreads(s: Published) {
   const records = s.data.threads;
   if (records === undefined) return true;
-  const anchors = new Set([...s.items.map((n) => n.report), ...s.data.reports.map((r) => r.id)]);
+  const anchors = new Set([
+    ...s.items.filter((n) => n.story).map((n) => n.report),
+    ...s.data.reports.filter((r) => r.story).map((r) => r.id),
+  ]);
   return (
     !!records &&
     typeof records === 'object' &&
@@ -70,5 +73,9 @@ export async function readThread(directory: string, s: Published, report: string
   const path = blockPath(directory, s.host, hash);
   const meta = await stat(path);
   if (!meta.isFile() || meta.size > blockLimit) throw new Error('Oversize timeline block');
-  return decodeThread(await readFile(path, 'utf8'), hash, report, s);
+  const rows = decodeThread(await readFile(path, 'utf8'), hash, report, s);
+  const head = s.data.reports.find((r) => r.id === report)?.story ?? s.items.find((n) => n.report === report)?.story;
+  if (!head || (part === 0 ? rows[0]!.revision !== head.revision : rows[0]!.revision >= head.revision))
+    throw new Error('Mismatched timeline revision');
+  return rows;
 }

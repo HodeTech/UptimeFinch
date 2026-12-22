@@ -35,6 +35,7 @@ export function status(c: Context, r: Report) {
 export const holdLabel = (c: Context) => t(c)('Automatic transitions paused', 'Otomatik geçişler duraklatıldı');
 function sent(c: Context, e: Entry) {
   const tr = t(c);
+  if (e.startNotify) return tr('Page only now · Notify at start', 'Şimdi yalnızca sayfa · Başlangıçta bildir');
   return e.candidate.notify
     ? tr('Notify matching subscribers', 'İlgili abonelere bildir')
     : tr('Page only', 'Yalnızca sayfa');
@@ -122,6 +123,7 @@ function publication(c: Context, store: Store, s: Scope, r: Report) {
       : '';
   return `<section><div class="record"><h2>${tr('Latest publication', 'Son yayın')} · r${e.revision}</h2>${anchor}</div><p>${visibility}</p>${hold}
  ${s.role === 'responder' ? '' : `<p>${tr('Notification processing', 'Bildirim işlemi')} · ${meaning[delivery.state]} · ${delivery.pending} ${tr('pending', 'bekleyen')} · ${delivery.uncertain} ${tr('uncertain', 'belirsiz')}</p>`}
+ ${e.startNotify && !r.held && e.candidate.interval && store.now < e.candidate.interval.begins ? `<p>${startReminder(c, e)}</p>` : ''}
  <p>${tr('Real email is paused.', 'Gerçek e-posta gönderimi duraklatıldı.')}</p>
  <details${r.draft ? '' : ' open'}><summary>${tr('Published content', 'Yayın içeriği')}</summary>${summary(c, s, e)}</details></section>`;
 }

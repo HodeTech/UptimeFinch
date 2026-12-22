@@ -21,18 +21,27 @@ export async function checkAutosave(source: Page, path: string) {
     ] as const) {
       await page.goto(path);
       let calls = 0;
+      let handle!: (request: Route) => void;
+      const firstWrite = new Promise<Route>((resolve) => {
+        handle = resolve;
+      });
       await page.route(route, async (request) => {
         calls++;
-        if (!status) await request.abort();
-        else await request.fulfill({ status });
+        if (calls === 1) handle(request);
+        else await request.fulfill({ status: 422 });
       });
       await message.fill('First edit');
       await page.clock.fastForward(2600);
+      const pendingSave = await firstWrite;
+      if (status !== 422) await page.locator('button[form=draft][value=language]').click();
+      if (status) await pendingSave.fulfill({ status });
+      else await pendingSave.abort();
       await output.filter({ hasText: warning }).waitFor();
       await message.fill('Second edit');
       await page.clock.fastForward(2600);
       if (status === 422) await output.filter({ hasText: warning }).waitFor();
       assert.equal(calls, status === 422 ? 2 : 1);
+      assert.equal(await message.inputValue(), 'Second edit');
       assert.equal(await draft.locator('[name=version]').inputValue(), '0');
       await page.unroute(route);
     }

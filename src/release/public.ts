@@ -1,5 +1,5 @@
 import { preferredLanguage } from '../lib/language.ts';
-import { details, plannedLabel, validStage, type Edition } from './editorial/display.ts';
+import { details, plannedLabel, windowStatus, validStage, type Edition } from './editorial/display.ts';
 import { threadTarget } from './reader-data/history-query.ts';
 import { readThread } from './editorial/timeline.ts';
 import { readVariant } from './branding/variant.ts';
@@ -355,6 +355,8 @@ function activityKey(l: Language, measured: boolean) {
     <div class="legend">${kinds.map((kind, i) => `<span class="kind ${kind}">${words[l][4 + i]}</span>`).join('')}<span class="kind">${headings[l][7]}</span></div>
     <small>${measured ? { en: 'These bars mark published reports only.', tr: 'Bu şeritler yalnızca yayımlanan duyuruları gösterir.', de: 'Diese Balken zeigen nur veröffentlichte Meldungen.', fr: 'Ces barres indiquent uniquement les publications.', es: 'Estas barras muestran solo avisos publicados.' }[l] : activity[l][1]}</small></details>`;
 }
+const reportedAt = (n: Notice) => n.story?.at ?? n.at;
+const newest = (a: Notice, b: Notice) => reportedAt(b) - reportedAt(a);
 function groupReports(s: Snapshot) {
   const latest = new Map<string, Notice>();
   const entries = new Map<string, Notice[]>();
@@ -375,7 +377,7 @@ function groupReports(s: Snapshot) {
   // A resolved report is a useful fallback, never a barrier to a concurrent incident.
   for (const [label, reports] of entries) {
     if (latest.has(label)) continue;
-    const closed = reports.find((n) => n.story?.stage === 'resolved');
+    const closed = reports.filter((n) => n.story?.stage === 'resolved').sort(newest)[0];
     if (closed) latest.set(label, closed);
   }
   const priority = (name: string) => kinds.indexOf(latest.get(name)?.kind ?? 'notice');
@@ -384,13 +386,15 @@ function groupReports(s: Snapshot) {
   );
   const active = latest.get(ordered[0]!);
   const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
-  const first = lead ?? s.items.find((n) => n.story?.stage !== 'scheduled');
+  const first = lead ?? s.items.filter((n) => n.story?.stage !== 'scheduled').sort(newest)[0] ?? s.items[0];
   const affected = ordered.filter((name) => priority(name) < 2 && latest.get(name) !== lead);
   return { ordered, latest, entries, lead, first, affected };
 }
-function reportSummary(first: Notice | undefined, lead: Notice | undefined, name: string, l: Language) {
+function reportSummary(first: Notice | undefined, lead: Notice | undefined, name: string, l: Language, now: number) {
   const h = headings[l],
     w = words[l];
+  if (first?.story?.stage === 'scheduled') return windowStatus(first.story, l, now) + ' · ' + esc(name);
+  if (lead?.story?.ends && lead.story.ends <= now) return windowStatus(lead.story, l, now) + ' · ' + esc(name);
   if (lead) return h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(name);
   if (first) return h[5] + ' · ' + esc(name) + ' · ' + w[4 + kinds.indexOf(first.kind)];
   return w[2];
@@ -438,7 +442,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
   const others = affected.length
     ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${extraLinks}</details>`
     : '';
-  const summary = reportSummary(first, lead, display(lead ? ordered[0]! : (first?.service ?? '')), l);
+  const summary = reportSummary(first, lead, display(lead ? ordered[0]! : (first?.service ?? '')), l, now);
   const services = (s.brand?.ordered ? s.services : ordered).map((label) => {
     const last = latest.get(label);
     const name = display(label);
@@ -458,7 +462,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
       : '';
     return {
       group: key ? s.brand?.groups[key] : undefined,
-      html: `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}${historyLink}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`,
+      html: `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(reportedAt(last)) : ''}${historyLink}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`,
     };
   });
   const archived = new Set(s.data?.reports.map((r) => r.id));
@@ -481,7 +485,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
     : '';
   const current = s.items.filter((n) => n !== lead && n.story && n.story.stage !== 'scheduled' && n.current?.length);
   const remaining = s.items.filter((n) => n !== lead && !upcoming.includes(n) && !current.includes(n));
-  const published = first?.at;
+  const published = first && reportedAt(first);
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
@@ -806,6 +810,7 @@ function renderHome(s: Snapshot, l: Language, now: number): Rendered {
   const deadlines = [s.expires, now + 30000, (Math.floor(now / day) + 1) * day];
   for (const { story } of s.items) {
     if (story?.begins) deadlines.push(story.begins);
+    if (story?.ends) deadlines.push(story.ends);
     if (story?.until) deadlines.push(story.until);
     if (story?.next) deadlines.push(story.next + 1);
   }

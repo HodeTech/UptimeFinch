@@ -721,7 +721,7 @@ test('private draft retention scrubs superseded and abandoned copy after 90 days
 });
 
 test('silent schedule translations preserve only the previously approved start and recipient cutoff', async (t) => {
-  const { c, publish, current, store, db, advance, account } = await fixture(t);
+  const { c, publish, current, store, db, advance, account, report } = await fixture(t);
   const flush = projection(t, store);
   const schedule: Partial<Candidate> = {
     stage: 'scheduled',
@@ -739,6 +739,8 @@ test('silent schedule translations preserve only the previously approved start a
   const translated = publish(translation);
   assert.equal(current().live?.startNotify, true);
   flush();
+  const live = await (await account.get('/updates?id=p&report=' + report)).text();
+  assert.match(live, /approved start notification remains scheduled/u);
   const correction: Partial<Candidate> = {
     ...translation, reason: 'correction', change: 'correction', sourceRevision: translated.revision,
     text: { ...translation.text, en: 'Work will begin' },

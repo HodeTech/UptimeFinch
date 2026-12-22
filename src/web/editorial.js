@@ -99,7 +99,7 @@
     submitting = true;
     saving.then(() => {
       submitting = false;
-      draft.requestSubmit(event.submitter);
+      if (!paused) draft.requestSubmit(event.submitter);
     });
   });
   window.addEventListener('beforeunload', (event) => {

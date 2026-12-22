@@ -311,6 +311,10 @@ test('Older timeline pages are claim bound and retain every revision across the 
   assert.equal((await read(link + '&part=1')).status, 200);
   assert.throws(() => decodeThread('null', digest('null'), id, s), /Invalid timeline block/u);
   assert.throws(() => decodeThread(saved, hashes[1]!, id, { ...s, binding: s.binding + 1 }), /Bad timeline content/u);
+  hashes.reverse();
+  writeFileSync(dir + '/' + s.host + '.json', JSON.stringify(s));
+  assert.equal((await read(link)).status, 503);
+  assert.equal((await read(link + '&part=1')).status, 503);
   hashes[1] = hashes[0]!;
   writeFileSync(dir + '/' + s.host + '.json', JSON.stringify(s));
   assert.equal((await read(link)).status, 503);
@@ -565,6 +569,7 @@ test('a held maintenance window leaves upcoming at its start and stays visible f
     const html = await home();
     assert.doesNotMatch(html, /Upcoming maintenance|href="#planned"/u);
     assert.match(html, /Start unconfirmed/u);
+    assert.doesNotMatch(html, /No updates published/u);
     assert.match(html, /href="#updates"/u);
     assert.match(html, /id="updates"/u);
   }
@@ -580,4 +585,40 @@ test('resolution preserves the other live report for the same service', async (t
   const home = await (await read('/?lang=en')).text();
   assert.match(home, /Unrelated failure en/u);
   assert.doesNotMatch(home, /aria-label="[^"]+ · Resolved"/u);
+});
+
+test('the latest resolution time wins even when its report opened first', async (t) => {
+  const { publish, flush, read, advance, store } = await setup(t);
+  const first = publish('first', 'First incident');
+  publish('second', 'Second incident');
+  for (const id of ['second', 'first']) {
+    advance(minute);
+    publish(id, 'Monitoring', { stage: 'monitoring', reason: 'progress' });
+    publish(id, 'Recovered', { stage: 'resolved', reason: 'recovery', next: null, verified: true });
+  }
+  flush();
+  const home = await (await read('/?lang=en')).text();
+  assert.ok(home.includes('href="#n-' + first.notice + '" aria-label='));
+  assert.ok(home.includes('</strong><time datetime="' + new Date(store.now).toISOString() + '"'));
+});
+
+test('an elapsed active window cannot claim work is still in progress indefinitely', async (t) => {
+  const { store, advance, flush, publish, read } = await setup(t);
+  publish('care', 'Window', {
+    stage: 'scheduled',
+    interval: interval('UTC', '2026-12-21T00:01', '2026-12-21T00:03', '+00:00', '+00:00'),
+    reason: 'maintenance',
+    next: null,
+  });
+  flush();
+  advance(minute);
+  assert.ok(runCalendar(store));
+  flush();
+  assert.match(await (await read('/?lang=en')).text(), /In progress/u);
+  store.db.run("DELETE FROM members WHERE page='p'");
+  advance(2 * minute);
+  assert.ok(runCalendar(store));
+  const home = await (await read('/?lang=en')).text();
+  assert.match(home, /End unconfirmed/u);
+  assert.doesNotMatch(home, /In progress/u);
 });
