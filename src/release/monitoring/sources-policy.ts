@@ -262,6 +262,17 @@ export function registrations(
     )
     .map((row) => (row.retiredAt === null ? registration(row) : { ...registration(row), retired: true }));
 }
+// A platform has one trial and at most one grant. A late grant cannot
+// authorize slots that started between expiry and confirmation.
+export function renewalGap(store: Store, page: string) {
+  return store.db.get<{ start: number; end: number }>(
+    `SELECT a.trialEnd AS start,g.at AS end FROM pages p
+     JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
+     JOIN grants g ON g.domain=a.domain WHERE p.id=? AND g.at>a.trialEnd`,
+    [page]
+  );
+}
+
 // Historical lookup above never silently changes an earlier map after revocation.
 // Every new submission or dispatch must additionally pass the live authority check.
 function allowedRows(
@@ -273,6 +284,8 @@ function allowedRows(
 ): StoredRegistration[] {
   try {
     if (store.onHold() || sourceScope(store, page).binding !== binding) return [];
+    const gap = at < store.now ? renewalGap(store, page) : undefined;
+    if (gap && at >= gap.start && at < gap.end) return [];
     const rows = store.db.all<StoredRegistration>(
       `SELECT r.* FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
      WHERE r.page=? AND r.binding=? AND r.suspended=0 AND s.retiredAt IS NULL

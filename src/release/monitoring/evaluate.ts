@@ -14,7 +14,7 @@ import type { LiveItem } from './history.ts';
 import { decisionEvents } from './intake-events.ts';
 import { correct, revise } from './revisions.ts';
 import { includePage, recordMinute, type Slot } from './metrics.ts';
-import { registrations } from './sources-policy.ts';
+import { registrations, renewalGap } from './sources-policy.ts';
 import type { Registration } from './types.ts';
 
 export { evaluationSchema } from './evaluate-schema.ts';
@@ -131,9 +131,8 @@ function present(key: string, item: ComponentSlotResult, prior?: LiveItem): Live
   };
 }
 
-function advance(store: Store, cursor: Cursor, scope: Slot) {
+function advance(store: Store, cursor: Cursor, scope: Slot, active: ReturnType<typeof registrations>) {
   const { page, binding, slot } = scope;
-  const active = registrations(store, page, binding, slot, true);
   const nodes = pin(active);
   const graph = validateGraph(nodes);
   const events = decisionEvents(store, page, binding, slot);
@@ -186,7 +185,7 @@ function advance(store: Store, cursor: Cursor, scope: Slot) {
 
 // Empty intervals can be skipped only as far as the next available input.
 // Quarantine may leave multiple receipts for suspended registrations.
-function resumeAt(store: Store, cursor: Cursor) {
+function resumeAt(store: Store, cursor: Cursor, renewal = Infinity) {
   const { page, binding, nextSlot } = cursor;
   const plan = store.db.get<{ starts: number }>(
     `SELECT starts FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
@@ -198,8 +197,8 @@ function resumeAt(store: Store, cursor: Cursor) {
     'SELECT slot FROM m1_dirty WHERE page=? AND binding=? AND slot>=? ORDER BY slot LIMIT 1',
     [page, binding, nextSlot]
   );
-  if (!plan && !receipt) return false;
-  cursor.nextSlot = Math.min(plan?.starts ?? Infinity, receipt?.slot ?? Infinity);
+  if (!plan && !receipt && renewal === Infinity) return false;
+  cursor.nextSlot = Math.min(plan?.starts ?? Infinity, receipt?.slot ?? Infinity, renewal);
   return true;
 }
 
@@ -234,6 +233,7 @@ export function evaluateOne(store: Store): string {
       );
       if (!cursor) return 'idle';
       const { page, binding } = cursor;
+      const gap = renewalGap(store, page);
       let project = false;
       let observed = false;
       let sleep = false;
@@ -241,11 +241,14 @@ export function evaluateOne(store: Store): string {
         const late = pending(store, cursor);
         const due = !sleep && dueAt(cursor.nextSlot) <= now;
         if (!due && !late) break;
-        const slot = due && (!late || count % 2 === 0) ? cursor.nextSlot : late!.slot;
+        const slot: number = due && (!late || count % 2 === 0) ? cursor.nextSlot : late!.slot;
         if (slot === cursor.nextSlot) {
-          project = advance(store, cursor, { page, binding, slot }) || project;
+          const inactive = gap && slot >= gap.start && slot < gap.end;
+          const active = inactive ? [] : registrations(store, page, binding, slot, true);
+          project = advance(store, cursor, { page, binding, slot }, active) || project;
           observed = true;
-          sleep = cursor.display === '[]' && !resumeAt(store, cursor);
+          const renewal = inactive ? Math.ceil(gap.end / MINUTE_MS) * MINUTE_MS : undefined;
+          sleep = cursor.display === '[]' && !resumeAt(store, cursor, renewal);
         } else {
           correct(store, { page, binding, slot });
           project = true;
