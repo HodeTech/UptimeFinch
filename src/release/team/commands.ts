@@ -1,3 +1,4 @@
+import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { accountActive, currentSession, freshActor, linked, principal } from '../accounts/sessions.ts';
@@ -114,7 +115,7 @@ function reserve(store: Store, user: Actor, c: Command, purpose: Purpose) {
   const { target, roles: requested = [], page = '' } = c;
   check(target && target !== user.id, 403);
   const claim = subject(store, target, c.domain, purpose);
-  const duties = [...new Set(requested)].sort();
+  const duties = [...new Set(requested)].sort(compareIdentifiers);
   check(duties.length === requested.length && duties.every((x) => roles.includes(x)));
   check(
     !page ||

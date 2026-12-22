@@ -377,7 +377,7 @@ test('Request and independent approval bind one download to current public text,
   assert.equal((await post(reviewer, 'download', command)).status, 403);
   assert.equal((await post(owner, 'download', { ...command, digest: '0'.repeat(64) })).status, 409);
   const results = await Promise.all([post(owner, 'download', command), post(owner, 'download', command)]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(results.map((r) => r.status).sort((a, b) => a - b), [200, 409]);
   const response = results.find((r) => r.status === 200)!;
   assert.match(response.headers.get('content-disposition')!, /attachment/u);
   assert.equal(response.headers.get('cache-control'), 'no-store');

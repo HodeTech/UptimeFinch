@@ -1,4 +1,3 @@
-import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { restrictedReader } from './restricted/reader.ts';
 import { origin as privateOrigin } from './restricted/federation.ts';
@@ -22,7 +21,7 @@ import { gateway } from './subscribers/gateway.ts';
 import { fanout, runDelivery } from './subscribers/worker.ts';
 import { cleanSubscriptions } from './subscribers/ledger.ts';
 import { origin } from './subscribers/routes.ts';
-import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, readdirSync } from 'node:fs';
+import { realpathSync, rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, readdirSync } from 'node:fs';
 import { runDir, bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
@@ -66,12 +65,13 @@ store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER;
+let continuity: Continuity | undefined;
 if (settings.operations) {
   check(ledgerDirectory && ledgerDirectory.startsWith('/') && lstatSync(ledgerDirectory).isDirectory(), 503);
   const root = realpathSync(ledgerDirectory) + sep;
   const data = realpathSync(state!) + sep;
   check(!root.startsWith(data) && !data.startsWith(root) && (lstatSync(ledgerDirectory).mode & 0o077) === 0, 503);
-  new Continuity(
+  continuity = new Continuity(
     store,
     ledgerDirectory + '/continuity.sqlite',
     controls.includes('initialize-customer-ledger') && !db.get('SELECT 1 FROM continuity_anchor')
@@ -266,7 +266,7 @@ await monitor(
 shutdown(
   () => {
     closeRestricted(store);
-    store.continuity?.db.close();
+    continuity?.db.close();
     offline?.close();
     journal?.db.close();
     db.close();

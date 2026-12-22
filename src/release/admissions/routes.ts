@@ -1,3 +1,4 @@
+import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
@@ -29,7 +30,8 @@ function command(store: Store, user: Actor, f: URLSearchParams) {
       user.id,
       Array.from(f)
         .filter(([k]) => k !== 'csrf')
-        .sort(),
+        // Keep the original pair serialization and UTF-16 order for existing command receipts.
+        .sort((a, b) => compareIdentifiers(a.join(','), b.join(','))),
     ])
   );
   const receipt = () => {

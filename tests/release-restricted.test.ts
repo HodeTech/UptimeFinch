@@ -21,7 +21,7 @@ function keys() {
   const dir = mkdtempSync(join(tmpdir(), 'uf-saml-'));
   try {
     execFileSync(
-      'openssl',
+      '/usr/bin/openssl',
       [
         'req',
         '-new',

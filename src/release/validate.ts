@@ -6,7 +6,7 @@ import { validateTerms } from './operations/terms.ts';
 import { validateTeam } from './team/schema.ts';
 import { validateAccounts } from './accounts/schema.ts';
 import { validateAdmissions } from './admissions/validate.ts';
-import { Database } from '../db/database.ts';
+import { Database, verifyMigrations } from '../db/database.ts';
 import { validateCalendar } from './editorial/templates.ts';
 import { validateEditorial } from './editorial/engine-store.ts';
 import { validateBridge } from './editorial/bridge.ts';
@@ -20,7 +20,6 @@ import { validateIntake } from './monitoring/intake.ts';
 import { validateEvaluation } from './monitoring/evaluate.ts';
 import { readFileSync, lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { verifyMigrations } from '../db/database.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import {

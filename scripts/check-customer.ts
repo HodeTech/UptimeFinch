@@ -13,7 +13,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
   env.staff[0]!.supportDomains = ['alpha.example.com'];
   const app = await fixture(env, 'person@example.test', 'scale');
   const certificate = execFileSync(
-    'openssl',
+    '/usr/bin/openssl',
     [
       'req',
       '-new',

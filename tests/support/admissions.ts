@@ -45,7 +45,7 @@ export async function fixture(
     url0: '',
   };
   const data = () => ({ id, version: String(get().version), operation: nonce() });
-  const raw = async (fields: Record<string, string | File>, other = user) => {
+  const raw = (fields: Record<string, string | File>, other = user) => {
     const form = new FormData();
     form.set('csrf', other.csrf);
     for (const [name, value] of Object.entries(fields)) form.set(name, value);
