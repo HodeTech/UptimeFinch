@@ -48,7 +48,7 @@ def copy_and_verify(source, dest):
     if len(migrations) >= 9:
         required.update({"monitoring_attempt", "case_link", "source_version"})
     if len(migrations) >= 10:
-        required.update({"brand_asset", "brand_revision", "brand_preview", "page_locale", "locale_receipt", "locale_hold"})
+        required.update({"brand_asset", "brand_revision", "brand_preview", "brand_receipt", "brand_visible", "page_locale", "locale_receipt", "locale_hold"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables:
         raise ValueError("Database is under recovery hold")

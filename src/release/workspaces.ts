@@ -3,7 +3,6 @@ import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
 import { advanceTranslation, editorialNotice, editorialPage } from './reader-data/archive-editor.ts';
 import { localeBlockers, localeDependencies, reconcileCatalog } from './branding/locale-data.ts';
 import { translationIssues } from './branding/locale-view.ts';
-import { holdRemovedLocales } from './subscribers/languages.ts';
 import { requireArchiveReady, withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
@@ -285,7 +284,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
   const tr = t(c);
   const fields =
     revision(r) +
-    editor(c, s, true, undefined, undefined, separateLanguages(store, r.id), branded(store, r)) +
+    editor(c, s, true, undefined, undefined, branded(store, r)) +
     button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
     `<nav class="row">${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
@@ -420,18 +419,12 @@ function saveNotice(
   approvePublication(store, id, Number(inserted.lastInsertRowid), actor, notify, keys);
 }
 
-function separateLanguages(store: Store, id: string) {
-  return !!store.db.get(
-    'SELECT 1 FROM page_locale JOIN page_identity USING(page,binding) WHERE page=? AND (liveRevision>0 OR draft IS NOT NULL)',
-    [id]
-  );
-}
 function changedCatalog(store: Store, id: string, binding: number, enabled: Setup['languages']) {
   if (store.db.get('SELECT 1 FROM page_locale WHERE page=? AND binding=? AND draft IS NOT NULL', [id, binding]))
     reject('locale-draft');
   if (!reconcileCatalog(store, id, binding, enabled)) reject('locale-label');
   store.db.run(
-    `INSERT INTO page_locale VALUES(?,?,1,0,NULL,'{}',?)
+    `INSERT INTO page_locale(page,binding,revision,liveRevision,draft,labels,updated) VALUES(?,?,1,0,NULL,'{}',?)
     ON CONFLICT(page,binding) DO UPDATE SET revision=revision+1,updated=excluded.updated`,
     [id, binding, store.now]
   );
@@ -459,13 +452,22 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   const scope = identity(store, id),
     binding = scope.binding;
   const previous = JSON.parse(r.settings) as Setup;
-  if (previous.color !== s.color && branded(store, r)) reject('color');
-  const localeChange =
+  if (
     previous.primary !== s.primary ||
     previous.languages.length !== s.languages.length ||
-    previous.languages.some((l) => !s.languages.includes(l));
-  if (localeChange && separateLanguages(store, id)) reject('locale-workflow');
-  if (localeBlockers(s.languages, localeDependencies(store, id, binding, contract.plan)).length) reject('translations');
+    previous.languages.some((l) => !s.languages.includes(l))
+  )
+    reject('locale-workflow');
+  // A legacy form serializes languages in a fixed order. Preserve the approved order.
+  s.languages = previous.languages;
+  const catalog = services(store, id);
+  if (branded(store, r)) {
+    const keys = new Map(catalog.map((service) => [service.label, service.publicKey]));
+    const before = previous.services.filter((label) => s.services.includes(label)).map((label) => keys.get(label));
+    const after = s.services.filter((label) => keys.has(label)).map((label) => keys.get(label));
+    if (previous.color !== s.color || previous.title !== s.title || before.some((key, i) => key !== after[i]))
+      reject('brand-workflow');
+  }
   if (
     !db
       .all<{ service: string }>(
@@ -476,8 +478,7 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   )
     reject('history');
   const retained = new Set(
-    services(store, id)
-      .filter((x) => s.services.includes(x.label))
+    catalog.filter((x) => s.services.includes(x.label))
       .map((x) => x.publicKey)
   );
   if (
@@ -487,14 +488,9 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   )
     reject('dependencies');
   synchronize(store, id, s.services);
-  if (localeChange || JSON.stringify(s.services) !== JSON.stringify(previous.services))
+  if (JSON.stringify(s.services) !== JSON.stringify(previous.services))
     changedCatalog(store, id, binding, s.languages);
-  if (previous.languages.some((l) => !s.languages.includes(l))) holdRemovedLocales(store, scope, s.languages);
   db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
-  if (JSON.stringify(previous.languages) !== JSON.stringify(s.languages)) {
-    db.run('UPDATE archive_head SET epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=?', [id, binding]);
-    store.invalidateProjection?.(r.host);
-  }
 }
 
 function updateTeam(store: Store, r: PageRecord, contract: Contract, user: Actor, f: URLSearchParams, action: string) {
@@ -576,6 +572,13 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
         'Bu ad başka bir hizmetin çevirisiyle aynı. Önce dilleri kontrol edin.'
       ),
     ];
+  if (key === 'brand-workflow')
+    return [
+      tr(
+        'Use Branding to change the title, accent color or service order.',
+        'Başlığı, vurgu rengini veya hizmet sırasını değiştirmek için Marka görünümü bölümünü kullanın.'
+      ),
+    ];
   if (key === 'locale-workflow')
     return [
       tr(
@@ -608,14 +611,6 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
         'Yayın geçmişi olan hizmetleri koruyun. Adını değiştirmek için Yeniden adlandır seçeneğini kullanın.'
       ),
       'services',
-    ];
-  if (key === 'translations')
-    return [
-      tr(
-        'Complete all visible translations before adding a language.',
-        'Dil eklemeden önce görünen tüm çevirileri tamamlayın.'
-      ),
-      'languages',
     ];
   if (key === 'color') return [tr('Choose a listed color.', 'Listeden bir renk seçin.'), key];
   if (action === 'settings')
@@ -745,9 +740,19 @@ function manageDraft(
   } else if (action === 'settings' || action === 'rename') {
     tab = 'design';
     const values = { ...setupDraft(c, f, user), host: r.host, plan: contract.plan };
-    if (key === 'translations') {
+    if (key === 'locale-workflow') {
       const sources = localeDependencies(store, r.id, identity(store, r.id).binding, contract.plan);
-      current += '<ul>' + translationIssues(c, localeBlockers(values.languages, sources)).join('') + '</ul>';
+      const missing = localeBlockers(values.languages, sources);
+      if (missing.length) current += '<ul>' + translationIssues(c, missing).join('') + '</ul>';
+    }
+    // Read-only fields on a retry must use live values, including after a conflict.
+    values.primary = settings.primary;
+    values.languages = settings.languages;
+    const locked = branded(store, r);
+    if (locked) {
+      values.title = settings.title;
+      values.color = settings.color;
+      if (key === 'brand-workflow') values.services = settings.services;
     }
     content =
       action === 'rename'
@@ -756,10 +761,11 @@ function manageDraft(
             c,
             '/manage',
             revision(original) +
-              editor(c, values, true, issue, undefined, separateLanguages(store, r.id), branded(store, r)) +
+              editor(c, values, true, issue, undefined, locked) +
               draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
             user
           );
+    content += link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'));
     content += link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
   } else {
     tab = 'team';
@@ -774,7 +780,8 @@ function manageDraft(
         : tr('Review the fields', 'Alanları kontrol edin'),
       `<p id="setup-error" role="alert" autofocus tabindex="-1">${message} v${r.version}</p>` +
         link(c, '/page?id=' + r.id + '&tab=' + tab, tr('Current page', 'Güncel sayfa'), true) +
-        (comparing ? current + `<h2>${tr('Your draft', 'Taslağınız')}</h2>` : '') +
+        current +
+        (comparing ? `<h2>${tr('Your draft', 'Taslağınız')}</h2>` : '') +
         content,
       user
     ),

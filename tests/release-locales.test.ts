@@ -218,7 +218,7 @@ test('A corrected message invalidates approval, publication preserves all five r
 });
 
 test('Removing and restoring a language cannot silently resume the subscriber, a queued intent or a previous proof', async (t) => {
-  const { store, db, owner, claim, key, live, draft, apply, screen } = await fixture(t);
+  const { store, db, owner, claim, key, live, draft, apply, screen, advance } = await fixture(t);
   const dir = directory(t);
   const journal = new Journal(dir + '/journal', store.clock, true);
   t.after(() => journal.db.close());
@@ -262,7 +262,7 @@ test('Removing and restoring a language cannot silently resume the subscriber, a
   const edit = async () => (await app.request(origin + '/preferences?lang=tr', { headers: { cookie } })).text();
   const current = await edit();
   const settings = { ...choices, csrf: value(current, 'csrf'), version: value(current, 'version') };
-  const publish = async () => {
+  const publish = async (project = true) => {
     const response = await owner.post('/manage', {
       id: 'a',
       version: String(live().r.version),
@@ -277,7 +277,7 @@ test('Removing and restoring a language cannot silently resume the subscriber, a
       notify: 'on',
     });
     assert.equal(response.status, 303);
-    assert.ok(publishOne(store, dir));
+    if (project) assert.ok(publishOne(store, dir));
   };
   await publish();
   assert.equal(fanout(store), 1);
@@ -318,5 +318,101 @@ test('Removing and restoring a language cannot silently resume the subscriber, a
   assert.match(sent[1]!.text, /Sitio web/u);
   assert.match(sent[1]!.text, /Interrupción/u);
   assert.equal(sent.length, 2);
+
+  // ES remains enabled. Removing DE invalidates an already queued event and one
+  // still waiting for projection, without putting this recipient back on hold.
+  await publish();
+  assert.equal(fanout(store), 1);
+  await publish(false);
+  const allocated = identity(store, 'a').allocated;
+  await update(true);
+  assert.ok(db.get("SELECT 1 FROM page_locale WHERE page='a' AND boundary=?", [allocated]));
+  assert.ok(db.get("SELECT 1 FROM delivery_intent WHERE seq=? AND state='withheld' AND reason='superseded'", [
+    allocated - 1,
+  ]));
+  assert.equal(fanout(store), 0);
+  assert.ok(db.get("SELECT 1 FROM fanout WHERE seq=? AND finished IS NOT NULL", [allocated]));
+  assert.equal(await pump(), 'idle');
+  assert.doesNotMatch(await edit(), /E-posta diliniz kaldırıldı/u);
+  await publish();
+  assert.equal(fanout(store), 1);
+  assert.equal(await pump(), 'submitted');
+  assert.equal(sent.length, 3);
+
+  // A temporary response can return after approval was revoked. The retry must
+  // check its own event sequence again immediately before the next handoff.
+  await publish();
+  assert.equal(fanout(store), 1);
+  const retry = await runDelivery(store, journal, async () => {
+    await update(false);
+    return { result: 'temporary' };
+  });
+  assert.equal(retry, 'pending');
+  advance(120000);
+  assert.equal(await pump(), 'superseded');
+  assert.equal(sent.length, 3);
   validateLocales(db.raw);
+  db.run("UPDATE page_locale SET boundary=boundary+10 WHERE page='a'");
+  assert.throws(() => validateLocales(db.raw));
+});
+
+test('Only visible history and ongoing impact require translations after the archive window closes', async (t) => {
+  const { store, db, owner, draft, screen, apply, live } = await fixture(t);
+  for (const kind of ['notice', 'incident']) {
+    const result = await owner.post('/manage', {
+      id: 'a',
+      version: String(live().r.version),
+      action: 'publish',
+      service: 'Web',
+      kind,
+      text_tr: 'Duyuru',
+      text_de: 'Hinweis',
+    });
+    assert.equal(result.status, 303);
+  }
+  const then = store.now - 100 * day;
+  db.run('UPDATE notices SET at=?,edited=?', [then, then]);
+  db.run('UPDATE archive_report SET published=?', [then]);
+  assert.equal((await owner.post('/languages', draft(await screen()))).status, 303);
+  const preview = await screen();
+  assert.doesNotMatch(preview, /Español · Update #1/u);
+  assert.match(preview, /Español · Update #2/u);
+  assert.equal((await owner.post('/languages', apply(preview))).status, 422);
+});
+
+test('Active settings cannot bypass review on a new page or after discarding its first draft', async (t) => {
+  const { owner, draft, screen, live } = await fixture(t);
+  const settings = {
+    id: 'a',
+    version: String(live().r.version),
+    action: 'settings',
+    title: 'Acme',
+    host: live().r.host,
+    plan: 'team',
+    color: 'ocean',
+    services: 'Web',
+    show_tr: 'on',
+    show_de: 'on',
+    primary: 'de',
+  };
+  const page = await (await owner.get('/page?id=a&tab=design')).text();
+  assert.doesNotMatch(page, /data-locale=|<select name="primary"/u);
+  assert.match(page, /\/languages\?id=a/u);
+  assert.equal((await owner.post('/manage', settings)).status, 422);
+  assert.equal((await owner.post('/languages', draft(await screen()))).status, 303);
+  const html = await screen();
+  assert.equal((await owner.post('/languages', {
+    id: 'a',
+    claim: value(html, 'claim'),
+    expectedRevision: value(html, 'expectedRevision'),
+    operation: value(html, 'operation'),
+    action: 'discard',
+  })).status, 303);
+  const rejected = await owner.post('/manage', { ...settings, show_es: 'on' });
+  assert.equal(rejected.status, 422);
+  const retry = await rejected.text();
+  assert.match(retry, /Use Languages and service names/u);
+  assert.equal(value(retry, 'primary'), 'tr');
+  assert.doesNotMatch(retry, /name="show_es"/u);
+  assert.deepEqual(live().settings.languages, ['tr', 'de']);
 });

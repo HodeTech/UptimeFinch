@@ -51,7 +51,7 @@ export interface Notice {
 }
 export interface Snapshot {
   data?: import('./reader-data/types.ts').ReaderData;
-  brand?: { logo?: string; alt: string; hideBadge: boolean; groups: Record<string, string> };
+  brand?: { logo?: string; alt: string; hideBadge: boolean; ordered?: boolean; groups: Record<string, string> };
   labels?: Record<string, Partial<Record<Language, string>>>;
   subscribe?: boolean;
   page?: string;
@@ -417,7 +417,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string) {
     ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${extraLinks}</details>`
     : '';
   const summary = reportSummary(first, lead, display(lead ? ordered[0]! : (first?.service ?? '')), l);
-  const services = (s.brand ? s.services : ordered).map((label) => {
+  const services = (s.brand?.ordered ? s.services : ordered).map((label) => {
     const last = latest.get(label);
     const name = display(label);
     const key = components.get(label)?.key;

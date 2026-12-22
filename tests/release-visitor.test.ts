@@ -195,11 +195,11 @@ test('Only the approved logo on the current host and binding is readable, even w
   assert.equal((await get(small)).status, 404);
 });
 
-test('A locale switch preserves daily history and marks only explicit legacy originals in HTML', async (t) => {
+test('A locale switch preserves daily history and marks the displayed language of legacy copy in HTML', async (t) => {
   const { s, save, get } = fixture(t);
   s.items = [];
   const row = s.data.reports[0]!;
-  row.translations = { tr: 'Eski <duyuru>' };
+  row.translations = { tr: 'Eski <duyuru>', en: 'Old update' };
   save();
   const detail = '/history?lang=es&report=' + report;
   assert.equal((await get(detail)).status, 404);
@@ -207,7 +207,13 @@ test('A locale switch preserves daily history and marks only explicit legacy ori
   save();
   const page = await get(detail);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<p lang="tr">Eski &lt;duyuru&gt;<\/p>/u);
+  assert.match(await page.text(), /Idioma mostrado · turco<\/small><p lang="tr">Eski &lt;duyuru&gt;<\/p>/u);
+  row.original = 'en';
+  save();
+  assert.match(await (await get(detail)).text(), /Idioma mostrado · inglés<\/small><p lang="en">Old update<\/p>/u);
+  const translated = await (await get('/history?lang=tr&report=' + report)).text();
+  assert.match(translated, /<p>Eski &lt;duyuru&gt;<\/p>/u);
+  assert.doesNotMatch(translated, /Gösterilen dil/u);
   assert.equal((await get('/v1/updates?lang=es')).status, 503);
   assert.equal((await get('/v1/updates?lang=tr')).status, 200);
   const daily = await get('/history?view=measured&service=' + key + '&tz=Europe/Istanbul&lang=es');
@@ -228,6 +234,7 @@ test('Malformed or foreign display data cannot replace a valid root', () => {
     { brand: { ...s.brand, groups: { [key]: 'a'.repeat(49) } } },
     { brand: { ...s.brand, groups: { ['s' + 'f'.repeat(32)]: 'Other tenant' } } },
     { brand: { ...s.brand, hideBadge: 1 } },
+    { brand: { ...s.brand, ordered: 'false' } },
     { labels: { [key]: { en: 'a'.repeat(65) } } },
     { labels: { [key]: { it: 'Voce' } } },
     { labels: { [key]: { tr: 'a\nb' } } },
@@ -247,6 +254,25 @@ test('Branded service order stays separate from the priority of current impact',
   s.data.components.unshift({ key: second, label: 'Returns' });
   for (const c of s.data.components) c.monitoringSince = now;
   s.labels![second] = { es: 'Devoluciones' };
+  s.data.watermark = now;
+  s.data.live.push({
+    key,
+    state: 'down',
+    evidenceAt: now,
+    inheritedEvidenceAt: null,
+    inheritedFailure: false,
+    lowVolume: false,
+    recoveryChecks: 0,
+  });
+  s.brand!.groups = {};
+  assert.ok(validSnapshot(s, s.host));
+  const inherited = renderSnapshot(s, 'es', now);
+  for (const section of ['measurements', 'services']) {
+    const body = inherited.split('<section id="' + section + '">')[1]!.split('</section>')[0]!;
+    assert.ok(body.includes('Tienda') && body.indexOf('Tienda') < body.indexOf('Devoluciones'));
+  }
+  s.brand!.ordered = true;
+  s.brand!.groups[key] = 'Retail & sales';
   s.brand!.groups[second] = 'Ayuda';
   assert.ok(validSnapshot(s, s.host));
   const html = renderSnapshot(s, 'es', now);

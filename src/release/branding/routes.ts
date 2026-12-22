@@ -22,7 +22,17 @@ import { frontPage } from '../publication.ts';
 import { colors, languages, renderSnapshot, type Language, type Snapshot } from '../public.ts';
 import { projection } from '../reader-data/projection.ts';
 import { publicLabels } from './locale-data.ts';
-import { applyTheme, brandScope, draftTheme, loadAsset, orderServices, savePreview, type Scope } from './model.ts';
+import {
+  affectedHosts,
+  siblingTheme,
+  applyTheme,
+  brandScope,
+  draftTheme,
+  loadAsset,
+  orderServices,
+  savePreview,
+  type Scope,
+} from './model.ts';
 import { decodeLogo, readLogoForm } from './codec.ts';
 
 type Theme = Scope['v'];
@@ -108,13 +118,19 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
     )
       .map((x) => '<li>' + esc([item.groups[x.publicKey], x.label].filter(Boolean).join(' · ')) + '</li>')
       .join('')}</ol>`;
-  const views = s.languages
+  const targets = affectedHosts(scope, theme);
+  const views = targets
     .map(
-      (l) =>
-        `<li><strong lang="${l}">${languages[l]}</strong> · ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&locale=' + l + '&width=' + width, width ? width + ' px' : tr('Without logo', 'Logosuz'))).join(' · ')}</li>`
+      ({ id, host, settings }) =>
+        `<li>${esc(host)}<ul>${(JSON.parse(settings) as Scope['s']).languages
+          .map(
+            (l) =>
+              `<li><strong lang="${l}">${languages[l]}</strong> · ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&site=' + encodeURIComponent(id) + '&locale=' + l + '&width=' + width, width ? width + ' px' : tr('Without logo', 'Logosuz'))).join(' · ')}</li>`
+          )
+          .join('')}</ul></li>`
     )
     .join('');
-  const hosts = theme.mode === 'shared' ? scope.affected.map((x) => x.host) : [s.host];
+  const hosts = targets.map((x) => x.host);
   return `<p>${tr('Private preview · 30 minutes', 'Özel önizleme · 30 dakika')}</p>
     <section><h2>${tr('Current', 'Mevcut')}</h2>${compare(v)}</section>
     <section><h2>${tr('Proposed', 'Önerilen')}</h2>
@@ -126,8 +142,15 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
     ${link(c, '/brand' + target(scope), tr('Return without applying', 'Uygulamadan dön'), true)}</section>`;
 }
 
-function preview(c: Context, store: Store, scope: Scope, token: string, theme: Theme) {
+function preview(c: Context, store: Store, parent: Scope, token: string, proposed: Theme) {
+  const site = c.req.query('site') ?? parent.r.id;
+  check(
+    affectedHosts(parent, proposed).some((x) => x.id === site),
+    403
+  );
+  const scope = site === parent.r.id ? parent : brandScope(store, site, account(c, store, 'management'));
   const { s, r, binding } = scope;
+  const theme = site === parent.r.id ? proposed : siblingTheme(scope.v, proposed, s.color);
   const l = c.req.query('locale') as Language;
   const width = c.req.query('width');
   check(s.languages.includes(l) && width && ['0', '320', '1360'].includes(width), 400);
@@ -146,9 +169,9 @@ function preview(c: Context, store: Store, scope: Scope, token: string, theme: T
     version: r.version,
     expires: store.now + minute,
     labels: publicLabels(store, r.id, binding),
-    brand: { logo, alt: theme.alt, hideBadge: theme.hideBadge, groups: theme.groups },
+    brand: { logo, alt: theme.alt, hideBadge: theme.hideBadge, groups: theme.groups, ordered: !!theme.order.length },
   };
-  const image = esc('/brand/asset' + target(scope, token));
+  const image = esc('/brand/asset' + target(parent, token));
   let html = renderSnapshot(snap, l, store.now);
   if (logo)
     html = html
@@ -167,7 +190,7 @@ function preview(c: Context, store: Store, scope: Scope, token: string, theme: T
     const frame = new URL(c.req.url);
     frame.searchParams.set('frame', '1');
     return c.html(
-      `<!doctype html><html lang="${l}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(theme.title)}</title><body><a href="${esc(url(c, '/brand' + target(scope, token)))}">${t(c)('Back to preview', 'Önizlemeye dön')}</a><br><iframe title="${esc(theme.title)}" src="${esc(frame.pathname + frame.search)}" width="${width}" height="780"></iframe></body></html>`
+      `<!doctype html><html lang="${l}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(theme.title)}</title><body><a href="${esc(url(c, '/brand' + target(parent, token)))}">${t(c)('Back to preview', 'Önizlemeye dön')}</a><br><iframe title="${esc(theme.title)}" src="${esc(frame.pathname + frame.search)}" width="${width}" height="780"></iframe></body></html>`
     );
   }
   if (c.req.query('frame'))
@@ -218,6 +241,23 @@ export function brandRoutes(app: Hono, store: Store) {
       id = field(f, 'id');
     const scope = brandScope(store, id, user);
     check(field(f, 'base') === scope.base && field(f, 'action') === 'preview', 409);
+    const names = new Set([
+      'action',
+      'csrf',
+      'id',
+      'base',
+      'alt',
+      'mode',
+      'color',
+      'hide',
+      'remove',
+      'title',
+      ...scope.active.flatMap((s) => ['order_' + s.publicKey, 'group_' + s.publicKey]),
+    ]);
+    check(
+      [...f.keys()].every((key) => names.has(key)),
+      400
+    );
     try {
       const image = file ? await decodeLogo(file) : undefined;
       const token = store.db.transaction(() => {
@@ -254,10 +294,14 @@ export function brandRoutes(app: Hono, store: Store) {
       const actor = account(c, store, 'management', f);
       const scope = brandScope(store, field(f, 'id'), actor);
       const action = field(f, 'action');
-      check(field(f, 'base') === scope.base, 409);
+      const allowed = new Set(['action', 'csrf', 'id', 'base', ...(action === 'apply' ? ['confirm', 'preview'] : [])]);
+      check(
+        [...f.keys()].every((k) => allowed.has(k)),
+        400
+      );
       if (action === 'apply') {
         check(field(f, 'confirm') === 'on');
-        applyTheme(store, scope, actor, field(f, 'preview'));
+        applyTheme(store, scope, actor, field(f, 'preview'), field(f, 'base'));
         return c.redirect(url(c, '/brand' + target(scope)), 303);
       }
       check(action === 'undo' || action === 'undoShared');

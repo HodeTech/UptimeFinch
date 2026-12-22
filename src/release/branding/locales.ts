@@ -3,13 +3,14 @@ import { sha256Hex } from '../../lib/crypto.ts';
 import { account, body, check, compareEntries, field, t, url, type Actor, type Store } from '../core.ts';
 import { locales, type Language } from '../public.ts';
 import { oneLine, touch } from '../publication.ts';
-import { holdRemovedLocales } from '../subscribers/languages.ts';
+import { holdRemovedLocales, invalidateApprovals } from '../subscribers/languages.ts';
 import {
   labelBlockers,
   localeBlockers,
   localeDependencies,
   localePage,
   previewId,
+  publicLabels,
   type Draft,
   type Labels,
   type LocalePage,
@@ -59,20 +60,27 @@ function apply(store: Store, state: LocalePage, user: Actor) {
     }
   }
   const next = { ...settings, languages: draft.languages, primary: draft.primary };
+  const removed = settings.languages.some((l) => !draft.languages.includes(l));
+  const changedSet = removed || draft.languages.length !== settings.languages.length;
+  const prior = publicLabels(store, r.id, scope.binding);
+  const changedLabels = catalog.some(({ publicKey }) =>
+    draft.languages.some((l) => prior?.[publicKey]?.[l] !== labels[publicKey]?.[l])
+  );
   store.db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(next), r.id]);
   store.db.run('UPDATE page_locale SET liveRevision=liveRevision+1,labels=? WHERE page=? AND binding=?', [
     JSON.stringify(labels),
     r.id,
     scope.binding,
   ]);
-  if (settings.languages.some((l) => !draft.languages.includes(l))) holdRemovedLocales(store, scope, draft.languages);
-  if (JSON.stringify(settings.languages) !== JSON.stringify(draft.languages)) {
+  if (removed) holdRemovedLocales(store, scope, draft.languages);
+  if (changedSet || changedLabels || settings.primary !== draft.primary) invalidateApprovals(store, scope);
+  if (changedSet)
     store.db.run('UPDATE archive_head SET epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=?', [
       r.id,
       scope.binding,
     ]);
-    store.invalidateProjection?.(r.host);
-  }
+  // An addition can leave the last complete projection readable until the atomic switch.
+  if (removed) store.invalidateProjection?.(r.host);
   touch(store, r.id, user, 'locale_apply');
 }
 

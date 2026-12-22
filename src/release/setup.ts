@@ -54,9 +54,9 @@ function colorNames(c: Context) {
     graphite: tr('Graphite', 'Grafit'),
   };
 }
-function languageFields(c: Context, s: Setup, invalid: string, active: boolean, separate: boolean) {
+function languageFields(c: Context, s: Setup, invalid: string, active: boolean) {
   const tr = t(c);
-  if (separate)
+  if (active)
     return (
       hidden('primary', s.primary) +
       s.languages.map((l) => hidden('show_' + l, 'on')).join('') +
@@ -70,7 +70,7 @@ function languageFields(c: Context, s: Setup, invalid: string, active: boolean, 
   );
   return `<p>${tr('Choose the languages visitors can read. Every update needs text in each selected language.', 'Ziyaretçilerin okuyabileceği dilleri seçin. Her duyuruda seçtiğiniz dillerin tamamı için metin girmeniz gerekir.')}</p>
   <fieldset class="language-set"${invalid}><legend>${tr('Available languages', 'Sayfada gösterilecek diller')}</legend><div>${choices.join('')}</div></fieldset>
-  <noscript><button class="secondary" name="${active ? 'review' : 'action'}" value="${active ? 'settings' : 'translate'}" formnovalidate>${tr('Refresh language choices', 'Dil seçeneklerini yenile')}</button></noscript>
+  <noscript><button class="secondary" name="action" value="translate" formnovalidate>${tr('Refresh language choices', 'Dil seçeneklerini yenile')}</button></noscript>
   ${select('primary', tr('Default language', 'Varsayılan dil'), Object.fromEntries(s.languages.map((l) => [l, languages[l]])), s.primary)}
   <small>${tr('Choose one of the languages above. Visitors see it if their browser language is unavailable.', 'Yukarıdaki dillerden birini seçin. Ziyaretçinin tarayıcı dili desteklenmiyorsa sayfa bu dilde açılır.')}</small>`;
 }
@@ -109,7 +109,6 @@ export function editor(
   active = false,
   issue?: string,
   host = 'status.example.com',
-  separate = false,
   branded = false
 ) {
   const tr = t(c);
@@ -129,14 +128,20 @@ export function editor(
   const guidance = active
     ? ''
     : `<details class="domain-tip"><summary>${tr('Which address can I use?', 'Hangi adresi kullanabilirim?')}</summary><p>${tr('Pick an unused address such as', 'Kullanılmayan bir alt alan adı seçin. Örnek')} <b>${esc(host)}</b>. ${tr('You will get two DNS records after submitting. Leave your main website unchanged.', 'Başvuru sonrası iki DNS kaydı alacaksınız. Ana sitenizin kayıtlarını değiştirmeyin.')}</p></details>`;
-  const identity = `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
+  const identity = branded
+    ? address + hidden('title', s.title) + hidden('color', s.color) +
+      `<p><strong>${esc(s.title)}</strong></p><p>${tr(
+        'Use Branding to edit the title, accent color or service order. Add or remove services below.',
+        'Başlık, vurgu rengi veya hizmet sırası için Marka görünümü bölümünü kullanın. Aşağıda hizmet ekleyebilir veya kaldırabilirsiniz.'
+      )}</p>`
+    : `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
    ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"' + invalid('title'))}
    ${address}${guidance}
-   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${branded ? hidden('color', s.color) : select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
+   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
   const parts = [
     [tr('Page details', 'Sayfa bilgileri'), identity],
-    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'), active, separate)],
-    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'), separate)],
+    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'), active)],
+    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'), active)],
   ];
   const steps = parts.map(([title], i) => `<li><span>${i + 1}</span>${title}</li>`).join('');
   return `<script defer src="/ui/setup.js"></script><div class="editor" data-guided="${!active}">

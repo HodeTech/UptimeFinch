@@ -1,6 +1,6 @@
 import { projection, windowDays } from './reader-data/projection.ts';
 import { publicLabels } from './branding/locale-data.ts';
-import { presentBrand } from './branding/model.ts';
+import { presentBrand, recordVisibleBrand } from './branding/model.ts';
 import { verifyLogo } from './branding/files.ts';
 import { detach, invalidate, materialize, prune } from './reader-data/blocks-writer.ts';
 import { requireArchiveReady } from './reader-data/archive.ts';
@@ -355,6 +355,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         503
       );
       verifyLogo(dir, snapshot);
+      recordVisibleBrand(store, row.id, snapshot);
       check(identity(store, row.id).binding === entry.binding, 503);
       const sequences = JSON.parse(entry.sequences) as number[];
       const prior = new Map(

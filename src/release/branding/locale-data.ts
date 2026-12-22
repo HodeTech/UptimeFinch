@@ -98,13 +98,14 @@ export function localeDependencies(store: Store, page: string, binding: number, 
     `WITH chosen AS (
       SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? AND published>=?
         ORDER BY published DESC,report DESC LIMIT ?)
-      UNION SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
-      UNION SELECT notice FROM archive_state WHERE page=? AND binding=?
+      UNION SELECT notice FROM (SELECT notice,published FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30) WHERE published>=?
+      UNION SELECT st.notice FROM archive_state st JOIN notices n ON n.page=st.page AND n.id=st.notice
+        WHERE st.page=? AND st.binding=? AND (n.at>=? OR n.kind IN ('incident','maintenance'))
     )
     SELECT a.notice,a.revision,n.service,n.translations,n.stale FROM chosen c
     CROSS JOIN current_archive a ON a.page=? AND a.notice=c.notice
     CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice ORDER BY a.notice DESC`,
-    [page, from, archiveLimit, page, page, binding, page]
+    [page, from, archiveLimit, page, from, page, binding, from, page]
   );
   return rows.map((row) => ({
     kind: 'report',
@@ -186,7 +187,7 @@ export function validateLocales(db: DatabaseSync) {
     !db
       .prepare(
         `SELECT 1 FROM page_locale s WHERE NOT EXISTS(
-    SELECT 1 FROM page_identity i WHERE i.page=s.page AND i.binding=s.binding) LIMIT 1`
+    SELECT 1 FROM page_identity i WHERE i.page=s.page AND i.binding=s.binding AND s.boundary BETWEEN 0 AND i.allocated) LIMIT 1`
       )
       .get()
   );

@@ -346,22 +346,39 @@ test('an earlier untranslated report must be reviewed before adding a language a
     advance(1000);
     assert.equal((await save({ text_de: 'Hinweis' })).status, 303);
   }
-  const settings = (fields: Record<string, string> = {}) =>
-    owner.post(
-      '/manage',
-      command('settings', {
-        host,
-        plan: 'team',
-        title: 'Example',
-        color: 'forest',
-        services: 'Web',
+  const languages = async (de: boolean) => {
+    const screen = async () => (await owner.get('/languages?id=p')).text();
+    const field = (html: string, name: string) => new RegExp('name="' + name + '" value="([^"]+)"', 'u').exec(html)![1]!;
+    const controls = (html: string) => ({
+      id: 'p',
+      claim: field(html, 'claim'),
+      expectedRevision: field(html, 'expectedRevision'),
+      operation: field(html, 'operation'),
+    });
+    assert.equal(
+      (await owner.post('/languages', {
+        ...controls(await screen()),
+        action: 'draft',
         primary: 'en',
         show_en: 'on',
         show_tr: 'on',
-        ...fields,
-      })
+        ...(de ? { show_de: 'on', share_de: 'on' } : {}),
+      })).status,
+      303
     );
-  assert.equal((await settings({ show_de: 'on' })).status, 422);
+    const preview = await screen();
+    return owner.post('/languages', {
+      ...controls(preview),
+      action: 'apply',
+      preview: field(preview, 'preview'),
+      review_en: 'on',
+      review_tr: 'on',
+      ...(de ? { review_de: 'on' } : {}),
+    });
+  };
+  const missing = await languages(true);
+  assert.equal(missing.status, 422);
+  assert.match(await missing.text(), /Deutsch · Update #1 · v1 · Web · Missing translation/u);
   assert.equal(
     (
       await owner.post(
@@ -371,11 +388,11 @@ test('an earlier untranslated report must be reviewed before adding a language a
     ).status,
     303
   );
-  assert.equal((await settings({ show_de: 'on' })).status, 303);
+  assert.equal((await languages(true)).status, 303);
   while (publishOne(store, dir)) {}
   const multilingual = snapshot();
   assert.ok(multilingual.data.reports.every((r) => r.translations.de === 'Hinweis'));
-  assert.equal((await settings()).status, 303);
+  assert.equal((await languages(false)).status, 303);
   assert.equal(existsSync(path), false);
   assert.ok(publishOne(store, dir));
   assert.doesNotMatch(JSON.stringify(snapshot()), /Hinweis/u);

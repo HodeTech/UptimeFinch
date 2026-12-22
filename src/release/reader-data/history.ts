@@ -93,7 +93,9 @@ export function measurements(s: Published, l: Language, display: Presentation, n
   const manual: string[] = [],
     rows: ServiceRow[] = [];
   const order = (key: string) => priority[items.get(key)?.state ?? 'unknown'];
-  const components = s.brand ? s.data.components : s.data.components.toSorted((a, b) => order(a.key) - order(b.key));
+  const components = s.brand?.ordered
+    ? s.data.components
+    : s.data.components.toSorted((a, b) => order(a.key) - order(b.key));
   for (const c of components) {
     const item = items.get(c.key);
     const name = esc(serviceLabel(s, c, l));

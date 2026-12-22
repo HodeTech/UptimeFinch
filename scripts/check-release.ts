@@ -79,7 +79,11 @@ try {
       u = new URL(req.url());
     const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
     if (u.origin === 'https://status.example.com') {
-      const response = await status.request(u.href);
+      // Each device has its own synthetic client budget. Exercise the real reader limits.
+      const current=req.frame().page();
+      const device=current.viewportSize()?.width;
+      const client=current===page?'192.0.2.'+(device===320?2:device===1280?3:1):device===320?'198.51.100.2':'203.0.113.3';
+      const response = await status.request(u.href,{headers:{'x-real-ip':client}});
       if (!response.ok) bad.push(response.status);
       return route.fulfill({
         status: response.status,
@@ -566,9 +570,16 @@ try {
         await capture(tab);
         await accessibility();
         if (tab === 'design') {
+          const design=page.url();
+          await page.click('a[href^="/languages?id="]');
           for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
+          await submit('/languages','options');
           assert.equal(await page.locator('select[name=primary] option').count(), 5);
-          await submit('/manage', 'settings');
+          for (const language of ['en', 'fr', 'es']) await page.check('[name=share_' + language + ']');
+          await submit('/languages','draft');
+          for (const language of ['en','tr','de','fr','es']) await page.check('[name=review_' + language + ']');
+          await submit('/languages','apply');
+          await page.goto(design);
         }
         await layout();
         await accessibility();
@@ -614,11 +625,14 @@ try {
           await plain.goto('https://status.example.com/?lang='+code);
           assert.equal(await plain.locator('img[alt="Example emblem"]').count(),1);
           await plain.locator('header a[href^="/history"]').click({timeout:3000});
+          await plain.waitForURL(u=>u.pathname==='/history',{timeout:3000});
+          assert.deepEqual(bad,[]);
           assert.equal(await plain.locator('html').getAttribute('lang'),code);
           assert.equal(await plain.locator('img[alt="Example emblem"]').count(),1);
         }
       }
       await plain.close();
+      assert.deepEqual(bad,[]);
       await page.goto('https://status.example.com/?lang=es');
       await layout();
       await capture('public');

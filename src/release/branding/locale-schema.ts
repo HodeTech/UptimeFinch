@@ -5,9 +5,9 @@ CREATE TABLE page_locale(
   page TEXT NOT NULL,binding INTEGER NOT NULL,
   revision INTEGER NOT NULL CHECK(revision>0),
   liveRevision INTEGER NOT NULL CHECK(liveRevision BETWEEN 0 AND revision),
-  draft TEXT CHECK(draft IS NULL OR json_valid(draft)),
-  labels TEXT NOT NULL CHECK(json_valid(labels)),
-  updated INTEGER NOT NULL,
+  draft TEXT CHECK(length(draft) BETWEEN 2 AND 160000),
+  labels TEXT NOT NULL CHECK(length(labels) BETWEEN 2 AND 160000),
+  updated INTEGER NOT NULL,boundary INTEGER NOT NULL DEFAULT 0 CHECK(boundary>=0),
   PRIMARY KEY(page,binding),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding)
 );
 CREATE TABLE locale_receipt(

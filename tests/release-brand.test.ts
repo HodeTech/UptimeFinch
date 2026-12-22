@@ -72,11 +72,12 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' | 'scale' = 'scal
     const params = new URLSearchParams(query),
       id = params.get('id')!;
     assert.equal((await owner.get(path)).status, 200);
+    const initial = await base(id);
     const apply = async () =>
       owner.post('/brand', {
         id,
         action: 'apply',
-        base: await base(id),
+        base: initial,
         preview: params.get('preview')!,
         confirm: 'on',
       });
@@ -106,7 +107,9 @@ test('Private artwork and sorted services reach only the current claim, then rem
   db.run('UPDATE pages SET version=version+1 WHERE id=?', ['p']);
   assert.equal((await apply()).status, 303);
   assert.equal((await owner.get(asset)).status, 409);
-  assert.equal((await apply()).status, 409);
+  const unchanged = await base();
+  assert.equal((await apply()).status, 303);
+  assert.equal(await base(), unchanged);
   flush();
   const current = read();
   assert.equal(current.brand?.alt, 'Flying bird');
@@ -133,6 +136,9 @@ test('Shared palette uses independent host references and excludes Scale overrid
   const { owner, store, read, flush, fields, upload, review, base } = await fixture(t);
   const share = await review(await upload({ ...(await fields()), mode: 'shared', hide: 'on' }, png));
   assert.match(await (await owner.get(share.path)).text(), /status-b.example.com/u);
+  const preview = await owner.get('/brand/view' + share.query + '&site=b&locale=tr&width=320&frame=1');
+  assert.match(await preview.text(), /Example/u);
+  assert.equal((await owner.get('/brand/view' + share.query + '&site=c&locale=en&width=0')).status, 403);
   assert.equal((await share.apply()).status, 303);
   flush();
   assert.ok(read('b').brand?.logo);
@@ -171,4 +177,45 @@ test('Plan and session constraints, invalid positions and preview lifetime leave
   assert.equal(store.db.get('SELECT 1 FROM brand_asset'), undefined);
   assert.equal((await owner.get(draft.path)).status, 401);
   assert.equal(read().brand, undefined);
+});
+
+test('Page-only changes preserve shared rollback, independent titles and defaults until readback', async (t) => {
+  const { store, owner, review, upload, fields, base, read, flush } = await fixture(t, 'team');
+  store.db.run("UPDATE pages SET settings=json_set(settings,'$.color','plum') WHERE id='b'");
+  const initial = await review(await upload({ ...(await fields()), title: 'Primary' }));
+  assert.equal((await initial.apply()).status, 303);
+  const { pageInfo } = await import('../src/release/subscribers/consent.ts');
+  assert.equal(pageInfo(store, 'p', read().binding!).brand.title, 'Example');
+  const premature = await review(await upload({ ...(await fields()), color: 'graphite' }));
+  assert.equal((await premature.apply()).status, 409);
+  flush();
+  assert.equal(pageInfo(store, 'p', read().binding!).brand.title, 'Primary');
+  const b = await review(await upload({ ...(await fields('b')), title: 'Secondary' }));
+  assert.equal((await b.apply()).status, 303);
+  flush();
+  const shared = await review(await owner.post('/brand', { id: 'b', action: 'undoShared', base: await base('b') }));
+  assert.match(
+    await (await owner.get('/brand/view' + shared.query + '&site=b&locale=en&width=0')).text(),
+    /--accent:#6c425d/u
+  );
+  assert.equal((await shared.apply()).status, 303);
+  flush();
+  assert.equal(read().color, 'forest');
+  assert.equal(read('b').color, 'plum');
+  assert.equal(read('b').title, 'Secondary');
+  const local = await review(await owner.post('/brand', { id: 'b', action: 'undo', base: await base('b') }));
+  assert.equal((await local.apply()).status, 303);
+  flush();
+  assert.equal(read('b').title, 'Example');
+});
+test('Changing sibling locales invalidates a shared approval and restore rejects foreign catalog keys', async (t) => {
+  const { store, review, upload, fields, read, flush } = await fixture(t);
+  const pending = await review(await upload({ ...(await fields()), mode: 'shared' }));
+  store.db.run("UPDATE pages SET settings=json_set(settings,'$.languages[2]','de') WHERE id='b'");
+  assert.equal((await pending.apply()).status, 409);
+  const next = await review(await upload(await fields()));
+  assert.equal((await next.apply()).status, 303);
+  flush();
+  store.db.run('UPDATE brand_revision SET binding=? WHERE binding=?', [read('b').binding!, read().binding!]);
+  assert.throws(() => validateBrand(store.db.raw));
 });

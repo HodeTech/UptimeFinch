@@ -18,11 +18,12 @@ function displaySettings(s: Snapshot, keys: Set<string>) {
   if (brand !== undefined) {
     if (
       !dictionary(brand) ||
-      !Object.keys(brand).every((k) => ['logo', 'alt', 'hideBadge', 'groups'].includes(k)) ||
+      !Object.keys(brand).every((k) => ['logo', 'alt', 'hideBadge', 'ordered', 'groups'].includes(k)) ||
       !line(s.title, 64) ||
       (brand.logo !== undefined && (typeof brand.logo !== 'string' || !/^[a-f0-9]{64}$/u.test(brand.logo))) ||
       (brand.alt !== '' && !line(brand.alt, 120)) ||
       typeof brand.hideBadge !== 'boolean' ||
+      (brand.ordered !== undefined && typeof brand.ordered !== 'boolean') ||
       !dictionary(brand.groups) ||
       !Object.entries(brand.groups).every(([key, name]) => keys.has(key) && line(name, 48))
     )

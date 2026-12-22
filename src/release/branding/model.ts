@@ -4,7 +4,7 @@ import type { Plan } from '../../domain/plans.ts';
 import { check, clean, field, minute, type Actor, type Store } from '../core.ts';
 import { identity, services } from '../identity.ts';
 import { authorized, getPage, oneLine, touch, type PageRecord } from '../publication.ts';
-import { colors, type Setup, type Snapshot } from '../public.ts';
+import { colors, languages, type Setup, type Snapshot } from '../public.ts';
 import { requireArchiveReady } from '../reader-data/archive.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { stageLogo, type Variants } from './files.ts';
@@ -13,6 +13,8 @@ import { checkPng } from './variant.ts';
 type Palette = { color: keyof typeof colors; hideBadge: boolean; alt: string; asset: string | null };
 type Settings = Palette & {
   defaultPalette?: true;
+  sharedOnly?: true;
+  rollback?: true;
   title: string;
   mode: 'page' | 'shared' | 'inherit';
   order: string[];
@@ -34,6 +36,8 @@ function parse(row: Pick<Revision, 'settings' | 'asset'>): Settings {
   const v = JSON.parse(row.settings) as Settings;
   check(
     v &&
+      (v.defaultPalette === undefined || v.defaultPalette === true) &&
+      (v.sharedOnly === undefined || v.sharedOnly === true) &&
       ['launch', 'team', 'scale'].includes(v.plan) &&
       ['page', 'shared', 'inherit'].includes(v.mode) &&
       Object.hasOwn(colors, v.color) &&
@@ -57,9 +61,59 @@ export function validateBrand(db: DatabaseSync) {
     const image = { small: checkPng(row.small as Uint8Array, 64), large: checkPng(row.large as Uint8Array, 192) };
     check(fingerprint(String(row.owner), String(row.domain), image) === row.asset, 503);
   }
+  for (const row of db.prepare('SELECT * FROM brand_visible').iterate()) {
+    const { brand, labels } = JSON.parse(String(row.appearance));
+    check(
+      (row.pending === 0 || row.pending === 1) &&
+        db.prepare('SELECT 1 FROM page_identity WHERE page=? AND binding=?').get(row.page!, row.binding!),
+      503
+    );
+    if (row.pending === 1 && row.appearance === '{}') continue;
+    check(
+      brand &&
+        oneLine(brand.title) === brand.title &&
+        typeof brand.hideBadge === 'boolean' &&
+        Object.hasOwn(colors, brand.color),
+      503
+    );
+    if (labels) {
+      const catalog = new Set(
+        db
+          .prepare('SELECT publicKey FROM service WHERE page=?')
+          .all(row.page!)
+          .map((x) => x.publicKey)
+      );
+      for (const [key, values] of Object.entries(labels as Record<string, Record<string, string>>)) {
+        check(catalog.has(key), 503);
+        for (const [code, text] of Object.entries(values))
+          check(Object.hasOwn(languages, code) && oneLine(text) === text, 503);
+      }
+    }
+  }
   for (const table of ['brand_preview', 'brand_revision']) {
-    for (const row of db.prepare('SELECT settings,asset FROM ' + table).iterate())
-      parse(row as Pick<Revision, 'settings' | 'asset'>);
+    const lookup = db.prepare(
+      'SELECT p.id FROM page_identity i JOIN pages p ON p.id=i.page WHERE i.binding=? AND p.owner=? AND p.domain=?'
+    );
+    const names = db.prepare('SELECT publicKey FROM service WHERE page=?');
+    for (const row of db.prepare('SELECT * FROM ' + table).iterate()) {
+      const theme = parse(row as Pick<Revision, 'settings' | 'asset'>);
+      if (!row.binding) {
+        check(
+          !theme.order.length &&
+            theme.mode === 'shared' &&
+            db.prepare('SELECT 1 FROM platforms WHERE domain=? AND owner=?').get(row.domain!, row.owner!),
+          503
+        );
+        continue;
+      }
+      const page = lookup.get(row.binding, row.owner!, row.domain!)?.id;
+      check(page && (table !== 'brand_preview' || row.page === page), 503);
+      const keys = new Set(names.all(page).map((k) => k.publicKey));
+      check(
+        theme.order.every((k) => keys.has(k)),
+        503
+      );
+    }
   }
 }
 function revisions(store: Store, r: PageRecord, binding: number) {
@@ -110,10 +164,18 @@ export function brandScope(store: Store, page: string, actor: Actor) {
     403
   );
   const { binding } = identity(store, page);
-  const active = services(store, page);
+  const active = services(store, page).sort((a, b) => s.services.indexOf(a.label) - s.services.indexOf(b.label));
   const state = effective(store, r, s, binding);
-  const pages = store.db.all<{ id: string; host: string; binding: number; custom: number }>(
-    `SELECT p.id,p.host,i.binding,coalesce((SELECT json_extract(b.settings,'$.mode')='page' AND json_extract(b.settings,'$.plan')='scale'
+  const pages = store.db.all<{
+    id: string;
+    host: string;
+    binding: number;
+    custom: number;
+    settings: string;
+    locale: number;
+    theme: number;
+  }>(
+    `SELECT p.id,p.host,p.settings,i.binding,(SELECT liveRevision FROM page_locale WHERE page=p.id AND binding=i.binding) locale,(SELECT max(revision) FROM brand_revision WHERE binding=i.binding AND domain=p.domain AND owner=p.owner) theme,coalesce((SELECT json_extract(b.settings,'$.mode')='page' AND json_extract(b.settings,'$.plan')='scale'
      FROM brand_revision b WHERE b.binding=i.binding AND b.domain=p.domain AND b.owner=p.owner ORDER BY revision DESC LIMIT 1),0) custom
      FROM pages p JOIN page_identity i ON i.page=p.id WHERE p.owner=? AND p.domain=? AND p.state='active' ORDER BY p.id`,
     [actor.id, r.domain]
@@ -191,7 +253,8 @@ function previous(scope: Scope, shared: boolean) {
   if (shared)
     return {
       ...scope.v,
-      ...style(prior),
+      sharedOnly: true,
+      ...style(prior.defaultPalette ? { ...prior, color: scope.s.color } : prior),
       ...(prior.defaultPalette ? { defaultPalette: true as const } : {}),
       mode: 'shared' as const,
     };
@@ -212,7 +275,8 @@ export function savePreview(store: Store, scope: Scope, f: URLSearchParams, imag
   const remove = field(f, 'remove') === 'on';
   check(!image || (!remove && field(f, 'mode') !== 'inherit' && action === 'preview'));
   const asset = image ? fingerprint(r.owner, r.domain, image) : remove ? null : v.asset;
-  const theme = action === 'preview' ? candidate(scope, f, asset) : previous(scope, action === 'undoShared');
+  const theme =
+    action === 'preview' ? candidate(scope, f, asset) : { ...previous(scope, action === 'undoShared'), rollback: true };
   if (image)
     store.db.run('INSERT OR IGNORE INTO brand_asset VALUES(?,?,?,?,?)', [
       r.domain,
@@ -258,15 +322,53 @@ function remember(store: Store, r: PageRecord, binding: number, settings: Settin
     revision - 1,
   ]);
 }
-export function applyTheme(store: Store, scope: Scope, actor: Actor, token: string) {
+function samePalette(a: Palette, b: Palette) {
+  return JSON.stringify(style(a)) === JSON.stringify(style(b));
+}
+export function affectedHosts(scope: Scope, theme: Settings) {
+  if (theme.mode !== 'shared' || (!theme.sharedOnly && scope.sharedTheme && samePalette(scope.sharedTheme, theme)))
+    return scope.affected.filter((x) => x.id === scope.r.id);
+  return scope.affected.filter((x) => !(theme.sharedOnly && scope.s.plan === 'scale' && x.custom));
+}
+function localIdentity(v: Settings) {
+  return JSON.stringify([
+    v.title,
+    v.plan,
+    v.order,
+    v.order.map((k) => v.groups[k]),
+    v.mode === 'page' ? style(v) : null,
+  ]);
+}
+export function siblingTheme(v: Settings, theme: Settings, color: keyof typeof colors) {
+  return { ...v, ...style(theme.defaultPalette ? { ...theme, color } : theme) };
+}
+export function applyTheme(store: Store, scope: Scope, actor: Actor, token: string, base: string) {
   requireArchiveReady(store);
   const { r, binding, s } = scope;
+  const receipt = store.db.get<{ base: string }>(
+    'SELECT base FROM brand_receipt WHERE page=? AND binding=? AND owner=? AND token=?',
+    [r.id, binding, actor.id, token]
+  );
+  check(base === (receipt?.base ?? scope.base), 409);
+  if (receipt) return;
   const theme = draftTheme(store, scope, token);
   if (theme.asset) loadAsset(store, r, theme.asset);
-  const shared = theme.mode === 'shared';
-  const targets = shared ? scope.affected : [r];
+  const shared =
+    theme.mode === 'shared' && (theme.sharedOnly || !scope.sharedTheme || !samePalette(scope.sharedTheme, theme));
+  const targets = affectedHosts(scope, theme);
   for (const target of targets)
     check(!store.db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [target.id]), 409);
+  for (const target of targets) {
+    const current = store.db.get<{ pending: number }>('SELECT pending FROM brand_visible WHERE page=? AND binding=?', [
+      target.id,
+      target.binding,
+    ]);
+    check(!current?.pending || theme.rollback, 409);
+    store.db.run("INSERT INTO brand_visible VALUES(?,?,1,'{}') ON CONFLICT(page) DO UPDATE SET pending=1", [
+      target.id,
+      target.binding,
+    ]);
+  }
   if (shared) {
     if (!scope.shared.length)
       remember(
@@ -288,14 +390,36 @@ export function applyTheme(store: Store, scope: Scope, actor: Actor, token: stri
       );
     remember(store, r, 0, { ...theme, order: [], groups: {} }, (scope.shared[0]?.revision ?? 1) + 1);
   }
-  if (!scope.local.length) remember(store, r, binding, scope.v, 1);
-  remember(store, r, binding, theme, (scope.local[0]?.revision ?? 1) + 1);
-  store.db.run('UPDATE pages SET settings=? WHERE id=?', [
-    JSON.stringify({ ...s, title: theme.title, color: s.plan === 'launch' ? theme.color : s.color }),
-    r.id,
-  ]);
+  if (!theme.sharedOnly && localIdentity(scope.v) !== localIdentity(theme)) {
+    if (!scope.local.length) remember(store, r, binding, scope.v, 1);
+    remember(store, r, binding, theme, (scope.local[0]?.revision ?? 1) + 1);
+    store.db.run('UPDATE pages SET settings=? WHERE id=?', [
+      JSON.stringify({ ...s, title: theme.title, color: s.plan === 'launch' ? theme.color : s.color }),
+      r.id,
+    ]);
+  }
+  store.db.run('INSERT INTO brand_receipt VALUES(?,?,?,?,?,?)', [r.id, binding, actor.id, token, base, store.now]);
   store.db.run('DELETE FROM brand_preview WHERE page=?', [r.id]);
   for (const target of targets) touch(store, target.id, actor, 'apply_brand');
+}
+export function recordVisibleBrand(store: Store, page: string, s: Snapshot) {
+  const value = JSON.stringify({
+    brand: { title: s.title, color: s.color, hideBadge: s.brand?.hideBadge ?? false },
+    labels: s.labels,
+  });
+  store.db.run(
+    `INSERT INTO brand_visible VALUES(?,?,0,?) ON CONFLICT(page) DO UPDATE SET
+    appearance=excluded.appearance,pending=0 WHERE pending=1 OR appearance<>excluded.appearance`,
+    [page, s.binding!, value]
+  );
+}
+export function visibleBrand(store: Store, page: string, binding: number) {
+  const last = store.db.get<{ appearance: string }>('SELECT appearance FROM brand_visible WHERE page=? AND binding=?', [
+    page,
+    binding,
+  ]);
+  if (!last || last.appearance === '{}') return;
+  return JSON.parse(last.appearance) as { brand: ReturnType<typeof subscriberBrand>; labels: Snapshot['labels'] };
 }
 export function presentBrand(store: Store, r: PageRecord, s: Setup, payload: Snapshot, dir: string) {
   const { v } = effective(store, r, s, payload.binding!);
@@ -316,6 +440,7 @@ export function presentBrand(store: Store, r: PageRecord, s: Setup, payload: Sna
       alt: v.alt === s.title ? '' : v.alt,
       hideBadge: v.hideBadge,
       groups,
+      ordered: !!v.order.length,
       ...(v.asset ? { logo: stageLogo(dir, payload, loadAsset(store, r, v.asset)) } : {}),
     };
 }

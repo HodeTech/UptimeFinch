@@ -22,6 +22,7 @@ import {
   type PageInfo,
 } from './consent.ts';
 import { copy } from './views.ts';
+import { superseded } from './languages.ts';
 
 interface Event extends PublicationEvent {
   at: number;
@@ -48,6 +49,10 @@ export function fanout(store: Store) {
    WHERE f.finished IS NULL AND NOT EXISTS(SELECT 1 FROM fanout x WHERE x.page=f.page AND x.seq<f.seq AND x.finished IS NULL)
    ORDER BY f.turn,f.page,f.seq LIMIT 1`);
     if (!e) return 0;
+    if (superseded(store, e.page, e.binding, e.seq)) {
+      db.run('UPDATE fanout SET finished=? WHERE page=? AND seq=?', [now, e.page, e.seq]);
+      return 0;
+    }
     const batch = db.all<Member & { choices: string | null }>(
       `SELECT m.*,
      CASE WHEN NOT EXISTS(SELECT 1 FROM locale_hold h WHERE h.generation=m.generation AND (h.version>0 OR h.boundary>=?))
@@ -198,6 +203,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
       [job.page, generation, job.binding]
     );
     if (!entry) return 'withdrawal';
+    if (superseded(store, job.page, job.binding, job.seq!)) return 'superseded';
     if (db.get('SELECT 1 FROM locale_hold WHERE generation=? AND (version>0 OR boundary>=?)', [generation, job.seq]))
       return 'preferences';
     const e = db.get<PublicationEvent & { translations: string; stale: string }>(

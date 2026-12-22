@@ -45,3 +45,22 @@ export function releaseHold(store: Store, generation: string, scope: Identity) {
     generation,
   ]);
 }
+
+// Allocation precedes first visibility and may be ahead of receipt or fanout.
+// Keep the original decision for audit, and fence all work approved before this edit.
+export function invalidateApprovals(store: Store, { page, binding, allocated }: Identity) {
+  store.db.run('UPDATE page_locale SET boundary=? WHERE page=? AND binding=?', [allocated, page, binding]);
+  store.db.run(
+    `UPDATE delivery_intent SET state='withheld',canceled=?,reason='superseded'
+      WHERE page=? AND binding=? AND seq<=? AND state IN ('pending','leased','held')`,
+    [store.now, page, binding, allocated]
+  );
+}
+
+export function superseded(store: Store, page: string, binding: number, seq: number) {
+  return !!store.db.get('SELECT 1 FROM page_locale WHERE page=? AND binding=? AND boundary>=?', [
+    page,
+    binding,
+    seq,
+  ]);
+}

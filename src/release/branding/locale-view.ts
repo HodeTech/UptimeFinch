@@ -98,6 +98,10 @@ function review(
   return (
     `<section><h2>${tr('Private preview', 'Özel önizleme')}</h2>
     <p>${tr(
+      'Changing the languages, default or service translations cancels pending update notifications approved for the previous settings.',
+      'Diller, varsayılan dil veya hizmet çevirileri değiştiğinde önceki ayarlar için onaylanan bekleyen duyuru bildirimleri iptal edilir.'
+    )}</p>
+    <p>${tr(
       'Service names and a sample of recent translations. Only the saved draft can be published.',
       'Hizmet adları ve son çevirilerden örnekler. Yalnızca kayıtlı taslak yayımlanabilir.'
     )}</p>` +
