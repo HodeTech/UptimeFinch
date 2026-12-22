@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { check, compareEntries, day, minute, type Store } from '../core.ts';
@@ -165,7 +166,13 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
   );
   return true;
 }
-export function finish(store: Store, id: string, token: string, result: Result, jitter = Math.random()) {
+function retryDelay(minutes: number, jitter?: number) {
+  const base = minutes * minute;
+  const maxExtra = base / 5;
+  const extra = jitter === undefined ? randomInt(maxExtra + 1) : Math.ceil(maxExtra * Math.max(0, Math.min(1, jitter)));
+  return base + extra;
+}
+export function finish(store: Store, id: string, token: string, result: Result, jitter?: number) {
   return store.db.transaction(() => {
     const { db, now } = store;
     const job = db.get<Intent>('SELECT * FROM delivery_intent WHERE id=? AND token=?', [id, token]);
@@ -179,7 +186,7 @@ export function finish(store: Store, id: string, token: string, result: Result, 
       const due =
         now +
         Math.max(
-          Math.ceil((delay ?? 0) * minute * (1 + Math.max(0, Math.min(1, jitter)) * 0.2)),
+          delay ? retryDelay(delay, jitter) : 0,
           result.result === 'temporary' ? (result.retryAfter ?? 0) : 0
         );
       const state = job.canceled

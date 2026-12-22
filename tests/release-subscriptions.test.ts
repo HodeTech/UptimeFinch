@@ -1169,6 +1169,23 @@ test('late complaint on pinned sender remains blocked after configuration drift 
   fanout(store);
   assert.equal(await env.pump(), 'suppressed');
 });
+test('worker schedules whole-millisecond retries within 20% and honors a later gateway delay', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal } = env;
+  await requestLink(env);
+  for (const minutes of [1, 5, 20, 60]) {
+    const base = minutes * minute;
+    const retryAfter = minutes === 5 ? 7 * minute : 0;
+    const result = await runDelivery(store, journal, async () => ({ result: 'temporary', retryAfter }));
+    assert.equal(result, 'pending');
+    const { due } = db.get<{ due: number }>("SELECT due FROM delivery_intent WHERE state='pending'")!;
+    const wait = due - store.now;
+    assert.ok(Number.isSafeInteger(wait));
+    if (retryAfter) assert.equal(wait, retryAfter);
+    else assert.ok(wait >= base && wait <= base + base / 5);
+    env.advance(wait);
+  }
+});
 test('temporary outcomes back off with bounded jitter and exhaust after four retries', async (t) => {
   const env = await setup(t),
     { store, db, journal } = env;
