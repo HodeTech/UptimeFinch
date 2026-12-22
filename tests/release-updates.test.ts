@@ -7,7 +7,7 @@ import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { release } from './support/release.ts';
 import { seedMonitor } from './support/monitors.ts';
 
-async function fixture(t: TestContext, plan: 'team' | 'scale' | 'launch' = 'team') {
+async function fixture(t: TestContext, plan: 'team' | 'scale' | 'launch' = 'team', services?: string[]) {
   const env = release(t),
     { signIn, store, apps } = env;
   const owner = await signIn('management', 'owner@one.test', plan);
@@ -16,7 +16,7 @@ async function fixture(t: TestContext, plan: 'team' | 'scale' | 'launch' = 'team
   const journal = new Journal(':memory:', store.clock, true);
   t.after(() => journal.db.close());
   assert.ok(reconcile(store, journal));
-  const { keys, binding } = seedMonitor(store, owner.principal, { plan });
+  const { keys, binding } = seedMonitor(store, owner.principal, { plan, services });
   seedMonitor(store, other.principal, { page: 'b', domain: 'second.example.org', plan });
   store.db.run("INSERT INTO members VALUES ('p',?,'editor')", [reviewer.principal]);
   const screen = await owner.get('/updates?id=p&new=incident');
@@ -59,7 +59,41 @@ async function fixture(t: TestContext, plan: 'team' | 'scale' | 'launch' = 'team
       body,
     });
   };
-  return { ...env, owner, reviewer, other, path, keys, form, base, save, vote, submit, read };
+  const origin = origins.management;
+  const api = (action: string, wire: Record<string, unknown>) =>
+    apps.management.request(origin + '/v1/pages/p/updates', {
+      method: 'POST',
+      headers: {
+        origin,
+        cookie: owner.token,
+        'x-csrf-token': owner.csrf,
+        'content-type': 'application/json',
+        'if-match': '"' + read().version + '"',
+        'idempotency-key': 'update-' + action,
+      },
+      body: JSON.stringify({ ...wire, action }),
+    });
+  const createTemplate = async (en: string, tr = en) => {
+    const form = await (await owner.get('/templates?id=p')).text();
+    const field = (key: string) => form.match(new RegExp('name="' + key + '" value="([^"]+)"', 'u'))![1]!;
+    const template = field('template');
+    const saved = await owner.post('/templates', {
+      id: 'p',
+      action: 'save',
+      claim: field('claim'),
+      operation: field('operation'),
+      template,
+      revision: '0',
+      name: 'Queue',
+      category: 'incident',
+      review: 'on',
+      text_en: en,
+      text_tr: tr,
+    });
+    assert.equal(saved.status, 303);
+    return template + '.1';
+  };
+  return { ...env, owner, reviewer, other, path, keys, form, base, save, vote, submit, read, api, createTemplate };
 }
 
 test('private autosave recovers after sign-in, isolates scopes and preserves both copies on stale edits', async (t) => {
@@ -113,11 +147,19 @@ test('localized review requires exact confirmations and a separate publisher, th
   assert.match(preview, /Notification preview/u);
   assert.match(preview, /name="review_tr"/u);
   assert.match(preview, /Estimated audience/u);
-  assert.equal((await owner.post('/updates', { ...vote('submit'), review_tr: '' })).status, 422);
+  const missing = await owner.post('/updates', { ...vote('submit'), review_tr: '' });
+  assert.equal(missing.status, 422);
+  const retry = await missing.text();
+  assert.match(retry, /name="review_en" type="checkbox" required checked/u);
+  assert.doesNotMatch(retry, /name="review_tr" type="checkbox" required checked/u);
+  assert.match(retry, /name="confirm" required checked/u);
   assert.equal((await owner.post('/updates', { ...vote('submit'), confirm: '' })).status, 422);
   assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
   assert.doesNotMatch(await (await owner.get(path)).text(), /value="approve"/u);
   assert.match(await (await reviewer.get(path + '&lang=tr')).text(), /Sürümü onayla/u);
+  const unsafe = await reviewer.post('/updates', { ...base('return'), note: '<private>' });
+  assert.equal(unsafe.status, 422);
+  assert.match(await unsafe.text(), /plain-text reason/u);
   assert.equal((await reviewer.post('/updates', { ...base('return'), note: 'Clarify delays' })).status, 303);
   assert.match(await (await owner.get(path)).text(), /Clarify delays/u);
   assert.equal((await submit({ ...save(), notify: 'no', en: 'Updated explanation' })).status, 303);
@@ -152,6 +194,18 @@ for (const plan of ['team', 'scale'] as const) {
     assert.equal(store.db.get('SELECT 1 FROM publication_event'), undefined);
   });
 }
+
+test('two publishers racing to approve record exactly one decision', async (t) => {
+  const { owner, reviewer, other, save, submit, vote, store, read } = await fixture(t);
+  store.db.run("INSERT INTO members VALUES ('p',?,'editor')", [other.principal]);
+  assert.equal((await submit(save())).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  const actors = [reviewer, other];
+  const results = await Promise.all(actors.map((user) => user.post('/updates', vote('approve'))));
+  assert.deepEqual(results.map((r) => r.status).sort((a, b) => a - b), [303, 412]);
+  assert.equal(read().draft?.reviewer, actors[results.findIndex((r) => r.status === 303)]!.principal);
+  assert.equal(store.db.all("SELECT 1 FROM editorial_decision WHERE action='approve'").length, 1);
+});
 
 test('Launch preview, explicit notification choice, rejected cross-page edits and escaped errors', async (t) => {
   const { owner, save, submit, read, vote, path, store } = await fixture(t, 'launch');
@@ -206,7 +260,9 @@ test('every prepared language requires review before release and incompatible te
   assert.equal((await reviewer.post('/updates', { ...vote('approve'), ...all })).status, 303);
   const old = vote('publish');
   assert.equal((await submit({ ...entry, version: '3', operation: randomToken(18), es: 'Cambios' })).status, 303);
-  assert.equal((await owner.post('/updates', { ...old, ...all })).status, 412);
+  const stale = await owner.post('/updates', { ...old, ...all });
+  assert.equal(stale.status, 412);
+  assert.doesNotMatch(await stale.text(), /required checked/u);
   assert.equal(read().draft?.reviewer, undefined);
   assert.equal(read().live, undefined);
 });
@@ -225,6 +281,7 @@ test('bounded report navigation, scoped revocation and a stable back page', asyn
   store.db.run("DELETE FROM members WHERE page='p' AND principal=?", [reviewer.principal]);
   assert.equal((await reviewer.get(next)).status, 403);
   assert.equal((await owner.get('/updates?id=p&before=invalid')).status, 400);
+  assert.equal((await owner.get('/updates?id=p&before=0')).status, 400);
 });
 
 test('only a new update can opt in to a second notification at the same stage', async (t) => {
@@ -255,25 +312,9 @@ test('only a new update can opt in to a second notification at the same stage', 
 });
 
 test('a downgraded page recovers template text as a new manual draft', async (t) => {
-  const { owner, store, save, path, read, vote } = await fixture(t);
-  const form = await (await owner.get('/templates?id=p')).text();
-  const field = (key: string) => form.match(new RegExp('name="' + key + '" value="([^"]+)"', 'u'))![1]!;
-  const template = field('template');
-  const saved = await owner.post('/templates', {
-    id: 'p',
-    action: 'save',
-    claim: field('claim'),
-    operation: field('operation'),
-    template,
-    revision: '0',
-    name: 'Queue',
-    category: 'incident',
-    review: 'on',
-    text_en: 'Service delay',
-    text_tr: 'Hizmet gecikmesi',
-  });
-  assert.equal(saved.status, 303);
-  assert.equal((await owner.post('/updates', { ...save(), action: 'apply', template: template + '.1' })).status, 303);
+  const { owner, store, save, path, read, vote, createTemplate } = await fixture(t);
+  const template = await createTemplate('Service delay', 'Hizmet gecikmesi');
+  assert.equal((await owner.post('/updates', { ...save(), action: 'apply', template })).status, 303);
   assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
   store.db.run("UPDATE platforms SET plan='launch' WHERE domain='example.com'");
   store.db.run("UPDATE pages SET settings=json_set(settings,'$.plan','launch') WHERE id='p'");
@@ -291,6 +332,25 @@ test('a downgraded page recovers template text as a new manual draft', async (t)
   assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
 });
 
+test('incompatible template variables explain how to recover and preserve manual input', async (t) => {
+  const { owner, save, read, createTemplate } = await fixture(t, 'team', ['Web <Beta>', 'API']);
+  const apply = (template: string, stage: string) =>
+    owner.post('/updates', { ...save(), stage, action: 'apply', template });
+  const next = await createTemplate('Update at {next}');
+  const closed = await apply(next, 'resolved');
+  assert.equal(closed.status, 422);
+  const html = await closed.text();
+  assert.ok(html.includes('template without {next}'));
+  assert.match(html, /Requires next update/u);
+  assert.match(html, /Investigating intermittent delays/u);
+  const unsafe = await apply(await createTemplate('Checking {service}'), 'investigating');
+  assert.equal(unsafe.status, 422);
+  assert.ok((await unsafe.text()).includes('template without {service}'));
+  assert.equal(read().version, 0);
+  assert.equal((await apply(next, 'investigating')).status, 303);
+  assert.equal(read().draft?.candidate.text.en, 'Update at 2026-12-21T00:30:00Z');
+});
+
 test('switching editing language preserves invalid and conflicting fields without a save', async (t) => {
   const { owner, save, submit, read } = await fixture(t);
   const draft = {
@@ -306,10 +366,7 @@ test('switching editing language preserves invalid and conflicting fields withou
   };
   const error = await owner.post('/updates', draft);
   assert.equal(error.status, 422);
-  assert.match(
-    await error.text(),
-    /form="draft" name="action" value="language" formnovalidate formaction="\/updates\?lang=tr"/u
-  );
+  assert.match(await error.text(), /formaction="\/updates\?id=p&amp;new=maintenance&amp;lang=tr"/u);
   const toggle = { ...draft, action: 'language' };
   const changed = await owner.post('/updates?lang=tr', toggle);
   assert.equal(changed.status, 200);
@@ -329,7 +386,77 @@ test('switching editing language preserves invalid and conflicting fields withou
   assert.match(contents, /Current/u);
   assert.match(contents, /Private &lt;text&gt;/u);
   assert.match(contents, /name="reconcile" required/u);
+  const target = contents.match(/formaction="([^"]+)"/u)![1]!.replaceAll('&amp;', '&');
+  assert.equal(target, '/updates?id=p&report=' + draft.report + '&edit=1&lang=tr');
+  assert.match(await (await owner.get(target)).text(), /Current/u);
   assert.equal(read().version, 1);
+});
+
+test('editing a v1 draft retains its chosen stage before first publication', async (t) => {
+  const { api, owner, read, keys, save, path, submit } = await fixture(t);
+  const created = await api('draft', {
+    schema: '1.0',
+    report: read().report,
+    keys,
+    lang: 'en',
+    text: 'Recovered',
+    notify: false,
+    stage: 'resolved',
+    reason: 'recovery',
+    next: null,
+  });
+  assert.equal(created.status, 201);
+  const edit = await (await owner.get(path + '&edit=1')).text();
+  const choices = edit.split('<select name="stage">')[1]!.split('</select>')[0]!;
+  const stage = choices.match(/<option value="([^"]+)" selected/u)![1]!;
+  assert.equal(stage, 'resolved');
+  assert.match(edit, /The first publication requires · Investigating/u);
+  assert.equal((await submit({ ...save(), stage, reason: 'recovery', en: 'Recovered', next: '' })).status, 303);
+  assert.equal(read().draft?.candidate.stage, 'resolved');
+});
+
+test('held windows are marked on the report list and explain the available recovery on detail', async (t) => {
+  const { owner, save, submit, vote, path, store } = await fixture(t, 'launch');
+  const schedule = {
+    ...save(),
+    stage: 'scheduled',
+    reason: 'maintenance',
+    zone: 'UTC',
+    start: '2026-12-21T01:00',
+    end: '2026-12-21T02:00',
+    startOffset: '+00:00',
+    endOffset: '+00:00',
+  };
+  assert.equal((await submit(schedule)).status, 303);
+  assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
+  assert.equal((await owner.post('/updates', vote('publish'))).status, 303);
+  assert.doesNotMatch(await (await owner.get('/updates?id=p')).text(), /Automatic transitions paused/u);
+  const translation = {
+    ...schedule,
+    version: '3',
+    operation: randomToken(18),
+    change: 'translation',
+    sourceRevision: '1',
+    tr: 'Bakım planlandı.',
+  };
+  assert.equal((await submit(translation)).status, 303);
+  const preview = await (await owner.get(path)).text();
+  assert.match(preview, /original recipient cutoff/u);
+  assert.match(preview, /Notification preview/u);
+  store.db.run("UPDATE maintenance_job SET state='held'");
+  assert.match(await (await owner.get('/updates?id=p')).text(), /Automatic transitions paused/u);
+  assert.match(await (await owner.get(path)).text(), /reschedule or cancel/u);
+});
+
+test('viewers cannot open report drafts or template copy', async (t) => {
+  const { reviewer, store, save, submit, path } = await fixture(t);
+  assert.equal((await submit(save())).status, 303);
+  store.db.run("UPDATE members SET role='viewer' WHERE principal=?", [reviewer.principal]);
+  for (const route of ['/updates?id=p', path, path + '&edit=1', '/templates?id=p']) {
+    const denied = await reviewer.get(route);
+    assert.equal(denied.status, 403);
+    assert.doesNotMatch(await denied.text(), /intermittent/u);
+  }
 });
 
 test('unfinished maintenance times survive autosave and cannot produce a schedule before completion', async (t) => {
@@ -360,8 +487,7 @@ test('unfinished maintenance times survive autosave and cannot produce a schedul
 });
 
 test('adding a translation in the portal keeps v1 second precision through review and publication', async (t) => {
-  const { owner, apps, path, keys, save, submit, read, vote } = await fixture(t, 'launch');
-  const origin = origins.management;
+  const { owner, api, path, keys, save, submit, read, vote } = await fixture(t, 'launch');
   const wire = {
     schema: '1.0',
     report: read().report,
@@ -375,20 +501,7 @@ test('adding a translation in the portal keeps v1 second precision through revie
     impact: 'degraded',
     until: '2026-12-21T00:20:42Z',
   };
-  const api = (action: string) =>
-    apps.management.request(origin + '/v1/pages/p/updates', {
-      method: 'POST',
-      headers: {
-        origin,
-        cookie: owner.token,
-        'x-csrf-token': owner.csrf,
-        'content-type': 'application/json',
-        'if-match': '"' + read().version + '"',
-        'idempotency-key': 'seconds-' + action,
-      },
-      body: JSON.stringify({ ...wire, action }),
-    });
-  assert.equal((await api('draft')).status, 201);
+  assert.equal((await api('draft', wire)).status, 201);
   const edit = await (await owner.get(path + '&edit=1')).text();
   const next = edit.match(/name="next" value="([^"]+)" type="datetime-local" step="1"/u)![1]!;
   const until = edit.match(/name="until" value="([^"]+)" type="datetime-local" step="1"/u)![1]!;
@@ -400,7 +513,7 @@ test('adding a translation in the portal keeps v1 second precision through revie
   assert.match(preview, /00:30:55 UTC/u);
   assert.match(preview, /00:20:42 UTC/u);
   assert.equal((await owner.post('/updates', vote('submit'))).status, 303);
-  assert.equal((await api('publish')).status, 201);
+  assert.equal((await api('publish', wire)).status, 201);
 });
 
 test('recovered drafts retain stage defaults or explicit opt-out when impact changes', async (t) => {

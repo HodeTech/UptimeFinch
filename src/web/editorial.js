@@ -9,6 +9,7 @@
     saved = 0,
     timer,
     saving,
+    submitting = false,
     paused = false,
     leaving = false;
   const dirty = tr('Unsaved changes', 'Kaydedilmemiş değişiklikler');
@@ -52,6 +53,12 @@
       output.textContent =
         revision === edits ? tr('Private draft saved', 'Özel taslak kaydedildi') + ' · v' + result.version : dirty;
       history.replaceState(null, '', result.location);
+      const toggle = document.querySelector('button[form="draft"][value="language"]');
+      if (toggle) {
+        const target = new URL(location.href);
+        target.searchParams.set('lang', toggle.lang);
+        toggle.formAction = '/updates' + target.search;
+      }
       const version = draft.querySelector('[data-version]');
       if (version) version.textContent = 'v' + result.version;
     } catch {
@@ -88,7 +95,12 @@
       return;
     }
     event.preventDefault();
-    saving.then(() => draft.requestSubmit(event.submitter));
+    if (submitting) return;
+    submitting = true;
+    saving.then(() => {
+      submitting = false;
+      draft.requestSubmit(event.submitter);
+    });
   });
   window.addEventListener('beforeunload', (event) => {
     if (!leaving && edits !== saved) event.preventDefault();

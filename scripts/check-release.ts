@@ -20,6 +20,7 @@ import { portals } from '../src/release/app.ts';
 import { Store, origins, type Surface } from '../src/release/core.ts';
 import { randomToken, generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { deliver } from '../src/release/mail.ts';
+import { checkAutosave } from './check-autosave.ts';
 
 const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome';
 accessSync(executablePath, constants.X_OK);
@@ -640,6 +641,7 @@ try {
         await accessibility();
         await enlarged();
       }
+      await checkAutosave(page, origins.management+'/updates?id='+activePage+'&lang=en&new=incident');
       await page.goto(origins.management+'/updates?id='+activePage+'&lang=tr&new=incident');
       for (const checkbox of await page.locator('#draft [name=keys]').all()) await checkbox.check();
       await page.fill('#draft [name=next]', new Date(store.now+3600000).toISOString().slice(0,16));

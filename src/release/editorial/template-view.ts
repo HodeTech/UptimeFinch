@@ -95,7 +95,7 @@ export function templateView(
  <p>${tr('Use up to 1,000 characters per language. Add other translations before enabling a language.', 'Her dil için en fazla 1.000 karakter kullanın. Yeni bir dili etkinleştirmeden önce çevirisini ekleyin.')}</p>
  <ul><li><code>{service}</code> · ${tr('Selected service names', 'Seçilen hizmetlerin adları')}</li>
  <li><code>{start}</code> · ${tr('Maintenance start in UTC', 'Bakım başlangıcı (UTC)')}</li>
- <li><code>{next}</code> · ${tr('Next update in UTC, when set', 'Belirtilmişse bir sonraki güncelleme (UTC)')}</li></ul>
+ <li><code>{next}</code> · ${tr('Requires a next update in UTC. Omit for scheduled or closed stages.', 'Sonraki güncelleme saati (UTC) gerektirir. Planlanmış veya kapanmış aşamalarda kullanmayın.')}</li></ul>
  ${translations(c, state, item, invalid)}
  <label><input type="checkbox" id="review" name="review" required> ${tr('I reviewed the translations and placeholders.', 'Çevirileri ve değişkenleri kontrol ettim.')}</label>
  ${button(tr('Save template', 'Şablonu kaydet'), 'save')}
@@ -103,11 +103,12 @@ export function templateView(
   const back = `<p>${link(c, '/updates?id=' + encodeURIComponent(state.id), tr('Prepare an update', 'Duyuru hazırla'))} · ${esc(state.host)}</p>`;
   const receipt = saved ? `<p role="status">${tr('Template saved', 'Şablon kaydedildi')} · v${saved}</p>` : '';
   const alternate = tr('tr', 'en') as Language;
+  const destination = path(state.id, item.revision ? item.id : undefined);
   const toggle =
     status === 409
       ? undefined
       : '<input type="submit" hidden form="template-editor" name="action" value="save">' +
-        `<button class="secondary" form="template-editor" name="action" value="language" formnovalidate formaction="/templates?lang=${alternate}" lang="${alternate}">${languages[alternate]}</button>`;
+        `<button class="secondary" form="template-editor" name="action" value="language" formnovalidate formaction="${esc(destination)}&amp;lang=${alternate}" lang="${alternate}">${languages[alternate]}</button>`;
   return c.html(
     page(
       c,

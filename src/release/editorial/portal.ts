@@ -9,7 +9,7 @@ import { date } from '../setup.ts';
 import { locales } from '../public.ts';
 import { execute, getReport, listReports, scope } from './engine.ts';
 import { candidateFrom, editFields, editForm, isWork, labels, type Scope } from './portal-form.ts';
-import { review, path, status, summary } from './portal-review.ts';
+import { review, path, status, summary, holdLabel } from './portal-review.ts';
 import type { Action, Command, Report } from './types.ts';
 
 function header(c: Context, user: Actor, state: Scope, index = false) {
@@ -33,7 +33,7 @@ function indexView(c: Context, store: Store, user: Actor, state: Scope) {
   const tr = t(c),
     id = state.r.id;
   const before = c.req.query('before');
-  check(!before || (/^\d+$/u.test(before) && Number.isSafeInteger(Number(before))), 400);
+  check(before === undefined || (/^[1-9]\d*$/u.test(before) && Number.isSafeInteger(Number(before))), 400);
   const rows = listReports(store, id, state.binding, before ? Number(before) : undefined);
   const cards = rows
     .slice(0, 20)
@@ -43,7 +43,7 @@ function indexView(c: Context, store: Store, user: Actor, state: Scope) {
       const detail = entry && !r.withdrawn ? entry.candidate.text[state.s.primary] : '';
       return `<article class="record"><div><h3>${link(c, path(id, r.report), title + ' · v' + r.version)}</h3>
  ${detail ? `<p class="editorial-snippet">${esc(detail)}</p>` : ''}
- <small>${entry ? date(entry.at) : esc(r.report)}</small></div><span class="tag">${status(c, r)}</span></article>`;
+ <small>${entry ? date(entry.at) : esc(r.report)}</small></div><span class="tag">${status(c, r)}${r.held ? ' · ' + holdLabel(c) : ''}</span></article>`;
     })
     .join('');
   const empty = `<p>${tr('No reports here yet. Start an incident or schedule maintenance.', 'Henüz kayıt yok. Olay başlatın veya bakım planlayın.')}</p>`;
@@ -78,6 +78,30 @@ function issue(c: Context, code: number, key: string) {
     return tr(
       'Too many changes. Wait a minute before trying again.',
       'Çok fazla değişiklik. Tekrar denemeden önce bir dakika bekleyin.'
+    );
+  return fieldIssue(c, key);
+}
+function fieldIssue(c: Context, key: string) {
+  const tr = t(c);
+  if (key === 'note')
+    return tr(
+      'Enter a plain-text reason of up to 240 characters without links or private details.',
+      'En fazla 240 karakterlik, bağlantı ve özel bilgi içermeyen düz metin bir gerekçe yazın.'
+    );
+  if (key === 'templateNext')
+    return tr(
+      'Set a next update time. For scheduled or closed stages, choose a template without {next}.',
+      'Sonraki güncelleme saatini girin. Planlanmış veya kapanmış aşamalar için {next} içermeyen bir şablon seçin.'
+    );
+  if (key === 'templateService')
+    return tr(
+      'These service names cannot be inserted as plain text. Choose a template without {service} or write the message manually.',
+      'Bu hizmet adları düz metin olarak eklenemiyor. {service} içermeyen bir şablon seçin veya metni elle yazın.'
+    );
+  if (key === 'template')
+    return tr(
+      'Check the template after substitution. Each message must fit 1,000 plain characters without links.',
+      'Değişkenleri ekledikten sonra şablonu kontrol edin. Her metin en fazla 1.000 karakter olmalı ve bağlantı içermemelidir.'
     );
   if (['zone', 'start', 'end', 'startOffset', 'endOffset', 'interval'].includes(key))
     return tr(
@@ -122,6 +146,18 @@ function issue(c: Context, code: number, key: string) {
     'Aşamayı, gerekçeyi ve gerekli onayları kontrol edin. İnceleme öncesinde değişiklikleri yeni bir taslak olarak kaydedin.'
   );
 }
+function languageToggle(c: Context, r: Report, edit: boolean, work: boolean) {
+  const tr = t(c);
+  const alternate = tr('tr', 'en');
+  const report = path(r.page, r.report);
+  if (!edit || r.withdrawn)
+    return `<a hreflang="${alternate}" href="${esc(report)}&amp;lang=${alternate}">${tr('Türkçe', 'English')}</a>`;
+  // Unsaved drafts have no report GET until the first successful save.
+  const target = r.version ? report + '&edit=1' : path(r.page) + '&new=' + (work ? 'maintenance' : 'incident');
+  // The first submitter in document order handles Enter in a text input.
+  return `<input type="submit" hidden form="draft" name="action" value="save">
+  <button class="secondary" form="draft" name="action" value="language" formnovalidate formaction="${esc(target)}&amp;lang=${alternate}" lang="${alternate}">${tr('Türkçe', 'English')}</button>`;
+}
 function detail(
   c: Context,
   store: Store,
@@ -149,15 +185,7 @@ function detail(
         ? `<section><h2>${tr('Latest saved revision', 'Son kayıtlı sürüm')}</h2>${summary(c, state, latest)}</section>`
         : '';
     content = previous + editForm(c, store, user, state, r, { work, f, problem: key, stale });
-  } else content = review(c, store, user, state, r, f);
-  const alternate = tr('tr', 'en');
-  // The first submitter in document order handles Enter in a text input.
-  const defaultSubmit = '<input type="submit" hidden form="draft" name="action" value="save">';
-  const toggle =
-    edit && !r.withdrawn
-      ? defaultSubmit +
-        `<button class="secondary" form="draft" name="action" value="language" formnovalidate formaction="/updates?lang=${alternate}" lang="${alternate}">${tr('Türkçe', 'English')}</button>`
-      : `<a hreflang="${alternate}" href="${esc(path(r.page, r.report))}&amp;lang=${alternate}">${tr('Türkçe', 'English')}</a>`;
+  } else content = review(c, store, user, state, r, f, error?.status === 422 && !stale);
   return c.html(
     page(
       c,
@@ -166,7 +194,7 @@ function detail(
       header(c, user, state) + notice + content,
       user,
       false,
-      toggle
+      languageToggle(c, r, edit, work)
     ),
     (error?.status ?? 200) as 200
   );

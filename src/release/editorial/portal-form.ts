@@ -215,9 +215,16 @@ function templateFields(
     state.s.plan === 'launch' ? [] : templates(store, r.page, r.binding).filter((v) => v.category === category);
   // A downgraded page can still recover the copied text as a new manual draft.
   const pin = state.s.plan === 'launch' ? '' : val('pin', reference);
+  const templateError = bad('template') || bad('templateNext') || bad('templateService');
+  const choices = choicesByPlan.map((x) => {
+    const timing = Object.values(x.text).some((text) => text.includes('{next}'))
+      ? tr(' · Requires next update', ' · Sonraki güncelleme gerekli')
+      : '';
+    return [x.id + '.' + x.revision, x.name + ' · v' + x.revision + timing];
+  });
   const useTemplate = choicesByPlan.length
-    ? `<details><summary>${tr('Use a template', 'Şablon kullan')}</summary>
-    ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choicesByPlan.map((x) => [x.id + '.' + x.revision, x.name + ' · v' + x.revision])), val('template', pin), bad('template'))}
+    ? `<details${templateError ? ' open' : ''}><summary>${tr('Use a template', 'Şablon kullan')}</summary>
+    ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choices), val('template', pin), templateError)}
     <p>${tr('Set services and times first. This replaces all text in a new private revision.', 'Önce hizmetleri ve saatleri seçin. Tüm metinler yeni bir özel sürümde değiştirilir.')}</p>${button(tr('Replace text and preview', 'Metni değiştir ve önizle'), 'apply', true)}</details>`
     : '';
   return { pin, useTemplate };
@@ -257,8 +264,11 @@ export function editForm(
     );
   const tick = (yes: boolean) => (yes ? ' checked' : '');
   const stages = Object.fromEntries(
-    Object.entries(names.stage).filter(([key]) => work === isWork(key) && (r.live || key === firstStage))
+    Object.entries(names.stage).filter(([key]) => work === isWork(key) && (r.live || key === firstStage || key === stage))
   );
+  const opening = !r.live && stage !== firstStage
+    ? `<p>${tr('You can save this stage as a draft. The first publication requires', 'Bu aşamayı taslak olarak kaydedebilirsiniz. İlk yayın için gereken aşama')} · ${names.stage[firstStage]}</p>`
+    : '';
   const metadata =
     select('stage', tr('Public stage', 'Yayın durumu'), stages, stage, bad('stage')) +
     (r.live
@@ -304,7 +314,7 @@ export function editForm(
     ${hidden('csrf', user.csrf)}${controls(r)}${hidden('pin', pin)}
     <section><div class="record"><h2>${work ? tr('Maintenance', 'Bakım') : tr('Incident', 'Olay')}</h2><span class="tag">${tr('Private draft', 'Özel taslak')} · <span data-version>v${r.version}</span></span></div>
     <p>${tr('Saving replaces the working draft and clears previous approvals. Save and preview before submitting.', 'Kaydettiğinizde taslak yenilenir ve önceki onaylar kalkar. Göndermeden önce kaydedip önizleyin.')}</p>
-    <div class="grid">${metadata}</div>
+    <div class="grid">${metadata}</div>${opening}
     <small>${tr('A future update is required for open incidents and work in progress. Scheduling and final stages clear this time.', 'Açık olaylar ve süren bakım için gelecek bir güncelleme saati gerekir. Planlama ve kapanışta bu saat temizlenir.')}</small>
     <fieldset class="language-set"><legend>${tr('Affected services', 'Etkilenen hizmetler')}</legend><div>${choices}</div></fieldset>
     ${window}

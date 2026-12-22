@@ -45,6 +45,14 @@ test('template revisions are scoped snapshots with reviewed typed substitutions 
   const receipt = response.headers.get('location')!;
   assert.match(await (await owner.get(receipt)).text(), /Template saved/u);
   assert.equal((await post()).headers.get('location'), receipt);
+  const toggle = await owner.post('/templates?lang=tr', {
+    ...(await templateFields(owner, receipt)),
+    action: 'language',
+    name: 'Unsaved',
+  });
+  const target = (await toggle.text()).match(/formaction="([^"]+)"/u)![1]!.replaceAll('&amp;', '&');
+  assert.equal(target, '/templates?id=p&template=' + input.template + '&lang=en');
+  assert.match(await (await owner.get(target)).text(), /Database work/u);
   assert.equal((await post({ name: 'Replay changed' })).status, 409);
   const conflict = await post({ operation: randomToken(18), text_en: 'Another update' });
   assert.equal(conflict.status, 409);
@@ -85,6 +93,29 @@ test('template revisions are scoped snapshots with reviewed typed substitutions 
   assert.equal((await post()).status, 403);
   assert.deepEqual(templates(store, page, binding), []);
   assert.equal(templateExists(store, page, binding, first), false);
+  store.db.run("UPDATE platforms SET plan='team' WHERE domain='example.com'");
+  assert.equal(templates(store, page, binding)[0]?.revision, 2);
+  assert.equal(templateExists(store, page, binding, first), true);
+});
+
+test('two editors racing on the same template cannot overwrite each other', async (t) => {
+  const { store, signIn } = release(t);
+  const owner = await signIn('management', 'owner@one.test');
+  const editor = await signIn('management', 'customer@one.test');
+  const { page, binding } = seedMonitor(store, owner.principal);
+  store.db.run("INSERT INTO members VALUES ('p',?,'editor')", [editor.principal]);
+  const saved = await owner.post('/templates', await templateFields(owner));
+  const path = saved.headers.get('location')!;
+  const changes = await Promise.all([owner, editor].map((user) => templateFields(user, path)));
+  const names = ['Owner edit', 'Editor edit'];
+  const results = await Promise.all(
+    [owner, editor].map((user, i) => user.post('/templates', { ...changes[i]!, name: names[i]! }))
+  );
+  assert.deepEqual(results.map((r) => r.status).sort((a, b) => a - b), [303, 409]);
+  const latest = templates(store, page, binding)[0]!;
+  assert.equal(latest.revision, 2);
+  assert.equal(latest.name, names[results.findIndex((r) => r.status === 303)]);
+  validateCalendar(store.db.raw);
 });
 
 test('template management rejects unsafe variables, missing translations and withdrawn authority', async (t) => {

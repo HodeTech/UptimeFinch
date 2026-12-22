@@ -123,9 +123,10 @@ export function renderTemplate(
     const text = template.text[locale];
     if (!text) continue;
     const names = keys.map((k) => labels?.[k]?.[locale] ?? catalog.get(k)!).join(', ');
+    if (text.includes('{service}') && !compatibleNoticeText(names)) invalid('templateService');
     const result = text.replace(variables, (_, token: string) => {
       if (token === 'service') return names;
-      if (token === 'next') return time(next, 'next');
+      if (token === 'next') return time(next, 'templateNext');
       return time(start, 'start');
     });
     if (!compatibleNoticeText(result)) invalid('template');

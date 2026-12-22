@@ -7,7 +7,7 @@ import { date } from '../setup.ts';
 import { subscriberBrand } from '../branding/model.ts';
 import { publicLabels } from '../branding/locale-data.ts';
 import { deliveryState } from './bridge.ts';
-import { overlaps, held } from './calendar.ts';
+import { overlaps } from './calendar.ts';
 import { notificationContent } from './notification.ts';
 import { details } from './display.ts';
 import { decisions, timeline } from './engine.ts';
@@ -32,6 +32,7 @@ function words(c: Context) {
 export function status(c: Context, r: Report) {
   return words(c)[r.withdrawn ? 'withdrawn' : (r.draft?.state ?? r.live?.state ?? 'cancelled')];
 }
+export const holdLabel = (c: Context) => t(c)('Automatic transitions paused', 'Otomatik geçişler duraklatıldı');
 function sent(c: Context, e: Entry) {
   const tr = t(c);
   return e.candidate.notify
@@ -80,6 +81,21 @@ export function summary(c: Context, s: Scope, e: Entry) {
   );
 }
 
+function holdGuidance(c: Context, store: Store, r: Report, e: Entry) {
+  const window = e.candidate.interval;
+  if (!window || !r.held) return '';
+  const tr = t(c);
+  const next = store.now < window.begins
+    ? tr(
+        'Check permissions, then reschedule or cancel the work with a fresh review.',
+        'Yetkileri kontrol edip yeni bir incelemeyle bakımı yeniden planlayın veya iptal edin.'
+      )
+    : tr(
+        'Check permissions and submit a new review for the same services and window. Select Page only. Use Work in progress during the window or Awaiting verification after it ends.',
+        'Yetkileri kontrol edin ve aynı hizmetlerle saat aralığını yeniden incelemeye gönderin. Yalnızca sayfa seçeneğini kullanın. Bakım sırasında Bakım sürüyor, bittikten sonra Doğrulama bekleniyor aşamasını seçin.'
+      );
+  return `<p role="alert">${holdLabel(c)}. ${next}</p>`;
+}
 function publication(c: Context, store: Store, s: Scope, r: Report) {
   if (!r.live || r.notice === null) return '';
   const tr = t(c),
@@ -93,9 +109,7 @@ function publication(c: Context, store: Store, s: Scope, r: Report) {
     off: tr('Off', 'Kapalı'),
     finished: tr('Processing finished', 'İşlem tamamlandı'),
   };
-  const hold = held(store, r.page, r.binding, r.report)
-    ? `<p role="alert">${tr('Automatic transitions paused. Check permissions and submit a new review for the same services and window. Select Page only. Use Work in progress during the window or Awaiting verification after it ends.', 'Otomatik geçişler duraklatıldı. Yetkileri kontrol edin ve aynı hizmetlerle saat aralığını yeniden incelemeye gönderin. Yalnızca sayfa seçeneğini kullanın. Bakım sırasında Bakım sürüyor, bittikten sonra Doğrulama bekleniyor aşamasını seçin.')}</p>`
-    : '';
+  const hold = holdGuidance(c, store, r, e);
   const visibility = delivery.visible
     ? tr('Visible since', 'Görünürlük başlangıcı') + ' · ' + date(delivery.visible)
     : tr(
@@ -167,7 +181,10 @@ function differences(c: Context, s: Scope, e: Entry, previous?: Entry) {
   return `<p>${tr('Changed since', 'Değişiklikler')} r${previous.revision} · ${changed.join(', ') || '—'}</p><details><summary>${tr('Compare previous version', 'Önceki sürümü karşılaştır')}</summary>${summary(c, s, previous)}</details>`;
 }
 
-function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confirm: boolean) {
+function checked(f: URLSearchParams | undefined, key: string) {
+  return f?.get(key) === 'on' ? ' checked' : '';
+}
+function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confirm: boolean, retry?: URLSearchParams) {
   const tr = t(c),
     v = e.candidate;
   const brand = subscriberBrand(store, r.page);
@@ -179,20 +196,25 @@ function preview(c: Context, store: Store, s: Scope, r: Report, e: Entry, confir
         .map((x) => translated?.[x.publicKey]?.[l] ?? x.label)
         .join(' · ');
       const service = esc(names);
-      const notification = notificationContent(v, l, names, v.text[l] ?? '');
+      const notification = notificationContent(
+        e.startNotify ? { ...v, stage: 'active', change: 'update' } : v,
+        l,
+        names,
+        v.text[l] ?? ''
+      );
       const title = `<span lang="${l}">${languages[l]}</span>`;
       const content = v.text[l];
       const stage = { ...v, revision: e.revision, at: e.at, begins: v.interval?.begins, ends: v.interval?.ends };
       const heading = `<article><h3>${title} · ${s.s.languages.includes(l) ? tr('Enabled', 'Etkin') : tr('Prepared', 'Hazırlandı')}</h3>`;
       if (!content) return heading + `<p>${tr('Missing translation', 'Eksik çeviri')}</p></article>`;
       const mail = `<details><summary>${tr('Notification preview', 'Bildirim önizlemesi')}</summary><div lang="${l}"><strong>${esc(brand.title)} · ${esc(notification.stage)}</strong><p class="verbatim">${esc(notification.lines.join('\n\n'))}</p><small>${esc(s.r.host)}</small></div></details>`;
-      const review = `<label><input name="review_${l}" type="checkbox" required> ${tr('I reviewed this translation', 'Bu metni kontrol ettim')} · ${title}</label>`;
+      const review = `<label><input name="review_${l}" type="checkbox" required${checked(retry, 'review_' + l)}> ${tr('I reviewed this translation', 'Bu metni kontrol ettim')} · ${title}</label>`;
       return (
         heading +
-        `<section class="page-preview" lang="${l}" data-color="${brand.color}">
+        `<section class="page-preview" lang="${l}" data-color="${esc(brand.color)}">
  <small>${esc(s.r.host)}</small><h4>${esc(brand.title)}</h4>${details(stage, l, store.now, reviewTime)}
  <p>${service}</p><p class="verbatim">${esc(content)}</p></section>
- ${v.notify ? mail : ''}${confirm ? review : ''}</article>`
+ ${v.notify || e.startNotify ? mail : ''}${confirm ? review : ''}</article>`
       );
     })
     .join('');
@@ -261,19 +283,27 @@ function reviewAction(c: Context, store: Store, user: Actor, s: Scope, e: Entry)
   }[step];
   return { own, submit, approve, expired, complete, ready, step, label };
 }
-function reviewWarnings(c: Context, s: Scope, e: Entry) {
+function startReminder(c: Context, e: Entry) {
   const tr = t(c);
-  const reminder = e.candidate.notify
+  if (e.startNotify)
+    return tr(
+      'The approved start notification remains scheduled with its original recipient cutoff.',
+      'Onaylanan başlangıç bildirimi planlı kalır. İlk onaydan sonra katılan aboneler alıcı listesine eklenmez.'
+    );
+  return e.candidate.notify
     ? tr('This also authorizes a start notification.', 'Bu seçim başlangıç bildirimini de onaylar.')
     : tr('This also cancels the start notification.', 'Bu seçim başlangıç bildirimini de iptal eder.');
-  const warning = e.candidate.stage === 'scheduled' && !e.candidate.draftWindow ? `<p>${reminder}</p>` : '';
+}
+function reviewWarnings(c: Context, s: Scope, e: Entry) {
+  const tr = t(c);
+  const warning = e.candidate.stage === 'scheduled' && !e.candidate.draftWindow ? `<p>${startReminder(c, e)}</p>` : '';
   const issues = s.s.languages.filter((l) => e.candidate.text[l] && !compatibleNoticeText(e.candidate.text[l]));
   const guidance = issues.length
     ? `<p>${tr('Status API needs review. Use up to 1,000 plain characters for', 'Durum API’si için en fazla 1.000 karakterlik düz metin kullanın')} · ${issues.map((l) => languages[l]).join(', ')}</p>`
     : '';
   return { warning, guidance };
 }
-export function review(c: Context, store: Store, user: Actor, s: Scope, r: Report, f?: URLSearchParams) {
+export function review(c: Context, store: Store, user: Actor, s: Scope, r: Report, f?: URLSearchParams, retry = false) {
   const tr = t(c),
     e = r.draft;
   const heading = reviewHeader(c, user, s, r, f);
@@ -287,16 +317,18 @@ export function review(c: Context, store: Store, user: Actor, s: Scope, r: Repor
     : '';
   const instructions = reviewInstructions(c, e, r, expired, complete, ready ? label : '');
   const { warning, guidance } = reviewWarnings(c, s, e);
-  const confirm = `<label><input type="checkbox" name="confirm" required> ${tr('I confirm this revision, services and notification choice', 'Bu sürümü, hizmetleri ve bildirim kararını onaylıyorum')} · ${sent(c, e)}</label>`;
+  const previous = f?.get('action') === step ? f : undefined;
+  const attestations = retry ? previous : undefined;
+  const confirm = `<label><input type="checkbox" name="confirm" required${checked(attestations, 'confirm')}> ${tr('I confirm this revision, services and notification choice', 'Bu sürümü, hizmetleri ve bildirim kararını onaylıyorum')} · ${sent(c, e)}</label>`;
   const note = submit
     ? input(
         'note',
         tr('Review note or reason for correction', 'İnceleme notu veya düzeltme gerekçesi'),
-        f?.get('note') ?? '',
+        previous?.get('note') ?? '',
         'maxlength="240"'
       )
     : '';
-  const content = preview(c, store, s, r, e, ready);
+  const content = preview(c, store, s, r, e, ready, attestations);
   const confirmForm = ready
     ? form(c, '/updates', controls(r) + content + note + confirm + button(label, step), user)
     : content;
