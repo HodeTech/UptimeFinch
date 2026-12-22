@@ -12,6 +12,7 @@ interface Restriction {
   binding: number;
   notice: number;
   report: string;
+  workflow: string | null;
   revision: number;
   sequence: number;
   at: number;
@@ -51,16 +52,36 @@ function heads(store: Store, journal: Journal) {
   return { local, head };
 }
 
+// An earlier checkpoint can already contain private translations and votes.
+// Keep a body-free marker even before the first save to fence retried commands.
+function restrictDraft(store: Store, { page, binding, workflow }: Restriction) {
+  const { db } = store;
+  if (!workflow || !db.get('SELECT 1 FROM host_claim WHERE page=? AND binding=?', [page, binding])) return;
+  const key = [page, binding, workflow];
+  check(
+    db.run(
+      `INSERT INTO editorial_report(page,binding,report,withdrawn) VALUES(?,?,?,1)
+       ON CONFLICT(page,binding,report) DO UPDATE SET withdrawn=1,draft=NULL
+       WHERE notice IS NULL AND anchor IS NULL AND live IS NULL`,
+      key
+    ).changes,
+    503
+  );
+  db.run('UPDATE editorial_revision SET entry=NULL WHERE page=? AND binding=? AND report=?', key);
+  db.run("UPDATE editorial_decision SET reason='' WHERE page=? AND binding=? AND report=?", key);
+}
+
 function erase(store: Store, item: Restriction) {
   const { db } = store;
   const { page, binding, notice, at } = item;
-  const entry = db.get<{ report: string; removed: number | null }>(
-    'SELECT report,removed FROM archive_report WHERE page=? AND binding=? AND notice=?',
+  const entry = db.get<{ report: string; removed: number | null; workflow: string | null }>(
+    `SELECT a.report,a.removed,r.report workflow FROM archive_report a
+     LEFT JOIN editorial_report r USING(page,binding,notice) WHERE page=? AND binding=? AND notice=?`,
     [page, binding, notice]
   );
   // The backup may predate the report. A reused identity is ambiguous.
-  if (!entry) return;
-  check(entry.report === item.report, 503);
+  if (!entry) return restrictDraft(store, item);
+  check(entry.report === item.report && entry.workflow === item.workflow, 503);
   if (entry.removed !== null) {
     check(entry.removed === at, 503);
     return;
@@ -144,8 +165,10 @@ export function withdrawReport(
     [page, actor, operation]
   );
   check(command, 409);
-  const target = db.get<Pick<Restriction, 'report' | 'binding' | 'revision' | 'sequence'>>(
-    `SELECT a.report,a.binding,a.revision+1 revision,h.through+1 sequence FROM current_archive a JOIN archive_head h USING(page,binding) WHERE page=? AND notice=?`,
+  const target = db.get<Pick<Restriction, 'report' | 'binding' | 'revision' | 'sequence' | 'workflow'>>(
+    `SELECT a.report,a.binding,a.revision+1 revision,h.through+1 sequence,r.report workflow
+     FROM current_archive a JOIN archive_head h USING(page,binding)
+     LEFT JOIN editorial_report r USING(page,binding,notice) WHERE page=? AND notice=?`,
     [page, notice]
   );
   check(target, 409);
@@ -159,8 +182,8 @@ export function withdrawReport(
     const { local, head } = heads(store, registry);
     check(local.cursor === head.cursor, 503);
     const row = registry.db.get<Restriction>(
-      `INSERT INTO editorial_withdrawal(page,binding,notice,report,revision,sequence,at,actor,operation,digest)
-      VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING *`,
+      `INSERT INTO editorial_withdrawal(page,binding,notice,report,revision,sequence,at,actor,operation,digest,workflow)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING *`,
       [
         page,
         target.binding,
@@ -172,6 +195,7 @@ export function withdrawReport(
         actor,
         operation,
         command.digest,
+        target.workflow,
       ]
     )!;
     erase(store, row);

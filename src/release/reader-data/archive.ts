@@ -155,7 +155,8 @@ export function archive(store: Store, page: string, binding: number, languages: 
       const withheld = JSON.parse(stale) as Language[];
       const copy: PublicReport['translations'] = {};
       for (const l of languages) if (values[l] && !withheld.includes(l)) copy[l] = values[l];
-      return { ...item, keys: JSON.parse(keys), translations: copy };
+      const original = !withheld.length && languages.some((l) => !copy[l]) ? languages.find((l) => copy[l]) : undefined;
+      return { ...item, keys: JSON.parse(keys), translations: copy, ...(original ? { original } : {}) };
     }
   );
   const { through, epoch } = head;
@@ -196,7 +197,8 @@ export function cleanArchive(store: Store) {
         WHERE s.page=a.page AND s.notice=a.notice AND s.isState=1 AND i.binding=a.binding AND v.retiredAt IS NULL
         AND NOT EXISTS(SELECT 1 FROM notice_scope newer WHERE newer.page=s.page AND newer.publicKey=s.publicKey
           AND newer.isState=1 AND newer.notice>s.notice)
-      ) AS open
+      ) OR EXISTS(SELECT 1 FROM editorial_event t JOIN page_identity USING(page,binding)
+        WHERE t.page=a.page AND t.notice=a.notice AND t.head=1 AND t.active=1) AS open
       FROM archive_report a INDEXED BY archive_retention CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
       WHERE a.reviewAt<=? AND a.removed IS NULL AND a.compacted IS NULL
       ORDER BY a.reviewAt LIMIT 100`,

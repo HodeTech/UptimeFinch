@@ -68,7 +68,19 @@ CREATE TRIGGER retain_restriction BEFORE DELETE ON editorial_withdrawal BEGIN SE
 CREATE TRIGGER witness_restriction AFTER INSERT ON editorial_withdrawal BEGIN INSERT INTO progress VALUES(NEW.token); END;
 `,
 };
-export const journalMigrations = [schema, hardening, editorial];
+// A checkpoint may contain a reviewed draft but predate its public anchor.
+// Journal v3 and simple manual notices have no private report identity.
+const workflows = {
+  version: 4,
+  name: 'withdrawn-workflows',
+  sql: `
+ALTER TABLE editorial_withdrawal ADD COLUMN workflow TEXT
+ CHECK(workflow IS NULL OR (length(workflow) BETWEEN 1 AND 64 AND workflow GLOB '[a-z]*'
+ AND workflow NOT GLOB '*[^a-z0-9-]*'));
+CREATE UNIQUE INDEX withdrawn_workflow ON editorial_withdrawal(page,binding,workflow) WHERE workflow IS NOT NULL;
+`,
+};
+export const journalMigrations = [schema, hardening, editorial, workflows];
 export const journalFingerprint = sha256Hex(JSON.stringify(journalMigrations));
 export type Removal = 'unsubscribe' | 'deletion' | 'one-click';
 export function proof(store: Store, action: Removal | 'preferences' | 'confirm', id: string) {
@@ -267,7 +279,7 @@ type Control = {
 export function continuity(store: Store, journal: Journal) {
   journal.current();
   const state = store.db.get<Control>('SELECT * FROM sender_control WHERE id=1');
-  check(state && state.anchor === store.hash('subscriber-journal', journal.anchor), 503);
+  check(state?.anchor === store.hash('subscriber-journal', journal.anchor), 503);
   check(journal.db.get('SELECT 1 FROM suppression_namespace WHERE scope=?', [state.suppression_scope]), 503);
   if (state.witness) check(journal.db.get('SELECT 1 FROM progress WHERE token=?', [state.witness]), 503);
   const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;

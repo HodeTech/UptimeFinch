@@ -5,6 +5,9 @@ import { identity, services } from '../identity.ts';
 import { authorized, getPage } from '../publication.ts';
 import type { Language } from '../public.ts';
 import { available, cancel, guarded, proof, type Journal } from './journal.ts';
+import { subscriberBrand, visibleBrand } from '../branding/model.ts';
+import { publicLabels } from '../branding/locale-data.ts';
+import { releaseHold, replacement } from './languages.ts';
 
 export const origin = 'https://subscribe.uptimefinch.com';
 export interface Choices {
@@ -42,19 +45,48 @@ export interface Preference {
   choices: string;
   at: number;
 }
-export function pageInfo(store: Store, page: string, binding: number) {
+export function activePage(store: Store, page: string, binding: number) {
   const { r, settings, contract } = getPage(store, page);
   const scope = identity(store, page);
   check(contract && contract.until > store.now && authorized(store, r) && scope.binding === binding, 404);
-  return { r, settings, contract, scope, catalog: services(store, page) };
+  return { r, settings, contract, scope };
+}
+export function pageInfo(store: Store, page: string, binding: number) {
+  const { r, settings, contract, scope } = activePage(store, page, binding);
+  const visible = visibleBrand(store, page, binding);
+  // An applied first theme is still private until reader readback.
+  const brand = visible?.brand ?? (r.dirty
+    ? { title: 'UptimeFinch', color: 'forest' as const, hideBadge: false }
+    : subscriberBrand(store, page));
+  const labels = visible || r.dirty ? visible?.labels : publicLabels(store, page, binding);
+  const current = services(store, page);
+  if (!r.dirty) return { r, settings, contract, scope, brand, labels, catalog: current };
+  // Until readback, keep each name paired with its published key. Retirements
+  // take effect immediately, but additions must wait for the same projection.
+  const active = new Set(current.map((s) => s.publicKey));
+  const catalog = visible?.catalog.filter((s) => active.has(s.publicKey)) ?? [];
+  const languages = visible?.languages.filter((l) => settings.languages.includes(l)) ?? [];
+  const primary =
+    languages.find((l) => l === visible?.primary) ??
+    languages.find((l) => l === settings.primary) ??
+    languages[0] ??
+    settings.primary;
+  return { r, settings: { ...settings, primary, languages }, contract, scope, brand, labels, catalog };
 }
 export type PageInfo = ReturnType<typeof pageInfo>;
+export function displayName(info: PageInfo, service: PageInfo['catalog'][number], locale: Language) {
+  return info.labels?.[service.publicKey]?.[locale] ?? service.label;
+}
 export function resolve(store: Store, alias: string, binding: string) {
   const row = store.db.get<{ page: string; binding: number }>('SELECT page,binding FROM page_identity WHERE alias=?', [
     alias,
   ]);
   check(row && String(row.binding) === binding, 404);
-  return pageInfo(store, row.page, row.binding);
+  const info = pageInfo(store, row.page, row.binding);
+  // No common language or service means there is no valid enrollment form.
+  // Independent withdrawal does not depend on the subscription projection.
+  check(info.settings.languages.length && info.catalog.length, 503);
+  return info;
 }
 export function choices(info: PageInfo, f: URLSearchParams): Choices {
   const mode = field(f, 'mode'),
@@ -78,6 +110,10 @@ export function choices(info: PageInfo, f: URLSearchParams): Choices {
     locale,
     policy: '1',
   };
+}
+export function checkConfirmation(info: PageInfo, c: Choices) {
+  check(!info.r.dirty || info.settings.languages.length > 0, 503);
+  check(validChoices(info, c), 410);
 }
 export function validChoices(info: PageInfo, c: Choices) {
   return (
@@ -225,7 +261,8 @@ export function confirm(store: Store, journal: Journal, digest: string, landing?
     const address = store.open('challenge/' + row.id, row.destination);
     const c = JSON.parse(row.choices) as Choices;
     check(!db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [row.page]), 503);
-    check(validChoices(info, c) && qualified(store, address) && !journal.blocked(target(store, address)), 410);
+    checkConfirmation(info, c);
+    check(qualified(store, address) && !journal.blocked(target(store, address)), 410);
     const current = db.get<Member>('SELECT * FROM enrollment WHERE page=? AND lookup=? AND withdrawn IS NULL', [
       row.page,
       row.lookup,
@@ -259,6 +296,7 @@ export function confirm(store: Store, journal: Journal, digest: string, landing?
       db.run('INSERT INTO destination VALUES(?,?)', [generation, store.seal('destination/' + generation, address)]);
     }
     revision(store, info, generation, c, row.submitted);
+    releaseHold(store, generation, info.scope);
     db.run('DELETE FROM challenge WHERE id=?', [row.id]);
     db.run(
       "UPDATE delivery_intent SET state='withheld',reason='confirmed' WHERE challenge=? AND state IN ('pending','leased','held')",
@@ -282,6 +320,7 @@ export function change(store: Store, journal: Journal, digest: string, f: URLSea
     () => {
       const { row, info, latest, c } = managed(store, digest);
       check(field(f, 'version') === String(latest.version), 409);
+      check((f.get('replacement') ?? undefined) === replacement(store, row.generation), 409);
       const next = choices(info, f);
       const expands =
         (!c.all && (next.all || next.keys.some((x) => !c.keys.includes(x)))) ||
@@ -317,6 +356,7 @@ export function change(store: Store, journal: Journal, digest: string, f: URLSea
       }
       invalidate();
       revision(store, info, row.generation, next, store.now);
+      releaseHold(store, row.generation, info.scope);
       return 'updated';
     },
     'preferences'

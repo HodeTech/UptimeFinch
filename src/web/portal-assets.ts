@@ -6,6 +6,7 @@ import type { Hono } from 'hono';
 const packaged = import.meta.packagedPortal === true;
 const resources = {
   'setup.js': ['./setup.js', 'text/javascript; charset=utf-8'],
+  'editorial.js': ['./editorial.js', 'text/javascript; charset=utf-8'],
   'workspace.css': ['./workspace.css', 'text/css; charset=utf-8'],
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],

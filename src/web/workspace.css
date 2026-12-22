@@ -17,11 +17,10 @@
 .live .entry:has([role=img]) svg {background:white}
 .live .entry a,.live .entry summary {font-size:.9rem}
 .live .entry .tag {margin-right:.6rem}
-.live .entry details {border-top:var(--rule);padding-top:.75rem}
+.live .entry details {border-top:var(--rule);padding-top:.75rem;margin-bottom:0}
 .live .entry h1 {font-size:clamp(2.1rem,3vw,2.8rem)}
 .live .entry .eyebrow {margin-block:1rem .6rem}
 .live .entry form + a {font-weight:580}
-.live .entry details {margin-bottom:0}
 .live .entry input[inputmode] {font-size:1.2rem;font-weight:600}
 .live .entry:has([role=img]) {display:block;max-width:32rem;margin:auto}
 .live .entry:has([role=img])::after {content:none}
@@ -243,3 +242,28 @@
 
 .live #field-error {border-inline-start:.25rem solid currentColor;padding-inline-start:.75rem;font-weight:600}
 .live [aria-invalid=true] {outline:2px dashed currentColor;outline-offset:.15rem}
+
+.live .brand-service {display:grid;grid-template-columns:minmax(0,1fr) minmax(5rem,auto) minmax(0,1.4fr);align-items:center;gap:.8rem;padding-block:.7rem;border-top:var(--rule)}
+.live .brand-service input[type=number] {width:5rem}
+.live input[type=file] {max-width:100%;min-width:0;overflow:hidden}
+.live .brand-service label {margin-block:0;min-width:0}
+@media(max-width:48rem){
+ .live .brand-service {grid-template-columns:minmax(0,1fr) minmax(5rem,auto)}
+ .live .brand-service label:last-child {grid-column:1/-1}
+}
+
+/* Editorial workspace. Keep long translations and native date pickers within narrow screens. */
+.live .editorial-snippet {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.live #draft :is(input,textarea,select) {min-width:0}
+.live #draft .language-set {margin-top:1.5rem}
+.live #draft [type=datetime-local] {min-height:3rem;appearance:none}
+.live #autosave {font-size:.92rem;color:var(--primary)}
+.live .page-preview .stage {border-inline-start:.2rem solid var(--line);padding-inline-start:.85rem}
+.live .page-preview h4 {margin:.4rem 0 1rem;font-size:1.25rem}
+.live main:has(#draft) .grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+.live main:has(#draft) .grid label {margin-block:.6rem}
+@media(max-width:38rem) {
+ .live #draft fieldset:not(.language-set) {padding:.6rem .7rem}
+ .live #draft legend {max-width:100%}
+ .live main:has(#new-incident) .workspace-tabs a {flex-basis:100%}
+}

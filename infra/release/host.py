@@ -44,7 +44,8 @@ def verify_bundle(root):
     # Compare the entire installed tree to the inventory-pinned manifest.
     # Reject links before following subdirectories or opening executable files.
     lines = []
-    required = {"validate.mjs", "writer.mjs", "reader.mjs", "withdrawal.mjs", "REVISION", "SCHEMA", "JOURNAL"}
+    required = {"validate.mjs", "writer.mjs", "reader.mjs", "withdrawal.mjs", "logo-worker.mjs",
+                "REVISION", "SCHEMA", "JOURNAL"}
     for base, dirs, names in os.walk(root, onerror=raise_io):
         directory = Path(base)
         for folder in dirs:

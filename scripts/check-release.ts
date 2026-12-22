@@ -20,6 +20,7 @@ import { portals } from '../src/release/app.ts';
 import { Store, origins, type Surface } from '../src/release/core.ts';
 import { randomToken, generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { deliver } from '../src/release/mail.ts';
+import { checkAutosave } from './check-autosave.ts';
 
 const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome';
 accessSync(executablePath, constants.X_OK);
@@ -69,21 +70,30 @@ try {
     headless: true,
     args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
   });
-  const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
+  const page=await context.newPage();
   page.setDefaultTimeout(4500);
   const bad: (number | string)[] = [];
   let destination = '';
-  await page.route('**/*', async (route) => {
+  function readerClient(current: typeof page) {
+    const width = current.viewportSize()?.width;
+    if (current !== page) return width === 320 ? '198.51.100.2' : '203.0.113.3';
+    if (width === 320) return '192.0.2.2';
+    return width === 1280 ? '192.0.2.3' : '192.0.2.1';
+  }
+  await page.context().route('**/*', async (route) => {
     const req = route.request(),
       u = new URL(req.url());
     const surface = (Object.keys(origins) as Surface[]).find((k) => origins[k] === u.origin);
     if (u.origin === 'https://status.example.com') {
-      const response = await status.request(u.href);
+      // Each device has its own synthetic client budget. Exercise the real reader limits.
+      const client = readerClient(req.frame().page());
+      const response = await status.request(u.href,{headers:{'x-real-ip':client}});
       if (!response.ok) bad.push(response.status);
       return route.fulfill({
         status: response.status,
         headers: Object.fromEntries(response.headers),
-        body: await response.text(),
+        body: Buffer.from(await response.arrayBuffer()),
       });
     }
     if (!surface && u.origin !== subscriberOrigin) {
@@ -99,7 +109,7 @@ try {
     const res = await (surface ? apps[surface] : visitor).request(u.href, {
       method: req.method(),
       headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
-      body: req.postData(),
+      body: req.postDataBuffer() ?? undefined,
     });
     if (res.status >= 400) bad.push(res.status);
     const headers = Object.fromEntries(res.headers);
@@ -180,6 +190,15 @@ try {
     await page.evaluate("document.documentElement.style.fontSize=''");
     await page.setViewportSize(previous);
   };
+  const submitted = async () => {
+    if (destination) {
+      const next = destination;
+      destination = '';
+      await page.goto(next);
+    }
+    assert.deepEqual(bad, []);
+    await layout();
+  };
   const submit = async (path: string, action = '') => {
     await Promise.all([
       page.waitForNavigation(),
@@ -188,13 +207,7 @@ try {
         .first()
         .click(),
     ]);
-    if (destination) {
-      const next = destination;
-      destination = '';
-      await page.goto(next);
-    }
-    assert.deepEqual(bad, []);
-    await layout();
+    await submitted();
   };
   const originalViewport = page.viewportSize()!;
   assert.equal(files.length, 18); // Six destinations and three invitation variants per locale.
@@ -206,7 +219,7 @@ try {
       if (file === 'index.html' || file === 'tr.html') {
         const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
         const downloads = await page.evaluate<string[]>(
-          "performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\\.webp$/.test(name))"
+          String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\.webp$/.test(name))`
         );
         assert.deepEqual(downloads, [origins.site + '/assets/' + image]);
       }
@@ -565,18 +578,104 @@ try {
         await capture(tab);
         await accessibility();
         if (tab === 'design') {
+          const design=page.url();
+          await page.click('a[href^="/languages?id="]');
           for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
+          await submit('/languages','options');
           assert.equal(await page.locator('select[name=primary] option').count(), 5);
-          await submit('/manage', 'settings');
+          for (const language of ['en', 'fr', 'es']) await page.check('[name=share_' + language + ']');
+          await submit('/languages','draft');
+          for (const language of ['en','tr','de','fr','es']) await page.check('[name=review_' + language + ']');
+          await submit('/languages','apply');
+          await page.goto(design);
         }
         await layout();
         await accessibility();
       }
+      for(const locale of ['en','tr']){
+        for(const route of ['/languages','/brand']){
+          await page.goto(origins.management+route+'?id='+activePage+'&lang='+locale);
+          await layout();await accessibility();await enlarged();
+        }
+      }
+      await page.locator('[name=logo]').setInputFiles({
+        name:'example.png',mimeType:'image/png',
+        buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+      });
+      await page.fill('[name=alt]','Example emblem');
+      await page.locator('[name^=group_]').first().fill('Cloud');
+      await submit('/brand/upload','preview');
+      await accessibility();
+      const view=page.url();
+      await page.emulateMedia({reducedMotion:'reduce'});
+      for(const width of [320,1360]){
+        await page.goto(view);
+        await page.locator('a[href*="width='+width+'"]').first().click();
+        const frame=page.frameLocator('iframe');
+        await frame.locator('main').waitFor();
+        assert.equal(await frame.locator('img').first().evaluate(async (image:{decode():Promise<void>;naturalWidth:number})=>{await image.decode();return image.naturalWidth>0;}),true);
+        assert.equal(await frame.locator('html').evaluate((e:{scrollWidth:number;clientWidth:number})=>e.scrollWidth<=e.clientWidth+1),true);
+      }
+      await page.goto(view);
+      await page.check('[name=confirm]');
+      await submit('/brand','apply');
+      for (const locale of ['en','tr']) {
+        for (const route of ['/templates','/updates']) {
+          await page.goto(origins.management+route+'?id='+activePage+'&lang='+locale);
+          await layout();
+          await accessibility();
+          await enlarged();
+          if (route === '/templates') {
+            await page.fill('#template-editor [name=name]', 'Example ' + locale);
+            for (const field of await page.locator('#template-editor textarea').all()) await field.fill('Example message');
+            await page.check('#template-editor [name=review]');
+            await Promise.all([page.waitForNavigation(), page.press('#template-editor [name=name]', 'Enter')]);
+            await submitted();
+            assert.equal(new URL(page.url()).searchParams.get('receipt'), '1');
+            assert.equal(await page.locator('html').getAttribute('lang'), locale);
+          }
+        }
+        await page.click('#new-maintenance');
+        await page.locator('#draft input[name=zone]').fill('Europe/Istanbul');
+        await layout();
+        await accessibility();
+        await enlarged();
+      }
+      await checkAutosave(page, origins.management+'/updates?id='+activePage+'&lang=en&new=incident');
+      await page.goto(origins.management+'/updates?id='+activePage+'&lang=tr&new=incident');
+      for (const checkbox of await page.locator('#draft [name=keys]').all()) await checkbox.check();
+      await page.fill('#draft [name=next]', new Date(store.now+3600000).toISOString().slice(0,16));
+      for (const l of ['tr','en','de','fr','es']) await page.fill('#draft textarea[name='+l+']','Example '+l);
+      await submit('/updates','save');
+      await accessibility();
+      await enlarged();
+      const review = page.locator('form:has(button[value=submit])');
+      assert.equal(await review.locator('[name^=review_]').count(),5);
+      for (const checkbox of await review.locator('input[type=checkbox]').all()) await checkbox.check();
+      await submit('/updates','submit');
+      await accessibility();
       await submit('/logout');
       load(store,[bucket(registration,slot,19,1)]);
       assert.equal(evaluateOne(store),'observed');
       assert.ok(publishOne(store, dir));
       fixtureTime=undefined;
+      const plain=await page.context().newPage();
+      const client=await page.context().newCDPSession(plain);
+      await client.send('Emulation.setScriptExecutionDisabled',{value:true});
+      for(const width of [320,1360]){
+        await plain.setViewportSize({width,height:900});
+        for(const code of ['en','tr','de','fr','es']){
+          await plain.goto('https://status.example.com/?lang='+code);
+          assert.equal(await plain.locator('img[alt="Example emblem"]').count(),1);
+          await plain.locator('header a[href^="/history"]').click({timeout:3000});
+          await plain.waitForURL(u=>u.pathname==='/history',{timeout:3000});
+          assert.deepEqual(bad,[]);
+          assert.equal(await plain.locator('html').getAttribute('lang'),code);
+          assert.equal(await plain.locator('img[alt="Example emblem"]').count(),1);
+        }
+      }
+      await plain.close();
+      assert.deepEqual(bad,[]);
       await page.goto('https://status.example.com/?lang=es');
       await layout();
       await capture('public');

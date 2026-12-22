@@ -23,12 +23,21 @@ def copy_and_verify(source, dest):
     authority = dest.execute("SELECT id,length(stamp) FROM authority").fetchall()
     if baseline != [("finch-release",)] or authority != [(1,64)]:
         raise ValueError("Unrecognized production authority")
+    verify_schema(dest)
+    if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("Snapshot integrity check failed")
+    if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise ValueError("Snapshot references failed")
+
+
+def verify_schema(dest):
     required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
     required.update({"challenges","budget","members","notices","promotions","approvals","trial_history"})
     migrations = dest.execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
-                (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity")]
+                (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
+                (12, "publication-recovery")]
     if len(migrations) < 3 or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -47,15 +56,21 @@ def copy_and_verify(source, dest):
         required.update({"archive_report", "archive_state", "archive_head", "archive_sync", "publication_fence", "reader_generation"})
     if len(migrations) >= 9:
         required.update({"monitoring_attempt", "case_link", "source_version"})
+    if len(migrations) >= 10:
+        required.update({"brand_asset", "brand_revision", "brand_preview", "brand_receipt", "brand_visible", "page_locale", "locale_receipt", "locale_hold"})
+    if len(migrations) >= 11:
+        required.update({"editorial_event", "editorial_preference", "editorial_readback", "editorial_report", "editorial_revision", "editorial_decision",
+                         "editorial_receipt", "editorial_attempt", "editorial_grant", "editorial_template",
+                         "template_receipt", "maintenance_job"})
+    if len(migrations) >= 12:
+        required.update({"editorial_retirement", "editorial_private"})
+        if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
+            raise ValueError("Missing locale recovery state")
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables:
         raise ValueError("Database is under recovery hold")
     if not required.issubset(tables):
         raise ValueError("Missing production tables")
-    if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-        raise ValueError("Snapshot integrity check failed")
-    if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise ValueError("Snapshot references failed")
 
 
 # Publish only after closing the validated copy. A failed or interrupted attempt

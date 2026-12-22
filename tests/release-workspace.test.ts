@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
 import { seedMonitor } from './support/monitors.ts';
-import { synchronize } from '../src/release/identity.ts';
+import { identity, services, synchronize } from '../src/release/identity.ts';
 import { bucket, gateway, load, traffic, vote } from './release-evaluate-fixture.ts';
 import { cleanHistory, evaluateOne, validateEvaluation } from '../src/release/monitoring/evaluate.ts';
 import { currentTarget } from '../src/release/monitoring/sources-policy.ts';
@@ -67,6 +67,35 @@ async function workspace(t: TestContext) {
     return id;
   };
   return { ...env, owner, reviewer, operator, db, apply, approve, activate, marker };
+}
+async function reviewLanguages(owner: Awaited<ReturnType<typeof workspace>>['owner'], id: string, enabled: string[]) {
+  const screen = async () => (await owner.get('/languages?id=' + id)).text();
+  const base = (html: string) => ({
+    id,
+    claim: get(html, 'claim'),
+    expectedRevision: get(html, 'expectedRevision'),
+    operation: get(html, 'operation'),
+  });
+  const flags = (prefix: string) => Object.fromEntries(enabled.map((l) => [prefix + l, 'on']));
+  assert.equal(
+    (await owner.post('/languages', {
+      ...base(await screen()),
+      action: 'draft',
+      primary: 'en',
+      ...flags('show_'),
+      ...flags('share_'),
+    })).status,
+    303
+  );
+  return async () => {
+    const html = await screen();
+    return owner.post('/languages', {
+      ...base(html),
+      action: 'apply',
+      preview: get(html, 'preview'),
+      ...flags('review_'),
+    });
+  };
 }
 test('strict setup, independent review, revalidation and platform terms survive changes of account', async (t) => {
   const { owner, reviewer, apply, approve, db, store, signIn } = await workspace(t);
@@ -282,12 +311,18 @@ test('permission checks, complete visible languages, atomic publication and inde
     show_fr: 'on',
     show_es: 'on',
   };
-  assert.equal((await post('3', 'settings', changes)).status, 422);
+  const denied = await post('3', 'settings', changes);
+  assert.equal(denied.status, 422);
+  assert.match(await denied.text(), /Deutsch · Update #1 · v1 · API · Missing translation/u);
+  const approveLanguages = await reviewLanguages(owner, id, locales);
+  assert.equal((await approveLanguages()).status, 422);
   assert.equal(
     (await post('3', 'correct', { ...item, notice: '1', text_de: 'Störung', text_es: 'Interrupción' })).status,
     303
   );
-  assert.equal((await post('4', 'settings', { ...changes, version: '4' })).status, 303);
+  assert.equal((await post('4', 'settings', { ...changes, version: '4' })).status, 422);
+  assert.equal((await approveLanguages()).status, 303);
+  assert.equal((await read.request(url)).status, 200);
   assert.equal((await post('5', 'member', { email: 'other@one.test', role: 'viewer' })).status, 303);
   assert.equal((await other.post('/manage', { id, version: '6', action: 'publish', ...item })).status, 403);
   assert.equal((await other.get('/page?id=' + id + '&tab=term')).status, 403);
@@ -668,20 +703,12 @@ test('private translations survive a correction but cannot go live without confi
   assert.equal(missing.status, 422);
   assert.match(await missing.text(), /name="confirm_tr"[^>]*aria-invalid="true"/u);
   assert.equal((await post('3', { ...change, confirm_tr: 'on' })).status, 303);
-  const enable = {
-    ...setup,
-    id,
-    version: '4',
-    action: 'settings',
-    languages: '',
-    services: 'API\nWeb',
-    show_de: 'on',
-    show_tr: 'on',
-    show_en: 'on',
-  };
-  assert.equal((await post('4', enable)).status, 422);
+  const approveLanguages = await reviewLanguages(owner, id, ['en', 'tr', 'de']);
+  const stale = await approveLanguages();
+  assert.equal(stale.status, 422);
+  assert.match(await stale.text(), /Deutsch · Update #1 · v2 · API · Review after correction/u);
   assert.equal((await post('4', { ...change, confirm_de: 'on' })).status, 303);
-  assert.equal((await post('5', { ...enable, version: '5' })).status, 303);
+  assert.equal((await approveLanguages()).status, 303);
 });
 
 test('A second reviewer must see the current vote before completing a decision', async (t) => {
@@ -896,4 +923,58 @@ test('a stale application keeps the proposed JSON and requires a new preview', a
   assert.match(html, /Current application[\s\S]*Preserved draft/u);
   assert.equal(get(html, 'version'), '2');
   assert.equal(db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [id])!.version, 2);
+});
+
+test('Active settings preserve branded identity and order while allowing service additions and retirements', async (t) => {
+  const { activate, owner, store, db } = await workspace(t);
+  const id = await activate();
+  const catalog = services(store, id);
+  const theme = {
+    mode: 'shared',
+    title: setup.title,
+    plan: setup.plan,
+    order: catalog.map((x) => x.publicKey),
+    groups: {},
+    asset: null,
+    alt: '',
+    hideBadge: false,
+    color: setup.color,
+  };
+  db.run("INSERT INTO brand_revision VALUES('example.com',?,?,1,?,NULL,?)", [
+    owner.principal,
+    identity(store, id).binding,
+    JSON.stringify(theme),
+    store.now,
+  ]);
+  const edit = (fields: Record<string, string>) =>
+    owner.post('/manage', {
+      id,
+      action: 'settings',
+      title: setup.title,
+      color: setup.color,
+      host: setup.host,
+      plan: setup.plan,
+      primary: setup.primary,
+      show_en: 'on',
+      show_tr: 'on',
+      services: 'API\nWeb',
+      version: String(getPage(store, id).r.version),
+      ...fields,
+    });
+  const design = await (await owner.get('/page?id=' + id + '&tab=design')).text();
+  assert.match(design, /type="hidden" name="title" value="Acme"/u);
+  const attempts: Record<string, string>[] = [{ title: 'Different' }, { color: 'ocean' }, { services: 'Web\nAPI\nMail' }];
+  for (const changes of attempts) {
+    const result = await edit(changes);
+    assert.equal(result.status, 422);
+    const retry = await result.text();
+    assert.match(retry, /Use Branding to change/u);
+    assert.match(retry, /\/brand\?id=/u);
+    assert.equal(get(retry, 'title'), setup.title);
+    assert.equal(get(retry, 'color'), setup.color);
+  }
+  assert.deepEqual(services(store, id), catalog);
+  assert.equal((await edit({ services: 'API\nWeb\nMail' })).status, 303);
+  assert.equal((await edit({ services: 'Web\nMail' })).status, 303);
+  assert.deepEqual(services(store, id)[0], catalog[1]);
 });

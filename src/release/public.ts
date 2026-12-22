@@ -1,4 +1,9 @@
 import { preferredLanguage } from '../lib/language.ts';
+import { details, plannedLabel, windowStatus, validStage, type Edition } from './editorial/display.ts';
+import { threadTarget } from './reader-data/history-query.ts';
+import { readThread } from './editorial/timeline.ts';
+import { readVariant } from './branding/variant.ts';
+import { serviceLabel, serviceList } from './reader-data/display.ts';
 import { copy } from './reader-data/history-copy.ts';
 import { api, apiError, matchesValidator } from './reader-data/api.ts';
 import { readBudget } from './reader-data/budget.ts';
@@ -33,6 +38,7 @@ export interface Setup {
   color: keyof typeof colors;
 }
 export interface Notice {
+  story?: import('./editorial/display.ts').Stage;
   report?: string;
   event?: string;
   revision?: number;
@@ -49,6 +55,8 @@ export interface Notice {
 }
 export interface Snapshot {
   data?: import('./reader-data/types.ts').ReaderData;
+  brand?: { logo?: string; alt: string; hideBadge: boolean; ordered?: boolean; groups: Record<string, string> };
+  labels?: Record<string, Partial<Record<Language, string>>>;
   subscribe?: boolean;
   page?: string;
   binding?: number;
@@ -251,7 +259,8 @@ const readerCss = `
  header{border-bottom:1px solid #dce4de}
  .wrap,nav,.heading,.meta,.line,.range,footer,.summary,.legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem 1rem}
  .wrap{padding:.85rem 0}
- .identity{display:flex;align-items:center;gap:.65rem;font-weight:700;letter-spacing:-.025em}
+ .identity{display:flex;align-items:center;gap:.65rem;font-weight:700;letter-spacing:-.025em;max-width:100%}
+ .identity img{flex:none;object-fit:contain}
  .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:3px;width:1.7rem;height:1.7rem;background:var(--accent);border-radius:.45rem}
  .mark i{width:2px;height:.57rem;background:white;border-radius:4px}
  .mark i:nth-child(2){height:1rem}.mark i:last-child{height:.76rem}
@@ -263,10 +272,10 @@ const readerCss = `
  nav a:hover,nav a[aria-current]{background:#e6eee8;box-shadow:inset 0 -2px var(--accent)}
  nav a[aria-current]{font-weight:680}
  .code{display:none}
- h1,h2,h3,p,ul{margin:0}
+ h1,h2,h3,h4,p,ul{margin:0}
  h1{font-size:clamp(1.86rem,3.7vw,2.76rem);line-height:1.12;letter-spacing:-.055em}
- h2,h3{font-size:1.2rem;line-height:1.35;letter-spacing:-.026em}
- h3{font-size:1.04rem}
+ h2,h3,h4{font-size:1.2rem;line-height:1.35;letter-spacing:-.026em}
+ h3,h4{font-size:1.04rem}
  main{padding-top:clamp(1.75rem,4vw,3.25rem)}
  .summary,.sheet,article{background:white;border:1px solid #dce4de;border-radius:.8rem;padding:clamp(1rem,2.5vw,1.55rem);box-shadow:0 2px 3px #142f2b03}
  .summary{margin-top:1.3rem;background:var(--wash,#eef2ef);border-color:var(--edge,#dae3de)}
@@ -281,6 +290,7 @@ const readerCss = `
  li+li{border-top:1px solid #dfe6e1;margin-top:1.18rem;padding-top:1.16rem}
  .line>span:first-child{flex:1 1 8rem}
  .line time{display:block;margin-top:.13rem}
+ .line .service-reports{display:block;width:fit-content;padding:.3rem 0;font-size:.88rem;text-decoration:underline}
  .line a{text-decoration:none}
  .line a:hover{text-decoration:underline}
  .kind{display:inline-flex;align-items:center;gap:.4rem;font-size:.84rem;font-weight:620;color:var(--ink,#44534e);background:var(--wash,#eff2f0);padding:.2rem .65rem;border-radius:2rem}
@@ -304,12 +314,18 @@ const readerCss = `
  .calendar{margin-top:.3rem}
  .calendar a{display:block;border-top:1px solid #e3e9e5;padding:.6rem 0;text-decoration:none}
  .calendar a:hover{text-decoration:underline}
+ .stage{display:grid;gap:.4rem;padding-block:.7rem;line-height:1.5;font-size:.93rem}
+ .timeline{padding-inline-start:1.65rem}.timeline li{background:white;border-left:3px solid var(--accent);padding:.55rem 1rem;margin-bottom:.9rem;line-height:1.55}.timeline p{white-space:pre-wrap}
  article{scroll-margin:1rem;margin-bottom:.8rem;border-left:3px solid var(--tone)}
  article:target{outline:2px solid var(--accent);outline-offset:2px}
  .meta{margin-bottom:.65rem}
  article>small{display:block;margin-top:1rem;padding-top:.75rem;border-top:1px solid #e3e9e5}
  article p{white-space:pre-wrap;line-height:1.64;max-width:74ch}
+ .sheet h3.group{margin-bottom:.9rem;color:var(--accent)}
+ .sheet ul+h3.group{margin-top:1.8rem;border-top:1px solid #dfe6e1;padding-top:1.2rem}
+ .sheet ul+ul{margin-top:1.5rem}
  footer{padding:2.3rem 0}
+ footer a,article>small a{display:inline-block;padding-block:.4rem}
  @media(max-width:40rem){.code{display:inline}.name{display:none}.wrap{gap:.35rem}nav{justify-content:start}nav a{padding:.55rem .45rem}.range,li time{font-size:.76rem}.days i{height:1.1rem}.line{gap:.45rem}.kind{font-size:.8rem}.wrap nav:last-of-type:not(:first-of-type){gap:0}.wrap a[hreflang]{padding:.5rem .47rem;font-size:.81rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}}
 `;
 const day = 86400000;
@@ -339,15 +355,32 @@ function activityKey(l: Language, measured: boolean) {
     <div class="legend">${kinds.map((kind, i) => `<span class="kind ${kind}">${words[l][4 + i]}</span>`).join('')}<span class="kind">${headings[l][7]}</span></div>
     <small>${measured ? { en: 'These bars mark published reports only.', tr: 'Bu şeritler yalnızca yayımlanan duyuruları gösterir.', de: 'Diese Balken zeigen nur veröffentlichte Meldungen.', fr: 'Ces barres indiquent uniquement les publications.', es: 'Estas barras muestran solo avisos publicados.' }[l] : activity[l][1]}</small></details>`;
 }
-function groupReports(s: Snapshot) {
+const reportedAt = (n: Notice) => n.story?.at ?? n.at;
+const newest = (a: Notice, b: Notice) => reportedAt(b) - reportedAt(a);
+function hasPriority(n: Notice, label: string, prior?: Notice) {
+  if (n.story?.stage === 'scheduled' || n.kind === 'notice') return false;
+  if (n.current && !n.current.includes(label)) return false;
+  return !prior || (!!n.current && kinds.indexOf(n.kind) < kinds.indexOf(prior.kind));
+}
+function reportsByService(s: Snapshot) {
   const latest = new Map<string, Notice>();
   const entries = new Map<string, Notice[]>();
   for (const n of s.items) {
     for (const label of n.affected ?? [n.service]) {
-      if (n.kind !== 'notice' && (!n.current || n.current.includes(label)) && !latest.has(label)) latest.set(label, n);
+      if (hasPriority(n, label, latest.get(label))) latest.set(label, n);
       if (!entries.has(label)) entries.set(label, []);
       entries.get(label)!.push(n);
     }
+  }
+  return { entries, latest };
+}
+function groupReports(s: Snapshot) {
+  const { entries, latest } = reportsByService(s);
+  // A resolved report is a useful fallback, never a barrier to a concurrent incident.
+  for (const [label, reports] of entries) {
+    if (latest.has(label)) continue;
+    const closed = reports.filter((n) => n.story?.stage === 'resolved').sort(newest)[0];
+    if (closed) latest.set(label, closed);
   }
   const priority = (name: string) => kinds.indexOf(latest.get(name)?.kind ?? 'notice');
   const ordered = s.services.toSorted(
@@ -355,15 +388,17 @@ function groupReports(s: Snapshot) {
   );
   const active = latest.get(ordered[0]!);
   const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
-  const first = lead ?? s.items[0];
+  const first = lead ?? s.items.filter((n) => n.story?.stage !== 'scheduled').sort(newest)[0] ?? s.items[0];
   const affected = ordered.filter((name) => priority(name) < 2 && latest.get(name) !== lead);
   return { ordered, latest, entries, lead, first, affected };
 }
-function reportSummary(first: Notice | undefined, lead: Notice | undefined, name: string, l: Language) {
+function reportSummary(first: Notice | undefined, lead: Notice | undefined, name: string, l: Language, now: number) {
   const h = headings[l],
     w = words[l];
+  if (first?.story?.stage === 'scheduled') return windowStatus(first.story, l, now) + ' · ' + esc(name);
+  if (lead?.story?.ends && lead.story.ends <= now) return windowStatus(lead.story, l, now) + ' · ' + esc(name);
   if (lead) return h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(name);
-  if (first) return h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)];
+  if (first) return h[5] + ' · ' + esc(name) + ' · ' + w[4 + kinds.indexOf(first.kind)];
   return w[2];
 }
 function countLabel(l: Language, n: number, other: boolean) {
@@ -382,63 +417,124 @@ function manualContext(l: Language, measured: boolean) {
   const hint = measured ? '' : '<small class="context">' + description[l][0] + '</small>';
   return hint + activityKey(l, measured);
 }
-function renderReports(s: Snapshot, l: Language, monitored: string) {
+function upcomingWindow(n: Notice, now: number) {
+  return n.story?.stage === 'scheduled' && n.story.begins !== undefined && n.story.begins > now;
+}
+function reportSections(
+  s: Snapshot,
+  l: Language,
+  now: number,
+  lead: Notice | undefined,
+  others: string,
+  report: (n: Notice) => string
+) {
+  const upcoming = s.items
+    .filter((n) => upcomingWindow(n, now))
+    .sort((a, b) => a.story!.begins! - b.story!.begins!);
+  const planned = upcoming.length
+    ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
+    : '';
+  const current = s.items.filter((n) => n !== lead && n.story && n.story.stage !== 'scheduled' && n.current?.length);
+  const remaining = s.items.filter((n) => n !== lead && !upcoming.includes(n) && !current.includes(n));
+  const w = words[l];
+  const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
+  const heading = `<h2 class="heading" id="updates">${w[1]}</h2>`;
+  const highlight = lead ? heading + others + report(lead) : '';
+  const currentHeading = current.length && !lead && !remaining.length ? heading : '';
+  const updateSection = lead ? 'history' : 'updates';
+  const updateTitle = lead ? description[l][2] : w[1];
+  const previous = remaining.length
+    ? `<h2 class="heading" id="${updateSection}">${updateTitle}</h2>${remaining.map(report).join('')}`
+    : '';
+  return { planned, previous, more, updates: highlight + currentHeading + current.map(report).join('') };
+}
+function renderReports(s: Snapshot, l: Language, monitored: string, now: number) {
   const w = words[l],
     h = headings[l],
     date = dates.get(l)!.format;
   const tag = (n: Notice) => `<span class="kind ${n.kind}">${w[4 + kinds.indexOf(n.kind)]}</span>`;
   const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${date(at)} UTC</time>`;
   const measured = !!s.data?.components.some((component) => component.monitoringSince !== undefined);
+  const components = new Map(s.data?.components.map((c) => [c.label, c]));
+  const display = (name: string) => {
+    const service = components.get(name);
+    return service ? serviceLabel(s, service, l) : name;
+  };
+  const text = copy(l);
   const { ordered, latest, entries, lead, first, affected } = groupReports(s);
   const counted = (n: number, other: boolean) => countLabel(l, n, other);
   const extraLinks = affected
     .map((name) => {
       const n = latest.get(name)!;
-      return `<a href="#n-${n.id}">${esc(name)} · ${tag(n)}</a>`;
+      return `<a href="#n-${n.id}">${esc(display(name))} · ${tag(n)}</a>`;
     })
     .join('');
   const others = affected.length
     ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${extraLinks}</details>`
     : '';
-  const summary = reportSummary(first, lead, ordered[0]!, l);
-  const services = ordered
-    .map((name) => {
-      const last = latest.get(name);
-      const status = last
-        ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
-        : `<span class="kind">${w[3]}</span>`;
-      const rows = entries.get(name) ?? [];
-      const links = rows.map(
-        (n, i) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC · #${rows.length - i}</a>`
-      );
-      const detail = rows.length
-        ? `<details class="calendar"><summary aria-label="${counted(rows.length, false)} · ${esc(name)}">${counted(rows.length, false)}</summary>${links.join('')}</details>`
+  const summary = reportSummary(first, lead, display(lead ? ordered[0]! : (first?.service ?? '')), l, now);
+  const services = (s.brand?.ordered ? s.services : ordered).map((label) => {
+    const last = latest.get(label);
+    const name = display(label);
+    const key = components.get(label)?.key;
+    const historyLink = key
+      ? `<a class="service-reports" href="/history?lang=${l}&amp;service=${key}&amp;view=reports#reports" aria-label="${text.reports} · ${esc(name)}">${text.reports} →</a>`
+      : '';
+    const status = last
+      ? `<a href="#n-${last.id}" aria-label="${activity[l][2]} · ${esc(name)} · ${w[4 + kinds.indexOf(last.kind)]}">${tag(last)}</a>`
+      : `<span class="kind">${w[3]}</span>`;
+    const rows = entries.get(label) ?? [];
+    const links = rows.map(
+      (n, i) => `<a href="#n-${n.id}">${tag(n)} ${esc(name)} · ${date(n.at)} UTC · #${rows.length - i}</a>`
+    );
+    const detail = rows.length
+      ? `<details class="calendar"><summary aria-label="${counted(rows.length, false)} · ${esc(name)}">${counted(rows.length, false)}</summary>${links.join('')}</details>`
+      : '';
+    return {
+      group: key ? s.brand?.groups[key] : undefined,
+      html: `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(reportedAt(last)) : ''}${historyLink}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`,
+    };
+  });
+  const archived = new Set(s.data?.reports.map((r) => r.id));
+  const report = (n: Notice) => {
+    const names =
+      n === lead && !n.story ? ordered.filter((name) => latest.get(name) === lead) : (n.affected ?? [n.service]);
+    const open = n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance');
+    const link =
+      n.report && s.data && (archived.has(n.report) || open || n.story)
+        ? ` · <a href="/history?lang=${l}&amp;report=${esc(n.report)}">${text.permalink}</a>`
         : '';
-      return `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(last.at) : ''}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`;
-    })
-    .join('');
-  const report = (
-    n: Notice
-  ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n === lead ? ordered.filter((name) => latest.get(name) === lead).join(' · ') : (n.affected?.join(' · ') ?? n.service))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
-    <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
-  const remaining = s.items.filter((n) => n !== lead);
-  const published = first?.at;
+    return `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(names.map(display).join(' · '))}</h3>${tag(n)}</div>${n.story ? details(n.story, l, now, time) : ''}<p>${esc(n.translations[l]!)}</p>
+      <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}${link}</small></article>`;
+  };
+  const { planned, previous, more, updates } = reportSections(s, l, now, lead, others, report);
+  const published = first && reportedAt(first);
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
-  const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
-  const highlight = lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${others}${report(lead)}` : '';
-  const updateSection = lead ? 'history' : 'updates';
-  const updateTitle = lead ? description[l][2] : w[1];
-  const previous = remaining.length
-    ? `<h2 class="heading" id="${updateSection}">${updateTitle}</h2>${remaining.map(report).join('')}`
-    : '';
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
-    ${highlight}
-    ${monitored}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet"><ul>${services}</ul></div></section>
+    ${updates}
+    ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
 }
+function identityMark(s: Snapshot) {
+  if (!s.brand?.logo) return '<span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>';
+  const alt = s.brand.alt === s.title ? '' : esc(s.brand.alt);
+  const src = '/brand/' + esc(s.brand.logo);
+  return `<img src="${src}/small" srcset="${src}/large 2x" alt="${alt}" width="44" height="44">`;
+}
+
+function footer(s: Snapshot, l: Language) {
+  const w = copy(l);
+  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'tr.html' : '');
+  const links = s.data
+    ? `<a href="/?lang=${l}">↻ ${w.refresh}</a><a href="${help}" rel="help noreferrer">${w.help}</a>`
+    : '';
+  const enrollment = s.data && s.subscribe === false ? `<small>${w.enrollmentClosed}</small>` : '';
+  return `<footer>${s.brand?.hideBadge ? '' : '<span>UptimeFinch</span>'}<span>${esc(s.host)}</span>${links}${enrollment}</footer>`;
+}
+
 export function renderSnapshot(
   s: Snapshot,
   l: Language,
@@ -470,14 +566,17 @@ export function renderSnapshot(
     .join('');
   const title = l === 'tr' ? esc(s.title) + ' hizmet durumu' : esc(s.title) + ' · ' + w[0];
   const monitored = s.data && !archive ? measurements(s as Published, l, present(s as Published, now), now) : '';
-  const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored)}`;
+  let updates = '';
+  if (s.items.some((n) => !upcomingWindow(n, now))) updates = `<a href="${home}#updates">${w[1]}</a>`;
+  else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
+  const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
-    <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
-    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${s.items.length ? `<a href="${home}#updates">${w[1]}</a>` : ''}${nav}${subscribe}</nav>
+    <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
+    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1">${body}</main>
-    <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;
+    ${footer(s, l)}</body></html>`;
 }
 function budget(rate: number, burst: number, capacity: number) {
   const entries = new Map<string, { at: number; remaining: number }>();
@@ -492,7 +591,7 @@ function budget(rate: number, burst: number, capacity: number) {
   };
 }
 type Rendered = { html: string; tag: string; refresh: number; rendered: number; reusable: boolean };
-type Projection = { snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
+type Projection = { stamp: string; snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
 function orderedNotice(s: Snapshot, n: Notice, i: number) {
   return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
 }
@@ -503,6 +602,7 @@ function validItems(s: Snapshot) {
     s.items.every(
       (n, i) =>
         orderedNotice(s, n, i) &&
+        (!n.story || (validStage(n.story) && n.story.at === n.edited)) &&
         (!n.stale || (Array.isArray(n.stale) && n.stale.every((code) => !s.languages.includes(code)))) &&
         kinds.includes(n.kind) &&
         s.services.includes(n.service) &&
@@ -517,7 +617,10 @@ function validItems(s: Snapshot) {
         Number.isSafeInteger(n.edited) &&
         n.edited <= 8640000000000000 &&
         n.edited >= n.at &&
-        s.languages.every((l) => typeof n.translations?.[l] === 'string' && !!n.translations[l]?.trim())
+        s.languages.every(
+          (l) =>
+            typeof n.translations?.[l] === 'string' && !!n.translations[l]?.trim() && n.translations[l]!.length <= 1500
+        )
     )
   );
 }
@@ -545,6 +648,7 @@ export function validSnapshot(snapshot: Snapshot, host: string) {
     !(
       snapshot.host !== host ||
       !Number.isSafeInteger(snapshot.expires) ||
+      typeof snapshot.color !== 'string' ||
       !Object.hasOwn(colors, snapshot.color) ||
       !Array.isArray(snapshot.languages) ||
       !snapshot.languages.includes(snapshot.primary) ||
@@ -570,6 +674,7 @@ async function decodeSnapshot(
   directory: string,
   host: string,
   path: string,
+  stamp: string,
   account: (bytes: number) => void
 ): Promise<Projection> {
   const text = await readFile(path, 'utf8');
@@ -594,7 +699,7 @@ async function decodeSnapshot(
     account(Buffer.byteLength(view.html) - Buffer.byteLength(views.get(key)?.html ?? ''));
     views.set(key, view);
   }
-  return { snapshot, views, remember };
+  return { stamp, snapshot, views, remember };
 }
 
 function snapshots(directory: string, capacity: number) {
@@ -624,7 +729,7 @@ function snapshots(directory: string, capacity: number) {
     }
     // Release idle generations even when no later request observes an unlink.
     const idle = setTimeout(() => evict(host), 60000).unref();
-    const entry: Cached = { key, size: 0, loading: decodeSnapshot(directory, host, path, account), idle };
+    const entry: Cached = { key, size: 0, loading: decodeSnapshot(directory, host, path, key, account), idle };
     cache.set(host, entry);
     if (cache.size > capacity) evict(cache.keys().next().value!);
     return entry;
@@ -717,6 +822,12 @@ function renderHome(s: Snapshot, l: Language, now: number): Rendered {
     )
     .digest('base64url');
   const deadlines = [s.expires, now + 30000, (Math.floor(now / day) + 1) * day];
+  for (const { story } of s.items) {
+    if (story?.begins) deadlines.push(story.begins);
+    if (story?.ends) deadlines.push(story.ends);
+    if (story?.until) deadlines.push(story.until);
+    if (story?.next) deadlines.push(story.next + 1);
+  }
   let reusable = s.items.length === 0;
   if (s.data) {
     const display = evidenceDeadlines(s as Published, now, deadlines);
@@ -725,11 +836,11 @@ function renderHome(s: Snapshot, l: Language, now: number): Rendered {
   const refresh = Math.min(...deadlines.filter((n) => n > now));
   return { html, refresh, tag: '"' + hash + '"', rendered: now, reusable };
 }
-function html(c: Context, projection: Projection, s: Snapshot, l: Language, now: number) {
+function html(c: Context, projection: Projection, s: Snapshot, l: Language, now: number, rows?: Edition[]) {
   c.header('Content-Language', l);
   if (c.req.path === '/history') {
     if (!s.data) return htmlError(c, l, 404);
-    const result = history(s as Published, l, now, new URL(c.req.url).searchParams);
+    const result = history(s as Published, l, now, new URL(c.req.url).searchParams, rows);
     return c.html(renderSnapshot(s, l, now, result), result.status);
   }
   const key = l + Number(s.subscribe);
@@ -746,7 +857,14 @@ function html(c: Context, projection: Projection, s: Snapshot, l: Language, now:
   return c.html(view.html);
 }
 
-function serve(c: Context, p: Projection, now: number, json: boolean, subscriberReady: () => boolean) {
+function serve(
+  c: Context,
+  p: Projection,
+  now: number,
+  json: boolean,
+  subscriberReady: () => boolean,
+  rows?: Edition[]
+) {
   const { snapshot } = p;
   const l = languageFor(c, snapshot);
   if (snapshot.expires <= now || (snapshot.data && snapshot.data.generated > now))
@@ -756,7 +874,7 @@ function serve(c: Context, p: Projection, now: number, json: boolean, subscriber
     if (!s.data) return apiError(c, 503);
     return api(c, s as Published, now, present(s as Published, now));
   }
-  return html(c, p, { ...s, subscribe: !!s.subscribe && subscriberReady() }, l, now);
+  return html(c, p, { ...s, subscribe: s.subscribe && subscriberReady() }, l, now, rows);
 }
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[], subscriberReady = () => true) {
   const app = new Hono();
@@ -767,9 +885,10 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     jsonBudget = hostBudget();
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
+    const images = c.req.path === '/' || c.req.path === '/history' ? "img-src 'self';" : '';
     c.header(
       'Content-Security-Policy',
-      "default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action " +
+      `default-src 'none';${images}style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action ` +
         (c.req.path === '/history' ? "'self'" : "'none'")
     );
     c.header('X-Content-Type-Options', 'nosniff');
@@ -822,6 +941,58 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       return json ? apiError(c, 429) : htmlError(c, languageFor(c), 429);
     }
   }
+  app.get('/brand/:hash/:size', async (c) => {
+    const host = admittedHost(c.req.header('host') ?? new URL(c.req.url).host, hosts);
+    const { hash, size } = c.req.param();
+    if (
+      !host ||
+      c.req.url.length > 4096 ||
+      new URL(c.req.url).search ||
+      !/^[a-f0-9]{64}$/u.test(hash) ||
+      (size !== 'small' && size !== 'large')
+    )
+      return c.notFound();
+    const blocked = admission(c, false, host);
+    if (blocked) return blocked;
+    try {
+      const { snapshot: s, stamp: generation } = await load(host);
+      const now = clock();
+      if (!s.data || s.data.generated > now || s.expires <= now || s.brand?.logo !== hash) return c.notFound();
+      const image = await readVariant(directory, s, size);
+      // A replacement or withdrawal while reading bytes invalidates the old reference.
+      if ((await load(host)).stamp !== generation || s.expires <= clock()) return c.notFound();
+      c.header('Content-Type', 'image/png');
+      return c.body(new Uint8Array(image));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failure(error);
+      return c.notFound();
+    }
+  });
+  function readFailure(c: Context, error: unknown, json: boolean) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (!hosts) return json ? apiError(c, 404) : c.notFound();
+    } else failure(error);
+    return json ? apiError(c, 503) : htmlError(c, languageFor(c), 503);
+  }
+  async function readPage(c: Context, host: string, json: boolean) {
+    const query = c.req.path === '/history' ? new URL(c.req.url).searchParams : undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const projection = await load(host);
+      const s = projection.snapshot;
+      const target = query && s.data?.threads && threadTarget(s as Published, query);
+      if (!target) return serve(c, projection, clock(), json, subscriberReady);
+      try {
+        const rows = await readThread(directory, s as Published, target.report, target.part);
+        // Eviction can replace the in-memory object without changing the file.
+        if ((await load(host)).stamp === projection.stamp)
+          return serve(c, projection, clock(), json, subscriberReady, rows);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      // A writer may have pruned this part after atomically replacing the root.
+    }
+    return htmlError(c, languageFor(c), 503);
+  }
   app.on('GET', ['/', '/history', '/v1/status', '/v1/updates'], async (c) => {
     const json = c.req.path.startsWith('/v1/');
     if (c.req.url.length > 4096)
@@ -834,13 +1005,9 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     if (blocked) return blocked;
     c.header('Vary', 'Accept-Language');
     try {
-      const projection = await load(host);
-      return serve(c, projection, clock(), json, subscriberReady);
+      return await readPage(c, host, json);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        if (!hosts) return json ? apiError(c, 404) : c.notFound();
-      } else failure(error);
-      return json ? apiError(c, 503) : htmlError(c, languageFor(c), 503);
+      return readFailure(c, error, json);
     }
   });
   app.all('/v1/*', (c) => apiError(c, 404));

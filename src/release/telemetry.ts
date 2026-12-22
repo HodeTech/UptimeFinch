@@ -52,8 +52,16 @@ const paths = new Set([
   '/v1/status',
   '/v1/updates',
   '/history',
+  '/languages',
+  '/brand',
+  '/updates',
+  '/templates',
+  '/brand/upload',
+  '/brand/asset',
+  '/brand/view',
 ]);
 function routeLabel(path: string) {
+  if (path.startsWith('/v1/pages/')) return 'editorial_command';
   if (paths.has(path)) return path.slice(1).replace('/', '_') || 'home';
   return path.startsWith('/ui/') ? 'asset' : 'other';
 }

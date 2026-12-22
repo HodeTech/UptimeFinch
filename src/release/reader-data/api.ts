@@ -5,6 +5,7 @@ import { READ_CACHE_MAX_SECONDS } from '../../domain/m1/expiry.ts';
 import { failure } from '../telemetry.ts';
 import { formatUtc } from '../../domain/time.ts';
 import { updates } from './api-feed.ts';
+import { serviceLabel } from './display.ts';
 import type { Published, Presentation } from './types.ts';
 
 const errors = {
@@ -37,14 +38,22 @@ function utc(at: number) {
 
 // The packaged page records the latest manual state per service. An
 // announcement has no v1 stage. Never turn one into an incident.
-function current(s: Published, display: Presentation, lang: 'en' | 'tr', stale: boolean, deadline: number) {
+function current(
+  s: Published,
+  display: Presentation,
+  lang: 'en' | 'tr',
+  stale: boolean,
+  deadline: number,
+  now: number
+) {
   const labels = new Map(s.data.components.map((x) => [x.label, x.key]));
   const states = new Map(display.items.map((x) => [x.key, x]));
-  const components = s.data.components.map(({ key, label }) => {
+  const components = s.data.components.map((component) => {
+    const { key } = component;
     const item = states.get(key);
     return {
       key,
-      label,
+      label: serviceLabel(s, component, lang),
       state: stale ? 'unknown' : (item?.state ?? 'unknown'),
       last: item?.evidenceAt == null ? null : utc(item.evidenceAt),
     };
@@ -53,20 +62,25 @@ function current(s: Published, display: Presentation, lang: 'en' | 'tr', stale: 
   const notices = s.items.flatMap((n) => {
     if (n.kind === 'notice') return [];
     const keys = (n.current ?? n.affected ?? [n.service])
-      .filter((label) => !seen.has(label))
+      .filter((label) => n.story || !seen.has(label))
       .map((label) => {
-        seen.add(label);
+        if (!n.story) seen.add(label);
         return labels.get(label);
       });
     if (!keys.length) return [];
     return [
       {
         key: n.report,
-        stage: { incident: 'investigating', maintenance: 'active', resolved: 'resolved' }[n.kind],
+        stage: n.story?.stage ?? { incident: 'investigating', maintenance: 'active', resolved: 'resolved' }[n.kind],
         keys,
         lang,
         text: n.stale?.includes(lang) ? undefined : n.translations[lang],
-        published: utc(n.at),
+        published: utc(n.story?.at ?? n.at),
+        ...(n.story?.next ? { next: utc(n.story.next) } : {}),
+        ...(n.story?.begins !== undefined ? { begins: utc(n.story.begins), ends: utc(n.story.ends!) } : {}),
+        ...(n.story?.impact && n.story.until && now < n.story.until
+          ? { impact: n.story.impact, until: utc(n.story.until) }
+          : {}),
       },
     ];
   });
@@ -93,14 +107,15 @@ export function matchesValidator(header: string | undefined, tag: string) {
 function status(c: Context, s: Published, now: number, display: Presentation, lang: string) {
   if (lang !== 'en' && lang !== 'tr') return apiError(c, 404);
   if (!s.languages.includes('en') || !s.languages.includes('tr')) return apiError(c, 503);
-  const effective = Math.min(display.expiresAt, s.expires);
+  const impactExpiry = s.items.flatMap(({ story }) => (story?.until && story.until > now ? [story.until] : []));
+  const effective = Math.min(display.expiresAt, s.expires, ...impactExpiry);
   // v1 exposes whole seconds. Never round validity beyond the actual
   // evidence deadline. In the last fraction, return a no-store response.
   const deadline = Math.floor(effective / 1000) * 1000;
   const stale = display.stale || now >= effective || s.data.watermark === null || deadline <= s.data.generated;
   // Both translations must qualify, even on an otherwise cacheable request.
-  current(s, display, lang === 'en' ? 'tr' : 'en', stale, deadline);
-  const result = current(s, display, lang, stale, deadline);
+  current(s, display, lang === 'en' ? 'tr' : 'en', stale, deadline, now);
+  const result = current(s, display, lang, stale, deadline, now);
   c.header('Content-Language', lang);
   const body = JSON.stringify(result);
   const hash = createHash('sha256')
@@ -132,7 +147,7 @@ export function api(c: Context, s: Published, now: number, display: Presentation
     if (!locale) return apiError(c, 404);
     if (params.has('after') && params.has('snapshot')) return apiError(c, 400);
     const limit = params.get('limit') ?? '20';
-    if (!/^(?:[1-9]|[1-4][0-9]|50)$/u.test(limit)) return apiError(c, 422);
+    if (!/^(?:[1-9]|[1-4]\d|50)$/u.test(limit)) return apiError(c, 422);
     const page = updates(s, locale, now, Number(limit), params);
     if (typeof page === 'number') return apiError(c, page);
     c.header('Content-Language', locale);

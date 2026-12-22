@@ -8,7 +8,9 @@
 
 **Email delivery.** [HodeMail decision](reviews/owner.md#email-delivery--22-december-2026) · [Paused migration and contract comparison](integrations/hodemail.md)
 
-**Monitoring and history.** [PR 4 review and retest](evidence/pr-4-remediation.md) · [Local checks and rollout limits](evidence/phase02-monitoring.md) · [Scoped evidence and public revisions](decisions/16-monitoring-and-reader.md) · [Source draft](reference/onboarding-manifest.md#existing-page-source-draft) · [Status and polling](reference/public-updates.md)
+**Branding and publishing.** [Local scope and verification](evidence/phase03-publishing.md) · [Decision and limits](decisions/17-branding-and-editorial.md) · [Publish and recover](runbooks/incident.md#reviewed-publishing-in-the-local-package) · [Editorial command](reference/contracts.md#editorial-command) · [Storage compatibility](runbooks/cx33-production.md#appearance-and-publishing-compatibility)
+
+**Monitoring and history.** [PR 4 merge and checks](evidence/pr-4-remediation.md#merge-and-verification) · [Local checks and rollout limits](evidence/phase02-monitoring.md) · [Scoped evidence and public revisions](decisions/16-monitoring-and-reader.md) · [Source draft](reference/onboarding-manifest.md#existing-page-source-draft) · [Status and polling](reference/public-updates.md)
 
 **Visitor subscriptions.** [PR 3 merge and checks](evidence/pr-3-remediation.md#merge-and-verification) · [Local verification](evidence/phase01-subscriptions.md) · [ADR-15](decisions/15-subscriber-delivery.md) · [Interface and quotas](reference/delivery.md#release-package) · [Delivery and restoration](runbooks/delivery.md)
 

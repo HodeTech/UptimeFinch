@@ -5,6 +5,7 @@ import { requireArchiveReady } from './archive-restrictions.ts';
 
 type Entry = Pick<Notice, 'id' | 'at' | 'edited' | 'kind' | 'service'> & {
   report: string;
+  workflow: string | null;
   affected: string;
   stale: string;
   translations: string;
@@ -18,14 +19,17 @@ function entries(
   where: string,
   params: (string | number)[],
   limit: number
-): (Notice & { report: string })[] {
+): (Notice & { report: string; workflow: string | null })[] {
   requireArchiveReady(store);
   return store.db
     .all<Entry>(
-      `SELECT n.id,n.at,n.edited,n.kind,n.service,n.translations,n.stale,a.report,
+      `SELECT n.id,n.at,n.edited,n.kind,n.service,n.translations,n.stale,a.report,r.report workflow,
       (SELECT json_group_array(s.label) FROM notice_scope k JOIN service s USING(page,publicKey)
-       WHERE k.page=a.page AND k.notice=a.notice AND s.retiredAt IS NULL) affected
+       WHERE k.page=a.page AND k.notice=a.notice AND s.retiredAt IS NULL
+       AND (r.notice IS NULL OR k.publicKey IN (SELECT value FROM json_each(t.candidate,'$.keys')))) affected
     FROM current_archive a CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
+    LEFT JOIN editorial_report r ON r.page=a.page AND r.binding=a.binding AND r.notice=a.notice
+    LEFT JOIN editorial_event t ON t.page=r.page AND t.binding=r.binding AND t.notice=r.notice AND t.head=1
     WHERE a.page=? AND ${where} ORDER BY a.published DESC,a.report DESC LIMIT ?`,
       [page, ...params, limit]
     )

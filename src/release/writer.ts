@@ -1,3 +1,6 @@
+import { runCalendar } from './editorial/calendar.ts';
+import { editorialCleanup } from './editorial/engine-store.ts';
+import { cleanBrands } from './branding/model.ts';
 import { cleanArchive } from './reader-data/archive.ts';
 import { randomUUID } from 'node:crypto';
 import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
@@ -118,16 +121,18 @@ await bind('portals', (req) => {
   if (req.method === 'POST' && held())
     return metrics.observe(
       surface + '_paused_write',
-      () =>
-        new Response(
-          new URL(req.url).searchParams.get('lang') === 'tr'
+      () => {
+        const url = new URL(req.url);
+        const headers = { 'Retry-After': '60', 'Cache-Control': 'no-store' };
+        if (surface === 'management' && url.pathname.startsWith('/v1/pages/'))
+          return Response.json({ error: 'unavailable', reference: 'ref-' + randomUUID() }, { status: 503, headers });
+        return new Response(
+          url.searchParams.get('lang') === 'tr'
             ? 'UptimeFinch bakımda. Lütfen bir dakika sonra tekrar deneyin.'
             : 'UptimeFinch maintenance. Try again in one minute.',
-          {
-            status: 503,
-            headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
-          }
-        )
+          { status: 503, headers }
+        );
+      }
     );
   return metrics.route(surface, apps[surface], req);
 });
@@ -184,6 +189,7 @@ if (monitoring) {
     if (monitoring.regions?.[region] || monitoring.observer?.[region])
       schedule('observer_' + region, 1000, () => observerWork(store, region));
 }
+schedule('maintenance', 1000, () => (runCalendar(store) ? 'advanced' : 'idle'));
 schedule('evaluation', 500, () => evaluateOne(store));
 schedule('staff_signal', 500, () => alertWork(store));
 let turn = 0;
@@ -197,6 +203,8 @@ schedule('monitor_retention', 5000, () => {
 });
 schedule('housekeeping', 60000, () => {
   cleanArchive(store);
+  cleanBrands(store);
+  editorialCleanup(store);
   cleanSources(store);
   cleanCases(store);
   store.cleanup();

@@ -1,4 +1,10 @@
 import { preferredLanguage } from '../lib/language.ts';
+import { bridgeSchema } from './editorial/bridge-schema.ts';
+import { retirementSchema } from './editorial/retirement-schema.ts';
+import { calendarSchema } from './editorial/calendar-schema.ts';
+import { engineSchema } from './editorial/engine-schema.ts';
+import { brandSchema } from './branding/schema.ts';
+import { localeRollbackSchema, localeSchema } from './branding/locale-schema.ts';
 import { monitoringReviewSchema } from './monitoring/review-schema.ts';
 import { readerReviewSchema } from './reader-data/review-schema.ts';
 import { archiveSchema } from './reader-data/archive-schema.ts';
@@ -215,6 +221,9 @@ export const migrationsForRelease = [
   `,
   },
   { version: 9, name: 'monitoring-continuity', sql: monitoringReviewSchema + readerReviewSchema },
+  { version: 10, name: 'page-appearance', sql: brandSchema + localeSchema },
+  { version: 11, name: 'reviewed-publications', sql: bridgeSchema + engineSchema + calendarSchema },
+  { version: 12, name: 'publication-recovery', sql: localeRollbackSchema + retirementSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -398,6 +407,9 @@ export class Store {
     this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
     this.db.run('DELETE FROM letters WHERE expires<?', [this.now - 30 * day]);
     this.db.run('DELETE FROM publication_command WHERE at<?', [this.now - 90 * day]);
+    this.db.run('DELETE FROM template_receipt WHERE at<?', [this.now - 90 * day]);
+    this.db.run('DELETE FROM brand_receipt WHERE at<?', [this.now - 90 * day]);
+    this.db.run('DELETE FROM locale_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
@@ -506,7 +518,20 @@ const portalPages = {
     '/sources',
     '/cases',
   ],
-  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help', '/sources'],
+  management: [
+    '/',
+    '/signin',
+    '/signup',
+    '/verify',
+    '/setup',
+    '/page',
+    '/help',
+    '/sources',
+    '/languages',
+    '/brand',
+    '/updates',
+    '/templates',
+  ],
 } as const;
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
@@ -589,12 +614,33 @@ function returnPath(c: Context, surface: Surface, signIn: boolean) {
     return '/signin?plan=' + intent;
   return '/signin';
 }
+export function apiErrorCode(code: number, fallback: AppError['code'] = 'invalid') {
+  const codes = {
+    401: 'auth',
+    403: 'scope',
+    404: 'missing',
+    409: 'conflict',
+    412: 'version',
+    413: 'size',
+    429: 'throttled',
+    503: 'unavailable',
+  } as const;
+  return codes[code as keyof typeof codes] ?? fallback;
+}
 export function protect(app: Hono, surface: Surface) {
   const host = new URL(origins[surface]).host;
   app.onError((e, c) => {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
+    if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
+      return c.json(
+        {
+          error: apiErrorCode(code),
+          reference: e instanceof AppError ? e.reference : 'ref-' + randomToken(12),
+        },
+        code as 403
+      );
     const signIn = surface !== 'site' && code === 401;
     const trace = current();
     const reference = trace ? `<p><code>${trace.id}</code></p>` : '';
@@ -615,7 +661,8 @@ export function protect(app: Hono, surface: Surface) {
     c.header('Referrer-Policy', 'strict-origin');
     c.header(
       'Content-Security-Policy',
-      "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+      "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" +
+        (surface === 'management' && c.req.path === '/updates' ? "; connect-src 'self'" : '')
     );
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === host, 403);

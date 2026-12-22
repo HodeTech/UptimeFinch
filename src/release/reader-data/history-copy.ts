@@ -5,6 +5,23 @@ function text(en: string, tr: string, de: string, fr: string, es: string): Recor
 }
 
 const labels = {
+  // Legacy records identify the displayed copy, but do not establish which language was written first.
+  original: text(
+    'Translation unavailable. Language shown',
+    'Çeviri yok. Gösterilen dil',
+    'Übersetzung nicht verfügbar. Angezeigte Sprache',
+    'Traduction indisponible. Langue affichée',
+    'Traducción no disponible. Idioma mostrado'
+  ),
+  refresh: text('Refresh status', 'Durumu yenile', 'Status aktualisieren', 'Actualiser l’état', 'Actualizar el estado'),
+  help: text('Help', 'Yardım', 'Hilfe', 'Aide', 'Ayuda'),
+  enrollmentClosed: text(
+    'Subscriptions are unavailable. Please try again later.',
+    'Şu anda abone olunamıyor. Lütfen daha sonra tekrar deneyin.',
+    'Abonnements sind nicht verfügbar. Bitte versuchen Sie es später erneut.',
+    'Les abonnements sont indisponibles. Veuillez réessayer plus tard.',
+    'Las suscripciones no están disponibles. Vuelve a intentarlo más tarde.'
+  ),
   truncated: text(
     'The archive lists the 512 most recent updates. Earlier updates may be missing.',
     'Arşiv en son 512 duyuruyu gösterir. Daha eski duyurular eksik olabilir.',

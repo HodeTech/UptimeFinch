@@ -1,3 +1,7 @@
+import { allowedPublication } from '../editorial/engine.ts';
+import { followsPrior } from '../editorial/bridge.ts';
+import { notificationContent } from '../editorial/notification.ts';
+import type { Candidate } from '../editorial/types.ts';
 import { frontPage } from '../publication.ts';
 import type { Store } from '../core.ts';
 import { check, day, minute } from '../core.ts';
@@ -9,6 +13,7 @@ import { available, guarded, proof, senderIdentity, type Journal } from './journ
 import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
   origin,
+  displayName,
   pageInfo,
   intendedGeneration,
   preference,
@@ -21,6 +26,7 @@ import {
   type PageInfo,
 } from './consent.ts';
 import { copy } from './views.ts';
+import { superseded } from './languages.ts';
 
 interface Event extends PublicationEvent {
   at: number;
@@ -38,6 +44,36 @@ export interface Envelope {
   headers: Record<string, string>;
 }
 export type Transport = (envelope: Envelope) => Promise<Result>;
+function approved(store: Store, page: string, seq: number) {
+  const row = store.db.get<{
+    notice: number;
+    revision: number;
+    binding: number;
+    boundary: number;
+    head: number;
+    candidate: string;
+    report: string;
+  }>(
+    `SELECT t.*,a.report FROM editorial_event t JOIN archive_report a ON a.page=t.page AND a.notice=t.notice WHERE t.page=? AND t.seq=?`,
+    [page, seq]
+  );
+  if (!row) return;
+  if (
+    !row.head ||
+    !row.candidate ||
+    superseded(store, page, row.binding, row.boundary) ||
+    !allowedPublication(store, page, row.binding, row.notice, row.revision)
+  )
+    return false;
+  const c = JSON.parse(row.candidate) as Candidate;
+  if (
+    c.interval &&
+    ((c.stage === 'scheduled' && store.now >= c.interval.begins) ||
+      (c.stage === 'active' && store.now >= c.interval.ends))
+  )
+    return false;
+  return { boundary: row.boundary, c, anchor: row.report };
+}
 export function fanout(store: Store) {
   if (!available(store)) return 0;
   const { db, now } = store;
@@ -47,23 +83,35 @@ export function fanout(store: Store) {
    WHERE f.finished IS NULL AND NOT EXISTS(SELECT 1 FROM fanout x WHERE x.page=f.page AND x.seq<f.seq AND x.finished IS NULL)
    ORDER BY f.turn,f.page,f.seq LIMIT 1`);
     if (!e) return 0;
+    const story = approved(store, e.page, e.seq);
+    if (story === false || superseded(store, e.page, e.binding, e.seq)) {
+      db.run('UPDATE fanout SET finished=? WHERE page=? AND seq=?', [now, e.page, e.seq]);
+      return 0;
+    }
     const batch = db.all<Member & { choices: string | null }>(
       `SELECT m.*,
-     (SELECT choices FROM preference v WHERE v.generation=m.generation AND v.boundary<? ORDER BY v.boundary DESC,v.version DESC LIMIT 1) choices
-     FROM enrollment m WHERE m.page=? AND m.binding=? AND m.id>? ORDER BY m.id LIMIT 100`,
-      [e.seq, e.page, e.binding, e.cursor]
+     CASE WHEN NOT EXISTS(SELECT 1 FROM locale_hold h WHERE h.generation=m.generation AND (h.version>0 OR h.boundary>=?))
+       THEN (SELECT choices FROM preference v JOIN editorial_preference x USING(generation,version)
+         WHERE v.generation=m.generation AND v.boundary<? AND (? IS NULL OR x.allocated<?)
+         ORDER BY v.boundary DESC,v.version DESC LIMIT 1)
+     END choices FROM enrollment m WHERE m.page=? AND m.binding=? AND m.id>?
+      ORDER BY m.id LIMIT 100`,
+      [
+        story?.boundary ?? e.seq,
+        story?.boundary ?? e.seq,
+        story?.boundary ?? null,
+        story?.boundary ?? null,
+        e.page,
+        e.binding,
+        e.cursor,
+      ]
     );
     const keys = JSON.parse(e.scope) as string[];
+    const follow = story ? followsPrior(story.c) : e.kind === 'resolved' || e.revision > 1;
     let count = 0;
     for (const member of batch) {
       if (!member.choices) continue;
-      // Earlier matching deliveries may still be in flight. Queue provisionally,
-      // then require actual acceptance before sending a follow-up to that audience.
-      const eligible = new Set(keys);
-      if (e.kind === 'resolved' || e.revision > 1) {
-        for (const key of priorKeys(store, member.generation, e, true)) eligible.add(key);
-      }
-      const frozen = intersect([...eligible], JSON.parse(member.choices), e.category);
+      const frozen = eligibleKeys(store, e, member.generation, member.choices, keys, follow);
       if (!frozen.length) continue;
       const canceled = member.withdrawn !== null;
       count += db.run(
@@ -93,14 +141,24 @@ export function fanout(store: Store) {
     return count;
   });
 }
+function eligibleKeys(store: Store, e: Event, generation: string, choices: string, keys: string[], follow: boolean) {
+  // Earlier matching deliveries may still be in flight. Queue provisionally,
+  // then require actual acceptance before sending a follow-up to that audience.
+  const eligible = new Set(keys);
+  if (follow) for (const key of priorKeys(store, generation, e, true)) eligible.add(key);
+  return intersect([...eligible], JSON.parse(choices), e.category);
+}
 function intersect(keys: string[], c: Choices, category: 'incident' | 'maintenance') {
   return c[category] ? keys.filter((key) => c.all || c.keys.includes(key)) : [];
 }
-function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[]) {
+function stillEligible(store: Store, job: Intent, e: PublicationEvent, keys: string[], boundary?: number) {
   let allowed = JSON.parse(job.eligibleKeys) as string[];
   for (const row of store.db.raw
-    .prepare('SELECT choices FROM preference WHERE generation=? AND boundary>=?')
-    .iterate(job.generation, job.seq)) {
+    .prepare(
+      `SELECT choices FROM preference v JOIN editorial_preference x USING(generation,version)
+      WHERE v.generation=? AND (v.boundary>=? OR x.allocated>=?)`
+    )
+    .iterate(job.generation, job.seq, boundary ?? null)) {
     allowed = intersect(allowed, JSON.parse(String(row.choices)), e.category);
     if (!allowed.length) return false;
   }
@@ -144,6 +202,89 @@ function priorKeys(store: Store, generation: string, e: PublicationEvent, provis
     )
     .map((x) => x.key);
 }
+function deliverySource(store: Store, job: Intent, info: PageInfo, generation: string) {
+  const { db } = store;
+  const entry = db.get<{ sealed: string }>(
+    `SELECT d.sealed FROM enrollment m JOIN destination d USING(generation)
+  WHERE m.page=? AND m.generation=? AND m.binding=? AND m.withdrawn IS NULL`,
+    [job.page, generation, job.binding]
+  );
+  if (!entry) return 'withdrawal';
+  if (superseded(store, job.page, job.binding, job.seq!)) return 'superseded';
+  if (db.get('SELECT 1 FROM locale_hold WHERE generation=? AND (version>0 OR boundary>=?)', [generation, job.seq]))
+    return 'preferences';
+  const e = db.get<PublicationEvent & { translations: string; stale: string }>(
+    `SELECT e.*,n.translations,n.stale FROM publication_event e JOIN publication_receipt r USING(page,seq)
+  JOIN notices n ON n.page=e.page AND n.id=e.eventId WHERE e.page=? AND e.seq=? AND e.binding=? AND e.notify=1`,
+    [job.page, job.seq, job.binding]
+  );
+  const story = approved(store, job.page, job.seq!);
+  if (story === false) return 'superseded';
+  if (
+    !e ||
+    (!story &&
+      !db.get(
+        "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
+        [job.page, e.actor, e.actor]
+      ))
+  )
+    return 'authority';
+  if (
+    db.get('SELECT 1 FROM publication_event WHERE page=? AND eventId=? AND revision>?', [
+      job.page,
+      e.eventId,
+      e.revision,
+    ])
+  )
+    return 'superseded';
+  if (!frontPage(store, job.page, info.contract.plan).some((n) => n.id === e.eventId)) return 'superseded';
+  return { e, story, sealed: entry.sealed };
+}
+
+function addPriorKeys(
+  store: Store,
+  generation: string,
+  e: PublicationEvent,
+  job: Intent,
+  choices: Choices,
+  keys: string[]
+) {
+  const eligible = JSON.parse(job.eligibleKeys) as string[];
+  for (const k of priorKeys(store, generation, e, false))
+    if (eligible.includes(k) && intersect([k], choices, e.category).length) keys.push(k);
+}
+
+function publicationMessage(store: Store, job: Intent, info: PageInfo, generation: string, base: string) {
+  const source = deliverySource(store, job, info, generation);
+  if (typeof source === 'string') return source;
+  const { e, story, sealed } = source;
+  const keys = JSON.parse(e.scope) as string[];
+  if (!keys.every((x) => info.catalog.some((s) => s.publicKey === x))) return 'retired';
+  const current = preference(store, generation);
+  if (!current) return 'withdrawal';
+  const choices = JSON.parse(current.choices) as Choices;
+  if (!stillEligible(store, job, e, keys, story?.boundary)) return 'preferences';
+  if (!story && (e.kind === 'resolved' || e.revision > 1)) {
+    addPriorKeys(store, generation, e, job, choices, keys);
+  }
+  const locale = choices.locale;
+  const text = JSON.parse(e.translations)[locale];
+  if (!info.settings.languages.includes(locale) || !text || JSON.parse(e.stale).includes(locale)) return 'translation';
+  const to = store.open('destination/' + generation, sealed);
+  const services = info.catalog
+    .filter((x) => keys.includes(x.publicKey))
+    .map((x) => displayName(info, x, locale))
+    .join(' · ');
+  if (story) {
+    const content = notificationContent(story.c, locale, services, text);
+    const lines = [...content.lines, base + 'history?lang=' + locale + '&report=' + story.anchor];
+    return { to, locale, stage: content.stage, lines };
+  }
+  const w = copy(locale);
+  const stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
+  return { to, locale, stage, lines: [services, text, base + '?lang=' + locale + '#n-' + e.eventId] };
+}
+
 function message(store: Store, job: Intent, info: PageInfo) {
   const { db } = store;
   const s = store.config.subscribers!;
@@ -189,60 +330,9 @@ function message(store: Store, job: Intent, info: PageInfo) {
       base,
     ];
   } else {
-    const entry = db.get<{ sealed: string }>(
-      `SELECT d.sealed FROM enrollment m JOIN destination d USING(generation)
-    WHERE m.page=? AND m.generation=? AND m.binding=? AND m.withdrawn IS NULL`,
-      [job.page, generation, job.binding]
-    );
-    if (!entry) return 'withdrawal';
-    const e = db.get<PublicationEvent & { translations: string; stale: string }>(
-      `SELECT e.*,n.translations,n.stale FROM publication_event e JOIN publication_receipt r USING(page,seq)
-    JOIN notices n ON n.page=e.page AND n.id=e.eventId WHERE e.page=? AND e.seq=? AND e.binding=? AND e.notify=1`,
-      [job.page, job.seq, job.binding]
-    );
-    if (
-      !e ||
-      !db.get(
-        "SELECT 1 FROM pages p WHERE p.id=? AND (owner=? OR EXISTS(SELECT 1 FROM members WHERE page=p.id AND principal=? AND role='editor'))",
-        [job.page, e.actor, e.actor]
-      )
-    )
-      return 'authority';
-    if (
-      db.get('SELECT 1 FROM publication_event WHERE page=? AND eventId=? AND revision>?', [
-        job.page,
-        e.eventId,
-        e.revision,
-      ])
-    )
-      return 'superseded';
-    if (!frontPage(store, job.page, info.contract.plan).some((n) => n.id === e.eventId)) return 'superseded';
-    const keys = JSON.parse(e.scope) as string[];
-    if (!keys.every((x) => info.catalog.some((s) => s.publicKey === x))) return 'retired';
-    const current = preference(store, generation);
-    if (!current) return 'withdrawal';
-    const choices = JSON.parse(current.choices) as Choices;
-    if (!stillEligible(store, job, e, keys)) return 'preferences';
-    if (e.kind === 'resolved' || e.revision > 1) {
-      for (const k of priorKeys(store, generation, e, false))
-        if ((JSON.parse(job.eligibleKeys) as string[]).includes(k) && intersect([k], choices, e.category).length)
-          keys.push(k);
-    }
-    locale = choices.locale;
-    const text = JSON.parse(e.translations)[locale];
-    if (!info.settings.languages.includes(locale) || !text || JSON.parse(e.stale).includes(locale))
-      return 'translation';
-    to = store.open('destination/' + generation, entry.sealed);
-    const w = copy(locale);
-    stage = (e.revision > 1 ? w.correction + ' · ' : '') + (e.kind === 'resolved' ? w.resolved : w[e.category]);
-    lines = [
-      info.catalog
-        .filter((x) => keys.includes(x.publicKey))
-        .map((x) => x.label)
-        .join(' · '),
-      text,
-      base + '?lang=' + locale + '#n-' + e.eventId,
-    ];
+    const publication = publicationMessage(store, job, info, generation, base);
+    if (typeof publication === 'string') return publication;
+    ({ to, locale, stage, lines } = publication);
     headers['List-Unsubscribe'] = '<' + link('one-click') + '>';
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
@@ -254,7 +344,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     labels.deletion + ' ' + link('deletion')
   );
   if (!qualified(store, to)) return 'qualification';
-  const subject = info.settings.title + ' · ' + stage;
+  const subject = info.brand.title + ' · ' + stage;
   return {
     from: s.from,
     to,

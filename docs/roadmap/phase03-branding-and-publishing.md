@@ -4,6 +4,8 @@
 
 **Outcome.** A customer can preview the correct brand, prepare a multilingual update, see who will receive it and follow it through publication, revision and recovery. Visitors can see current impact and planned work even when the customer application is down.
 
+**Complete locally · 5/5 · 22 December 2026 UTC · `development`.** [Two deliveries with two reviews each](../evidence/phase03-publishing.md) implement [ADR-17](../decisions/17-branding-and-editorial.md). [PR 5](https://github.com/HodeTech/UptimeFinch/pull/5) is under review. The [HodeMail hold](../integrations/hodemail.md) and [hosted acceptance gates](current.md#acceptance-register) remain in force.
+
 Start with the [packaged workspace](../../src/release/workspaces.ts), [publication queue](../../src/release/publication.ts), [reader](../../src/release/public.ts) and [reference editorial workflow](../../src/services/editorial.ts). Use the phase 01 event and recipient contracts and phase 02 service identifiers and history. Retain support for manual-only pages. Apply the [design review](../reviews/portal-experience.md) and [status experience](../reviews/status-experience.md).
 
 ## Engineering contract
@@ -31,11 +33,11 @@ Use [shared conventions](current.md#technical-conventions) and the [editorial co
 
 ### F03-01 · Publish customer branding
 
-- [ ] A validated theme can be previewed, applied and reversed without affecting another tenant.
+- [x] A validated theme can be previewed, applied and reversed without affecting another tenant.
 
 **Integration inputs** [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · **Regression starting point** [commercial-portals](../../tests/commercial-portals.test.ts) · [release-experience](../../tests/release-experience.test.ts)
 
-Proposed first import accepts one PNG or WebP, at most 1 MiB and 2048 × 2048 pixels. Validate dimensions and decoded resource use before persistence. Produce safe bounded variants, store immutable tenant-scoped bytes and send only an approved asset reference to the reader. Use a dedicated upload handler and route-specific edge limit. The current [Caddy config](../../infra/release/uptimefinch.caddy) caps requests at 180 KB. Do not raise the general form or contact limits. Review decoder maintenance and resource limits before selecting a library.
+The [isolated decoder](../architecture/dependencies.md) accepts one PNG or WebP, at most 1 MiB and 2048 × 2048 pixels. Validate dimensions and decoded resource use before persistence. Produce safe bounded variants, store immutable tenant-scoped bytes and send only an approved asset reference to the reader. Use a dedicated upload handler and route-specific edge limit. The [Caddy config](../../infra/release/uptimefinch.caddy) limits the upload route to 1 MiB plus 32 KiB of framing. The regular cap stays at 180 KB. Do not raise the general form or contact limits. Review decoder maintenance and resource limits before selecting a library.
 
 Give owners a versioned theme with title, logo, accessible name, accent, component groups and ordering. Plan for Launch logo and approved colors, Team shared theme and badge control, Scale per-page variants. Show inherited values and effects on other pages before applying. Keep brand assets tenant-scoped. Allow only bounded, decoded and re-encoded raster images in the authenticated workflow. Strip metadata and reject unknown formats or excessive dimensions. Keep contact forms text-only. Do not allow custom scripts, HTML or remote image fetches.
 
@@ -45,7 +47,7 @@ Preview mobile, desktop, light backgrounds, missing-logo fallback and all publis
 
 ### F03-02 · Improve the visitor journey and language controls
 
-- [ ] All enabled languages expose the right content and no-script actions on mobile and desktop.
+- [x] All enabled languages expose the right content and no-script actions on mobile and desktop.
 
 **Integration inputs** [F03-01](#f03-01--publish-customer-branding), [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation), [F02-06](phase02-monitoring-history-and-api.md#f02-06--ship-the-public-json-api-and-revision-feed) · **Regression starting point** [portal-experience](../../tests/portal-experience.test.ts) · [release-experience](../../tests/release-experience.test.ts)
 
@@ -61,7 +63,7 @@ Support EN, TR, DE, FR and ES for every plan. Keep the default selector limited 
 
 ### F03-03 · Maintain a multi-service incident timeline
 
-- [ ] Visitors can follow a single report through correction, reopening and resolution.
+- [x] Visitors can follow a single report through correction, reopening and resolution.
 
 **Integration inputs** [F01-04](phase01-subscriptions-and-notifications.md#f01-04--freeze-the-audience-and-run-the-delivery-worker), [F02-04](phase02-monitoring-history-and-api.md#f02-04--detect-automatically-and-notify-the-right-people), [F02-06](phase02-monitoring-history-and-api.md#f02-06--ship-the-public-json-api-and-revision-feed) · **Regression starting point** [editorial-review](../../tests/editorial-review.test.ts) · [release-workspace](../../tests/release-workspace.test.ts)
 
@@ -75,7 +77,7 @@ Preview the localized page and message for the selected audience. Track private,
 
 ### F03-04 · Add templates and publication approval
 
-- [ ] A changed draft invalidates its approval and cannot reuse the old notification decision.
+- [x] A changed draft invalidates its approval and cannot reuse the old notification decision.
 
 **Integration inputs** [F03-02](#f03-02--improve-the-visitor-journey-and-language-controls), [F03-03](#f03-03--maintain-a-multi-service-incident-timeline) · **Regression starting point** [editorial-review](../../tests/editorial-review.test.ts) · [journey-operations](../../tests/journey-operations.test.ts)
 
@@ -89,7 +91,7 @@ Provide request-changes, resubmission, rejection, cancellation, visible audit tr
 
 ### F03-05 · Schedule maintenance
 
-- [ ] A schedule survives rescheduling, cancellation, late execution and recovery without a duplicate notice.
+- [x] A schedule survives rescheduling, cancellation, late execution and recovery without a duplicate notice.
 
 **Integration inputs** [F03-04](#f03-04--add-templates-and-publication-approval) · **Regression starting point** [editorial-review](../../tests/editorial-review.test.ts) · [journey-delivery](../../tests/journey-delivery.test.ts)
 

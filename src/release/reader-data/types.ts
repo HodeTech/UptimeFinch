@@ -16,6 +16,9 @@ export interface HistoryDay {
   revision: number;
 }
 export interface PublicReport {
+  story?: import('../editorial/display.ts').Stage;
+  /** Explicit writer approval to display an enabled original in untranslated HTML history. */
+  original?: Language;
   id: string;
   event: string;
   revision: number;
@@ -44,6 +47,7 @@ export interface Archive {
 }
 export interface ReaderData extends Archive {
   blocks?: string[];
+  threads?: Record<string, string[]>;
   generated: number;
   generation: number;
   measurement: number;

@@ -26,7 +26,7 @@ import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { identity, services } from '../src/release/identity.ts';
 import { refreshOne, publishOne } from '../src/release/publication.ts';
 import { day } from '../src/release/core.ts';
-import { target } from '../src/release/subscribers/consent.ts';
+import { pageInfo, target } from '../src/release/subscribers/consent.ts';
 import { restoreUnits, inspect } from '../src/release/subscribers/recovery.ts';
 import { subscribe, origin } from '../src/release/subscribers/routes.ts';
 import { runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
@@ -243,7 +243,7 @@ async function enroll(env: Env, page = 'a', fields: Record<string, string> = {})
     )!.generation,
   };
 }
-async function publish(env: Env, page = 'a', extra: Record<string, string> = {}) {
+async function publish(env: Env, page = 'a', extra: Record<string, string> = {}, project = true) {
   const { version } = env.db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [page])!;
   const update = {
     id: page,
@@ -264,7 +264,7 @@ async function publish(env: Env, page = 'a', extra: Record<string, string> = {})
   };
   if (extra.notify === '') Reflect.deleteProperty(update, 'notify');
   assert.equal((await env.owner.post('/manage', update)).status, 303);
-  assert.ok(publishOne(env.store, env.dir));
+  if (project) assert.ok(publishOne(env.store, env.dir));
   return update;
 }
 function event(env: Env, mail: Envelope, kind: Feedback['kind'] = 'delivered', at = env.store.now): Feedback {
@@ -319,6 +319,29 @@ test('five locale reader and no-script forms, scope validation, network and hidd
   assert.equal(await env.pump(), 'idle');
   assert.equal(env.sent.length, 1);
 });
+test('confirmation retries a pending language switch but rejects a removed locale after publication', async (t) => {
+  const env = await setup(t);
+  const { db, store, dir } = env;
+  const change = (locale: string) => {
+    db.run(
+      "UPDATE pages SET settings=json_set(settings,'$.primary',?,'$.languages',json_array(?)),dirty=1 WHERE id='a'",
+      [locale, locale]
+    );
+  };
+  change('tr');
+  assert.ok(publishOne(store, dir));
+  const { csrf, token, location } = await challenge(env);
+  const preview = () => env.app.request(origin + location, { headers: { cookie: token } });
+  const confirm = () => form(env, '/confirm', { csrf }, token);
+  change('en');
+  assert.equal((await preview()).status, 503);
+  assert.equal((await confirm()).status, 503);
+  assert.ok(publishOne(store, dir));
+  assert.equal((await preview()).status, 410);
+  assert.equal((await confirm()).status, 410);
+  assert.equal(db.get('SELECT 1 FROM enrollment'), undefined);
+});
+
 test('replacement, preview, expiry, replay, hidden destinations and narrowing or widening permissions', async (t) => {
   const env = await setup(t);
   const first = await challenge(env),
@@ -370,6 +393,22 @@ test('frozen audience, localized handoff, correction, independent removal under 
   const posted = await publish(env, 'a', { affected: 'API' });
   assert.equal(fanout(store), 1);
   assert.equal((await env.owner.post('/manage', posted)).status, 303);
+  const silent = {
+    ...posted,
+    text_en: 'Replaced',
+    confirm_tr: 'on',
+    confirm_de: 'on',
+    confirm_fr: 'on',
+    confirm_es: 'on',
+    action: 'correct',
+    notice: '3',
+    operation: randomToken(18),
+    version: String(Number(posted.version) + 1),
+  };
+  Reflect.deleteProperty(silent, 'notify');
+  const pending = await env.owner.post('/manage', silent);
+  assert.equal(pending.status, 409);
+  assert.match(await pending.text(), /Delivery is still pending or uncertain/u);
   assert.equal(fanout(store), 0);
   assert.equal(await env.pump(), 'submitted');
   const mail = env.sent.at(-1)!;
@@ -1413,4 +1452,32 @@ test('dispatch counts the same thirty visible reports as the reader after a with
   assert.equal(fanout(store), 1);
   assert.equal(await env.pump(), 'submitted');
   assert.match(env.sent.at(-1)!.text, /Düzeltildi/u);
+});
+
+test('status stays reachable without exposing an unprojected first theme to subscribers', async (t) => {
+  const { store, db, app } = await setup(t);
+  const { alias, binding } = identity(store, 'a');
+  db.run("UPDATE brand_visible SET appearance='{}',pending=1 WHERE page='a'");
+  db.run("UPDATE pages SET settings=json_set(settings,'$.title','Unreleased'),dirty=1 WHERE id='a'");
+  const info = pageInfo(store, 'a', binding);
+  assert.equal(info.brand.title, 'UptimeFinch');
+  assert.equal(info.labels, undefined);
+  const url = origin + '/p/' + alias;
+  assert.equal((await app.request(url + '/subscribe?binding=' + binding)).status, 503);
+  const redirect = await app.request(url + '/status?lang=tr');
+  assert.equal(redirect.status, 303);
+  assert.equal(redirect.headers.get('location'), 'https://status.a.example.com/?lang=tr');
+  db.run("UPDATE platforms SET until=0");
+  assert.equal((await app.request(url + '/status')).status, 404);
+});
+
+test('a legacy update includes consent confirmed after allocation but before first visibility', async (t) => {
+  const env = await setup(t);
+  const { csrf, token } = await challenge(env);
+  await publish(env, 'a', {}, false);
+  assert.equal((await form(env, '/confirm', { csrf }, token)).status, 303);
+  assert.ok(env.db.get('SELECT 1 FROM editorial_preference WHERE allocated=1'));
+  assert.ok(publishOne(env.store, env.dir));
+  assert.equal(fanout(env.store), 1);
+  assert.equal(await env.pump(), 'submitted');
 });

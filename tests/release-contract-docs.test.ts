@@ -17,6 +17,9 @@ test('platform and journal upgrade baselines are append-only', () => {
         '65b381311a60ef5123b7496775251db47cf6667dbf36d9ebbb603343a7ee5ed5',
         '0bfb30dbfebf04ccd1c81c8a9ce8ec794958c53142467163220aa3ff6a20ed74',
         '3ac58f7efc8dbc363e4722613a91c04e2aed58f5e2c0b0d5fd86005d3aa09688',
+        '63130a15487fa93d897ab66b7cfcb2524adac4557132e166f454820bc9143a0c',
+        'bfe8ba3323d04fcc9ce7297131c8fecd4be57f778e74148b1dde41f0e96fbe04',
+        'fcf26da9e908a4079d42d0180000819cbe07236e2beede52d2eead5fd8e203bc',
       ],
     ],
     [
@@ -25,6 +28,7 @@ test('platform and journal upgrade baselines are append-only', () => {
       [
         '8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a',
         '8c9bfde5593b165d960e7973ebf7264d15f9f35f221884dddf0bb00db951775a',
+        '49e182a79014a1c8e6276b6996925e52e4e79de641b260b45d2e12e052e0b033',
       ],
     ],
   ] as const) {

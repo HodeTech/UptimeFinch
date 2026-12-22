@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { existsSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { randomToken } from '../src/lib/crypto.ts';
+import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { Database } from '../src/db/database.ts';
 import { day, migrationsForRelease, Store } from '../src/release/core.ts';
 import { approvePublication, identity, services } from '../src/release/identity.ts';
@@ -346,22 +348,42 @@ test('an earlier untranslated report must be reviewed before adding a language a
     advance(1000);
     assert.equal((await save({ text_de: 'Hinweis' })).status, 303);
   }
-  const settings = (fields: Record<string, string> = {}) =>
-    owner.post(
-      '/manage',
-      command('settings', {
-        host,
-        plan: 'team',
-        title: 'Example',
-        color: 'forest',
-        services: 'Web',
-        primary: 'en',
-        show_en: 'on',
-        show_tr: 'on',
-        ...fields,
-      })
+  const languages = async (de: boolean) => {
+    const screen = async () => (await owner.get('/languages?id=p')).text();
+    const field = (html: string, name: string) =>
+      new RegExp('name="' + name + '" value="([^"]+)"', 'u').exec(html)![1]!;
+    const controls = (html: string) => ({
+      id: 'p',
+      claim: field(html, 'claim'),
+      expectedRevision: field(html, 'expectedRevision'),
+      operation: field(html, 'operation'),
+    });
+    assert.equal(
+      (
+        await owner.post('/languages', {
+          ...controls(await screen()),
+          action: 'draft',
+          primary: 'en',
+          show_en: 'on',
+          show_tr: 'on',
+          ...(de ? { show_de: 'on', share_de: 'on' } : {}),
+        })
+      ).status,
+      303
     );
-  assert.equal((await settings({ show_de: 'on' })).status, 422);
+    const preview = await screen();
+    return owner.post('/languages', {
+      ...controls(preview),
+      action: 'apply',
+      preview: field(preview, 'preview'),
+      review_en: 'on',
+      review_tr: 'on',
+      ...(de ? { review_de: 'on' } : {}),
+    });
+  };
+  const missing = await languages(true);
+  assert.equal(missing.status, 422);
+  assert.match(await missing.text(), /Deutsch · Update #1 · v1 · Web · Missing translation/u);
   assert.equal(
     (
       await owner.post(
@@ -371,11 +393,11 @@ test('an earlier untranslated report must be reviewed before adding a language a
     ).status,
     303
   );
-  assert.equal((await settings({ show_de: 'on' })).status, 303);
+  assert.equal((await languages(true)).status, 303);
   while (publishOne(store, dir)) {}
   const multilingual = snapshot();
   assert.ok(multilingual.data.reports.every((r) => r.translations.de === 'Hinweis'));
-  assert.equal((await settings()).status, 303);
+  assert.equal((await languages(false)).status, 303);
   assert.equal(existsSync(path), false);
   assert.ok(publishOne(store, dir));
   assert.doesNotMatch(JSON.stringify(snapshot()), /Hinweis/u);
@@ -419,6 +441,12 @@ test('populated v7 and v2 journals upgrade once without issuing any notification
   v2.run('INSERT INTO marker VALUES(?)', [randomToken()]);
   v2.close();
   const upgraded = new Store(dir + '/old', store.config, store.clock);
+  const visible = JSON.parse(
+    upgraded.db.get<{ appearance: string }>('SELECT appearance FROM brand_visible WHERE page=?', ['p'])!.appearance
+  );
+  assert.deepEqual(visible.languages, ['en', 'tr']);
+  assert.equal(visible.brand.title, 'Example');
+  assert.equal(visible.catalog[0].label, 'Web');
   const journal = new Journal(dir + '/journal', store.clock);
   t.after(() => {
     journal.db.close();
@@ -563,4 +591,76 @@ test('v8 fences and an interrupted switch preserve individual first exposure tim
   );
   validateArchive(db.raw);
   db.close();
+});
+
+test('a populated v9 checkpoint reconciles a pending v3 withdrawal and holds removed languages on upgrade', (t) => {
+  const { store } = release(t);
+  const dir = mkdtempSync(tmpdir() + '/uf-upgrade-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = dir + '/platform.sqlite';
+  const now = store.now;
+  const db = new Database(file, migrationsForRelease.slice(0, 9), store.clock);
+  const anchor = randomToken();
+  db.run('INSERT INTO authority VALUES(1,?)', [store.hash('store', 'release')]);
+  db.run('INSERT INTO sender_control(id,anchor) VALUES(1,?)', [store.hash('subscriber-journal', anchor)]);
+  db.run("INSERT INTO principals VALUES('a','management','a@one.test',?,0)", [store.seal('factor/a', 'A'.repeat(32))]);
+  db.run("INSERT INTO trial_history VALUES('pilot','example.com',?)", [now - 14 * day]);
+  seed(db, 'a', now);
+  db.run(`INSERT INTO notices(page,service,kind,translations,at,edited)
+    VALUES('p','Web','notice','{"en":"Private after withdrawal","tr":"Duyuru"}',?,?)`, [now, now]);
+  db.run('INSERT INTO notice_scope SELECT page,1,publicKey,0 FROM service');
+  db.run(`INSERT INTO publication_event(page,eventId,revision,binding,seq,approvedAt,actor,scope,kind,report,category,notify)
+    SELECT s.page,1,1,i.binding,1,?,'a',json_array(s.publicKey),'notice',1,'incident',0 FROM service s JOIN page_identity i USING(page)`, [now]);
+  db.run('UPDATE page_identity SET allocated=1,visible=1');
+  db.run("INSERT INTO publication_receipt VALUES('p',1,?,?)", [now, sha256Hex('published')]);
+  const { report } = db.get<{ report: string }>('SELECT report FROM current_archive')!;
+  for (const locale of ['de', 'tr']) {
+    const email = locale + '@example.invalid';
+    const lookup = store.hash('address/p', email);
+    db.run("INSERT INTO enrollment(generation,page,binding,lookup,verified,manage) VALUES(?,'p',1,?,?,?)",
+      [locale, lookup, now, randomToken()]);
+    db.run('INSERT INTO destination VALUES(?,?)', [locale, store.seal('destination/' + locale, email)]);
+    const choices = (lang: string) => JSON.stringify({ locale: lang, all: true, keys: [], incident: true, maintenance: true, policy: '1' });
+    db.run('INSERT INTO preference VALUES(?,1,0,?,?,?),(?,2,1,?,?,?)',
+      [locale, choices('en'), now, now, locale, choices(locale), now, now]);
+    db.run("INSERT INTO challenge VALUES(?,'p',1,?,?,?,?,?,?,?)",
+      [locale, lookup, store.seal('challenge/' + locale, email), randomToken(), choices(locale), now, now + day, locale]);
+    db.run(`INSERT INTO delivery_intent(id,domain,page,binding,challenge,due,created,expires)
+      VALUES(?,'example.com','p',1,?,?,?,?)`, [locale, locale, now, now, now + day]);
+  }
+  db.close();
+  const original = new Database(dir + '/journal', journalMigrations.slice(0, 3), store.clock);
+  original.run('INSERT INTO marker VALUES(?)', [anchor]);
+  original.run(`INSERT INTO editorial_withdrawal(page,binding,notice,report,revision,sequence,at,actor,operation,digest)
+    VALUES('p',1,1,?,2,2,?,'a',?,?)`, [report, now, randomToken(18), sha256Hex('withdraw')]);
+  original.close();
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const upgraded = new Store(file, store.config, store.clock);
+    const journal = new Journal(dir + '/journal', store.clock);
+    try {
+      assert.ok(reconcile(upgraded, journal));
+      const current = upgraded.db;
+      assert.ok(current.get("SELECT 1 FROM archive_sync WHERE cursor=1"));
+      assert.ok(current.get("SELECT 1 FROM notices WHERE translations='{}'"));
+      assert.ok(current.get("SELECT 1 FROM archive_report WHERE report=? AND removed=? AND revision=2", [report, now]));
+      assert.ok(current.get("SELECT 1 FROM brand_visible WHERE json_extract(appearance,'$.brand.title')='Example'"));
+      assert.deepEqual(current.all<Record<string, unknown>>('SELECT * FROM locale_hold').map((r) => ({ ...r })), [{ generation: 'de', version: 2, boundary: 1 }]);
+      assert.equal(current.all('SELECT 1 FROM editorial_preference JOIN preference USING(generation,version) WHERE allocated=boundary').length, 4);
+      assert.equal(current.all('SELECT 1 FROM challenge').length, 1);
+      assert.ok(current.get("SELECT 1 FROM challenge WHERE id='tr'"));
+      assert.ok(current.get("SELECT 1 FROM delivery_intent WHERE id='de' AND state='withheld' AND reason='preferences'"));
+      assert.ok(current.get("SELECT 1 FROM delivery_intent WHERE id='tr' AND state='pending'"));
+    } finally {
+      upgraded.db.close();
+      journal.db.close();
+    }
+  }
+  const staff = store.config.staff.map((s, i) => ({ ...s, identity: 'id-' + i, certificate: sha256Hex(s.name) }));
+  writeFileSync(dir + '/production.json', JSON.stringify({
+    ...store.config, staff, from: 'mail@uptimefinch.com', mailKey: 're_' + randomToken(),
+  }), { mode: 0o600 });
+  execFileSync(process.execPath, ['--import', import.meta.resolve('tsx'), fileURLToPath(new URL('../src/release/validate.ts', import.meta.url))], {
+    cwd: dir, env: { ...process.env, CREDENTIALS_DIRECTORY: dir },
+  });
 });

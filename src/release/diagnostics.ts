@@ -8,6 +8,7 @@ export function gauges(store: Store) {
   const { db, now } = store;
   const counts = db.get<Record<string, number>>(
     `SELECT
+   (SELECT count(*) FROM maintenance_job WHERE state='held') maintenance_held,
    (SELECT count(*) FROM delivery_intent WHERE state='failed') subscriber_failed,
    (SELECT count(*) FROM delivery_intent WHERE state='uncertain') subscriber_uncertain,
    (SELECT count(*) FROM feedback WHERE matched=0) subscriber_quarantined,
@@ -52,6 +53,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
       subscriber_registry_hold: tr('Subscriber journal or sender on hold', 'Abonelik günlüğü veya gönderici beklemede'),
+      maintenance_held: tr('Maintenance awaiting intervention', 'Müdahale bekleyen bakımlar'),
       subscriber_failed: tr('Failed submissions', 'Başarısız gönderimler'),
       subscriber_uncertain: tr('Uncertain submissions', 'Belirsiz gönderimler'),
       subscriber_quarantined: tr('Unmatched receipts', 'Eşleşmeyen makbuzlar'),
@@ -91,13 +93,15 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
           `<article><strong>${esc(r.name)}</strong><p>${r.count} · ${tr('Mean', 'Ortalama')} ${r.average} ms · ${tr('Errors', 'Hata')} ${r.errors} · ${tr('Rejected', 'Ret')} ${r.rejected}</p></article>`
       )
       .join('');
+    const noOperations = `<p>${tr('No requests recorded yet.', 'Henüz istek kaydı yok.')}</p>`;
     return c.html(
       page(
         c,
         'admin',
         tr('Service health', 'Sistem sağlığı'),
         controls(c, store, user) +
-          `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || `<p>${tr('No requests recorded yet.', 'Henüz istek kaydı yok.')}</p>`}</section>`,
+          (gauges.maintenance_held ? `<p role="alert">${tr('Review held maintenance in the affected page workspace.', 'Bekleyen bakımları ilgili sayfanın çalışma alanında inceleyin.')}</p>` : '') +
+          `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || noOperations}</section>`,
         user
       )
     );

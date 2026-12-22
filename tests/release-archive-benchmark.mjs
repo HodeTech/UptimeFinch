@@ -16,7 +16,7 @@ test('rebinding with 10000 prior incidents across 50 services', async (t) => {
   const sql = readFileSync('src/release/publication.ts', 'utf8').match(/`(WITH latest AS MATERIALIZED[^`]+)`/u)[1];
   console.log(
     db
-      .all('EXPLAIN QUERY PLAN ' + sql, [page, page, page])
+      .all('EXPLAIN QUERY PLAN ' + sql, Array.from({ length: sql.split('?').length - 1 }, () => page))
       .map((x) => x.detail)
       .filter((x) => /archive|notice|scope/.test(x))
       .join('\n')

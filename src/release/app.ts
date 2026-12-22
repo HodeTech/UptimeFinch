@@ -1,3 +1,8 @@
+import { editorialRoutes } from './editorial/portal.ts';
+import { apiRoutes } from './editorial/api.ts';
+import { templateRoutes } from './editorial/templates.ts';
+import { brandRoutes } from './branding/routes.ts';
+import { localeRoutes } from './branding/locales.ts';
 import { sourceRoutes } from './monitoring/sources.ts';
 import { caseRoutes } from './monitoring/case-routes.ts';
 import { subscribe } from './subscribers/routes.ts';
@@ -52,7 +57,13 @@ function operations(c: Context, user: Actor, store: Store) {
     else return '';
     return `<strong>${count === 100 ? '99+' : count}</strong>`;
   }
-  return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${routes.map(({ path, label }) => `<a href="${url(c, path)}">${symbol(path)}<span>${label}<small>${descriptions[path]}</small></span>${pending(path)}<span aria-hidden="true">→</span></a>`).join('')}</div>`;
+  const links = routes
+    .map(
+      ({ path, label }) =>
+        `<a href="${url(c, path)}">${symbol(path)}<span>${label}<small>${descriptions[path]}</small></span>${pending(path)}<span aria-hidden="true">→</span></a>`
+    )
+    .join('');
+  return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${links}</div>`;
 }
 
 export function portals(store: Store, metrics?: Telemetry) {
@@ -69,6 +80,11 @@ export function portals(store: Store, metrics?: Telemetry) {
     });
   protect(management, 'management');
   sourceRoutes(management, admin, store);
+  localeRoutes(management, store);
+  brandRoutes(management, store);
+  apiRoutes(management, store);
+  editorialRoutes(management, store);
+  templateRoutes(management, store);
   caseRoutes(admin, store);
   setup(management, admin, store);
   workspaces(management, admin, store);

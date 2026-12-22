@@ -54,18 +54,27 @@ function colorNames(c: Context) {
     graphite: tr('Graphite', 'Grafit'),
   };
 }
-function languageFields(c: Context, s: Setup, invalid: string) {
+function languageFields(c: Context, s: Setup, invalid: string, active: boolean) {
   const tr = t(c);
+  if (active)
+    return (
+      hidden('primary', s.primary) +
+      s.languages.map((l) => hidden('show_' + l, 'on')).join('') +
+      '<p>' +
+      s.languages.map((l) => languages[l]).join(' · ') +
+      '</p>'
+    );
   const choices = locales.map(
     (k) =>
       `<label><input type="checkbox" name="show_${k}" data-locale="${k}" ${s.languages.includes(k) ? 'checked' : ''}> <span lang="${k}">${languages[k]}</span></label>`
   );
   return `<p>${tr('Choose the languages visitors can read. Every update needs text in each selected language.', 'Ziyaretçilerin okuyabileceği dilleri seçin. Her duyuruda seçtiğiniz dillerin tamamı için metin girmeniz gerekir.')}</p>
   <fieldset class="language-set"${invalid}><legend>${tr('Available languages', 'Sayfada gösterilecek diller')}</legend><div>${choices.join('')}</div></fieldset>
-  ${select('primary', tr('Default language', 'Varsayılan dil'), languages, s.primary)}
+  <noscript><button class="secondary" name="action" value="translate" formnovalidate>${tr('Refresh language choices', 'Dil seçeneklerini yenile')}</button></noscript>
+  ${select('primary', tr('Default language', 'Varsayılan dil'), Object.fromEntries(s.languages.map((l) => [l, languages[l]])), s.primary)}
   <small>${tr('Choose one of the languages above. Visitors see it if their browser language is unavailable.', 'Yukarıdaki dillerden birini seçin. Ziyaretçinin tarayıcı dili desteklenmiyorsa sayfa bu dilde açılır.')}</small>`;
 }
-function serviceFields(c: Context, s: Setup, invalid: string) {
+function serviceFields(c: Context, s: Setup, invalid: string, separate: boolean) {
   const tr = t(c);
   const examples = [
     tr('Sign-in', 'Oturum açma'),
@@ -77,14 +86,31 @@ function serviceFields(c: Context, s: Setup, invalid: string) {
   return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
     <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
       <textarea name="services"${invalid} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
-    <div id="service-limit"><small>${tr('Unique names, up to 64 characters each. Use the same names in all languages.', 'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.')}</small>
+    <div id="service-limit"><small>${
+      separate
+        ? tr(
+            'Unique shared names, up to 64 characters. Review translations in Languages and service names.',
+            'Ortak adlar farklı ve en fazla 64 karakter olmalı. Çevirileri Diller ve hizmet adları bölümünde kontrol edin.'
+          )
+        : tr(
+            'Unique names, up to 64 characters each. Use the same names in all languages.',
+            'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.'
+          )
+    }</small>
     <output data-limits="${esc(JSON.stringify(limits))}">${Object.values(PLANS)
       .map((p) => p.name + ' ' + p.components)
       .join(' · ')}</output></div>
     <div class="examples" hidden><strong>${tr('Add an example', 'Örnek ekle')}</strong>${examples.map((name) => `<button type="button" class="secondary" data-example="${name}">+ ${name}</button>`).join('')}</div>
     <details><summary>${tr('How should I group services?', 'Hizmetleri nasıl gruplamalıyım?')}</summary><p>${tr('List features that can have separate incidents. Combine internal components under a public name. Keep private URLs, keys and personal data out of this list.', 'Birbirinden bağımsız aksayabilen işlemleri ayrı yazın. İç bileşenleri müşterinizin bildiği tek bir ad altında toplayın. İç ağ adresleri, anahtar veya kişisel veri eklemeyin.')}</p></details>`;
 }
-export function editor(c: Context, s: Setup, active = false, issue?: string, host = 'status.example.com') {
+export function editor(
+  c: Context,
+  s: Setup,
+  active = false,
+  issue?: string,
+  host = 'status.example.com',
+  branded = false
+) {
   const tr = t(c);
   const invalid = (key: string, help = '') => {
     const ids = [key === issue ? 'setup-error' : '', help].filter(Boolean).join(' ');
@@ -102,14 +128,21 @@ export function editor(c: Context, s: Setup, active = false, issue?: string, hos
   const guidance = active
     ? ''
     : `<details class="domain-tip"><summary>${tr('Which address can I use?', 'Hangi adresi kullanabilirim?')}</summary><p>${tr('Pick an unused address such as', 'Kullanılmayan bir alt alan adı seçin. Örnek')} <b>${esc(host)}</b>. ${tr('You will get two DNS records after submitting. Leave your main website unchanged.', 'Başvuru sonrası iki DNS kaydı alacaksınız. Ana sitenizin kayıtlarını değiştirmeyin.')}</p></details>`;
-  const identity = `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
+  const planChoice = active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan);
+  const identity = branded
+    ? address + hidden('title', s.title) + hidden('color', s.color) +
+      `<p><strong>${esc(s.title)}</strong></p><p>${tr(
+        'Use Branding to edit the title, accent color or service order. Add or remove services below.',
+        'Başlık, vurgu rengi veya hizmet sırası için Marka görünümü bölümünü kullanın. Aşağıda hizmet ekleyebilir veya kaldırabilirsiniz.'
+      )}</p>`
+    : `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
    ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"' + invalid('title'))}
    ${address}${guidance}
-   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
+   <div class="pair">${planChoice}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
   const parts = [
     [tr('Page details', 'Sayfa bilgileri'), identity],
-    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'))],
-    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'))],
+    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'), active)],
+    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'), active)],
   ];
   const steps = parts.map(([title], i) => `<li><span>${i + 1}</span>${title}</li>`).join('');
   return `<script defer src="/ui/setup.js"></script><div class="editor" data-guided="${!active}">
@@ -130,8 +163,23 @@ export function dns(c: Context, r: PageRecord) {
     ['TXT', recordName(r.domain), r.proof],
     ['CNAME', r.host, 'edge.uptimefinch.com'],
   ];
+  const rows = records
+    .map(
+      ([type, name, value]) =>
+        `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`
+    )
+    .join('');
   return `<section class="dns"><h2>${tr('Verify ownership', 'Alan adınızı doğrulayın')}</h2><p>${tr('Ask your DNS administrator to add both records and keep them in place. HTTPS must be active before approval.', 'DNS yöneticinizden iki kaydı da eklemesini ve yayında tutmasını isteyin. Onay öncesinde HTTPS etkin olmalıdır.')}</p>
-  ${records.map(([type, name, value]) => `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`).join('')}</section>`;
+  ${rows}</section>`;
+}
+function resumeSetup(fields = new URLSearchParams()) {
+  const isImport = fields.get('action') === 'import';
+  const translating = fields.get('action') === 'translate';
+  const current = translating ? field(fields, 'step') : '';
+  const step = ['1', '2'].includes(current) ? current : '0';
+  const draft = isImport || translating ? fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
+  const expanded = isImport || (translating && fields.get('expanded') === '1');
+  return { isImport, step, draft, expanded };
 }
 function start(
   c: Context,
@@ -144,13 +192,7 @@ function start(
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
   const error = correction?.error;
-  const isImport = correction?.fields.get('action') === 'import';
-  const translating = correction?.fields.get('action') === 'translate';
-  const step =
-    translating && ['1', '2'].includes(field(correction.fields, 'step')) ? field(correction.fields, 'step') : '0';
-  const draft =
-    isImport || translating ? correction.fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
-  const expanded = isImport || (translating && correction.fields.get('expanded') === '1');
+  const { isImport, step, draft, expanded } = resumeSetup(correction?.fields);
   const invited = user.scope;
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
   // Draft inputs may be incomplete. The copyable template must stay valid independently.
@@ -450,6 +492,85 @@ function freshReviewer(c: Context, store: Store, f: URLSearchParams) {
   check(store.now - actor.issued < 10 * minute, 401);
   return actor;
 }
+function checkSetupVersion(c: Context, store: Store, user: Actor, f: URLSearchParams) {
+  const id = field(f, 'id');
+  if (!id) return;
+  const version = field(f, 'version'),
+    action = field(f, 'action'),
+    tr = t(c);
+  c.set('editingPage', true);
+  const { r, role, settings } = getPage(store, id, user);
+  check(role === 'owner' && r.state !== 'active', 403);
+  if (String(r.version) !== version) {
+    const fields = new URLSearchParams(f);
+    if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+    fields.set('version', String(r.version));
+    return start(c, user, setupDraft(c, fields, user), id, String(r.version), {
+      fields,
+      current: settings,
+      status: 409,
+      error: tr(
+        'The application has changed. Compare the current version with your draft and preview again before submitting.',
+        'Başvuru değişti. Taslağınızı güncel sürümle karşılaştırın ve göndermeden önce tekrar önizleyin.'
+      ),
+    });
+  }
+}
+function translateSetup(c: Context, store: Store, user: Actor, f: URLSearchParams) {
+  const retry = field(f, 'retry');
+  if (retry === 'preview' || retry === 'import') {
+    const current = new URLSearchParams(f);
+    current.set('action', retry);
+    const checked = validateSubmission(c, store, user, current);
+    if ('response' in checked) return checked.response;
+  }
+  return start(c, user, setupDraft(c, f, user), field(f, 'id'), field(f, 'version'), { fields: f });
+}
+function setupFailure(c: Context, user: Actor, f: URLSearchParams, status: 409 | 429) {
+  const id = field(f, 'id'),
+    version = field(f, 'version'),
+    action = field(f, 'action'),
+    tr = t(c);
+  const fields = new URLSearchParams(f);
+  if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+  return start(c, user, setupDraft(c, fields, user), id, version, {
+    fields,
+    status,
+    error:
+      status === 429
+        ? tr(
+            'Request limit reached. Wait before retrying and check your pending applications.',
+            'İstek sınırına ulaşıldı. Tekrar denemeden önce bekleyin ve bekleyen başvurularınızı kontrol edin.'
+          )
+        : tr(
+            'Review the address and preview your application again.',
+            'Adresi kontrol edin ve başvurunuzu tekrar önizleyin.'
+          ),
+  });
+}
+function approvalControl(c: Context, eligible: boolean, same: boolean, voted: boolean) {
+  const tr = t(c);
+  if (!eligible)
+    return `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`;
+  if (same)
+    return `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`;
+  return button(voted ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
+}
+function ownershipResult(c: Context, user: Actor, id: string, ok: boolean) {
+  const tr = t(c);
+  return c.html(
+    page(
+      c,
+      'admin',
+      ok
+        ? tr('Ownership confirmed', 'Sahiplik doğrulandı')
+        : tr('Check the configured host, TXT and CNAME', 'Tanımlı adresi, TXT ve CNAME kayıtlarını kontrol edin'),
+      link(c, '/reviews?id=' + id, tr('Review', 'İncele')),
+      user
+    ),
+    ok ? 200 : 422
+  );
+}
 export function setup(management: Hono, admin: Hono, store: Store) {
   const { db } = store;
   management.get('/ui/import.js', (c) =>
@@ -501,37 +622,11 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       action = field(f, 'action'),
       tr = t(c);
     check(user.scope, 403);
-    if (id) {
-      c.set('editingPage', true);
-      const { r, role, settings } = getPage(store, id, user);
-      check(role === 'owner' && r.state !== 'active', 403);
-      if (String(r.version) !== version) {
-        const fields = new URLSearchParams(f);
-        if (action === 'edit' || action === 'submit') fields.set('action', 'import');
-        fields.set('version', String(r.version));
-        return start(c, user, setupDraft(c, fields, user), id, String(r.version), {
-          fields,
-          current: settings,
-          status: 409,
-          error: tr(
-            'The application has changed. Compare the current version with your draft and preview again before submitting.',
-            'Başvuru değişti. Taslağınızı güncel sürümle karşılaştırın ve göndermeden önce tekrar önizleyin.'
-          ),
-        });
-      }
-    }
+    const conflict = checkSetupVersion(c, store, user, f);
+    if (conflict) return conflict;
     try {
       store.limit('setup', user.id, 60);
-      if (action === 'translate') {
-        const retry = field(f, 'retry');
-        if (retry === 'preview' || retry === 'import') {
-          const current = new URLSearchParams(f);
-          current.set('action', retry);
-          const checked = validateSubmission(c, store, user, current);
-          if ('response' in checked) return checked.response;
-        }
-        return start(c, user, setupDraft(c, f, user), id, version, { fields: f });
-      }
+      if (action === 'translate') return translateSetup(c, store, user, f);
       const result = validateSubmission(c, store, user, f);
       if ('response' in result) return result.response;
       const { s, domain } = result;
@@ -593,22 +688,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       return c.redirect(url(c, '/page?id=' + key), 303);
     } catch (error) {
       if (!(error instanceof AppError) || (error.status !== 429 && error.status !== 409)) throw error;
-      const fields = new URLSearchParams(f);
-      if (action === 'edit' || action === 'submit') fields.set('action', 'import');
-      return start(c, user, setupDraft(c, fields, user), id, version, {
-        fields,
-        status: error.status,
-        error:
-          error.status === 429
-            ? tr(
-                'Request limit reached. Wait before retrying and check your pending applications.',
-                'İstek sınırına ulaşıldı. Tekrar denemeden önce bekleyin ve bekleyen başvurularınızı kontrol edin.'
-              )
-            : tr(
-                'Review the address and preview your application again.',
-                'Adresi kontrol edin ve başvurunuzu tekrar önizleyin.'
-              ),
-      });
+      return setupFailure(c, user, f, error.status);
     }
   });
   admin.get('/reviews', (c) => {
@@ -665,11 +745,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         new Date(vote.at + 10 * minute).toISOString().slice(0, 19).replace('T', ' ') +
         ' UTC'
       : '';
-    const approval = !lineage
-      ? `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`
-      : same
-        ? `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`
-        : button(vote ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
+    const expectedVote = digest ? hidden('expectedVote', voteMarker(store, user, digest, vote)) : '';
+    const approval = approvalControl(c, !!lineage, !!same, !!vote);
     return c.html(
       page(
         c,
@@ -684,7 +761,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                 c,
                 '/reviews',
                 revision(r) +
-                  (digest ? hidden('expectedVote', voteMarker(store, user, digest, vote)) : '') +
+                  expectedVote +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
                   approval +
                   `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
@@ -733,19 +810,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       const ok = await verifyDomain(store, r);
       freshReviewer(c, store, f);
       getPage(store, id, undefined, version);
-      if (!ok || action === 'check')
-        return c.html(
-          page(
-            c,
-            'admin',
-            ok
-              ? tr('Ownership confirmed', 'Sahiplik doğrulandı')
-              : tr('Check the configured host, TXT and CNAME', 'Tanımlı adresi, TXT ve CNAME kayıtlarını kontrol edin'),
-            link(c, '/reviews?id=' + id, tr('Review', 'İncele')),
-            user
-          ),
-          ok ? 200 : 422
-        );
+      if (!ok || action === 'check') return ownershipResult(c, user, id, ok);
     }
     if (action === 'approve') {
       const conflict = planConflict(c, store, r.owner, JSON.parse(r.settings) as Setup, r.domain, true);

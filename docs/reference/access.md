@@ -4,6 +4,12 @@
 
 The [commercial matrix](../product/portal-workspaces.md) adds applicant, billing and separate workforce controls. Before approval the applicant can only view, correct and resubmit their own proposal. The [initial membership procedure](../product/portal-workspaces.md#first-owner-and-seat-management) precedes ordinary privilege changes. The local invitation rehearsal below remains specific to synthetic staff.
 
+## Local page roles
+
+In the [Phase 03 package](../evidence/phase03-publishing.md) the owner manages the page's team, brand and language set. A publisher (`editor`) or owner may use the simple publisher and the reviewed workflow. A responder may prepare and submit a private draft or cancel their own draft. A viewer can read the workspace and published history. Private updates and templates are excluded. Responders can inspect drafts on their assigned page but may edit only their own. Neither role can publish, administer templates or open the delivery tab. A setup reviewer has no publication rights through that role. Team and Scale require a current publisher distinct from the author for both approval and publication. The same publisher may do both. On Launch the author submits the preview. A current publisher, including an authorized author, can then publish it.
+
+For example, an owner may assign a responder to describe impact and a publisher to review. If the publisher loses access before first visibility, hold the pending copy. Re-adding the same principal does not restore that vote. Use a fresh review or the [withdrawal procedure](../runbooks/incident.md#reviewed-publishing-in-the-local-package).
+
 ## Permission matrix
 
 A blank capability is denied. Combine only by explicit membership. All production actions leave scoped audit evidence.

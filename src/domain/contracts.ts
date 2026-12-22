@@ -69,7 +69,7 @@ function stringField(object: Record<string, unknown>, key: string, min: number, 
 function noticeText(object: Record<string, unknown>): string {
   const value = stringField(object, 'text', 1, 1000);
   if (/[<>]/u.test(value)) fail('text must be plain text without HTML', 'text');
-  if (/(?:\/\/|\b(?:https?|ftp|sftp|file|data|javascript|mailto|tel|sms|blob|ws|wss):)/iu.test(value)) fail('text must not contain arbitrary URLs', 'text');
+  if (/(?:\/\/|\b(?:https?|ftp|sftp|file|data|javascript|mailto|tel|sms|blob|ws|wss):\S)/iu.test(value)) fail('text must not contain arbitrary URLs', 'text');
   // eslint-disable-next-line no-control-regex -- Reject control characters except whitespace used in prose.
   if (!value.trim() || /[\p{Cc}\p{Cf}]/u.test(value.replace(/[\t\n\r]/gu, ''))) fail('text contains forbidden control characters', 'text');
   return value;
@@ -365,7 +365,7 @@ export function validateEditorialCommandV1(input: unknown): ValidatedEditorialCo
     keys.push(entry);
   }
   const lang = enumField(object, 'lang', ['en', 'tr'] as const);
-  const text = noticeText(object);
+  const text = noticeText(object).trim().normalize('NFC');
   const notify = booleanField(object, 'notify');
   const reason = enumField(object, 'reason', EDITORIAL_REASONS);
   let nextAt: number | null;

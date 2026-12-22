@@ -1,6 +1,7 @@
 #!/bin/bash
 # Offline Docker rehearsal. Distinct service IDs and Unix group permissions match the units.
 set -euo pipefail
+readonly httpCodeFormat='%{http_code}'
 [[ $EUID == 0 && -e /.dockerenv && -r /fixture/check-edge.sh && -x /caddy && -w /recovery ]]
 [[ $(ls /sys/class/net) == lo ]]
 for path in /run /tmp /var/lib; do
@@ -58,7 +59,25 @@ if RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentia
 else
   [[ $? == 1 && ! -e $STATE_DIRECTORY/platform.sqlite && ! -e $UF_JOURNAL/revocations.sqlite ]]
 fi
-RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs > /tmp/writer.log 2>&1 &
+# Observe the real writer fork used by the authenticated multipart rehearsal.
+cat >/tmp/check-logo.mjs <<'LOGO'
+import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
+import { realpathSync } from 'node:fs';
+const worker = realpathSync('logo-worker.mjs');
+channel('child_process').subscribe(({ process: child }) => {
+  child.once('spawn', () => {
+    if (child.spawnargs.at(-1) !== worker) return;
+    assert.deepEqual(child.spawnargs, [
+      process.execPath, '--permission', '--allow-fs-read=' + worker,
+      '--max-old-space-size=64', '--wasm-max-mem-pages=2048', worker
+    ]);
+    console.log('Verified packaged logo worker limits');
+  });
+});
+LOGO
+chmod 0644 /tmp/check-logo.mjs
+RUNTIME_DIRECTORY=/run/uf-writer CREDENTIALS_DIRECTORY=/run/uf-test-credentials setpriv --reuid=1201 --regid=1301 --groups=1303 node --import /tmp/check-logo.mjs writer.mjs > /tmp/writer.log 2>&1 &
 writer=$!
 # Check production unit directives. Simulate the filesystem restrictions with Node
 # permissions in this container, where systemd mount namespaces are unavailable.
@@ -109,7 +128,7 @@ for unit in writer withdrawal reader; do
   [[ $i -lt 40 && $(stat -c %a "$socket") == 600 && $(cat /tmp/revision) == "$(cat REVISION)" ]]
 done
 subscriber_status() {
-  curl -qsS --max-time 2 --unix-socket /run/uf-writer/monitor.sock http://localhost/ready/subscribers -o /dev/null -w '%{http_code}'
+  curl -qsS --max-time 2 --unix-socket /run/uf-writer/monitor.sock http://localhost/ready/subscribers -o /dev/null -w "$httpCodeFormat"
 }
 [[ $(subscriber_status) == 503 ]]
 mkdir /tmp/export
@@ -123,7 +142,17 @@ python3 -I /fixture/check-admin.py </tmp/edge.json
 python3 -I - <<'LIMIT'
 import json
 with open("/tmp/edge.json") as config:
-    assert json.dumps(json.load(config)).count('"max_size": 180000') == 5
+    edge = json.load(config)
+assert json.dumps(edge).count('"max_size": 180000') == 5
+assert json.dumps(edge).count('"max_size": 1081344') == 1
+servers = edge["apps"]["http"]["servers"].values()
+management, = (route for server in servers for route in server["routes"]
+               if route.get("match") == [{"host": ["management.uptimefinch.com"]}])
+routes = management["handle"][0]["routes"]
+upload, = (r for r in routes if '"max_size": 1081344' in json.dumps(r))
+assert upload["match"] == [{"method": ["POST"], "path_regexp": {"name": "logo", "pattern": "^/brand/upload$"}}]
+assert any(r.get("group") == upload["group"] and "match" not in r and '"max_size": 180000' in json.dumps(r)
+           for r in routes)
 LIMIT
 if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 \
   --cacert "$ca" -H "X-UF-Client: $fingerprint" https://admin.uptimefinch.com/signin -o /tmp/result 2>/tmp/denial; then
@@ -131,6 +160,12 @@ if curl -qsS --http1.1 --max-time 5 --tlsv1.3 --connect-to admin.uptimefinch.com
   exit 1
 fi
 grep -qi 'certificate required' /tmp/denial
+# A maintenance hold still honors the versioned management error contract.
+code=$(curl -qsS --max-time 5 --connect-to management.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
+  https://management.uptimefinch.com/v1/pages/p/updates --json '{}' -D /tmp/headers -o /tmp/result -w "$httpCodeFormat")
+[[ $code == 503 ]]
+grep -qi '^retry-after: 60' /tmp/headers
+node -e 'const {error,reference}=JSON.parse(require("node:fs").readFileSync("/tmp/result")); if(error!=="unavailable" || !reference?.startsWith("ref-")) process.exit(1)'
 rm /tmp/controls/hold /tmp/controls/initialize
 [[ $(subscriber_status) == 200 ]]
 fetch management.uptimefinch.com '/signin?control=ACCESS_LOG_TEST'
@@ -148,7 +183,7 @@ for host in management.uptimefinch.com admin.uptimefinch.com uptimefinch.com; do
 done
 head -c 200000 /dev/zero >/tmp/large
 code=$(curl -qsS --max-time 5 --connect-to uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
-  https://uptimefinch.com/contact -H 'Origin: https://uptimefinch.com' --data-binary @/tmp/large -o /tmp/result -w '%{http_code}')
+  https://uptimefinch.com/contact -H 'Origin: https://uptimefinch.com' --data-binary @/tmp/large -o /tmp/result -w "$httpCodeFormat")
 [[ $code == 413 ]]
 fetch uptimefinch.com /contact.html
 grep -q '/contact?lang=' /tmp/result
@@ -175,6 +210,7 @@ fetch subscribe.uptimefinch.com /subscriber.css
 fetch subscribe.uptimefinch.com /removed
 mv /run/uf-withdrawal/hidden.sock /run/uf-withdrawal/removal.sock
 subscriber_test
+grep -qx 'Verified packaged logo worker limits' /tmp/writer.log
 # A platform hold hides only the optional CTA, without publishing any pending changes.
 touch /tmp/controls/hold
 for ((i=0;i<50;i++)); do
@@ -226,13 +262,13 @@ done
 for status in 000 503; do
   if [[ $status == 503 ]]; then touch /run/uf-writer/503; fi
   code=$(curl -qs --max-time 1 --connect-to subscribe.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
-    https://subscribe.uptimefinch.com/p/test/subscribe -o /tmp/result -w '%{http_code}' || [[ $? == 28 ]])
+    https://subscribe.uptimefinch.com/p/test/subscribe -o /tmp/result -w "$httpCodeFormat" || [[ $? == 28 ]])
   [[ $code == "$status" ]]
   fetch subscribe.uptimefinch.com /subscriber.css
   fetch subscribe.uptimefinch.com /removed
   for action in unsubscribe deletion; do
     code=$(curl -qs --max-time 3 --connect-to subscribe.uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
-      "https://subscribe.uptimefinch.com/$action?proof=PRIVATE_PROOF" -o /tmp/result -w '%{http_code}')
+      "https://subscribe.uptimefinch.com/$action?proof=PRIVATE_PROOF" -o /tmp/result -w "$httpCodeFormat")
     [[ $code == 410 ]]
   done
 done
@@ -265,7 +301,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     def verify():
         return subprocess.run(['python3','-I',run,'verify'],cwd='/tmp/restore',stderr=DEVNULL).returncode
     assert verify()==0
-    for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs'):
+    for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs','logo-worker.mjs'):
         file=release/name
         old=file.read_bytes()
         file.write_bytes(b'mismatch')
@@ -281,7 +317,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     assert verify()==0
 print('Pinned release, journal fingerprint, changed executables, extra files and symlinks checked.')
 TEST_BUNDLE
-code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')
+code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w "$httpCodeFormat")
 [[ $code == 502 ]]
 if grep -Eq 'PRIVATE_VALUE|PRIVATE_PROOF' /tmp/edge.log; then exit 1; fi
 mkdir -p /tmp/legacy/host
