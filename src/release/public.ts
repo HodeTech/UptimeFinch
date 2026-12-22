@@ -357,19 +357,17 @@ function activityKey(l: Language, measured: boolean) {
 }
 const reportedAt = (n: Notice) => n.story?.at ?? n.at;
 const newest = (a: Notice, b: Notice) => reportedAt(b) - reportedAt(a);
+function hasPriority(n: Notice, label: string, prior?: Notice) {
+  if (n.story?.stage === 'scheduled' || n.kind === 'notice') return false;
+  if (n.current && !n.current.includes(label)) return false;
+  return !prior || (!!n.current && kinds.indexOf(n.kind) < kinds.indexOf(prior.kind));
+}
 function groupReports(s: Snapshot) {
   const latest = new Map<string, Notice>();
   const entries = new Map<string, Notice[]>();
   for (const n of s.items) {
     for (const label of n.affected ?? [n.service]) {
-      const prior = latest.get(label);
-      if (
-        n.story?.stage !== 'scheduled' &&
-        n.kind !== 'notice' &&
-        (!n.current || n.current.includes(label)) &&
-        (!prior || (n.current && kinds.indexOf(n.kind) < kinds.indexOf(prior.kind)))
-      )
-        latest.set(label, n);
+      if (hasPriority(n, label, latest.get(label))) latest.set(label, n);
       if (!entries.has(label)) entries.set(label, []);
       entries.get(label)!.push(n);
     }
@@ -417,6 +415,23 @@ function manualContext(l: Language, measured: boolean) {
 }
 function upcomingWindow(n: Notice, now: number) {
   return n.story?.stage === 'scheduled' && n.story.begins !== undefined && n.story.begins > now;
+}
+function reportSections(
+  s: Snapshot,
+  l: Language,
+  now: number,
+  lead: Notice | undefined,
+  report: (n: Notice) => string
+) {
+  const upcoming = s.items
+    .filter((n) => upcomingWindow(n, now))
+    .sort((a, b) => a.story!.begins! - b.story!.begins!);
+  const planned = upcoming.length
+    ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
+    : '';
+  const current = s.items.filter((n) => n !== lead && n.story && n.story.stage !== 'scheduled' && n.current?.length);
+  const remaining = s.items.filter((n) => n !== lead && !upcoming.includes(n) && !current.includes(n));
+  return { planned, current, remaining };
 }
 function renderReports(s: Snapshot, l: Language, monitored: string, now: number) {
   const w = words[l],
@@ -477,14 +492,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
     return `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(names.map(display).join(' · '))}</h3>${tag(n)}</div>${n.story ? details(n.story, l, now, time) : ''}<p>${esc(n.translations[l]!)}</p>
       <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}${link}</small></article>`;
   };
-  const upcoming = s.items
-    .filter((n) => upcomingWindow(n, now))
-    .sort((a, b) => a.story!.begins! - b.story!.begins!);
-  const planned = upcoming.length
-    ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
-    : '';
-  const current = s.items.filter((n) => n !== lead && n.story && n.story.stage !== 'scheduled' && n.current?.length);
-  const remaining = s.items.filter((n) => n !== lead && !upcoming.includes(n) && !current.includes(n));
+  const { planned, current, remaining } = reportSections(s, l, now, lead, report);
   const published = first && reportedAt(first);
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]

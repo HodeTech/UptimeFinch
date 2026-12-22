@@ -166,7 +166,7 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
   check(components.size === ordered.length, 409);
   data.components = ordered.map((x) => {
     const component = components.get(x.publicKey);
-    check(component && component.label === x.label, 409);
+    check(component?.label === x.label, 409);
     return component;
   });
   const logo = theme.asset && width !== '0' ? '0'.repeat(64) : undefined;

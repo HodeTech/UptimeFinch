@@ -153,7 +153,8 @@ function languageToggle(c: Context, r: Report, edit: boolean, work: boolean) {
   if (!edit || r.withdrawn)
     return `<a hreflang="${alternate}" href="${esc(report)}&amp;lang=${alternate}">${tr('Türkçe', 'English')}</a>`;
   // Unsaved drafts have no report GET until the first successful save.
-  const target = r.version ? report + '&edit=1' : path(r.page) + '&new=' + (work ? 'maintenance' : 'incident');
+  const category = work ? 'maintenance' : 'incident';
+  const target = r.version ? report + '&edit=1' : path(r.page) + '&new=' + category;
   // The first submitter in document order handles Enter in a text input.
   return `<input type="submit" hidden form="draft" name="action" value="save">
   <button class="secondary" form="draft" name="action" value="language" formnovalidate formaction="${esc(target)}&amp;lang=${alternate}" lang="${alternate}">${tr('Türkçe', 'English')}</button>`;

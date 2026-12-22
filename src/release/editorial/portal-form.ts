@@ -222,8 +222,9 @@ function templateFields(
       : '';
     return [x.id + '.' + x.revision, x.name + ' · v' + x.revision + timing];
   });
+  const expanded = templateError ? ' open' : '';
   const useTemplate = choicesByPlan.length
-    ? `<details${templateError ? ' open' : ''}><summary>${tr('Use a template', 'Şablon kullan')}</summary>
+    ? `<details${expanded}><summary>${tr('Use a template', 'Şablon kullan')}</summary>
     ${select('template', tr('Saved template', 'Kayıtlı şablon'), Object.fromEntries(choices), val('template', pin), templateError)}
     <p>${tr('Set services and times first. This replaces all text in a new private revision.', 'Önce hizmetleri ve saatleri seçin. Tüm metinler yeni bir özel sürümde değiştirilir.')}</p>${button(tr('Replace text and preview', 'Metni değiştir ve önizle'), 'apply', true)}</details>`
     : '';
