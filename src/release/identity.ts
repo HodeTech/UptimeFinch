@@ -147,6 +147,7 @@ export function approvePublication(
     // A correction changes copy. The original notice order determines which report is active.
     const reports = db.all<PublicationEvent>(
       `SELECT e.* FROM json_each(?) k CROSS JOIN publication_event e
+        JOIN current_archive a ON a.page=e.page AND a.binding=e.binding AND a.notice=e.eventId
         WHERE e.page=? AND e.binding=? AND e.revision=1 AND e.eventId=(
           SELECT s.notice FROM notice_scope s WHERE s.page=? AND s.publicKey=k.value AND s.isState=1 AND s.notice<? ORDER BY s.notice DESC LIMIT 1)`,
       [scope, page, binding, page, eventId]

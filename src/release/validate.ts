@@ -1,3 +1,4 @@
+import { validateArchive } from './reader-data/archive.ts';
 import { validateCases } from './monitoring/cases.ts';
 import { validateSources } from './monitoring/sources.ts';
 import { validateIntake } from './monitoring/intake.ts';
@@ -28,6 +29,7 @@ try {
   validateIntake(db);
   validateEvaluation(db);
   validateCases(db);
+  validateArchive(db);
   check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
   check(
     db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&

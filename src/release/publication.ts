@@ -1,3 +1,6 @@
+import { projection, windowDays } from './reader-data/projection.ts';
+import { detach, invalidate, materialize, prune } from './reader-data/blocks-writer.ts';
+import { requireArchiveReady } from './reader-data/archive.ts';
 import { available } from './subscribers/journal.ts';
 import { AppError } from '../lib/errors.ts';
 import { Resolver } from 'node:dns/promises';
@@ -149,21 +152,36 @@ export function getPage(store: Store, id: string, user?: Actor, version?: string
   return { r, role, settings, contract };
 }
 export function messages(store: Store, id: string): Notice[] {
-  // Keep the last 30 messages and the most recent state of every service even after a long quiet period.
+  // Choose the last state including withdrawals before joining the visible
+  // archive. Removing a resolution must not bring an older incident back.
   return store.db
-    .all<Omit<Notice, 'translations' | 'stale'> & { translations: string; stale: string; affected: string }>(
-      `WITH chosen(id) AS (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30)
-      UNION SELECT (SELECT s.notice FROM notice_scope s
-        WHERE s.page=a.page AND s.publicKey=a.publicKey AND s.isState=1 ORDER BY s.notice DESC LIMIT 1)
-        FROM service a WHERE a.page=? AND a.retiredAt IS NULL)
-      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,json_group_array(a.label) affected
-      FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id CROSS JOIN notice_scope s ON s.page=n.page AND s.notice=n.id
+    .all<
+      Omit<Notice, 'translations' | 'stale' | 'affected' | 'current'> & {
+        translations: string;
+        stale: string;
+        affected: string;
+        current: string;
+      }
+    >(
+      `WITH latest AS MATERIALIZED (SELECT a.publicKey,(SELECT s.notice FROM notice_scope s
+       JOIN archive_report r ON r.page=s.page AND r.notice=s.notice AND r.binding=i.binding
+       WHERE s.page=a.page AND s.publicKey=a.publicKey AND s.isState=1 ORDER BY s.notice DESC LIMIT 1) notice
+       FROM service a JOIN page_identity i USING(page) WHERE a.page=? AND a.retiredAt IS NULL),
+      chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
+       UNION SELECT notice FROM latest)
+      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,c.report,json_group_array(a.label) affected,
+        json_group_array(a.label) FILTER (WHERE l.notice=n.id) current
+      FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id
+      CROSS JOIN current_archive c ON c.page=n.page AND c.notice=n.id
+      CROSS JOIN notice_scope s ON s.page=n.page AND s.notice=n.id
       CROSS JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey AND a.retiredAt IS NULL
+      LEFT JOIN latest l ON l.publicKey=a.publicKey
       GROUP BY n.id ORDER BY n.id DESC`,
       [id, id, id]
     )
     .map((r) => ({
       ...r,
+      current: JSON.parse(r.current),
       affected: JSON.parse(r.affected),
       stale: JSON.parse(r.stale),
       translations: JSON.parse(r.translations),
@@ -198,34 +216,55 @@ interface Switch {
   started: number;
 }
 
-function prepare(store: Store, row: PageRecord, contract: Contract) {
+function prepare(store: Store, row: PageRecord, contract: Contract, dir: string) {
+  requireArchiveReady(store);
   const { db } = store;
   const id = identity(store, row.id);
   const pending = db.get<Switch>('SELECT * FROM projection_switch WHERE page=?', [row.id]);
   if (pending) {
     const prior = JSON.parse(pending.payload) as Snapshot;
+    const path = dir + '/' + row.host + '.json';
+    // Only finish an interrupted switch that is *already* visible. Never
+    // reinstall an old generation after correction, rebind or withdrawal.
     if (
       pending.binding === id.binding &&
       prior.host === row.host &&
+      prior.data &&
+      prior.data.feed === (contract.plan !== 'launch') &&
+      prior.data.archiveDays === windowDays(store, row.id, id.binding, contract.plan) &&
       prior.expires > store.now &&
-      prior.expires <= Math.min(contract.until, row.verified + day)
-    )
-      return pending;
+      prior.expires <= Math.min(contract.until, row.verified + day) &&
+      existsSync(path) &&
+      readFileSync(path, 'utf8') === pending.payload
+    ) {
+      try {
+        if (validSnapshot(materialize(dir, prior), row.host)) return pending;
+      } catch {
+        /* rebuild the complete generation */
+      }
+    }
     db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
   }
   const { settings: s } = getPage(store, row.id);
   const labels = services(store, row.id);
   check(labels.length === s.services.length && labels.every((x) => s.services.includes(x.label)), 503);
-  const items = messages(store, row.id).map(({ stale: _private, ...n }) => ({
-    ...n,
-    translations: Object.fromEntries(
-      s.languages.map((l) => {
-        check(n.translations[l], 503);
-        return [l, n.translations[l]];
-      })
-    ),
-  }));
+  const data = projection(store, row.id, id.binding, s.languages, contract.plan);
+  const firstDay = (Math.floor(data.generated / day) - data.archiveDays + 1) * day;
+  const items = messages(store, row.id)
+    .filter(
+      (n) => n.at >= firstDay || ((n.current?.length ?? 0) > 0 && (n.kind === 'incident' || n.kind === 'maintenance'))
+    )
+    .map(({ stale: _private, ...n }) => ({
+      ...n,
+      translations: Object.fromEntries(
+        s.languages.map((l) => {
+          check(n.translations[l] && !_private?.includes(l), 503);
+          return [l, n.translations[l]];
+        })
+      ),
+    }));
   const payload: Snapshot = {
+    data,
     title: s.title,
     host: s.host,
     primary: s.primary,
@@ -246,8 +285,9 @@ function prepare(store: Store, row: PageRecord, contract: Contract) {
       [row.id, id.binding, id.visible, JSON.stringify(items.map((n) => n.id))]
     )
     .map((x) => x.seq);
-  const value = JSON.stringify(payload);
-  check(validSnapshot(payload, row.host) && Buffer.byteLength(value) <= 4194304, 503);
+  check(validSnapshot(payload, row.host), 503);
+  const value = JSON.stringify(detach(dir, payload));
+  check(Buffer.byteLength(value) <= 4194304, 503);
   const started = store.now;
   db.run('INSERT INTO projection_switch VALUES(?,?,?,?,?,?)', [
     row.id,
@@ -273,14 +313,15 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
   const path = dir + '/' + row.host + '.json',
     temp = path + '.tmp';
   if (!authorized(store, row) || !contract || contract.until <= store.now) {
-    rmSync(path, { force: true });
+    invalidate(dir, row.host);
     db.transaction(() => {
       db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
       db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
     });
     return true;
   }
-  const entry = db.transaction(() => prepare(store, row, contract));
+  store.invalidateProjection ??= (host) => invalidate(dir, host);
+  const entry = db.transaction(() => prepare(store, row, contract, dir));
   try {
     const digest = sha256Hex(entry.payload);
     if (!existsSync(path) || readFileSync(path, 'utf8') !== entry.payload) {
@@ -300,7 +341,10 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
     db.transaction(() => {
       const value = readFileSync(path, 'utf8');
       const snapshot = JSON.parse(value) as Snapshot;
-      check(value === entry.payload && validSnapshot(snapshot, row.host) && snapshot.expires > store.now, 503);
+      check(
+        value === entry.payload && validSnapshot(materialize(dir, snapshot), row.host) && snapshot.expires > store.now,
+        503
+      );
       check(identity(store, row.id).binding === entry.binding, 503);
       const sequences = JSON.parse(entry.sequences) as number[];
       for (const seq of sequences)
@@ -322,13 +366,23 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
         ]).changes,
         503
       );
-      if (snapshot.subscribe === available(store) && snapshot.expires === Math.min(contract.until, row.verified + day))
+      const current =
+        db.get<{ generation: number }>('SELECT generation FROM m1_cursor WHERE page=? AND binding=?', [
+          row.id,
+          entry.binding,
+        ])?.generation ?? 0;
+      if (
+        snapshot.data?.measurement === current &&
+        snapshot.subscribe === available(store) &&
+        snapshot.expires === Math.min(contract.until, row.verified + day)
+      )
         db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
           row.id,
           entry.version,
           row.verified,
         ]);
     });
+    prune(dir, row.host, (JSON.parse(entry.payload) as Snapshot).data?.blocks ?? []);
   } finally {
     rmSync(temp, { force: true });
   }

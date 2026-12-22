@@ -1,0 +1,58 @@
+import type { Kind, Language, Snapshot } from '../public.ts';
+import type { LiveItem } from '../monitoring/history.ts';
+import type { RawState } from '../../domain/m1/index.ts';
+
+export type PublicLive = Omit<LiveItem, 'cleanStreak'> & { until?: number };
+export interface HistoryDay {
+  provisional?: boolean;
+  key: string;
+  day: number;
+  state: RawState;
+  gap: boolean;
+  correction: number | null;
+  revision: number;
+}
+export interface PublicReport {
+  id: string;
+  event: string;
+  revision: number;
+  kind: Kind;
+  keys: string[];
+  published: number;
+  corrected: number | null;
+  translations: Partial<Record<Language, string>>;
+}
+export interface PublicChange {
+  sequence: number;
+  report: string;
+  revision: number;
+  action: 'publish' | 'correct' | 'remove';
+  event?: string;
+  published?: number;
+}
+export interface Archive {
+  reports: PublicReport[];
+  changes: PublicChange[];
+  floor: number;
+  through: number;
+  epoch: string;
+}
+export interface ReaderData extends Archive {
+  blocks?: string[];
+  generated: number;
+  generation: number;
+  measurement: number;
+  watermark: number | null;
+  components: { key: string; label: string; monitoringSince?: number }[];
+  live: PublicLive[];
+  days: HistoryDay[];
+  archiveDays: 90 | 365;
+  feed: boolean;
+}
+export type Published = Snapshot & { data: ReaderData; page: string; binding: number };
+export interface Presentation {
+  state: RawState;
+  items: (PublicLive & { expired: boolean })[];
+  expiresAt: number;
+  stale: boolean;
+}

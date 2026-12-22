@@ -1,4 +1,8 @@
 import { registrations } from './monitoring/sources-policy.ts';
+import { pollingExample } from './reader-data/api-example.ts';
+import { advanceTranslation, editorialNotice, editorialPage, translatedArchive } from './reader-data/archive-editor.ts';
+import { windowDays } from './reader-data/projection.ts';
+import { withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
@@ -21,6 +25,7 @@ import {
   form,
   hidden,
   input,
+  lang,
   link,
   page,
   t,
@@ -191,6 +196,15 @@ function updateForm(
     : draftButton(c, draft, 'publish', tr('Publish', 'Yayımla'));
   return form(c, '/manage', fields, user);
 }
+function withdrawalForm(c: Context, user: Actor, r: PageRecord, claim: string, n: Notice) {
+  const tr = t(c);
+  const details =
+    command(r, claim) +
+    hidden('notice', n.id) +
+    `<p>${tr('This permanently removes the message and its translations from the page and archive. Previously delivered messages cannot be recalled.', 'Bu işlem duyuruyu ve çevirilerini sayfadan ve arşivden kalıcı olarak kaldırır. Önceden teslim edilen iletiler geri alınamaz.')}</p>` +
+    button(tr('Withdraw permanently', 'Kalıcı olarak kaldır'), 'withdraw', true);
+  return `<details><summary>${tr('Withdraw this update', 'Bu duyuruyu kaldır')}</summary>${form(c, '/manage', details, user)}</details>`;
+}
 function timeline(
   c: Context,
   claim: string,
@@ -216,7 +230,9 @@ function timeline(
             write
               ? `<details><summary>${tr('Correct or translate', 'Düzelt veya çevir')} · ${Object.keys(n.translations)
                   .map((k) => k.toUpperCase())
-                  .join(' · ')}</summary>${updateForm(c, user, r, s, claim, enabled, n)}</details>`
+                  .join(
+                    ' · '
+                  )}</summary>${updateForm(c, user, r, s, claim, enabled, n)}</details>${withdrawalForm(c, user, r, claim, n)}`
               : ''
           }</section>`
       )
@@ -322,12 +338,13 @@ function saveNotice(
   if (f.has('notify') && (!notify || !available(store))) reject('paused');
   if (action === 'correct') {
     const key = field(f, 'notice');
-    const prior = messages(store, id).find((m) => String(m.id) === key);
+    const prior = editorialNotice(store, id, key);
     check(prior, 409);
     const changed = settings.languages.some((l) => values[l] !== prior.translations[l]);
     const correction = values[settings.primary] !== prior.translations[settings.primary];
     if (notify && (!correction || prior.kind === 'notice')) reject('notify');
     if (correction) approvePublication(store, id, prior.id, actor, notify);
+    else if (changed) advanceTranslation(store, id, prior.id);
     const stale = new Set(prior.stale ?? []);
     for (const l of locales) {
       const priorText = prior.translations[l];
@@ -386,7 +403,12 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
   if (field(f, 'host') !== r.host || field(f, 'plan') !== contract.plan) reject('contract');
   if (!Object.hasOwn(colors, field(f, 'color'))) reject('color');
   const { settings: s } = fromFields(f);
-  if (!allTranslations(s.languages, messages(store, id))) reject('translations');
+  const binding = identity(store, id).binding;
+  if (
+    !allTranslations(s.languages, messages(store, id)) ||
+    !translatedArchive(store, id, s.languages, windowDays(store, id, binding, contract.plan))
+  )
+    reject('translations');
   if (
     !db
       .all<{ service: string }>(
@@ -402,13 +424,18 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
       .map((x) => x.publicKey)
   );
   if (
-    registrations(store, id, identity(store, id).binding, store.now).some(
+    registrations(store, id, binding, store.now).some(
       (r) => retained.has(r.key) && r.dependsOn.some((key) => !retained.has(key))
     )
   )
     reject('dependencies');
   synchronize(store, id, s.services);
   db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
+  const previous = JSON.parse(r.settings) as Setup;
+  if (JSON.stringify(previous.languages) !== JSON.stringify(s.languages)) {
+    db.run('UPDATE archive_head SET epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=?', [id, binding]);
+    store.invalidateProjection?.(r.host);
+  }
 }
 
 function updateTeam(store: Store, r: PageRecord, contract: Contract, user: Actor, f: URLSearchParams, action: string) {
@@ -561,7 +588,7 @@ function manageDraft(
   key?: string
 ) {
   const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
-  const update = action === 'correct' || action === 'publish';
+  const update = action === 'correct' || action === 'publish' || action === 'withdraw';
   check(contract && (role === 'owner' || (update && role === 'editor')), 403);
   check(action === 'remove' || (contract.until > store.now && authorized(store, r)), 403);
   const tr = t(c);
@@ -589,9 +616,10 @@ function manageDraft(
   }
   let content = '',
     tab = 'updates';
-  if (update) {
-    const prior =
-      action === 'correct' ? messages(store, r.id).find((n) => String(n.id) === field(f, 'notice')) : undefined;
+  if (action === 'withdraw') {
+    content = `<p>${tr('Reload the update and review it before withdrawing it.', 'Duyuruyu kaldırmadan önce sayfayı yenileyip içeriği gözden geçirin.')}</p>`;
+  } else if (update) {
+    const prior = action === 'correct' ? editorialNotice(store, r.id, field(f, 'notice')) : undefined;
     const claim = identity(store, r.id).alias;
     if (comparing) {
       if (action === 'publish') {
@@ -710,17 +738,17 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       case 'design':
         content = design(c, store, user, r, s, live);
         break;
-      default:
-        content = timeline(
-          c,
-          identity(store, r.id).alias,
-          r,
-          s,
-          messages(store, r.id),
-          user,
-          live && role !== 'viewer',
-          enabled
-        );
+      default: {
+        const before = c.req.query('before');
+        const { items, next } = editorialPage(store, r.id, before);
+        const base = '/page?id=' + r.id + '&tab=updates';
+        content = timeline(c, identity(store, r.id).alias, r, s, items, user, live && role !== 'viewer', enabled);
+        if (before || next)
+          content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
+          ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
+          ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
+        if (live && role !== 'viewer' && contract.plan !== 'launch') content += pollingExample(lang(c));
+      }
     }
     const status = publicationStatus(c, store, r, contract, live);
     const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
@@ -742,10 +770,22 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         check(contract && role !== 'viewer', 403);
         check((contract.until > store.now && authorized(store, r)) || action === 'remove', 403);
         const claim = identity(store, id).alias;
+        if (action === 'withdraw') {
+          const allowed = ['id', 'version', 'csrf', 'action', 'claim', 'operation', 'notice'];
+          check(role === 'owner' || role === 'editor', 403);
+          check(f.size === allowed.length && allowed.every((key) => f.getAll(key).length === 1), 400);
+          check(
+            /^[1-9][0-9]{0,15}$/u.test(field(f, 'notice')) && Number.isSafeInteger(Number(field(f, 'notice'))),
+            400
+          );
+        }
         if (action === 'rename') check(role === 'owner', 403);
         if (action === 'rename' || f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
         if (action === 'rename' || f.has('notify') || f.has('affected')) check(f.has('operation'));
-        if ((action === 'rename' || action === 'publish' || action === 'correct') && f.has('operation')) {
+        if (
+          (action === 'rename' || action === 'publish' || action === 'correct' || action === 'withdraw') &&
+          f.has('operation')
+        ) {
           const operation = field(f, 'operation');
           check(/^[\w-]{24}$/u.test(operation));
           const canonical = [...f]
@@ -766,9 +806,17 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           }
           db.run('INSERT INTO publication_command VALUES(?,?,?,?,?)', [id, user.id, operation, digest, store.now]);
         }
-        if (action !== 'remove' && db.get('SELECT 1 FROM projection_switch WHERE page=?', [id]))
+        if (
+          action !== 'remove' &&
+          action !== 'withdraw' &&
+          db.get('SELECT 1 FROM projection_switch WHERE page=?', [id])
+        )
           reject('projection', 409);
         if (String(r.version) !== field(f, 'version')) reject('version', 409);
+        if (action === 'withdraw') {
+          withdrawReport(store, id, r.host, user.id, field(f, 'operation'), Number(field(f, 'notice')));
+          return 'updates';
+        }
         let target = 'updates';
         if (action === 'publish' || action === 'correct') {
           saveNotice(store, user.id, id, f, settings, action);

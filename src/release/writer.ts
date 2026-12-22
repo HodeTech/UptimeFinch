@@ -1,3 +1,4 @@
+import { cleanArchive } from './reader-data/archive.ts';
 import { validateTargets, sourceWork } from './monitoring/sources.ts';
 import { validateGrants, observations, cleanIntake } from './monitoring/intake.ts';
 import { validateRegions, observerWork, drainObservers } from './monitoring/observer.ts';
@@ -12,6 +13,7 @@ import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, re
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
+import { invalidate } from './reader-data/blocks-writer.ts';
 import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
 import { gauges } from './diagnostics.ts';
@@ -37,6 +39,7 @@ check(
 const store = new Store(database, {
   staff,
   monitoring,
+  retention: settings.retention,
   secret,
   from,
   hosts,
@@ -45,6 +48,7 @@ const store = new Store(database, {
 });
 const db = store.db;
 store.onHold = held;
+store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
@@ -184,6 +188,7 @@ schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store));
 schedule('housekeeping', 60000, () => {
+  cleanArchive(store);
   cleanHistory(store);
   cleanIntake(store);
   cleanCases(store);

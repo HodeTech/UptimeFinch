@@ -1,0 +1,142 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { Language } from '../public.ts';
+import type { Archive, PublicReport } from './types.ts';
+import { check, day, type Store } from '../core.ts';
+import { requireArchiveReady } from './archive-restrictions.ts';
+export { requireArchiveReady };
+
+export { archiveSchema } from './archive-schema.ts';
+export function validateArchive(db: DatabaseSync) {
+  for (const invalid of [
+    `SELECT 1 FROM host_claim c LEFT JOIN archive_head h USING(page,binding) WHERE h.page IS NULL OR
+    length(h.epoch)<>32 OR h.epoch GLOB '*[^a-f0-9]*' OR h.through<>coalesce((SELECT max(sequence) FROM archive_report a WHERE a.page=h.page AND a.binding=h.binding),0)`,
+    `SELECT 1 FROM publication_event e LEFT JOIN archive_report a ON a.page=e.page AND a.notice=e.eventId
+    WHERE (e.revision=1 AND a.binding IS NOT e.binding) OR (a.binding=e.binding AND a.revision<e.revision)`,
+    `SELECT 1 FROM archive_report a JOIN notices n ON n.page=a.page AND n.id=a.notice
+    WHERE a.published<>n.at OR a.published<0 OR a.revision<1 OR a.sequence<1 OR
+    a.reviewAt<(a.published/86400000+400)*86400000 OR (a.compacted IS NOT NULL AND a.compacted<a.reviewAt) OR
+    (a.removed IS NOT NULL AND (a.compacted IS NOT NULL OR a.removed<1 OR a.revision<2)) OR
+    length(a.report)<>33 OR substr(a.report,1,1)<>'r' OR substr(a.report,2) GLOB '*[^a-f0-9]*' OR
+    length(a.event)<>33 OR substr(a.event,1,1)<>'e' OR substr(a.event,2) GLOB '*[^a-f0-9]*' OR
+    ((a.removed IS NOT NULL OR a.compacted IS NOT NULL) AND (n.translations<>'{}' OR n.stale<>'[]')) OR
+    (a.removed IS NULL AND a.compacted IS NULL AND (n.translations='{}' OR json_type(n.translations)<>'object')) OR
+    NOT EXISTS(SELECT 1 FROM publication_event e WHERE a.page=e.page AND a.binding=e.binding AND a.notice=e.eventId AND e.revision=1)`,
+  ])
+    check(!db.prepare(invalid).get(), 503);
+  check(
+    db
+      .prepare(
+        `SELECT 1 FROM archive_sync WHERE id=1 AND cursor>=(SELECT count(*) FROM archive_report WHERE removed IS NOT NULL)
+        AND ((cursor=0 AND token IS NULL) OR (cursor>0 AND length(token)=64 AND token NOT GLOB '*[^a-f0-9]*'))`
+      )
+      .get(),
+    503
+  );
+}
+
+interface Head {
+  through: number;
+  epoch: string;
+  policy: string | null;
+  edge: string | null;
+}
+
+export const archiveLimit = 512;
+type Item = Omit<PublicReport, 'keys' | 'translations'> & {
+  keys: string;
+  translations: string;
+  stale: string;
+  sequence: number;
+};
+export function archive(store: Store, page: string, binding: number, languages: Language[], days: 90 | 365): Archive {
+  const { db } = store;
+  requireArchiveReady(store);
+  const head = db.get<Head>(
+    'SELECT h.* FROM archive_head h JOIN page_identity i USING(page,binding) WHERE page=? AND binding=?',
+    [page, binding]
+  );
+  check(head, 503);
+  const from = (Math.floor(store.now / day) - days + 1) * day;
+  const rows = db.all<Item>(
+    `SELECT a.report id,a.event,a.published,a.revision,a.sequence,n.kind,n.stale,n.translations,
+    CASE WHEN a.revision>1 THEN n.edited END corrected,e.scope keys
+    FROM archive_report a INDEXED BY archive_timeline
+    CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
+    CROSS JOIN publication_event e ON e.page=a.page AND e.binding=a.binding AND e.eventId=a.notice AND e.revision=1
+    WHERE a.page=? AND a.binding=? AND a.removed IS NULL AND a.compacted IS NULL AND a.published>=?
+    ORDER BY a.published DESC,a.report DESC LIMIT ?`,
+    [page, binding, from, archiveLimit + 1]
+  );
+  const edge = rows.length > archiveLimit ? rows.pop()!.id : null;
+  const policy = JSON.stringify([languages, days]);
+  if (head.policy !== policy || head.edge !== edge) {
+    head.epoch = db.get<{ epoch: string }>(
+      'UPDATE archive_head SET policy=?,edge=?,epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=? RETURNING epoch',
+      [policy, edge, page, binding]
+    )!.epoch;
+  }
+  const reports = rows.map(({ keys, translations, stale, sequence: _sequence, ...item }) => {
+    const values = JSON.parse(translations);
+    const withheld = JSON.parse(stale) as Language[];
+    const copy: PublicReport['translations'] = {};
+    for (const l of languages) if (values[l] && !withheld.includes(l)) copy[l] = values[l];
+    return { ...item, keys: JSON.parse(keys), translations: copy };
+  });
+  const { through, epoch } = head;
+  const floor = Math.max(0, through - 1024);
+  const visible = new Set(reports.map((r) => r.id));
+  const changes: Archive['changes'] = [];
+  for (const { sequence, report, revision, event, published, removed } of db.all<{
+    sequence: number;
+    report: string;
+    revision: number;
+    event: string;
+    published: number;
+    removed: number | null;
+  }>(
+    'SELECT sequence,report,revision,event,published,removed FROM archive_report WHERE page=? AND binding=? AND sequence>? ORDER BY sequence LIMIT 1024',
+    [page, binding, floor]
+  )) {
+    if (removed !== null) changes.push({ sequence, report, revision, action: 'remove' });
+    else if (visible.has(report))
+      changes.push({ sequence, report, revision, event, published, action: revision === 1 ? 'publish' : 'correct' });
+  }
+  return { reports, changes, through, floor, epoch };
+}
+
+// Preserve unresolved impact through the retention boundary. Revisit it on
+// the following UTC day so one long-running incident cannot starve cleanup.
+export function cleanArchive(store: Store) {
+  const { db, now } = store;
+  return db.transaction(() => {
+    const batch = db.all<{ page: string; notice: number; open: number }>(
+      `
+      SELECT a.page,a.notice,n.kind IN ('incident','maintenance') AND EXISTS(
+        SELECT 1 FROM notice_scope s JOIN page_identity i USING(page)
+        JOIN service v USING(page,publicKey)
+        WHERE s.page=a.page AND s.notice=a.notice AND s.isState=1 AND i.binding=a.binding AND v.retiredAt IS NULL
+        AND NOT EXISTS(SELECT 1 FROM notice_scope newer WHERE newer.page=s.page AND newer.publicKey=s.publicKey
+          AND newer.isState=1 AND newer.notice>s.notice)
+      ) AS open
+      FROM archive_report a INDEXED BY archive_retention CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
+      WHERE a.reviewAt<=? AND a.removed IS NULL AND a.compacted IS NULL
+      ORDER BY a.reviewAt LIMIT 100`,
+      [now]
+    );
+    let count = 0;
+    for (const { page, notice, open } of batch) {
+      if (open) {
+        db.run('UPDATE archive_report SET reviewAt=? WHERE page=? AND notice=?', [
+          (Math.floor(now / day) + 1) * day,
+          page,
+          notice,
+        ]);
+        continue;
+      }
+      db.run('UPDATE archive_report SET compacted=? WHERE page=? AND notice=?', [now, page, notice]);
+      db.run("UPDATE notices SET translations='{}',stale='[]' WHERE page=? AND id=?", [page, notice]);
+      count++;
+    }
+    return count;
+  });
+}

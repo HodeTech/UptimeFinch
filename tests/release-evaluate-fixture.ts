@@ -24,7 +24,8 @@ export async function arrangement(t: TestContext, services?: string[], at?: numb
   const env = release(t);
   const { store } = env;
   if (at !== undefined) env.advance(at - store.now);
-  const { principal } = await env.signIn('management', 'owner@one.test');
+  const owner = await env.signIn('management', 'owner@one.test');
+  const { principal } = owner;
   const monitor = seedMonitor(store, principal, { services });
   const { page, binding } = monitor;
   const start = store.now;
@@ -33,6 +34,7 @@ export async function arrangement(t: TestContext, services?: string[], at?: numb
     ...monitor,
     start,
     principal,
+    owner,
     db: store.db,
     register: (source: Registration['source'], options?: Partial<Registration>) => {
       const record = monitor.register(source, options);

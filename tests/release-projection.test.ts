@@ -1,0 +1,231 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { day, minute, Store } from '../src/release/core.ts';
+import { publishOne } from '../src/release/publication.ts';
+import { approvePublication, identity } from '../src/release/identity.ts';
+import { reader } from '../src/release/public.ts';
+import { pollUpdates } from '../src/release/reader-data/api-client.ts';
+import type { Published } from '../src/release/reader-data/types.ts';
+import { materialize } from '../src/release/reader-data/blocks-writer.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
+import { validateEvaluation } from '../src/release/monitoring/evaluate.ts';
+import { readBudget } from '../src/release/reader-data/budget.ts';
+import { arrangement, bucket, gateway, traffic, load, vote } from './release-evaluate-fixture.ts';
+
+const origin = 'https://status.example.com';
+async function fixture(t: TestContext, at?: number) {
+  const env = await arrangement(t, ['Web', 'API', 'Manual'], at);
+  const { store, db, page, keys, principal } = env;
+  const dir = mkdtempSync(tmpdir() + '/uf-projection-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const app = reader(dir, store.clock, store.config.hosts);
+  const read = (path: string, etag?: string) =>
+    app.request(origin + path, { headers: etag ? { 'If-None-Match': etag } : {} });
+  const file = dir + '/status.example.com.json';
+  const root = () => JSON.parse(readFileSync(file, 'utf8')) as Published;
+  const snapshot = () => materialize(dir, root()) as Published;
+  function post(text: string, at = store.now, kind = 'notice') {
+    db.transaction(() => {
+      const id = Number(
+        db.run("INSERT INTO notices(page,service,kind,translations,at,edited) VALUES(?,'Web',?,?,?,?)", [
+          page,
+          kind,
+          JSON.stringify({ en: text, tr: 'TR ' + text }),
+          at,
+          at,
+        ]).lastInsertRowid
+      );
+      approvePublication(store, page, id, principal, false, [keys[0]!]);
+      db.run('UPDATE pages SET dirty=1,version=version+1 WHERE id=?', [page]);
+    });
+  }
+  const publish = () => assert.equal(publishOne(store, dir), true);
+  return { ...env, app, read, dir, file, root, snapshot, post, publish };
+}
+
+test('HTML and v1 reevaluate leaf expiry without waiting for the writer and keep approved manual text', async (t) => {
+  const { read, register, keys, run, advance, start, store, post, publish } = await fixture(t);
+  const a = register(gateway);
+  const b = register(traffic(), { key: keys[1] });
+  load(store, [vote(a, start, 'a'), vote(a, start, 'b'), bucket(b, start, 20)]);
+  run(start + 120001);
+  publish();
+  const first = await read('/v1/status'),
+    home = await read('/');
+  const etag = first.headers.get('ETag')!;
+  assert.ok(etag);
+  assert.equal((await read('/v1/status', etag)).status, 304);
+  assert.equal(((await first.json()) as { state: string }).state, 'operational');
+  assert.equal((await read('/v1/status?lang=tr', etag)).status, 200);
+  assert.match(await home.text(), /id="measurements"/u);
+  advance(123999);
+  const newer = await read('/v1/status', etag);
+  assert.equal(newer.status, 200);
+  const state = (await newer.json()) as { components: { state: string }[]; state: string };
+  assert.deepEqual(
+    state.components.map((c) => c.state),
+    ['unknown', 'operational', 'unknown']
+  );
+  assert.equal(state.state, 'unknown');
+  assert.equal((await read('/', home.headers.get('etag')!)).status, 200);
+  post('Manual impact', store.now, 'incident');
+  publish();
+  advance(56000);
+  const stale = await read('/v1/status', etag);
+  assert.equal(stale.headers.get('cache-control'), 'no-store');
+  assert.match(await stale.text(), /"stale":true.*Manual impact/u);
+  const html = await (await read('/')).text();
+  assert.ok(html.indexOf('Manual impact') < html.indexOf('id="measurements"'));
+  assert.doesNotMatch(html, /Uptime is not measured|evt-|target-one|runner-a/u);
+});
+
+test('a midnight correction changes only the archived UTC day, checkpoint rebuild preserves both editions', async (t) => {
+  const { store, db, dir, register, run, start, snapshot, publish, post, read } = await fixture(
+    t,
+    Date.UTC(2026, 10, 30, 23, 59)
+  );
+  const reg = register(traffic());
+  load(store, [bucket(reg, start, 0, 20)]);
+  run(start + 120001);
+  post('Window A', start, 'maintenance');
+  post('Window B', start + minute, 'maintenance');
+  publish();
+  const original = snapshot();
+  assert.equal(original.data.live[0]?.state, 'degraded');
+  load(store, [bucket(reg, start, 20, 0, 121000, 2)]);
+  assert.equal(run(start + 121000), 'revised');
+  publish();
+  const corrected = snapshot();
+  assert.deepEqual(corrected.data.live, original.data.live);
+  assert.equal(corrected.data.days.find((r) => r.key === reg.key)?.correction, start + 121000);
+  assert.equal(corrected.data.days.find((r) => r.key === reg.key)?.state, 'unknown');
+  assert.equal(corrected.data.through, 2);
+  const response = await read('/history?lang=en&tz=Europe%2FIstanbul');
+  assert.match(await response.text(), /Window B[\s\S]*Window A/u);
+  const backup = dir + '/source.sqlite';
+  db.run('VACUUM INTO ?', [backup]);
+  const restored = new Store(backup, store.config, store.clock);
+  t.after(() => restored.db.close());
+  validateEvaluation(restored.db.raw);
+  restored.db.run('UPDATE pages SET dirty=1');
+  assert.ok(publishOne(restored, dir));
+  assert.deepEqual(snapshot().data.days, corrected.data.days);
+  assert.deepEqual(snapshot().data.reports, corrected.data.reports);
+});
+
+test('95 measured and 100 editorial days are bounded per plan and a removed projection cannot answer an old validator', async (t) => {
+  const { store, db, page, binding, keys, start, post, publish, snapshot, read, root, dir } = await fixture(t);
+  const key = keys[0]!;
+  for (let i = 0; i < 100; i++) post('Publication ' + i, start - i * day);
+  registerDayRows();
+  function registerDayRows() {
+    db.run('INSERT INTO m1_cursor(page,binding,nextSlot) VALUES(?,?,?)', [page, binding, start]);
+    for (let i = 0; i < 95; i++)
+      for (const edition of ['observed', 'revised']) {
+        db.run(
+          "INSERT INTO m1_day(page,binding,key,day,method,edition,D,G,H,U,ok,attempts,complete,probes,votes) VALUES(?,?,?,?,'M1',?,0,0,1440,0,0,0,0,1440,2880)",
+          [page, binding, key, start - i * day, edition]
+        );
+      }
+  }
+  publish();
+  assert.deepEqual([snapshot().data.days.length, snapshot().data.reports.length], [90, 90]);
+  assert.ok(root().data.blocks?.length);
+  const feed = (await (await read('/v1/updates')).json()) as { next: string };
+  store.config.retention = [{ page, binding, revision: 'reviewed-r1', days: 365 }];
+  db.run('UPDATE pages SET dirty=1');
+  publish();
+  const before = await read('/');
+  assert.deepEqual([snapshot().data.days.length, snapshot().data.reports.length], [90, 100]);
+  assert.equal((await read('/v1/updates?after=' + feed.next)).status, 410);
+  const url = '/history?report=' + snapshot().data.reports.at(-1)!.id;
+  assert.equal((await read(url)).status, 200);
+  db.run("UPDATE platforms SET plan='launch'");
+  publish();
+  assert.equal((await read(url)).status, 404);
+  assert.equal((await read('/v1/updates')).status, 404);
+  assert.equal((await read('/v1/status')).status, 200);
+  assert.deepEqual([snapshot().data.days.length, snapshot().data.reports.length], [90, 90]);
+  db.run("UPDATE platforms SET plan='team'");
+  publish();
+  assert.equal((await read('/v1/updates?after=' + feed.next)).status, 410);
+  const block = readdirSync(dir).find((name) => name.startsWith('.history-'))!;
+  writeFileSync(dir + '/' + block, '[]');
+  const cold = reader(dir, store.clock, store.config.hosts);
+  assert.equal((await cold.request(origin + '/v1/status')).status, 503);
+  db.run('UPDATE pages SET dirty=1');
+  publish();
+  assert.equal((await read('/', before.headers.get('etag')!)).status, 200);
+});
+
+test('independent polling over the real reader skips withdrawn revision 41, evicts 42 and restarts on rebound', async (t) => {
+  const { store, db, dir, page, post, publish, read, snapshot, app, owner } = await fixture(t);
+  const journal = new Journal(':memory:', store.clock, true);
+  const cache = new DatabaseSync(':memory:');
+  t.after(() => {
+    journal.db.close();
+    cache.close();
+  });
+  assert.ok(reconcile(store, journal));
+  for (let i = 0; i < 40; i++) post('Copy ' + i, store.now - i * 1000);
+  publish();
+  const report = snapshot().data.reports.at(-1)!;
+  const detail = '/history?lang=tr&report=' + report.id;
+  assert.equal((await read(detail)).status, 200);
+  const poll = () => pollUpdates(cache, origin, 'tr', async (req) => app.request(req));
+  for (const expected of ['loading', 'loading', 'ready']) assert.equal((await poll()).state, expected);
+  const claim = identity(store, page).alias;
+  const command = { id: page, notice: '40', claim };
+  assert.equal(
+    (
+      await owner.post('/manage', {
+        ...command,
+        version: '41',
+        action: 'correct',
+        text_en: 'Restricted',
+        text_tr: 'Gizli',
+      })
+    ).status,
+    303
+  );
+  publish();
+  assert.equal(snapshot().data.through, 41);
+  assert.equal(
+    (await owner.post('/manage', { ...command, version: '42', action: 'withdraw', operation: 'w'.repeat(24) })).status,
+    303
+  );
+  assert.equal((await read(detail)).status, 503);
+  publish();
+  assert.equal((await read(detail)).status, 404);
+  assert.ok(readdirSync(dir).every((name) => !readFileSync(dir + '/' + name, 'utf8').includes('Restricted')));
+  const latest = await poll();
+  assert.ok(
+    latest.state === 'ready' &&
+      latest.through === 42 &&
+      latest.reports.length === 39 &&
+      !latest.reports.some((r) => r.report === report.id)
+  );
+  db.run("UPDATE pages SET proof='replacement'");
+  publish();
+  assert.equal((await poll()).state, 'resync');
+  assert.equal(snapshot().data.reports.length, 0);
+});
+
+test('rolling read windows are shared by status and updates and isolated by client', async (t) => {
+  const { read, publish, app } = await fixture(t);
+  publish();
+  for (let i = 0; i < 30; i++) assert.equal((await read(i % 2 ? '/v1/status' : '/v1/updates')).status, 200);
+  const limited = await read('/v1/status');
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('Retry-After'), '10');
+  assert.equal((await app.request(origin + '/v1/updates', { headers: { 'x-real-ip': '192.0.2.8' } })).status, 200);
+  assert.equal((await app.request('https://private.example.org/v1/status')).status, 404);
+  const limit = readBudget(1);
+  for (let at = 0; at < 40000; at += 10000) for (let n = 0; n < 30; n++) assert.equal(limit('x', 'a', at), 0);
+  assert.equal(limit('x', 'a', 40000), 20);
+  assert.equal(limit('x', 'b', 40000), 60);
+  assert.equal(limit('x', 'a', 60000), 0);
+});

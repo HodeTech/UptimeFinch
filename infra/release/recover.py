@@ -30,6 +30,7 @@ def quarantine(db):
     db.execute("CREATE TABLE recovery_hold (since INTEGER NOT NULL)")
     db.execute("INSERT INTO recovery_hold VALUES(unixepoch()*1000)")
     db.execute("DELETE FROM projection_switch")
+    db.execute("UPDATE archive_head SET epoch=lower(hex(randomblob(16)))")
     db.execute("UPDATE source_registration SET suspended=1")
     db.execute("UPDATE source_draft SET state='held' WHERE state IN ('queued','passed','approved')")
     db.execute("DELETE FROM observation_queue")

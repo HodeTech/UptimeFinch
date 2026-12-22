@@ -1,3 +1,4 @@
+import { archiveSchema } from './reader-data/archive-schema.ts';
 import type { MonitoringSettings } from './monitoring/types.ts';
 import { sourceSchema } from './monitoring/sources-schema.ts';
 import { intakeSchema } from './monitoring/intake-schema.ts';
@@ -59,6 +60,24 @@ export interface Staff {
   privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
+  if (settings.retention !== undefined)
+    check(
+      process.env.UF_DISPOSABLE === '1' &&
+        Array.isArray(settings.retention) &&
+        settings.retention.length <= 500 &&
+        settings.retention.every(
+          (r) =>
+            r &&
+            typeof r.page === 'string' &&
+            r.page.length > 0 &&
+            r.page.length <= 128 &&
+            Number.isSafeInteger(r.binding) &&
+            r.binding > 0 &&
+            r.days === 365 &&
+            typeof r.revision === 'string' &&
+            /^[a-z0-9_-]{1,64}$/u.test(r.revision)
+        )
+    );
   const { staff, mailKey, from, subscribers: s } = settings;
   if (settings.monitoring !== undefined)
     check(process.env.UF_DISPOSABLE === '1' && settings.monitoring && !settings.monitoring.observer);
@@ -103,6 +122,7 @@ export interface Settings {
   secret: string;
   staff: readonly Staff[];
   from: string;
+  retention?: { page: string; binding: number; revision: string; days: 365 }[];
   monitoring?: MonitoringSettings;
   subscribers?: Sender;
   hosts?: string[];
@@ -181,6 +201,16 @@ export const migrationsForRelease = [
   subscriptions,
   continuity,
   { version: 7, name: 'scoped-monitoring', sql: sourceSchema + intakeSchema + evaluationSchema + caseSchema },
+  {
+    version: 8,
+    name: 'public-history',
+    sql:
+      archiveSchema +
+      `
+    CREATE TABLE reader_generation(page TEXT NOT NULL, binding INTEGER NOT NULL, generation INTEGER NOT NULL CHECK(generation>0),
+      PRIMARY KEY(page,binding), FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+  `,
+  },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -216,6 +246,7 @@ export function checkSchema(db: Database, migrations: Migration[]) {
 }
 export class Store {
   readonly db: Database;
+  invalidateProjection?: (host: string) => void;
   registry?: import('./subscribers/journal.ts').Journal;
   onHold = () => false;
   constructor(

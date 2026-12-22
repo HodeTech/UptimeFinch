@@ -1,3 +1,7 @@
+import {insertRegistration} from '../src/release/monitoring/sources.ts';
+import {evaluateOne} from '../src/release/monitoring/evaluate.ts';
+import {bucket,load} from '../tests/release-evaluate-fixture.ts';
+import {issue} from '../tests/release-intake-fixture.ts';
 import { observeCase, alertWork } from '../src/release/monitoring/cases.ts';
 import { identity, services } from '../src/release/identity.ts';
 import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
@@ -549,6 +553,11 @@ try {
         await accessibility();
       }
       await submit('/logout');
+      const registration={...target,from:slot,to:null,dependsOn:[],revision:'first'};
+      store.config.monitoring!.grants.push(issue(activePage,scope.binding,source.producer,source.series,slot).grant);
+      store.db.transaction(()=>insertRegistration(store,registration));
+      load(store,[bucket(registration,slot,19,1)]);
+      assert.equal(evaluateOne(store),'observed');
       assert.ok(publishOne(store, dir));
       await page.goto('https://status.example.com/?lang=es');
       await layout();
@@ -574,6 +583,21 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
       await page.goto('https://status.example.com/?lang=' + code);
+      assert.equal(await page.locator('#measurements').count(),1);
+      await page.locator('header a[href^="/history"]').click();
+      await page.locator('main form').waitFor({state:'visible'});
+      await layout();
+      await accessibility();
+      if(code==='tr'||code==='en'){
+        await capture('history-'+code);
+        const link=page.locator('article a[href*="report="]').first();
+        await link.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForURL(u=>u.searchParams.has('report'));
+        await layout();
+        await accessibility();
+        await page.goto('https://status.example.com/?lang='+code);
+      }
       const subscribeLink = page.locator('a[href^="' + subscriberOrigin + '"]');
       await subscribeLink.focus();
       await page.keyboard.press('Enter');

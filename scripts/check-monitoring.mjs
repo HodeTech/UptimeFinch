@@ -283,6 +283,8 @@ try {
   assert.equal(count('investigation'), 3);
   assert.equal(count("m1_day WHERE D=1 AND edition='observed'"), 3);
   assert.equal(count("m1_day WHERE H=1 AND edition='revised'"), 3);
+  await until(() => count('pages WHERE dirty=1') === 0, 'measurement generation');
+  const cursors = [];
   for (const [i, host] of hosts.entries()) {
     const r = db.prepare('SELECT recipients FROM staff_signal WHERE page=?').get('page' + i);
     const { identity, certificate, factor } = config.staff[i];
@@ -295,11 +297,62 @@ try {
     assert.equal(html.status, 200);
     assert.ok(html.data.includes('Example ' + i));
     assert.ok(!html.data.includes('evt-traffic'));
+    assert.ok(html.data.includes('id="measurements"'));
+    const status = await call('reader/public', host, '/v1/status?lang=tr');
+    assert.equal(status.status, 200);
+    const body = JSON.parse(status.data);
+    assert.equal(body.state, 'degraded');
+    assert.deepEqual(
+      body.components.map((c) => c.state),
+      ['operational', 'degraded']
+    );
+    assert.equal(body.stale, false);
+    const history = await call('reader/public', host, '/history?lang=en&view=measured');
+    assert.equal(history.status, 200);
+    assert.match(history.data, /2026-11-30/u);
+    const feed = JSON.parse((await call('reader/public', host, '/v1/updates?lang=en')).data);
+    assert.equal(feed.through, 0);
+    cursors.push(feed.next);
   }
   assert.equal(count('notices'), 0);
   assert.equal(count('letters'), 0);
+  // Seed independent, approved editorial events. The measured impairment above
+  // must not have published a visitor notice or consumed a feed sequence.
+  for (const [i, host] of hosts.entries()) {
+    const page = 'page' + i;
+    const { binding } = db.prepare('SELECT binding FROM page_identity WHERE page=?').get(page);
+    const { publicKey } = db.prepare('SELECT publicKey FROM service WHERE page=? ORDER BY serviceId LIMIT 1').get(page);
+    const at = start + 120001;
+    db.exec('BEGIN IMMEDIATE');
+    const id = db
+      .prepare("INSERT INTO notices(page,service,kind,translations,at,edited) VALUES(?,'Entry','notice',?,?,?)")
+      .run(page, JSON.stringify({ en: 'Approved ' + i, tr: 'Yayın ' + i }), at, at).lastInsertRowid;
+    db.prepare('INSERT INTO notice_scope VALUES(?,?,?,0)').run(page, id, publicKey);
+    db.prepare("INSERT INTO publication_event VALUES(?,?,1,?,1,?,'fixture',?,'notice',?,'incident',0,1)").run(
+      page,
+      id,
+      binding,
+      at,
+      JSON.stringify([publicKey]),
+      id
+    );
+    db.prepare('UPDATE page_identity SET allocated=1 WHERE page=?').run(page);
+    db.prepare('UPDATE pages SET dirty=1,version=version+1 WHERE id=?').run(page);
+    db.exec('COMMIT');
+    await until(() => db.prepare('SELECT 1 FROM pages WHERE id=? AND dirty=0').get(page), 'archive projection');
+    const delta = JSON.parse((await call('reader/public', host, '/v1/updates?lang=en&after=' + cursors[i])).data);
+    assert.equal(delta.through, 1);
+    assert.deepEqual(
+      delta.events.map((e) => [e.action, e.revision]),
+      [['publish', 1]]
+    );
+    assert.ok((await call('reader/public', host, delta.events[0].href)).data.includes('Approved ' + i));
+    assert.equal((await call('reader/public', host, '/v1/updates?lang=en&after=' + cursors[(i + 1) % 3])).status, 410);
+  }
+  assert.equal(count('publication_receipt'), 3);
+  assert.equal(count('letters'), 0);
   console.log(
-    'Packaged Relavium, LearnStack and generic tenant passed with two isolated regions, nine receipts and three private duty alerts.'
+    'Packaged Relavium, LearnStack and generic tenant passed with two isolated regions, nine receipts and three private duty alerts, three current readbacks and isolated feed revisions.'
   );
 } finally {
   db?.close();
