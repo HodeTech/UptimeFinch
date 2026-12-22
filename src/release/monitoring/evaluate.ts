@@ -1,22 +1,19 @@
 import {
   evaluateObservedSlot,
-  evaluateRevisedSlot,
   observedCutoff,
-  revisedCutoff,
   validateGraph,
-  type ComponentGraph,
   type ComponentRuntime,
   type ComponentSlotResult,
   type GraphNode,
   type RawMinute,
-  type SlotEvent,
 } from '../../domain/m1/index.ts';
 import { isMinuteAligned, MINUTE_MS } from '../../domain/time.ts';
 import { check, type Store } from '../core.ts';
 import { observeCase } from './cases.ts';
 import type { LiveItem } from './history.ts';
-import { slotEvents } from './intake-events.ts';
-import { amendMinutes, includePage, recordMinute, type Slot } from './metrics.ts';
+import { decisionEvents } from './intake-events.ts';
+import { correct, revise } from './revisions.ts';
+import { includePage, recordMinute, type Slot } from './metrics.ts';
 import { registrations } from './sources-policy.ts';
 import type { Registration } from './types.ts';
 
@@ -109,36 +106,12 @@ function present(key: string, item: ComponentSlotResult, prior?: LiveItem): Live
   };
 }
 
-function revise(store: Store, scope: Slot, graph: ComponentGraph, events: SlotEvent[]) {
-  const late = events.filter(
-    (e) => e.receivedAt > observedCutoff(scope.slot) && e.receivedAt <= revisedCutoff(scope.slot)
-  );
-  if (!late.length) return;
-  // Reproduce the receipt chronology even if the scheduler sees a backlog.
-  // Rechecking the last millisecond includes additional ties idempotently.
-  const key = [scope.page, scope.binding, scope.slot];
-  const through =
-    store.db.get<{ at: number }>('SELECT max(correction) at FROM m1_minute WHERE page=? AND binding=? AND slot=?', key)
-      ?.at ?? 0;
-  const instants = [...new Set(late.map((e) => e.receivedAt).filter((at) => at >= through))].sort((a, b) => a - b);
-  for (const at of instants) {
-    const minutes = evaluateRevisedSlot(
-      graph,
-      events.filter((e) => e.receivedAt <= at),
-      scope.slot
-    );
-    for (const node of graph.nodes.values())
-      if (node.kind === 'measured' && node.source.type === 'none') minutes.delete(node.key);
-    amendMinutes(store, scope, includePage(minutes), at);
-  }
-}
-
 function advance(store: Store, cursor: Cursor, scope: Slot) {
   const { page, binding, slot } = scope;
   const active = registrations(store, page, binding, slot);
   const nodes = pin(active);
   const graph = validateGraph(nodes);
-  const events = slotEvents(store, page, binding, slot);
+  const events = decisionEvents(store, page, binding, slot);
   const runtime = new Map(JSON.parse(cursor.runtime) as [string, ComponentRuntime][]);
   const { components } = evaluateObservedSlot(runtime, graph, events, slot);
   const prior = new Map((JSON.parse(cursor.display) as LiveItem[]).map((item) => [item.key, item]));
@@ -183,17 +156,6 @@ function advance(store: Store, cursor: Cursor, scope: Slot) {
     observeCase(store, registration, slot, { ...item, raw: { ...item.raw, sources } });
   }
   return active.length > 0 || prior.size > 0;
-}
-
-function correct(store: Store, scope: Slot) {
-  const { page, binding, slot } = scope;
-  const saved = store.db.get<{ graph: string }>('SELECT graph FROM m1_slot WHERE page=? AND binding=? AND slot=?', [
-    page,
-    binding,
-    slot,
-  ]);
-  check(saved, 503);
-  revise(store, scope, validateGraph(JSON.parse(saved.graph) as GraphNode[]), slotEvents(store, page, binding, slot));
 }
 
 function pending(store: Store, cursor: Cursor) {

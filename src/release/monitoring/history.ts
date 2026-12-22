@@ -1,7 +1,11 @@
+import { decisionEvents } from './intake-events.ts';
+import { evaluateObservedSlot, validateGraph, type GraphNode } from '../../domain/m1/index.ts';
+import { correct } from './revisions.ts';
+import type { Slot } from './metrics.ts';
 import { computePeriodMetrics, type PeriodCounts, type RawState } from '../../domain/m1/index.ts';
 import { DAY_MS, MINUTE_MS, isMonthRevisionSealed, utcMonthBounds } from '../../domain/time.ts';
 import { currentTargets, registrations } from './sources-policy.ts';
-import { granted } from './intake-grants.ts';
+import { active as activeGrant, granted } from './intake-grants.ts';
 import { check, type Store } from '../core.ts';
 
 type Region = { state: 'operational' | 'down' | 'missing'; observedAt: number | null };
@@ -41,39 +45,65 @@ export function liveDisplay(store: Store, page: string, binding: number) {
   if (!cursor.watermark) return { generation: cursor.generation, watermark: null, items: [] as LiveItem[] };
   const { now } = store;
   const allowed = currentTargets(store, page, binding, now);
-  const authorized = new Set<string>();
-  const records = registrations(store, page, binding, cursor.watermark - MINUTE_MS);
-  // Treat loss of any current required source as missing evidence, including
-  // an old map superseded between admission and publication.
-  const usable = new Set(records.filter((r) => allowed.has(r.revision) && granted(store, r, now)).map((r) => r.key));
-  for (let i = 0; i < records.length; i++) {
-    const size = authorized.size;
-    for (const r of records)
-      if (usable.has(r.key) && r.dependsOn.every((key) => authorized.has(key))) authorized.add(r.key);
-    if (authorized.size === size) break;
-  }
+  const slot = cursor.watermark - MINUTE_MS;
+  const records = registrations(store, page, binding, slot);
   const active = new Set(
     store.db
       .all<{ publicKey: string }>('SELECT publicKey FROM service WHERE page=? AND retiredAt IS NULL', [page])
       .map((x) => x.publicKey)
   );
-  const items = (JSON.parse(cursor.display) as LiveItem[])
-    .filter((x) => active.has(x.key))
-    .map((item) =>
-      authorized.has(item.key)
-        ? item
-        : {
-            key: item.key,
-            state: 'unknown' as const,
-            evidenceAt: null,
-            inheritedFailure: false,
-            inheritedEvidenceAt: null,
-            recoveryChecks: 0,
-            cleanStreak: 0,
-            lowVolume: false,
-          }
-    );
-  return { generation: cursor.generation, watermark: cursor.watermark, items };
+  const displayed = (JSON.parse(cursor.display) as LiveItem[]).filter((item) => active.has(item.key));
+  const result = { generation: cursor.generation, watermark: cursor.watermark, items: displayed };
+  if (
+    !displayed.length ||
+    (records.length === displayed.length && records.every((r) => allowed.has(r.revision) && granted(store, r, now)))
+  )
+    return result;
+
+  // Reclassify only the still-authorized inputs from the observed edition.
+  // One lost vote is a gap, not a reason to erase another runner's failure.
+  const graph = store.db.get<{ graph: string }>('SELECT graph FROM m1_slot WHERE page=? AND binding=? AND slot=?', [
+    page,
+    binding,
+    slot,
+  ]);
+  const events = graph
+    ? decisionEvents(store, page, binding, slot).filter((e) => {
+        const record = records.find((r) => r.source.series === e.series);
+        if (!record || !allowed.has(record.revision)) return false;
+        const { source } = record;
+        const producer =
+          source.kind === 'traffic' ? source.producer : e.kind === 'probe' ? source.producers[e.region] : null;
+        return store.config.monitoring?.grants.some(
+          (g) =>
+            g.page === page &&
+            g.binding === binding &&
+            g.producer === producer &&
+            g.series.includes(e.series) &&
+            activeGrant(g, now)
+        );
+      })
+    : [];
+  const remaining = graph
+    ? evaluateObservedSlot(new Map(), validateGraph(JSON.parse(graph.graph) as GraphNode[]), events, slot).components
+    : undefined;
+  result.items = displayed.map((item) => {
+    const raw = remaining?.get(item.key)?.raw;
+    if (raw?.state === 'operational') return item;
+    const state = raw?.state === 'down' ? item.state : (raw?.state ?? 'unknown');
+    return {
+      key: item.key,
+      state,
+      evidenceAt: raw?.evidenceAt ?? null,
+      inheritedFailure: raw?.inheritedFailure ?? false,
+      inheritedEvidenceAt: raw?.inheritedEvidenceAt ?? null,
+      recoveryChecks: 0,
+      cleanStreak: 0,
+      lowVolume: !!raw?.traffic?.complete && !raw.traffic.qualifying,
+      regions: raw?.regions,
+    };
+  });
+  return result;
 }
 
 // Private totals. Public projection is limited to day labels and qualitative states.
@@ -138,8 +168,14 @@ export function monthHistory(
 export function cleanHistory(store: Store) {
   const { db, now } = store;
   db.transaction(() => {
-    db.run(`DELETE FROM m1_dirty WHERE rowid IN (SELECT d.rowid FROM m1_dirty d
-      LEFT JOIN page_identity i USING(page,binding) WHERE i.page IS NULL LIMIT 500)`);
+    // Complete revisions against the detached partition's pinned graph. An
+    // unsealed orphan has no observed edition to amend and never enters live actions.
+    for (const r of db.all<Slot & { nextSlot: number }>(`SELECT d.*,c.nextSlot FROM m1_dirty d
+      JOIN m1_cursor c USING(page,binding) LEFT JOIN page_identity i USING(page,binding)
+      WHERE i.page IS NULL ORDER BY d.page,d.binding,d.slot LIMIT 16`)) {
+      if (r.slot < r.nextSlot) correct(store, r);
+      db.run('DELETE FROM m1_dirty WHERE page=? AND binding=? AND slot=?', [r.page, r.binding, r.slot]);
+    }
     db.run(
       `DELETE FROM m1_slot WHERE rowid IN (SELECT s.rowid FROM m1_slot s
       WHERE slot<=? AND NOT EXISTS(SELECT 1 FROM m1_dirty d WHERE d.page=s.page AND d.binding=s.binding AND d.slot=s.slot)

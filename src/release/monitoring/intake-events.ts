@@ -18,6 +18,20 @@ export function slotEvents(store: Store, page: string, binding: number, startAt:
   return rows.map((r) => ({ ...(JSON.parse(r.body) as ValidatedObservationV1), receivedAt: r.received }));
 }
 
+// A chain has exactly one highest revision per cutoff. SQLite returns the
+// columns of that row with a single max(). Never decode superseded payloads
+// in the shared writer loop. Keep the full chain for audit and replay.
+export function decisionEvents(store: Store, page: string, binding: number, startAt: number): SlotEvent[] {
+  return store.db
+    .all<{ received: number; body: string }>(
+      `
+  SELECT received,body,max(revision) FROM observation WHERE page=? AND binding=? AND slot=?
+  GROUP BY series,region,eligibility`,
+      [page, binding, startAt]
+    )
+    .map((r) => ({ ...(JSON.parse(r.body) as ValidatedObservationV1), receivedAt: r.received }));
+}
+
 // Keep a whole slot until evaluation and replay have both finished. The
 // ordinary seven-day receipt horizon still controls duplicate responses.
 export const compactedSlot = `

@@ -140,7 +140,7 @@ function checkpoint(store: Store) {
   );
   if (!item) return;
   signal(store, item, 'escalate-' + item.checkpoint, item);
-  db.run('UPDATE investigation SET checkpoint=?,escalated=? WHERE id=?', [now + windowMs, now, item.id]);
+  db.run('UPDATE investigation SET checkpoint=?,escalated=? WHERE id=?', [item.checkpoint + windowMs, now, item.id]);
   store.event('duty', 'case_escalated', String(item.id));
 }
 

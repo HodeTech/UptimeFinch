@@ -388,3 +388,30 @@ test('changing a target within the same series requires a new wire map and prese
   config.targets.at(-1)!.map = draft.map;
   assert.equal((await preview(draft)).status, 200);
 });
+
+test('a shared gateway stays registered until its dependents are removed', async (t) => {
+  const { store, signIn } = release(t);
+  const user = await signIn('management', 'owner@one.test');
+  const { keys, register } = seedMonitor(store, user.principal, { services: ['Web', 'API', 'Mail'] });
+  for (const [i, series] of ['web', 'api', 'mail'].entries())
+    register(
+      { kind: 'traffic', series, region: 'all', targetRevision: 'map-v1', producer: 'exporter' },
+      { key: keys[i], dependsOn: i ? [keys[0]!] : [] }
+    );
+  const response = await user.post('/manage', {
+    id: 'p',
+    version: '1',
+    title: 'Example',
+    host: 'status.example.com',
+    plan: 'team',
+    color: 'forest',
+    action: 'settings',
+    services: 'API\nMail',
+    primary: 'en',
+    show_en: 'on',
+    show_tr: 'on',
+  });
+  assert.equal(response.status, 422);
+  assert.match(await response.text(), /Remove monitoring dependencies/);
+  assert.equal(store.db.get('SELECT 1 FROM service WHERE retiredAt IS NOT NULL'), undefined);
+});

@@ -228,3 +228,46 @@ test('inherited impact retains the contributing probe IDs', async (t) => {
   ])!.firstEvidence;
   assert.equal(JSON.parse(evidence).length, 3);
 });
+test('post-seal correction stays in the original partition if the host changes before evaluation', async (t) => {
+  const { store, start, register, run, db } = await arrangement(t);
+  const row = register(traffic());
+  load(store, [bucket(row, start, 20)]);
+  run(start + 120001);
+  load(store, [bucket(row, start, 0, 20, 120001, 2)]);
+  db.run("UPDATE pages SET proof='changed'");
+  cleanHistory(store);
+  validateEvaluation(db.raw);
+  assert.ok(
+    db.get("SELECT 1 FROM m1_day WHERE binding=? AND key=? AND edition='revised' AND D=1", [row.binding, row.key])
+  );
+  assert.equal(db.get('SELECT 1 FROM investigation'), undefined);
+  assert.equal(db.get('SELECT 1 FROM m1_day WHERE binding<>?', [row.binding]), undefined);
+});
+
+test('a revoked runner cannot hide independent failures or supply a second failure', async (t) => {
+  const { store, start, keys, register, current, run } = await arrangement(t);
+  const a = register(gateway);
+  const b = register(traffic(), { key: keys[1], dependsOn: [a.key] });
+  for (const at of [start, start + minute])
+    load(store, [vote(a, at, 'a', 'timeout'), vote(a, at, 'b', 'timeout'), bucket(b, at, 0, 20)]);
+  run(start + 180001);
+  store.config.monitoring!.grants.find((g) => g.producer === 'runner-b')!.expires = store.now;
+  const byKey = (key: string) => current().items.find((item) => item.key === key)!;
+  assert.equal(byKey(a.key).state, 'degraded');
+  assert.equal(byKey(a.key).regions?.b.state, 'missing');
+  assert.equal(byKey(b.key).state, 'down');
+});
+test('a large late chain keeps the original decision and applies its winner once', async (t) => {
+  const { store, register, start, run, db, totals } = await arrangement(t);
+  const a = register(traffic());
+  load(store, [
+    bucket(a, start, 20),
+    ...Array.from({ length: 1000 }, (_, i) => bucket(a, start, 0, 20, 121000 + i, i + 2)),
+  ]);
+  run(start + 122000);
+  assert.equal(totals(a.key, 'observed').H, 1);
+  assert.equal(totals(a.key).D, 1);
+  assert.equal(totals(a.key).revision, 2);
+  assert.equal(totals(a.key).correction, start + 121999);
+  validateEvaluation(db.raw);
+});

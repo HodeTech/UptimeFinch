@@ -56,7 +56,7 @@ export function amendMinutes(
   store: Store,
   { page, binding, slot }: Slot,
   minutes: Map<string, Minute>,
-  received: number
+  clocks: Map<string, number>
 ) {
   const { db } = store;
   const original = db.all<{ key: string; raw: string }>(
@@ -70,6 +70,8 @@ export function amendMinutes(
     check(replacement, 503);
     const payload = JSON.stringify(replacement);
     if (payload === raw) continue;
+    const received = clocks.get(key);
+    check(received, 503);
     const before = counters(JSON.parse(raw) as Minute);
     const delta = counters(replacement).map((value, i) => value - before[i]!);
     db.run(

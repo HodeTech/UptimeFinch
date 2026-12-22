@@ -1,3 +1,4 @@
+import { registrations } from './monitoring/sources-policy.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
@@ -395,6 +396,17 @@ function updateSettings(store: Store, r: PageRecord, contract: Contract, f: URLS
       .every((n) => s.services.includes(n.service))
   )
     reject('history');
+  const retained = new Set(
+    services(store, id)
+      .filter((x) => s.services.includes(x.label))
+      .map((x) => x.publicKey)
+  );
+  if (
+    registrations(store, id, identity(store, id).binding, store.now).some(
+      (r) => retained.has(r.key) && r.dependsOn.some((key) => !retained.has(key))
+    )
+  )
+    reject('dependencies');
   synchronize(store, id, s.services);
   db.run('UPDATE pages SET settings=? WHERE id=?', [JSON.stringify(s), id]);
 }
@@ -474,6 +486,14 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
     ];
   if (key === 'contract')
     return [tr('The page address and plan cannot be changed here.', 'Sayfa adresi ve paket buradan değiştirilemez.')];
+  if (key === 'dependencies')
+    return [
+      tr(
+        'Remove monitoring dependencies on this service before removing it.',
+        'Hizmeti kaldırmadan önce bu hizmete bağlı izleme kaynaklarının bağımlılıklarını kaldırın.'
+      ),
+      'services',
+    ];
   if (key === 'history')
     return [
       tr(

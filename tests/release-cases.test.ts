@@ -174,3 +174,19 @@ test('runner alerts have an independent scoped cursor when the first slot loses 
   assert.doesNotMatch(first, /runner-b/);
   assert.match(await (await staff.get('/cases?warningBefore=3')).text(), /runner-b/);
 });
+test('an interrupted duty worker issues each overdue checkpoint once without moving the cadence', async (t) => {
+  const { store, sample, advance } = await rehearsal(t);
+  sample('down');
+  const opened = store.now;
+  advance(91 * minute);
+  for (let tick = 0; tick < 4; tick++) assert.equal(alertWork(store), 'delivered');
+  assert.equal(alertWork(store), 'idle');
+  const reminders = store.db.all<{ reason: string }>(
+    "SELECT reason FROM staff_signal WHERE reason LIKE 'escalate-%' ORDER BY id"
+  );
+  assert.deepEqual(
+    reminders.map((row) => row.reason),
+    [30, 60, 90].map((minutes) => 'escalate-' + (opened + minutes * minute))
+  );
+  assert.ok(store.db.get('SELECT 1 FROM investigation WHERE checkpoint=?', [opened + 120 * minute]));
+});
