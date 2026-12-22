@@ -1,6 +1,6 @@
 # HodeMail migration handoff
 
-**22 December 2026 · Planned, on hold.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeTech’s HodeMail for future delivery. Pause email engineering, new provider setup and live trials. Review the development candidate with intercepted mail. Preserve the existing installation. No HodeMail connection, migration or traffic change has been made.
+**22 December 2026 · Planned, on hold.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeTech’s HodeMail for future delivery. Pause email engineering, new provider setup and live trials. [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged with intercepted transport only. Preserve the existing installation. No HodeMail connection, migration or traffic change has been made.
 
 ## Scope and baseline
 

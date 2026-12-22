@@ -4,27 +4,27 @@
 
 **Through 22 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
-## Phase 01 · 21 December 2026
+## Phase 01 · 21–22 December 2026
 
-[Local release evidence](../evidence/phase01-subscriptions.md) · [Five completed items](phase01-subscriptions-and-notifications.md) · [Recovery](../runbooks/delivery.md)
+**Complete · F01-01 through F01-05.** [Merged on 22 December 2026 UTC](../evidence/pr-3-remediation.md#merge-and-verification) · [Local release evidence](../evidence/phase01-subscriptions.md) · [Five completed items](phase01-subscriptions-and-notifications.md) · [Recovery](../runbooks/delivery.md)
 
 | Step | Implementation → first review → fresh review | Observed outcome |
 | --- | --- | --- |
 | F01-01 | `2334718` → `767fa41` → `9097cef` | Scoped keys, generation changes, explicit approval, readback and interrupted projection recovery. |
 | F01-02–05 | `dee2f3d` → `554a009` → `7d6d024`, fixture corrections and tests through `d15a471` | Five-language enrollment, preferences, independent removal, bounded delivery, feedback, two-person decisions and metering in the package. |
 
-The controlled two-tenant run recorded two challenges, two applicable notices and one correction. No external effects. Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources). Owner acceptance and real sender qualification remain open.
+The initial two-tenant run recorded two challenges, two applicable notices and one correction. The final rehearsal also checked a pending verification and post-checkpoint accounting. All transport was intercepted. Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).
 
 ### PR 3 review · 22 December 2026 UTC
 
-The [follow-up record](../evidence/pr-3-remediation.md) covers consent continuity, sender accounting, two-person recovery and deletion review, publication readback, public navigation and operator controls. In the isolated TLS rehearsal, the visitor completed removal and returned to the correct status page while the writer was stopped. Real subscriber delivery and hosted acceptance remain on hold.
+[PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged `fa4ffb0` into Master at `d42c9f1`. Two review rounds and the CI follow-ups covered consent continuity, sender accounting, two-person recovery and deletion review, accessible forms and the return to the correct status page with the writer stopped. All 326 application tests and the archive rehearsal passed on Master. The PR quality gate passed. A separate Master analysis hit the organization limit. Production promotion, owner acceptance and real delivery remain pending.
 
 ## Packaged pilot and user experience
 
 | Delivered | Result and scope | Evidence |
 | --- | --- | --- |
-| S5–S6 · 21 Dec | Reviewed on development. Restored full-scene artwork, finder and comparison, preserved offer across enrollment, improved guide, setup, portal navigation, concurrent reports and accessible history. Approval state follows the current reviewer and revision. | [S5](../evidence/master-release.md#s5--post-merge-experience-review--2026-12-21) through `a3f2283`. [S6](../evidence/master-release.md#s6--pricing-portals-and-service-history--2026-12-21) `c8ba6cf` → `f33d6af` → `cb73af1`. 271 tests, 13 website tests, 42 automated accessibility scans and 156 layout checks locally. |
-| PR 2 · 21 Dec | Merged into Master `87787ee`. Private CX33 installation recorded. S5/S6 are later development changes. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
+| S5–S6 · 21 Dec | Merged in PR 3. Restored full-scene artwork, finder and comparison, preserved offer across enrollment, improved guide, setup, portal navigation, concurrent reports and accessible history. Approval state follows the current reviewer and revision. | [S5](../evidence/master-release.md#s5--post-merge-experience-review--2026-12-21) through `a3f2283`. [S6](../evidence/master-release.md#s6--pricing-portals-and-service-history--2026-12-21) `c8ba6cf` → `f33d6af` → `cb73af1`. 271 tests, 13 website tests, 42 automated accessibility scans and 156 layout checks locally. |
+| PR 2 · 21 Dec | Merged into Master `87787ee`. Last recorded private CX33 installation. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
 | S4 · 21 Dec | Reviewed complete Sonar report, resolved reported quality issues and improved package checks. The recorded quality gate at `d523a5c` applies to that revision. | [S4 assessment](../evidence/master-release.md#s4--full-sonarcloud-review-on-pr-2) |
 | S3 | Packaged reader and writer, Caddy and service configuration, controlled Master deployment workflow, diagnostics, alert rules, backup, recovery quarantine and rollback rehearsed locally. | [S3 evidence](../evidence/master-release.md#s3-working-record) |
 | S2 | Guided and strict JSON setup, DNS review, two approvals, domain-bound trial, roles, translations, manual announcements, corrections, page options, campaign grants and independent reader process. | [S2 evidence](../evidence/master-release.md#s2-working-record) |

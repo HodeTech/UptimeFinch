@@ -4,6 +4,8 @@
 
 **Outcome.** Operators see a reproducible signal, a distinct investigation and the limits of the evidence. Visitors can distinguish a measured disruption, a manual announcement and a gap. A public client can read the same approved state and track corrections.
 
+**Next · F02-01 · Planned as of 22 December 2026 UTC.** [Phase 01 merged at `d42c9f1`](../evidence/pr-3-remediation.md#merge-and-verification). Begin with the [source registration case](#f02-01--register-and-approve-sources) using synthetic inputs. Preview and import must leave the network, public status and usage counters untouched. Live checks and sender activation require separate approval.
+
 Use [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers and [F01-04](phase01-subscriptions-and-notifications.md#f01-04--freeze-the-audience-and-run-the-delivery-worker) delivery rules. Work on source contracts and deterministic evaluation can start in parallel. The [M1 implementation](../../src/domain/m1), [intake](../../src/services/intake.ts), [evaluator](../../src/services/evaluator.ts) and [history](../../src/services/history.ts) are reference behavior. The current reader’s manual activity strip supplies no measured minutes.
 
 ## Engineering contract

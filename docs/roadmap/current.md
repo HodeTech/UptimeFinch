@@ -1,29 +1,29 @@
 # UptimeFinch · Current work
 
-**22 December 2026 · Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).** Register and approve measurement sources. Phase 01 passed locally with intercepted delivery. Hosted acceptance remains open.
+**22 December 2026 UTC · Phase 01 complete.** [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged S5, S6 and all five subscription tasks into Master at `d42c9f1`. The package passed CI with intercepted delivery. The last recorded private installation is still `87787ee`.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
-**2026-12-21 · Messaging · Local review complete.** [Phase 01 evidence](../evidence/phase01-subscriptions.md) · [Decision and rollback](../decisions/15-subscriber-delivery.md). P1-UAT requires the exact promoted revision. The private pilot remains unchanged.
+**Next · [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) · Planned · Reliability and integrations.** Register and approve measurement sources against the stable F01-01 identities. Start with one validator for the wizard and JSON import. Preview scope and quota changes without sending requests. Test a replacement at the Launch limit, stale approval and simultaneous additions using synthetic inputs.
 
-**22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. PR review and unrelated engineering can proceed.
+**22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
 ## Where we stand
 
 | Scope | Last recorded state | Pending action |
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
-| Development | S5/S6 and [phase 01](../evidence/phase01-subscriptions.md) are in PR #3. Subscriber delivery is packaged for local rehearsal. | [Review fixes](../evidence/pr-3-remediation.md), hosted sender qualification after the mail hold, hosted checks, coverage import, owner review and UAT of the exact candidate. |
+| Master | [PR 3 checks](../evidence/pr-3-remediation.md#merge-and-verification) passed on `fa4ffb0`. The merged package passed validation on `d42c9f1`. | Resolve the SonarCloud organization limit, repeat Master analysis and verify coverage import. Complete maintenance review and owner UAT before promotion. |
 | Earlier implementations | Local monitoring, portfolio and payment scenarios have [separate evidence](completed-works.md). | Integrate and prove the behavior in the [actual package](../../scripts/package-release.mjs). A simulator or a former deployment cannot close a hosted requirement. |
-| Commercial acceptance | 19 outstanding decisions across six evidence stages, including two blocked on mail. | Keep subscription mail, paid access and customer opening under their own approvals. |
+| Commercial acceptance | 19 outstanding decisions across six evidence stages. 16 open and 3 blocked. | P1-UAT needs analysis capacity. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
 ## Delivery phases
 
-Each of the 40 work items has a completion test in its phase file. Review related changes together. Track commercial acceptance separately in the [register](#acceptance-register) below.
+**5 of 40 engineering items complete, 35 remaining.** Each item has a completion test in its phase file. Track commercial acceptance separately in the [register](#acceptance-register) below.
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
-| [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Local package verified](../evidence/phase01-subscriptions.md). Real dispatch held. |
+| [01 · Subscriptions and notifications](phase01-subscriptions-and-notifications.md) | Critical | Messaging | 5/5 | [Complete and merged](../evidence/pr-3-remediation.md#merge-and-verification). Real dispatch held. |
 | [02 · Monitoring, history and API](phase02-monitoring-history-and-api.md) | Critical | Reliability | 0/6 | **Next.** Two observers, incident alerts, archive, public JSON and revision feed. |
 | [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 0/5 | Planned. Logos, themes, templates, publication approval and timed maintenance. |
 | [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 0/8 | Planned. Signup, activation, invitations, SSO, private pages, licenses, support and exit. |
@@ -74,7 +74,7 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 
 | ID | Status / record | Required evidence | Responsible work and lead |
 | --- | --- | --- | --- |
-| P1-UAT | Open | Owner walkthrough, remote LCOV import and complete maintenance triage | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product |
+| P1-UAT | Blocked | [Master analysis exceeded the organization limit](../evidence/pr-3-remediation.md#merge-and-verification). Restore capacity, verify the candidate analysis and LCOV import, triage remaining findings and record owner UAT. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the SonarCloud administrator |
 | P1-HOST | Open | Comparable hosted runtime results, identity recovery and J01–J02 | [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) with [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) · Platform |
 | P2-PROOF | Open | Ownership, transfer, minimization and J03–J05 | [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Privacy |
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers | [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) with [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Integration |

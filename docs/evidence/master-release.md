@@ -2,11 +2,11 @@
 
 > Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
 
-**2026-12-21 · development · start c69a39b · target Master.** Resume here after any handoff. Work stays on development. The owner will review the PR before merge and deployment. Keep customer records, credentials, payment data, staff details and host access out of repository data. [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
+**Started 21 December 2026 UTC on `development` at `c69a39b`.** [Runtime decision](../decisions/14-cx33-release.md) · [Prior evidence](production-evidence.md) · [Release procedure](../runbooks/release.md).
 
 ## Current review
 
-[PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) was merged into Master at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. S5 and S6 cover later development changes. [Current product capabilities and gaps](../reviews/product-capabilities-tr.md) distinguish the packaged experience from proposals and earlier local implementations.
+[PR 3](pr-3-remediation.md#merge-and-verification) merged S5, S6 and Phase 01 into Master at `d42c9f1` on 22 December 2026 UTC. The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure
 
@@ -18,8 +18,8 @@ For each step commit the implementation, run two fresh independent review rounds
 | S2 · Customer publication and commercial controls | Guided or JSON setup, ownership and approval, independent public rendering, five selectable languages and complete messages, page controls, promotions under explicit authority. Prove conflicting edits, scope isolation, missing translations, expiry, concurrent coupons and duplicate actions. | Both reviews complete |
 | S3 · Operations and release | Privacy-safe request and job diagnostics, health and latency instrumentation, build and release only from reviewed Master, guarded CX33 installation and reversal. Rehearse packaged services. Report production capacity, vendors and cost. | Both reviews complete |
 | S4 · PR 2 quality review | Review the complete SonarCloud report, address open findings and check the revised production and private paths. | Both reviews complete. PR merged. |
-| S5 · Post-merge usability | Rework the public example, setup flow, help and multilingual manual publication. | Both reviews complete on development |
-| S6 · Pricing, portals and service history | Restore the comparison and finder, preserve plan intent, improve the two portal menus, validate approvals and show concurrent service updates. | Both reviews complete on development |
+| S5 · Post-merge usability | Rework the public example, setup flow, help and multilingual manual publication. | Both reviews complete. Merged in PR 3. |
+| S6 · Pricing, portals and service history | Restore the comparison and finder, preserve plan intent, improve the two portal menus, validate approvals and show concurrent service updates. | Both reviews complete. Merged in PR 3. |
 
 ## Baseline and decisions
 
@@ -29,7 +29,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Review S5 and S6 together in the next development to Master PR. Keep the private installation on its existing revision until a new build is approved. Earlier checkpoints below describe the evidence at the time of each step.
+Keep the private installation on its existing revision until the release owner approves a qualified build. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) independently of [F02-01](../roadmap/phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources). The entries below preserve the evidence recorded at each step.
 
 ## S1 working record
 

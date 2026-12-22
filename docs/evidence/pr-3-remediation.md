@@ -1,6 +1,23 @@
 # PR 3 · Subscription review follow-up
 
-**21–22 December 2026 UTC, 22 December in Istanbul · Synthetic validation.** [Phase 01 baseline](phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Operating procedure](../runbooks/delivery.md#packaged-recovery)
+**22 December 2026 UTC · Merged into Master.** [Phase 01 baseline](phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Operating procedure](../runbooks/delivery.md#packaged-recovery)
+
+## Merge and verification
+
+[PR 3](https://github.com/HodeTech/UptimeFinch/pull/3) merged `development` at `fa4ffb0` into `Master` at [`d42c9f1`](https://github.com/HodeTech/UptimeFinch/commit/d42c9f13a4778aab2114a045c901a0490750bb7d) on 22 December 2026 at 00:46:40 UTC. Both revisions have Git tree `200a164503179e4e8c0c1c2a8fe6394a0f410eda`. This completes [S5 and S6](master-release.md#s5--post-merge-experience-review--2026-12-21), [F01-01 through F01-05](../roadmap/phase01-subscriptions-and-notifications.md) and the review corrections below.
+
+| Check | Observed result |
+| --- | --- |
+| [PR validation](https://github.com/HodeTech/UptimeFinch/actions/runs/50936123919) | Passed. The archived `typescript-coverage` report contains 27,660 covered lines out of 29,525 mapped lines across 113 loaded TypeScript files (93.68%). SonarCloud import was skipped. |
+| [PR quality gate](https://github.com/HodeTech/UptimeFinch/runs/157241130645) | Passed on `fa4ffb0` after the retry change and final simplification. Security, reliability and maintainability were A. The [PR analysis](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&pullRequest=3) reported no bugs, vulnerabilities or hotspots, 77 code smells and 1.1% duplication. |
+| [Master validation](https://github.com/HodeTech/UptimeFinch/actions/runs/50938316778) | Passed on `d42c9f1`. All 326 application tests, 15 site tests, EN/TR journeys, 72 accessibility scans, Linux unit checks and the isolated 65-file archive rehearsal passed. The workflow saved `release-50938316778-1` and skipped deployment. |
+| [Master analysis](https://github.com/HodeTech/UptimeFinch/runs/157249492307) | GitHub marked the check cancelled. The SonarCloud task failed at 00:49:58 UTC because the analysis of 49,904 lines plus existing organizational usage of 7,484 would exceed the 50,000-line limit. The [Master dashboard](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&branch=Master) still showed `87787ee` at review time. |
+
+**Release decision.** Keep the private installation at its last recorded revision `87787ee`. The release owner retains authority over promotion. No host was inspected or changed. The package rehearsal used synthetic recipients and intercepted transport. The [HodeMail hold](../integrations/hodemail.md), sender qualification and independent recovery requirements still apply.
+
+**Remaining P1-UAT evidence.** The organization administrator must resolve analysis capacity. Then verify a successful analysis of the exact candidate, check actual LCOV ingestion, reconcile the [historical findings](journey-evidence.md) with the current report and record a disposition for the 77 PR findings. Product still owns the EN/TR walkthrough, physical QR scan, two-person approval, tenant denial and incident preview. Track these in the [acceptance register](../roadmap/current.md#acceptance-register).
+
+## Review history
 
 The attached review compared Master `87787ee` with development `5d8b645`. Initial changes at `7ce4c65` were followed by two independent rounds of three reviewers each. The first round led to `a1640fe` and the second to `b487b83`. The original phase evidence records the earlier candidate. The [hosted package check](https://github.com/HodeTech/UptimeFinch/actions/runs/50929682169) passed for `849b0ed` and skipped the LCOV import. Its separate SonarCloud check failed. The CI follow-up at `b26e11e` constrained the return link, isolated the test files and made the existing sort order explicit. Two pairs of independent reviewers examined that follow-up. The second pair identified a remaining dependency on the stopped writer. The fix at `764195c` routes the return through the reader and follows the actual form, receipt and link in the TLS fixture. This review covers one integrated remediation step.
 
@@ -16,7 +33,7 @@ The attached review compared Master `87787ee` with development `5d8b645`. Initia
 
 The review also covered invisible revisions, inherited labels, browser contexts, retention clocks, authenticated feedback during holds, scoped review queues, asset revalidation, calendar accessibility and localized error recovery. Existing service claims remain manual and invitation-only. The HodeMail handoff remains paused.
 
-## Observed results
+## Pre-merge rehearsal results
 
 - At `764195c`, Node 22.23.1 passed type checking, lint and all 325 tests, including 42 subscriber scenarios. The migration fixture at `0ca35a1` opened a populated v1 withdrawal journal, applied a pending deletion to one tenant, preserved the other tenant and suppression, then reopened and replayed without a duplicate.
 - `npm run coverage` reported 27,658 of 29,524 mapped lines in 113 loaded TypeScript files. The gateway is included. The writer, withdrawal process, validator, browser JavaScript and other entry points outside the report require separate checks. This measure excludes branch and function coverage.

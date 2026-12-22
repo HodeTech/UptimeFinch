@@ -1,12 +1,14 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**21 Aralık 2026 · development · İlk değerlendirme `cb73af1`, abonelik güncellemesi `a6b4395`**
+**22 Aralık 2026 · Master `d42c9f1` · [PR #3 ve doğrulama sonuçları](../evidence/pr-3-remediation.md#merge-and-verification)**
 
-[Faz 01 yerel doğrulaması](../evidence/phase01-subscriptions.md) iki müşteride beş dilde kullanılabilen kayıt ve tercih yönetimini, yazıcı kapalıyken çıkışı ve bildirim kotasını kapsıyor. Yalnızca izin listesindeki sentetik adresler kullanıldı. Yerel test sunucusu iletileri kabul etti. Dış sağlayıcıya veya gerçek alıcıya e-posta gönderilmedi. [22 Aralık 2026 tarihli kararla](owner.md#email-delivery--22-december-2026) e-posta çalışmaları duraklatıldı. Mevcut Resend bağlantılarının taşınması ve abone gönderimleri [HodeMail](../integrations/hodemail.md) hazır olduğunda değerlendirilecek. Aşağıdaki ilk değerlendirme ve öncelikler `cb73af1` sürümüne aittir. Özel kurulum değişmedi.
+[Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
+
+[22 Aralık kararı](owner.md#email-delivery--22-december-2026) uyarınca gerçek abone gönderimleri kapalı. Resend kullanan mevcut hesap ve işletim e-postalarının taşınması ve abone gönderimleri [HodeMail](../integrations/hodemail.md) hazır olduğunda, ayrı onayla ele alınacak.
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Bir kesintiyi otomatik tespit etme, ilgili abonelere bildirme ve sonrasında ölçülmüş hizmet geçmişi gösterme zinciri henüz tamamlanmadı. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
-Bu değerlendirme [paketlenen siteyi](../../website/release.mjs), [yazma ve okuma servislerini](../../scripts/package-release.mjs) ve [tarayıcıda yürütülen işlemleri](../../scripts/check-release.ts) esas alır. Özel CX33 denemesi son kayda göre `Master 87787ee` kullanıyor. Bu incelemede sunucuyu değiştirmedik. Aşağıdaki “var” ifadesi yerel yayın paketinde çalışan işlevi belirtir. Dış sağlayıcıyı, DNS'i veya canlı müşteri kurulumunu doğrulamaz.
+Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`. PR #3 birleştirildiğinde dağıtım yapılmadı. Tablolardaki yetenekler canlı müşteri ortamında ayrıca doğrulanmalı.
 
 ## Fiyat ekranında bugün gösterilebilecekler
 
@@ -62,10 +64,10 @@ Referanstaki hizmet bazlı bildirim, bağımsız yedek duyuru sayfası ve ileri 
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-Referanstaki karşılaştırma ve paket seçimi korunmalı. **Öncelik ziyaretçi aboneliği ve ölçüm olmalı.** Bunlar hem küçük ekiplerin temel ihtiyacını karşılıyor hem de paketler arasındaki kapasite farkını anlamlı kılıyor. Üst paketleri ayıracak yayın kontrolü, markalama ve destek işlerinin ayrıca kabul edilmesi gerekiyor.
+**Sıradaki iş [F02-01 · Ölçüm kaynaklarını kaydetme ve onaylama](../roadmap/phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources).** Kurulum sihirbazı ve JSON içe aktarma aynı kuralları kullanacak. Müşteri, dış istek gönderilmeden hangi hizmetlerin etkilendiğini ve kotasının nasıl değişeceğini görebilecek.
 
-1. **Hizmete özel abonelik ve teslimat.** Kayıt doğrulama, tercih değiştirme, ayrılma, mükerrer gönderim kontrolü, teslimat hataları ve paket kotasını aynı müşteri yolculuğunda kanıtla. [Onay](../../src/services/consent.ts) ve [teslimat](../../src/services/delivery.ts) kodu ayrı uygulamada mevcut.
-2. **Ölçüm, arşiv ve süreklilik.** Dış kontrolleri, toplu ölçümü, verisiz aralıkları, 90 günlük görünümü, paket bazlı arşivi, bakım takvimini ve bağımsız yedek yayını gerçek verilerle doğrula. [Ölçüm](../../src/services/evaluator.ts), [geçmiş](../../src/services/history.ts) ve [yedek duyuru](../../src/services/bulletin.ts) kodu bugünkü pakete dahil değil.
+1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
+2. **Ölçüm, arşiv ve süreklilik.** Dış kontrolleri, toplu ölçümü, verisiz aralıkları, 90 günlük görünümü, paket bazlı arşivi, bakım takvimini ve bağımsız yedek yayını önce sentetik verilerle doğrula. Canlı ölçüm için ayrıca onay al. [Ölçüm](../../src/services/evaluator.ts), [geçmiş](../../src/services/history.ts) ve [yedek duyuru](../../src/services/bulletin.ts) kodu bugünkü pakete dahil değil.
 3. **Ticari paket farkları.** Logo ve tema yönetimi, Team ve Scale için şablonlar ve yayın onayı, destek koşulları ve taşıma süreçlerini tamamla. Paket düşürme ve sınır aşımını da doğrula.
 4. **Satış ve işletim kabulü.** Müşteri açılışını, yetkilendirmeyi, [ödeme akışını](../../src/journey/billing.ts), ücretsiz şirket içi hakları ve kesinti sonrası kurtarmayı gerçek sağlayıcılarla kanıtla. Relavium ve LearnStack için alan adı ve bildirim teslimini ayrı ayrı doğrula.
 
