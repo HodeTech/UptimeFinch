@@ -362,7 +362,7 @@ function hasPriority(n: Notice, label: string, prior?: Notice) {
   if (n.current && !n.current.includes(label)) return false;
   return !prior || (!!n.current && kinds.indexOf(n.kind) < kinds.indexOf(prior.kind));
 }
-function groupReports(s: Snapshot) {
+function reportsByService(s: Snapshot) {
   const latest = new Map<string, Notice>();
   const entries = new Map<string, Notice[]>();
   for (const n of s.items) {
@@ -372,6 +372,10 @@ function groupReports(s: Snapshot) {
       entries.get(label)!.push(n);
     }
   }
+  return { entries, latest };
+}
+function groupReports(s: Snapshot) {
+  const { entries, latest } = reportsByService(s);
   // A resolved report is a useful fallback, never a barrier to a concurrent incident.
   for (const [label, reports] of entries) {
     if (latest.has(label)) continue;
@@ -421,6 +425,7 @@ function reportSections(
   l: Language,
   now: number,
   lead: Notice | undefined,
+  others: string,
   report: (n: Notice) => string
 ) {
   const upcoming = s.items
@@ -431,7 +436,17 @@ function reportSections(
     : '';
   const current = s.items.filter((n) => n !== lead && n.story && n.story.stage !== 'scheduled' && n.current?.length);
   const remaining = s.items.filter((n) => n !== lead && !upcoming.includes(n) && !current.includes(n));
-  return { planned, current, remaining };
+  const w = words[l];
+  const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
+  const heading = `<h2 class="heading" id="updates">${w[1]}</h2>`;
+  const highlight = lead ? heading + others + report(lead) : '';
+  const currentHeading = current.length && !lead && !remaining.length ? heading : '';
+  const updateSection = lead ? 'history' : 'updates';
+  const updateTitle = lead ? description[l][2] : w[1];
+  const previous = remaining.length
+    ? `<h2 class="heading" id="${updateSection}">${updateTitle}</h2>${remaining.map(report).join('')}`
+    : '';
+  return { planned, previous, more, updates: highlight + currentHeading + current.map(report).join('') };
 }
 function renderReports(s: Snapshot, l: Language, monitored: string, now: number) {
   const w = words[l],
@@ -492,23 +507,14 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
     return `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(names.map(display).join(' · '))}</h3>${tag(n)}</div>${n.story ? details(n.story, l, now, time) : ''}<p>${esc(n.translations[l]!)}</p>
       <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}${link}</small></article>`;
   };
-  const { planned, current, remaining } = reportSections(s, l, now, lead, report);
+  const { planned, previous, more, updates } = reportSections(s, l, now, lead, others, report);
   const published = first && reportedAt(first);
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
-  const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
-  const heading = `<h2 class="heading" id="updates">${w[1]}</h2>`;
-  const highlight = lead ? heading + others + report(lead) : '';
-  const currentHeading = current.length && !lead && !remaining.length ? heading : '';
-  const updateSection = lead ? 'history' : 'updates';
-  const updateTitle = lead ? description[l][2] : w[1];
-  const previous = remaining.length
-    ? `<h2 class="heading" id="${updateSection}">${updateTitle}</h2>${remaining.map(report).join('')}`
-    : '';
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
-    ${highlight}${currentHeading}${current.map(report).join('')}
+    ${updates}
     ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
 }
