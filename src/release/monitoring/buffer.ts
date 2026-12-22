@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { validateObservationV1 } from '../../domain/contracts.ts';
 import type { Region } from '../../domain/m1/types.ts';
 import type { ObservationDelivery, ObservationReceiver } from '../../integrations/export-buffer.ts';
@@ -11,6 +12,7 @@ const retries = [2000, 5000, 15000, 30000, 60000];
 interface Pending {
   producer: string;
   event: string;
+  predecessor: string | null;
   body: string;
   attempts: number;
   expires: number;
@@ -31,6 +33,7 @@ export function enqueueObservation(store: Store, page: string, binding: number, 
   const { db, now } = store;
   const raw = JSON.stringify(body);
   const event = validateObservationV1(parseStrictJson(raw, 8192), { nowMs: now });
+  if (event.id === event.replaces) return false;
   const digest = sha256Hex(JSON.stringify(event));
   const scope = [page, binding];
   const key = [...scope, event.producer, event.id];
@@ -111,15 +114,29 @@ async function deliver(
   }
 }
 
-function classify(result: ObservationDelivery, id: string) {
+// Apply identical predecessor eligibility to the cross-tenant scheduler
+// and per-scope claim. Waiting on an older lease must consume no work seat.
+export const dispatchable = `(q.predecessor IS NULL OR NOT EXISTS(SELECT 1 FROM observation_queue p WHERE q.page=p.page
+          AND q.binding=p.binding AND q.producer=p.producer AND p.event=q.predecessor))`;
+
+function classify(result: ObservationDelivery, id: string, predecessorQueued: boolean) {
   const { status, receipt } = result;
   const message = receipt as { id?: string; state?: string; error?: string } | undefined;
-  if (status === 202 || status === 200)
-    return message?.id === id && message.state === (status === 202 ? 'stored' : 'duplicate') ? 'ack' : 'retry';
-  // A missing predecessor may itself be in transit. Leave this revision
-  // pending and prioritize the predecessor if it arrives in the meantime.
-  if (status === 409 && message?.error === 'predecessor') return 'retry';
+  if (status === 202 || status === 200) {
+    const expected = status === 202 ? 'stored' : 'duplicate';
+    return message?.id === id && message.state === expected ? 'ack' : 'retry';
+  }
+  // A predecessor may arrive while delivery is in flight. Otherwise the
+  // sender has no earlier revision to submit and retries cannot repair it.
+  if (status === 409 && message?.error === 'predecessor') return predecessorQueued ? 'retry' : 'reject';
   return status === 429 || status >= 500 ? 'retry' : 'reject';
+}
+
+function nextDelay(attempts: number, retryAfterMs?: number, random?: () => number) {
+  const delay = retries[Math.min(attempts, retries.length - 1)]!;
+  const maximum = delay / 5;
+  const jitter = random ? Math.floor(maximum * Math.max(0, Math.min(1, random()))) : randomInt(maximum + 1);
+  return Math.max(delay + jitter, Number.isFinite(retryAfterMs) ? retryAfterMs! : 0);
 }
 
 // Claim a bounded batch one request at a time. The lease prevents an expired
@@ -131,7 +148,7 @@ export async function flushObservations(
   lane: Region | 'traffic',
   receiver: ObservationReceiver,
   limit = 8,
-  random: () => number = Math.random
+  random?: () => number
 ) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid observation batch');
   const { db } = store;
@@ -144,23 +161,27 @@ export async function flushObservations(
       return db.get<Pending>(
         `UPDATE observation_queue SET lease=?,due=? WHERE rowid=(
         SELECT q.rowid FROM observation_queue q WHERE q.page=? AND q.binding=? AND q.lane=? AND q.due<=?
-        AND (q.predecessor IS NULL OR NOT EXISTS(SELECT 1 FROM observation_queue p WHERE q.page=p.page
-          AND q.binding=p.binding AND q.producer=p.producer AND p.event=q.predecessor))
+        AND ${dispatchable}
         ORDER BY q.slot DESC,q.revision,q.rowid LIMIT 1)
-        RETURNING producer,event,body,expires,attempts`,
+        RETURNING producer,event,predecessor,body,expires,attempts`,
         [lease, store.now + 5000, ...scope, lane, store.now]
       );
     });
     if (!pending) break;
     attempted++;
     const result = await deliver(receiver, pending, pending.expires - store.now);
-    const action = classify(result, pending.event);
     const key = [...scope, pending.producer, pending.event, lease];
     db.transaction(() => {
+      const predecessorQueued =
+        result.status === 409 &&
+        !!pending.predecessor &&
+        !!db.get(
+          'SELECT 1 FROM observation_queue WHERE page=? AND binding=? AND producer=? AND event=? AND expires>?',
+          [...scope, pending.producer, pending.predecessor, store.now]
+        );
+      const action = classify(result, pending.event, predecessorQueued);
       if (action === 'retry' && store.now < pending.expires) {
-        const delay = retries[Math.min(pending.attempts, retries.length - 1)]!;
-        const jitter = Math.floor(delay * 0.2 * Math.max(0, Math.min(1, random())));
-        const wait = Math.max(delay + jitter, Number.isFinite(result.retryAfterMs) ? result.retryAfterMs! : 0);
+        const wait = nextDelay(pending.attempts, result.retryAfterMs, random);
         db.run(
           `UPDATE observation_queue SET lease=NULL,attempts=attempts+1,due=?
           WHERE page=? AND binding=? AND producer=? AND event=? AND lease=?`,

@@ -21,30 +21,45 @@ type PollResult =
   | { state: 'loading' | 'retry' | 'resync'; waitSeconds: number }
   | { state: 'stopped' };
 
-function valid(value: unknown): asserts value {
-  if (!value) throw new Error('Invalid updates page');
+type PollIssue = 'page' | 'reference' | 'timestamp' | 'cursor' | 'revision' | 'transport' | 'http';
+class InvalidPage extends Error {
+  constructor(readonly issue: PollIssue) {
+    super('Invalid updates ' + issue);
+  }
+}
+function valid(value: unknown, issue: PollIssue = 'page'): asserts value {
+  if (!value) throw new InvalidPage(issue);
 }
 function position(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
-function id(value: unknown) {
-  return typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/u.test(value);
+function reportId(value: unknown) {
+  return typeof value === 'string' && /^r[a-f0-9]{32}$/u.test(value);
 }
 
 function link({ report, revision, event, href, published }: Link, locale: string): Link {
-  valid(id(report) && id(event) && position(revision) && revision > 0);
-  valid(href === '/history?lang=' + locale + '&report=' + report);
+  valid(
+    reportId(report) &&
+      typeof event === 'string' &&
+      /^e[a-f0-9]{32}$/u.test(event) &&
+      position(revision) &&
+      revision > 0,
+    'reference'
+  );
+  valid(href === '/history?lang=' + locale + '&report=' + report, 'reference');
   valid(
     typeof published === 'string' &&
       /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u.test(published) &&
-      Number.isFinite(Date.parse(published))
+      Number.isFinite(Date.parse(published)) &&
+      new Date(published).toISOString() === published.slice(0, -1) + '.000Z',
+    'timestamp'
   );
   // Persist no text or other fields, including on corrections.
   return { report, revision, event, href, published };
 }
 
 function cursor(value: unknown): string {
-  valid(typeof value === 'string' && /^[A-Za-z0-9_.-]{1,256}$/u.test(value));
+  valid(typeof value === 'string' && /^[A-Za-z0-9_.-]{1,256}$/u.test(value), 'cursor');
   return value;
 }
 function snapshot(path: unknown, locale: string) {
@@ -62,6 +77,7 @@ interface WirePage {
   locale: string;
   through: number;
   more: boolean;
+  catchUp?: true;
   next: string;
   snapshot?: string;
   reports: Link[];
@@ -72,6 +88,7 @@ function applyPage(prior: Checkpoint | null, page: WirePage, locale: string) {
   valid(version === '1.0' && page.locale === locale && position(through));
   if (!prior) return { through, next: cursor(page.next), snapshot: snapshot(page.snapshot, locale), reports: [] };
   valid(typeof more === 'boolean');
+  valid(page.catchUp === undefined || (prior.snapshot && !more && page.catchUp === true));
   const links = new Map(prior.reports.map((row) => [row.report, row]));
   if (prior.snapshot) {
     valid(through === prior.through && Array.isArray(page.reports) && page.reports.length <= 50);
@@ -90,14 +107,34 @@ function applyPage(prior: Checkpoint | null, page: WirePage, locale: string) {
   for (const item of page.events) {
     valid(position(item.sequence) && item.sequence > last && item.sequence <= through);
     last = item.sequence;
-    valid(position(item.revision) && id(item.report) && item.revision > (links.get(item.report)?.revision ?? 0));
+    valid(
+      position(item.revision) && reportId(item.report) && item.revision > (links.get(item.report)?.revision ?? 0),
+      'revision'
+    );
     if (item.action === 'remove') links.delete(item.report);
     else {
-      valid(item.action === 'publish' || item.action === 'correct');
+      valid(item.action === (item.revision === 1 ? 'publish' : 'correct'), 'revision');
       links.set(item.report, link(item, locale));
     }
   }
   return { through, next, reports: [...links.values()] };
+}
+
+function nextPath(prior: Checkpoint | null, locale: string) {
+  if (prior?.snapshot) return snapshot(prior.snapshot, locale);
+  return '/v1/updates?lang=' + locale + (prior ? '&after=' + cursor(prior.next) : '');
+}
+
+function responsePage(prior: Checkpoint | null, page: WirePage, locale: string) {
+  const state = applyPage(prior, page, locale);
+  // During replay, additions may arrive before removals on later pages.
+  valid(state.reports.length <= (prior && !prior.snapshot && page.more ? 1024 : 512));
+  return state;
+}
+
+function retry(response: Response): PollResult {
+  const delay = Number(response.headers.get('Retry-After'));
+  return { state: 'retry', waitSeconds: position(delay) && delay > 0 ? delay : 30 };
 }
 
 // One response per call. Show only a ready result. Schedule the next call
@@ -106,7 +143,8 @@ export async function pollUpdates(
   db: DatabaseSync,
   origin: string,
   locale: string,
-  request: (r: Request) => Promise<Response>
+  request: (r: Request) => Promise<Response>,
+  onIssue?: (issue: PollIssue, status?: number) => void
 ): Promise<PollResult> {
   valid(new URL(origin).origin === origin && origin.startsWith('https://') && /^[a-z]{2}$/u.test(locale));
   db.exec(
@@ -115,9 +153,7 @@ export async function pollUpdates(
   db.prepare("INSERT OR IGNORE INTO polling VALUES(?,?,0,'null')").run(origin, locale);
   const row = db.prepare('SELECT serial,checkpoint FROM polling WHERE origin=? AND locale=?').get(origin, locale)!;
   const prior = JSON.parse(String(row.checkpoint)) as Checkpoint | null;
-  const path = prior?.snapshot
-    ? snapshot(prior.snapshot, locale)
-    : '/v1/updates?lang=' + locale + (prior ? '&after=' + cursor(prior.next) : '');
+  const path = nextPath(prior, locale);
   let response: Response;
   try {
     response = await request(
@@ -129,11 +165,8 @@ export async function pollUpdates(
       })
     );
   } catch {
+    onIssue?.('transport');
     return { state: 'retry', waitSeconds: 30 };
-  }
-  if (response.status === 429 || response.status >= 500) {
-    const retry = Number(response.headers.get('Retry-After'));
-    return { state: 'retry', waitSeconds: position(retry) && retry > 0 ? retry : 30 };
   }
   // A single conditional write commits an entire page with its cursor.
   // Late responses cannot overwrite a newer page or undo a withdrawal.
@@ -142,19 +175,23 @@ export async function pollUpdates(
       .prepare('UPDATE polling SET checkpoint=?,serial=serial+1 WHERE origin=? AND locale=? AND serial=?')
       .run(JSON.stringify(data), origin, locale, row.serial!).changes === 1;
   if (response.status !== 200) {
+    if (![403, 404, 410].includes(response.status)) {
+      onIssue?.('http', response.status);
+      return retry(response);
+    }
     if (!save(null)) return { state: 'retry', waitSeconds: 1 };
     return response.status === 410 ? { state: 'resync', waitSeconds: 1 } : { state: 'stopped' };
   }
   let page: WirePage, state: Checkpoint;
   try {
     page = (await response.json()) as WirePage;
-    state = applyPage(prior, page, locale);
-    // During replay, additions may arrive before removals on later pages.
-    valid(state.reports.length <= (prior && !prior.snapshot && page.more ? 1024 : 512));
-  } catch {
+    state = responsePage(prior, page, locale);
+  } catch (error) {
+    // Expose only bounded categories. Never log the server body or cursor.
+    onIssue?.(error instanceof InvalidPage ? error.issue : 'page');
     return { state: 'retry', waitSeconds: 30 };
   }
   if (!save(state)) return { state: 'retry', waitSeconds: 1 };
-  if (state.snapshot || page.more) return { state: 'loading', waitSeconds: 0.4 };
+  if (state.snapshot || page.more || page.catchUp) return { state: 'loading', waitSeconds: 0.4 };
   return { state: 'ready', reports: state.reports, through: state.through, waitSeconds: 30 };
 }

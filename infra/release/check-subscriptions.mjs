@@ -253,6 +253,16 @@ if (process.argv.includes('--stopped')) {
     }
     assert.equal(db.prepare('SELECT count(*) n FROM publication_receipt WHERE page=?').get(page).n, 2);
     assert.equal(db.prepare('SELECT count(*) n FROM destination').get().n, index + 1);
+    if(index){
+      const latest=db.prepare('SELECT id FROM notices WHERE page=?').get(page);
+      const remove=await http(portal,'/manage',{id:page,csrf:token,claim:alias,operation:key().slice(0,24),
+        action:'withdraw',notice:latest.id,version:db.prepare('SELECT version FROM pages WHERE id=?').get(page).version},'__Host-uf-session='+session);
+      assert.equal(remove.status,303);
+      await untilReady(clean);
+      assert.equal(db.prepare('SELECT cursor FROM archive_sync').get().cursor,1);
+      assert.equal(db.prepare('SELECT translations FROM notices WHERE page=? AND id=?').get(page,latest.id).translations,'{}');
+      assert.ok(!(await http(site,'/')).html.includes('Correction for '+domain));
+    }
   }
   // Preserve a live challenge across checkpoint creation. A GET proves it was
   // valid before quarantine and leaves it unconsumed.

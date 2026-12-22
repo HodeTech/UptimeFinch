@@ -53,11 +53,12 @@ export function editorialPage(store: Store, page: string, before?: string) {
   return { items, next: more ? items.at(-1)!.report : undefined };
 }
 export function editorialNotice(store: Store, page: string, key: string) {
-  if (!/^[1-9][0-9]{0,15}$/u.test(key)) return;
+  if (!/^[1-9]\d{0,15}$/u.test(key)) return;
   return entries(store, page, 'a.notice=?', [key], 1)[0];
 }
 
 export function translatedArchive(store: Store, page: string, languages: Language[], days: 90 | 365) {
+  requireArchiveReady(store);
   const from = (Math.floor(store.now / day) - days + 1) * day;
   return !store.db.get(
     `SELECT 1 FROM (

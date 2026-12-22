@@ -1,7 +1,9 @@
 import { cleanArchive } from './reader-data/archive.ts';
-import { validateTargets, sourceWork } from './monitoring/sources.ts';
-import { validateGrants, observations, cleanIntake } from './monitoring/intake.ts';
-import { validateRegions, observerWork, drainObservers } from './monitoring/observer.ts';
+import { randomUUID } from 'node:crypto';
+import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
+import { cleanSources, sourceWork } from './monitoring/sources.ts';
+import { observations, cleanIntake } from './monitoring/intake.ts';
+import { observerWork, drainObservers } from './monitoring/observer.ts';
 import { evaluateOne, cleanHistory } from './monitoring/evaluate.ts';
 import { alertWork, cleanCases } from './monitoring/cases.ts';
 import { Journal, reconcile, available } from './subscribers/journal.ts';
@@ -23,11 +25,7 @@ check(state?.startsWith('/'));
 const settings = config('production.json') as Settings & { mailKey: string };
 productionSettings(settings);
 const { staff, monitoring, secret, from, mailKey, subscribers, customers = [] } = settings;
-if (monitoring) {
-  validateTargets(monitoring);
-  validateGrants(monitoring.grants);
-  validateRegions(monitoring);
-}
+validateMonitoringSettings(settings, hosts);
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -47,6 +45,7 @@ const store = new Store(database, {
   ...(subscribers ? { subscribers } : {}),
 });
 const db = store.db;
+validateDutyRoster(db.raw, settings);
 store.onHold = held;
 store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
@@ -105,7 +104,10 @@ if (monitoring) {
   const ingest = observations(store);
   await bind('observations', (req) =>
     held()
-      ? new Response(null, { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } })
+      ? Response.json(
+          { error: 'unavailable', reference: 'ref-' + randomUUID() },
+          { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } }
+        )
       : metrics.route('observations', ingest, req)
   );
 }
@@ -179,7 +181,8 @@ if (monitoring) {
     return result;
   });
   for (const region of ['a', 'b'] as const)
-    if (monitoring.regions?.[region]) schedule('observer_' + region, 1000, () => observerWork(store, region));
+    if (monitoring.regions?.[region] || monitoring.observer?.[region])
+      schedule('observer_' + region, 1000, () => observerWork(store, region));
 }
 schedule('evaluation', 500, () => evaluateOne(store));
 schedule('staff_signal', 500, () => alertWork(store));
@@ -187,10 +190,14 @@ let turn = 0;
 schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store));
-schedule('housekeeping', 60000, () => {
-  cleanArchive(store);
+schedule('monitor_retention', 5000, () => {
   cleanHistory(store);
   cleanIntake(store);
+  return 'done';
+});
+schedule('housekeeping', 60000, () => {
+  cleanArchive(store);
+  cleanSources(store);
   cleanCases(store);
   store.cleanup();
   return 'done';

@@ -12,10 +12,11 @@ test('owner can open a source dashboard only for an approved page', async (t) =>
   assert.equal((await other.get('/sources?id=p')).status, 403);
 });
 
-import { minute } from '../src/release/core.ts';
+import { day, minute } from '../src/release/core.ts';
 import { sha256Hex } from '../src/lib/crypto.ts';
 import { formatUtc } from '../src/domain/time.ts';
 import {
+  cleanSources,
   currentTarget,
   registrations,
   sourceWork,
@@ -458,4 +459,172 @@ test('approving a near manual cutover expires the existing file and the next gen
   assert.equal(data.live[0]?.state, 'operational');
   assert.equal(data.transitions?.[0]?.at, effective);
   assert.equal(data.transitions?.[0]?.items[0]?.state, 'unknown');
+});
+
+test('same-scope downgrade allows a net reduction despite both quotas still being exceeded', async (t) => {
+  const { store, keys, register, from, page, binding, preview, propose, owner } = await rehearsal(t);
+  for (let n = 0; n < 5; n++) register(probe('p' + n), { key: keys[n] });
+  const other = seedMonitor(store, owner.principal, {
+    page: 'other',
+    plan: 'launch',
+    services: ['One', 'Two', 'Three', 'Four', 'Five', 'Six'],
+  });
+  other.keys.forEach((key, n) => other.register(traffic('x' + n), { key }));
+  const manual: Draft = {
+    version: '1.0',
+    pageId: page,
+    binding,
+    serviceId: keys[0]!,
+    expectedVersion: 0,
+    effectiveFrom: formatUtc(from),
+    map: 'manual',
+    release: 'manual',
+    source: { kind: 'manual' },
+    dependsOn: [],
+  };
+  assert.equal((await preview(manual)).status, 200);
+  assert.equal((await preview(propose(0, probe('safe')))).status, 200);
+  assert.equal((await preview(propose(5, traffic('overflow')))).status, 409);
+  assert.equal((await preview(propose(5, probe('overflow-probe')))).status, 409);
+});
+test('the source checker rejects status and independent bulletin targets, duplicate diagnostics and oversized requests', async (t) => {
+  const { config, preview, propose, owner, request } = await rehearsal(t);
+  const d = propose(0, probe('safe'));
+  config.bulletinHosts = ['api.example.com'];
+  assert.throws(() => validateTargets(config));
+  assert.equal((await preview(d)).status, 422);
+  config.bulletinHosts = [];
+  assert.throws(() => validateTargets(config, ['api.example.com']));
+  config.diagnostics!.push(config.diagnostics![0]!);
+  assert.throws(() => validateTargets(config));
+  const response = await preview(JSON.stringify(d).padEnd(65537));
+  assert.equal(response.status, 413);
+  assert.match(await response.text(), /aria-describedby="source-error".*name="manifest"/u);
+  assert.equal(
+    (
+      await request(
+        'management',
+        '/sources',
+        { action: 'import', manifest: JSON.stringify(d), id: 'p', csrf: owner.csrf },
+        owner.token,
+        { origin: 'https://other.test' }
+      )
+    ).status,
+    403
+  );
+});
+test('activation proof uses a single clock, expires, and approval checks the five-minute session boundary', async (t) => {
+  const { store, propose, submit, latest, reviewer, advance, signIn, config } = await rehearsal(t);
+  const d = propose(0, probe('one'));
+  d.effectiveFrom = formatUtc(store.now + 9 * minute);
+  config.targets[0]!.expires = store.now + 12 * minute;
+  for (const g of config.grants) g.expires = store.now + 12 * minute;
+  await submit(d);
+  let drift = 0;
+  Object.defineProperty(store, 'now', { configurable: true, get: () => store.clock() + drift++ });
+  assert.equal(sourceWork(store), 'passed');
+  const proof = latest(d);
+  assert.equal(proof.expires, proof.tested! + 10 * minute);
+  Reflect.deleteProperty(store, 'now');
+  const html = await (await reviewer.get('/sources?id=p')).text();
+  const form = hidden(html, 'approve');
+  assert.match(html, /api\.example\.com\/ready\/one.*west-one/u);
+  advance(5 * minute);
+  const stale = await reviewer.post('/sources', form);
+  assert.equal(stale.status, 403);
+  assert.match(await stale.text(), /five minutes/u);
+  advance(proof.expires! - store.now);
+  const fresh = await signIn('admin', 'bo@two.test');
+  assert.equal((await fresh.post('/sources', { ...form, csrf: fresh.csrf })).status, 409);
+  assert.equal(latest(d).state, 'passed');
+});
+test('concurrent drafts share a version fence, failed cutover refreshes the projection, old commands expire', async (t) => {
+  const { store, propose, submit, preview, latest, approve, owner, advance, staff } = await rehearsal(t);
+  const a = propose(0, probe('one')),
+    b = propose(0, probe('two'));
+  const stale = hidden(await (await preview(b)).text(), 'submit');
+  await submit(a);
+  assert.equal((await owner.post('/sources', stale)).status, 409);
+  assert.equal(sourceWork(store), 'passed');
+  const invalidated: string[] = [];
+  store.invalidateProjection = (host) => invalidated.push(host);
+  await approve(a);
+  store.db.run('UPDATE pages SET dirty=0');
+  staff[1]!.monitorDomains = [];
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'held');
+  assert.equal(latest(a).holdReason, 'authority');
+  assert.equal(invalidated.length, 2);
+  assert.ok(store.db.get('SELECT 1 FROM pages WHERE dirty=1'));
+  validateSources(store.db.raw, store.config.secret);
+  assert.throws(() => validateSources(store.db.raw, 'incorrect'));
+  advance(91 * day);
+  cleanSources(store);
+  assert.equal(store.db.get('SELECT * FROM source_command'), undefined);
+  assert.equal(store.db.get('SELECT * FROM source_draft'), undefined);
+  assert.ok(store.db.get('SELECT 1 FROM source_version WHERE version=1'));
+});
+test('source change requests debit a rolling per-actor budget before parsing', async (t) => {
+  const { store, owner, preview, propose, advance } = await rehearsal(t);
+  const d = propose(0, probe('one'));
+  store.db.run(
+    "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<119) INSERT INTO monitoring_attempt SELECT ?,'sources',? FROM n",
+    [owner.principal, store.now]
+  );
+  assert.equal((await preview('{')).status, 400);
+  assert.equal((await preview(d)).status, 429);
+  advance(minute);
+  assert.equal((await preview(d)).status, 200);
+});
+
+test('offline review rejects cyclic and unknown graph edges and active drafts detached from the approved mapping', async (t) => {
+  const { store, register, propose, submit, approve, advance, keys } = await rehearsal(t);
+  const a = register(traffic('first'));
+  const b = register(traffic('second'), { key: keys[1], dependsOn: [a.key] });
+  const d = propose(2, probe('last'));
+  await submit(d);
+  assert.equal(sourceWork(store), 'passed');
+  await approve(d);
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'active');
+  const verify = () => validateSources(store.db.raw, store.config.secret);
+  verify();
+  for (const dep of ['missing', b.key]) {
+    store.db.run('UPDATE source_registration SET dependsOn=? WHERE key=?', [JSON.stringify([dep]), a.key]);
+    assert.throws(verify);
+  }
+  store.db.run("UPDATE source_registration SET dependsOn='[]' WHERE key=?", [a.key]);
+  verify();
+  store.db.run("UPDATE source_registration SET release='different' WHERE key=?", [keys[2]!]);
+  assert.throws(verify);
+});
+
+test('retiring or detaching an open registration starts retention without deleting referenced evidence', async (t) => {
+  for (const sql of ["UPDATE pages SET proof='next'", 'UPDATE service SET retiredAt=1']) {
+    const { store, register, advance } = await rehearsal(t);
+    const row = register(probe('one'));
+    load(store, [vote(row, store.now, 'a')]);
+    store.db.run(sql);
+    cleanSources(store);
+    assert.ok(store.db.get('SELECT 1 FROM source_registration WHERE ends IS NOT NULL'));
+    advance(401 * day);
+    cleanSources(store);
+    assert.ok(store.db.get('SELECT 1 FROM source_registration'));
+    store.db.run('DELETE FROM m1_dirty');
+    store.db.run('DELETE FROM observation');
+    cleanSources(store);
+    assert.equal(store.db.get('SELECT 1 FROM source_registration'), undefined);
+  }
+});
+
+test('the guided source editor opens on the active policy with existing dependencies and synthetic JSON examples', async (t) => {
+  const { register, keys, owner, propose } = await rehearsal(t);
+  propose(0, probe('first-option'));
+  const root = register(traffic('gateway'), { key: keys[1] });
+  register(probe('current'), { dependsOn: [root.key] });
+  const page = await (await owner.get('/sources?id=p')).text();
+  assert.match(page, /selected>Web · HTTPS .*?series-current/u);
+  assert.ok(page.includes('value="' + root.key + '" checked'));
+  assert.match(page, /example-a/u);
+  assert.doesNotMatch(page, /west-current|ready\/current/u);
 });

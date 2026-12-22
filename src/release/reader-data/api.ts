@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
 import { validatePublicStatusV1 } from '../../domain/contracts.ts';
 import { READ_CACHE_MAX_SECONDS } from '../../domain/m1/expiry.ts';
+import { failure } from '../telemetry.ts';
 import { formatUtc } from '../../domain/time.ts';
 import { updates } from './api-feed.ts';
 import type { Published, Presentation } from './types.ts';
@@ -21,7 +22,7 @@ export function apiError(c: Context, status: keyof typeof errors) {
   const error = { error: errors[status], reference: 'ref-' + randomUUID() };
   if (status === 503) {
     const fallback = 'https://uptimefinch.com/' + (c.req.query('lang') === 'tr' ? 'tr.html' : '');
-    c.header('Link', '<' + fallback + '>; rel="alternate"');
+    c.header('Link', '<' + fallback + '>; rel="help"');
     c.header('Retry-After', '30');
     c.header('X-Status-State', 'unknown');
     return c.json({ ...error, fallback }, 503);
@@ -83,11 +84,20 @@ function current(s: Published, display: Presentation, lang: 'en' | 'tr', stale: 
   });
 }
 
+// GET uses weak comparison. A wildcard matches only after the current
+// representation has passed the same scope and freshness checks as a 200.
+export function matchesValidator(header: string | undefined, tag: string) {
+  return header?.trim() === '*' || header?.split(',').some((part) => part.trim().replace(/^W\//u, '') === tag);
+}
+
 function status(c: Context, s: Published, now: number, display: Presentation, lang: string) {
   if (lang !== 'en' && lang !== 'tr') return apiError(c, 404);
   if (!s.languages.includes('en') || !s.languages.includes('tr')) return apiError(c, 503);
-  const deadline = Math.floor(Math.min(display.expiresAt, s.expires) / 1000) * 1000;
-  const stale = display.stale || now >= deadline || s.data.watermark === null;
+  const effective = Math.min(display.expiresAt, s.expires);
+  // v1 exposes whole seconds. Never round validity beyond the actual
+  // evidence deadline. In the last fraction, return a no-store response.
+  const deadline = Math.floor(effective / 1000) * 1000;
+  const stale = display.stale || now >= effective || s.data.watermark === null || deadline <= s.data.generated;
   // Both translations must qualify, even on an otherwise cacheable request.
   current(s, display, lang === 'en' ? 'tr' : 'en', stale, deadline);
   const result = current(s, display, lang, stale, deadline);
@@ -98,18 +108,12 @@ function status(c: Context, s: Published, now: number, display: Presentation, la
     .digest('base64url');
   const etag = '"' + hash + '"';
   c.header('ETag', etag);
-  if (stale || result.notices.length) return c.json(result);
+  if (stale || result.notices.length || now >= deadline) return c.json(result);
   const ttl = Math.min(READ_CACHE_MAX_SECONDS, Math.floor((deadline - now) / 1000));
   // A binding can be revoked before its nominal deadline. Require revalidation.
   c.header('Cache-Control', 'private, no-cache, max-age=' + ttl + ', must-revalidate');
-  if (
-    c.req
-      .header('if-none-match')
-      ?.split(',')
-      .some((value) => value.trim() === etag)
-  )
-    return c.body(null, 304);
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=UTF-8' });
+  if (matchesValidator(c.req.header('if-none-match'), etag)) return c.body(null, 304);
+  return c.body(body, 200, { 'Content-Type': 'application/json' });
 }
 
 export function api(c: Context, s: Published, now: number, display: Presentation): Response {
@@ -133,7 +137,8 @@ export function api(c: Context, s: Published, now: number, display: Presentation
     if (typeof page === 'number') return apiError(c, page);
     c.header('Content-Language', locale);
     return c.json(page);
-  } catch {
+  } catch (error) {
+    failure(error);
     // Never reflect an invalid translation or partially formed projection.
     return apiError(c, 503);
   }

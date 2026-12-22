@@ -10,6 +10,8 @@ export interface HistoryDay {
   day: number;
   state: RawState;
   gap: boolean;
+  gapCount?: number;
+  includesRetired?: true;
   correction: number | null;
   revision: number;
 }
@@ -28,6 +30,7 @@ export interface PublicChange {
   report: string;
   revision: number;
   action: 'publish' | 'correct' | 'remove';
+  evicted?: true;
   event?: string;
   published?: number;
 }

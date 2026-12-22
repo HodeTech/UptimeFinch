@@ -61,9 +61,9 @@ function evidence(d: ReaderData, keys: Set<string>) {
         typeof v.inheritedFailure === 'boolean' &&
         typeof v.lowVolume === 'boolean' &&
         [0, 1, 2].includes(v.recoveryChecks) &&
-        (!v.regions ||
+        (v.regions === undefined ||
           [v.regions.a, v.regions.b].every(
-            (r) => ['down', 'operational', 'missing'].includes(r.state) && validTime(r.observedAt)
+            (r) => !!r && ['down', 'operational', 'missing'].includes(r.state) && validTime(r.observedAt)
           ))
     ) &&
     Array.isArray(d.days) &&
@@ -78,6 +78,9 @@ function evidence(d: ReaderData, keys: Set<string>) {
         v.day <= today &&
         state(v.state) &&
         typeof v.gap === 'boolean' &&
+        (v.includesRetired === undefined || (v.key === 'page' && v.includesRetired === true)) &&
+        (v.gapCount === undefined || (timestamp(v.gapCount) && v.gapCount <= 1440)) &&
+        (v.partial === undefined || typeof v.partial === 'boolean') &&
         (v.provisional === undefined || typeof v.provisional === 'boolean') &&
         positive(v.revision) &&
         validTime(v.correction)
@@ -85,6 +88,14 @@ function evidence(d: ReaderData, keys: Set<string>) {
   );
 }
 export function screened(s: Snapshot) {
+  try {
+    return validData(s);
+  } catch {
+    // Corrupt nested array elements must reject the whole generation.
+    return false;
+  }
+}
+function validData(s: Snapshot) {
   const d = s.data;
   if (!d) return d === undefined;
   if (
@@ -102,7 +113,7 @@ export function screened(s: Snapshot) {
   const transitions = d.transitions ?? [];
   if (
     !Array.isArray(transitions) ||
-    transitions.length > 200 ||
+    transitions.length > 250 ||
     !transitions.every(
       ({ at, items }, i) =>
         timestamp(at) &&
@@ -164,8 +175,13 @@ export function screened(s: Snapshot) {
         !positive(c.revision)
       )
         return false;
-      if (c.action === 'remove')
-        return !current && !s.items.some((n) => n.report === c.report) && Object.keys(c).length === 4;
+      if (c.action === 'remove') {
+        if (current) return false;
+        if (c.evicted === true)
+          return Object.keys(c).length === 5 && (!!d.truncated || !s.items.some((n) => n.report === c.report));
+        return !s.items.some((n) => n.report === c.report) && Object.keys(c).length === 4;
+      }
+      if (c.evicted !== undefined) return false;
       return (
         c.action === (c.revision === 1 ? 'publish' : 'correct') &&
         current?.revision === c.revision &&

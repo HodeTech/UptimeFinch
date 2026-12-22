@@ -46,11 +46,21 @@ const dueAt = (slot: number) => observedCutoff(slot) + 1;
 export function startMonitoring(store: Store, page: string, binding: number, from: number) {
   check(isMinuteAligned(from));
   const { db } = store;
+  // A sleeping partition may still owe an observed edition. Skip only
+  // previously sealed slots, never a receipt waiting for its first cutoff.
+  const pending = db.get<{ slot: number }>(
+    `SELECT d.slot FROM m1_dirty d
+    WHERE d.page=? AND d.binding=? AND d.slot<? AND NOT EXISTS(
+      SELECT 1 FROM m1_slot s WHERE s.page=d.page AND s.binding=d.binding AND s.slot=d.slot)
+    ORDER BY d.slot LIMIT 1`,
+    [page, binding, from]
+  );
+  const first = pending?.slot ?? from;
   db.run(
     `INSERT INTO m1_cursor(page,binding,nextSlot,due) VALUES(?,?,?,?)
    ON CONFLICT(page,binding) DO UPDATE SET nextSlot=CASE WHEN due IS NULL THEN excluded.nextSlot ELSE min(nextSlot,excluded.nextSlot) END,
-   due=min(coalesce(due,excluded.due),excluded.due) WHERE watermark IS NULL OR (due IS NULL AND nextSlot<=excluded.nextSlot)`,
-    [page, binding, from, dueAt(from)]
+   due=min(coalesce(due,excluded.due),excluded.due) WHERE watermark IS NULL OR watermark<=excluded.nextSlot`,
+    [page, binding, first, dueAt(first)]
   );
   check(db.get('SELECT 1 FROM m1_cursor WHERE page=? AND binding=? AND nextSlot<=?', [page, binding, from]), 409);
 }
@@ -91,6 +101,7 @@ function pin(active: Registration[]): GraphNode[] {
 
 function present(key: string, item: ComponentSlotResult, prior?: LiveItem): LiveItem {
   const { raw } = item;
+  const streak = item.configurationChanged ? 0 : (prior?.cleanStreak ?? 0);
   const region = (r: 'a' | 'b') => ({ state: raw.regions![r].state, observedAt: raw.regions![r].observedAt });
   return {
     key,
@@ -99,8 +110,7 @@ function present(key: string, item: ComponentSlotResult, prior?: LiveItem): Live
     inheritedFailure: raw.inheritedFailure,
     inheritedEvidenceAt: item.inheritedEvidenceAt,
     recoveryChecks: item.recoveryChecks,
-    cleanStreak:
-      raw.state === 'operational' ? Math.min(3, (item.configurationChanged ? 0 : (prior?.cleanStreak ?? 0)) + 1) : 0,
+    cleanStreak: raw.state === 'operational' ? Math.min(3, streak + 1) : 0,
     regions: raw.regions ? { a: region('a'), b: region('b') } : undefined,
     lowVolume: !!raw.traffic?.complete && !raw.traffic.qualifying,
   };
@@ -108,7 +118,7 @@ function present(key: string, item: ComponentSlotResult, prior?: LiveItem): Live
 
 function advance(store: Store, cursor: Cursor, scope: Slot) {
   const { page, binding, slot } = scope;
-  const active = registrations(store, page, binding, slot);
+  const active = registrations(store, page, binding, slot, true);
   const nodes = pin(active);
   const graph = validateGraph(nodes);
   const events = decisionEvents(store, page, binding, slot);
@@ -135,6 +145,7 @@ function advance(store: Store, cursor: Cursor, scope: Slot) {
   cursor.runtime = JSON.stringify([...runtime]);
   cursor.display = JSON.stringify(display);
   for (const registration of active) {
+    if (registration.to !== null && registration.to <= store.now) continue;
     const item = components.get(registration.key)!;
     if (!item.raw.inheritedFrom.length) {
       observeCase(store, registration, slot, item);
@@ -158,6 +169,24 @@ function advance(store: Store, cursor: Cursor, scope: Slot) {
   return active.length > 0 || prior.size > 0;
 }
 
+// Empty intervals can be skipped only as far as the next available input.
+// Quarantine may leave multiple receipts for suspended registrations.
+function resumeAt(store: Store, cursor: Cursor) {
+  const { page, binding, nextSlot } = cursor;
+  const plan = store.db.get<{ starts: number }>(
+    `SELECT starts FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
+     WHERE r.page=? AND r.binding=? AND starts>=? AND s.retiredAt IS NULL AND r.suspended=0 ORDER BY starts LIMIT 1`,
+    [page, binding, nextSlot]
+  );
+  const receipt = store.db.get<{ slot: number }>(
+    'SELECT slot FROM m1_dirty WHERE page=? AND binding=? AND slot>=? ORDER BY slot LIMIT 1',
+    [page, binding, nextSlot]
+  );
+  if (!plan && !receipt) return false;
+  cursor.nextSlot = Math.min(plan?.starts ?? Infinity, receipt?.slot ?? Infinity);
+  return true;
+}
+
 function pending(store: Store, cursor: Cursor) {
   return store.db.get<{ slot: number }>(
     'SELECT slot FROM m1_dirty WHERE page=? AND binding=? AND slot<? ORDER BY slot LIMIT 1',
@@ -174,8 +203,9 @@ export function evaluateOne(store: Store): string {
   const job = db.get<Pick<Cursor, 'page' | 'binding' | 'generation'>>(
     `SELECT c.page,c.binding,c.generation FROM m1_cursor c INDEXED BY m1_schedule
  CROSS JOIN page_identity i USING(page,binding) CROSS JOIN pages p ON p.id=c.page
- WHERE c.due<=? AND p.state='active' ORDER BY c.turn,c.due,c.binding LIMIT 1`,
-    [now]
+ JOIN platforms contract ON contract.domain=p.domain AND contract.owner=p.owner
+ WHERE c.due<=? AND p.state='active' AND contract.until>? ORDER BY c.turn,c.due,c.binding LIMIT 1`,
+    [now, now]
   );
   if (!job) return 'idle';
   const fence = [job.page, job.binding, job.generation];
@@ -183,8 +213,8 @@ export function evaluateOne(store: Store): string {
     return db.transaction(() => {
       const cursor = db.get<Cursor>(
         `SELECT c.* FROM m1_cursor c JOIN page_identity i USING(page,binding)
-    JOIN pages p ON p.id=c.page WHERE c.page=? AND c.binding=? AND c.generation=? AND c.due<=? AND p.state='active'`,
-        [...fence, now]
+    JOIN pages p ON p.id=c.page JOIN platforms contract ON contract.domain=p.domain AND contract.owner=p.owner WHERE c.page=? AND c.binding=? AND c.generation=? AND c.due<=? AND p.state='active' AND contract.until>?`,
+        [...fence, now, now]
       );
       if (!cursor) return 'idle';
       const { page, binding } = cursor;
@@ -199,22 +229,15 @@ export function evaluateOne(store: Store): string {
         if (slot === cursor.nextSlot) {
           project = advance(store, cursor, { page, binding, slot }) || project;
           observed = true;
-          if (cursor.display === '[]') {
-            const planned = db.get<{ starts: number }>(
-              `SELECT starts FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
-           WHERE r.page=? AND r.binding=? AND starts>=? AND s.retiredAt IS NULL ORDER BY starts LIMIT 1`,
-              [page, binding, cursor.nextSlot]
-            );
-            if (planned) cursor.nextSlot = planned.starts;
-            else sleep = true;
-          }
+          sleep = cursor.display === '[]' && !resumeAt(store, cursor);
         } else {
           correct(store, { page, binding, slot });
           project = true;
         }
         db.run('DELETE FROM m1_dirty WHERE page=? AND binding=? AND slot=?', [page, binding, slot]);
       }
-      const due = pending(store, cursor) ? now : sleep ? null : dueAt(cursor.nextSlot);
+      const nextDue = sleep ? null : dueAt(cursor.nextSlot);
+      const due = pending(store, cursor) ? now : nextDue;
       check(
         db.run(
           `UPDATE m1_cursor SET nextSlot=?,watermark=?,generation=generation+1,runtime=?,display=?,due=?,

@@ -248,6 +248,39 @@ grep -q '^uptimefinch_withdrawal_last_error_seconds' /tmp/export/uptimefinch.pro
 mv "$UF_JOURNAL/hidden" "$UF_JOURNAL/revocations.sqlite"
 if grep -Eq 'reader@example.invalid|proof=[0-9a-f]{64}' /tmp/{writer,reader,removal,edge}.log; then exit 1; fi
 bash /fixture/check-recovery.sh
+# Exercise the complete bundle check on a private copy. The installed bundle
+# and the checkpoint under test stay read-only.
+python3 -I - <<'TEST_BUNDLE'
+import shutil, subprocess, tempfile
+from pathlib import Path
+from subprocess import DEVNULL
+with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+    base=Path(tmp)
+    release=base/'candidate'
+    shutil.copytree('/opt/uptimefinch/current',release)
+    tools=base/'tools'
+    shutil.copytree('/tmp/host-tools',tools)
+    run=tools/'host.py'
+    run.write_text(run.read_text().replace('/opt/uptimefinch/current',str(release)))
+    def verify():
+        return subprocess.run(['python3','-I',run,'verify'],cwd='/tmp/restore',stderr=DEVNULL).returncode
+    assert verify()==0
+    for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs'):
+        file=release/name
+        old=file.read_bytes()
+        file.write_bytes(b'mismatch')
+        assert verify()!=0
+        file.write_bytes(old)
+    extra=release/'unexpected'
+    extra.touch()
+    assert verify()!=0
+    extra.unlink()
+    extra.symlink_to('reader.mjs')
+    assert verify()!=0
+    extra.unlink()
+    assert verify()==0
+print('Pinned release, journal fingerprint, changed executables, extra files and symlinks checked.')
+TEST_BUNDLE
 code=$(curl -qs --cert /tmp/client.pem --key /tmp/client.key --max-time 5 --connect-to admin.uptimefinch.com:443:127.0.0.1:9443 --cacert /tmp/edge/caddy/pki/authorities/local/root.crt 'https://admin.uptimefinch.com/signin?ticket=PRIVATE_VALUE' -o /tmp/result -w '%{http_code}')
 [[ $code == 502 ]]
 if grep -Eq 'PRIVATE_VALUE|PRIVATE_PROOF' /tmp/edge.log; then exit 1; fi

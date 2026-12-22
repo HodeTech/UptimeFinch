@@ -1,7 +1,8 @@
 // Driven only by verify.sh inside a network-disabled, disposable container.
 // The clock and product fixtures live outside the shipped application.
 import { DatabaseSync } from 'node:sqlite';
-import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { request } from 'node:http';
@@ -9,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const root = mkdtempSync('/tmp/m1-');
+const root = mkdtempSync(tmpdir() + '/m1-');
 const path = (name) => root + '/' + name;
 const secret = () => randomBytes(32).toString('base64url');
 const digest = (x) => createHash('sha256').update(x).digest('hex');
@@ -25,7 +26,7 @@ const config = {
     identity: 'duty' + i,
     email: 'duty' + i + '@example.test',
     name: 'Operator ' + i,
-    monitorDomains: [domain],
+    monitorDomains: [domain, domains[(i + 1) % domains.length]],
     roles: ['operations', 'review', 'sales', 'support', 'integrations'],
     certificate: digest('duty' + i),
     factor: 'ABC'[i].repeat(32),
@@ -58,6 +59,7 @@ async function boot(name) {
       UF_PUBLIC: path('public'),
       STATE_DIRECTORY: root,
       UF_CONTROL: path('control'),
+      UF_JOURNAL: path('journal'),
       UF_DISPOSABLE: '1',
     },
     stdio: ['ignore', 'ignore', 'inherit'],
@@ -107,10 +109,8 @@ function install(db, i) {
   const page = 'page' + i,
     host = hosts[i];
   const plan = sponsor ? 'scale' : 'team';
-  const source = (kind) =>
-    manifest?.components.find(
-      (x) => x.key === (kind === 'probe' ? (i ? 'sign-in' : 'gateway') : i ? 'join-a' : 'family-a')
-    )?.source;
+  const selected = i ? { probe: 'sign-in', traffic: 'join-a' } : { probe: 'gateway', traffic: 'family-a' };
+  const source = (kind) => manifest?.components.find((x) => x.key === selected[kind])?.source;
   const probe = source('probe') ?? {
     kind: 'probe',
     series: 'gateway-entry',
@@ -250,7 +250,7 @@ function install(db, i) {
 }
 let db;
 try {
-  for (const name of ['reader', 'writer', 'control', 'public']) mkdirSync(path(name));
+  for (const name of ['reader', 'writer', 'control', 'public', 'journal', 'checkpoint']) mkdirSync(path(name));
   save();
   clock(4000);
   writeFileSync(
@@ -265,8 +265,11 @@ try {
   for (let i = 0; i < domains.length; i++) install(db, i);
   config.monitoring = monitoring;
   save();
-  await boot('writer');
+  const writer = await boot('writer');
   await boot('reader');
+  const held = await call('writer/observations', 'ingest.uptimefinch.com', '/v1/observations', '{}');
+  assert.equal(held.status, 503);
+  assert.equal(JSON.parse(held.data).error, 'unavailable');
   rmSync(path('control/initialize'));
   rmSync(path('control/hold'));
   const count = (table) => db.prepare('SELECT count(*) n FROM ' + table).get().n;
@@ -287,11 +290,15 @@ try {
   const cursors = [];
   for (const [i, host] of hosts.entries()) {
     const r = db.prepare('SELECT recipients FROM staff_signal WHERE page=?').get('page' + i);
-    const { identity, certificate, factor } = config.staff[i];
-    const expected = createHmac('sha256', config.secret)
-      .update('staff\0' + JSON.stringify([identity, certificate, factor]))
-      .digest('hex');
-    assert.deepEqual(JSON.parse(r.recipients), [expected]);
+    const expected = config.staff
+      .filter((p) => p.monitorDomains.includes(domains[i]))
+      .map(({ identity, certificate, factor }) =>
+        createHmac('sha256', config.secret)
+          .update('staff\0' + JSON.stringify([identity, certificate, factor]))
+          .digest('hex')
+      );
+    assert.equal(expected.length, 2);
+    assert.deepEqual(JSON.parse(r.recipients), expected);
     await until(() => existsSync(path('public/' + host + '.json')), 'publication');
     const html = await call('reader/public', host, '/');
     assert.equal(html.status, 200);
@@ -316,9 +323,10 @@ try {
   }
   assert.equal(count('notices'), 0);
   assert.equal(count('letters'), 0);
+  await stop(writer);
   // Seed independent, approved editorial events. The measured impairment above
   // must not have published a visitor notice or consumed a feed sequence.
-  for (const [i, host] of hosts.entries()) {
+  for (const i of hosts.keys()) {
     const page = 'page' + i;
     const { binding } = db.prepare('SELECT binding FROM page_identity WHERE page=?').get(page);
     const { publicKey } = db.prepare('SELECT publicKey FROM service WHERE page=? ORDER BY serviceId LIMIT 1').get(page);
@@ -339,6 +347,10 @@ try {
     db.prepare('UPDATE page_identity SET allocated=1 WHERE page=?').run(page);
     db.prepare('UPDATE pages SET dirty=1,version=version+1 WHERE id=?').run(page);
     db.exec('COMMIT');
+  }
+  await boot('writer');
+  for (const [i, host] of hosts.entries()) {
+    const page = 'page' + i;
     await until(() => db.prepare('SELECT 1 FROM pages WHERE id=? AND dirty=0').get(page), 'archive projection');
     const delta = JSON.parse((await call('reader/public', host, '/v1/updates?lang=en&after=' + cursors[i])).data);
     assert.equal(delta.through, 1);
@@ -350,6 +362,23 @@ try {
     assert.equal((await call('reader/public', host, '/v1/updates?lang=en&after=' + cursors[(i + 1) % 3])).status, 410);
   }
   assert.equal(count('publication_receipt'), 3);
+  db.prepare('VACUUM INTO ?').run(path('checkpoint/platform.sqlite'));
+  function validate() {
+    return spawnSync(process.execPath, ['/bundle/validate.mjs'], {
+      cwd: path('checkpoint'),
+      env: { CREDENTIALS_DIRECTORY: root, UF_DISPOSABLE: '1' },
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+  }
+  const checked = validate();
+  assert.equal(checked.status, 0, checked.stderr.slice(-550));
+  const original = monitoring.grants[0].audience;
+  monitoring.grants[0].audience = 'invalid';
+  save();
+  assert.equal(validate().status, 1);
+  monitoring.grants[0].audience = original;
+  save();
   assert.equal(count('letters'), 0);
   console.log(
     'Packaged Relavium, LearnStack and generic tenant passed with two isolated regions, nine receipts and three private duty alerts, three current readbacks and isolated feed revisions.'

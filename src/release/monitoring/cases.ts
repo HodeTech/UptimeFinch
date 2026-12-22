@@ -1,3 +1,4 @@
+import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { liveDisplay } from './history.ts';
 import { registrations } from './sources-policy.ts';
 import type { DatabaseSync } from 'node:sqlite';
@@ -31,6 +32,7 @@ export interface Investigation extends Scope {
   requested: number | null;
   reviewer: string | null;
   draft: string | null;
+  disposition: 'scope-ended' | 'dismissed' | 'recovered' | null;
 }
 interface Counters {
   slot: number;
@@ -41,11 +43,18 @@ interface Counters {
 }
 const windowMs = 30 * 60000;
 const scopeValues = (r: Scope) => [r.page, r.binding, r.key];
-function signal(store: Store, r: Scope, reason: string, incident?: Pick<Investigation, 'id' | 'generation'>) {
+function signal(
+  store: Store,
+  r: Scope,
+  reason: string,
+  incident?: Pick<Investigation, 'id' | 'generation'>,
+  slot?: number
+) {
+  const at = store.now;
   store.db.run(
-    `INSERT INTO staff_signal(page,binding,key,investigation,generation,reason,opened,due)
- VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(investigation,generation,reason) DO NOTHING`,
-    [...scopeValues(r), incident?.id ?? null, incident?.generation ?? 0, reason, store.now, store.now]
+    `INSERT INTO staff_signal(page,binding,key,investigation,generation,reason,opened,due,slot)
+ VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+    [...scopeValues(r), incident?.id ?? null, incident?.generation ?? 0, reason, at, at, slot ?? null]
   );
 }
 function attach(store: Store, r: Registration, slot: number, symptom: Symptom, result: ComponentSlotResult) {
@@ -55,7 +64,7 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
     'SELECT * FROM investigation WHERE page=? AND binding=? AND key=? AND series=? AND symptom=? ORDER BY id DESC LIMIT 1',
     key
   );
-  const evidence = JSON.stringify(result.raw.sources?.map((s) => s.eventId).sort() ?? []);
+  const evidence = JSON.stringify(result.raw.sources?.map((s) => s.eventId).toSorted(compareIdentifiers) ?? []);
   const impact = JSON.stringify({
     state: result.raw.state,
     inherited: result.raw.inherited,
@@ -63,18 +72,18 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
     slot,
     revision: r.revision,
   });
-  if (last && last.closed === null) {
+  if (last?.closed === null) {
     db.run(
-      `UPDATE investigation SET lastEvidence=?,impact=?,lastSlot=?,version=version+1,
+      `UPDATE investigation SET lastEvidence=?,impact=?,lastSlot=?,version=version+1+(reviewer IS NOT NULL),
   reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
       [evidence, impact, slot, last.id]
     );
     return;
   }
-  const reopen = last?.closed != null && now - last.closed <= windowMs;
+  const reopen = last?.closed != null && last.disposition !== 'scope-ended' && now - last.closed <= windowMs;
   if (reopen) {
     db.run(
-      `INSERT INTO case_archive SELECT id,generation,firstEvidence,lastEvidence,opened,lastSlot,impact,owner,acknowledged,closed,draft
+      `INSERT INTO case_archive SELECT id,generation,firstEvidence,lastEvidence,opened,lastSlot,impact,owner,acknowledged,closed,draft,disposition
       FROM investigation WHERE id=?`,
       [last.id]
     );
@@ -86,7 +95,7 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
   const current = reopen
     ? db.get<Investigation>(
         `UPDATE investigation SET state='open',generation=generation+1,owner=NULL,acknowledged=NULL,
- opened=?,checkpoint=?,escalated=NULL,closed=NULL,firstEvidence=?,lastEvidence=?,lastSlot=?,impact=?,draft=NULL,version=version+1 WHERE id=? RETURNING *`,
+ opened=?,checkpoint=?,escalated=NULL,closed=NULL,disposition=NULL,firstEvidence=?,lastEvidence=?,lastSlot=?,impact=?,draft=NULL,version=version+1 WHERE id=? RETURNING *`,
         [now, now + windowMs, evidence, evidence, slot, impact, last.id]
       )!
     : db.get<Investigation>(
@@ -106,13 +115,16 @@ export function observeCase(store: Store, r: Registration, slot: number, result:
     key
   );
   if (previous && previous.slot >= slot) return;
-  if (previous)
+  // A fresh clean minute changes recovery counters only. The two-person
+  // dismissal is invalidated by attach() on new evidence for this symptom.
+  if (result.configurationChanged && previous) {
     store.db.run(
       `UPDATE investigation SET reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,version=version+1
-     WHERE page=? AND binding=? AND key=? AND series=? AND closed IS NULL AND reviewer IS NOT NULL`,
+      WHERE page=? AND binding=? AND key=? AND series=? AND closed IS NULL AND reviewer IS NOT NULL`,
       key
     );
-  const prior = previous && previous.slot === slot - minute && !result.configurationChanged ? previous : undefined;
+  }
+  const prior = previous?.slot === slot - minute && !result.configurationChanged ? previous : undefined;
   const { raw } = result;
   const gaps = raw.state === 'unknown' ? (prior?.gaps ?? 0) + 1 : 0;
   const clean = raw.state === 'operational' ? Math.min(3, (prior?.clean ?? 0) + 1) : 0;
@@ -122,7 +134,8 @@ export function observeCase(store: Store, r: Registration, slot: number, result:
  DO UPDATE SET slot=excluded.slot,clean=excluded.clean,gaps=excluded.gaps,evidence=excluded.evidence,missing=excluded.missing`,
     [...key, slot, gaps, clean, missing.join(''), raw.evidenceAt]
   );
-  for (const region of missing) if (!prior?.missing.includes(region)) signal(store, r, 'runner-' + region);
+  for (const region of missing)
+    if (!prior?.missing.includes(region)) signal(store, r, 'runner-' + region, undefined, slot);
   if (raw.state === 'degraded' || raw.state === 'down') attach(store, r, slot, 'impact', result);
   if (gaps >= 2) attach(store, r, slot, 'coverage', result);
   if (raw.traffic?.lowVolumeFailure) attach(store, r, slot, 'sparse', result);
@@ -130,6 +143,34 @@ export function observeCase(store: Store, r: Registration, slot: number, result:
 
 export const responder = (person: Staff | undefined, domain: string) =>
   !!person?.roles.includes('operations') && !!person.monitorDomains?.includes(domain);
+
+export const activeCaseSource = `EXISTS(
+      SELECT 1 FROM source_registration r JOIN page_identity b USING(page,binding)
+      JOIN service s ON s.page=r.page AND s.publicKey=r.key
+      JOIN pages p ON p.id=r.page JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
+      WHERE r.page=i.page AND r.binding=i.binding AND r.key=i.key AND r.series=i.series
+      AND r.starts<=? AND (r.ends IS NULL OR r.ends>?) AND s.retiredAt IS NULL AND r.suspended=0 AND a.until>?)`;
+
+// Administrative closure records that a signal has ended. It cannot infer
+// recovery or label a genuine impairment as a false alert.
+export function endScopes(store: Store) {
+  const { db, now } = store;
+  const ended = db.all<{ id: number; generation: number }>(
+    `UPDATE investigation SET closed=?,state='closed',disposition='scope-ended',
+    version=version+1,reviewer=NULL,credential=NULL,reference=NULL,requested=NULL
+    WHERE id IN (SELECT i.id FROM investigation i WHERE i.closed IS NULL AND NOT ${activeCaseSource}
+    LIMIT 100) RETURNING id,generation`,
+    [now, now, now, now]
+  );
+  for (const item of ended) {
+    db.run('UPDATE staff_signal SET held=1 WHERE investigation=? AND generation=? AND delivered IS NULL', [
+      item.id,
+      item.generation,
+    ]);
+    store.event('measurement', 'case_scope_ended', String(item.id));
+  }
+  return ended.length;
+}
 
 function checkpoint(store: Store) {
   const { db, now } = store;
@@ -148,6 +189,8 @@ function checkpoint(store: Store) {
 export function alertWork(store: Store) {
   return store.db.transaction(() => {
     const { db, now } = store;
+    if (store.onHold()) return 'held';
+    if (endScopes(store) === 100) return 'held';
     checkpoint(store);
     const pending = db.get<Scope & { id: number; attempts: number }>(
       'SELECT * FROM staff_signal WHERE delivered IS NULL AND held=0 AND due<=? ORDER BY due,id LIMIT 1',
@@ -156,11 +199,14 @@ export function alertWork(store: Store) {
     if (!pending) return 'idle';
     const page = db.get<{ domain: string }>(
       `SELECT p.domain FROM page_identity i JOIN pages p ON p.id=i.page
- WHERE i.page=? AND i.binding=? AND p.state='active'`,
-      [pending.page, pending.binding]
+ JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
+ WHERE i.page=? AND i.binding=? AND p.state='active' AND a.until>?`,
+      [pending.page, pending.binding, now]
     );
-    if (!page || store.onHold()) {
-      if (!page) db.run('UPDATE staff_signal SET held=1 WHERE id=?', [pending.id]);
+    if (!page) {
+      if (db.get('SELECT 1 FROM page_identity WHERE page=? AND binding=?', [pending.page, pending.binding]))
+        db.run('UPDATE staff_signal SET due=? WHERE id=?', [now + minute, pending.id]);
+      else db.run('UPDATE staff_signal SET held=1 WHERE id=?', [pending.id]);
       return 'held';
     }
     const recipients = store.config.staff.filter((p) => responder(p, page.domain)).map((p) => store.credential(p));
@@ -226,7 +272,7 @@ export interface Command {
 }
 function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
   check(/^false-alert-[a-z0-9-]{1,40}$/u.test(ref));
-  const pending = item.requested !== null && store.now - item.requested <= windowMs;
+  const pending = item.requested !== null && store.now >= item.requested && store.now - item.requested <= windowMs;
   if (pending) {
     check(item.reference === ref, 409);
     check(item.reviewer !== actor.id, 403);
@@ -250,7 +296,70 @@ function dismissal(store: Store, actor: Actor, item: Detail, ref: string) {
     `UPDATE investigation SET reviewer=?,credential=?,reference=?,requested=?,version=version+1 WHERE id=?`,
     [actor.id, store.credential(store.person(actor.email)!), ref, store.now, item.id]
   );
+  signal(store, item, 'review-' + item.version, item);
   return false;
+}
+
+function linkCase(store: Store, item: Detail, actor: Actor, reference: string) {
+  check(/^[1-9]\d{0,15}-[1-9]\d{0,15}$/u.test(reference));
+  const [id, generation] = reference.split('-').map(Number);
+  const now = store.now;
+  const coordinator = store.db.get<Detail>(
+    caseQuery + ` AND i.id=? AND i.page=? AND i.binding=? AND ${activeCaseSource}`,
+    [id!, item.page, item.binding, now, now, now]
+  );
+  check(
+    coordinator && coordinator.generation === generation && coordinator.id !== item.id && coordinator.closed === null,
+    409
+  );
+  // Only one level. A coordinator cannot itself become a child. Recurrence
+  // always starts detached and cannot silently inherit an old incident.
+  check(
+    !store.db.get(
+      `SELECT 1 FROM case_link WHERE (child=? AND generation=?) OR
+    (child=? AND generation=?) OR (coordinator=? AND edition=?)`,
+      [item.id, item.generation, coordinator.id, coordinator.generation, item.id, item.generation]
+    ),
+    409
+  );
+  store.db.run('INSERT INTO case_link VALUES (?,?,?,?,?,?)', [
+    item.id,
+    item.generation,
+    coordinator.id,
+    coordinator.generation,
+    actor.id,
+    store.now,
+  ]);
+  store.db.run('UPDATE investigation SET version=version+1 WHERE id=?', [item.id]);
+  store.event(actor.id, 'case_linked', String(item.id));
+}
+
+function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
+  const { db, now } = store;
+  const reason = cmd.action === 'dismiss';
+  const stage = reason ? 'closed' : cmd.action;
+  check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
+  if (!reason && stage === 'closed') check(recovered(store, item), 409);
+  const move = !reason || dismissal(store, actor, item, cmd.reference);
+  if (move) {
+    const disposition = reason ? 'dismissed' : 'recovered';
+    db.run(
+      `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
+      reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,disposition=? WHERE id=?`,
+      [
+        stage,
+        actor.id,
+        now,
+        now + windowMs,
+        stage === 'closed' ? now : null,
+        stage === 'closed' ? disposition : null,
+        item.id,
+      ]
+    );
+    signal(store, item, 'transition-' + item.version + '-' + stage, item);
+  }
+  const reviewEvent = move ? 'dismiss_review' : 'dismiss_request';
+  store.event(actor.id, reason ? reviewEvent : 'case_' + stage, String(cmd.id));
 }
 
 export function respond(store: Store, actor: Actor, cmd: Command) {
@@ -258,6 +367,7 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
   const item = db.get<Detail>(caseQuery + ' AND i.id=?', [cmd.id]);
   check(item && actor.portal === 'admin' && responder(store.person(actor.email), item.domain), 403);
   check(/^[\w-]{16,64}$/u.test(cmd.operation) && Number.isSafeInteger(cmd.version));
+  cmd = { ...cmd, reference: cmd.reference.trim().normalize('NFC'), draft: (cmd.draft ?? '').trim().normalize('NFC') };
   const digest = sha256Hex(
     JSON.stringify([item.page, item.binding, cmd.id, cmd.version, cmd.action, cmd.reference, cmd.draft])
   );
@@ -270,27 +380,15 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
     return;
   }
   check(item.version === cmd.version && item.closed === null, 409);
-  const reason = cmd.action === 'dismiss';
+  check(db.get(`SELECT 1 FROM investigation i WHERE i.id=? AND ${activeCaseSource}`, [item.id, now, now, now]), 409);
   if (cmd.action === 'draft') {
     check(!cmd.reference);
     db.run('UPDATE investigation SET draft=?,version=version+1 WHERE id=?', [clean(cmd.draft ?? '', 1000), item.id]);
     store.event(actor.id, 'case_draft', String(item.id));
   } else {
     check(!cmd.draft);
-    const stage = reason ? 'closed' : cmd.action;
-    check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
-    if (!reason && stage === 'closed') check(recovered(store, item), 409);
-    const move = !reason || dismissal(store, actor, item, cmd.reference);
-    if (move) {
-      db.run(
-        `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
- reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
-        [stage, actor.id, now, now + windowMs, stage === 'closed' ? now : null, item.id]
-      );
-      signal(store, item, 'transition-' + item.version + '-' + stage, item);
-    }
-
-    store.event(actor.id, reason ? (move ? 'dismiss_review' : 'dismiss_request') : 'case_' + stage, String(cmd.id));
+    if (cmd.action === 'link') linkCase(store, item, actor, cmd.reference);
+    else transition(store, actor, cmd, item);
   }
   db.run('INSERT INTO case_command VALUES(?,?,?,?,?,?,?)', [
     actor.id,
@@ -304,6 +402,14 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
 }
 
 export function cleanCases(store: Store) {
+  // Obsolete links refer only to past editions that have already aged out.
+  store.db.run(
+    `DELETE FROM case_link WHERE rowid IN (SELECT l.rowid FROM case_link l
+      WHERE l.linked<? AND NOT EXISTS(SELECT 1 FROM investigation i WHERE i.id=l.child AND i.generation=l.generation)
+      AND NOT EXISTS(SELECT 1 FROM case_archive a WHERE a.investigation=l.child AND a.generation=l.generation)
+      ORDER BY linked LIMIT 500)`,
+    [store.now - 90 * day]
+  );
   for (const [table, column] of [
     ['case_archive', 'closed'],
     ['investigation', 'closed'],
@@ -317,9 +423,14 @@ export function cleanCases(store: Store) {
 }
 export function validateCases(db: DatabaseSync) {
   for (const sql of [
+    `SELECT 1 FROM case_link l JOIN investigation a ON a.id=l.child JOIN investigation b ON b.id=l.coordinator
+      WHERE a.page<>b.page OR a.binding<>b.binding OR a.generation<l.generation OR b.generation<l.edition OR
+      EXISTS (SELECT 1 FROM case_link p WHERE p.child=b.id AND p.generation=l.edition)`,
     'SELECT 1 FROM symptom WHERE slot%60000<>0 OR gaps<0 OR clean NOT BETWEEN 0 AND 3',
     `SELECT 1 FROM investigation i JOIN symptom s USING(page,binding,key,series) WHERE generation<1 OR i.lastSlot>s.slot
- OR json_valid(impact)=0 OR json_valid(firstEvidence)=0 OR json_valid(lastEvidence)=0 OR (reviewer IS NULL)<>(reference IS NULL)`,
+ OR json_valid(impact)=0 OR json_valid(firstEvidence)=0 OR json_valid(lastEvidence)=0 OR (reviewer IS NULL)<>(reference IS NULL)
+ OR (reviewer IS NULL)<>(requested IS NULL) OR (reviewer IS NULL)<>(credential IS NULL)
+ OR (disposition IS NOT NULL AND (closed IS NULL OR disposition NOT IN ('scope-ended','dismissed','recovered')))`,
     `SELECT 1 FROM staff_signal a LEFT JOIN investigation i ON i.id=a.investigation WHERE
  (a.delivered IS NULL)<>(a.recipients IS NULL) OR (a.investigation IS NOT NULL AND
  (a.page<>i.page OR a.key<>i.key OR a.binding<>i.binding OR a.generation>i.generation))`,

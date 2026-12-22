@@ -12,17 +12,26 @@ export const zones = [
   'Europe/Madrid',
   'America/New_York',
   'America/Los_Angeles',
+  'America/Sao_Paulo',
+  'America/Mexico_City',
+  'Africa/Cairo',
+  'Africa/Johannesburg',
+  'Africa/Lagos',
+  'Asia/Kolkata',
+  'Asia/Karachi',
+  'Asia/Dubai',
   'Asia/Singapore',
   'Asia/Tokyo',
   'Australia/Sydney',
 ];
-export const views = ['both', 'measured', 'reports'] as const;
+export const views = ['both', 'measured', 'reports', 'incident', 'maintenance'] as const;
 const listFields = ['lang', 'tz', 'service', 'view', 'from', 'to', 'before', 'after'];
 const detailFields = ['lang', 'tz', 'report'];
 const pageSize = 20;
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/u;
 
 export interface Filters {
+  locale: Language;
   service: string;
   view: (typeof views)[number];
   tz: string;
@@ -39,6 +48,7 @@ interface Result {
   before?: string;
   after?: string;
   detail?: boolean;
+  errors?: string[];
 }
 
 function date(value: string | null, fallback: number) {
@@ -57,6 +67,7 @@ function cursor(s: Published, f: Filters, r: PublicReport) {
     s.binding,
     s.data.epoch,
     s.data.archiveDays,
+    f.locale,
     f.service,
     f.view,
     f.tz,
@@ -103,6 +114,7 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
     to = date(q.get('to'), today);
   const keys = new Set(s.data.components.map((c) => c.key));
   const filters = {
+    locale: l,
     service: keys.has(service) ? service : '',
     view: view ?? 'both',
     tz: tz ?? 'UTC',
@@ -117,14 +129,21 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
   const fields = id === null ? listFields : detailFields;
   if (q.size > fields.length || [...q.keys()].some((k) => !fields.includes(k) || q.getAll(k).length !== 1))
     return invalid;
-  if (!tz || !view || from === undefined || to === undefined || from < start || to > today || from > to) return invalid;
+  const errors = [];
+  if (!tz) errors.push('tz');
+  if (!view) errors.push('view');
+  if (from === undefined || from < start || from > today) errors.push('from');
+  if (to === undefined || to > today || to < start) errors.push('to');
+  if (from !== undefined && to !== undefined && from > to) errors.push('from', 'to');
+  if (errors.length || from === undefined || to === undefined) return { ...invalid, errors };
   if ((id !== null && !idPattern.test(id)) || (q.has('before') && q.has('after'))) return invalid;
-  if (service && !keys.has(service)) return missing;
+  if (service && !keys.has(service)) return { ...missing, errors: ['service'] };
   if (view === 'measured') return q.has('before') || q.has('after') ? invalid : { filters, status: 200, reports: [] };
 
   // The producer bounds and orders this list by published time then ID, newest first.
   const rows = s.data.reports.filter(
     (r) =>
+      (view === 'both' || view === 'reports' || r.kind === view) &&
       r.published >= from &&
       r.published < to + day &&
       r.published <= now &&
@@ -140,7 +159,7 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
     const current = s.items.find(
       (n) => n.report === id && n.current?.length && (n.kind === 'incident' || n.kind === 'maintenance')
     );
-    if (current && current.translations[l] && current.at <= now) {
+    if (current?.translations[l]?.trim() && !current.stale?.includes(l) && current.at <= now) {
       const labels = new Set(current.affected ?? [current.service]);
       const keys = s.data.components.filter((c) => labels.has(c.label)).map((c) => c.key);
       if (keys.length === labels.size && current.event && current.revision)
@@ -157,4 +176,19 @@ export function selectHistory(s: Published, l: Language, now: number, q: URLSear
     }
   }
   return report ? { filters, status: 200, reports: [report], detail: true } : missing;
+}
+
+// Rebuild locale-bound navigation from an already validated page. A language
+// without the anchor starts at the latest page instead of carrying a stale token.
+export function localizedPage(s: Published, query: URLSearchParams, filters: Filters, language: Language) {
+  const params = new URLSearchParams(query);
+  params.set('lang', language);
+  for (const field of ['before', 'after']) {
+    const id = params.get(field)?.split('.', 1)[0];
+    if (!id) continue;
+    const row = s.data.reports.find((r) => r.id === id && r.translations[language]?.trim());
+    if (row) params.set(field, cursor(s, { ...filters, locale: language }, row));
+    else params.delete(field);
+  }
+  return params;
 }

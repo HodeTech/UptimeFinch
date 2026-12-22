@@ -1,3 +1,4 @@
+import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
 import { validateArchive } from './reader-data/archive.ts';
 import { validateCases } from './monitoring/cases.ts';
 import { validateSources } from './monitoring/sources.ts';
@@ -16,6 +17,7 @@ const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 1
   mailKey: string;
 };
 productionSettings(config);
+if(config.monitoring) validateMonitoringSettings(config, parseStrictJson(readFileSync(dir+'/hosts.json','utf8'),131072,10) as string[]);
 const key = new Store(':memory:', config);
 const file = 'platform.sqlite';
 check(lstatSync(file).isFile());
@@ -25,7 +27,8 @@ try {
   verifyMigrations(db, migrationsForRelease, true);
   const schema = releaseSchema;
   check(JSON.stringify(db.prepare(schema).all()) === JSON.stringify(key.db.all(schema)));
-  validateSources(db);
+  validateDutyRoster(db,config);
+  validateSources(db,config.secret);
   validateIntake(db);
   validateEvaluation(db);
   validateCases(db);

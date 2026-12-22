@@ -1,11 +1,18 @@
 import { decisionEvents } from './intake-events.ts';
-import { evaluateObservedSlot, validateGraph, type GraphNode } from '../../domain/m1/index.ts';
+
 import { correct } from './revisions.ts';
 import type { Slot } from './metrics.ts';
-import { computePeriodMetrics, type PeriodCounts, type RawState } from '../../domain/m1/index.ts';
+import {
+  evaluateObservedSlot,
+  validateGraph,
+  type GraphNode,
+  computePeriodMetrics,
+  type PeriodCounts,
+  type RawState,
+} from '../../domain/m1/index.ts';
 import { DAY_MS, MINUTE_MS, isMonthRevisionSealed, utcMonthBounds } from '../../domain/time.ts';
 import { currentTargets, registrations } from './sources-policy.ts';
-import { active as activeGrant, granted } from './intake-grants.ts';
+import { voteGrants } from './intake-grants.ts';
 import { check, type Store } from '../core.ts';
 
 type Region = { state: 'operational' | 'down' | 'missing'; observedAt: number | null };
@@ -48,10 +55,11 @@ export function liveDisplay(
     [page, binding]
   );
   if (!cursor) return { generation: 0, watermark: null, items: [] as LiveItem[] };
-  if (!cursor.watermark) return { generation: cursor.generation, watermark: null, items: [] as LiveItem[] };
+  if (cursor.watermark === null) return { generation: cursor.generation, watermark: null, items: [] as LiveItem[] };
   const allowed = currentTargets(store, page, binding, now);
   const slot = cursor.watermark - MINUTE_MS;
   const records = registrations(store, page, binding, slot);
+  const authority = until ?? voteGrants(store, page, binding, slot, records);
   const active = new Set(
     store.db
       .all<{ publicKey: string }>('SELECT publicKey FROM service WHERE page=? AND retiredAt IS NULL', [page])
@@ -59,17 +67,14 @@ export function liveDisplay(
   );
   const displayed = (JSON.parse(cursor.display) as LiveItem[]).filter((item) => active.has(item.key));
   const result = { generation: cursor.generation, watermark: cursor.watermark, items: displayed };
-  const continuous = (series: string, producer: string) => !until || (until.get(series + '/' + producer) ?? 0) > now;
+  const continuous = (series: string, producer: string) => (authority.get(series + '/' + producer) ?? 0) > now;
   if (
     !displayed.length ||
     (records.length === displayed.length &&
       records.every((r) => {
         const source = r.source;
         const writers = source.kind === 'probe' ? [source.producers.a, source.producers.b] : [source.producer];
-        return (
-          allowed.has(r.revision) &&
-          (until ? writers.every((w) => continuous(source.series, w)) : granted(store, r, now))
-        );
+        return allowed.has(r.revision) && writers.every((w) => continuous(source.series, w));
       }))
   )
     return result;
@@ -86,17 +91,8 @@ export function liveDisplay(
         const record = records.find((r) => r.source.series === e.series);
         if (!record || !allowed.has(record.revision)) return false;
         const { source } = record;
-        const producer =
-          source.kind === 'traffic' ? source.producer : e.kind === 'probe' ? source.producers[e.region] : null;
-        if (until) return producer !== null && continuous(e.series, producer);
-        return store.config.monitoring?.grants.some(
-          (g) =>
-            g.page === page &&
-            g.binding === binding &&
-            g.producer === producer &&
-            g.series.includes(e.series) &&
-            activeGrant(g, now)
-        );
+        if (source.kind === 'traffic') return continuous(e.series, source.producer);
+        return e.kind === 'probe' && continuous(e.series, source.producers[e.region]);
       })
     : [];
   const remaining = graph
@@ -183,12 +179,24 @@ export function monthHistory(
 export function cleanHistory(store: Store) {
   const { db, now } = store;
   db.transaction(() => {
+    // Expiry is a clock transition and has no page-state trigger.
+    db.run(
+      `UPDATE m1_cursor SET due=NULL WHERE rowid IN (SELECT c.rowid FROM m1_cursor c
+      JOIN pages p ON p.id=c.page LEFT JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
+      WHERE c.due IS NOT NULL AND (a.until IS NULL OR a.until<=?) LIMIT 100)`,
+      [now]
+    );
     // Complete revisions against the detached partition's pinned graph. An
     // unsealed orphan has no observed edition to amend and never enters live actions.
-    for (const r of db.all<Slot & { nextSlot: number }>(`SELECT d.*,c.nextSlot FROM m1_dirty d
+    for (const r of db.all<Slot & { sealed: number }>(
+      `SELECT d.*,s.slot IS NOT NULL sealed FROM m1_dirty d
       JOIN m1_cursor c USING(page,binding) LEFT JOIN page_identity i USING(page,binding)
-      WHERE i.page IS NULL ORDER BY d.page,d.binding,d.slot LIMIT 16`)) {
-      if (r.slot < r.nextSlot) correct(store, r);
+      LEFT JOIN m1_slot s USING(page,binding,slot)
+      WHERE i.page IS NULL OR (c.due IS NULL AND (s.slot IS NOT NULL OR d.slot<=?))
+      ORDER BY d.page,d.binding,d.slot LIMIT 100`,
+      [now - 7 * DAY_MS]
+    )) {
+      if (r.sealed) correct(store, r);
       db.run('DELETE FROM m1_dirty WHERE page=? AND binding=? AND slot=?', [r.page, r.binding, r.slot]);
     }
     db.run(
@@ -198,8 +206,11 @@ export function cleanHistory(store: Store) {
       [now - 7 * DAY_MS]
     );
     db.run(
-      `DELETE FROM m1_day WHERE rowid IN (SELECT rowid FROM m1_day
-      WHERE day<=? ORDER BY day LIMIT 500)`,
+      `DELETE FROM m1_day WHERE (page,binding,key,day,method) IN
+      (SELECT page,binding,key,day,method FROM m1_day d
+       WHERE day<=? AND edition='observed' AND NOT EXISTS (
+         SELECT 1 FROM m1_slot s WHERE s.page=d.page AND s.binding=d.binding AND s.slot>=d.day AND s.slot<d.day+86400000)
+       ORDER BY day LIMIT 250)`,
       [now - 400 * DAY_MS]
     );
   });

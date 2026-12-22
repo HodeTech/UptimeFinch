@@ -12,6 +12,28 @@ const labels = {
     'Les archives affichent les 512 dernières publications. Des publications antérieures peuvent manquer.',
     'El archivo muestra los últimos 512 avisos. Pueden faltar avisos anteriores.'
   ),
+  skip: text('Skip to content', 'İçeriğe geç', 'Zum Inhalt springen', 'Aller au contenu', 'Saltar al contenido'),
+  invalidRequest: text(
+    'Invalid request',
+    'Geçersiz istek',
+    'Ungültige Anfrage',
+    'Requête non valide',
+    'Solicitud no válida'
+  ),
+  busy: text(
+    'Too many requests. Please try again later.',
+    'Çok fazla istek gönderildi. Lütfen daha sonra tekrar deneyin.',
+    'Zu viele Anfragen. Bitte später erneut versuchen.',
+    'Trop de requêtes. Réessayez plus tard.',
+    'Demasiadas solicitudes. Vuelve a intentarlo más tarde.'
+  ),
+  noMatch: text(
+    'No matching updates in the visible archive.',
+    'Görünen arşivde eşleşen duyuru yok.',
+    'Keine passenden Meldungen im sichtbaren Archiv.',
+    'Aucune publication correspondante dans les archives visibles.',
+    'No hay avisos coincidentes en el archivo visible.'
+  ),
   history: text('History', 'Geçmiş', 'Verlauf', 'Historique', 'Historial'),
   service: text('Service', 'Hizmet', 'Dienst', 'Service', 'Servicio'),
   all: text('All services', 'Tüm hizmetler', 'Alle Dienste', 'Tous les services', 'Todos los servicios'),
@@ -128,6 +150,20 @@ const labels = {
     'Antes de la supervisión'
   ),
   missing: text('Missing readings', 'Eksik ölçümler', 'Fehlende Messwerte', 'Mesures manquantes', 'Faltan mediciones'),
+  includesRetired: text(
+    'Includes readings from services since removed.',
+    'Daha sonra kaldırılan hizmetlerin ölçümleri dahildir.',
+    'Enthält Messwerte inzwischen entfernter Dienste.',
+    'Inclut des mesures de services supprimés depuis.',
+    'Incluye mediciones de servicios eliminados posteriormente.'
+  ),
+  unknownMinutes: text(
+    'Unknown minutes',
+    'Bilinmeyen dakika sayısı',
+    'Unbekannte Minuten',
+    'Minutes sans données',
+    'Minutos sin datos'
+  ),
   gap: text(
     'Incomplete readings',
     'Ölçümlerde eksik var',

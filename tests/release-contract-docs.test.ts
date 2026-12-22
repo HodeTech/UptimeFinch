@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { sha256Hex } from '../src/lib/crypto.ts';
+import { migrationsForRelease } from '../src/release/core.ts';
+import { journalMigrations } from '../src/release/subscribers/journal.ts';
+import { pollUpdates } from '../src/release/reader-data/api-client.ts';
+import { parseDraft } from '../src/release/monitoring/sources-policy.ts';
+test('platform and journal upgrade baselines are append-only', () => {
+  for (const [migrations, start, expected] of [
+    [
+      migrationsForRelease,
+      6,
+      [
+        '9798e1bd5d6a9fca17adaf32861132b11b2ddda813a317a873a772391e90847a',
+        '65b381311a60ef5123b7496775251db47cf6667dbf36d9ebbb603343a7ee5ed5',
+        '0bfb30dbfebf04ccd1c81c8a9ce8ec794958c53142467163220aa3ff6a20ed74',
+        '3ac58f7efc8dbc363e4722613a91c04e2aed58f5e2c0b0d5fd86005d3aa09688',
+      ],
+    ],
+    [
+      journalMigrations,
+      2,
+      [
+        '8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a',
+        '8c9bfde5593b165d960e7973ebf7264d15f9f35f221884dddf0bb00db951775a',
+      ],
+    ],
+  ] as const) {
+    expected.forEach((digest, offset) =>
+      assert.equal(sha256Hex(JSON.stringify(migrations.slice(0, start + offset))), digest)
+    );
+  }
+});
+test('the onboarding draft and six wire examples work across both resumption paths', async () => {
+  const examples = (path: string) =>
+    [...readFileSync('docs/reference/' + path + '.md', 'utf8').matchAll(/```json\n([\s\S]*?)\n```/gu)].map(
+      (m) => m[1]!
+    );
+  const [source] = examples('onboarding-manifest');
+  assert.deepEqual(parseDraft(source!), JSON.parse(source!));
+  const [first, initial, empty, correct, remove, error] = examples('public-updates').map((x) => JSON.parse(x));
+  for (const missed of [true, false]) {
+    const db = new DatabaseSync(':memory:');
+    const read = (payload: unknown, status = 200) =>
+      pollUpdates(db, 'https://status.example.com', 'tr', async () => Response.json(payload, { status }));
+    const ready = async (payload: unknown) => {
+      const result = await read(payload);
+      assert.equal(result.state, 'ready');
+      return result;
+    };
+    assert.equal((await read(first)).state, 'loading');
+    assert.equal((await ready(initial)).reports.length, 1);
+    assert.equal((await ready(empty)).through, 40);
+    if (!missed) assert.equal((await ready(correct)).reports[0]!.revision, 2);
+    const result = await ready(remove);
+    assert.equal(result.through, 42);
+    assert.deepEqual(result.reports, []);
+    assert.equal((await read(error, 410)).state, 'resync');
+    assert.equal(db.prepare('SELECT checkpoint FROM polling').get()!.checkpoint, 'null');
+    db.close();
+  }
+});

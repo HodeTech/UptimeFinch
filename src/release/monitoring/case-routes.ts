@@ -1,3 +1,4 @@
+import { limitMonitoring } from './monitoring-limit.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
@@ -19,7 +20,7 @@ import {
   type Actor,
   type Store,
 } from '../core.ts';
-import { actions, caseQuery, recovered, respond, type Detail } from './cases.ts';
+import { actions, activeCaseSource, caseQuery, recovered, respond, type Detail } from './cases.ts';
 import { monthHistory } from './history.ts';
 
 const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
@@ -49,6 +50,7 @@ function stats(c: Context, store: Store, r: Detail) {
       .map((edition) => {
         const m = monthHistory(store, r.page, r.binding, r.key, month, edition);
         const unavailable = tr('Unknown', 'Bilinmiyor');
+        if (!m.E) return '<p>' + tr('Outside observation period', 'Ölçüm dönemi dışında') + '</p>';
         const title = edition === 'observed' ? tr('As observed', 'İlk ölçüm') : tr('Revised', 'Düzeltilmiş');
         return (
           '<h3>' +
@@ -90,7 +92,131 @@ function stats(c: Context, store: Store, r: Detail) {
   );
 }
 
-function controls(c: Context, user: Actor, r: Detail, ready: boolean) {
+function coordination(c: Context, store: Store, user: Actor, r: Detail) {
+  const tr = t(c);
+  const parent = store.db.get<{ coordinator: number; edition: number }>(
+    'SELECT coordinator,edition FROM case_link WHERE child=? AND generation=?',
+    [r.id, r.generation]
+  );
+  if (parent)
+    return (
+      '<p>' +
+      tr('Coordinating case', 'Koordinasyon kaydı') +
+      ' · #' +
+      parent.coordinator +
+      ' / ' +
+      parent.edition +
+      '</p>'
+    );
+  const children = store.db.all<{ child: number; generation: number }>(
+    'SELECT child,generation FROM case_link WHERE coordinator=? AND edition=? ORDER BY child LIMIT 150',
+    [r.id, r.generation]
+  );
+  if (children.length)
+    return (
+      '<p>' +
+      tr('Linked cases', 'Bağlı kayıtlar') +
+      ' · ' +
+      children.map((child) => '#' + child.child + ' / ' + child.generation).join(', ') +
+      '</p>'
+    );
+  if (r.closed !== null) return '';
+  const now = store.now;
+  const options = store.db.all<Detail>(
+    caseQuery +
+      ` AND i.page=? AND i.binding=? AND i.closed IS NULL AND i.id<>? AND ${activeCaseSource}
+    AND NOT EXISTS(SELECT 1 FROM case_link l WHERE l.child=i.id AND l.generation=i.generation) ORDER BY i.id DESC LIMIT 150`,
+    [r.page, r.binding, r.id, now, now, now]
+  );
+  if (!options.length) return '';
+  return form(
+    c,
+    '/cases',
+    hidden('id', r.id) +
+      hidden('version', r.version) +
+      hidden('operation', randomToken(18)) +
+      '<label>' +
+      tr('Coordinating case', 'Koordinasyon kaydı') +
+      '<select required name="reference"><option value="">—</option>' +
+      options
+        .map(
+          (o) =>
+            '<option value="' +
+            o.id +
+            '-' +
+            o.generation +
+            '">#' +
+            o.id +
+            ' / ' +
+            o.generation +
+            ' · ' +
+            esc(o.label) +
+            ' · ' +
+            labels(c)[o.symptom] +
+            '</option>'
+        )
+        .join('') +
+      '</select></label>' +
+      button(tr('Link cases', 'Kayıtları bağla'), 'link', true),
+    user
+  );
+}
+
+function reviewPanel(
+  c: Context,
+  store: Store,
+  user: Actor,
+  r: Detail,
+  submit: (v: string) => string,
+  f?: URLSearchParams
+) {
+  const tr = t(c);
+  const pending = r.requested !== null && r.requested <= store.now && r.requested + 1800000 >= store.now;
+  const person = pending && store.db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.reviewer]);
+  const name = person && store.person(person.email)?.name;
+  const note = pending
+    ? '<p>' +
+      tr('Pending second review', 'İkinci inceleme bekleniyor') +
+      ' · ' +
+      esc(name || '—') +
+      ' · ' +
+      esc(r.reference!) +
+      ' · ' +
+      tr('Until', 'Son tarih') +
+      ' ' +
+      utc(r.requested! + 1800000) +
+      '</p>'
+    : '';
+  const retry = f?.get('action') === 'dismiss';
+  const ref = retry ? (f.get('reference') ?? '') : (r.reference ?? '');
+  const attrs =
+    String.raw`required pattern="false-alert-[a-z0-9\-]{1,40}" placeholder="false-alert-abc"` +
+    (retry ? ' aria-invalid="true" aria-describedby="case-error"' : '');
+  const control =
+    pending && user.id === r.reviewer
+      ? ''
+      : submit(
+          input('reference', tr('Review reference', 'İnceleme referansı'), ref, attrs) +
+            button(tr('Record review', 'İncelemeyi kaydet'), 'dismiss', true)
+        );
+  return (
+    '<details' +
+    (pending || retry ? ' open' : '') +
+    '><summary>' +
+    tr('Review a false alert', 'Yanlış alarmı incele') +
+    '</summary><p>' +
+    tr(
+      'Two responders must confirm the same reference within 30 minutes while the evidence is unchanged.',
+      'Kanıt değişmeden iki görevli aynı referansı 30 dakika içinde onaylamalı.'
+    ) +
+    '</p>' +
+    note +
+    control +
+    '</details>'
+  );
+}
+
+function controls(c: Context, store: Store, user: Actor, r: Detail, ready: boolean, f?: URLSearchParams) {
   if (r.closed !== null) return '';
   const tr = t(c);
   const send = (content: string) =>
@@ -110,7 +236,9 @@ function controls(c: Context, user: Actor, r: Detail, ready: boolean) {
     .filter((stage) => stage !== 'closed' || ready)
     .map((stage) => send(button(move[stage as keyof typeof move], stage)))
     .join('');
+  const retry = f?.get('action') === 'draft';
   const draft =
+    f?.get('draft') ??
     r.draft ??
     tr(
       'We are checking the impact on ' + r.label + '. Next update by ',
@@ -120,24 +248,10 @@ function controls(c: Context, user: Actor, r: Detail, ready: boolean) {
       '.';
   return (
     buttons +
-    '<details><summary>' +
-    tr('Review a false alert', 'Yanlış alarmı incele') +
-    '</summary><p>' +
-    tr(
-      'Two responders must confirm the same reference within 30 minutes while the evidence is unchanged.',
-      'Kanıt değişmeden iki görevli aynı referansı 30 dakika içinde onaylamalı.'
-    ) +
-    '</p>' +
-    send(
-      input(
-        'reference',
-        tr('Review reference', 'İnceleme referansı'),
-        r.reference ?? '',
-        'required pattern="false-alert-[a-z0-9\\-]{1,40}" placeholder="false-alert-abc"'
-      ) + button(tr('Record review', 'İncelemeyi kaydet'), 'dismiss', true)
-    ) +
-    '</details>' +
-    '<details><summary>' +
+    reviewPanel(c, store, user, r, send, f) +
+    '<details' +
+    (retry ? ' open' : '') +
+    '><summary>' +
     tr('Private draft', 'Özel taslak') +
     '</summary><p>' +
     tr(
@@ -150,7 +264,9 @@ function controls(c: Context, user: Actor, r: Detail, ready: boolean) {
         tr('Affected service', 'Etkilenen hizmet') +
         ' · ' +
         esc(r.label) +
-        '<textarea required name="draft" maxlength="1000" rows="5">' +
+        '<textarea required name="draft" maxlength="1000" rows="5"' +
+        (retry ? ' aria-invalid="true" aria-describedby="case-error"' : '') +
+        '>' +
         esc(draft) +
         '</textarea></label>' +
         button(tr('Save private draft', 'Özel taslağı kaydet'), 'draft', true)
@@ -159,7 +275,14 @@ function controls(c: Context, user: Actor, r: Detail, ready: boolean) {
   );
 }
 
-function detail(c: Context, store: Store, user: Actor, r: Detail) {
+function delivery(c: Context, s: { delivered: number | null; held: number; opened: number; attempts: number }) {
+  const tr = t(c);
+  if (s.delivered !== null)
+    return tr('Delivered in ', 'Teslim süresi ') + Math.max(0, Math.ceil((s.delivered - s.opened) / 1000)) + ' s';
+  if (s.held) return tr('Held', 'Durduruldu');
+  return tr('Pending', 'Bekliyor') + ' · ' + s.attempts;
+}
+function detail(c: Context, store: Store, user: Actor, r: Detail, f?: URLSearchParams) {
   const tr = t(c),
     text = labels(c);
   const ready = recovered(store, r);
@@ -175,12 +298,13 @@ function detail(c: Context, store: Store, user: Actor, r: Detail) {
   ]);
   const impact = JSON.parse(r.impact) as { regions: string[]; state: string; inherited: boolean };
   const status =
-    impact.state === 'down'
-      ? tr('Down', 'Kesinti')
-      : impact.state === 'degraded'
-        ? tr('Degraded', 'Aksama')
-        : tr('Unknown', 'Bilinmiyor');
+    { down: tr('Down', 'Kesinti'), degraded: tr('Degraded', 'Aksama') }[impact.state] ?? tr('Unknown', 'Bilinmiyor');
+  const end =
+    r.disposition === 'scope-ended'
+      ? tr('Monitoring scope ended. Recovery remains unverified.', 'Ölçüm kapsamı sona erdi. İyileşme doğrulanmadı.')
+      : text.closed;
   const reason = (v: string) => {
+    if (v.startsWith('review-')) return tr('Second review requested', 'İkinci inceleme istendi');
     if (v.startsWith('escalate-')) return tr('Escalation', 'Üst ekibe bildirim');
     if (v.startsWith('transition-'))
       return text[v.split('-').at(-1) as Detail['state']] ?? tr('Status changed', 'Durum değişti');
@@ -213,9 +337,7 @@ function detail(c: Context, store: Store, user: Actor, r: Detail) {
     ' ' +
     utc(r.opened) +
     ' · ' +
-    (r.closed === null
-      ? tr('Next check', 'Sonraki kontrol') + ' ' + utc(r.checkpoint)
-      : text.closed + ' ' + utc(r.closed)) +
+    (r.closed === null ? tr('Next check', 'Sonraki kontrol') + ' ' + utc(r.checkpoint) : end + ' ' + utc(r.closed)) +
     (r.escalated ? ' · ' + tr('Escalated', 'Üst ekibe aktarıldı') + ' ' + utc(r.escalated) : '') +
     '</p><p>' +
     tr('Last symptom', 'Son belirti') +
@@ -243,27 +365,13 @@ function detail(c: Context, store: Store, user: Actor, r: Detail) {
     ' · ' +
     (ready ? tr('Ready for review', 'İncelemeye hazır') : tr('Fresh evidence required', 'Güncel kanıt gerekiyor')) +
     '</p>' +
-    controls(c, user, r, ready) +
+    coordination(c, store, user, r) +
+    controls(c, store, user, r, ready, f) +
     stats(c, store, r) +
     '<h3>' +
     tr('Duty inbox', 'Nöbetçi kutusu') +
     '</h3><ul>' +
-    signals
-      .map(
-        (s) =>
-          '<li>' +
-          reason(s.reason) +
-          ' · ' +
-          utc(s.opened) +
-          ' · ' +
-          (s.delivered !== null
-            ? tr('Delivered in ', 'Teslim süresi ') + (s.delivered - s.opened) / 1000 + ' s'
-            : s.held
-              ? tr('Held', 'Durduruldu')
-              : tr('Pending', 'Bekliyor') + ' · ' + s.attempts) +
-          '</li>'
-      )
-      .join('') +
+    signals.map((s) => '<li>' + reason(s.reason) + ' · ' + utc(s.opened) + ' · ' + delivery(c, s) + '</li>').join('') +
     '</ul></section>'
   );
 }
@@ -293,8 +401,17 @@ function list(c: Context, store: Store, domains: string) {
     .join('');
   const earlier = Number(c.req.query('warningBefore') ?? Number.MAX_SAFE_INTEGER);
   check(Number.isSafeInteger(earlier) && earlier > 0);
-  const warnings = store.db.all<{ id: number; label: string; host: string; reason: string; opened: number }>(
-    `SELECT a.id,v.label,p.host,a.reason,a.opened FROM staff_signal a
+  const warnings = store.db.all<{
+    id: number;
+    label: string;
+    host: string;
+    reason: string;
+    opened: number;
+    delivered: number | null;
+    attempts: number;
+    held: number;
+  }>(
+    `SELECT a.id,v.label,p.host,a.reason,a.opened,a.delivered,a.attempts,a.held FROM staff_signal a
  JOIN page_identity USING(page,binding) JOIN pages p ON p.id=a.page JOIN service v ON v.page=a.page AND v.publicKey=a.key
  WHERE a.investigation IS NULL AND p.state='active' AND p.domain IN (SELECT value FROM json_each(?)) AND a.id<? ORDER BY a.id DESC LIMIT 11`,
     [domains, earlier]
@@ -314,7 +431,22 @@ function list(c: Context, store: Store, domains: string) {
         '</h2><ul>' +
         warnings
           .slice(0, 10)
-          .map((w) => '<li>' + esc(w.host + ' · ' + w.label + ' · ' + w.reason) + ' · ' + utc(w.opened) + '</li>')
+          .map(
+            (w) =>
+              '<li data-reason="' +
+              esc(w.reason) +
+              '">' +
+              esc(w.host + ' · ' + w.label) +
+              ' · ' +
+              tr('Region', 'Bölge') +
+              ' ' +
+              esc(w.reason.slice(-1).toUpperCase()) +
+              ' · ' +
+              utc(w.opened) +
+              ' · ' +
+              delivery(c, w) +
+              '</li>'
+          )
           .join('') +
         '</ul>' +
         (warnings.length > 10
@@ -344,6 +476,7 @@ export function caseRoutes(admin: Hono, store: Store) {
     const f = await body(c);
     const id = Number(field(f, 'id'));
     const user = account(c, store, 'admin', f);
+    limitMonitoring(store, user.id, 'cases');
     try {
       store.db.transaction(() => {
         check(
@@ -368,7 +501,6 @@ export function caseRoutes(admin: Hono, store: Store) {
       ]);
       check(item && user.roles.includes('operations'), 403);
       const tr = t(c);
-      const draft = field(f, 'draft');
       const message =
         error.status === 409
           ? tr(
@@ -376,19 +508,15 @@ export function caseRoutes(admin: Hono, store: Store) {
               'Kanıt veya durum değişti. Yeniden denemeden önce son bilgileri kontrol edin.'
             )
           : tr('Check the draft and review reference.', 'Taslağı ve inceleme referansını kontrol edin.');
-      const previous = draft
-        ? '<label>' +
-          tr('Your unsaved text', 'Kaydedilmemiş metniniz') +
-          '<textarea readonly>' +
-          esc(draft) +
-          '</textarea></label>'
-        : '';
       return c.html(
         page(
           c,
           'admin',
           tr('Review investigation', 'İncelemeyi kontrol et'),
-          '<p autofocus tabindex="-1" role="alert">' + message + '</p>' + previous + detail(c, store, user, item),
+          '<p id="case-error" autofocus tabindex="-1" role="alert">' +
+            message +
+            '</p>' +
+            detail(c, store, user, item, f),
           user
         ),
         error.status as 409 | 422

@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import {
   computeEffectiveRaw,
   observedCutoff,
@@ -8,15 +8,52 @@ import {
   type ComponentRuntime,
   type GraphNode,
   type SlotEvent,
+  type RawMinute,
+  type ComponentGraph,
 } from '../../domain/m1/index.ts';
 import { MINUTE_MS } from '../../domain/time.ts';
 import { check } from '../core.ts';
 import { includePage } from './metrics.ts';
 import type { LiveItem } from './history.ts';
 
-// Offline checkpoints have the complete graph and receipts for retained minutes.
-// Compare both decisions to those inputs, except an explicitly pending revision.
-export function validateEvaluation(db: DatabaseSync) {
+type Row = Record<string, SQLOutputValue>;
+
+// Reconstruct the last committed edition even when later corrections are
+// queued. Tied receipt timestamps are disambiguated by the saved winners.
+function recordedInputs(events: SlotEvent[], rows: Row[], slot: number) {
+  const accepted = new Set<string>();
+  let through = observedCutoff(slot);
+  for (const row of rows) {
+    const minute = JSON.parse(String(row.raw)) as RawMinute;
+    for (const source of minute.sources ?? []) {
+      accepted.add(JSON.stringify([source.series, source.region, source.revision]));
+      through = Math.max(through, source.receivedAt);
+    }
+  }
+  return events.filter(
+    (e) =>
+      e.receivedAt <= observedCutoff(slot) ||
+      e.receivedAt < through ||
+      accepted.has(JSON.stringify([e.series, e.region, e.revision]))
+  );
+}
+
+function verifyEditions(graph: ComponentGraph, slot: number, events: SlotEvent[], rows: Row[], dirty: boolean) {
+  for (const edition of ['observed', 'revised']) {
+    const recorded = rows.filter((row) => row.edition === edition);
+    const cutoff = edition === 'observed' ? observedCutoff(slot) : revisedCutoff(slot);
+    const selected = edition === 'revised' && dirty ? recordedInputs(events, recorded, slot) : events;
+    const { inputs, metadata } = selectSlotEvidence(graph, selected, slot, cutoff);
+    const expected = computeEffectiveRaw(graph, inputs, metadata);
+    for (const node of graph.nodes.values())
+      if (node.kind === 'measured' && node.source.type === 'none') expected.delete(node.key);
+    const minutes = includePage(expected);
+    check(minutes.size > 0 && recorded.length === minutes.size, 503);
+    for (const row of recorded) check(JSON.stringify(minutes.get(String(row.key))) === row.raw, 503);
+  }
+}
+
+function verifyTotals(db: DatabaseSync) {
   for (const sql of [
     `SELECT 1 FROM m1_slot s JOIN m1_cursor c USING(page,binding) WHERE s.slot>=c.nextSlot OR c.watermark IS NULL`,
     `SELECT 1 FROM m1_dirty d JOIN m1_cursor c USING(page,binding)
@@ -37,9 +74,16 @@ export function validateEvaluation(db: DatabaseSync) {
         sum(json_extract(raw,'$.validVotes')) votes
         FROM m1_minute GROUP BY page,binding,key,edition,day)
       SELECT 1 FROM m1_day d JOIN m1_cursor r USING(page,binding) LEFT JOIN counted a USING(page,binding,key,edition,day)
-      WHERE d.day>coalesce(r.compacted,-1) AND (a.ok IS NOT d.ok OR a.attempts IS NOT d.attempts OR a.complete IS NOT d.complete OR a.probes IS NOT d.probes OR a.votes IS NOT d.votes OR a.D IS NOT d.D OR a.G IS NOT d.G OR a.H IS NOT d.H OR a.U IS NOT d.U)`,
+      WHERE a.ok>d.ok OR a.attempts>d.attempts OR a.complete>d.complete OR a.probes>d.probes OR a.votes>d.votes
+      OR a.D>d.D OR a.G>d.G OR a.H>d.H OR a.U>d.U
+      OR d.day>coalesce(r.compacted,-1) AND (a.ok IS NOT d.ok OR a.attempts IS NOT d.attempts OR a.complete IS NOT d.complete OR a.probes IS NOT d.probes OR a.votes IS NOT d.votes OR a.D IS NOT d.D OR a.G IS NOT d.G OR a.H IS NOT d.H OR a.U IS NOT d.U)`,
   ])
     check(!db.prepare(sql).get(), 503);
+}
+
+// Offline checkpoints have the complete graph and receipts for retained minutes.
+export function validateEvaluation(db: DatabaseSync) {
+  verifyTotals(db);
   const slotEvents = db.prepare('SELECT body,received FROM observation WHERE page=? AND binding=? AND slot=?');
   const rawRows = db.prepare('SELECT key,edition,raw FROM m1_minute WHERE page=? AND binding=? AND slot=?');
   const source = db.prepare(`SELECT revision,map,release,source,dependsOn FROM source_registration
@@ -69,21 +113,12 @@ export function validateEvaluation(db: DatabaseSync) {
       .all(...scope)
       .map((row) => ({ ...JSON.parse(String(row.body)), receivedAt: row.received })) as SlotEvent[];
     const rows = rawRows.all(...scope);
-    for (const edition of ['observed', 'revised']) {
-      const cutoff = edition === 'observed' ? observedCutoff(slot) : revisedCutoff(slot);
-      const { inputs, metadata } = selectSlotEvidence(graph, events, slot, cutoff);
-      const expected = computeEffectiveRaw(graph, inputs, metadata);
-      for (const node of graph.nodes.values())
-        if (node.kind === 'measured' && node.source.type === 'none') expected.delete(node.key);
-      const minutes = includePage(expected);
-      const recorded = rows.filter((row) => row.edition === edition);
-      check(minutes.size > 0 && recorded.length === minutes.size, 503);
-      for (const row of recorded) {
-        const raw = minutes.get(String(row.key));
-        check(raw && ((edition === 'revised' && saved.dirty !== null) || JSON.stringify(raw) === row.raw), 503);
-      }
-    }
+    verifyEditions(graph, slot, events, rows, saved.dirty !== null);
   }
+  verifyRuntime(db);
+}
+
+function verifyRuntime(db: DatabaseSync) {
   for (const row of db.prepare('SELECT runtime,display,watermark,generation FROM m1_cursor').iterate()) {
     const runtime = new Map(JSON.parse(String(row.runtime)) as [string, ComponentRuntime][]);
     const display = JSON.parse(String(row.display)) as LiveItem[];
@@ -94,8 +129,7 @@ export function validateEvaluation(db: DatabaseSync) {
     for (const item of display) {
       const state = runtime.get(item.key);
       check(
-        state &&
-          state.lastSlotStart === Number(row.watermark) - MINUTE_MS &&
+        state?.lastSlotStart === Number(row.watermark) - MINUTE_MS &&
           state.lastEvidenceAt === item.evidenceAt &&
           state.display.display === item.state &&
           state.display.recoveryChecks === item.recoveryChecks &&

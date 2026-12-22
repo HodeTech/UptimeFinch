@@ -45,7 +45,14 @@ export function present(s: Published, now: number): Presentation {
   const live = [...active.values()];
   const evaluated = evaluateSnapshot({ generatedAt: generated, watermarkAt: watermark, evidence: live, now });
   let expiresAt = Math.min(boundary, evaluated.expiresAt);
-  const stale = evaluated.stale || evaluated.noWatermark || generated > now || now >= s.expires;
+  // A generation that expires in its first UTC second has no representable
+  // fresh v1 interval. Withhold that brief all-clear from both surfaces.
+  const stale =
+    evaluated.stale ||
+    evaluated.noWatermark ||
+    generated > now ||
+    now >= s.expires ||
+    Math.floor(expiresAt / 1000) * 1000 <= generated;
   const items = evaluated.items.map((item, i) => {
     if (stale || (item.expired && live[i]!.state !== 'unknown') || (item.until !== undefined && item.until <= now)) {
       return {

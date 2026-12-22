@@ -1,7 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isContractId } from '../../domain/contracts.ts';
 import { MINUTE_MS, isMinuteAligned, parseUtc } from '../../domain/time.ts';
-import { readSource } from '../../integrations/onboarding.ts';
+import { compareIdentifiers } from '../../domain/identifiers.ts';
+import { canonicalizeHostname } from '../../domain/domains.ts';
+import { hmacSha256Hex } from '../../lib/crypto.ts';
+import { readSource, validateSourceMap } from '../../integrations/onboarding.ts';
 import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, type Actor, type Store } from '../core.ts';
@@ -80,7 +83,7 @@ export function parseDraft(raw: string): Draft {
     map,
     release,
     source,
-    dependsOn: dependsOn.sort(),
+    dependsOn: dependsOn.toSorted(compareIdentifiers),
   };
 }
 
@@ -104,17 +107,25 @@ function validatePolicy(policy: TargetPolicy) {
     'targets'
   );
 }
-export function validateTargets(settings: MonitoringSettings) {
+export function validateTargets(settings: MonitoringSettings, hosts: readonly string[] = []) {
+  const bulletins = settings.bulletinHosts ?? [];
+  valid(
+    Array.isArray(bulletins) && bulletins.length <= 1000 && bulletins.every((x) => canonicalizeHostname(x) === x),
+    'bulletinHosts'
+  );
+  const protectedHosts = new Set([...hosts, ...bulletins]);
   valid(Array.isArray(settings.targets) && settings.targets.length <= 1000, 'targets');
   const keys = new Set<string>();
   for (const policy of settings.targets) {
     validatePolicy(policy);
+    valid(policy.source.kind !== 'probe' || !protectedHosts.has(new URL(policy.source.url).hostname), 'source.url');
     const id = JSON.stringify([policy.page, policy.binding, policy.key, policy.source.targetRevision]);
     valid(!keys.has(id), 'targets');
     keys.add(id);
   }
   const results = settings.diagnostics ?? [];
   valid(Array.isArray(results) && results.length <= 2000, 'diagnostics');
+  const diagnosticKeys = new Set<string>();
   for (const result of results) {
     valid(
       validScope(result) &&
@@ -127,6 +138,9 @@ export function validateTargets(settings: MonitoringSettings) {
         result.bytes >= 0,
       'diagnostics'
     );
+    const key = JSON.stringify([result.page, result.binding, result.key, result.targetRevision, result.region]);
+    valid(!diagnosticKeys.has(key), 'diagnostics');
+    diagnosticKeys.add(key);
   }
 }
 
@@ -164,8 +178,18 @@ export function sourceScope(store: Store, page: string, user?: Actor) {
   return { r, contract, binding, lineage };
 }
 
+export function protectedHosts(store: Store, page: string) {
+  const record = store.db.get<{ host: string; fallback: string | null }>(
+    "SELECT host,json_extract(settings,'$.fallbackUrl') fallback FROM pages WHERE id=?",
+    [page]
+  );
+  const reserved = new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])]);
+  if (record) reserved.add(record.host);
+  if (record?.fallback) reserved.add(new URL(record.fallback).hostname);
+  return reserved;
+}
 export function targets(store: Store, page: string, binding: number, at = store.now) {
-  const unsafe = new Set(store.config.hosts);
+  const unsafe = protectedHosts(store, page);
   return (store.config.monitoring?.targets ?? []).filter(
     (p) =>
       p.page === page &&
@@ -177,6 +201,7 @@ export function targets(store: Store, page: string, binding: number, at = store.
 export function policyFor(store: Store, draft: Draft) {
   const { pageId, binding, serviceId, source, map, release } = draft;
   if (source.kind === 'manual') return;
+  if (source.kind === 'probe') valid(!protectedHosts(store, pageId).has(new URL(source.url).hostname), 'source.url');
   const rows = targets(store, pageId, binding).filter(
     (p) => p.key === serviceId && p.source.targetRevision === source.targetRevision
   );
@@ -218,12 +243,18 @@ function registration(row: StoredRegistration): Registration {
     owner,
   };
 }
-export function registrations(store: Store, page: string, binding: number, at: number): Registration[] {
+export function registrations(
+  store: Store,
+  page: string,
+  binding: number,
+  at: number,
+  evaluating = false
+): Registration[] {
   return store.db
     .all<StoredRegistration>(
       `SELECT r.* FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
- WHERE r.page=? AND r.binding=? AND r.starts<=? AND (r.ends IS NULL OR r.ends>?) AND (s.retiredAt IS NULL OR s.retiredAt>?) ORDER BY r.key`,
-      [page, binding, at, at, at]
+ WHERE r.page=? AND r.binding=? AND (?=0 OR r.suspended=0) AND r.starts<=? AND (r.ends IS NULL OR r.ends>?) AND (s.retiredAt IS NULL OR s.retiredAt>?) ORDER BY r.key`,
+      [page, binding, Number(evaluating), at, at, at]
     )
     .map(registration);
 }
@@ -233,7 +264,7 @@ function allowedRows(
   store: Store,
   page: string,
   binding: number,
-  at?: number,
+  at = store.now,
   revision?: string
 ): StoredRegistration[] {
   try {
@@ -241,11 +272,11 @@ function allowedRows(
     const rows = store.db.all<StoredRegistration>(
       `SELECT r.* FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
      WHERE r.page=? AND r.binding=? AND r.suspended=0 AND s.retiredAt IS NULL
-       AND (? IS NULL OR r.revision=?) AND (? IS NULL OR (r.starts<=? AND (r.ends IS NULL OR r.ends>?)
-       AND NOT EXISTS (SELECT 1 FROM source_draft d WHERE d.page=r.page AND d.binding=r.binding AND d.key=r.key AND d.state='approved' AND d.effective<=?)))`,
-      [page, binding, revision ?? null, revision ?? null, at ?? null, at ?? null, at ?? null, at ?? null]
+       AND (? IS NULL OR r.revision=?) AND (r.starts<=? AND (r.ends IS NULL OR r.ends>?)
+       AND NOT EXISTS (SELECT 1 FROM source_draft d WHERE d.page=r.page AND d.binding=r.binding AND d.key=r.key AND d.state='approved' AND d.effective<=?))`,
+      [page, binding, revision ?? null, revision ?? null, at, at, at]
     );
-    const policies = targets(store, page, binding, Math.max(at ?? 0, store.now));
+    const policies = targets(store, page, binding, Math.max(at, store.now));
     return rows.filter((row) => {
       const source = JSON.parse(row.source);
       const matches = policies.filter((p) => p.key === row.key && p.source.targetRevision === source.targetRevision);
@@ -281,7 +312,60 @@ export function currentTarget(store: Store, row: Registration, at?: number): boo
   );
 }
 
-export function validateSources(db: DatabaseSync) {
+// Verify each interval boundary in order. Ended dependencies legitimately
+// become unknown placeholders, but every new map must resolve at activation.
+function validateGraphHistory(db: DatabaseSync) {
+  const current = new Map<string, Registration>();
+  let binding = 0,
+    start = -1;
+  function verify() {
+    if (!current.size) return;
+    const graph = [...current.values()].map((row) => ({
+      ...row,
+      dependsOn: row.dependsOn.filter((dep) => {
+        if (row.from === start) check(current.has(dep), 503);
+        return current.has(dep);
+      }),
+    }));
+    validateSourceMap(graph, new Set());
+  }
+  for (const item of db.prepare('SELECT * FROM source_registration ORDER BY binding, starts').iterate()) {
+    const r = registration(item as unknown as StoredRegistration);
+    if (binding !== r.binding || start !== r.from) {
+      verify();
+      if (binding !== r.binding) current.clear();
+      binding = r.binding;
+      start = r.from;
+      for (const [key, v] of current) if (v.to !== null && v.to <= start) current.delete(key);
+    }
+    check(!current.has(r.key), 503);
+    current.set(r.key, r);
+  }
+  verify();
+}
+
+function validateCommands(db: DatabaseSync, secret?: string) {
+  for (const c of db
+    .prepare(
+      `SELECT c.*,d.candidate,d.stamp,d.submittedBy,d.reviewer
+     FROM source_command c JOIN source_draft d ON d.id=c.draft`
+    )
+    .iterate()) {
+    const submitted = c.actor === c.submittedBy;
+    check((submitted || c.actor === c.reviewer) && /^[a-f0-9]{64}$/u.test(String(c.digest)));
+    if (!secret) continue;
+    const content = submitted ? ['submit', parseDraft(String(c.candidate)), c.stamp] : ['approve', c.draft, c.stamp];
+    const digest = hmacSha256Hex(
+      secret,
+      'source-command\0' +
+        JSON.stringify([[c.page, c.binding, c.actor, c.operation], submitted ? 'management' : 'admin', content])
+    );
+    check(digest === c.digest);
+  }
+}
+
+export function validateSources(db: DatabaseSync, secret?: string) {
+  validateCommands(db, secret);
   for (const r of db.prepare('SELECT * FROM source_registration').iterate()) {
     const row = registration(r as unknown as StoredRegistration);
     validatePolicy({ ...row, expires: 1 });
@@ -294,15 +378,8 @@ export function validateSources(db: DatabaseSync) {
         !row.dependsOn.includes(row.key)
     );
   }
-  check(
-    !db
-      .prepare(
-        `SELECT 1 FROM source_registration a JOIN source_registration b
- ON a.page=b.page AND a.binding=b.binding AND a.rowid<b.rowid AND (a.key=b.key OR a.series=b.series)
- AND (a.ends IS NULL OR a.ends>b.starts) AND (b.ends IS NULL OR b.ends>a.starts) LIMIT 1`
-      )
-      .get()
-  );
+  validateGraphHistory(db);
+  const applied = db.prepare('SELECT * FROM source_registration WHERE revision=?');
   for (const r of db.prepare('SELECT * FROM source_draft').iterate()) {
     const draft = parseDraft(String(r.candidate));
     check(
@@ -315,16 +392,41 @@ export function validateSources(db: DatabaseSync) {
         typeof r.stamp === 'string' &&
         /^[a-f0-9]{64}$/u.test(r.stamp)
     );
+    if (r.state === 'active' && draft.source.kind !== 'manual') {
+      const record = applied.get(String(r.id));
+      check(record);
+      check(
+        record.page === r.page &&
+          record.binding === r.binding &&
+          record.key === r.key &&
+          record.starts === r.effective &&
+          record.map === draft.map &&
+          record.release === draft.release &&
+          record.source === JSON.stringify(draft.source) &&
+          record.dependsOn === JSON.stringify(draft.dependsOn) &&
+          record.owner === r.owner &&
+          record.marker === r.marker
+      );
+    }
     if (['approved', 'active', 'passed'].includes(String(r.state)))
       check(r.result === 'matched' && typeof r.tested === 'number' && r.expires === r.tested + 10 * MINUTE_MS);
     if (['approved', 'active'].includes(String(r.state)))
-      check(r.reviewer && r.reviewed && r.credential && r.reviewer !== r.submittedBy);
+      check(
+        r.reviewer &&
+          typeof r.reviewed === 'number' &&
+          Number(r.tested) <= r.reviewed &&
+          r.reviewed < Number(r.expires) &&
+          r.credential &&
+          r.reviewer !== r.submittedBy
+      );
   }
   check(
     !db
       .prepare(
         `SELECT 1 FROM source_command c JOIN source_draft d ON d.id=c.draft
-   WHERE c.page<>d.page OR c.binding<>d.binding OR length(c.digest)<>64`
+   WHERE c.page<>d.page OR c.binding<>d.binding OR length(c.digest)<>64
+   UNION ALL SELECT 1 FROM source_draft d LEFT JOIN source_version v USING(page,binding,key)
+   WHERE v.version IS NULL OR v.version<d.version`
       )
       .get()
   );

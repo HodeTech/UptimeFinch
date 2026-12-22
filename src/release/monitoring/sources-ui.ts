@@ -1,3 +1,4 @@
+import { limitMonitoring } from './monitoring-limit.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { Context, Hono } from 'hono';
 import { formatUtc, minuteStartOf } from '../../domain/time.ts';
@@ -24,7 +25,15 @@ import {
 import { granted } from './intake-grants.ts';
 import { services } from '../identity.ts';
 import { date, select } from '../setup.ts';
-import { approveSource, latestJobs, previewSource, submitSource, usage, type SourceJob } from './sources.ts';
+import {
+  approveSource,
+  latestJobs,
+  sourceVersions,
+  previewSource,
+  submitSource,
+  usage,
+  type SourceJob,
+} from './sources.ts';
 import {
   currentTargets,
   parseDraft,
@@ -76,11 +85,11 @@ function list(c: Context, store: Store, user: Actor) {
   );
 }
 function choices(store: Store, s: Scope) {
-  const jobs = latestJobs(store, s);
+  const versions = sourceVersions(store, s);
   const allowed = targets(store, s.r.id, s.binding);
   const items = services(store, s.r.id);
   return items.flatMap(({ publicKey: key, label }) => {
-    const version = jobs.find((j) => j.key === key)?.version ?? 0;
+    const version = versions.get(key) ?? 0;
     return [...allowed.filter((x) => x.key === key), undefined].map((p) => {
       const draft: Draft = {
         pageId: s.r.id,
@@ -106,57 +115,103 @@ function describe(tr: Translate, src: Draft['source']) {
   return regions + ' · ' + esc(src.series) + ' · ' + esc(src.targetRevision);
 }
 
+// Only show allowlisted endpoint and producer details in scoped review.
+function details(tr: Translate, src: Draft['source']) {
+  if (src.kind === 'manual') return describe(tr, src);
+  const identity =
+    src.kind === 'probe' ? src.url + ' · A ' + src.producers.a + ' · B ' + src.producers.b : src.producer;
+  return describe(tr, src) + ' · ' + esc(identity);
+}
+function previousMap(tr: Translate, old?: ReturnType<typeof registrations>[number]) {
+  if (!old) return '';
+  return (
+    '<p>' +
+    tr('Previous configuration', 'Önceki yapılandırma') +
+    ' · ' +
+    esc([old.map, old.release, old.owner, old.marker, date(old.from)].join(' · ')) +
+    '</p>'
+  );
+}
+
 function diff(store: Store, s: Scope, d: Draft, tr: Translate) {
   const info = previewSource(store, s, d);
   const labels = new Map(services(store, s.r.id).map((x) => [x.publicKey, x.label]));
   const labelsOf = (keys: string[]) => keys.map((x) => esc(labels.get(x) ?? '—')).join(', ') || '—';
   const html = `<h2>${esc(labels.get(d.serviceId)!)}</h2>
- <p>${describe(tr, info.previous?.source ?? { kind: 'manual' })} → ${describe(tr, d.source)}</p>
+ <p>${esc(d.pageId)} / ${d.binding} · ${esc(d.serviceId)} · v${d.expectedVersion}</p>
+ <p>${details(tr, info.previous?.source ?? { kind: 'manual' })} → ${details(tr, d.source)}</p>${previousMap(tr, info.previous)}
  <p>${tr('Dependencies', 'Bağımlılıklar')} · ${labelsOf(info.previous?.dependsOn ?? [])} → ${labelsOf(d.dependsOn)}</p>
  <p>M1 · ${esc(d.map)} · ${esc(d.release)} · ${esc(d.effectiveFrom)}</p>
  <p>${tr('Target owner', 'Hedef sahibi')} · ${esc(info.owner)} · ${tr('Expected marker', 'Beklenen işaret')} · ${esc(info.marker)}</p>
  <p>${quota(info.counts, tr, info.checks, info.series)}</p>`;
   return { html, stamp: info.stamp };
 }
-function editor(c: Context, store: Store, user: Actor, s: Scope, f?: URLSearchParams) {
+// Never reflect an unapproved endpoint, credentials or unknown fields into
+// either an error response or a reusable template.
+function preservedDraft(raw: string, s: Scope, options: ReturnType<typeof choices>) {
+  if (!raw) return '';
+  try {
+    const value = parseDraft(raw.trim());
+    if (
+      value.pageId === s.r.id &&
+      value.binding === s.binding &&
+      options.some(({ draft }) => draft.serviceId === value.serviceId && isDeepStrictEqual(draft.source, value.source))
+    )
+      return JSON.stringify(value, null, 2);
+  } catch {
+    /* A rejected input cannot be safely reconstructed. */
+  }
+  return '';
+}
+function exampleSource(source: Draft['source']) {
+  if (source.kind === 'manual') return source;
+  if (source.kind === 'traffic') return { ...source, producer: 'example-exporter' };
+  return { ...source, url: 'https://api.example.com/ready', producers: { a: 'example-a', b: 'example-b' } };
+}
+
+function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboard['active'], f?: URLSearchParams) {
+  if (user.portal === 'admin') return '';
   const tr = t(c),
     options = choices(store, s);
-  const first = options.find((o) => o.draft.source.kind !== 'manual') ?? options[0]!;
+  const current = options.find(({ draft }) =>
+    active.some((r) => r.key === draft.serviceId && isDeepStrictEqual(draft.source, r.source))
+  );
+  const first = current ?? options.find((o) => o.draft.source.kind !== 'manual') ?? options[0]!;
   const labels = Object.fromEntries(options.map((o) => [o.token, o.label + ' · ' + describe(tr, o.draft.source)]));
-  const sample = JSON.stringify(first.draft, null, 2);
+  const prior = active.find((r) => r.key === first.draft.serviceId)?.dependsOn ?? [];
+  const checked = new Set(f?.get('action') === 'preview' ? f.getAll('dependsOn') : prior);
+  const sample = JSON.stringify(
+    { ...first.draft, dependsOn: prior, source: exampleSource(first.draft.source) },
+    null,
+    2
+  );
   const ref = hidden('id', s.r.id);
   const pick = f?.get('option') ?? first.token;
-  let preserved = '';
-  if (f?.get('manifest')) {
-    try {
-      const value = parseDraft(f.get('manifest')!);
-      if (
-        value.pageId === s.r.id &&
-        value.binding === s.binding &&
-        options.some(
-          ({ draft }) => draft.serviceId === value.serviceId && isDeepStrictEqual(draft.source, value.source)
-        )
-      )
-        preserved = JSON.stringify(value, null, 2);
-    } catch {
-      /* Do not reflect rejected endpoint strings or unknown fields. */
-    }
-  }
+  const preserved = preservedDraft(f?.get('manifest') ?? '', s, options);
+  const invalid = ' aria-invalid="true" aria-describedby="source-error"';
+  const guidedError = f?.get('action') === 'preview' ? invalid : '';
+  const jsonError = f?.has('manifest') ? invalid : '';
   const guided =
-    select('option', tr('Service and approved source', 'Hizmet ve onaylı kaynak'), labels, pick, ' required') +
+    select(
+      'option',
+      tr('Service and approved source', 'Hizmet ve onaylı kaynak'),
+      labels,
+      pick,
+      ' required' + guidedError
+    ) +
     input(
       'effectiveFrom',
       tr('Activation minute in UTC', 'UTC etkinleştirme dakikası'),
-      f?.get('effectiveFrom') ?? first.draft.effectiveFrom
+      f?.get('effectiveFrom') ?? first.draft.effectiveFrom,
+      'required' + guidedError
     ) +
     `<fieldset><legend>${tr('Depends on', 'Bağlı olduğu hizmetler')}</legend>${services(store, s.r.id)
       .map(
         (x) =>
-          `<label><input type="checkbox" name="dependsOn" value="${esc(x.publicKey)}"${f?.getAll('dependsOn').includes(x.publicKey) ? ' checked' : ''}> ${esc(x.label)}</label>`
+          `<label><input type="checkbox" name="dependsOn" value="${esc(x.publicKey)}"${checked.has(x.publicKey) ? ' checked' : ''}> ${esc(x.label)}</label>`
       )
       .join('')}</fieldset>`;
-  const example = `<details><summary>${tr('Example for this page', 'Bu sayfa için örnek')}</summary><label>JSON · v1.0<textarea rows="10" readonly>${esc(sample)}</textarea></label></details>`;
-  if (user.portal === 'admin') return example;
+  const example = `<details><summary>${tr('Example with sample endpoint and producer IDs', 'Örnek hedef ve üretici kimlikleriyle şablon')}</summary><label>JSON · v1.0<textarea rows="10" readonly>${esc(sample)}</textarea></label></details>`;
   return (
     `<h2>${tr('Change a source', 'Kaynağı değiştir')}</h2><p>${tr('Choose a minute within the next ten minutes. Only pre-approved targets are listed.', 'Önümüzdeki on dakika içinde bir dakika seçin. Yalnızca önceden onaylanmış hedefler listelenir.')}</p>` +
     form(c, '/sources', ref + guided + button(tr('Preview change', 'Değişikliği önizle'), 'preview'), user) +
@@ -166,7 +221,7 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, f?: URLSearchPa
       c,
       '/sources',
       ref +
-        `<label>JSON · v1.0 · 64 KiB<textarea rows="7" name="manifest" required>${esc(preserved)}</textarea></label>` +
+        `<label>JSON · v1.0 · 64 KiB<textarea rows="7"${jsonError} name="manifest" required>${esc(preserved)}</textarea></label>` +
         button(tr('Preview JSON', 'JSON önizlemesi'), 'import'),
       user
     )
@@ -177,6 +232,25 @@ interface Dashboard {
   active: ReturnType<typeof registrations>;
   labels: Map<string, string>;
   counts: ReturnType<typeof usage>;
+}
+function diagnosticLabel(tr: Translate, result: string | null) {
+  if (result === 'matched') return tr('Match', 'Eşleşti');
+  if (result === 'limits') return tr('Limit exceeded', 'Sınır aşıldı');
+  if (result === 'mismatch') return tr('Marker mismatch', 'İşaret uyuşmuyor');
+  return tr('Unavailable', 'Kullanılamıyor');
+}
+function heldLabel(tr: Translate, reason: string | null) {
+  if (reason === 'source.quota') return tr('Capacity reached', 'Kota doldu');
+  if (reason === 'authority' || reason === 'source.producer') return tr('Authorization changed', 'Yetki değişti');
+  if (reason === 'effectiveFrom') return tr('Activation minute unavailable', 'Etkinleştirme dakikası uygun değil');
+  if (reason === 'source.targetRevision') return tr('Target changed or expired', 'Hedef değişti veya süresi doldu');
+  return tr('Review the configuration and submit a new test.', 'Yapılandırmayı kontrol edip yeni test gönderin.');
+}
+function approvalMessage(tr: Translate) {
+  return tr(
+    'Sign in again. Approval requires a session less than five minutes old.',
+    'Yeniden giriş yapın. Onay için oturumun beş dakikadan yeni olması gerekir.'
+  );
 }
 function jobCard(c: Context, user: Actor, job: SourceJob, { now, active, labels, counts }: Dashboard) {
   const tr = t(c);
@@ -190,35 +264,37 @@ function jobCard(c: Context, user: Actor, job: SourceJob, { now, active, labels,
     superseded: tr('Replaced', 'Değiştirildi'),
   };
   const d = parseDraft(job.candidate);
-  const result =
-    job.result === 'matched'
-      ? tr('Match', 'Eşleşti')
-      : job.result === 'limits'
-        ? tr('Limit exceeded', 'Sınır aşıldı')
-        : job.result === 'mismatch'
-          ? tr('Marker mismatch', 'İşaret uyuşmuyor')
-          : tr('Unavailable', 'Kullanılamıyor');
-  const age = job.tested
-    ? `<p>${result} · ${Math.floor((now - job.tested) / 1000)} ${tr('seconds ago', 'saniye önce')} · ${tr('Valid until', 'Geçerlilik sonu')} ${date(job.expires!)}</p>`
-    : '';
+  const result = diagnosticLabel(tr, job.result);
+  const hold = job.state === 'held' ? '<p>' + heldLabel(tr, job.holdReason) + '</p>' : '';
+  const seconds = Math.max(0, Math.floor((now - (job.tested ?? now)) / 1000));
+  const when = seconds === 1 ? tr('second ago', 'saniye önce') : tr('seconds ago', 'saniye önce');
+  const age =
+    job.tested !== null
+      ? `<p>${result} · ${seconds} ${when} · ${tr('Valid until', 'Geçerlilik sonu')} ${date(job.expires!)}</p>`
+      : '';
   let action = '';
   const fresh = job.expires && job.expires > now && job.effective > now;
   if (job.state === 'passed' && fresh && user.portal === 'admin') {
-    action = form(
-      c,
-      '/sources',
-      hidden('id', job.page) +
-        hidden('job', job.id) +
-        hidden('stamp', job.stamp) +
-        hidden('operation', randomToken(18)) +
-        button(tr('Approve activation', 'Etkinleştirmeyi onayla'), 'approve'),
-      user
-    );
+    action =
+      user.issued <= now - 5 * minute
+        ? '<p>' + approvalMessage(tr) + '</p>'
+        : form(
+            c,
+            '/sources',
+            hidden('id', job.page) +
+              hidden('job', job.id) +
+              hidden('stamp', job.stamp) +
+              hidden('operation', randomToken(18)) +
+              button(tr('Approve activation', 'Etkinleştirmeyi onayla'), 'approve'),
+            user
+          );
   }
   const old = active.find((x) => x.key === job.key);
   const delta = (kind: 'probe' | 'traffic') => Number(d.source.kind === kind) - Number(old?.source.kind === kind);
   return `<section><h3>${esc(labels.get(job.key)!)} · ${states[job.state]}</h3>
- <p>${describe(tr, old?.source ?? { kind: 'manual' })} → ${describe(tr, d.source)} · M1 · ${date(job.effective)}</p>
+ <p>${esc(d.pageId)} / ${d.binding} · ${esc(d.serviceId)}</p>
+ <p>${details(tr, old?.source ?? { kind: 'manual' })} → ${details(tr, d.source)} · M1 · ${date(job.effective)}</p>
+ ${previousMap(tr, old)}${hold}
  <p>${tr('Dependencies', 'Bağımlılıklar')} · ${d.dependsOn.map((key) => esc(labels.get(key) ?? '—')).join(', ') || '—'} · ${esc(d.map)} · ${esc(d.release)}</p>
  <p>${tr('Target owner', 'Hedef sahibi')} · ${esc(job.owner)} · ${tr('Expected marker', 'Beklenen işaret')} · ${esc(job.marker)}</p>
  <p>${quota(counts, tr, delta('probe'), delta('traffic'))}</p>
@@ -233,12 +309,13 @@ function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: U
   const counts = usage(store, s, now);
   const labels = services(store, s.r.id);
   const dashboard = { now, active, counts, labels: new Map(labels.map((x) => [x.publicKey, x.label])) };
+  const versions = sourceVersions(store, s);
   const live = labels
     .map((x) => {
       const r = active.find((a) => a.key === x.publicKey);
       const held =
         r && (!allowed.has(r.revision) || !granted(store, r)) ? ' · ' + tr('Authority changed', 'Yetki değişti') : '';
-      return `<li>${esc(x.label)} · ${describe(tr, r?.source ?? { kind: 'manual' })}${held}</li>`;
+      return `<li>${esc(x.label)} · <code>${esc(x.publicKey)}</code> · v${versions.get(x.publicKey) ?? 0} · ${describe(tr, r?.source ?? { kind: 'manual' })}${held}</li>`;
     })
     .join('');
   return page(
@@ -246,20 +323,20 @@ function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: U
     user.portal,
     title(c),
     alert +
-      `<p class="lead">${esc(s.r.host)} · ${quota(counts, tr)}</p>
+      `<p class="lead">${esc(s.r.host)} · ${esc(s.r.id)} / ${s.binding} · ${quota(counts, tr)}</p>
  <p>${tr('Offline review. Test results do not count towards uptime.', 'Çevrimdışı inceleme. Test sonuçları çalışma süresine dahil edilmez.')}</p>
  <h2>${tr('Current sources', 'Mevcut kaynaklar')}</h2><ul>${live}</ul>` +
       (jobs.length
         ? `<h2>${tr('Diagnostics and approvals', 'Testler ve onaylar')}</h2>` +
           jobs.map((j) => jobCard(c, user, j, dashboard)).join('')
         : '') +
-      editor(c, store, user, s, f),
+      editor(c, store, user, s, active, f),
     user
   );
 }
 function fields(f: URLSearchParams, ...keys: string[]) {
-  const allowed = ['csrf', 'action', 'id', ...keys];
-  for (const key of f.keys()) check(allowed.includes(key) && (key === 'dependsOn' || f.getAll(key).length === 1), 400);
+  const allowed = new Set(['csrf', 'action', 'id', ...keys]);
+  for (const key of f.keys()) check(allowed.has(key) && (key === 'dependsOn' || f.getAll(key).length === 1), 400);
 }
 function draft(store: Store, s: Scope, f: URLSearchParams) {
   if (field(f, 'action') === 'preview') {
@@ -290,11 +367,17 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
         id = field(f, 'id'),
         tr = t(c);
       const s = sourceScope(store, id, user);
+      limitMonitoring(store, user.id, 'sources');
       try {
         const action = field(f, 'action');
         if (surface === 'admin') {
           check(action === 'approve', 403);
           fields(f, 'job', 'operation', 'stamp');
+          if (user.issued <= store.now - 5 * minute)
+            return c.html(
+              view(c, store, user, s, '<p role="alert" tabindex="-1" autofocus>' + approvalMessage(tr) + '</p>'),
+              403
+            );
           approveSource(store, user, id, field(f, 'job'), field(f, 'operation'), field(f, 'stamp'));
         } else {
           check(['submit', 'preview', 'import'].includes(action), 403);
@@ -329,13 +412,17 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
         }
         return c.redirect(url(c, path(id)), 303);
       } catch (error) {
-        if (!(error instanceof AppError) || ![400, 409, 422].includes(error.status)) throw error;
+        if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
         const msg =
           error.status === 409
             ? tr('Review the latest version, capacity and proof.', 'Son sürümü, kapasiteyi ve kanıtı kontrol edin.')
             : tr('Check this field and the approved example.', 'Bu alanı ve onaylı örneği kontrol edin.');
-        const alert = `<p role="alert" tabindex="-1" autofocus>${msg} · ${esc(String(error.detail?.path ?? 'manifest'))}</p>`;
-        return c.html(view(c, store, user, s, alert, f), error.status as 400 | 409 | 422);
+        const size = tr(
+          'Use one JSON document up to 64 KiB.',
+          'En fazla 64 KiB boyutunda tek bir JSON belgesi kullanın.'
+        );
+        const alert = `<p id="source-error" role="alert" tabindex="-1" autofocus>${error.status === 413 ? size : msg} · ${esc(String(error.detail?.path ?? 'manifest'))}</p>`;
+        return c.html(view(c, store, user, s, alert, f), error.status as 400 | 409 | 413 | 422);
       }
     });
   }

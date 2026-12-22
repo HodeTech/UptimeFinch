@@ -152,6 +152,7 @@ export function getPage(store: Store, id: string, user?: Actor, version?: string
   return { r, role, settings, contract };
 }
 export function messages(store: Store, id: string): Notice[] {
+  requireArchiveReady(store);
   // Choose the last state including withdrawals before joining the visible
   // archive. Removing a resolution must not bring an older incident back.
   return store.db
@@ -228,27 +229,16 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
   const id = identity(store, row.id);
   const pending = db.get<Switch>('SELECT * FROM projection_switch WHERE page=?', [row.id]);
   if (pending) {
-    const prior = JSON.parse(pending.payload) as Snapshot;
+    // A staged generation may predate a grant or map change. Rebuild every time.
+    // When the prior file is still in place the rename never exposed this payload.
+    // Invalidation paths preserve uncertain boundaries before unlinking.
     const path = dir + '/' + row.host + '.json';
-    // Only finish an interrupted switch that is *already* visible. Never
-    // reinstall an old generation after correction, rebind or withdrawal.
     if (
       pending.binding === id.binding &&
-      prior.host === row.host &&
-      prior.data &&
-      prior.data.feed === (contract.plan !== 'launch') &&
-      prior.data.archiveDays === windowDays(store, row.id, id.binding, contract.plan) &&
-      prior.expires > store.now &&
-      prior.expires <= Math.min(contract.until, row.verified + day) &&
-      existsSync(path) &&
-      readFileSync(path, 'utf8') === pending.payload
-    ) {
-      try {
-        if (validSnapshot(materialize(dir, prior), row.host)) return pending;
-      } catch {
-        /* rebuild the complete generation */
-      }
-    }
+      pending.started >= 0 &&
+      (!existsSync(path) || readFileSync(path, 'utf8') !== pending.payload)
+    )
+      db.run('UPDATE projection_switch SET started=-1 WHERE page=?', [row.id]);
     db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
   }
   const { settings: s } = getPage(store, row.id);
@@ -356,13 +346,16 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       );
       check(identity(store, row.id).binding === entry.binding, 503);
       const sequences = JSON.parse(entry.sequences) as number[];
-      const fence = db.get<{ started: number; sequences: string }>(
-        'SELECT started,sequences FROM publication_fence WHERE page=? AND binding=?',
-        [row.id, entry.binding]
+      const prior = new Map(
+        db
+          .all<{ seq: number; started: number }>(
+            'SELECT seq,started FROM publication_fence WHERE page=? AND binding=?',
+            [row.id, entry.binding]
+          )
+          .map((r) => [r.seq, r.started])
       );
-      const prior = new Set<number>(fence ? JSON.parse(fence.sequences) : []);
       for (const seq of sequences) {
-        const at = fence && prior.has(seq) ? Math.min(fence.started, entry.started) : entry.started;
+        const at = Math.min(prior.get(seq) ?? entry.started, entry.started);
         db.run('INSERT INTO publication_receipt VALUES(?,?,?,?)', [row.id, seq, at, digest]);
       }
       if (sequences.length) {

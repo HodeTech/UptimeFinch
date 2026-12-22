@@ -8,6 +8,16 @@ export { requireArchiveReady };
 export { archiveSchema } from './archive-schema.ts';
 export function validateArchive(db: DatabaseSync) {
   for (const invalid of [
+    `SELECT 1 FROM publication_fence f LEFT JOIN publication_event e ON e.page=f.page AND e.seq=f.seq
+     WHERE e.binding IS NOT f.binding OR f.started<e.approvedAt OR typeof(f.started)<>'integer' OR f.started>8640000000000000
+     OR EXISTS(SELECT 1 FROM publication_receipt r WHERE r.page=f.page AND r.seq=f.seq)`,
+    `SELECT 1 FROM projection_switch s WHERE s.started < -1 OR typeof(s.started)<>'integer' OR
+     json_type(s.sequences)<>'array' OR json_type(s.payload)<>'object' OR json_extract(s.payload,'$.binding') IS NOT s.binding
+     OR EXISTS(SELECT 1 FROM json_each(s.sequences) j LEFT JOIN publication_event e ON e.page=s.page AND e.seq=j.value
+       WHERE j.type<>'integer' OR e.binding IS NOT s.binding OR (s.started>=0 AND s.started<e.approvedAt))
+     OR (SELECT count(distinct value) FROM json_each(s.sequences))<>json_array_length(s.sequences)`,
+    `SELECT 1 FROM notice_scope n LEFT JOIN archive_report a ON a.page=n.page AND a.notice=n.notice
+      WHERE a.notice IS NULL`,
     `SELECT 1 FROM archive_state s LEFT JOIN archive_report a ON a.page=s.page AND a.notice=s.notice
       JOIN notice_scope n ON n.page=s.page AND n.notice=s.notice AND n.publicKey=s.publicKey
       WHERE a.binding IS NOT s.binding OR n.isState<>1`,
@@ -15,11 +25,11 @@ export function validateArchive(db: DatabaseSync) {
       LEFT JOIN archive_state s ON s.page=a.page AND s.binding=a.binding AND s.publicKey=n.publicKey
       WHERE n.isState=1 AND (s.notice IS NULL OR s.notice<n.notice)`,
     `SELECT 1 FROM host_claim c LEFT JOIN archive_head h USING(page,binding) WHERE h.page IS NULL OR
-    length(h.epoch)<>32 OR h.epoch GLOB '*[^a-f0-9]*' OR h.through<>coalesce((SELECT max(sequence) FROM archive_report a WHERE a.page=h.page AND a.binding=h.binding),0)`,
+    h.projectedThrough>h.through OR length(h.epoch)<>32 OR h.epoch GLOB '*[^a-f0-9]*' OR h.through<>coalesce((SELECT max(sequence) FROM archive_report a WHERE a.page=h.page AND a.binding=h.binding),0)`,
     `SELECT 1 FROM publication_event e LEFT JOIN archive_report a ON a.page=e.page AND a.notice=e.eventId
     WHERE (e.revision=1 AND a.binding IS NOT e.binding) OR (a.binding=e.binding AND a.revision<e.revision)`,
     `SELECT 1 FROM archive_report a JOIN notices n ON n.page=a.page AND n.id=a.notice
-    WHERE a.published<>n.at OR a.published<0 OR a.revision<1 OR a.sequence<1 OR
+    WHERE a.published<>n.at OR a.revision<=a.membershipChanges OR a.published<0 OR a.revision<1 OR a.sequence<1 OR
     a.reviewAt<(a.published/86400000+400)*86400000 OR (a.compacted IS NOT NULL AND a.compacted<a.reviewAt) OR
     (a.removed IS NOT NULL AND (a.compacted IS NOT NULL OR a.removed<1 OR a.revision<2)) OR
     length(a.report)<>33 OR substr(a.report,1,1)<>'r' OR substr(a.report,2) GLOB '*[^a-f0-9]*' OR
@@ -41,6 +51,7 @@ export function validateArchive(db: DatabaseSync) {
 }
 
 interface Head {
+  projectedThrough: number;
   through: number;
   epoch: string;
   policy: string | null;
@@ -53,7 +64,58 @@ type Item = Omit<PublicReport, 'keys' | 'translations'> & {
   translations: string;
   stale: string;
   sequence: number;
+  notice: number;
+  inWindow: number | null;
 };
+// Keep the visible set bounded and sequence its changes. Count eviction is a
+// feed removal only. The original report and its editorial history remain intact.
+function membership(
+  store: Store,
+  page: string,
+  binding: number,
+  head: Head,
+  rows: Item[],
+  from: number,
+  reset: boolean
+) {
+  const { db } = store;
+  const members = new Set(rows.map((r) => r.notice));
+  const prior = db.all<{ notice: number; published: number }>(
+    'SELECT notice,published FROM archive_report INDEXED BY archive_window WHERE page=? AND binding=? AND inWindow=1 AND removed IS NULL',
+    [page, binding]
+  );
+  for (const { notice, published } of prior) {
+    if (members.has(notice)) continue;
+    if (reset || published < from) {
+      db.run('UPDATE archive_report SET inWindow=NULL WHERE page=? AND notice=?', [page, notice]);
+      continue;
+    }
+    db.run(
+      'UPDATE archive_report SET inWindow=0,sequence=?,revision=revision+1,membershipChanges=membershipChanges+1 WHERE page=? AND notice=?',
+      [++head.through, page, notice]
+    );
+  }
+  const additions: number[] = [];
+  for (const row of rows) {
+    if (row.inWindow === 1) continue;
+    // A burst can overflow the first published window. A previously unseen
+    // row below its checkpoint needs a fresh sequence when a slot opens.
+    if (reset || (row.inWindow === null && row.sequence > head.projectedThrough)) additions.push(row.notice);
+    else {
+      const next = db.get<{ event: string; revision: number }>(
+        `UPDATE archive_report SET inWindow=1,sequence=?,revision=revision+1,membershipChanges=membershipChanges+1,
+      event='e'||lower(hex(randomblob(16))) WHERE page=? AND notice=? RETURNING event,revision`,
+        [++head.through, page, row.notice]
+      )!;
+      Object.assign(row, next);
+    }
+  }
+  if (additions.length)
+    db.run('UPDATE archive_report SET inWindow=1 WHERE page=? AND notice IN (SELECT value FROM json_each(?))', [
+      page,
+      JSON.stringify(additions),
+    ]);
+}
 export function archive(store: Store, page: string, binding: number, languages: Language[], days: 90 | 365): Archive {
   const { db } = store;
   requireArchiveReady(store);
@@ -64,8 +126,8 @@ export function archive(store: Store, page: string, binding: number, languages: 
   check(head, 503);
   const from = (Math.floor(store.now / day) - days + 1) * day;
   const rows = db.all<Item>(
-    `SELECT a.report id,a.event,a.published,a.revision,a.sequence,n.kind,n.stale,n.translations,
-    CASE WHEN a.revision>1 THEN n.edited END corrected,e.scope keys
+    `SELECT a.report id,a.event,a.published,a.revision,a.sequence,a.notice,a.inWindow,n.kind,n.stale,n.translations,
+    CASE WHEN a.revision>a.membershipChanges+1 THEN n.edited END corrected,e.scope keys
     FROM archive_report a INDEXED BY archive_timeline
     CROSS JOIN notices n ON n.page=a.page AND n.id=a.notice
     CROSS JOIN publication_event e ON e.page=a.page AND e.binding=a.binding AND e.eventId=a.notice AND e.revision=1
@@ -74,36 +136,47 @@ export function archive(store: Store, page: string, binding: number, languages: 
     [page, binding, from, archiveLimit + 1]
   );
   const edge = rows.length > archiveLimit ? rows.pop()!.id : null;
-  const policy = JSON.stringify([languages, days]);
-  if (head.policy !== policy || head.edge !== edge) {
-    head.epoch = db.get<{ epoch: string }>(
-      'UPDATE archive_head SET policy=?,edge=?,epoch=lower(hex(randomblob(16))) WHERE page=? AND binding=? RETURNING epoch',
-      [policy, edge, page, binding]
+  const revision =
+    days === 365 ? store.config.retention?.find((p) => p.page === page && p.binding === binding)?.revision : undefined;
+  const policy = JSON.stringify([languages, days, revision]);
+  const reset = head.policy !== policy;
+
+  membership(store, page, binding, head, rows, from, reset);
+  if (reset || head.edge !== edge || head.through !== head.projectedThrough) {
+    head.epoch = db.get<Head>(
+      `UPDATE archive_head SET policy=?,edge=?,through=?,projectedThrough=?,
+      epoch=CASE WHEN ? THEN lower(hex(randomblob(16))) ELSE epoch END WHERE page=? AND binding=? RETURNING epoch`,
+      [policy, edge, head.through, head.through, Number(reset), page, binding]
     )!.epoch;
   }
-  const reports = rows.map(({ keys, translations, stale, sequence: _sequence, ...item }) => {
-    const values = JSON.parse(translations);
-    const withheld = JSON.parse(stale) as Language[];
-    const copy: PublicReport['translations'] = {};
-    for (const l of languages) if (values[l] && !withheld.includes(l)) copy[l] = values[l];
-    return { ...item, keys: JSON.parse(keys), translations: copy };
-  });
+  const reports = rows.map(
+    ({ keys, translations, stale, sequence: _sequence, notice: _notice, inWindow: _window, ...item }) => {
+      const values = JSON.parse(translations);
+      const withheld = JSON.parse(stale) as Language[];
+      const copy: PublicReport['translations'] = {};
+      for (const l of languages) if (values[l] && !withheld.includes(l)) copy[l] = values[l];
+      return { ...item, keys: JSON.parse(keys), translations: copy };
+    }
+  );
   const { through, epoch } = head;
   const floor = Math.max(0, through - 1024);
   const visible = new Set(reports.map((r) => r.id));
   const changes: Archive['changes'] = [];
-  for (const { sequence, report, revision, event, published, removed } of db.all<{
+  for (const { sequence, report, revision, event, published, removed, inWindow } of db.all<{
     sequence: number;
     report: string;
     revision: number;
     event: string;
     published: number;
+    inWindow: number | null;
     removed: number | null;
   }>(
-    'SELECT sequence,report,revision,event,published,removed FROM archive_report WHERE page=? AND binding=? AND sequence>? ORDER BY sequence LIMIT 1024',
+    'SELECT sequence,report,revision,event,published,removed,inWindow FROM archive_report WHERE page=? AND binding=? AND sequence>? ORDER BY sequence LIMIT 1024',
     [page, binding, floor]
   )) {
     if (removed !== null) changes.push({ sequence, report, revision, action: 'remove' });
+    else if (inWindow === 0 && edge && published >= from)
+      changes.push({ sequence, report, revision, action: 'remove', evicted: true });
     else if (visible.has(report))
       changes.push({ sequence, report, revision, event, published, action: revision === 1 ? 'publish' : 'correct' });
   }

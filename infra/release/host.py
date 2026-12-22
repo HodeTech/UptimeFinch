@@ -18,7 +18,7 @@ files = {
     "uptimefinch.caddy": Path("/etc/uptimefinch/uptimefinch.caddy"),
     approved_name: Path("/etc/uptimefinch/sites/approved.caddy"),
     "uf-activate": Path("/usr/local/sbin/uf-activate"),
-    **{name: release / name for name in ("REVISION", "SCHEMA", "SHA256SUMS")},
+    **{name: release / name for name in ("REVISION", "SCHEMA", "JOURNAL", "SHA256SUMS")},
 }
 for name in ("admit.py", "archive.py", "check-admin.py", "provision.py", "snapshot.py",
              "recover.py", "host.py", "checkpoint.sh", "gate.sh", "backup.sh", "metrics.sh", "sudoers"):
@@ -30,7 +30,7 @@ for name in ("uf-withdrawal.service", "uf-reader.service", "uf-writer.service", 
 host = Path("host")
 database = Path("platform.sqlite")
 manifest = host / "inventory.json"
-inventory_version = 2
+inventory_version = 3
 
 
 def digest(path):
@@ -38,6 +38,31 @@ def digest(path):
         raise ValueError("Expected a regular host file")
     with path.open("rb") as src:
         return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def verify_bundle(root):
+    # Compare the entire installed tree to the inventory-pinned manifest.
+    # Reject links before following subdirectories or opening executable files.
+    lines = []
+    required = {"validate.mjs", "writer.mjs", "reader.mjs", "withdrawal.mjs", "REVISION", "SCHEMA", "JOURNAL"}
+    for base, dirs, names in os.walk(root, onerror=raise_io):
+        directory = Path(base)
+        for folder in dirs:
+            if (directory / folder).is_symlink():
+                raise ValueError("Unexpected link in release")
+        for name in names:
+            path = directory / name
+            relative = path.relative_to(root).as_posix()
+            if relative == "SHA256SUMS":
+                continue
+            required.discard(relative)
+            lines.append(digest(path) + "  " + relative)
+    if required or sorted(lines) != (root / "SHA256SUMS").read_text().splitlines():
+        raise ValueError("Installed release differs from the trusted manifest")
+
+
+def raise_io(error):
+    raise error
 
 
 if sys.argv[1:] == ["capture"]:
@@ -69,6 +94,8 @@ if sys.argv[1] == "verify":
     saved = json.loads(manifest.read_text())
     if saved.get("version") == 1:
         raise SystemExit("Host inventory v1 predates withdrawal. Use the trusted matching pre-upgrade recovery tools in isolation.")
+    if saved.get("version") == 2:
+        raise SystemExit("Host inventory v2 lacks the journal fingerprint. Verify in isolation with matching trusted tools.")
     if saved.get("version") != inventory_version:
         raise SystemExit("Unsupported host inventory version")
 contents = {name: digest(host / name) for name in (*files, *private)}
@@ -78,9 +105,10 @@ if sys.argv[1] == "capture":
     manifest.write_text(json.dumps(inventory, sort_keys=True))
 elif saved != inventory:
     raise ValueError("Host recovery inventory mismatch")
-for name in ("REVISION", "SCHEMA", "SHA256SUMS"):
+for name in ("REVISION", "SCHEMA", "JOURNAL", "SHA256SUMS"):
     if contents[name] != digest(release / name):
         raise ValueError("Install the trusted release matching the backup before validation")
+verify_bundle(release)
 with (host / "hosts.json").open("rb") as approved:
     generated = subprocess.check_output([sys.executable, "-I", lib / "admit.py"], stdin=approved)
 if generated != (host / approved_name).read_bytes():

@@ -28,7 +28,7 @@ function cursors(s: Published, locale: Language, now: number) {
       number,
     ];
     if (sequence < floor || sequence > through || (expiry !== 0 && now >= expiry)) return;
-    if (snapshot ? sequence !== through || offset < 0 || offset > reports.length : offset !== -1) return;
+    if (snapshot ? offset < 0 || offset > 512 : offset !== -1) return;
     return { sequence, offset };
   }
   return { encode, decode };
@@ -55,12 +55,24 @@ function firstAfter(changes: PublicChange[], sequence: number) {
   return low;
 }
 
+// While the client pages a snapshot, new publications may push a suffix
+// out of the count window. Keep the pinned order, excluding newer entries.
+// Replacements and withdrawals can alter the prefix and require a reset.
+function pinned(s: Published, sequence: number) {
+  const { changes, through, reports } = s.data;
+  if (through === sequence) return reports;
+  const later = changes.slice(firstAfter(changes, sequence));
+  if (!later.length || later.some((c) => c.action !== 'publish' && !c.evicted)) return;
+  const added = new Set(later.map((c) => c.report));
+  return reports.filter((r) => !added.has(r.id));
+}
+
 export function updates(s: Published, locale: Language, now: number, limit: number, query: URLSearchParams) {
   const { reports, through, changes } = s.data;
   const token = cursors(s, locale, now);
   const header = { version: '1.0', locale, through };
-  const snapshot = (position: number) =>
-    '/v1/updates?lang=' + locale + '&limit=' + limit + '&snapshot=' + token.encode(through, position);
+  const snapshot = (position: number, sequence = through) =>
+    '/v1/updates?lang=' + locale + '&limit=' + limit + '&snapshot=' + token.encode(sequence, position);
   const after = query.get('after');
   const replacement = query.get('snapshot');
   const value = after ?? replacement;
@@ -69,13 +81,17 @@ export function updates(s: Published, locale: Language, now: number, limit: numb
   if (reports.some((r) => !r.translations[locale]?.trim())) return 503 as const;
   if (!cursor) return { ...header, snapshot: snapshot(0), next: token.encode(through) };
   if (replacement !== null) {
-    const start = cursor.offset;
-    const more = start + limit < reports.length;
+    const { offset: start, sequence } = cursor;
+    const rows = pinned(s, sequence);
+    if (!rows) return 410 as const;
+    const more = start + limit < rows.length;
     return {
       ...header,
-      reports: reports.slice(start, start + limit).map((r) => reference(r, locale)),
+      through: sequence,
+      reports: rows.slice(start, start + limit).map((r) => reference(r, locale)),
       more,
-      ...(more ? { snapshot: snapshot(start + limit) } : {}),
+      ...(more ? { snapshot: snapshot(start + limit, sequence) } : {}),
+      ...(!more && sequence !== through ? { catchUp: true } : {}),
     };
   }
   const active = new Map(reports.map((r) => [r.id, r]));

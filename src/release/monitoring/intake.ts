@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { validateObservationV1, type ValidatedObservationV1 } from '../../domain/contracts.ts';
+import { ContractError, validateObservationV1, type ValidatedObservationV1 } from '../../domain/contracts.ts';
 import { observedCutoff, revisedCutoff } from '../../domain/m1/slot.ts';
 import { MINUTE_MS } from '../../domain/time.ts';
 import { safeEqualText, sha256Hex } from '../../lib/crypto.ts';
@@ -63,10 +63,50 @@ function charge(store: Store, grant: MachineGrant, replay: boolean) {
   });
 }
 
+function clockHold(): never {
+  throw new AppError(503, 'unavailable', 'Receipt clock behind evaluation', { retryAfterSeconds: 5 });
+}
+
+function registrationFor(store: Store, grant: MachineGrant, event: ValidatedObservationV1) {
+  const { page, binding, producer } = grant;
+  const row = registrations(store, page, binding, event.startAt).find((r) => r.source.series === event.series);
+  if (!row) denied();
+  const source = row.source;
+  if (
+    event.kind !== source.kind ||
+    (source.kind === 'traffic'
+      ? source.region !== event.region || source.producer !== producer
+      : event.region === 'all' || source.producers[event.region] !== producer)
+  )
+    denied();
+  if (row.map !== event.map || row.release !== event.release) throw new AppError(422, 'map', 'Unknown map or release');
+  if (!currentTarget(store, row, event.startAt)) denied();
+  return row;
+}
+
+function checkRevision(store: Store, grant: MachineGrant, event: ValidatedObservationV1, now: number) {
+  const { page, binding, producer } = grant;
+  const { db } = store;
+  const slot = [page, binding, event.series, event.region, event.startAt];
+  const lookup =
+    'SELECT producer,event,received FROM observation WHERE page=? AND binding=? AND series=? AND region=? AND slot=? AND revision=?';
+  if (db.get(lookup, [...slot, event.revision])) conflict();
+  if (event.revision > 1) {
+    const previous = db.get<{ producer: string; event: string; received: number }>(lookup, [
+      ...slot,
+      event.revision - 1,
+    ]);
+    if (previous?.producer !== producer || event.replaces !== previous.event)
+      throw new AppError(409, 'predecessor', 'Missing predecessor');
+    if (previous.received > now) clockHold();
+  }
+}
+
 function commit(store: Store, grant: MachineGrant, event: ValidatedObservationV1) {
   const { page, binding, producer } = grant;
   const { db, now } = store;
-  if (!active(grant, now) || event.producer !== producer || !grant.series.includes(event.series)) denied();
+  if (!active(grant, now)) throw new AppError(401, 'auth', 'Expired producer credential');
+  if (event.producer !== producer || !grant.series.includes(event.series)) denied();
   const id = [page, binding, producer, event.id];
   const body = JSON.stringify(event);
   const digest = sha256Hex(body);
@@ -80,27 +120,15 @@ function commit(store: Store, grant: MachineGrant, event: ValidatedObservationV1
   }
   if (event.observedAt > now + 5000) throw new AppError(422, 'invalid', 'Invalid observation time');
   if (now > revisedCutoff(event.startAt)) throw new AppError(422, 'expired', 'Expired slot');
-  const row = registrations(store, page, binding, event.startAt).find((r) => r.source.series === event.series);
-  if (!row) denied();
-  const source = row.source;
+  // A wall-clock correction cannot reopen a sealed decision or rewind a
+  // replacement chain. Allow the exact duplicate path above throughout.
   if (
-    event.kind !== source.kind ||
-    (source.kind === 'traffic'
-      ? source.region !== event.region || source.producer !== producer
-      : event.region === 'all' || source.producers[event.region] !== producer)
+    now <= observedCutoff(event.startAt) &&
+    db.get('SELECT 1 FROM m1_cursor WHERE page=? AND binding=? AND watermark>?', [page, binding, event.startAt])
   )
-    denied();
-  if (row.map !== event.map || row.release !== event.release) throw new AppError(422, 'map', 'Unknown map or release');
-  if (!currentTarget(store, row, event.startAt)) denied();
-  const slot = [page, binding, event.series, event.region, event.startAt];
-  const lookup =
-    'SELECT producer,event FROM observation WHERE page=? AND binding=? AND series=? AND region=? AND slot=? AND revision=?';
-  if (db.get(lookup, [...slot, event.revision])) conflict();
-  if (event.revision > 1) {
-    const previous = db.get<{ producer: string; event: string }>(lookup, [...slot, event.revision - 1]);
-    if (!previous || previous.producer !== producer || event.replaces !== previous.event)
-      throw new AppError(409, 'predecessor', 'Missing predecessor');
-  }
+    clockHold();
+  const row = registrationFor(store, grant, event);
+  checkRevision(store, grant, event, now);
   if (
     prior &&
     !db.run(
@@ -149,14 +177,14 @@ export function observations(store: Store): Hono {
   app.post('/v1/observations', async (c) => {
     const host = (c.req.header('host') ?? new URL(c.req.url).host).toLowerCase();
     if (host !== audience && host !== audience + ':443') throw new AppError(404, 'missing', 'Invalid receiver');
-    if (
-      c.req.header('origin') !== undefined ||
-      c.req.header('cookie') !== undefined ||
-      c.req.header('sec-fetch-site') !== undefined
-    )
-      denied();
     let principal: MachineGrant | undefined;
     try {
+      if (
+        c.req.header('origin') !== undefined ||
+        c.req.header('cookie') !== undefined ||
+        c.req.header('sec-fetch-site') !== undefined
+      )
+        denied();
       principal = authenticate(store, c);
       let event: ValidatedObservationV1;
       try {
@@ -182,7 +210,7 @@ export function observations(store: Store): Hono {
       });
       return c.json({ id: event.id, state }, state === 'stored' ? 202 : 200);
     } catch (error) {
-      const code = error instanceof AppError ? error.code : 'invalid';
+      const code = error instanceof AppError || error instanceof ContractError ? error.code : 'unavailable';
       audit(store, principal, 'observation_denied', code);
       throw error;
     }

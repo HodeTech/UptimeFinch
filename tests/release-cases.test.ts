@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { seedMonitor } from './support/monitors.ts';
 import { release } from './support/release.ts';
 import { arrangement, traffic, load, bucket } from './release-evaluate-fixture.ts';
 import { alertWork } from '../src/release/monitoring/cases.ts';
@@ -189,4 +190,106 @@ test('an interrupted duty worker issues each overdue checkpoint once without mov
     [30, 60, 90].map((minutes) => 'escalate-' + (opened + minutes * minute))
   );
   assert.ok(store.db.get('SELECT 1 FROM investigation WHERE checkpoint=?', [opened + 120 * minute]));
+});
+
+test('case closure on retirement, transfer or rebind records scope loss without recovery or escalation', async (t) => {
+  for (const change of [
+    'UPDATE source_registration SET ends=starts+60000',
+    'UPDATE service SET retiredAt=1',
+    "UPDATE pages SET proof='new'",
+    'UPDATE platforms SET until=1',
+    'UPDATE source_registration SET suspended=1',
+  ]) {
+    const { store, sample, advance } = await rehearsal(t);
+    sample('down');
+    store.db.run(change);
+    advance(90 * minute);
+    assert.equal(alertWork(store), 'idle');
+    assert.ok(
+      store.db.get(
+        "SELECT 1 FROM investigation WHERE state='closed' AND disposition='scope-ended' AND closed IS NOT NULL AND escalated IS NULL"
+      )
+    );
+    assert.equal(store.db.get('SELECT 1 FROM staff_signal WHERE held=0'), undefined);
+    assert.equal(store.db.get('SELECT 1 FROM notices'), undefined);
+  }
+});
+
+test('unchanged evidence survives clean minutes and the inclusive 30-minute dismissal window', async (t) => {
+  for (const extra of [0, 1]) {
+    const { staff, sample, db, advance, signIn } = await rehearsal(t);
+    const dismissal = { reference: 'false-alert-evidence' };
+    sample('down');
+    assert.equal((await staff.post('/cases', command(1, 'dismiss', dismissal))).status, 303);
+    sample('operational');
+    const pending = await (await staff.get('/cases?id=1')).text();
+    assert.match(pending, /Pending second review.*Bo.*false-alert-evidence/u);
+    assert.doesNotMatch(pending, /value="dismiss"/u);
+    assert.ok(db.get("SELECT 1 FROM staff_signal WHERE reason='review-1'"));
+    advance(29 * minute + extra);
+    const fresh = await signIn('admin', 'alice@one.test');
+    assert.equal((await fresh.post('/cases', command(2, 'dismiss', dismissal))).status, 303);
+    assert.equal(!!db.get("SELECT 1 FROM investigation WHERE disposition='dismissed'"), extra === 0);
+  }
+});
+
+test('coordinate related cases in one binding without altering measurements, collapsing cases or creating chains', async (t) => {
+  const { sample, staff, db } = await rehearsal(t);
+  sample('down');
+  sample('unknown');
+  sample('unknown');
+  const before = db.all('SELECT * FROM m1_day');
+  assert.match(await (await staff.get('/cases?id=1')).text(), /Coordinating case/u);
+  const link = command(1, 'link', { reference: '2-1' });
+  for (const reference of ['1-1', '2-2', '3-1']) {
+    assert.equal((await staff.post('/cases', { ...link, reference })).status, 409);
+  }
+  assert.equal((await staff.post('/cases', link)).status, 303);
+  assert.equal((await staff.post('/cases', link)).status, 303);
+  assert.equal(
+    (await staff.post('/cases', { ...link, id: '2', operation: 'second-link-attempt', reference: '1-1' })).status,
+    409
+  );
+  assert.match(await (await staff.get('/cases?id=2')).text(), /Linked cases.*#1 \/ 1/u);
+  assert.equal(db.all('SELECT 1 FROM investigation WHERE closed IS NULL').length, 2);
+  assert.equal(db.all('SELECT 1 FROM case_link').length, 1);
+  assert.deepEqual(db.all('SELECT * FROM m1_day'), before);
+});
+
+test('case commands check CSRF, origin and rolling actor limit, normalize retries and preserve input', async (t) => {
+  const { staff, second, sample, request, db, store, advance } = await rehearsal(t);
+  sample('down');
+  const draft = command(1, 'draft', { draft: '  Kayıt  ' });
+  assert.equal((await staff.post('/cases', { ...draft, csrf: 'bad' })).status, 403);
+  assert.equal(
+    (await request('admin', '/cases', { ...draft, csrf: staff.csrf }, staff.token, { origin: 'https://other.test' }))
+      .status,
+    403
+  );
+  assert.equal((await staff.post('/cases', draft)).status, 303);
+  assert.equal((await staff.post('/cases', { ...draft, draft: 'Kayıt' })).status, 303);
+  const invalid = await staff.post('/cases', command(2, 'dismiss', { reference: 'bad-reference' }));
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /name="reference" value="bad-reference".*aria-describedby="case-error"/u);
+  db.run(
+    "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<117) INSERT INTO monitoring_attempt SELECT ?,'cases',? FROM n",
+    [staff.principal, store.now]
+  );
+  assert.equal((await staff.post('/cases', draft)).status, 429);
+  assert.equal((await second.post('/cases', command(2, 'acknowledged'))).status, 303);
+  advance(minute);
+  assert.equal((await staff.post('/cases', draft)).status, 303);
+});
+
+test('a coordinator on a second binding cannot be selected even by a responder assigned to both pages', async (t) => {
+  const { store, staff, sample, start, run, principal, db } = await rehearsal(t);
+  const second = seedMonitor(store, principal, { page: 'other', domain: 'example.org' });
+  store.person('bo@two.test')!.monitorDomains!.push('example.org');
+  const row = second.register(traffic());
+  load(store, [bucket(row, start, 0, 20)]);
+  sample('down');
+  run(start + 120001);
+  assert.equal((await staff.get('/cases?id=2')).status, 200);
+  assert.equal((await staff.post('/cases', command(1, 'link', { reference: '2-1' }))).status, 409);
+  assert.equal(db.get('SELECT 1 FROM case_link'), undefined);
 });

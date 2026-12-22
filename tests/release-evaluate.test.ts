@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { day, minute } from '../src/release/core.ts';
 import {
+  startMonitoring,
   cleanHistory,
   dailyHistory,
   dirtySlot,
@@ -270,4 +271,99 @@ test('a large late chain keeps the original decision and applies its winner once
   assert.equal(totals(a.key).revision, 2);
   assert.equal(totals(a.key).correction, start + 121999);
   validateEvaluation(db.raw);
+});
+
+test('stopped cursor preserves unsealed receipts and a new activation can preempt a future reservation', async (t) => {
+  const { store, db, start, page, binding, register, run, totals } = await arrangement(t);
+  const row = register(traffic());
+  load(store, [bucket(row, start, 20)]);
+  // The production page reactivation trigger gives a new binding. Exercise a
+  // stopped same-binding partition independently of that ownership event.
+  db.run('UPDATE m1_cursor SET due=NULL');
+  startMonitoring(store, page, binding, start + 8 * minute);
+  assert.equal(run(start + 120001), 'observed');
+  assert.equal(totals(row.key).H, 1);
+  assert.equal(db.get('SELECT 1 FROM m1_dirty'), undefined);
+  db.run('UPDATE m1_cursor SET nextSlot=?,due=?', [start + 8 * minute, start + 10 * minute + 1]);
+  startMonitoring(store, page, binding, start + 2 * minute);
+  assert.equal(db.get<{ nextSlot: number }>('SELECT nextSlot FROM m1_cursor')!.nextSlot, start + 2 * minute);
+  validateEvaluation(db.raw);
+});
+
+test('suspension and expired contracts do not create replay alerts or pin old unsealed slots', async (t) => {
+  for (const shutdown of ['UPDATE source_registration SET suspended=1', 'UPDATE platforms SET until=1']) {
+    const { store, db, start, register, run, advance } = await arrangement(t);
+    const row = register(traffic());
+    load(store, [bucket(row, start, 0, 20)]);
+    db.run(shutdown);
+    run(start + 6 * minute);
+    for (const table of ['m1_slot', 'm1_minute', 'm1_day', 'staff_signal', 'investigation'])
+      assert.equal(db.get('SELECT 1 FROM ' + table), undefined);
+    advance(7 * day);
+    cleanHistory(store);
+    assert.equal(db.get('SELECT 1 FROM m1_cursor WHERE due IS NOT NULL'), undefined);
+    assert.equal(db.get('SELECT 1 FROM m1_dirty'), undefined);
+    validateEvaluation(db.raw);
+  }
+});
+
+test('revised correction clocks follow dependency and page, including a leap day', async (t) => {
+  const start = Date.UTC(2024, 1, 29, 23, 59);
+  const { store, db, register, run, keys, page, binding } = await arrangement(t, undefined, start);
+  const entry = register(traffic('entry'));
+  const child = register(traffic('child'), { key: keys[1], dependsOn: [entry.key] });
+  load(store, [bucket(entry, start, 0, 20, 121000), bucket(child, start, 20)]);
+  run(start + 121000);
+  for (const key of [entry.key, child.key, 'page']) {
+    const month = monthHistory(store, page, binding, key, Date.UTC(2024, 1, 1));
+    assert.equal(month.correction, start + 121000);
+    assert.equal(month.D, 1);
+    assert.equal(monthHistory(store, page, binding, key, Date.UTC(2024, 2, 1)).E, 0);
+  }
+  validateEvaluation(db.raw);
+});
+
+test('a pending correction allows only its last committed revised edition in the checkpoint', async (t) => {
+  const { store, db, register, start, run } = await arrangement(t);
+  const row = register(traffic());
+  load(store, [bucket(row, start, 20)]);
+  run(start + 120001);
+  load(store, [bucket(row, start, 0, 20, 120002, 2)]);
+  validateEvaluation(db.raw);
+  db.run("UPDATE m1_minute SET raw=json_set(raw,'$.ownState','degraded') WHERE key=? AND edition='revised'", [row.key]);
+  assert.throws(() => validateEvaluation(db.raw));
+});
+
+test('partial compaction preserves lower bounds from retained traffic evidence', async (t) => {
+  const { store, db, register, start, run } = await arrangement(t);
+  const row = register(traffic());
+  load(store, [bucket(row, start, 20), bucket(row, start + minute, 20)]);
+  run(start + 180001);
+  db.run('DELETE FROM m1_slot WHERE slot=?', [start]);
+  validateEvaluation(db.raw);
+  db.run("UPDATE m1_day SET attempts=1,ok=1 WHERE key=? AND edition='revised'", [row.key]);
+  assert.throws(() => validateEvaluation(db.raw));
+});
+
+test('resuming a suspended partition clears every unsealed receipt before the next activation', async (t) => {
+  const { store, db, register, start, run } = await arrangement(t);
+  const row = register(traffic());
+  load(store, [bucket(row, start, 0, 20), bucket(row, start + minute, 0, 20)]);
+  db.run('UPDATE source_registration SET suspended=1');
+  db.run('UPDATE m1_cursor SET due=NULL');
+  register(traffic('new'), { from: start + 3 * minute });
+  run(start + 5 * minute + 1);
+  assert.equal(db.get('SELECT 1 FROM m1_dirty'), undefined);
+  assert.equal(db.get('SELECT 1 FROM investigation'), undefined);
+  validateEvaluation(db.raw);
+});
+
+test('runner warnings are unique within a region, key, binding and slot', async (t) => {
+  const { db, register, start, run } = await arrangement(t);
+  register(gateway);
+  run(start + 120001);
+  const repeat =
+    'INSERT INTO staff_signal(page,binding,key,generation,reason,opened,due,slot) SELECT page,binding,key,generation,reason,opened,due,slot FROM staff_signal WHERE 1 ON CONFLICT DO NOTHING';
+  assert.equal(db.run(repeat).changes, 0);
+  assert.equal(db.all('SELECT * FROM staff_signal').length, 2);
 });

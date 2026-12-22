@@ -3,7 +3,7 @@ import { day, minute, type Store } from '../core.ts';
 import { services } from '../identity.ts';
 import { dailyHistory, liveDisplay, type Daily } from '../monitoring/history.ts';
 import { registrations } from '../monitoring/sources-policy.ts';
-import { active } from '../monitoring/intake-grants.ts';
+import { voteGrants } from '../monitoring/intake-grants.ts';
 import type { Language } from '../public.ts';
 import { archive } from './archive.ts';
 import type { ReaderData, HistoryDay, PublicLive } from './types.ts';
@@ -20,13 +20,18 @@ export function windowDays(store: Store, page: string, binding: number, plan: Pl
 
 function summarize(row: Daily, pending: Set<number>, now: number): HistoryDay {
   const { key, day: date, correction, revision, D, G, U, H } = row;
-  const gap = U > 0 || row.votes < 2 * row.probes || (D + G + U + H < 1440 && date + day <= now);
-  const state = D ? 'down' : G ? 'degraded' : gap || !H ? 'unknown' : 'operational';
+  const gapCount = U;
+  const gap = gapCount > 0 || row.votes < 2 * row.probes || (D + G + U + H < 1440 && date + day <= now);
+  let state: HistoryDay['state'] = 'unknown';
+  if (D) state = 'down';
+  else if (G) state = 'degraded';
+  else if (H) state = 'operational';
   return {
     key,
     day: date,
     state,
     gap,
+    gapCount,
     correction,
     revision,
     partial: D + G + U + H < 1440,
@@ -74,8 +79,10 @@ function transitions(store: Store, page: string, binding: number, watermark: num
     [page, binding, now, end]
   ))
     consider(effective);
-  const until = new Map<string, number>();
-  for (const r of registrations(store, page, binding, slot)) {
+  const records = registrations(store, page, binding, slot);
+  const until = voteGrants(store, page, binding, slot, records);
+  for (const through of until.values()) consider(through);
+  for (const r of records) {
     consider(r.to);
     const source = r.source;
     consider(
@@ -87,28 +94,6 @@ function transitions(store: Store, page: string, binding: number, watermark: num
           t.source.targetRevision === source.targetRevision
       )?.expires
     );
-    for (const producer of source.kind === 'probe' ? [source.producers.a, source.producers.b] : [source.producer]) {
-      // Only a continuous chain of grants can keep this observed vote alive.
-      // A later grant after a gap must not resurrect it at an unrelated transition.
-      let through = now;
-      const grants =
-        config?.grants
-          .filter(
-            (g) =>
-              g.page === page &&
-              g.binding === binding &&
-              g.producer === producer &&
-              g.series.includes(source.series) &&
-              active(g, g.from)
-          )
-          .sort((a, b) => a.from - b.from) ?? [];
-      for (const g of grants) {
-        if (g.from > through) break;
-        through = Math.max(through, Math.min(g.expires, g.revoked ?? Infinity));
-      }
-      until.set(source.series + '/' + producer, through);
-      consider(through);
-    }
   }
   const prior = new Map(live.map((item) => [item.key, JSON.stringify(item)]));
   const changes = [];
@@ -160,6 +145,19 @@ export function projection(store: Store, page: string, binding: number, language
       .map((r) => r.date)
   );
   const days = dailyHistory(store, page, binding, from, 90).map((row) => summarize(row, pending, now));
+  // Retain the page rollup without republishing a former service's key or label.
+  const former = new Set(
+    db
+      .all<{ day: number }>(
+        `SELECT DISTINCT d.day FROM m1_day d
+    JOIN service s ON s.page=d.page AND s.publicKey=d.key
+    WHERE d.page=? AND d.binding=? AND d.method='M1' AND d.edition='revised'
+      AND d.day BETWEEN ? AND ? AND s.retiredAt IS NOT NULL`,
+        [page, binding, from, today]
+      )
+      .map((d) => d.day)
+  );
+  for (const row of days) if (row.key === 'page' && former.has(row.day)) row.includesRetired = true;
   const gaps = new Set(days.filter((d) => d.gap).map((d) => d.day));
   for (const row of days) if (row.key === 'page' && gaps.has(row.day)) row.gap = true;
   const pendingFrom = db.get<{ nextSlot: number }>(
@@ -197,7 +195,7 @@ export function projection(store: Store, page: string, binding: number, language
     watermark,
     pendingFrom,
     live,
-    transitions: watermark ? transitions(store, page, binding, watermark, live, now) : [],
+    transitions: watermark !== null ? transitions(store, page, binding, watermark, live, now) : [],
     days,
     archiveDays,
     feed: plan !== 'launch',

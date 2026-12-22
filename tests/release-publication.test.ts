@@ -132,8 +132,9 @@ test('explicit rename retains audience, replacement does not, interrupted file s
   store.db.run('UPDATE platforms SET until=until+100000');
   store.db.run('UPDATE pages SET verified=?', [store.now]);
   publishOne(store, dir);
-  assert.ok(store.db.get('SELECT 1 FROM pages WHERE dirty=1'));
-  publishOne(store, dir);
+  assert.ok(store.db.get('SELECT 1 FROM pages WHERE dirty=0'));
+  assert.equal(JSON.parse(readFileSync(dir + '/' + settings.host + '.json', 'utf8')).version, 4);
+  assert.equal(publishOne(store, dir), false);
   assert.equal(store.db.all('SELECT * FROM publication_receipt').length, 1);
   assert.equal(
     (

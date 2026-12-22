@@ -16,6 +16,7 @@ test('November 2026 · 43,200 finalized minutes, overlapping and disjoint losses
     start
   );
   const end = start + 30 * day;
+  store.db.run('UPDATE platforms SET until=?', [end + 2 * day]);
   const entry = register(gateway);
   const routes = ['apart', 'overlap', 'gap'].map((name, i) =>
     register(traffic(name), { key: keys[i + 1], dependsOn: [entry.key] })
@@ -42,7 +43,7 @@ test('November 2026 · 43,200 finalized minutes, overlapping and disjoint losses
       else if (n > 720) expected.get(gap.key)!.gaps++;
     }
     slide(start + (index + 9) * minute + 1);
-    load(store, batch.reverse());
+    load(store, batch.toReversed());
     assert.equal(evaluateOne(store), 'observed');
     if (index === 2160) {
       load(store, [bucket(gap, start + 720 * minute, 20, 0, day)]);

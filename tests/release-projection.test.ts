@@ -102,7 +102,8 @@ test('a midnight correction changes only the archived UTC day, checkpoint rebuil
   const corrected = snapshot();
   assert.deepEqual(corrected.data.live, original.data.live);
   assert.equal(corrected.data.days.find((r) => r.key === reg.key)?.correction, start + 121000);
-  assert.equal(corrected.data.days.find((r) => r.key === reg.key)?.state, 'unknown');
+  const revised = corrected.data.days.find((r) => r.key === reg.key)!;
+  assert.deepEqual([revised.state, revised.gap, revised.partial], ['operational', true, true]);
   assert.equal(corrected.data.through, 2);
   const response = await read('/history?lang=en&tz=Europe%2FIstanbul');
   assert.match(await response.text(), /Window B[\s\S]*Window A/u);
@@ -230,7 +231,7 @@ test('rolling read windows are shared by status and updates and isolated by clie
   const limit = readBudget(1);
   for (let at = 0; at < 40000; at += 10000) for (let n = 0; n < 30; n++) assert.equal(limit('x', 'a', at), 0);
   assert.equal(limit('x', 'a', 40000), 20);
-  assert.equal(limit('x', 'b', 40000), 60);
+  assert.equal(limit('x', 'b', 40000), 0);
   assert.equal(limit('x', 'a', 60000), 0);
 });
 
@@ -359,4 +360,112 @@ test('an aborted staging write cannot backdate a publication receipt', async (t)
   advance(30 * minute);
   publish();
   assert.equal(db.get<{ at: number }>('SELECT at FROM publication_receipt')?.at, store.now);
+});
+
+test('an interrupted generation is rebuilt on grant change and every exposed sequence keeps its first visibility', async (t) => {
+  const { store, page, db, dir, advance, start, register, run, publish, post, snapshot } = await fixture(t);
+  const source = register(gateway);
+  load(store, [vote(source, start, 'a'), vote(source, start, 'b')]);
+  run(start + 120001);
+  const interrupt = () =>
+    assert.throws(
+      () =>
+        publishOne(store, dir, () => {
+          throw new Error('post-rename');
+        }),
+      /post-rename/u
+    );
+  const first = store.now;
+  post('One');
+  interrupt();
+  assert.equal(snapshot().data.live[0]!.state, 'operational');
+  advance(61000);
+  const second = store.now;
+  post('Two');
+  interrupt();
+  db.run('DELETE FROM projection_switch WHERE page=?', [page]);
+  const fences = () =>
+    db
+      .all<{ started: number }>('SELECT started FROM publication_fence WHERE page=? ORDER BY seq', [page])
+      .map((f) => f.started);
+  assert.deepEqual(fences(), [first, second]);
+  advance(61000);
+  post('Three');
+  interrupt();
+  store.config.monitoring!.grants[0]!.revoked = store.now;
+  db.run('UPDATE pages SET retry=0');
+  publish();
+  assert.deepEqual(fences(), []);
+  assert.equal(snapshot().data.live[0]!.state, 'unknown');
+  assert.deepEqual(
+    db.all<{ at: number }>('SELECT at FROM publication_receipt WHERE page=? ORDER BY seq', [page]).map((f) => f.at),
+    [first, second, store.now]
+  );
+});
+
+test('crash between durable staging and rename cannot create a visibility fence', async (t) => {
+  const { db, dir, advance, store, post, publish, file } = await fixture(t);
+  post('Earlier');
+  publish();
+  const old = readFileSync(file);
+  advance(1000);
+  post('Unseen');
+  assert.throws(() =>
+    publishOne(store, dir, () => {
+      throw new Error('staged');
+    })
+  );
+  // Recreate the durable state just before rename: old file and marked intent.
+  writeFileSync(file, old);
+  advance(5 * minute);
+  publish();
+  assert.equal(db.get<{ at: number }>('SELECT at FROM publication_receipt WHERE seq=2')!.at, store.now);
+});
+
+test('continuous additions at the count limit allow a replacement, catchup and subsequent delta without a reset', async (t) => {
+  const { store, app, advance, publish, post, snapshot } = await fixture(t);
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const poll = () => pollUpdates(db, origin, 'tr', async (r) => app.request(r));
+  for (let n = 0; n < 512; n++) post('Update ' + n, store.now - 512 + n);
+  publish();
+  const epoch = snapshot().data.epoch;
+  for (let n = 0; n < 27; n++) {
+    const result = await poll();
+    assert.equal(result.state, 'loading');
+    advance(result.waitSeconds * 1000);
+    if (n % 6 === 0) {
+      post('New ' + n);
+      publish();
+    }
+  }
+  const ready = await poll();
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.reports.length, 512);
+  assert.deepEqual(new Set(ready.reports.map((r) => r.report)), new Set(snapshot().data.reports.map((r) => r.id)));
+  advance(30000);
+  post('Newest');
+  publish();
+  assert.equal(snapshot().data.epoch, epoch);
+  const latest = await poll();
+  assert.equal(latest.state, 'ready');
+  assert.equal(latest.reports.length, 512);
+  assert.equal(latest.through, ready.through + 2);
+  assert.ok(latest.reports.some((r) => r.report === snapshot().data.reports[0]!.id));
+});
+
+test('a page day acknowledges removed services without publishing their old labels or keys', async (t) => {
+  const { register, store, run, start, db, keys, snapshot, read, publish } = await fixture(t);
+  const a = register(gateway);
+  load(store, [vote(a, start, 'a'), vote(a, start, 'b')]);
+  run(start + 120001);
+  db.run('UPDATE service SET retiredAt=? WHERE publicKey=?', [store.now, keys[0]!]);
+  db.run("UPDATE pages SET settings=json_remove(settings,'$.services[0]'),dirty=1 WHERE id='p'");
+  publish();
+  const data = snapshot().data;
+  assert.ok(data.days.some((d) => d.key === 'page' && d.includesRetired));
+  assert.ok(!data.days.some((d) => d.key === keys[0]));
+  const page = await (await read('/history?lang=en&view=measured')).text();
+  assert.match(page, /Includes readings from services since removed/u);
+  assert.ok(!page.includes(keys[0]!));
 });

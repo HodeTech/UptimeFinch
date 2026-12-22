@@ -1,6 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { validateObservationV1, type ValidatedObservationV1 } from '../../domain/contracts.ts';
-import { observedCutoff, revisedCutoff, type SlotEvent } from '../../domain/m1/slot.ts';
+import {
+  observedCutoff,
+  revisedCutoff,
+  PROBE_MAX_DURATION_MS,
+  PROBE_START_WINDOW_MS,
+  type SlotEvent,
+} from '../../domain/m1/slot.ts';
 import { DAY_MS, MINUTE_MS, formatUtc } from '../../domain/time.ts';
 import { sha256Hex } from '../../lib/crypto.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
@@ -41,8 +47,8 @@ export const compactedSlot = `
 export function cleanIntake(store: Store) {
   const { db, now } = store;
   db.transaction(() => {
-    // Limit even the candidate set so an interrupted replay cannot cause an
-    // unbounded scan of retained raw events on every housekeeping tick.
+    // Limit writable rows after excluding retained evidence. A full page
+    // of pinned observations must not starve unrelated expired receipts.
     db.run(
       'DELETE FROM observation_attempt WHERE rowid IN (SELECT rowid FROM observation_attempt WHERE at<=? ORDER BY at LIMIT 4096)',
       [now - MINUTE_MS]
@@ -60,13 +66,44 @@ export function cleanIntake(store: Store) {
       store.event('system', 'observation_expired', scope);
     db.run(
       `DELETE FROM observation WHERE rowid IN (
-      SELECT rowid FROM observation WHERE received<? ORDER BY received LIMIT 4096) AND ${compactedSlot}`,
+      SELECT rowid FROM observation WHERE received<? AND ${compactedSlot} ORDER BY received LIMIT 4096)`,
       [now - retention]
     );
   });
 }
 
+// Verify both the historical registration and the persisted run state.
+// An active claim can be recovered before a result or interruption is recorded.
+function validateRuns(db: DatabaseSync) {
+  const invalid = db
+    .prepare(
+      `SELECT 1 FROM observer_run r LEFT JOIN source_registration s ON s.revision=r.registration
+  WHERE s.page IS NOT r.page OR s.binding IS NOT r.binding OR s.series IS NOT r.series
+    OR s.starts>r.slot OR s.ends<=r.slot OR json_extract(s.source,'$.kind') IS NOT 'probe'
+    OR json_extract(s.source,'$.producers.'||r.region) IS NOT r.producer
+    OR typeof(r.slot)<>'integer' OR r.slot<0 OR r.slot%60000<>0
+    OR typeof(r.heartbeat)<>'integer' OR r.heartbeat<0 OR r.selfTest IS NULL OR r.selfTest NOT IN (0,1)
+    OR (r.skew IS NOT NULL AND typeof(r.skew)<>'integer')
+    OR (r.started IS NOT NULL AND (typeof(r.started)<>'integer' OR r.started<r.slot OR r.started>r.slot+?
+      OR r.started<r.heartbeat OR r.selfTest<>1 OR r.skew IS NULL OR r.skew NOT BETWEEN -5000 AND 5000))
+    OR (r.result IS NULL)<>(r.duration IS NULL)
+    OR (r.duration IS NOT NULL AND (typeof(r.duration)<>'integer' OR r.duration NOT BETWEEN 0 AND ?))
+    OR CASE
+      WHEN r.reason IS NULL THEN r.started IS NULL OR coalesce(r.result,'pass') NOT IN ('pass','dns','tls','connect','timeout','response')
+      WHEN r.reason='authority' THEN r.result IS NOT NULL
+      WHEN r.reason='missed' THEN r.started IS NOT NULL OR r.result IS NOT NULL
+      WHEN r.reason='interrupted' THEN r.started IS NULL OR r.result IS NOT NULL
+      WHEN r.reason='transport' THEN r.started IS NULL OR r.result IS NOT 'runner' OR r.duration IS NOT 0
+      WHEN r.reason='self-test' THEN r.started IS NOT NULL OR r.selfTest<>0 OR coalesce(r.result,'runner')<>'runner' OR coalesce(r.duration,0)<>0
+      WHEN r.reason='clock' THEN r.started IS NOT NULL OR r.selfTest<>1 OR r.skew BETWEEN -5000 AND 5000 OR coalesce(r.result,'runner')<>'runner' OR coalesce(r.duration,0)<>0
+      ELSE 1 END LIMIT 1`
+    )
+    .get(PROBE_START_WINDOW_MS, PROBE_MAX_DURATION_MS);
+  if (invalid) throw new Error('Invalid observer run');
+}
+
 export function validateIntake(db: DatabaseSync) {
+  validateRuns(db);
   const broken = db
     .prepare(
       `SELECT 1 FROM observation o LEFT JOIN observation prior
@@ -117,6 +154,12 @@ export function validateIntake(db: DatabaseSync) {
     )
       throw new Error('Invalid observation receipt');
   }
+  validateQueue(db);
+}
+
+function validateQueue(db: DatabaseSync) {
+  if (db.prepare('SELECT 1 FROM observation_queue GROUP BY page,binding HAVING count(*)>1800 LIMIT 1').get())
+    throw new Error('Observation queue over capacity');
   for (const row of db.prepare('SELECT * FROM observation_queue').iterate()) {
     const event = validateObservationV1(parseStrictJson(String(row.body), 8192));
     if (
@@ -127,6 +170,11 @@ export function validateIntake(db: DatabaseSync) {
       row.predecessor !== (event.replaces ?? null) ||
       row.revision !== event.revision ||
       row.lane !== (event.kind === 'probe' ? event.region : 'traffic') ||
+      !Number.isSafeInteger(row.attempts) ||
+      Number(row.attempts) < 0 ||
+      !Number.isSafeInteger(row.due) ||
+      !Number.isSafeInteger(row.expires) ||
+      Number(row.expires) <= event.observedAt ||
       Number(row.expires) > event.observedAt + 15 * MINUTE_MS
     )
       throw new Error('Invalid observation queue');

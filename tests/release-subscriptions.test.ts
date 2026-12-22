@@ -259,6 +259,7 @@ async function publish(env: Env, page = 'a', extra: Record<string, string> = {})
     operation: randomToken(18),
     claim: identity(env.store, page).alias,
     notify: 'on',
+    ...(extra.action === 'correct' ? { confirm_fr: 'on', confirm_es: 'on', confirm_de: 'on' } : {}),
     ...extra,
   };
   if (extra.notify === '') Reflect.deleteProperty(update, 'notify');

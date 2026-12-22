@@ -31,6 +31,8 @@ export interface MachineGrant {
   audience: 'ingest.uptimefinch.com';
 }
 export interface MonitoringSettings {
+  // Reserved independent bulletin origins, including those outside the public host list.
+  bulletinHosts?: string[];
   targets: TargetPolicy[];
   grants: MachineGrant[];
   regions?: Partial<Record<'a' | 'b', import('./observer.ts').SyntheticRegion>>;

@@ -2,7 +2,7 @@ import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
 import { advanceTranslation, editorialNotice, editorialPage, translatedArchive } from './reader-data/archive-editor.ts';
 import { windowDays } from './reader-data/projection.ts';
-import { withdrawReport } from './reader-data/archive-restrictions.ts';
+import { requireArchiveReady, withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
@@ -112,8 +112,8 @@ function messageFields(c: Context, s: Setup, n?: Notice, draft?: Draft) {
   const tr = t(c);
   const block = (l: keyof typeof languages, required: boolean) =>
     `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
-    (n?.stale?.includes(l)
-      ? `<label><input type="checkbox" name="confirm_${l}"${checked(draft, 'confirm_' + l)}> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
+    (n && (n.stale?.includes(l) || (required && l !== s.primary))
+      ? `<label><input type="checkbox" name="confirm_${l}"${checked(draft, 'confirm_' + l)}${invalid(draft, 'confirm_' + l)}> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
       : '');
   return (
     s.languages.map((l) => block(l, true)).join('') +
@@ -193,7 +193,7 @@ function updateForm(
   }
   fields += messageFields(c, s, n, draft);
   if (archiveOnly)
-    fields += `<p>${tr('Corrections to archived updates appear in history only.', 'Arşivlenmiş duyurulardaki düzeltmeler yalnızca geçmişte görünür.')}</p>`;
+    fields += `<p>${tr('This correction will only be visible if the update is within the public history window and report limit.', 'Bu düzeltme yalnızca duyuru herkese açık geçmişin süre ve kayıt sınırları içindeyse görünür.')}</p>`;
   else if (n?.kind !== 'notice') fields += audience(c, enabled, !!n, draft);
   fields += n
     ? draftButton(c, draft, 'correct', tr('Update publication', 'Yayını güncelle'))
@@ -206,8 +206,8 @@ function withdrawalForm(c: Context, user: Actor, r: PageRecord, claim: string, n
     command(r, claim) +
     hidden('notice', n.id) +
     `<p>${tr('This permanently removes the message and its translations from the page and archive. Previously delivered messages cannot be recalled.', 'Bu işlem duyuruyu ve çevirilerini sayfadan ve arşivden kalıcı olarak kaldırır. Önceden teslim edilen iletiler geri alınamaz.')}</p>` +
-    button(tr('Withdraw permanently', 'Kalıcı olarak kaldır'), 'withdraw', true);
-  return `<details><summary>${tr('Withdraw this update', 'Bu duyuruyu kaldır')}</summary>${form(c, '/manage', details, user)}</details>`;
+    button(tr('Withdraw permanently', 'Kalıcı olarak kaldır') + ' · ' + n.id, 'withdraw', true);
+  return `<details><summary>${tr('Withdraw this update', 'Bu duyuruyu kaldır')} · ${esc(n.service)} · ${n.id}</summary>${form(c, '/manage', details, user)}</details>`;
 }
 function timeline(
   c: Context,
@@ -218,7 +218,8 @@ function timeline(
   recent: Set<number>,
   user: Actor,
   write: boolean,
-  enabled: boolean
+  enabled: boolean,
+  canWithdraw: boolean
 ) {
   const tr = t(c),
     names = updateNames(c);
@@ -237,9 +238,9 @@ function timeline(
                   .map((k) => k.toUpperCase())
                   .join(
                     ' · '
-                  )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>${withdrawalForm(c, user, r, claim, n)}`
+                  )}</summary>${updateForm(c, user, r, s, claim, enabled, n, undefined, !recent.has(n.id))}</details>`
               : ''
-          }</section>`
+          }${canWithdraw ? withdrawalForm(c, user, r, claim, n) : ''}</section>`
       )
       .join('') +
     '</div></div>'
@@ -329,6 +330,27 @@ function noticeTranslations(f: URLSearchParams, settings: Setup) {
   return values;
 }
 
+// Keep an incomplete correction private until each enabled translation
+// is updated or explicitly reviewed. Hidden copies may be reviewed later.
+function reviewTranslations(
+  f: URLSearchParams,
+  settings: Setup,
+  prior: Notice,
+  values: Notice['translations'],
+  correction: boolean
+) {
+  const stale = new Set(prior.stale ?? []);
+  for (const l of locales) {
+    const enabled = settings.languages.includes(l);
+    const priorText = prior.translations[l];
+    if (!enabled && !f.has('text_' + l) && priorText) values[l] = priorText;
+    if (!values[l] || values[l] !== priorText || field(f, 'confirm_' + l) === 'on') stale.delete(l);
+    else if (correction) stale.add(l);
+    if (enabled && stale.has(l)) reject('confirm_' + l);
+  }
+  return stale;
+}
+
 function saveNotice(
   store: Store,
   actor: string,
@@ -351,13 +373,7 @@ function saveNotice(
     if (notify && (!correction || prior.kind === 'notice')) reject('notify');
     if (correction) approvePublication(store, id, prior.id, actor, notify);
     else if (changed) advanceTranslation(store, id, prior.id);
-    const stale = new Set(prior.stale ?? []);
-    for (const l of locales) {
-      const priorText = prior.translations[l];
-      if (!settings.languages.includes(l) && !f.has('text_' + l) && priorText) values[l] = priorText;
-      if (!values[l] || values[l] !== priorText || field(f, 'confirm_' + l) === 'on') stale.delete(l);
-      else if (changed && !settings.languages.includes(l)) stale.add(l);
-    }
+    const stale = reviewTranslations(f, settings, prior, values, correction);
     db.run('UPDATE notices SET translations=?,stale=?,edited=? WHERE page=? AND id=?', [
       JSON.stringify(values),
       JSON.stringify([...stale]),
@@ -579,6 +595,14 @@ function feedback(c: Context, action: string, status: number, key?: string): [st
       ),
       key,
     ];
+  if (key?.startsWith('confirm_'))
+    return [
+      tr(
+        'Update this translation or confirm that it still matches the corrected primary text.',
+        'Bu çeviriyi güncelleyin veya düzeltilen ana metinle hâlâ uyumlu olduğunu onaylayın.'
+      ),
+      key,
+    ];
   if (key?.startsWith('text_'))
     return [
       languages[key.slice(5) as keyof typeof languages] +
@@ -604,7 +628,7 @@ function manageDraft(
   const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
   const update = action === 'correct' || action === 'publish' || action === 'withdraw';
   check(contract && (role === 'owner' || (update && role === 'editor')), 403);
-  check(action === 'remove' || (contract.until > store.now && authorized(store, r)), 403);
+  check(action === 'remove' || action === 'withdraw' || (contract.until > store.now && authorized(store, r)), 403);
   const tr = t(c);
   const comparing = status === 200;
   // Only an explicit comparison may prepare a fresh revision. It never publishes.
@@ -766,15 +790,27 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
           new Set(current.map((n) => n.id)),
           user,
           live && role !== 'viewer',
-          enabled
+          enabled,
+          role === 'owner' || role === 'editor'
         );
+        const withdrawn = c.req.query('withdrawn');
+        if (
+          withdrawn &&
+          /^[1-9]\d{0,15}$/u.test(withdrawn) &&
+          db.get(
+            'SELECT 1 FROM archive_report a JOIN page_identity i USING(page,binding) WHERE page=? AND notice=? AND removed IS NOT NULL',
+            [r.id, withdrawn]
+          )
+        )
+          content =
+            '<p role="status">' + tr('Update withdrawn', 'Duyuru kaldırıldı') + ' · ' + withdrawn + '</p>' + content;
         if (before || next)
           content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
           ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
           ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
         if (live && role !== 'viewer') {
-          content += statusReadiness(lang(c), s.languages, current);
-          if (contract.plan !== 'launch') content += pollingExample(lang(c));
+          const help = contract.plan === 'launch' ? '' : pollingExample(lang(c));
+          content = statusReadiness(lang(c), s.languages, current) + help + content;
         }
       }
     }
@@ -796,16 +832,17 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       const tab = db.transaction(() => {
         const { r, role, contract, settings } = getPage(store, id, user);
         check(contract && role !== 'viewer', 403);
-        check((contract.until > store.now && authorized(store, r)) || action === 'remove', 403);
+        check(
+          (contract.until > store.now && authorized(store, r)) || action === 'remove' || action === 'withdraw',
+          403
+        );
+        if (['publish', 'correct', 'withdraw', 'settings', 'rename'].includes(action)) requireArchiveReady(store);
         const claim = identity(store, id).alias;
         if (action === 'withdraw') {
           const allowed = ['id', 'version', 'csrf', 'action', 'claim', 'operation', 'notice'];
           check(role === 'owner' || role === 'editor', 403);
           check(f.size === allowed.length && allowed.every((key) => f.getAll(key).length === 1), 400);
-          check(
-            /^[1-9][0-9]{0,15}$/u.test(field(f, 'notice')) && Number.isSafeInteger(Number(field(f, 'notice'))),
-            400
-          );
+          check(/^[1-9]\d{0,15}$/u.test(field(f, 'notice')) && Number.isSafeInteger(Number(field(f, 'notice'))), 400);
         }
         if (action === 'rename') check(role === 'owner', 403);
         if (action === 'rename' || f.has('claim') || f.has('notify')) check(field(f, 'claim') === claim, 409);
@@ -864,7 +901,8 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         touch(store, id, user, action);
         return target;
       });
-      return c.redirect(url(c, '/page?id=' + id + '&tab=' + tab), 303);
+      const receipt = action === 'withdraw' ? '&withdrawn=' + field(f, 'notice') : '';
+      return c.redirect(url(c, '/page?id=' + id + '&tab=' + tab + receipt), 303);
     } catch (e) {
       if (!(e instanceof AppError) || (e.status !== 409 && e.status !== 422 && e.status !== 429)) throw e;
       return manageDraft(

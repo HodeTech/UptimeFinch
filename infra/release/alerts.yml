@@ -9,6 +9,10 @@ groups:
         expr: time() - uptimefinch_last_backup_seconds > 4500
         for: 1m
         labels: {severity: critical}
+      - alert: UptimeFinchObservationRetention
+        expr: uptimefinch_writer_observation_retention_lag_seconds > 900
+        for: 5m
+        labels: {severity: warning}
       - alert: UptimeFinchDelivery
         expr: uptimefinch_writer_mail_retrying > 0 or uptimefinch_writer_mail_lag_seconds > 60 or uptimefinch_writer_mail_unconfirmed > 0
         for: 1m

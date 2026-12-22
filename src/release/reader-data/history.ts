@@ -3,7 +3,7 @@ import { DAY_MS as day, isoDateOf } from '../../domain/time.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import type { Language } from '../public.ts';
 import { copy, type Copy } from './history-copy.ts';
-import { selectHistory, views, zones, type Filters } from './history-query.ts';
+import { localizedPage, selectHistory, views, zones, type Filters } from './history-query.ts';
 import type { HistoryDay, Presentation, Published, PublicReport } from './types.ts';
 
 export { historyCss } from './history-style.ts';
@@ -95,7 +95,11 @@ export function measurements(s: Published, l: Language, display: Presentation, n
   for (const c of s.data.components.toSorted((a, b) => order(a.key) - order(b.key))) {
     const item = items.get(c.key);
     const name = esc(c.label);
-    if (!item && (c.active === false || (c.monitoringSince === undefined && !days.has(c.key)))) {
+    if (
+      !item &&
+      (c.monitoringSince ?? 0) <= now &&
+      (c.active === false || (c.monitoringSince === undefined && !days.has(c.key)))
+    ) {
       manual.push(name);
       continue;
     }
@@ -104,7 +108,7 @@ export function measurements(s: Published, l: Language, display: Presentation, n
       : `<small>${(c.monitoringSince ?? 0) > now ? w.prelaunch : w.missing}</small>`;
     const bars = strip(days.get(c.key) ?? new Map(), today - 89 * day, today, date, w.daily);
     rows.push(`<li><div class="line"><h3>${name}</h3>${badge(w, item?.state ?? 'unknown')}</div>
-      ${detail}<a class="trend" href="${path(l, { service: c.key, view: 'measured' })}#daily" aria-label="${w.daily} · ${name}">${bars}</a></li>`);
+      ${detail}<a class="trend" href="${path(l, { service: c.key, view: 'measured' })}#daily" aria-label="${w.daily} · ${name} · ${date(today - 89 * day)} – ${date(today)} UTC">${bars}</a></li>`);
   }
   if (!rows.length) return `<small class="context">${w.manual}</small>`;
   return `<section id="measurements"><div class="heading"><h2>${w.monitored}</h2>${badge(w, display.state)}</div>
@@ -114,16 +118,17 @@ export function measurements(s: Published, l: Language, display: Presentation, n
     ${manual.length ? `<small class="manual-services">${w.manual} · ${manual.join(' · ')}</small>` : ''}</section>`;
 }
 
-function controls(s: Published, l: Language, w: Copy, f: Filters) {
+function controls(s: Published, l: Language, w: Copy, f: Filters, errors: string[] = []) {
+  const invalid = (key: string) => (errors.includes(key) ? ' aria-invalid="true" aria-describedby="filter-error"' : '');
   const option = (current: string, key: string, label = key) =>
     `<option value="${esc(key)}"${key === current ? ' selected' : ''}>${esc(label)}</option>`;
   const field = (key: 'from' | 'to') =>
-    `<label>${w[key]} · UTC<input type="date" name="${key}" min="${isoDateOf(f.start)}" max="${isoDateOf(f.today)}" value="${isoDateOf(f[key])}"></label>`;
+    `<label>${w[key]} · UTC<input type="date" name="${key}"${invalid(key)} min="${isoDateOf(f.start)}" max="${isoDateOf(f.today)}" value="${isoDateOf(f[key])}"></label>`;
   return `<form class="sheet history-filters" action="/history" method="get">
     <input type="hidden" name="lang" value="${l}">
-    <label>${w.service}<select name="service">${option(f.service, '', w.all)}${s.data.components.map((c) => option(f.service, c.key, c.label)).join('')}</select></label>
-    <label>${w.view}<select name="view">${views.map((v) => option(f.view, v, w[v])).join('')}</select></label>
-    <label>${w.zone}<select name="tz">${zones.map((z) => option(f.tz, z)).join('')}</select></label>
+    <label>${w.service}<select name="service"${invalid('service')}>${option(f.service, '', w.all)}${s.data.components.map((c) => option(f.service, c.key, c.label)).join('')}</select></label>
+    <label>${w.view}<select name="view"${invalid('view')}>${views.map((v) => option(f.view, v, w[v])).join('')}</select></label>
+    <label>${w.zone}<select name="tz"${invalid('tz')}>${zones.map((z) => option(f.tz, z)).join('')}</select></label>
     ${field('from')}${field('to')}
     <div><button type="submit">${w.filter}</button><a href="${path(l)}">${w.reset}</a></div>
     <small>${w.scope}</small></form>`;
@@ -131,6 +136,17 @@ function controls(s: Published, l: Language, w: Copy, f: Filters) {
 
 function correction(w: Copy, time: Time, at: number | null, revision: number) {
   return at === null ? '' : `<small>${w.corrected} · ${time(at)} · ${w.revision} ${revision}</small>`;
+}
+
+function unmeasured(w: Copy, since: number, at: number, scheduled: boolean) {
+  if (since !== Infinity && at + day <= since) return w.prelaunch;
+  return scheduled ? w.missing : w.manual;
+}
+function gapLabel(l: Language, w: Copy, d: HistoryDay) {
+  if (!d.gap) return '';
+  return (
+    '<small>' + w.gap + (d.gapCount ? ' · ' + w.unknownMinutes + ' · ' + d.gapCount.toLocaleString(l) : '') + '</small>'
+  );
 }
 
 function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time) {
@@ -160,16 +176,17 @@ function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time
     );
     const content = d
       ? badge(w, d.state) +
-        (d.gap ? `<small>${w.gap}</small>` : '') +
+        gapLabel(l, w, d) +
+        (d.includesRetired ? `<small>${w.includesRetired}</small>` : '') +
         (d.provisional || at + 2 * day > s.data.generated ? `<small>${w.provisional}</small>` : '') +
         correction(w, time, d.correction, d.revision)
-      : `<span>${since !== Infinity && at + day <= since ? w.prelaunch : scheduled ? w.missing : w.manual}</span>`;
+      : `<span>${unmeasured(w, since, at, scheduled)}</span>`;
     groups.get(period)!.push(`<li><time datetime="${isoDateOf(at)}">${date(at)}</time>${content}</li>`);
   }
   const lines = Array.from(
     groups,
     ([name, rows], i) =>
-      `<details${i === 0 && (f.view === 'measured' || groups.size === 1) ? ' open' : ''}><summary>${name} · UTC</summary><ul>${rows.join('')}</ul></details>`
+      `<details${i === 0 ? ' open' : ''}><summary>${name} · UTC</summary><ul>${rows.join('')}</ul></details>`
   );
   const chart = start === f.to ? '' : strip(days, start, f.to, date) + legend(w);
   return (
@@ -192,31 +209,32 @@ export function history(
   l: Language,
   now: number,
   query: URLSearchParams
-): { body: string; status: 200 | 400 | 404 } {
-  const { filters: f, status, reports, before, after, detail } = selectHistory(s, l, now, query);
+): { body: string; status: 200 | 400 | 404; title?: string; localize?: (language: Language) => URLSearchParams } {
+  const { filters: f, status, reports, before, after, detail, errors } = selectHistory(s, l, now, query);
   const w = copy(l),
     time = clock(l, f.tz);
   let body = `<h1>${w.history}</h1>`;
   if (status !== 200) {
-    body += `<div class="summary incident" role="alert" tabindex="-1" autofocus>${status === 400 ? w.invalid : w.unavailable}</div>`;
-    return { status, body: body + controls(s, l, w, f) };
+    body += `<div class="summary incident" id="filter-error" role="alert" tabindex="-1" autofocus>${status === 400 ? w.invalid : w.unavailable}</div>`;
+    return { status, body: body + controls(s, l, w, f, errors) };
   }
   body += detail ? `<a class="back-history" href="${path(l, { tz: f.tz })}">← ${w.history}</a>` : controls(s, l, w, f);
-  if (!detail && f.view !== 'reports') body += measuredDays(s, l, w, f, time);
+  if (!detail && (f.view === 'both' || f.view === 'measured')) body += measuredDays(s, l, w, f, time);
   if (f.view === 'measured') return { status, body };
   const labels = new Map(s.data.components.map((c) => [c.key, c.label]));
   body += `<h2 id="reports" class="heading">${w.reports}</h2>`;
   if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
-  body += reports.length
-    ? reports.map((r) => reportHtml(l, w, f, labels, time, r)).join('')
-    : s.data.truncated
-      ? ''
-      : `<p class="sheet">${w.empty}</p>`;
+  if (reports.length) body += reports.map((r) => reportHtml(l, w, f, labels, time, r)).join('');
+  else body += `<p class="sheet">${s.data.truncated ? w.noMatch : w.empty}</p>`;
   if (before || after) {
     const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
     const newer = after ? `<a rel="prev" href="${path(l, { ...filters, after })}#reports">← ${w.newer}</a>` : '';
     const older = before ? `<a rel="next" href="${path(l, { ...filters, before })}#reports">${w.older} →</a>` : '';
     body += `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
   }
-  return { status, body };
+  const report = detail ? reports[0] : undefined;
+  const title = report
+    ? [w[report.kind], ...report.keys.map((key) => labels.get(key)), isoDateOf(report.published)].join(' · ')
+    : undefined;
+  return { status, body, title, localize: (language) => localizedPage(s, query, f, language) };
 }

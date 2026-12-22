@@ -71,7 +71,7 @@ export function amendMinutes(
     const payload = JSON.stringify(replacement);
     if (payload === raw) continue;
     const received = clocks.get(key);
-    check(received, 503);
+    check(received !== undefined, 503);
     const before = counters(JSON.parse(raw) as Minute);
     const delta = counters(replacement).map((value, i) => value - before[i]!);
     db.run(

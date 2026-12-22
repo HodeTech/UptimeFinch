@@ -254,11 +254,20 @@ test('UTC visibility is distinct from retention, sequence replay and count evict
   const p = data();
   bulk(store, owner.principal, 950, 0);
   const capped = data();
-  assert.notEqual(capped.epoch, p.epoch);
+  assert.equal(capped.epoch, p.epoch);
   assert.equal(capped.reports.length, 512);
-  assert.equal(capped.through, 1050);
-  assert.equal(capped.floor, 26);
-  assert.equal(capped.changes.length, 512);
+  const evicted = p.reports.filter((r) => !capped.reports.some((v) => v.id === r.id));
+  assert.equal(capped.through, 1050 + evicted.length);
+  assert.equal(capped.floor, capped.through - 1024);
+  const eligible = db.get<{ n: number }>(
+    'SELECT count(*) n FROM archive_report WHERE page=? AND binding=? AND sequence>? AND inWindow=1',
+    ['p', binding, capped.floor]
+  )!.n;
+  assert.equal(capped.changes.length, eligible + evicted.length);
+  assert.deepEqual(
+    new Set(capped.changes.filter((c) => c.action === 'remove').map((c) => c.report)),
+    new Set(evicted.map((r) => r.id))
+  );
   assert.ok(capped.changes.every((c, i, a) => !i || a[i - 1]!.sequence < c.sequence));
   assert.ok(capped.reports.every((r, i, a) => !i || a[i - 1]!.id > r.id));
   assert.equal(capped.epoch, data().epoch);
@@ -408,4 +417,114 @@ test('populated v7 and v2 journals upgrade once without issuing any notification
   assert.equal(clean.changes[0]?.action, 'remove');
   assert.deepEqual(clean.reports, []);
   restored.db.close();
+});
+
+test('the same authenticated publisher can remove text after subscription or host authority ends without regaining write authority', async (t) => {
+  const { store, owner, db, save, command, signIn } = await fixture(t);
+  const editor = await signIn('management', 'other@one.test');
+  db.run("INSERT INTO members VALUES('p',?,'editor')", [editor.principal]);
+  for (let i = 0; i < 3; i++) assert.equal((await save()).status, 303);
+  db.run("UPDATE platforms SET until=? WHERE domain='example.com'", [store.now]);
+  assert.equal((await save()).status, 403);
+  assert.match(await (await owner.get('/page?id=p')).text(), /value="withdraw"/u);
+  const receipt = await owner.post('/manage', command('withdraw', { notice: '1' }));
+  assert.equal(receipt.status, 303);
+  assert.match(receipt.headers.get('location')!, /withdrawn=1/u);
+  db.run("UPDATE platforms SET until=? WHERE domain='example.com'", [store.now + day]);
+  db.run("UPDATE pages SET verified=0 WHERE id='p'");
+  assert.equal((await editor.post('/manage', command('withdraw', { notice: '2' }))).status, 303);
+  db.run("UPDATE pages SET verified=? WHERE id='p'", [store.now]);
+  store.config.hosts = [];
+  assert.equal((await editor.post('/manage', command('withdraw', { notice: '3' }))).status, 303);
+  assert.equal(db.get("SELECT 1 FROM notices WHERE translations<>'{}'"), undefined);
+});
+
+test('a cold restore with an unpaired journal withholds private messages and mutations through reconciliation', async (t) => {
+  const { store, db, save, dir, journal } = await fixture(t);
+  assert.equal((await save()).status, 303);
+  db.run('VACUUM INTO ?', [dir + '/cold']);
+  const copy = new Store(dir + '/cold', store.config, store.clock);
+  t.after(() => copy.db.close());
+  assert.throws(() => messages(copy, 'p'));
+  assert.ok(reconcile(copy, journal));
+  assert.equal(messages(copy, 'p').length, 1);
+});
+
+test('an initial overflow and a later eviction both re-enter after withdrawal without a false editorial correction', async (t) => {
+  const { store, owner, db, data, binding, advance, command, save } = await fixture(t);
+  bulk(store, owner.principal, 513, 1000);
+  const initial = data();
+  const oldest = db.get<{ report: string }>('SELECT report FROM archive_report WHERE notice=1')!.report;
+  assert.equal(initial.reports.length, 512);
+  const withdraw = async (notice: string) =>
+    assert.equal((await owner.post('/manage', command('withdraw', { notice }))).status, 303);
+  await withdraw('513');
+  const filled = data();
+  assert.equal(filled.epoch, initial.epoch);
+  assert.equal(filled.reports.at(-1)?.id, oldest);
+  assert.ok(filled.changes.some((c) => c.report === oldest && c.action !== 'remove' && c.sequence > initial.through));
+  advance(1);
+  assert.equal((await save()).status, 303);
+  const overflow = data();
+  assert.equal(overflow.epoch, initial.epoch);
+  assert.equal(overflow.changes.at(-1)?.action, 'remove');
+  assert.equal(overflow.changes.at(-1)?.report, oldest);
+  await withdraw('514');
+  const restored = data();
+  assert.equal(restored.epoch, initial.epoch);
+  assert.equal(restored.reports.at(-1)?.id, oldest);
+  assert.equal(restored.reports.at(-1)?.corrected, null);
+  assert.notEqual(restored.reports.at(-1)?.event, filled.reports.at(-1)?.event);
+  assert.ok(
+    restored.changes.some((c) => c.report === oldest && c.sequence > overflow.through && c.action !== 'remove')
+  );
+  store.config.retention = [{ page: 'p', binding, revision: 'r1', days: 365 }];
+  const extended = () => archive(store, 'p', binding, ['en', 'tr'], 365);
+  const a = extended();
+  store.config.retention[0]!.revision = 'r2';
+  const b = extended();
+  assert.notEqual(a.epoch, b.epoch);
+  assert.equal(b.epoch, extended().epoch);
+  validateArchive(db.raw);
+});
+
+test('v8 fences and an interrupted switch preserve individual first exposure times across v9', (t) => {
+  const { store } = release(t);
+  const dir = mkdtempSync(tmpdir() + '/uf-fence-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = new Database(dir + '/v8', migrationsForRelease.slice(0, 8), store.clock);
+  old.run('INSERT INTO authority VALUES(1,?)', [store.hash('store', 'release')]);
+  old.run("INSERT INTO principals VALUES('a','management','a','x',0)");
+  seed(old, 'a', store.now);
+  for (let id = 1; id <= 3; id++) {
+    old.run(
+      `INSERT INTO notices(page,service,kind,translations,at,edited) VALUES('p','Web','notice','{"en":"Text","tr":"Metin"}',?,?)`,
+      [store.now, store.now]
+    );
+    old.run('INSERT INTO notice_scope SELECT page,?,publicKey,0 FROM service', [id]);
+    old.run(
+      `INSERT INTO publication_event(page,eventId,revision,binding,seq,approvedAt,actor,scope,kind,report,category,notify)
+      SELECT s.page,?,1,i.binding,?,?,'a',json_array(s.publicKey),'notice',?,'incident',0 FROM service s JOIN page_identity i USING(page)`,
+      [id, id, store.now, id]
+    );
+  }
+  old.run('UPDATE page_identity SET allocated=3');
+  old.run("INSERT INTO publication_fence VALUES('p',1,'[1,2]',?)", [store.now + 1]);
+  old.run(`INSERT INTO projection_switch VALUES('p',1,1,'{"binding":1}','[2,3]',?)`, [store.now + 2]);
+  old.close();
+  const current = new Store(dir + '/v8', store.config, store.clock);
+  const { db } = current;
+  db.run("DELETE FROM projection_switch WHERE page='p'");
+  assert.deepEqual(
+    db
+      .all<{ seq: number; started: number }>('SELECT seq,started FROM publication_fence ORDER BY seq')
+      .map((x) => [x.seq, x.started - store.now]),
+    [
+      [1, 1],
+      [2, 1],
+      [3, 2],
+    ]
+  );
+  validateArchive(db.raw);
+  db.close();
 });

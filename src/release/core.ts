@@ -1,3 +1,6 @@
+import { preferredLanguage } from '../lib/language.ts';
+import { monitoringReviewSchema } from './monitoring/review-schema.ts';
+import { readerReviewSchema } from './reader-data/review-schema.ts';
 import { archiveSchema } from './reader-data/archive-schema.ts';
 import type { MonitoringSettings } from './monitoring/types.ts';
 import { sourceSchema } from './monitoring/sources-schema.ts';
@@ -211,6 +214,7 @@ export const migrationsForRelease = [
       PRIMARY KEY(page,binding), FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
   `,
   },
+  { version: 9, name: 'monitoring-continuity', sql: monitoringReviewSchema + readerReviewSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -449,10 +453,11 @@ export function ip(c: Context) {
   const address = c.req.header('x-real-ip') ?? '';
   return networkKey(address);
 }
-export const lang = (c: Context) =>
-  (c.req.query('lang') ?? c.req.header('accept-language')?.split(',')[0]?.split('-')[0]?.toLowerCase()) === 'tr'
-    ? 'tr'
-    : 'en';
+export const lang = (c: Context) => {
+  const explicit = c.req.query('lang');
+  if (explicit !== undefined) return explicit === 'tr' ? 'tr' : 'en';
+  return preferredLanguage(c.req.header('accept-language'), ['en', 'tr'] as const, 'en');
+};
 export const t = (c: Context) => (en: string, tr: string) => (lang(c) === 'tr' ? tr : en);
 export function url(c: Context, path: string) {
   return path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(c);

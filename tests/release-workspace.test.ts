@@ -446,7 +446,16 @@ test('changing an approved host stops publication and stale drafts need review',
   };
   assert.equal((await owner.post('/manage', item)).status, 303);
   assert.equal(
-    (await owner.post('/manage', { ...item, version: '3', action: 'correct', notice: '1', text_en: 'Second' })).status,
+    (
+      await owner.post('/manage', {
+        ...item,
+        version: '3',
+        action: 'correct',
+        notice: '1',
+        text_en: 'Second',
+        confirm_tr: 'on',
+      })
+    ).status,
     303
   );
   assert.ok(publishOne(store, dir));
@@ -577,7 +586,10 @@ test('private translations survive a correction but cannot go live without confi
   const post = (version: string, fields: Record<string, string>) => owner.post('/manage', { id, version, ...fields });
   assert.equal((await post('2', message)).status, 303);
   const change = { ...message, action: 'correct', notice: '1', text_en: 'Hello' };
-  assert.equal((await post('3', change)).status, 303);
+  const missing = await post('3', change);
+  assert.equal(missing.status, 422);
+  assert.match(await missing.text(), /name="confirm_tr"[^>]*aria-invalid="true"/u);
+  assert.equal((await post('3', { ...change, confirm_tr: 'on' })).status, 303);
   const enable = {
     ...setup,
     id,

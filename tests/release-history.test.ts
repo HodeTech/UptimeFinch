@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { DAY_MS as day, isoDateOf } from '../src/domain/time.ts';
 import { history, historyLabel, measurements } from '../src/release/reader-data/history.ts';
-import { reader, type Language } from '../src/release/public.ts';
+import { validSnapshot, reader, type Language } from '../src/release/public.ts';
 import type { Presentation, Published, PublicReport } from '../src/release/reader-data/types.ts';
 
 const today = Date.UTC(2026, 10, 1);
@@ -12,6 +12,8 @@ const now = today + day / 2;
 const labels = { en: 'History', tr: 'Geçmiş', de: 'Verlauf', fr: 'Historique', es: 'Historial' };
 const languages = Object.keys(labels) as Language[];
 
+const api = 's' + 'a'.repeat(32),
+  billing = 's' + 'b'.repeat(32);
 function report(index: number, published = today): PublicReport {
   const name = 'Report ' + String(index).padStart(3, '0');
   return {
@@ -21,7 +23,7 @@ function report(index: number, published = today): PublicReport {
     published,
     corrected: null,
     kind: 'maintenance',
-    keys: ['api'],
+    keys: [api],
     translations: Object.fromEntries(languages.map((l) => [l, l + ' <' + name + '>'])),
   };
 }
@@ -44,12 +46,12 @@ function page(): Published {
       measurement: 1,
       watermark: now - 120000,
       components: [
-        { key: 'api', label: 'API & <edge>', monitoringSince: today - 3 * day },
-        { key: 'billing', label: 'Billing' },
+        { key: api, label: 'API & <edge>', monitoringSince: today - 3 * day },
+        { key: billing, label: 'Billing' },
       ],
       days: [
-        { day: today - day, key: 'api', state: 'down', gap: true, revision: 2, correction: today + 1000 },
-        { day: today, key: 'api', state: 'unknown', gap: true, revision: 1, correction: null },
+        { day: today - day, key: api, state: 'down', gap: true, revision: 2, correction: today + 1000 },
+        { day: today, key: api, state: 'unknown', gap: true, revision: 1, correction: null },
         { day: today, key: 'page', state: 'unknown', gap: true, revision: 1, correction: null },
       ],
       live: [],
@@ -79,7 +81,7 @@ test('The no-script archive keeps published, corrected and observed times distin
     const s = page();
     s.data.reports[0]!.corrected = now;
     s.data.reports[0]!.revision = 2;
-    const { status, body } = show(s, 'service=api', lang);
+    const { status, body } = show(s, `service=${api}`, lang);
     assert.equal(status, 200);
     assert.equal(historyLabel(lang), labels[lang]);
     assert.ok(body.includes('<h1>' + labels[lang] + '</h1>'));
@@ -94,7 +96,7 @@ test('The no-script archive keeps published, corrected and observed times distin
 });
 test('No automated coverage, days before monitoring, missed readings, partial evidence and corrected days stay distinct', () => {
   const s = page();
-  const body = show(s, 'service=api').body;
+  const body = show(s, `service=${api}`).body;
   for (const label of [
     'Before monitoring',
     'Missing readings',
@@ -105,11 +107,12 @@ test('No automated coverage, days before monitoring, missed readings, partial ev
     'Unknown',
   ])
     assert.ok(body.includes(label), label);
-  const empty = show(s, 'service=billing');
+  const empty = show(s, `service=${billing}`);
   assert.match(empty.body, /No automated coverage/u);
   assert.match(empty.body, /No updates published/u);
   assert.doesNotMatch(empty.body, /Report 001|Operational|Unavailable/u);
-  const filtered = show(s, 'from=2026-11-01&to=2026-11-01&service=api&view=measured');
+  const filtered = show(s, `from=2026-11-01&to=2026-11-01&service=${api}&view=measured`);
+  assert.equal(filtered.status, 200);
   assert.doesNotMatch(filtered.body, /Report 001|2026-11-01T00:00:01/u);
 });
 
@@ -136,14 +139,14 @@ test('The public window clips 95 UTC days and 100 reports to 90 and a reviewed e
   const s = page();
   s.data.days = Array.from({ length: 95 }, (_, i) => ({
     day: today - i * day,
-    key: 'api',
+    key: api,
     state: 'operational',
     gap: false,
     correction: null,
     revision: 1,
   }));
   s.data.reports = Array.from({ length: 100 }, (_, i) => report(i, today - i * day));
-  const dated = show(s, 'service=api');
+  const dated = show(s, `service=${api}`);
   assert.equal(dated.body.match(/datetime="\d{4}-\d{2}-\d{2}"/gu)?.length, 90);
   assert.equal(show(s, 'report=' + report(89).id).status, 200);
   assert.equal(show(s, 'report=' + report(90).id).status, 404);
@@ -156,11 +159,11 @@ test('The public window clips 95 UTC days and 100 reports to 90 and a reviewed e
   assert.equal(count, 90);
   assert.doesNotMatch(result.body, /rel="next"|Report 090/u);
   s.data.archiveDays = 365;
-  const older = show(s, 'service=api&to=' + isoDateOf(today - 90 * day));
+  const older = show(s, `service=${api}&to=` + isoDateOf(today - 90 * day));
   assert.match(older.body, /last 90 UTC days only/u);
   assert.match(older.body, /Report 099/u);
   assert.doesNotMatch(older.body, /Operational/u);
-  const extended = show(s, 'service=api');
+  const extended = show(s, `service=${api}`);
   assert.equal(extended.body.match(/datetime="\d{4}-\d{2}-\d{2}"/gu)?.length, 90);
   const cursor = link(extended.body, 'before');
   const oldLink = link(older.body, 'report');
@@ -174,11 +177,11 @@ test('The public window clips 95 UTC days and 100 reports to 90 and a reviewed e
 test('Time and ID anchors survive concurrent publication but cannot revive withdrawals or cross bindings', () => {
   const s = page();
   s.data.reports = Array.from({ length: 23 }, (_, i) => report(23 - i));
-  const first = show(s, 'service=api&tz=Europe/Istanbul&view=reports');
+  const first = show(s, `service=${api}&tz=Europe/Istanbul&view=reports`);
   assert.equal(first.body.match(/<article /gu)?.length, 20);
   assert.doesNotMatch(first.body, /Report 003|Daily history/u);
   const cursor = link(first.body, 'before');
-  assert.equal(cursor.get('service'), 'api');
+  assert.equal(cursor.get('service'), api);
   assert.equal(cursor.get('tz'), 'Europe/Istanbul');
   s.data.reports.unshift(report(24, today + 1));
   s.data.reports = s.data.reports.filter((r) => r.id !== report(2).id);
@@ -191,15 +194,15 @@ test('Time and ID anchors survive concurrent publication but cannot revive withd
   assert.equal(previous.body.match(/<article /gu)?.length, 20);
   assert.match(previous.body, /Report 004/u);
   assert.equal(show({ ...s, binding: 2 }, cursor.toString()).status, 404);
-  assert.equal(show(s, cursor.toString().replace('service=api', 'service=')).status, 404);
+  assert.equal(show(s, cursor.toString().replace(`service=${api}`, 'service=')).status, 404);
   s.data.reports = s.data.reports.filter((r) => r.id !== report(4).id);
   assert.equal(show(s, cursor.toString()).status, 404);
 });
 
 test('Detail links keep the latest copy, and never display removed services, foreign pages or stale translations', () => {
   const s = page();
-  s.data.reports[0]!.keys.push('billing');
-  const q = link(show(s, 'service=billing').body, 'report').toString();
+  s.data.reports[0]!.keys.push(billing);
+  const q = link(show(s, `service=${billing}`).body, 'report').toString();
   const corrected = s.data.reports[0]!;
   corrected.translations = { en: 'Revised copy' };
   corrected.revision = 2;
@@ -212,7 +215,7 @@ test('Detail links keep the latest copy, and never display removed services, for
   assert.equal(show(other, q).status, 404);
   s.data.components.pop();
   assert.equal(show(s, q).status, 404);
-  assert.equal(show(s, 'service=billing').status, 404);
+  assert.equal(show(s, `service=${billing}`).status, 404);
   assert.doesNotMatch(show(s).body, /Revised copy/u);
 });
 
@@ -225,29 +228,29 @@ test('Invalid filters retain safe choices and cannot echo unexpected input', () 
     'to=2026-11-02',
     'from=2025-01-01',
     'lang=en&lang=tr',
-    'service=api&service=billing',
+    `service=${api}&service=${billing}`,
     'unknown=1',
     'tz=<bad>',
     'view=constructor',
     'before=x&after=x',
     'before=x&view=measured',
     'report=<bad>',
-    'report=abc&service=api',
+    `report=abc&service=${api}`,
   ]) {
     const result = show(s, q);
     assert.equal(result.status, 400, q);
     assert.doesNotMatch(result.body, /<bad>|Report 001/u);
     assert.match(result.body, /role="alert"/u);
   }
-  const selected = show(s, 'service=api&from=2026-11-01&to=2026-10-01');
-  assert.match(selected.body, /value="api" selected/u);
+  const selected = show(s, `service=${api}&from=2026-11-01&to=2026-10-01`);
+  assert.match(selected.body, new RegExp('value="' + api + '" selected', 'u'));
   assert.match(selected.body, /value="2026-10-01"/u);
 });
 
 test('Monitored service details use current evidence and an accessible link to the full UTC record', () => {
   const s = page();
   const item: Presentation['items'][number] = {
-    key: 'api',
+    key: api,
     state: 'degraded',
     evidenceAt: now - 120000,
     inheritedFailure: false,
@@ -264,7 +267,7 @@ test('Monitored service details use current evidence and an accessible link to t
   assert.match(html, /No automated coverage · Billing/u);
   assert.equal(html.match(/<i class=/gu)?.length, 90);
   assert.match(html, /class="down gap"/u);
-  assert.equal(link(html, 'service').get('service'), 'api');
+  assert.equal(link(html, 'service').get('service'), api);
   for (const l of languages) assert.doesNotMatch(measurements(s, l, display), /undefined|<script|\d%|<edge>/u);
   item.regions = undefined;
   item.inheritedFailure = true;
@@ -292,11 +295,7 @@ test('Monitored service details use current evidence and an accessible link to t
 
 test('A screened host serves history without scripts or writer access, rechecking older pages after withdrawal', async (t) => {
   const s = page();
-  const api = 's' + 'a'.repeat(32),
-    manual = 's' + 'b'.repeat(32);
-  s.data.components[0]!.key = api;
-  s.data.components[1]!.key = manual;
-  for (const d of s.data.days) if (d.key === 'api') d.key = api;
+  assert.ok(validSnapshot(s, s.host));
   s.data.reports = Array.from({ length: 21 }, (_, i) => ({ ...report(21 - i), keys: [api] }));
   const dir = mkdtempSync(tmpdir() + '/uf-history-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -331,4 +330,69 @@ test('A screened host serves history without scripts or writer access, recheckin
   }
   assert.equal((await get('lang=tr&lang=en')).status, 400);
   assert.equal((await app.request('https://other.example.test/history')).status, 404);
+});
+
+test('filtered, truncated and prelaunch states remain navigable without scripts', () => {
+  const s = page();
+  s.data.days[0]!.gapCount = 1250;
+  const daily = show(s, 'service=' + api);
+  assert.match(daily.body, /<details open><summary>November 2026/u);
+  assert.match(daily.body, /Unknown minutes · 1,250/u);
+  s.data.truncated = true;
+  const filtered = show(s, 'view=incident&tz=Asia/Kolkata');
+  assert.equal(filtered.status, 200);
+  assert.match(filtered.body, /512 most recent/u);
+  assert.match(filtered.body, /No matching updates/u);
+  assert.doesNotMatch(filtered.body, /Report 001|Daily history/u);
+  for (const zone of ['Africa/Lagos', 'Asia/Kolkata', 'America/Sao_Paulo']) {
+    assert.match(show(s, 'view=maintenance&tz=' + zone).body, /Report 001/u);
+  }
+  const invalid = show(s, 'tz=invalid&view=unknown&from=1999-01-01');
+  for (const field of ['from', 'tz', 'view']) {
+    assert.ok(invalid.body.includes('name="' + field + '" aria-invalid="true" aria-describedby="filter-error"'));
+  }
+  s.data.components[0]!.active = false;
+  s.data.components[0]!.monitoringSince = now + 60000;
+  const display: Presentation = { state: 'unknown', stale: true, expiresAt: now, items: [] };
+  const home = measurements(s, 'en', display, now);
+  assert.match(home, /Before monitoring/u);
+  assert.match(home, /aria-label="Daily history · API &amp; &lt;edge&gt; · [^"]+ UTC"/u);
+});
+
+test('out-of-window active reports require a current translation and distinct detail titles', () => {
+  const s = page();
+  const r = s.data.reports.pop()!;
+  const q = 'report=' + r.id;
+  s.items = [
+    {
+      id: 1,
+      at: today - 95 * day,
+      edited: now,
+      kind: r.kind,
+      service: s.services[0]!,
+      current: [s.services[0]!],
+      affected: [s.services[0]!],
+      report: r.id,
+      event: r.event,
+      revision: r.revision,
+      translations: r.translations,
+    },
+  ];
+  assert.match(show(s, q).title!, /Maintenance · API & <edge> · /u);
+  s.items[0]!.stale = ['tr'];
+  assert.equal(show(s, q, 'tr').status, 404);
+  assert.equal(show(s, q, 'en').status, 200);
+  assert.equal(validSnapshot(s, s.host), false);
+});
+
+test('a cursor is locale-bound but the language switcher builds an authorized alternate link', () => {
+  const s = page();
+  s.data.reports = Array.from({ length: 22 }, (_, i) => report(22 - i));
+  const q = link(show(s).body, 'before');
+  assert.equal(show(s, q.toString(), 'tr').status, 404);
+  const next = show(s, q.toString());
+  assert.equal(next.status, 200);
+  const alternate = next.localize!('tr');
+  assert.notEqual(alternate.get('before'), q.get('before'));
+  assert.match(show(s, alternate.toString(), 'tr').body, /tr &lt;Report 001&gt;/u);
 });

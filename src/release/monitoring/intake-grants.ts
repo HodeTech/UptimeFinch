@@ -71,3 +71,52 @@ export function granted(store: Store, registration: Registration | TargetPolicy,
     )
   );
 }
+
+// Exclusive end of the uninterrupted authority containing the original sample.
+// Adjacent grants are continuous. Never bridge a gap with a later grant.
+export function grantedThrough(
+  store: Store,
+  page: string,
+  binding: number,
+  producer: string,
+  series: string,
+  since: number
+) {
+  const chain = (store.config.monitoring?.grants ?? [])
+    .filter(
+      (g) =>
+        g.page === page &&
+        g.binding === binding &&
+        g.producer === producer &&
+        g.series.includes(series) &&
+        active(g, g.from)
+    )
+    .toSorted((a, b) => a.from - b.from);
+  let through = since;
+  for (const g of chain) {
+    if (g.from > through) break;
+    through = Math.max(through, Math.min(g.expires, g.revoked ?? Infinity));
+  }
+  return through;
+}
+
+// An approved publication may refresh the reader, never the evidence clock.
+// Use only the winning live revision per region, even after a history correction.
+export function voteGrants(store: Store, page: string, binding: number, slot: number, records: Registration[]) {
+  const observed = new Map<string, number>();
+  for (const r of store.db.all<{ series: string; producer: string; at: number }>(
+    `SELECT series,producer,json_extract(body,'$.observedAt') AS at,max(revision) FROM observation
+     WHERE page=? AND binding=? AND slot=? AND eligibility='observed' GROUP BY series,region`,
+    [page, binding, slot]
+  ))
+    observed.set(r.series + '/' + r.producer, r.at);
+  const until = new Map<string, number>();
+  for (const { source } of records) {
+    const producers = source.kind === 'probe' ? [source.producers.a, source.producers.b] : [source.producer];
+    for (const producer of producers) {
+      const key = source.series + '/' + producer;
+      until.set(key, grantedThrough(store, page, binding, producer, source.series, observed.get(key) ?? slot));
+    }
+  }
+  return until;
+}

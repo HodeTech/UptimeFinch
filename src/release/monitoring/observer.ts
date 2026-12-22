@@ -1,14 +1,14 @@
 import { Worker } from 'node:worker_threads';
 import { PROBE_MAX_DURATION_MS, PROBE_START_WINDOW_MS } from '../../domain/m1/slot.ts';
 import type { Region, ProbeResult } from '../../domain/m1/types.ts';
-import { minuteStartOf } from '../../domain/time.ts';
+import { minuteStartOf, parseUtc } from '../../domain/time.ts';
 import { sha256Hex } from '../../lib/crypto.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { LocalRunner } from '../../services/local-runner.ts';
 import type { Store } from '../core.ts';
-import { enqueueObservation, flushObservations } from './buffer.ts';
+import { dispatchable, enqueueObservation, flushObservations } from './buffer.ts';
 import { observations } from './intake.ts';
-import { active, audience } from './intake-grants.ts';
+import { active, audience, grantedThrough } from './intake-grants.ts';
 import { currentTarget, registrations } from './sources-policy.ts';
 import type { MonitoringSettings, Registration } from './types.ts';
 
@@ -46,7 +46,7 @@ export function validateRegions(settings: MonitoringSettings) {
       r.status < 100 ||
       r.status > 599 ||
       typeof r.body !== 'string' ||
-      Buffer.byteLength(r.body) > 1024 ||
+      Buffer.byteLength(r.body) >= 1024 ||
       (r.failure !== undefined && !['dns', 'tls', 'connect', 'timeout'].includes(r.failure))
     )
       throw new Error('Invalid observer control');
@@ -104,8 +104,18 @@ function synthetic(r: SyntheticRegion): ObserverTransport {
   };
 }
 
-function authorize(store: Store, transport: Health, page: string, binding: number, producer: string, series: string) {
+function authorize(
+  store: Store,
+  transport: Health,
+  page: string,
+  binding: number,
+  producer: string,
+  series: string,
+  now: number,
+  excluded?: string
+) {
   for (const bearer of transport.bearers) {
+    if (bearer === excluded) continue;
     const digest = sha256Hex(bearer);
     const grant = store.config.monitoring?.grants.find(
       (g) =>
@@ -114,7 +124,7 @@ function authorize(store: Store, transport: Health, page: string, binding: numbe
         g.binding === binding &&
         g.producer === producer &&
         g.series.includes(series) &&
-        active(g, store.now)
+        active(g, now)
     );
     if (grant) return { grant, bearer };
   }
@@ -141,8 +151,8 @@ async function runProbe(transport: ObserverTransport, url: string, marker: strin
   try {
     const timeout = new Promise<Sample>((resolve) => {
       timer = setTimeout(() => {
-        controller.abort();
         resolve({ failure: 'timeout', durationMs: PROBE_MAX_DURATION_MS, status: 0, body: '' });
+        controller.abort();
       }, PROBE_MAX_DURATION_MS);
     });
     const response = await Promise.race([timeout, transport.probe(url, controller.signal)]);
@@ -156,103 +166,158 @@ async function runProbe(transport: ObserverTransport, url: string, marker: strin
   }
 }
 
-async function observe(store: Store, region: Region, transport: ObserverTransport, row: Registration, slot: number) {
-  const { db } = store;
-  const { page, binding, source, revision, map, release } = row;
+function skipReason(now: number, slot: number, allowed: boolean, transport: Health) {
+  if (now < slot || now > slot + PROBE_START_WINDOW_MS) return 'missed';
+  if (!allowed) return 'authority';
+  if (!transport.selfTest) return 'self-test';
+  if (!Number.isSafeInteger(transport.offset) || Math.abs(transport.offset) > 5000) return 'clock';
+  return null;
+}
+
+// Keep active row IDs local to this writer. A replacement process has no
+// active calls and must still diagnose overdue claims after a crash.
+const inFlight = new WeakMap<Store, Set<number>>();
+function owned(store: Store) {
+  let rows = inFlight.get(store);
+  if (!rows) {
+    rows = new Set();
+    inFlight.set(store, rows);
+  }
+  return rows;
+}
+
+function claimStart(store: Store, region: Region, transport: ObserverTransport, row: Registration, slot: number) {
+  const { page, binding, source, revision } = row;
   if (source.kind !== 'probe') return;
   const producer = source.producers[region],
     series = source.series;
-  const key = [page, binding, series, region, slot];
-  const claim = db.transaction(() => {
-    const now = store.now;
+  return store.db.transaction(() => {
     const { offset, selfTest } = transport;
-    const credential = authorize(store, transport, page, binding, producer, series);
-    const reason =
-      now < slot || now > slot + PROBE_START_WINDOW_MS
-        ? 'missed'
-        : !credential || !currentTarget(store, row, slot)
-          ? 'authority'
-          : !selfTest
-            ? 'self-test'
-            : !Number.isSafeInteger(offset) || Math.abs(offset) > 5000
-              ? 'clock'
-              : null;
-    if (
-      !db.run(
-        `INSERT INTO observer_run(page,binding,series,region,slot,registration,producer,heartbeat,skew,selfTest,started,reason)
+    const allowed = currentTarget(store, row, slot);
+    const now = store.now;
+    const reason = skipReason(now, slot, allowed, transport);
+    const inserted = store.db.run(
+      `INSERT INTO observer_run(page,binding,series,region,slot,registration,producer,heartbeat,skew,selfTest,started,reason)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
-        [
-          ...key,
-          revision,
-          producer,
-          now,
-          Number.isSafeInteger(offset) ? offset : null,
-          Number(selfTest),
-          reason ? null : now,
-          reason,
-        ]
-      ).changes
-    )
-      return;
-    return { now, reason, credential };
+      [
+        page,
+        binding,
+        series,
+        region,
+        slot,
+        revision,
+        producer,
+        now,
+        Number.isSafeInteger(offset) ? offset : null,
+        Number(selfTest),
+        reason ? null : now,
+        reason,
+      ]
+    );
+    if (!inserted.changes || reason === 'missed' || reason === 'authority') return;
+    return { producer, series, heartbeat: now, reason, id: Number(inserted.lastInsertRowid), url: source.url };
   });
-  if (!claim || !claim.credential || claim.reason === 'missed' || claim.reason === 'authority') return;
-  const { result, duration } = claim.reason
-    ? { result: 'runner' as const, duration: 0 }
-    : await runProbe(transport, source.url, row.marker);
-  db.transaction(() => {
-    // A late or revoked worker cannot overwrite a lost-run diagnosis.
-    const credential = authorize(store, transport, page, binding, producer, series);
-    if (credential?.grant !== claim.credential?.grant || !currentTarget(store, row, slot)) {
-      db.run(
-        `UPDATE observer_run SET reason='authority' WHERE page=? AND binding=? AND series=? AND region=? AND slot=? AND result IS NULL`,
-        key
-      );
-      return;
-    }
-    if (
-      !db.run(
-        `UPDATE observer_run SET result=?,duration=?,reason=? WHERE page=? AND binding=? AND series=? AND region=? AND slot=?
+}
+
+async function observe(store: Store, region: Region, transport: ObserverTransport, row: Registration, slot: number) {
+  const { db } = store;
+  const { page, binding, map, release } = row;
+  const claim = claimStart(store, region, transport, row, slot);
+  if (!claim) return;
+  const { id, series, producer } = claim;
+  // The claim can wait on durable storage. Recheck the start window and
+  // authority immediately before dispatch. Never start a catch-up request.
+  const allowed = currentTarget(store, row, slot);
+  const dispatch = store.now;
+  if (dispatch < claim.heartbeat || dispatch > slot + PROBE_START_WINDOW_MS) {
+    db.run("UPDATE observer_run SET started=NULL,reason='missed' WHERE rowid=?", [id]);
+    return;
+  }
+  if (!allowed || !authorize(store, transport, page, binding, producer, series, dispatch)) {
+    db.run("UPDATE observer_run SET started=NULL,reason='authority' WHERE rowid=?", [id]);
+    return;
+  }
+  // Save the dispatch timestamp with the result. Another synchronous commit
+  // here could itself push the probe beyond the start window.
+  const started = claim.reason ? null : dispatch;
+  const observedAt = started ?? claim.heartbeat;
+  const jobs = owned(store);
+  jobs.add(id);
+  try {
+    const { result, duration } = claim.reason
+      ? { result: 'runner' as const, duration: 0 }
+      : await runProbe(transport, claim.url, row.marker);
+    db.transaction(() => {
+      // Preserve a continuous rotation, but a later grant cannot revive a
+      // revoked result. Never overwrite an interrupted claim.
+      const through = grantedThrough(store, page, binding, producer, series, observedAt);
+      if (through <= store.now || !currentTarget(store, row, slot)) {
+        db.run(
+          "UPDATE observer_run SET started=?,reason='authority' WHERE rowid=? AND result IS NULL AND reason IS NOT 'interrupted'",
+          [started, id]
+        );
+        return;
+      }
+      const reason = claim.reason ?? (result === 'runner' ? 'transport' : null);
+      if (
+        !db.run(
+          `UPDATE observer_run SET started=?,result=?,duration=?,reason=? WHERE rowid=?
         AND result IS NULL AND reason IS NOT 'interrupted'`,
-        [result, duration, claim.reason ?? (result === 'runner' ? 'transport' : null), ...key]
-      ).changes
-    )
-      return;
-    const event = new LocalRunner({ producer, series, map, release, region }).sample(slot, {
-      selfTest: !claim.reason,
-      clockOffsetMs: 0,
-      observedAt: claim.now,
-      result,
-      durationMs: duration,
+          [started, result, duration, reason, id]
+        ).changes
+      )
+        return;
+      const event = new LocalRunner({ producer, series, map, release, region }).sample(slot, {
+        selfTest: !claim.reason,
+        clockOffsetMs: 0,
+        observedAt,
+        result,
+        durationMs: duration,
+      });
+      if (!event || !enqueueObservation(store, page, binding, event))
+        store.event('system', 'observation_not_queued', JSON.stringify([page, binding, region]));
     });
-    if (event) enqueueObservation(store, page, binding, event);
-  });
+  } finally {
+    jobs.delete(id);
+  }
 }
 
 async function flush(store: Store, page: string, binding: number, region: Region, transport: ObserverTransport) {
   const app = observations(store);
   return flushObservations(store, page, binding, region, async ({ body, idempotencyKey, signal }) => {
-    const { producer, series } = body as { producer: string; series: string };
-    const credential = authorize(store, transport, page, binding, producer, series);
-    if (!credential) return { status: 401 };
-    const response = await app.request('https://' + audience + '/v1/observations', {
-      method: 'POST',
-      signal,
-      headers: {
-        host: audience,
-        'content-type': 'application/json',
-        'idempotency-key': idempotencyKey,
-        authorization: 'Bearer ' + credential.bearer,
-        'x-uptimefinch-writer': producer,
-        'x-uf-client': credential.grant.certificate,
-      },
-      body: JSON.stringify(body),
-    });
-    return {
-      status: response.status,
-      receipt: await response.json(),
-      retryAfterMs: Number(response.headers.get('retry-after')) * 1000,
-    };
+    const { producer, series, observed } = body as { producer: string; series: string; observed: string };
+    const send = async (credential: NonNullable<ReturnType<typeof authorize>>) =>
+      app.request('https://' + audience + '/v1/observations', {
+        method: 'POST',
+        signal,
+        headers: {
+          host: audience,
+          'content-type': 'application/json',
+          'idempotency-key': idempotencyKey,
+          authorization: 'Bearer ' + credential.bearer,
+          'x-uptimefinch-writer': producer,
+          'x-uf-client': credential.grant.certificate,
+        },
+        body: JSON.stringify(body),
+      });
+    // A credential can expire during request parsing. Retry once on a
+    // different current bearer, retaining the original idempotency key.
+    let excluded: string | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const credential = authorize(store, transport, page, binding, producer, series, store.now, excluded);
+      if (!credential) return { status: 503 };
+      if (grantedThrough(store, page, binding, producer, series, parseUtc(observed)) <= store.now)
+        return { status: 403 };
+      const response = await send(credential);
+      if (response.status !== 401)
+        return {
+          status: response.status,
+          receipt: await response.json(),
+          retryAfterMs: Number(response.headers.get('retry-after')) * 1000,
+        };
+      excluded = credential.bearer;
+    }
+    return { status: 503 };
   });
 }
 
@@ -271,8 +336,9 @@ export async function observerWork(store: Store, region: Region): Promise<string
   const { db, now } = store;
   const slot = minuteStartOf(now);
   db.run(
-    `UPDATE observer_run SET reason='interrupted' WHERE region=? AND started<? AND result IS NULL AND reason IS NULL`,
-    [region, now - PROBE_MAX_DURATION_MS]
+    `UPDATE observer_run SET reason='interrupted' WHERE region=? AND started<? AND result IS NULL AND reason IS NULL
+    AND rowid NOT IN (SELECT value FROM json_each(?))`,
+    [region, now - PROBE_MAX_DURATION_MS, JSON.stringify([...owned(store)])]
   );
   const pool = pools.get(store) ?? { a: new Set<Promise<void>>(), b: new Set<Promise<void>>() };
   pools.set(store, pool);
@@ -287,6 +353,7 @@ export async function observerWork(store: Store, region: Region): Promise<string
      dense_rank() OVER (ORDER BY p.domain) AS platform
     FROM source_registration s JOIN page_identity i USING(page,binding) JOIN pages p ON p.id=s.page
     JOIN service v ON v.page=s.page AND v.publicKey=s.key
+    JOIN platforms account ON account.domain=p.domain AND account.owner=p.owner AND account.until>?
     WHERE p.state='active' AND v.retiredAt IS NULL AND s.suspended=0
       AND s.starts<=? AND (s.ends IS NULL OR s.ends>?) AND json_extract(s.source,'$.kind')='probe'
       AND NOT EXISTS (SELECT 1 FROM source_draft d WHERE d.page=s.page AND d.binding=s.binding
@@ -295,7 +362,7 @@ export async function observerWork(store: Store, region: Region): Promise<string
       SELECT 1 FROM observer_run r WHERE r.page=c.page AND r.binding=c.binding
       AND r.series=c.series AND r.region=? AND r.slot=?)
     ORDER BY (position+?)%targets,(platform+?)%(SELECT max(platform) FROM candidates) LIMIT ?`,
-    [slot, slot, slot, region, slot, slot / 60000, slot / 60000, Math.min(8, 32 - active.size)]
+    [now, slot, slot, slot, region, slot, slot / 60000, slot / 60000, Math.min(8, 32 - active.size)]
   );
   for (const item of batch) {
     const row = registrations(store, item.page, item.binding, slot).find((r) => r.revision === item.revision);
@@ -310,9 +377,9 @@ export async function observerWork(store: Store, region: Region): Promise<string
     );
   }
   const due = db.all<{ page: string; binding: number }>(
-    `SELECT page,binding FROM observation_queue WHERE lane=? AND due<=?
-    GROUP BY page,binding ORDER BY min(due),page LIMIT 4`,
-    [region, store.now]
+    `SELECT page,binding FROM observation_queue q WHERE lane=? AND due<=? AND (q.expires<=? OR ${dispatchable})
+    GROUP BY page,binding ORDER BY min(due),page,binding LIMIT 4`,
+    [region, store.now, store.now]
   );
   for (const scope of due) await flush(store, scope.page, scope.binding, region, transport);
   return batch.length || due.length ? 'processed' : 'idle';

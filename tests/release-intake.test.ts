@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { evaluateOne, validateEvaluation } from '../src/release/monitoring/evaluate.ts';
+import { arrangement, gateway, load, vote } from './release-evaluate-fixture.ts';
+import { projection } from '../src/release/reader-data/projection.ts';
 import { validateGrants, validateIntake, slotEvents, cleanIntake } from '../src/release/monitoring/intake.ts';
 import { formatUtc, DAY_MS } from '../src/domain/time.ts';
 import { seedMonitor } from './support/monitors.ts';
@@ -216,4 +219,79 @@ test('a retained observation cannot lose the previous event on restore', async (
   validateIntake(store.db.raw);
   store.db.run('DELETE FROM observation WHERE revision=1');
   assert.throws(() => validateIntake(store.db.raw), /chain/);
+});
+
+test('browser denials and unsupported versions keep their safe audit codes without storing request data', async (t) => {
+  const { store, send } = await intakeFixture(t);
+  assert.equal((await send(probe, { origin: 'https://untrusted.example' })).status, 403);
+  assert.equal((await send({ ...probe, schema: '2.0' })).status, 422);
+  const rows = store.db.all<{ entity: string }>(
+    "SELECT entity FROM events WHERE action='observation_denied' ORDER BY seq"
+  );
+  assert.deepEqual(
+    rows.map((r) => JSON.parse(r.entity)[2]),
+    ['scope', 'version']
+  );
+  assert.doesNotMatch(JSON.stringify(rows), /untrusted|evt-a-1000/u);
+});
+
+test('a backwards wall clock cannot reopen a sealed observation or backdate a replacement', async (t) => {
+  const { store, send, advance, count } = await intakeFixture(t);
+  advance(5000);
+  assert.equal((await send()).status, 202);
+  const replacement = { ...probe, id: 'later', revision: 2, replaces: probe.id, result: 'timeout' };
+  advance(-1000);
+  assert.equal((await send(replacement)).status, 503);
+  advance(116001);
+  assert.equal(evaluateOne(store), 'observed');
+  advance(-1);
+  assert.equal((await send()).status, 200);
+  assert.equal((await send(replacement)).status, 503);
+  assert.equal(count('observation'), 1);
+  advance(1);
+  assert.equal((await send(replacement)).status, 202);
+  assert.ok(store.db.get("SELECT 1 FROM observation WHERE eligibility='revised' AND revision=2"));
+  assert.equal(evaluateOne(store), 'revised');
+  validateEvaluation(store.db.raw);
+  validateIntake(store.db.raw);
+});
+
+test('a full page of pinned observations cannot starve a later expired slot', async (t) => {
+  const { store, register, start, advance } = await arrangement(t);
+  const source = register(gateway);
+  const last = start + 4096 * 60000;
+  load(
+    store,
+    Array.from({ length: 4097 }, (_, i) => vote(source, start + i * 60000, 'a'))
+  );
+  store.db.run('DELETE FROM m1_dirty WHERE slot=?', [last]);
+  advance(last + 7 * DAY_MS + 5001 - store.now);
+  cleanIntake(store);
+  assert.equal(store.db.get<{ n: number }>('SELECT count(*) n FROM observation')?.n, 4096);
+  assert.equal(store.db.get('SELECT 1 FROM observation WHERE slot=?', [last]), undefined);
+  assert.ok(store.db.get('SELECT 1 FROM observation WHERE slot=?', [start]));
+});
+
+test('an editorial refresh after a historical grant gap cannot revive a healthy vote', async (t) => {
+  const { store, register, page, binding, start, run, advance, current, totals } = await arrangement(t);
+  const source = register(gateway);
+  const grants = store.config.monitoring!.grants;
+  grants[0]!.expires = start + 130000;
+  grants.push(issue(page, binding, 'runner-a', gateway.series, start + 140000).grant);
+  load(store, [vote(source, start, 'a'), vote(source, start, 'b')]);
+  run(start + 120001);
+  const publish = () => projection(store, page, binding, ['en', 'tr'], 'team');
+  assert.equal(publish().live[0]?.state, 'operational');
+  advance(30000);
+  assert.equal(current().items[0]?.state, 'unknown');
+  assert.equal(publish().live[0]?.state, 'unknown');
+  assert.equal(totals(source.key, 'observed').H, 1);
+  const next = start + 120000;
+  load(store, [vote(source, next, 'a'), vote(source, next, 'b')]);
+  run(next + 120001);
+  assert.equal(current().items[0]?.state, 'unknown');
+  const fresh = start + 180000;
+  load(store, [vote(source, fresh, 'a'), vote(source, fresh, 'b')]);
+  run(fresh + 120001);
+  assert.equal(publish().live[0]?.state, 'operational');
 });
