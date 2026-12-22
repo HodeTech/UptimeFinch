@@ -2,7 +2,7 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 21 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 22 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
 ## Phase 01 · 21 December 2026
 
@@ -14,6 +14,10 @@
 | F01-02–05 | `dee2f3d` → `554a009` → `7d6d024`, fixture corrections and tests through `d15a471` | Five-language enrollment, preferences, independent removal, bounded delivery, feedback, two-person decisions and metering in the package. |
 
 The controlled two-tenant run recorded two challenges, two applicable notices and one correction. No external effects. Next engineering item [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources). Owner acceptance and real sender qualification remain open.
+
+### PR 3 review · 22 December 2026 UTC
+
+The [follow-up record](../evidence/pr-3-remediation.md) covers consent continuity, sender accounting, two-person recovery and deletion review, publication readback, public navigation and operator controls. In the isolated TLS rehearsal, the visitor completed removal and returned to the correct status page while the writer was stopped. Real subscriber delivery and hosted acceptance remain on hold.
 
 ## Packaged pilot and user experience
 
