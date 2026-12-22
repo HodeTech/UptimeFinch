@@ -1,5 +1,6 @@
 // Driven only by verify.sh inside a network-disabled, disposable container.
 // The clock and product fixtures live outside the shipped application.
+import { encryptText, generateTotpSecret } from '../src/lib/crypto.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
@@ -138,7 +139,9 @@ function install(db, i) {
   const lineage = createHmac('sha256', config.secret)
     .update('trial-lineage\0' + JSON.stringify([customer, platform]))
     .digest('hex');
-  db.prepare("INSERT INTO principals VALUES(?,'management',?,'unused',0)").run(customer, email);
+  db.prepare("INSERT INTO principals VALUES(?,'management',?,?,0)").run(
+    customer, email, encryptText(config.secret, 'factor/' + customer, generateTotpSecret())
+  );
   db.prepare('INSERT INTO platforms VALUES(?,?,?,?,?)').run(
     domain,
     customer,
