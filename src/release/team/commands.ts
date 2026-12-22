@@ -382,7 +382,7 @@ export function teamAction(store: Store, user: Actor, c: Command) {
     else manager(store, c.domain, user.id);
     const digest = store.hash(
       'team-command',
-      JSON.stringify([c.action, c.domain, c.version, c.request, c.target, c.page, c.roles?.toSorted(), c.replaces])
+      JSON.stringify([c.action, c.domain, c.version, c.request, c.target, c.page, c.roles?.toSorted(compareIdentifiers), c.replaces])
     );
     const prior = db.get<{ request: string; digest: string }>(
       'SELECT * FROM team_receipt WHERE actor=? AND operation=?',

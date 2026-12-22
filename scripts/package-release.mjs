@@ -68,9 +68,10 @@ for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 't
   if (!license) throw new Error('Missing license for ' + name);
   cpSync(join(dir, license), root + '/LICENSE-' + name.replace(/[@/]/gu, '-'));
 }
-const notices = [...bundled].sort().map((dir) => {
+const { compareIdentifiers } = await import('../src/domain/identifiers.ts');
+const notices = [...bundled].sort(compareIdentifiers).map((dir) => {
   const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  const files = readdirSync(dir).filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p)).sort();
+  const files = readdirSync(dir).filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p)).sort(compareIdentifiers);
   if (!files.some((p) => /^licen/iu.test(p))) throw new Error('Missing license for ' + name);
   return [name + ' ' + version, ...files.map((p) => readFileSync(join(dir, p), 'utf8'))].join('\n');
 });
