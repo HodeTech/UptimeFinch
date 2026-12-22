@@ -6,6 +6,7 @@ import type { Plan } from '../../domain/plans.ts';
 import { acceptOwner, pendingOwner } from '../admissions/entry.ts';
 import { check, device, ip, lang, link, minute, origins, page, plan, t, type Store } from '../core.ts';
 import { issue, linked, locked, principal } from './sessions.ts';
+import { finishIssuerRecovery } from './recovery.ts';
 import type { AccountIssuer, Realm } from './schema.ts';
 
 interface Attempt {
@@ -145,12 +146,15 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
             authority.subject === subject &&
             authority.issuer === claims.iss &&
             !store.db.get(
-              "SELECT 1 FROM events WHERE entity=? AND seq>? AND (action LIKE 'account_%' OR action='sign_out') LIMIT 1",
+              "SELECT 1 FROM events WHERE entity=? AND seq>? AND (action LIKE 'account_%' OR action IN ('sign_out','recovery_completed')) LIMIT 1",
               [p.id, attempt.sequence]
             )
         );
         const staff = store.person(p.email);
-        if (realm === 'admin') check(staff?.certificate && device(c, staff), 403);
+        if (realm === 'admin') {
+          check(staff?.certificate && device(c, staff), 403);
+          if (p.status === 'recovery') finishIssuerRecovery(store, p);
+        }
         const application = realm === 'management' && (attempt.plan || pendingOwner(store, p.email));
         if (application) acceptOwner(store, p.id, p.email, attempt.plan, language);
         issue(c, store, p.id, attempt.plan, Math.min(now, claims.auth_time! * 1000), now, authority.revision);

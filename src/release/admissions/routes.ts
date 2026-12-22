@@ -144,6 +144,14 @@ async function applicant(c: Context, store: Store) {
   } catch (error) {
     if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
     const tr = t(c);
+    // The wizard indexes fields by position. A later revision can have different services at those positions.
+    if (error.status === 409 && String(a.version) !== f.get('version')) {
+      const changed = tr(
+        'This application changed. Review the latest saved values below before making your changes again.',
+        'Başvuru değişti. Değişikliklerinizi yeniden yapmadan önce aşağıdaki son kayıtlı değerleri inceleyin.'
+      );
+      return c.html(customer(c, store, user, id, undefined, `<p role="alert" tabindex="-1" autofocus>${changed}</p>`), 409);
+    }
     const message =
       error.status === 409
         ? tr(

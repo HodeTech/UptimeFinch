@@ -43,6 +43,17 @@ function staffFactors(store: Store, person: Principal) {
     factor: store.hash('staff-authenticator', staff.factor),
   };
 }
+function replacedStaffFactors(store: Store, p: Principal, baseline: string) {
+  const next = staffFactors(store, p);
+  const previous = JSON.parse(baseline) as typeof next;
+  return (
+    !!next &&
+    !!previous &&
+    previous.identity === next.identity &&
+    previous.certificate !== next.certificate &&
+    previous.factor !== next.factor
+  );
+}
 export function canRecover(store: Store, id: string, completing = false) {
   const p = principal(store, id);
   if (!p || linked(store, id)) return false;
@@ -52,17 +63,7 @@ export function canRecover(store: Store, id: string, completing = false) {
   if (p.status !== 'recovery') return false;
   // The staff factor is handed over independently. The old configuration
   // cannot complete recovery or display any staff setup secret.
-  if (p.portal === 'admin') {
-    const next = staffFactors(store, p);
-    const previous = JSON.parse(r.previous) as typeof next;
-    return (
-      !!next &&
-      !!previous &&
-      previous.identity === next.identity &&
-      previous.certificate !== next.certificate &&
-      previous.factor !== next.factor
-    );
-  }
+  if (p.portal === 'admin') return replacedStaffFactors(store, p, r.previous);
   return r.previous !== 'self' || (completing && individual(store, p));
 }
 export function recoveryProof(store: Store, id: string, code: string) {
@@ -81,9 +82,41 @@ export function recoveryProof(store: Store, id: string, code: string) {
 }
 export function finishRecovery(store: Store, id: string) {
   check(canRecover(store, id, true), 401);
+  complete(store, id);
+}
+function complete(store: Store, id: string) {
   invalidate(store, id, 'active');
   store.db.run('DELETE FROM account_passkey WHERE principal=?', [id]);
   store.event(id, 'recovery_completed', id);
+}
+function issuerProof(store: Store, p: Principal) {
+  const link = linked(store, p.id);
+  const trust = store.config.accounts?.admin;
+  check(
+    p.portal === 'admin' &&
+      link?.realm === 'admin' &&
+      link.expires > store.now &&
+      trust?.transport &&
+      trust.server.issuer === link.issuer,
+    403
+  );
+  return store.hash('staff-recovery', JSON.stringify([link, trust.server, trust.clientId, trust.assurance]));
+}
+// Run inside the verified issuer callback transaction, after the device check.
+// Never enable local sign-in or change the reviewed link as part of recovery.
+export function finishIssuerRecovery(store: Store, p: Principal) {
+  const r = pending(store, p);
+  const staff = store.person(p.email);
+  check(
+    p.status === 'recovery' &&
+      staff &&
+      r &&
+      r.proof === issuerProof(store, p) &&
+      replacedStaffFactors(store, p, r.previous),
+    401
+  );
+  store.db.run('UPDATE principals SET factor=? WHERE id=?', [store.credential(staff), p.id]);
+  complete(store, p.id);
 }
 interface Vote {
   id: string;
@@ -114,16 +147,22 @@ export function custody(
   const migration = action === 'migrate';
   const trust = store.config.accounts?.[p.portal];
   const oldLink = linked(store, target);
+  const proof = oldLink && action === 'recover' ? issuerProof(store, p) : '';
+  // An issuer link can expire during a device handoff. A separately reviewed
+  // renewal retains the old device baseline and requires a new recovery vote.
+  const renewal = migration && p.status === 'recovery' && p.portal === 'admin' && !!oldLink;
   let previous = '';
-  if (p.portal === 'admin' && action === 'recover') {
+  if (p.portal === 'admin' && (action === 'recover' || renewal)) {
     // The old device baseline survives expiry and quarantine. It can inform a
     // new dual decision, but only pending() can authorize factor replacement.
     const baseline = db.get<{ previous: string }>(
       'SELECT previous FROM account_recovery WHERE principal=? AND generation=?',
       [p.id, p.generation]
     );
-    if (p.status === 'recovery' && baseline) previous = baseline.previous;
-    else {
+    if (p.status === 'recovery') {
+      check(baseline?.previous, 409);
+      previous = baseline.previous;
+    } else {
       const staff = store.person(p.email);
       const factors = staffFactors(store, p);
       check(factors && staff && p.factor === store.credential(staff), 409);
@@ -131,9 +170,9 @@ export function custody(
     }
   }
   if (migration) {
-    check(p.status === 'active' && trust?.transport && /^[\x21-\x7e]{1,255}$/u.test(subject));
+    check((p.status === 'active' || renewal) && trust?.transport && /^[\x21-\x7e]{1,255}$/u.test(subject));
   } else if (action === 'reinstate') check(p.status === 'suspended', 409);
-  else check(!oldLink && p.status !== 'suspended', 403);
+  else check(p.status !== 'suspended', 403);
   const issuer = migration ? trust!.server.issuer : '';
   const hash = migration ? store.hash('issuer-subject', subject) : '';
   if (migration)
@@ -157,6 +196,7 @@ export function custody(
       issuer,
       hash,
       previous,
+      proof,
       migration ? [trust!.server, trust!.clientId, trust!.assurance] : null,
     ])
   );
@@ -180,14 +220,14 @@ export function custody(
       ]).changes,
       409
     );
-    invalidate(store, p.id, action === 'recover' ? 'recovery' : 'active');
+    invalidate(store, p.id, action === 'recover' || renewal ? 'recovery' : 'active');
     db.run('DELETE FROM account_passkey WHERE principal=?', [p.id]);
-    if (action === 'recover') {
+    if (action === 'recover' || renewal) {
       db.run('INSERT INTO account_recovery VALUES(?,?,?,?,?)', [
         p.id,
         p.generation + 1,
-        now + 15 * minute,
-        '',
+        renewal ? 0 : now + 15 * minute,
+        proof,
         previous,
       ]);
     }

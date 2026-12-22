@@ -6,15 +6,16 @@ export function registerPool(store: Store, domain: string, organization: string)
   const { db } = store;
   const contract = db.get<{ plan: string; owner: string }>('SELECT plan,owner FROM platforms WHERE domain=?', [domain]);
   check(contract && organization, 409);
-  // One agreement per pool until a versioned catalog supplies reconciled limits.
-  check(
-    !db.get(
-      `SELECT 1 FROM platform_term t JOIN platforms p USING(domain)
-    WHERE t.pool=? AND (p.plan<>? OR p.owner<>?) AND t.retired IS NULL`,
-      [pool, contract.plan, contract.owner]
-    ),
-    409
-  );
+  // A witnessed transfer can split responsibility for the same organization's
+  // products. New admissions still require an existing owner and a common plan.
+  const scope = db.get<{ count: number; owns: number; mismatch: number }>(
+    `
+    SELECT count(*) count, count(*) FILTER(WHERE p.owner=?) owns,
+      count(*) FILTER(WHERE p.plan<>?) mismatch FROM platform_term t JOIN platforms p USING(domain)
+    WHERE t.pool=? AND t.retired IS NULL`,
+    [contract.owner, contract.plan, pool]
+  )!;
+  check(!scope.mismatch && (!scope.count || scope.owns), 409);
   check(
     db.run("UPDATE platform_term SET pool=? WHERE domain=? AND pool='domain/'||domain", [pool, domain]).changes,
     409

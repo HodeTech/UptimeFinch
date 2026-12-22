@@ -61,11 +61,36 @@ function method(c: Context, kind: string) {
     traffic: t(c)('Aggregate traffic', 'Toplu trafik'),
   }[kind];
 }
+function servicePreview(c: Context, item: Candidate['manifest']['components'][number]) {
+  const tr = t(c);
+  const { key, labels, source, dependsOn } = item;
+  const details = [];
+  if (source.kind !== 'manual') {
+    details.push(
+      tr('Series', 'Seri') + ' · ' + esc(source.series),
+      tr('Target revision', 'Hedef sürümü') + ' · ' + esc(source.targetRevision)
+    );
+    if (source.kind === 'probe')
+      details.push(
+        esc(source.url),
+        tr('Producers', 'Üreticiler') + ' · A ' + esc(source.producers.a) + ' · B ' + esc(source.producers.b)
+      );
+    else
+      details.push(
+        tr('Producer', 'Üretici') + ' · ' + esc(source.producer),
+        tr('Region', 'Bölge') + ' · ' + esc(source.region)
+      );
+    details.push(tr('Dependencies', 'Bağımlılıklar') + ' · ' + (esc(dependsOn.join(', ')) || '—'));
+  }
+  return `<li>${esc(labels.en)} / ${esc(labels.tr)} · <code>${esc(key)}</code> · ${method(c, source.kind)} · ${tr('Unknown', 'Bilinmiyor')}
+ ${details.length ? '<br><small>' + details.join('<br>') + '</small>' : ''}</li>`;
+}
 export function preview(c: Context, d: Candidate) {
   const tr = t(c);
   return `<section class="page-preview" data-color="${d.color}"><h2>${esc(d.title)}</h2><p>${esc(d.company)} · ${esc(d.domain)} → ${esc(d.host)} · ${PLANS[d.plan].name}</p>
+ <p>${tr('Product name', 'Ürün adı')} · ${esc(d.manifest.page.productName)}</p>
  <p>${esc(d.manifest.page.titles.en)} / ${esc(d.manifest.page.titles.tr)} · ${d.primary.toUpperCase()}</p>
- <ol>${d.manifest.components.map(({ labels, source }) => `<li>${esc(labels.en)} / ${esc(labels.tr)} · ${method(c, source.kind)} · ${tr('Unknown', 'Bilinmiyor')}${source.kind === 'probe' ? '<small>' + esc(source.url) + '</small>' : ''}</li>`).join('')}</ol></section>`;
+ <ol>${d.manifest.components.map((item) => servicePreview(c, item)).join('')}</ol></section>`;
 }
 export function difference(c: Context, d: Candidate, previous: Candidate) {
   const tr = t(c);
@@ -127,7 +152,7 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
   const rows = [...m.components, ...(m.components.length < 50 ? [undefined] : [])]
     .map((x, i) => {
       const kind = value('kind' + i, x?.source.kind ?? 'manual');
-      return `<fieldset><legend>${x ? tr('Service', 'Hizmet') + ' ' + (i + 1) : tr('Add a service (optional)', 'Hizmet ekle (isteğe bağlı)')}</legend>
+      return `<fieldset><legend>${x ? tr('Service', 'Hizmet') + ' ' + (i + 1) + ' · ' + esc(x.key) : tr('Add a service (optional)', 'Hizmet ekle (isteğe bağlı)')}</legend>
  ${text('en' + i, tr('English name', 'İngilizce ad'), x?.labels.en ?? '', 240, !!x)}
  ${text('tr' + i, tr('Turkish name', 'Türkçe ad'), x?.labels.tr ?? '', 240, !!x)}
  ${select('kind' + i, tr('Coverage', 'Kapsam'), Object.fromEntries(['manual', 'probe', 'traffic'].map((k) => [k, method(c, k)!])), kind)}

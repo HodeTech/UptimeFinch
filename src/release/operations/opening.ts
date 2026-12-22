@@ -21,7 +21,7 @@ import {
 } from '../core.ts';
 import { applyPageRoles, checkCapacity, staffed } from '../team/authority.ts';
 import { identity, services } from '../identity.ts';
-import { getPage, oneLine, validate, type PageRecord } from '../publication.ts';
+import { getPage, oneLine, recordName, validate, type PageRecord } from '../publication.ts';
 import { languages, type Setup } from '../public.ts';
 import { labelBlockers, type Labels } from '../branding/locale-data.ts';
 
@@ -219,7 +219,12 @@ export function openingRoutes(management: Hono, store: Store) {
     const item = ready(store, user.id, c.req.query('id') ?? '');
     const tr = t(c);
     const { staff, host, term } = gates(store, item);
-    const action = opened(store, item)
+    const isOpen = opened(store, item);
+    const proof =
+      !isOpen && item.until > store.now
+        ? `<p>TXT · ${esc(recordName(item.domain))} · <code>${esc(item.proof)}</code></p>`
+        : '';
+    const action = isOpen
       ? link(c, '/page?id=' + item.id, tr('Manage page', 'Sayfayı yönet'), true)
       : staff && host && term
         ? form(
@@ -270,6 +275,7 @@ export function openingRoutes(management: Hono, store: Store) {
         '<section><h2>' +
           esc(item.host) +
           '</h2>' +
+          proof +
           action +
           '</section><div class="row">' +
           link(c, '/applications/workspace?id=' + item.id, tr('Review private preview', 'Özel önizlemeyi incele')) +

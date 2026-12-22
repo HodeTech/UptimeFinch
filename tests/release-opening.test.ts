@@ -10,7 +10,7 @@ import { origins, day, Store, migrationsForRelease } from '../src/release/core.t
 import { Database } from '../src/db/database.ts';
 import { platform } from '../src/release/team/authority.ts';
 import { validateTeam } from '../src/release/team/schema.ts';
-import { validateTerms } from '../src/release/operations/terms.ts';
+import { registerPool, validateTerms } from '../src/release/operations/terms.ts';
 import { validateLocales } from '../src/release/branding/locale-data.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
 import { publishOne, refreshOne } from '../src/release/publication.ts';
@@ -141,4 +141,23 @@ test('v12 grants retain their original beneficiary and ceiling, including restor
   assert.throws(() => db.run('UPDATE platform_term SET originT=originT-1'));
   db.run('UPDATE platforms SET until=?', [end]);
   assert.throws(() => validateTerms(db.raw));
+});
+
+test('After a product transfer the pool retains one plan and accepts a verified remaining owner only', async (t) => {
+  const { signIn, store } = release(t, true);
+  const one = await signIn('management', 'one@example.test');
+  const two = await signIn('management', 'two@example.test');
+  const three = await signIn('management', 'three@example.test');
+  const add = (domain: string, user: User, plan = 'team') => {
+    const end = store.now + 15 * day;
+    store.db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [domain, user.principal, plan, end, end]);
+    registerPool(store, domain, 'company');
+  };
+  add('a', one);
+  add('b', one);
+  store.db.run("UPDATE platforms SET owner=? WHERE domain='b'", [two.principal]);
+  assert.throws(() => add('c', three));
+  assert.throws(() => add('d', two, 'scale'));
+  add('e', one);
+  assert.equal(store.db.all("SELECT 1 FROM platform_term WHERE pool LIKE 'org/%'").length, 3);
 });

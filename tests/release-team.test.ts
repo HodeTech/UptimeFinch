@@ -295,9 +295,9 @@ test('A transfer retires the old binding and preserves the original trial and pr
   validateTerms(db.raw);
 });
 
-async function openLaunch(t: TestContext) {
+function privateLaunch(t: TestContext) {
   const env = fixture(t);
-  const { db, store, http, authorize } = env;
+  const { db, store } = env;
   const draft = template('trial', 'launch', 'en');
   draft.host = 'status.' + domain;
   draft.domain = domain;
@@ -320,6 +320,12 @@ async function openLaunch(t: TestContext) {
     'digest',
     store.now,
   ]);
+  return env;
+}
+
+async function openLaunch(t: TestContext) {
+  const env = privateLaunch(t);
+  const { db, http, authorize } = env;
   const open = () => http('owner', '/opening', { id: 'trial', action: 'open', receipt: 'receipt' });
   assert.equal((await open()).status, 409);
   assert.equal(db.get('SELECT 1 FROM pages'), undefined);
@@ -335,6 +341,42 @@ async function openLaunch(t: TestContext) {
   );
   return env;
 }
+
+test('The new owner can prove a transfer before first opening with the rotated TXT value', async (t) => {
+  const { store, http, login, accepted, proposal, approve, change, authorize } = privateLaunch(t);
+  const request = await accepted('owner', proposal('deputy', [], 'transfer'));
+  await approve(request);
+  await accepted('deputy', change(request, 'accept'));
+  await login('owner');
+  const path = '/opening?id=trial';
+  assert.equal((await http('owner', path)).status, 403);
+  const html = await (await http('deputy', path + '&lang=tr')).text();
+  assert.match(html, /_uptimefinch\.example\.org/u);
+  const proof = /<code>(uf-[\w-]+)<\/code>/u.exec(html)?.[1];
+  assert.ok(proof);
+  await authorize('deputy', 'spare', ['admin', 'publisher', 'custodian']);
+  await authorize('spare', 'deputy', ['custodian', 'backup']);
+  const open = () => http('deputy', '/opening', { id: 'trial', action: 'open', receipt: 'receipt' });
+  assert.equal((await open()).status, 409);
+  store.config.prove = async (name, host, value) => name === domain && host === 'status.' + domain && value === proof;
+  assert.equal((await open()).status, 303);
+  assert.ok(!(await (await http('deputy', path)).text()).includes(proof));
+});
+
+test('Billing and custody changes preserve queued publication grants', async (t) => {
+  const { db, accepted, proposal, approve, change, authorize } = await openLaunch(t);
+  const grants = () => db.all("SELECT principal,generation FROM editorial_grant WHERE page='trial' ORDER BY principal");
+  const original = grants();
+  await authorize('owner', 'deputy', ['billing']);
+  assert.deepEqual(grants(), original);
+  const removal = await accepted('owner', proposal('deputy', ['billing'], 'remove'));
+  await approve(removal);
+  const custody = await accepted('owner', { ...proposal('spare', ['custodian'], 'custody'), replaces: 'deputy' });
+  await approve(custody);
+  await accepted('spare', change(custody, 'accept'));
+  assert.deepEqual(grants(), original);
+  validateTeam(db.raw);
+});
 
 test('Private Launch can bind only after consent to all duties. Losing authority stops a pending review', async (t) => {
   const { db, post, accepted, proposal, change, advance, login } = await openLaunch(t);

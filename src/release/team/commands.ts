@@ -288,14 +288,14 @@ function apply(store: Store, r: Request) {
       (!before.publishers || after.publishers),
     409
   );
-  const pages = db.all<{ id: string }>("SELECT id FROM pages WHERE domain=? AND state='active' AND (?='' OR id=?)", [
-    r.domain,
-    r.page,
-    r.page,
-  ]);
-  for (const { id } of pages) {
-    applyPageRoles(store, r.domain, id, r.target);
-    if (r.replaces) applyPageRoles(store, r.domain, id, r.replaces);
+  // Rebuilding a membership revokes its queued editorial work. Custody
+  // replacements and other non-editorial changes leave that authority intact.
+  if (duties.some((role) => ['viewer', 'responder', 'publisher', 'backup'].includes(role))) {
+    const pages = db.all<{ id: string }>(
+      "SELECT id FROM pages WHERE domain=? AND state='active' AND (?='' OR id=?)",
+      [r.domain, r.page, r.page]
+    );
+    for (const { id } of pages) applyPageRoles(store, r.domain, id, r.target);
   }
   if (r.purpose !== 'remove') checkCapacity(store, r.domain);
 }

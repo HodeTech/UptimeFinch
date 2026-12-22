@@ -107,7 +107,12 @@ function capacity(store: Store, a: Application, d: Candidate, organization: stri
  WHERE t.organization=? AND t.state IN ('preparing','ready') AND t.application<>? AND p.retired IS NULL LIMIT 11`,
     [organization, a.id]
   );
-  check(others.length < cap.pages && others.every((x) => x.plan === a.plan && x.owner === a.owner), 409);
+  check(
+    others.length < cap.pages &&
+      others.every((x) => x.plan === a.plan) &&
+      (!others.length || others.some((x) => x.owner === a.owner)),
+    409
+  );
   check(
     !db.get(
       `SELECT 1 FROM admission_task t JOIN admission_application b ON b.id=t.application
@@ -260,7 +265,10 @@ export function review(
     // Keep the original notice when renewing an expired placement for the same revision.
     const reference = a.id + '/' + a.version + '/approved';
     if (
-      !db.get("SELECT 1 FROM admission_notice WHERE reference=? AND recipient=? AND kind='approved'", [reference, a.owner])
+      !db.get("SELECT 1 FROM admission_notice WHERE reference=? AND recipient=? AND kind='approved'", [
+        reference,
+        a.owner,
+      ])
     )
       notify(store, reference, a.owner, 'approved');
     return;

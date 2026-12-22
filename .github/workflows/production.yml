@@ -49,6 +49,7 @@ jobs:
           node website/build.mjs
           node --test website/check.mjs
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:release
+          UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:customer
       - name: Keep the mapped LCOV report for pull request verification
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

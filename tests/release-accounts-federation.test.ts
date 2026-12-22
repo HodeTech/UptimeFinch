@@ -143,6 +143,84 @@ test('Signed OIDC at both release origins resolves only reviewed subjects despit
   validateAccounts(j.store.db.raw);
 });
 
+test('Two custodians can replace a linked staff device only through its reviewed OIDC subject', async (t) => {
+  const j = release(t, true);
+  j.advance(Date.now() - j.store.now);
+  const staff = await issuer(j, 'admin');
+  j.store.config.accounts = { admin: staff.trust };
+  for (const p of j.staff) p.roles.push('custody');
+  const a = await j.signIn('admin', 'alice@one.test');
+  const b = await j.signIn('admin', 'bo@two.test');
+  const employee = {
+    email: 'replacement@company.test',
+    name: 'Reviewer',
+    factor: generateTotpSecret(),
+    roles: ['review'] as ['review'],
+    identity: 'reviewer',
+    certificate: 'a'.repeat(64),
+  };
+  j.staff.push(employee);
+  const { db } = j.store;
+  db.run("INSERT INTO principals VALUES('reviewer','admin',?,?,?)", [
+    employee.email,
+    j.store.credential(employee),
+    -1,
+  ]);
+  const command = { target: 'reviewer', evidence: sha256Hex('staff custody'), action: 'recover' };
+  const decide = async (action: 'migrate' | 'recover') => {
+    const request = action === 'migrate' ? { ...command, action, subject: 'linked-subject' } : command;
+    for (const actor of [a, b]) assert.equal((await actor.post('/account/custody', request)).status, 303);
+  };
+  await decide('migrate');
+  const original = { 'x-uf-client': employee.certificate };
+  const oldSession = token(await (await staff.begin())(original));
+  const link = () => db.get("SELECT * FROM account_link WHERE principal='reviewer'");
+  const before = link();
+  const started = await staff.begin();
+  await decide('recover');
+  assert.equal((await j.request('admin', '/account', undefined, oldSession, original)).status, 401);
+  const denied = async (reply: Response) => {
+    assert.match(reply.headers.get('location')!, /^\/identity\/retry/u);
+    assert.doesNotMatch(reply.headers.get('set-cookie')!, /__Host-uf-session=/u);
+    assert.ok(db.get("SELECT 1 FROM account_recovery WHERE principal='reviewer'"));
+  };
+  await denied(await started(original));
+  await denied(await (await staff.begin())(original));
+  employee.certificate = 'b'.repeat(64);
+  const replacement = { 'x-uf-client': employee.certificate };
+  await denied(await (await staff.begin())(replacement));
+  employee.factor = generateTotpSecret();
+  await denied(await (await staff.begin())(original));
+  await denied(await (await staff.begin({ sub: 'other' }))(replacement));
+  employee.identity = 'other';
+  await denied(await (await staff.begin())(replacement));
+  employee.identity = 'reviewer';
+  await j.request('admin', '/access', { email: employee.email, recover: '1' }, '', replacement);
+  assert.equal(db.get("SELECT 1 FROM letters WHERE state='queued'"), undefined);
+  const session = token(await (await staff.begin())(replacement));
+  assert.equal((await j.request('admin', '/account', undefined, session, replacement)).status, 200);
+  assert.equal((await j.request('admin', '/account', undefined, session, original)).status, 403);
+  assert.equal(db.get("SELECT 1 FROM account_recovery WHERE principal='reviewer'"), undefined);
+  assert.ok(db.get("SELECT 1 FROM events WHERE entity='reviewer' AND action='recovery_completed'"));
+  assert.deepEqual(link(), before);
+  validateAccounts(db.raw);
+
+  // A link expiring mid-handoff needs separate renewal and recovery decisions.
+  db.run("UPDATE account_link SET expires=? WHERE principal='reviewer'", [j.store.now + minute]);
+  await decide('recover');
+  employee.certificate = 'c'.repeat(64);
+  employee.factor = generateTotpSecret();
+  const renewed = { 'x-uf-client': employee.certificate };
+  j.advance(minute);
+  await denied(await (await staff.begin())(renewed));
+  await decide('migrate');
+  await denied(await (await staff.begin())(renewed));
+  await decide('recover');
+  const final = token(await (await staff.begin())(renewed));
+  assert.equal((await j.request('admin', '/account', undefined, final, renewed)).status, 200);
+  validateAccounts(db.raw);
+});
+
 test('WebAuthn verifies a synthetic registration and signed assertion under the current session and origin', async (t) => {
   const j = release(t, true);
   const user = await j.signIn('management', address);

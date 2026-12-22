@@ -86,6 +86,76 @@ test('Wizard and UTF-8 v1 import agree for all plans and locales, invalid import
       validateAdmissions(store.db.raw, store.config.secret);
     }
 });
+test('A stale wizard cannot reapply indexed edits to services replaced by another tab', async (t) => {
+  const app = await fixture(release(t, true));
+  const stale = { ...app.data(), ...app.wizard, en0: 'Stale label', remove0: 'on', action: 'preview' };
+  const { manifest } = JSON.parse(app.get().candidate) as Candidate;
+  manifest.components[0]!.key = 'replacement';
+  manifest.components[0]!.labels.en = 'Saved label';
+  await app.save(await (await app.upload(JSON.stringify(manifest))).text());
+  const saved = app.get();
+  const conflict = await app.raw(stale);
+  assert.equal(conflict.status, 409);
+  const html = await conflict.text();
+  assert.match(html, /latest saved values/);
+  assert.match(html, /name="en0" value="Saved label"/);
+  assert.doesNotMatch(html, /Stale label|name="remove0" checked/);
+  assert.equal(hidden(html, 'version'), String(saved.version));
+  const invalid = await app.raw({ ...app.data(), ...app.wizard, en0: 'Correctable label', host: '', action: 'preview' });
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /name="en0" value="Correctable label"/);
+  assert.deepEqual(app.get(), saved);
+});
+test('An applicant and assigned reviewer can compare product, services, sources and dependencies', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  await app.apply();
+  assert.equal((await app.user.post(path, { ...app.data(), action: 'edit' })).status, 303);
+  const { manifest } = JSON.parse(app.get().candidate) as Candidate;
+  manifest.page.productName = 'Desk & Tools';
+  manifest.components = [
+    {
+      key: 'gateway',
+      labels: { en: 'Gateway', tr: 'Ağ geçidi' },
+      source: {
+        kind: 'probe', series: 'health', targetRevision: 'v2', url: 'https://alpha.example.com/ready',
+        producers: { a: 'runner-west', b: 'runner-east' },
+      },
+      dependsOn: [],
+    },
+    {
+      key: 'checkout',
+      labels: { en: 'Checkout', tr: 'Ödeme' },
+      source: { kind: 'traffic', series: 'sales', targetRevision: 'v3', producer: 'exporter', region: 'b' },
+      dependsOn: ['gateway'],
+    },
+  ];
+  const preview = await app.upload(JSON.stringify(manifest));
+  assert.equal(preview.status, 200);
+  const html = await preview.text();
+  const compare = (page: string) => {
+    assert.match(page, /<code>main<\/code>/);
+    assert.match(page, /Product name · Desk &amp; Tools/);
+    assert.match(page, /<code>gateway<\/code>/);
+    assert.match(page, /A runner-west · B runner-east/);
+    assert.match(page, /<code>checkout<\/code>/);
+    assert.match(page, /Series · sales/);
+    assert.match(page, /Target revision · v3/);
+    assert.match(page, /Producer · exporter/);
+    assert.match(page, /Region · b/);
+    assert.match(page, /Dependencies · gateway/);
+  };
+  compare(html);
+  await app.save(html);
+  await app.submit();
+  const { first, second, act } = await reviewers(env, app);
+  const detail = path + '?id=' + app.id;
+  assert.doesNotMatch(await (await first.get(detail)).text(), /Desk &amp; Tools|runner-west/);
+  assert.equal((await act(first, 'claim')).status, 303);
+  compare(await (await first.get(detail)).text());
+  assert.equal((await second.get(detail)).status, 403);
+  assert.match(await (await first.get(detail + '&lang=tr')).text(), /Bağımlılıklar · gateway/);
+});
 test('Returned work supersedes old authority. A private placement can be retried once after an interrupted readback', async (t) => {
   const env = release(t, true),
     { store } = env,
