@@ -26,6 +26,7 @@ import {
 } from './core.ts';
 import { verifyDomain, authorized, getPage, oneLine, type PageRecord } from './publication.ts';
 import { date, offers, revision, select } from './setup.ts';
+import { resumeMonitoring } from './monitoring/evaluate.ts';
 
 interface Campaign {
   id: string;
@@ -382,6 +383,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           grant.until,
         ]);
         db.run('UPDATE platforms SET until=? WHERE domain=?', [grant.until, r.domain]);
+        if (contract.until <= grant.at && grant.until > grant.at) resumeMonitoring(store, r.domain, user.id, grant.at);
         db.run("UPDATE pages SET version=version+1,dirty=1,updated=? WHERE domain=? AND state='active'", [
           store.now,
           r.domain,

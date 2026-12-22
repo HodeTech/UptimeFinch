@@ -2,6 +2,10 @@
 
 **For responders and implementers.** When should a failed check notify a person? Separate the [measured display](measurement.md), internal case, approved report and planned work. Only approved public revisions enter [delivery](delivery.md).
 
+**22 December 2026 UTC · Operations.** The [packaged rehearsal](../evidence/phase02-monitoring.md#observed-results) routes case alerts to the domain-scoped duty inbox. Acknowledgement, escalation, clean evidence and draft preparation stay private. A separate approved editorial action controls publication. External paging and customer delivery remain unqualified.
+
+[PR 4 decisions](../evidence/pr-4-remediation.md) distinguish recovery, a two-person dismissal and administrative closure when scope ends. Link cases only within the same binding and active case editions. A new edition needs a new link. The second reviewer has 30 minutes while material evidence remains unchanged. Each monitored domain needs two distinct operations identities in the packaged configuration. A primary correction requires the editor to replace or explicitly confirm unchanged enabled translations. Later activation of a withheld language requires review.
+
 ## Evidence and response
 
 Observed state transitions and expiry belong to M1. They cannot mutate a report. A down or degraded observation opens an internal case immediately on the first warning. Two consecutive unknown minutes open a distinct coverage case. One low-volume failure opens a private triage alert. Deduplicate by environment, product, primary series, scope and symptom class (impact, coverage or sparse failure). At most one active case per key. Alert suppression keys include the same scope and case generation. Raw fluctuations inside an active impairment attach to its case. They never produce another automatic page notice. Attach repeated alerts, preserving event IDs. Staff can link affected cases to one coordinating case without collapsing measurements. Never merge across products.

@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src tests scripts",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test tests/*.test.ts",
+    "test:month": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-metrics-month.ts",
     "test:unit": "node --disable-warning=ExperimentalWarning --import tsx --test tests/*.test.ts",
     "check": "npm run typecheck && npm run lint && npm test",
     "onboarding:check": "node --disable-warning=ExperimentalWarning --import tsx scripts/onboarding.ts",
@@ -29,7 +30,8 @@
     "rehearse:education": "node scripts/rehearse-education.mjs",
     "compare:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/compare.ts",
     "check:release": "node website/build.mjs --release && node --disable-warning=ExperimentalWarning --import tsx scripts/check-release.ts",
-    "build:production": "node website/build.mjs --release && node --import tsx scripts/package-release.mjs"
+    "build:production": "node website/build.mjs --release && node --import tsx scripts/package-release.mjs",
+    "bench:archive": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-archive-benchmark.mjs"
   },
   "dependencies": {
     "@hono/node-server": "2.1.13",

@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
+import { seedMonitor } from './support/monitors.ts';
+import { synchronize } from '../src/release/identity.ts';
+import { bucket, gateway, load, traffic, vote } from './release-evaluate-fixture.ts';
+import { cleanHistory, evaluateOne, validateEvaluation } from '../src/release/monitoring/evaluate.ts';
+import { currentTarget } from '../src/release/monitoring/sources-policy.ts';
 import { day, minute } from '../src/release/core.ts';
 import { locales, reader } from '../src/release/public.ts';
 import { getPage, publishOne, refreshOne, validate } from '../src/release/publication.ts';
@@ -245,7 +250,7 @@ test('permission checks, complete visible languages, atomic publication and inde
   const dir = mkdtempSync(tmpdir() + '/uf-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.ok(publishOne(store, dir));
-  const read = reader(dir, store.clock);
+  const read = reader(dir, store.clock, [setup.host]);
   const url = 'https://' + setup.host + '/';
   const snapshot = readFileSync(dir + '/' + setup.host + '.json', 'utf8');
   assert.doesNotMatch(snapshot, /Interruption|owner|example\.test|proof|domain/u);
@@ -308,6 +313,7 @@ test('permission checks, complete visible languages, atomic publication and inde
   store.config.prove = async () => false;
   advance(day);
   assert.equal(await refreshOne(store), 'unconfirmed');
+  assert.throws(() => readFileSync(file), { code: 'ENOENT' });
   assert.equal((await read.request(url)).status, 503);
 });
 const offer = {
@@ -426,6 +432,79 @@ test('free days start on confirmation after expiry', async (t) => {
   assert.equal((await apply()).status, 303);
   assert.equal(db.get<{ ms: number }>('SELECT until-at ms FROM grants')!.ms, day);
 });
+test('renewal wakes the current monitoring binding across the domain without losing its pending minute', async (t) => {
+  const { store, db, issue, id, owner, signIn, advance, confirm } = await campaigns(t);
+  const code = await issue({ amount: '1' });
+  const sibling = seedMonitor(store, owner.principal, { page: 'sibling' });
+  const other = seedMonitor(store, owner.principal, { page: 'other', domain: 'example.org' });
+  const scheduled = seedMonitor(store, owner.principal, { page: 'scheduled' });
+  advance(15 * day - 3 * minute);
+  const start = store.now;
+  const route = sibling.register(traffic());
+  other.register(traffic(), { from: start + minute });
+  scheduled.register(traffic(), { from: start + 2 * minute });
+  advance(2 * minute + 1);
+  load(store, [bucket(route, start, 20), bucket(route, start + minute, 20)]);
+  assert.equal(evaluateOne(store), 'observed');
+  // Retiring the only source after receipt cannot discard its last outstanding minute.
+  synchronize(store, sibling.page, ['API']);
+  advance(minute);
+  cleanHistory(store);
+  const cursor = (page = 'sibling') =>
+    db.get<{ nextSlot: number; watermark: number | null; due: number | null }>(
+      'SELECT nextSlot,watermark,due FROM m1_cursor WHERE page=?',
+      [page]
+    )!;
+  const dirty = () => db.all<{ slot: number }>("SELECT slot FROM m1_dirty WHERE page='sibling'");
+  const pending = start + minute;
+  assert.deepEqual({ ...cursor() }, { nextSlot: pending, watermark: pending, due: null });
+  const user = await signIn('management', 'owner@one.test', '', owner.key);
+  const apply = await confirm(code, id, user);
+  assert.equal(evaluateOne(store), 'idle');
+  assert.equal((await apply()).status, 303);
+  assert.deepEqual({ ...cursor() }, { nextSlot: pending, watermark: pending, due: store.now });
+  assert.deepEqual(
+    dirty().map((r) => r.slot),
+    [pending]
+  );
+  assert.equal(cursor('other').due, null);
+  assert.equal(cursor('scheduled').due, start + 4 * minute + 1);
+  assert.equal(evaluateOne(store), 'observed');
+  assert.ok(db.get("SELECT 1 FROM m1_slot WHERE page='sibling' AND slot=?", [pending]));
+  assert.equal(cursor().watermark, pending + minute);
+  assert.deepEqual(dirty(), []);
+});
+test('a late renewal skips inactive minutes without creating missing votes or coverage cases', async (t) => {
+  const { store, db, issue, id, owner, signIn, advance, confirm } = await campaigns(t);
+  const code = await issue();
+  advance(15 * day - 2 * minute);
+  const sibling = seedMonitor(store, owner.principal, { page: 'sibling' });
+  const start = store.now;
+  const probe = sibling.register(gateway);
+  const votes = (slot: number) => [vote(probe, slot, 'a'), vote(probe, slot, 'b')];
+  advance(2 * minute);
+  load(store, [...votes(start), ...votes(start + minute)]);
+  cleanHistory(store);
+  advance(6 * minute + 1);
+  const user = await signIn('management', 'owner@one.test', '', owner.key);
+  const apply = await confirm(code, id, user);
+  assert.equal((await apply()).status, 303);
+  assert.equal(evaluateOne(store), 'observed');
+  const slots = () => db.all<{ slot: number }>('SELECT slot FROM m1_slot ORDER BY slot').map((r) => r.slot);
+  assert.deepEqual(slots(), [start, start + minute]);
+  assert.equal(db.get('SELECT 1 FROM staff_signal'), undefined);
+  assert.equal(db.get('SELECT 1 FROM investigation'), undefined);
+  const resumed = start + 9 * minute;
+  assert.equal(currentTarget(store, probe, start + minute), true);
+  assert.equal(currentTarget(store, probe, resumed - minute), false);
+  assert.equal(currentTarget(store, probe, resumed), true);
+  assert.equal(evaluateOne(store), 'idle');
+  advance(3 * minute);
+  load(store, votes(resumed));
+  assert.equal(evaluateOne(store), 'observed');
+  assert.deepEqual(slots(), [start, start + minute, resumed]);
+  validateEvaluation(db.raw);
+});
 test('changing an approved host stops publication and stale drafts need review', async (t) => {
   const { activate, owner, store } = await workspace(t);
   const id = await activate(),
@@ -445,7 +524,16 @@ test('changing an approved host stops publication and stale drafts need review',
   };
   assert.equal((await owner.post('/manage', item)).status, 303);
   assert.equal(
-    (await owner.post('/manage', { ...item, version: '3', action: 'correct', notice: '1', text_en: 'Second' })).status,
+    (
+      await owner.post('/manage', {
+        ...item,
+        version: '3',
+        action: 'correct',
+        notice: '1',
+        text_en: 'Second',
+        confirm_tr: 'on',
+      })
+    ).status,
     303
   );
   assert.ok(publishOne(store, dir));
@@ -576,7 +664,10 @@ test('private translations survive a correction but cannot go live without confi
   const post = (version: string, fields: Record<string, string>) => owner.post('/manage', { id, version, ...fields });
   assert.equal((await post('2', message)).status, 303);
   const change = { ...message, action: 'correct', notice: '1', text_en: 'Hello' };
-  assert.equal((await post('3', change)).status, 303);
+  const missing = await post('3', change);
+  assert.equal(missing.status, 422);
+  assert.match(await missing.text(), /name="confirm_tr"[^>]*aria-invalid="true"/u);
+  assert.equal((await post('3', { ...change, confirm_tr: 'on' })).status, 303);
   const enable = {
     ...setup,
     id,

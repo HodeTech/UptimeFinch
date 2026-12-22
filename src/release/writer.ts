@@ -1,3 +1,11 @@
+import { cleanArchive } from './reader-data/archive.ts';
+import { randomUUID } from 'node:crypto';
+import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
+import { cleanSources, sourceWork } from './monitoring/sources.ts';
+import { observations, cleanIntake } from './monitoring/intake.ts';
+import { observerWork, drainObservers } from './monitoring/observer.ts';
+import { evaluateOne, cleanHistory } from './monitoring/evaluate.ts';
+import { alertWork, cleanCases } from './monitoring/cases.ts';
 import { Journal, reconcile, available } from './subscribers/journal.ts';
 import { gateway } from './subscribers/gateway.ts';
 import { fanout, runDelivery } from './subscribers/worker.ts';
@@ -7,6 +15,7 @@ import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, re
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
+import { invalidate } from './reader-data/blocks-writer.ts';
 import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
 import { gauges } from './diagnostics.ts';
@@ -15,7 +24,8 @@ const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
 const settings = config('production.json') as Settings & { mailKey: string };
 productionSettings(settings);
-const { staff, secret, from, mailKey, subscribers, customers = [] } = settings;
+const { staff, monitoring, secret, from, mailKey, subscribers, customers = [] } = settings;
+validateMonitoringSettings(settings, hosts);
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -24,9 +34,20 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
-const store = new Store(database, { staff, secret, from, hosts, customers, ...(subscribers ? { subscribers } : {}) });
+const store = new Store(database, {
+  staff,
+  monitoring,
+  retention: settings.retention,
+  secret,
+  from,
+  hosts,
+  customers,
+  ...(subscribers ? { subscribers } : {}),
+});
 const db = store.db;
+validateDutyRoster(db.raw, settings);
 store.onHold = held;
+store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
@@ -78,6 +99,18 @@ await bind('subscriptions', (req) => {
     return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
   return metrics.route('subscribe', visitor, req);
 });
+// Only the writer account can reach this socket. No route from the public proxy.
+if (monitoring) {
+  const ingest = observations(store);
+  await bind('observations', (req) =>
+    held()
+      ? Response.json(
+          { error: 'unavailable', reference: 'ref-' + randomUUID() },
+          { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } }
+        )
+      : metrics.route('observations', ingest, req)
+  );
+}
 const routes = new Map(Object.entries(origins).map(([key, value]) => [new URL(value).host, key as Surface]));
 await bind('portals', (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
@@ -137,11 +170,35 @@ if (journalDir) {
     return 'idle';
   });
 }
+if (monitoring) {
+  schedule('source', 500, () => {
+    let result = sourceWork(store);
+    for (let i = 1; i < 16 && result === 'active'; i++) {
+      const next = sourceWork(store);
+      if (next === 'idle') break;
+      result = next;
+    }
+    return result;
+  });
+  for (const region of ['a', 'b'] as const)
+    if (monitoring.regions?.[region] || monitoring.observer?.[region])
+      schedule('observer_' + region, 1000, () => observerWork(store, region));
+}
+schedule('evaluation', 500, () => evaluateOne(store));
+schedule('staff_signal', 500, () => alertWork(store));
 let turn = 0;
 schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store));
+schedule('monitor_retention', 5000, () => {
+  cleanHistory(store);
+  cleanIntake(store);
+  return 'done';
+});
 schedule('housekeeping', 60000, () => {
+  cleanArchive(store);
+  cleanSources(store);
+  cleanCases(store);
   store.cleanup();
   return 'done';
 });
@@ -168,6 +225,6 @@ shutdown(
   },
   () => {
     stopping = true;
-    return Promise.allSettled(active);
+    return Promise.allSettled(active).then(() => drainObservers(store));
   }
 );

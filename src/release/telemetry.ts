@@ -47,9 +47,14 @@ const paths = new Set([
   '/help',
   '/customers',
   '/diagnostics',
+  '/sources',
+  '/cases',
+  '/v1/status',
+  '/v1/updates',
+  '/history',
 ]);
 function routeLabel(path: string) {
-  if (paths.has(path)) return path.slice(1) || 'home';
+  if (paths.has(path)) return path.slice(1).replace('/', '_') || 'home';
   return path.startsWith('/ui/') ? 'asset' : 'other';
 }
 const buckets = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, Infinity];
@@ -106,7 +111,7 @@ export class Telemetry {
     const warning = typeof status === 'number' ? status >= 400 : ['queued', 'canceled'].includes(status);
     if (warning && !error) row.rejections++;
     const report = error || warning || seconds > 1;
-    if(name.startsWith('subscribe_') && warning && !error && row.rejections%100!==1)return;
+    if (name.startsWith('subscribe_') && warning && !error && row.rejections % 100 !== 1) return;
     if (report) {
       this.recent.unshift(`${new Date().toISOString()} ${name} ${status} · ${trace.id}`);
       this.recent.length = Math.min(this.recent.length, 30);

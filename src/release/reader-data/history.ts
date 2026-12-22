@@ -1,0 +1,240 @@
+import { EVIDENCE_TTL_MS } from '../../domain/m1/expiry.ts';
+import { DAY_MS as day, isoDateOf } from '../../domain/time.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import type { Language } from '../public.ts';
+import { copy, type Copy } from './history-copy.ts';
+import { localizedPage, selectHistory, views, zones, type Filters } from './history-query.ts';
+import type { HistoryDay, Presentation, Published, PublicReport } from './types.ts';
+
+export { historyCss } from './history-style.ts';
+
+export function historyLabel(l: Language) {
+  return copy(l).history;
+}
+
+function path(lang: Language, params: Record<string, string> = {}) {
+  return '/history?' + esc(new URLSearchParams({ lang, ...params }).toString());
+}
+
+function clock(l: Language, timeZone = 'UTC') {
+  const formatter = new Intl.DateTimeFormat(l, {
+    timeZone,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'longOffset',
+  });
+  return (ms: number) =>
+    `<time datetime="${new Date(ms).toISOString()}">${formatter.format(ms).replace('GMT', 'UTC').replace('UTC+00:00', 'UTC')}</time>`;
+}
+
+type Item = Presentation['items'][number];
+type Time = ReturnType<typeof clock>;
+function badge(w: Copy, state: Item['state']) {
+  return `<span class="kind ${state}">${w[state]}</span>`;
+}
+
+function legend(w: Copy) {
+  return `<div class="legend">${(['operational', 'degraded', 'down', 'unknown'] as const).map((state) => badge(w, state)).join('')}</div>`;
+}
+
+function regions(w: Copy, time: Time, votes: NonNullable<Item['regions']>, now: number) {
+  let missing = 0;
+  const items = (['a', 'b'] as const).map((key) => {
+    const { state, observedAt } = votes[key];
+    const valid = state !== 'missing' && observedAt !== null && observedAt <= now && now < observedAt + EVIDENCE_TTL_MS;
+    if (!valid) missing++;
+    return `<small>${w.region} ${key.toUpperCase()} · ${valid ? w[state] : w.missing}${observedAt !== null ? ' · ' + time(observedAt) : ''}</small>`;
+  });
+  return `<div class="regions">${items.join('')}<small>${w.absent} · ${missing}/2</small></div>`;
+}
+
+function evidence(w: Copy, time: Time, item: Item, now: number) {
+  const { evidenceAt, inheritedFailure, inheritedEvidenceAt, expired } = item;
+  const messages = [evidenceAt === null ? w.never : w.observed + ' · ' + time(evidenceAt)];
+  if (expired) messages.push(w.expired);
+  else {
+    if (item.lowVolume) messages.push(w.sparse);
+    if (inheritedFailure && inheritedEvidenceAt !== null)
+      messages.push(w.inherited + ' · ' + time(inheritedEvidenceAt));
+    if (item.recoveryChecks) messages.push(w.recovery + ' · ' + item.recoveryChecks + '/3');
+  }
+  return (
+    messages.map((m) => `<small>${m}</small>`).join('') +
+    (item.regions && !expired ? regions(w, time, item.regions, now) : '')
+  );
+}
+
+function strip(days: Map<number, HistoryDay>, from: number, to: number, date: (ms: number) => string, linkText = '') {
+  const cells = Array.from({ length: 1 + (to - from) / day }, (_, i) => {
+    const reading = days.get(from + i * day);
+    return `<i class="${reading?.state ?? 'unknown'}${reading?.gap ? ' gap' : ''}"></i>`;
+  });
+  return `<span class="bars" aria-hidden="true">${cells.join('')}</span>
+    <span class="range"><span><span class="wide-date">${date(from)}</span><span class="short-date">${date(Math.max(from, to - 29 * day))}</span> – ${date(to)} UTC</span>${linkText ? `<span>${linkText} →</span>` : ''}</span>`;
+}
+
+const priority = { down: 0, degraded: 1, unknown: 2, operational: 3 };
+export function measurements(s: Published, l: Language, display: Presentation, now = s.data.generated): string {
+  const w = copy(l),
+    time = clock(l),
+    date = new Intl.DateTimeFormat(l, { timeZone: 'UTC', dateStyle: 'medium' }).format,
+    today = Math.floor(now / day) * day;
+  const days = new Map<string, Map<number, HistoryDay>>();
+  for (const d of s.data.days) {
+    if (!days.has(d.key)) days.set(d.key, new Map());
+    days.get(d.key)!.set(d.day, d);
+  }
+  const items = new Map(display.items.map((item) => [item.key, item]));
+  const manual: string[] = [],
+    rows: string[] = [];
+  const order = (key: string) => priority[items.get(key)?.state ?? 'unknown'];
+  for (const c of s.data.components.toSorted((a, b) => order(a.key) - order(b.key))) {
+    const item = items.get(c.key);
+    const name = esc(c.label);
+    if (
+      !item &&
+      (c.monitoringSince ?? 0) <= now &&
+      (c.active === false || (c.monitoringSince === undefined && !days.has(c.key)))
+    ) {
+      manual.push(name);
+      continue;
+    }
+    const detail = item
+      ? evidence(w, time, item, now)
+      : `<small>${(c.monitoringSince ?? 0) > now ? w.prelaunch : w.missing}</small>`;
+    const bars = strip(days.get(c.key) ?? new Map(), today - 89 * day, today, date, w.daily);
+    rows.push(`<li><div class="line"><h3>${name}</h3>${badge(w, item?.state ?? 'unknown')}</div>
+      ${detail}<a class="trend" href="${path(l, { service: c.key, view: 'measured' })}#daily" aria-label="${w.daily} · ${name} · ${date(today - 89 * day)} – ${date(today)} UTC">${bars}</a></li>`);
+  }
+  if (!rows.length) return `<small class="context">${w.manual}</small>`;
+  return `<section id="measurements"><div class="heading"><h2>${w.monitored}</h2>${badge(w, display.state)}</div>
+    <details class="key"><summary>${w.method}</summary><small>${w.explanation} ${w.dayHint}</small>
+    ${legend(w)}</details>
+    <div class="sheet readings"><ul>${rows.join('')}</ul></div>
+    ${manual.length ? `<small class="manual-services">${w.manual} · ${manual.join(' · ')}</small>` : ''}</section>`;
+}
+
+function controls(s: Published, l: Language, w: Copy, f: Filters, errors: string[] = []) {
+  const invalid = (key: string) => (errors.includes(key) ? ' aria-invalid="true" aria-describedby="filter-error"' : '');
+  const option = (current: string, key: string, label = key) =>
+    `<option value="${esc(key)}"${key === current ? ' selected' : ''}>${esc(label)}</option>`;
+  const field = (key: 'from' | 'to') =>
+    `<label>${w[key]} · UTC<input type="date" name="${key}"${invalid(key)} min="${isoDateOf(f.start)}" max="${isoDateOf(f.today)}" value="${isoDateOf(f[key])}"></label>`;
+  return `<form class="sheet history-filters" action="/history" method="get">
+    <input type="hidden" name="lang" value="${l}">
+    <label>${w.service}<select name="service"${invalid('service')}>${option(f.service, '', w.all)}${s.data.components.map((c) => option(f.service, c.key, c.label)).join('')}</select></label>
+    <label>${w.view}<select name="view"${invalid('view')}>${views.map((v) => option(f.view, v, w[v])).join('')}</select></label>
+    <label>${w.zone}<select name="tz"${invalid('tz')}>${zones.map((z) => option(f.tz, z)).join('')}</select></label>
+    ${field('from')}${field('to')}
+    <div><button type="submit">${w.filter}</button><a href="${path(l)}">${w.reset}</a></div>
+    <small>${w.scope}</small></form>`;
+}
+
+function correction(w: Copy, time: Time, at: number | null, revision: number) {
+  return at === null ? '' : `<small>${w.corrected} · ${time(at)} · ${w.revision} ${revision}</small>`;
+}
+
+function unmeasured(w: Copy, since: number, at: number, scheduled: boolean) {
+  if (since !== Infinity && at + day <= since) return w.prelaunch;
+  return scheduled ? w.missing : w.manual;
+}
+function gapLabel(l: Language, w: Copy, d: HistoryDay) {
+  if (!d.gap) return '';
+  return (
+    '<small>' + w.gap + (d.gapCount ? ' · ' + w.unknownMinutes + ' · ' + d.gapCount.toLocaleString(l) : '') + '</small>'
+  );
+}
+
+function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time) {
+  const start = Math.max(f.from, f.today - 89 * day);
+  const components = s.data.components.filter((c) => !f.service || c.key === f.service);
+  const label = f.service ? esc(components[0]!.label) : w.monitored;
+  const title = `<div id="daily" class="heading"><h2>${w.daily}</h2><small>${label} · UTC</small></div>`;
+  if (start > f.to) return title + `<p>${w.limit}</p>`;
+  const key = f.service || 'page';
+  const days = new Map(
+    s.data.days.filter((d) => d.key === key && d.day >= start && d.day <= f.to).map((d) => [d.day, d])
+  );
+  const since = Math.min(...components.map((c) => c.monitoringSince ?? Infinity));
+  if (!days.size && since === Infinity) return title + `<p>${w.manual}</p>`;
+  const month = new Intl.DateTimeFormat(l, { timeZone: 'UTC', year: 'numeric', month: 'long' }).format;
+  const date = new Intl.DateTimeFormat(l, { timeZone: 'UTC', dateStyle: 'medium' }).format;
+  const groups = new Map<string, string[]>();
+  for (let at = f.to; at >= start; at -= day) {
+    const d = days.get(at);
+    const period = month(at);
+    if (!groups.has(period)) groups.set(period, []);
+    const scheduled = components.some(
+      (c) =>
+        c.scheduledDays?.includes(at) ||
+        (c.active === true && at > s.data.generated) ||
+        (c.active === undefined && c.monitoringSince !== undefined)
+    );
+    const content = d
+      ? badge(w, d.state) +
+        gapLabel(l, w, d) +
+        (d.includesRetired ? `<small>${w.includesRetired}</small>` : '') +
+        (d.provisional || at + 2 * day > s.data.generated ? `<small>${w.provisional}</small>` : '') +
+        correction(w, time, d.correction, d.revision)
+      : `<span>${unmeasured(w, since, at, scheduled)}</span>`;
+    groups.get(period)!.push(`<li><time datetime="${isoDateOf(at)}">${date(at)}</time>${content}</li>`);
+  }
+  const lines = Array.from(
+    groups,
+    ([name, rows], i) =>
+      `<details${i === 0 ? ' open' : ''}><summary>${name} · UTC</summary><ul>${rows.join('')}</ul></details>`
+  );
+  const chart = start === f.to ? '' : strip(days, start, f.to, date) + legend(w);
+  return (
+    title +
+    `<div class="sheet daily">${chart}<small>${start > f.from ? w.limit + ' ' : ''}${w.dayHint}</small>${lines.join('')}</div>`
+  );
+}
+
+function reportHtml(l: Language, w: Copy, f: Filters, labels: Map<string, string>, time: Time, r: PublicReport) {
+  const names = r.keys.map((k) => esc(labels.get(k)!)).join(' · ');
+  const link = path(l, { report: r.id, ...(f.tz === 'UTC' ? {} : { tz: f.tz }) });
+  return `<article class="${r.kind}"><div class="meta"><h3>${names}</h3><span class="kind ${r.kind}">${w[r.kind]}</span></div>
+    <p>${esc(r.translations[l]!)}</p>
+    <div class="report-times"><small>${w.published} · ${time(r.published)}</small>${correction(w, time, r.corrected, r.revision)}
+      <a href="${link}">${w.permalink}</a></div></article>`;
+}
+
+export function history(
+  s: Published,
+  l: Language,
+  now: number,
+  query: URLSearchParams
+): { body: string; status: 200 | 400 | 404; title?: string; localize?: (language: Language) => URLSearchParams } {
+  const { filters: f, status, reports, before, after, detail, errors } = selectHistory(s, l, now, query);
+  const w = copy(l),
+    time = clock(l, f.tz);
+  let body = `<h1>${w.history}</h1>`;
+  if (status !== 200) {
+    body += `<div class="summary incident" id="filter-error" role="alert" tabindex="-1" autofocus>${status === 400 ? w.invalid : w.unavailable}</div>`;
+    return { status, body: body + controls(s, l, w, f, errors) };
+  }
+  body += detail ? `<a class="back-history" href="${path(l, { tz: f.tz })}">← ${w.history}</a>` : controls(s, l, w, f);
+  if (!detail && (f.view === 'both' || f.view === 'measured')) body += measuredDays(s, l, w, f, time);
+  if (f.view === 'measured') return { status, body };
+  const labels = new Map(s.data.components.map((c) => [c.key, c.label]));
+  body += `<h2 id="reports" class="heading">${w.reports}</h2>`;
+  if (!detail && s.data.truncated) body += `<p class="context">${w.truncated}</p>`;
+  if (reports.length) body += reports.map((r) => reportHtml(l, w, f, labels, time, r)).join('');
+  else body += `<p class="sheet">${s.data.truncated ? w.noMatch : w.empty}</p>`;
+  if (before || after) {
+    const filters = { service: f.service, view: f.view, tz: f.tz, from: isoDateOf(f.from), to: isoDateOf(f.to) };
+    const newer = after ? `<a rel="prev" href="${path(l, { ...filters, after })}#reports">← ${w.newer}</a>` : '';
+    const older = before ? `<a rel="next" href="${path(l, { ...filters, before })}#reports">${w.older} →</a>` : '';
+    body += `<nav class="paging" aria-label="${w.reports}">${newer}${older}</nav>`;
+  }
+  const report = detail ? reports[0] : undefined;
+  const title = report
+    ? [w[report.kind], ...report.keys.map((key) => labels.get(key)), isoDateOf(report.published)].join(' · ')
+    : undefined;
+  return { status, body, title, localize: (language) => localizedPage(s, query, f, language, now) };
+}

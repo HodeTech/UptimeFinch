@@ -75,6 +75,16 @@ function noticeText(object: Record<string, unknown>): string {
   return value;
 }
 
+export function compatibleNoticeText(text: unknown) {
+  try {
+    noticeText({ text });
+    return true;
+  } catch (error) {
+    if (error instanceof ContractError) return false;
+    throw error;
+  }
+}
+
 function idField(object: Record<string, unknown>, key: string): string {
   const value = object[key];
   if (!isContractId(value)) fail(`${key} must be a lowercase opaque id`, key);

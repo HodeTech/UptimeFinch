@@ -1,3 +1,4 @@
+import { frontPage } from '../publication.ts';
 import type { Store } from '../core.ts';
 import { check, day, minute } from '../core.ts';
 import type { Language } from '../public.ts';
@@ -215,15 +216,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
       ])
     )
       return 'superseded';
-    if (
-      !db.get(
-        `SELECT 1 FROM notices n WHERE n.page=? AND n.id=? AND (id IN (SELECT id FROM notices WHERE page=n.page ORDER BY id DESC LIMIT 30)
-      OR EXISTS(SELECT 1 FROM notice_scope s WHERE s.page=n.page AND s.notice=n.id AND s.isState=1 AND NOT EXISTS(
-      SELECT 1 FROM notice_scope later WHERE later.page=s.page AND later.publicKey=s.publicKey AND later.isState=1 AND later.notice>s.notice)))`,
-        [job.page, e.eventId]
-      )
-    )
-      return 'superseded';
+    if (!frontPage(store, job.page, info.contract.plan).some((n) => n.id === e.eventId)) return 'superseded';
     const keys = JSON.parse(e.scope) as string[];
     if (!keys.every((x) => info.catalog.some((s) => s.publicKey === x))) return 'retired';
     const current = preference(store, generation);

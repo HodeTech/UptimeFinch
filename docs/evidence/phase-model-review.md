@@ -2,7 +2,7 @@
 
 [Current work](../roadmap/current.md) · [Verification matrix](verification.md) · [Contract review format](../templates/change.md) · [Release record](../templates/release.md)
 
-> **Historical snapshot.** Counts and starting tasks below describe the pre-implementation review. [Current work](../roadmap/current.md#where-we-stand) records phase 01 at 5/5 locally and F02-01 next. Hosted sender approval remains open.
+> **Historical snapshot.** Counts and starting tasks below describe the pre-implementation review. [Current work](../roadmap/current.md#where-we-stand) records phase 01 merged at 5/5, phase 02 at 6/6 locally and F03-01 next. Hosted sender approval remains open.
 
 **Disposition at the time.** Start [F01-01](../roadmap/phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) on the reviewed pilot baseline. Identity discovery and runtime comparison can start alongside it. All 40 engineering outcomes remain open. All 19 external decisions remain open. Retain the existing private pilot. No public opening, live mail or collection is approved by this review.
 

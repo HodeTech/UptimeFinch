@@ -1,6 +1,15 @@
+import { preferredLanguage } from '../lib/language.ts';
+import { copy } from './reader-data/history-copy.ts';
+import { api, apiError, matchesValidator } from './reader-data/api.ts';
+import { readBudget } from './reader-data/budget.ts';
+import { blockPath, blockLimit, decodeBlock, hydrate, pointers } from './reader-data/blocks.ts';
+import { history, historyCss, historyLabel, measurements } from './reader-data/history.ts';
+import { screened } from './reader-data/verify.ts';
+import { atTime, present } from './reader-data/presentation.ts';
+import type { Published } from './reader-data/types.ts';
 import { failure } from './telemetry.ts';
 import { hostnameFromHostHeader } from '../domain/domains.ts';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { networkKey } from '../web/network.ts';
 import { createHash } from 'node:crypto';
 import { stat, readFile } from 'node:fs/promises';
@@ -24,6 +33,11 @@ export interface Setup {
   color: keyof typeof colors;
 }
 export interface Notice {
+  report?: string;
+  event?: string;
+  revision?: number;
+  wasCorrected?: 0 | 1;
+  current?: string[];
   stale?: Language[];
   affected?: string[];
   id: number;
@@ -34,6 +48,7 @@ export interface Notice {
   translations: Partial<Record<Language, string>>;
 }
 export interface Snapshot {
+  data?: import('./reader-data/types.ts').ReaderData;
   subscribe?: boolean;
   page?: string;
   binding?: number;
@@ -319,22 +334,17 @@ function calendar(items: Notice[], l: Language, first: Notice | undefined) {
   });
   return `<div class="days" aria-hidden="true">${cells.join('')}</div><div class="range"><span>${label(start * day)}</span><span>${label(first.at)}</span></div>`;
 }
-function activityKey(l: Language) {
+function activityKey(l: Language, measured: boolean) {
   return `<details class="key"><summary>${headings[l][6]}</summary>
     <div class="legend">${kinds.map((kind, i) => `<span class="kind ${kind}">${words[l][4 + i]}</span>`).join('')}<span class="kind">${headings[l][7]}</span></div>
-    <small>${activity[l][1]}</small></details>`;
+    <small>${measured ? { en: 'These bars mark published reports only.', tr: 'Bu şeritler yalnızca yayımlanan duyuruları gösterir.', de: 'Diese Balken zeigen nur veröffentlichte Meldungen.', fr: 'Ces barres indiquent uniquement les publications.', es: 'Estas barras muestran solo avisos publicados.' }[l] : activity[l][1]}</small></details>`;
 }
-function renderReports(s: Snapshot, l: Language) {
-  const w = words[l],
-    h = headings[l],
-    date = dates.get(l)!.format;
-  const tag = (n: Notice) => `<span class="kind ${n.kind}">${w[4 + kinds.indexOf(n.kind)]}</span>`;
-  const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${date(at)} UTC</time>`;
+function groupReports(s: Snapshot) {
   const latest = new Map<string, Notice>();
   const entries = new Map<string, Notice[]>();
   for (const n of s.items) {
     for (const label of n.affected ?? [n.service]) {
-      if (n.kind !== 'notice' && !latest.has(label)) latest.set(label, n);
+      if (n.kind !== 'notice' && (!n.current || n.current.includes(label)) && !latest.has(label)) latest.set(label, n);
       if (!entries.has(label)) entries.set(label, []);
       entries.get(label)!.push(n);
     }
@@ -347,26 +357,50 @@ function renderReports(s: Snapshot, l: Language) {
   const lead = active && ['incident', 'maintenance'].includes(active.kind) ? active : undefined;
   const first = lead ?? s.items[0];
   const affected = ordered.filter((name) => priority(name) < 2 && latest.get(name) !== lead);
-  const counted = (n: number, other: boolean) => {
-    const singular = {
-      en: ['Update', 'Other affected service'],
-      tr: ['Duyuru', 'Etkilenen diğer hizmet'],
-      de: ['Meldung', 'Weiterer betroffener Dienst'],
-      fr: ['Publication', 'Autre service concerné'],
-      es: ['Aviso', 'Otro servicio afectado'],
-    };
-    const label =
-      new Intl.PluralRules(l).select(n) === 'one' ? singular[l][Number(other)] : other ? description[l][1] : w[1];
-    return label + ' (' + new Intl.NumberFormat(l).format(n) + ')';
+  return { ordered, latest, entries, lead, first, affected };
+}
+function reportSummary(first: Notice | undefined, lead: Notice | undefined, name: string, l: Language) {
+  const h = headings[l],
+    w = words[l];
+  if (lead) return h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(name);
+  if (first) return h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)];
+  return w[2];
+}
+function countLabel(l: Language, n: number, other: boolean) {
+  const singular = {
+    en: ['Update', 'Other affected service'],
+    tr: ['Duyuru', 'Etkilenen diğer hizmet'],
+    de: ['Meldung', 'Weiterer betroffener Dienst'],
+    fr: ['Publication', 'Autre service concerné'],
+    es: ['Aviso', 'Otro servicio afectado'],
   };
+  let label = other ? description[l][1] : words[l][1];
+  if (new Intl.PluralRules(l).select(n) === 'one') label = singular[l][Number(other)];
+  return label + ' (' + new Intl.NumberFormat(l).format(n) + ')';
+}
+function manualContext(l: Language, measured: boolean) {
+  const hint = measured ? '' : '<small class="context">' + description[l][0] + '</small>';
+  return hint + activityKey(l, measured);
+}
+function renderReports(s: Snapshot, l: Language, monitored: string) {
+  const w = words[l],
+    h = headings[l],
+    date = dates.get(l)!.format;
+  const tag = (n: Notice) => `<span class="kind ${n.kind}">${w[4 + kinds.indexOf(n.kind)]}</span>`;
+  const time = (at: number) => `<time datetime="${new Date(at).toISOString()}">${date(at)} UTC</time>`;
+  const measured = !!s.data?.components.some((component) => component.monitoringSince !== undefined);
+  const { ordered, latest, entries, lead, first, affected } = groupReports(s);
+  const counted = (n: number, other: boolean) => countLabel(l, n, other);
+  const extraLinks = affected
+    .map((name) => {
+      const n = latest.get(name)!;
+      return `<a href="#n-${n.id}">${esc(name)} · ${tag(n)}</a>`;
+    })
+    .join('');
   const others = affected.length
-    ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${affected.map((name) => `<a href="#n-${latest.get(name)!.id}">${esc(name)} · ${tag(latest.get(name)!)}</a>`).join('')}</details>`
+    ? `<details class="additional"><summary>${counted(affected.length, true)}</summary>${extraLinks}</details>`
     : '';
-  const summary = lead
-    ? h[lead.kind === 'incident' ? 3 : 4] + ' · ' + esc(ordered[0]!)
-    : first
-      ? h[5] + ' · ' + esc(first.service) + ' · ' + w[4 + kinds.indexOf(first.kind)]
-      : w[2];
+  const summary = reportSummary(first, lead, ordered[0]!, l);
   const services = ordered
     .map((name) => {
       const last = latest.get(name);
@@ -386,20 +420,42 @@ function renderReports(s: Snapshot, l: Language) {
   const report = (
     n: Notice
   ) => `<article class="${n.kind}" id="n-${n.id}"><div class="meta"><h3>${esc(n === lead ? ordered.filter((name) => latest.get(name) === lead).join(' · ') : (n.affected?.join(' · ') ?? n.service))}</h3>${tag(n)}</div><p>${esc(n.translations[l]!)}</p>
-    <small>${time(n.at)}${n.edited > n.at ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
+    <small>${time(n.at)}${(n.wasCorrected ?? n.edited > n.at) ? ' · ' + w[9] + ' ' + time(n.edited) : ''}</small></article>`;
   const remaining = s.items.filter((n) => n !== lead);
   const published = first?.at;
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
   const more = lead && remaining.length ? `<a href="#history">${description[l][2]} ↓</a>` : '';
+  const highlight = lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${others}${report(lead)}` : '';
+  const updateSection = lead ? 'history' : 'updates';
+  const updateTitle = lead ? description[l][2] : w[1];
+  const previous = remaining.length
+    ? `<h2 class="heading" id="${updateSection}">${updateTitle}</h2>${remaining.map(report).join('')}`
+    : '';
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
-    ${lead ? `<h2 class="heading" id="updates">${w[1]}</h2>${others}${report(lead)}` : ''}
-    <section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? `<small class="context">${description[l][0]}</small>` + activityKey(l) : ''}<div class="sheet"><ul>${services}</ul></div></section>
-    ${remaining.length ? `<h2 class="heading" id="${lead ? 'history' : 'updates'}">${lead ? description[l][2] : w[1]}</h2>${remaining.map(report).join('')}` : ''}`;
+    ${highlight}
+    ${monitored}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet"><ul>${services}</ul></div></section>
+    ${previous}`;
 }
-export function renderSnapshot(s: Snapshot, l: Language) {
+export function renderSnapshot(
+  s: Snapshot,
+  l: Language,
+  now = s.data?.generated ?? 0,
+  archive?: { body: string; title?: string; localize?: (language: Language) => URLSearchParams }
+) {
+  const href = (code: Language) => {
+    if (!archive) return '/?lang=' + code;
+    const params = archive.localize?.(code) ?? new URLSearchParams();
+    params.set('lang', code);
+    return esc('/history?' + params);
+  };
+  const home = archive ? '/?lang=' + l : '';
+  const selected = archive ? ' aria-current="page"' : '';
+  const nav = s.data ? `<a href="/history?lang=${l}"${selected}>${historyLabel(l)}</a>` : '';
+  const section = archive?.title ?? (archive ? historyLabel(l) : words[l][0]);
+
   const w = words[l],
     h = headings[l];
   const subscribe =
@@ -409,16 +465,18 @@ export function renderSnapshot(s: Snapshot, l: Language) {
   const languageLinks = s.languages
     .map(
       (code) =>
-        `<a lang="${code}" aria-label="${code.toUpperCase()} · ${languages[code]}" hreflang="${code}" href="/?lang=${code}" ${code === l ? 'aria-current="page"' : ''}><span class="name">${languages[code]}</span><span class="code">${code.toUpperCase()}</span></a>`
+        `<a lang="${code}" aria-label="${code.toUpperCase()} · ${languages[code]}" hreflang="${code}" href="${href(code)}" ${code === l ? 'aria-current="page"' : ''}><span class="name">${languages[code]}</span><span class="code">${code.toUpperCase()}</span></a>`
     )
     .join('');
   const title = l === 'tr' ? esc(s.title) + ' hizmet durumu' : esc(s.title) + ' · ' + w[0];
-  return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${w[0]}</title>
-    <style>body{--accent:${colors[s.color]}}${readerCss}</style></head><body>
-    <a class="skip" href="#main">${w[0]} ↓</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
-    <nav aria-label="${w[0]}"><a href="#main">${h[0]}</a><a href="#services">${h[1]}</a>${s.items.length ? `<a href="#updates">${w[1]}</a>` : ''}${subscribe}</nav>
+  const monitored = s.data && !archive ? measurements(s as Published, l, present(s as Published, now), now) : '';
+  const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored)}`;
+  return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
+    <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
+    <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>${esc(s.title)}</strong>
+    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${s.items.length ? `<a href="${home}#updates">${w[1]}</a>` : ''}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
-    <main id="main" tabindex="-1"><h1>${title}</h1>${renderReports(s, l)}</main>
+    <main id="main" tabindex="-1">${body}</main>
     <footer><span>UptimeFinch</span><span>${esc(s.host)}</span></footer></body></html>`;
 }
 function budget(rate: number, burst: number, capacity: number) {
@@ -433,8 +491,8 @@ function budget(rate: number, burst: number, capacity: number) {
     return true;
   };
 }
-type Rendered = { html: string; tag: string };
-type Projection = { snapshot: Snapshot; views: Map<string, Rendered> };
+type Rendered = { html: string; tag: string; refresh: number; rendered: number; reusable: boolean };
+type Projection = { snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
 function orderedNotice(s: Snapshot, n: Notice, i: number) {
   return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
 }
@@ -445,6 +503,7 @@ function validItems(s: Snapshot) {
     s.items.every(
       (n, i) =>
         orderedNotice(s, n, i) &&
+        (!n.stale || (Array.isArray(n.stale) && n.stale.every((code) => !s.languages.includes(code)))) &&
         kinds.includes(n.kind) &&
         s.services.includes(n.service) &&
         (!n.affected ||
@@ -454,6 +513,7 @@ function validItems(s: Snapshot) {
             n.affected.every((x) => s.services.includes(x)))) &&
         Number.isSafeInteger(n.at) &&
         n.at >= 0 &&
+        (n.wasCorrected === undefined || n.wasCorrected === 0 || n.wasCorrected === 1) &&
         Number.isSafeInteger(n.edited) &&
         n.edited <= 8640000000000000 &&
         n.edited >= n.at &&
@@ -477,6 +537,7 @@ function validContent(s: Snapshot) {
 }
 export function validSnapshot(snapshot: Snapshot, host: string) {
   return (
+    !!snapshot &&
     ((snapshot.page === undefined && snapshot.binding === undefined) ||
       (/^p[a-f0-9]{32}$/u.test(snapshot.page ?? '') &&
         Number.isSafeInteger(snapshot.binding) &&
@@ -489,31 +550,104 @@ export function validSnapshot(snapshot: Snapshot, host: string) {
       !snapshot.languages.includes(snapshot.primary) ||
       new Set(snapshot.languages).size !== snapshot.languages.length ||
       !snapshot.languages.every((l) => locales.includes(l)) ||
-      !validContent(snapshot)
+      !validContent(snapshot) ||
+      !screened(snapshot)
     )
   );
 }
-function snapshots(directory: string) {
-  const cache = new Map<string, Promise<Projection>>();
-  return async (host: string) => {
-    const path = directory + '/' + host + '.json';
-    // A rename or unlink must be effective on the next request, even for a conditional GET.
-    const file = await stat(path, { bigint: true });
-    if (!file.isFile() || file.size > 4 * 1024 * 1024) throw new Error('Invalid projection');
-    const key = [host, file.ino, file.ctimeNs, file.size].join('/');
-    let entry = cache.get(key);
-    if (!entry) {
-      if (cache.size >= 16) cache.delete(cache.keys().next().value!);
-      entry = readFile(path, 'utf8').then((text) => {
-        const snapshot = JSON.parse(text) as Snapshot;
-        if (!validSnapshot(snapshot, host)) throw new Error('Invalid snapshot');
-        return { snapshot, views: new Map<string, Rendered>() };
-      });
-      cache.set(key, entry);
-      entry.catch(() => cache.delete(key));
+// The host inventory is bounded at 500. Cache at most one generation per
+// admitted host and 64 MiB of serialized roots, blocks and rendered HTML
+// combined. Parsed objects and in-flight reads consume additional memory.
+const cacheBytes = 64 * 1024 * 1024;
+type Cached = { key: string; size: number; loading: Promise<Projection>; idle: NodeJS.Timeout };
+async function stamp(path: string) {
+  const file = await stat(path, { bigint: true });
+  if (!file.isFile() || file.size > 4 * 1024 * 1024) throw new Error('Invalid projection');
+  return [file.ino, file.ctimeNs, file.size].join('/');
+}
+
+async function decodeSnapshot(
+  directory: string,
+  host: string,
+  path: string,
+  account: (bytes: number) => void
+): Promise<Projection> {
+  const text = await readFile(path, 'utf8');
+  if (Buffer.byteLength(text) > 4 * 1024 * 1024) throw new Error('Invalid projection');
+  const root = JSON.parse(text) as Snapshot;
+  let size = Buffer.byteLength(text);
+  const blocks = await Promise.all(
+    pointers(root).map(async (hash) => {
+      const file = blockPath(directory, host, hash);
+      const meta = await stat(file);
+      if (!meta.isFile() || meta.size > blockLimit) throw new Error('Invalid history block');
+      const data = await readFile(file, 'utf8');
+      size += Buffer.byteLength(data);
+      return decodeBlock(data, hash, root);
+    })
+  );
+  const snapshot = hydrate(root, blocks);
+  if (!validSnapshot(snapshot, host)) throw new Error('Invalid snapshot');
+  account(size);
+  const views = new Map<string, Rendered>();
+  function remember(key: string, view: Rendered) {
+    account(Buffer.byteLength(view.html) - Buffer.byteLength(views.get(key)?.html ?? ''));
+    views.set(key, view);
+  }
+  return { snapshot, views, remember };
+}
+
+function snapshots(directory: string, capacity: number) {
+  const cache = new Map<string, Cached>();
+  let bytes = 0;
+  function evict(host: string) {
+    const entry = cache.get(host);
+    if (!entry) return;
+    clearTimeout(entry.idle);
+    bytes -= entry.size;
+    cache.delete(host);
+  }
+  function load(host: string, path: string, key: string) {
+    const current = cache.get(host);
+    if (current?.key === key) {
+      current.idle.refresh();
+      cache.delete(host);
+      cache.set(host, current);
+      return current;
     }
+    evict(host);
+    function account(change: number) {
+      if (cache.get(host) !== entry) return;
+      bytes += change;
+      entry.size += change;
+      while (bytes > cacheBytes) evict(cache.keys().next().value!);
+    }
+    // Release idle generations even when no later request observes an unlink.
+    const idle = setTimeout(() => evict(host), 60000).unref();
+    const entry: Cached = { key, size: 0, loading: decodeSnapshot(directory, host, path, account), idle };
+    cache.set(host, entry);
+    if (cache.size > capacity) evict(cache.keys().next().value!);
     return entry;
-  };
+  }
+  async function read(host: string, retry: boolean): Promise<Projection> {
+    const path = directory + '/' + host + '.json';
+    let entry = cache.get(host);
+    try {
+      const key = await stamp(path);
+      entry = load(host, path, key);
+      const value = await entry.loading;
+      // Withdrawal or replacement racing an async block read always wins.
+      if ((await stamp(path)) === key) return value;
+      if (!retry) throw new Error('Projection changed');
+    } catch (error) {
+      if (entry === cache.get(host)) evict(host);
+      if (!retry || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    // An old generation may have been pruned between the root and the
+    // last block. Reload from the root once, never reuse partial data.
+    return read(host, false);
+  }
+  return (host: string) => read(host, true);
 }
 const unavailable = {
   en: 'Current status unknown',
@@ -534,17 +668,109 @@ function admittedHost(raw: string, hosts?: readonly string[]) {
     return;
   return host;
 }
+
+function languageFor(c: Context, s?: Snapshot): Language {
+  const enabled = s?.languages ?? locales;
+  const fallback = s?.primary ?? 'en';
+  const explicit = c.req.query('lang');
+  if (explicit !== undefined) return enabled.find((l) => l === explicit) ?? fallback;
+  return preferredLanguage(c.req.header('accept-language'), enabled, fallback);
+}
+
+function htmlError(c: Context, l: Language, status: 400 | 403 | 404 | 429 | 503) {
+  const w = copy(l);
+  const labels = { 400: w.invalidRequest, 403: w.invalidRequest, 404: w.unavailable, 429: w.busy, 503: unavailable[l] };
+  const label = labels[status];
+  if (status === 503) {
+    c.header('Retry-After', '30');
+    c.header('X-Status-State', 'unknown');
+  }
+  c.header('Content-Language', l);
+  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'tr.html' : '');
+  return c.html(
+    `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><style>body{--accent:#1b5948}main{padding-top:12vh}h1{margin:1.2rem 0}${readerCss}</style></head>
+    <body><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
+    status
+  );
+}
+function hostBudget() {
+  const sites = budget(100, 200, 1000),
+    global = budget(400, 600, 1);
+  return (host: string, now: number) => sites(host, now) && global('', now);
+}
+function evidenceDeadlines(s: Published, now: number, deadlines: number[]) {
+  const display = present(s, now);
+  deadlines.push(display.expiresAt);
+  if (s.data.pendingFrom !== undefined) deadlines.push(s.data.pendingFrom + 120001);
+  for (const x of display.items) {
+    if (x.until !== undefined) deadlines.push(x.until);
+    for (const r of [x.regions?.a, x.regions?.b]) if (r?.observedAt != null) deadlines.push(r.observedAt + 240000);
+  }
+  for (const x of s.data.components) if (x.monitoringSince !== undefined) deadlines.push(x.monitoringSince);
+  return display;
+}
+function renderHome(s: Snapshot, l: Language, now: number): Rendered {
+  const html = renderSnapshot(s, l, now);
+  const hash = createHash('sha256')
+    .update(
+      JSON.stringify([s.host, s.page, s.binding, s.version, s.data?.generation, s.data?.epoch, s.expires, l, html])
+    )
+    .digest('base64url');
+  const deadlines = [s.expires, now + 30000, (Math.floor(now / day) + 1) * day];
+  let reusable = s.items.length === 0;
+  if (s.data) {
+    const display = evidenceDeadlines(s as Published, now, deadlines);
+    if (display.stale && s.data.live.length) reusable = false;
+  }
+  const refresh = Math.min(...deadlines.filter((n) => n > now));
+  return { html, refresh, tag: '"' + hash + '"', rendered: now, reusable };
+}
+function html(c: Context, projection: Projection, s: Snapshot, l: Language, now: number) {
+  c.header('Content-Language', l);
+  if (c.req.path === '/history') {
+    if (!s.data) return htmlError(c, l, 404);
+    const result = history(s as Published, l, now, new URL(c.req.url).searchParams);
+    return c.html(renderSnapshot(s, l, now, result), result.status);
+  }
+  const key = l + Number(s.subscribe);
+  let view = projection.views.get(key);
+  if (!view || now >= view.refresh || now < view.rendered) {
+    view = renderHome(s, l, now);
+    projection.remember(key, view);
+  }
+  c.header('ETag', view.tag);
+  if (view.reusable) {
+    c.header('Cache-Control', 'private, no-cache, must-revalidate');
+    if (matchesValidator(c.req.header('if-none-match'), view.tag)) return c.body(null, 304);
+  }
+  return c.html(view.html);
+}
+
+function serve(c: Context, p: Projection, now: number, json: boolean, subscriberReady: () => boolean) {
+  const { snapshot } = p;
+  const l = languageFor(c, snapshot);
+  if (snapshot.expires <= now || (snapshot.data && snapshot.data.generated > now))
+    return json ? apiError(c, 503) : htmlError(c, l, 503);
+  const s = snapshot.data ? atTime(snapshot as Published, now) : snapshot;
+  if (json) {
+    if (!s.data) return apiError(c, 503);
+    return api(c, s as Published, now, present(s as Published, now));
+  }
+  return html(c, p, { ...s, subscribe: !!s.subscribe && subscriberReady() }, l, now);
+}
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[], subscriberReady = () => true) {
   const app = new Hono();
-  const load = snapshots(directory),
+  const limit = readBudget();
+  const load = snapshots(directory, hosts?.length ?? 32),
     clients = budget(5, 35, 8000),
-    sites = budget(100, 200, 1000),
-    global = budget(400, 600, 1);
+    htmlBudget = hostBudget(),
+    jsonBudget = hostBudget();
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
     c.header(
       'Content-Security-Policy',
-      "default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action 'none'"
+      "default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action " +
+        (c.req.path === '/history' ? "'self'" : "'none'")
     );
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
@@ -562,11 +788,12 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     try {
       client = networkKey(c.req.header('x-real-ip') ?? '127.0.0.1');
     } catch {
-      return c.text('Invalid address', 403);
+      return htmlError(c, languageFor(c), 403);
     }
-    if (!returns(client, Date.now()) || !global('', Date.now())) {
+    const now = clock();
+    if (!returns(client, now) || !htmlBudget(host, now)) {
       c.header('Retry-After', '1');
-      return c.text('Too many requests', 429);
+      return htmlError(c, languageFor(c), 429);
     }
     const lang = c.req.query('lang');
     try {
@@ -580,66 +807,42 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     }
     return c.redirect('https://uptimefinch.com/' + (lang === 'tr' ? 'tr.html' : ''), 303);
   });
-  app.get('/', async (c) => {
-    const raw = c.req.header('host') ?? new URL(c.req.url).host;
-    const host = admittedHost(raw, hosts);
-    if (!host) return c.notFound();
-    const now = Date.now();
+  function admission(c: Context, json: boolean, host: string) {
+    const now = clock();
     let client;
     try {
       client = networkKey(c.req.header('x-real-ip') ?? '127.0.0.1');
     } catch {
-      return c.text('Invalid address', 403);
+      return json ? apiError(c, 403) : htmlError(c, languageFor(c), 403);
     }
-    if (!clients(client, now) || !sites(host, now) || !global('', now)) {
-      c.header('Retry-After', '1');
-      return c.text('Too many requests', 429);
+    const wait = json ? limit(host, client, now) : Number(!clients(client, now));
+    const allowed = json ? jsonBudget : htmlBudget;
+    if (wait || !allowed(host, now)) {
+      c.header('Retry-After', String(wait || 1));
+      return json ? apiError(c, 429) : htmlError(c, languageFor(c), 429);
     }
-    const requested = c.req.query('lang') ?? c.req.header('accept-language')?.slice(0, 2).toLowerCase();
-    let language = locales.find((l) => l === requested) ?? 'en';
+  }
+  app.on('GET', ['/', '/history', '/v1/status', '/v1/updates'], async (c) => {
+    const json = c.req.path.startsWith('/v1/');
+    if (c.req.url.length > 4096)
+      return json
+        ? apiError(c, 400)
+        : htmlError(c, preferredLanguage(c.req.header('accept-language'), locales, 'en'), 400);
+    const host = admittedHost(c.req.header('host') ?? new URL(c.req.url).host, hosts);
+    if (!host) return json ? apiError(c, 404) : c.notFound();
+    const blocked = admission(c, json, host);
+    if (blocked) return blocked;
     c.header('Vary', 'Accept-Language');
     try {
-      const { snapshot: s, views } = await load(host);
-      language = locales.find((code) => code === requested && s.languages.includes(code)) ?? s.primary;
-      if (s.expires > clock()) {
-        const subscribe = !!s.subscribe && subscriberReady();
-        const viewKey = language + Number(subscribe);
-        let view = views.get(viewKey);
-        if (!view) {
-          const html = renderSnapshot({ ...s, subscribe }, language);
-          const hash = createHash('sha256')
-            .update(JSON.stringify([host, s.binding, s.version, s.expires, language, html]))
-            .digest('base64url');
-          view = { html, tag: '"' + hash + '"' };
-          views.set(viewKey, view);
-        }
-        c.header('ETag', view.tag);
-        c.header('Cache-Control', 'private, no-cache, must-revalidate');
-        if (c.req.header('if-none-match') === view.tag) return c.body(null, 304);
-        return c.html(view.html);
-      }
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        if (!hosts) return c.notFound();
-      } else failure(e);
+      const projection = await load(host);
+      return serve(c, projection, clock(), json, subscriberReady);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (!hosts) return json ? apiError(c, 404) : c.notFound();
+      } else failure(error);
+      return json ? apiError(c, 503) : htmlError(c, languageFor(c), 503);
     }
-    c.header('Retry-After', '30');
-    c.header('X-Status-State', 'unknown');
-    const label = unavailable[language];
-    return c.html(
-      '<!doctype html><html lang="' +
-        language +
-        '"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ' +
-        label +
-        '</title><style>body{--accent:#1b5948}main{padding-top:12vh}h1{margin:1.2rem 0}' +
-        readerCss +
-        '</style><main><strong>UptimeFinch</strong><h1>' +
-        label +
-        '</h1><a href="/">↻ ' +
-        words[language][0] +
-        '</a></main></html>',
-      503
-    );
   });
+  app.all('/v1/*', (c) => apiError(c, 404));
   return app;
 }

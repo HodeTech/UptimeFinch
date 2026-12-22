@@ -98,7 +98,7 @@ function endpoint(value: unknown, field: string, stage: Stage): URL {
   return url;
 }
 
-function readSource(value: unknown, field: string, stage: Stage): Source {
+export function readSource(value: unknown, field: string, stage: Stage): Source {
   const kind = record(value, field).kind;
   if (kind === 'manual') {
     fields(value, field, ['kind']);
@@ -164,25 +164,14 @@ function readManifest(value: unknown): OnboardingManifest {
 function plannedRegistrations(manifest: OnboardingManifest): RegistrationPlan[] {
   const { map, release, page, components } = manifest;
   const pageHosts = new Set([page.hostname, new URL(page.fallbackUrl).hostname]);
-  const series = new Set<string>();
-  const producerRoles = new Map<string, string>();
-  const registrations = components.flatMap(({ key, source }): RegistrationPlan[] => {
+  validateSourceMap(components, pageHosts);
+  return components.flatMap(({ key, source }): RegistrationPlan[] => {
     if (source.kind === 'manual') return [];
-    if (series.has(source.series)) invalid('components', 'an evidence series can belong to only one component');
-    series.add(source.series);
     const common = { componentKey: key, series: source.series, kind: source.kind,
       targetRevision: source.targetRevision, map, release };
     if (source.kind === 'traffic') return [{ ...common, region: source.region, producer: source.producer }];
-    if (pageHosts.has(new URL(source.url).hostname)) invalid('components', 'product probes cannot target the status page or its bulletin');
     return (['a', 'b'] as const).map((region) => ({ ...common, region, producer: source.producers[region] }));
   });
-  for (const { kind, region, producer } of registrations) {
-    const role = kind === 'probe' ? `runner-${region}` : 'exporter';
-    const prior = producerRoles.get(producer);
-    if (prior && prior !== role) invalid('components', 'a producer cannot span probe regions or mix probe and traffic access');
-    producerRoles.set(producer, role);
-  }
-  return registrations;
 }
 
 export function loadOnboardingManifest(path: string | URL): OnboardingManifest {
@@ -193,17 +182,35 @@ export function loadOnboardingManifest(path: string | URL): OnboardingManifest {
 
 export function parseOnboardingManifest(raw: string): OnboardingManifest {
   const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES, 16));
-  const byKey = new Map(manifest.components.map((item) => [item.key, item]));
-  validateGraph(manifest.components.map(({ key, source, dependsOn }): GraphNode => {
+  plannedRegistrations(manifest);
+  return manifest;
+}
+
+type SourceComponent = Pick<OnboardingManifest['components'][number], 'key' | 'source' | 'dependsOn'>;
+export function validateSourceMap(components: SourceComponent[], pageHosts: Set<string>): void {
+  const series = new Set<string>();
+  const producerRoles = new Map<string, string>();
+  function assign(producer: string, role: string) {
+    const prior = producerRoles.get(producer);
+    if (prior && prior !== role) invalid('components', 'a producer cannot span probe regions or mix probe and traffic access');
+    producerRoles.set(producer, role);
+  }
+  const byKey = new Map(components.map((item) => [item.key, item]));
+  validateGraph(components.map(({ key, source, dependsOn }): GraphNode => {
     if ((source.kind === 'manual' && dependsOn.length > 0) ||
         dependsOn.some((dependency) => byKey.get(dependency)?.source.kind === 'manual')) {
       invalid('components', 'manual components cannot participate in automated dependencies');
     }
     if (source.kind === 'manual') return { key, kind: 'manual', dependsOn };
+    if (series.has(source.series)) invalid('components', 'an evidence series can belong to only one component');
+    series.add(source.series);
+    if (source.kind === 'probe') {
+      if (pageHosts.has(new URL(source.url).hostname)) invalid('components', 'product probes cannot target the status page or its bulletin');
+      assign(source.producers.a, 'runner-a');
+      assign(source.producers.b, 'runner-b');
+    } else assign(source.producer, 'exporter');
     return { key, kind: 'measured', source: { type: source.kind, series: source.series }, dependsOn };
   }));
-  plannedRegistrations(manifest);
-  return manifest;
 }
 
 export function validateOnboardingSet(manifests: readonly OnboardingManifest[]): void {

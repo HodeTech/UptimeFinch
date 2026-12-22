@@ -2,6 +2,10 @@
 
 **For implementers and reliability reviewers · Proposed.** How do two readers reproduce the same month? Compute one raw classification per scoped UTC minute. Count that minute once. Confirm transitions separately for the live display. Preserve unknowns and the method revision. Next [worked vectors](examples.md) and [event format](contracts.md).
 
+**22 December 2026 UTC · Reliability.** The [phase 02 full-month exercise](../evidence/phase02-monitoring.md#full-month) compares original and revised November UTC editions in the release store. The [reader](public-updates.md#current-state) recomputes expiry and rollup without querying the writer. Public numeric approval remains separate.
+
+[Release measurements](../evidence/pr-4-remediation.md) use continuous producer grants from observation time. A gap cannot be healed by a later credential. Stopped or quarantined sources supply no new evidence. A day shows the worst known state with an independent gap indicator and, when available, the count of unknown minutes. A page day can include a service that has since been removed. Its original measurements stay in the aggregate. No availability percentage is published.
+
 ## What each source can prove
 
 | Source | Primary evidence for | Cannot establish |
@@ -19,7 +23,7 @@ If the gateway fails and an upstream also fails, preserve both facts. A green pr
 
 ## Time and admission
 
-1. Use UTC calendar months and half-open minute intervals `[t,t+60s)`, aligned to epoch minutes. Evaluate only active scope from the next aligned activation until an aligned retirement. Split at configuration changes and month boundaries. A midmonth activation gets a partial-period label and cannot pass a full-month objective.
+1. Use UTC calendar months and half-open minute intervals `[t,t+60s)`, aligned to epoch minutes. Evaluate only active scope from the next aligned activation until an aligned retirement. On late renewal, finish pending slots that started before expiry. Slots starting from expiry up to but excluding renewal are outside scope and generate no missing votes or coverage alerts. Split at configuration changes and month boundaries. A midmonth activation gets a partial-period label and cannot pass a full-month objective.
 2. Pin the monitor set, dependency graph, location pair, route mapping, release and method revision for each slot. A change takes effect at an announced minute. Reset live streaks when rule, monitored target or voting set changes. Carry streaks across midnight otherwise.
 3. For the pilot use two fixed regions A and B. Each runner starts once at t+0 through t+10 seconds inclusive with an eight-second total timeout, no intra-slot retries. Wrong response, timeout, DNS, connection or certificate failure after a valid start is a failed vote. Invalid clock (absolute independently estimated skew over five seconds), missing heartbeat, runner self-test failure or missed start gives no vote. Record the reason, never substitute the other region. Staff receive a runner alert after one missing slot.
 4. Assign traffic by terminal observation time, including deadline or detected stream break. An unresolved loss is a health outcome at detection even while billing remains open. Charge a very long job to the observed terminal minute only. Track stuck in-flight jobs by separate staff alarm. Export every closed minute, including zeros. Incomplete buckets have no vote.

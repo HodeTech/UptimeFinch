@@ -1,3 +1,12 @@
+import { preferredLanguage } from '../lib/language.ts';
+import { monitoringReviewSchema } from './monitoring/review-schema.ts';
+import { readerReviewSchema } from './reader-data/review-schema.ts';
+import { archiveSchema } from './reader-data/archive-schema.ts';
+import type { MonitoringSettings } from './monitoring/types.ts';
+import { sourceSchema } from './monitoring/sources-schema.ts';
+import { intakeSchema } from './monitoring/intake-schema.ts';
+import { evaluationSchema } from './monitoring/evaluate-schema.ts';
+import { caseSchema } from './monitoring/cases-schema.ts';
 import { continuity, subscriptions, type Sender } from './subscribers/schema.ts';
 import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
@@ -50,10 +59,31 @@ export interface Staff {
   name: string;
   factor: string;
   roles: Duty[];
+  monitorDomains?: string[];
   privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
+  if (settings.retention !== undefined)
+    check(
+      process.env.UF_DISPOSABLE === '1' &&
+        Array.isArray(settings.retention) &&
+        settings.retention.length <= 500 &&
+        settings.retention.every(
+          (r) =>
+            r &&
+            typeof r.page === 'string' &&
+            r.page.length > 0 &&
+            r.page.length <= 128 &&
+            Number.isSafeInteger(r.binding) &&
+            r.binding > 0 &&
+            r.days === 365 &&
+            typeof r.revision === 'string' &&
+            /^[a-z0-9_-]{1,64}$/u.test(r.revision)
+        )
+    );
   const { staff, mailKey, from, subscribers: s } = settings;
+  if (settings.monitoring !== undefined)
+    check(process.env.UF_DISPOSABLE === '1' && settings.monitoring && !settings.monitoring.observer);
   if (s !== undefined) {
     check(
       process.env.UF_DISPOSABLE === '1' &&
@@ -95,6 +125,8 @@ export interface Settings {
   secret: string;
   staff: readonly Staff[];
   from: string;
+  retention?: { page: string; binding: number; revision: string; days: 365 }[];
+  monitoring?: MonitoringSettings;
   subscribers?: Sender;
   hosts?: string[];
   customers?: Invitation[];
@@ -102,6 +134,7 @@ export interface Settings {
 }
 export interface Actor {
   scope?: string;
+  monitored?: boolean;
   id: string;
   email: string;
   portal: Surface;
@@ -170,6 +203,18 @@ export const migrationsForRelease = [
   publicationSchema,
   subscriptions,
   continuity,
+  { version: 7, name: 'scoped-monitoring', sql: sourceSchema + intakeSchema + evaluationSchema + caseSchema },
+  {
+    version: 8,
+    name: 'public-history',
+    sql:
+      archiveSchema +
+      `
+    CREATE TABLE reader_generation(page TEXT NOT NULL, binding INTEGER NOT NULL, generation INTEGER NOT NULL CHECK(generation>0),
+      PRIMARY KEY(page,binding), FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+  `,
+  },
+  { version: 9, name: 'monitoring-continuity', sql: monitoringReviewSchema + readerReviewSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -205,6 +250,7 @@ export function checkSchema(db: Database, migrations: Migration[]) {
 }
 export class Store {
   readonly db: Database;
+  invalidateProjection?: (host: string) => void;
   registry?: import('./subscribers/journal.ts').Journal;
   onHold = () => false;
   constructor(
@@ -229,6 +275,10 @@ export class Store {
           Array.isArray(s.roles) &&
           s.roles.length &&
           s.roles.every((r) => duties.includes(r)) &&
+          (s.monitorDomains === undefined ||
+            (Array.isArray(s.monitorDomains) &&
+              s.monitorDomains.length <= 500 &&
+              s.monitorDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
           (!s.roles.includes('privacy') ||
             (s.roles.includes('operations') &&
               Array.isArray(s.privacyDomains) &&
@@ -265,6 +315,28 @@ export class Store {
       }
     );
     this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=750; PRAGMA secure_delete=ON');
+    // Local to the sole writable connection. Remove old authority before its
+    // replacement commits, even if the async publisher is stopped. Recovery
+    // builds a separate quarantined copy without these filesystem callbacks.
+    this.db.raw.function('withdraw_projection', (host) => {
+      check(typeof host === 'string', 503);
+      this.invalidateProjection?.(host);
+      return 1;
+    });
+    this.db.exec(`
+      CREATE TEMP TRIGGER restrict_plan BEFORE UPDATE OF plan,until ON main.platforms
+      WHEN NEW.plan<>OLD.plan OR NEW.until<OLD.until BEGIN
+        SELECT withdraw_projection(host) FROM pages WHERE domain=OLD.domain AND state='active';
+        UPDATE pages SET dirty=1,retry=0 WHERE domain=OLD.domain AND state='active';
+      END;
+      CREATE TEMP TRIGGER restrict_claim BEFORE UPDATE OF binding ON main.page_identity WHEN NEW.binding<>OLD.binding BEGIN
+        SELECT withdraw_projection(host) FROM host_claim WHERE binding=OLD.binding;
+      END;
+      CREATE TEMP TRIGGER restrict_page BEFORE UPDATE OF state,verified ON main.pages
+      WHEN OLD.state='active' AND (NEW.state<>'active' OR NEW.verified<OLD.verified) BEGIN
+        SELECT withdraw_projection(OLD.host);
+      END;
+    `);
   }
   get now() {
     return this.clock();
@@ -348,7 +420,13 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
   const contract = scope
     ? store.db.get<{ plan: Plan }>('SELECT plan FROM platforms WHERE owner=? AND domain=?', [actor.id, scope])
     : undefined;
-  return { ...actor, plan: contract?.plan ?? actor.plan, scope, roles: person?.roles ?? [] };
+  return {
+    ...actor,
+    plan: contract?.plan ?? actor.plan,
+    scope,
+    monitored: !!store.config.monitoring && (portal === 'management' || !!person?.monitorDomains?.length),
+    roles: person?.roles ?? [],
+  };
 }
 export const field = (f: URLSearchParams, key: string) => {
   check(f.getAll(key).length <= 1, 400);
@@ -375,10 +453,11 @@ export function ip(c: Context) {
   const address = c.req.header('x-real-ip') ?? '';
   return networkKey(address);
 }
-export const lang = (c: Context) =>
-  (c.req.query('lang') ?? c.req.header('accept-language')?.split(',')[0]?.split('-')[0]?.toLowerCase()) === 'tr'
-    ? 'tr'
-    : 'en';
+export const lang = (c: Context) => {
+  const explicit = c.req.query('lang');
+  if (explicit !== undefined) return explicit === 'tr' ? 'tr' : 'en';
+  return preferredLanguage(c.req.header('accept-language'), ['en', 'tr'] as const, 'en');
+};
 export const t = (c: Context) => (en: string, tr: string) => (lang(c) === 'tr' ? tr : en);
 export function url(c: Context, path: string) {
   return path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(c);
@@ -415,8 +494,19 @@ function portalName(c: Context, surface: Surface) {
   return '';
 }
 const portalPages = {
-  admin: ['/', '/signin', '/verify', '/inbox', '/reviews', '/customers', '/promotions', '/diagnostics'],
-  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help'],
+  admin: [
+    '/',
+    '/signin',
+    '/verify',
+    '/inbox',
+    '/reviews',
+    '/customers',
+    '/promotions',
+    '/diagnostics',
+    '/sources',
+    '/cases',
+  ],
+  management: ['/', '/signin', '/signup', '/verify', '/setup', '/page', '/help', '/sources'],
 } as const;
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');

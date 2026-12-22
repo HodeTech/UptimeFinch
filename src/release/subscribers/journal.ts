@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { Database } from '../../db/database.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { checkSchema, check, day, type Store } from '../core.ts';
+import { reconcileArchive } from '../reader-data/archive-restrictions.ts';
 
 const schema = {
   version: 1,
@@ -52,7 +53,22 @@ CREATE INDEX review_suppression ON suppression(at);
 CREATE INDEX review_withdrawal ON revocation(at);
 `,
 };
-export const journalMigrations = [schema, hardening];
+const editorial = {
+  version: 3,
+  name: 'editorial-withdrawals',
+  sql: `
+CREATE TABLE editorial_withdrawal(
+ seq INTEGER PRIMARY KEY,token TEXT UNIQUE NOT NULL DEFAULT (lower(hex(randomblob(32)))),
+ page TEXT NOT NULL,binding INTEGER NOT NULL,notice INTEGER NOT NULL,report TEXT NOT NULL,
+ revision INTEGER NOT NULL,sequence INTEGER NOT NULL,at INTEGER NOT NULL,
+ actor TEXT NOT NULL,operation TEXT NOT NULL,digest TEXT NOT NULL,
+ UNIQUE(page,binding,report),UNIQUE(page,actor,operation));
+CREATE TRIGGER immutable_restriction BEFORE UPDATE ON editorial_withdrawal BEGIN SELECT RAISE(ABORT,'immutable withdrawal'); END;
+CREATE TRIGGER retain_restriction BEFORE DELETE ON editorial_withdrawal BEGIN SELECT RAISE(ABORT,'immutable withdrawal'); END;
+CREATE TRIGGER witness_restriction AFTER INSERT ON editorial_withdrawal BEGIN INSERT INTO progress VALUES(NEW.token); END;
+`,
+};
+export const journalMigrations = [schema, hardening, editorial];
 export const journalFingerprint = sha256Hex(JSON.stringify(journalMigrations));
 export type Removal = 'unsubscribe' | 'deletion' | 'one-click';
 export function proof(store: Store, action: Removal | 'preferences' | 'confirm', id: string) {
@@ -341,15 +357,16 @@ export function reconcile(store: Store, journal: Journal) {
     const head = journal.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM revocation')!.seq;
     check(head >= cursor, 503);
     const batch = journal.db.all<Withdrawal>('SELECT * FROM revocation WHERE seq>? ORDER BY seq LIMIT 100', [cursor]);
-    db.transaction(() => {
+    const archived = db.transaction(() => {
       witness(store, journal);
       for (const [index, row] of batch.entries()) {
         check(row.seq === cursor + index + 1, 503);
         apply(store, journal, row);
         db.run('UPDATE sender_control SET cursor=?', [row.seq]);
       }
+      return reconcileArchive(store, journal);
     });
-    return cursor + batch.length === head;
+    return archived && cursor + batch.length === head;
   });
   store.registry = journal;
   return complete;

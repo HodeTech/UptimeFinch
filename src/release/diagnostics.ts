@@ -17,6 +17,8 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM delivery_intent WHERE delivered IS NOT NULL) subscriber_delivered,
    MAX(0,coalesce((?-(SELECT min(created) FROM delivery_intent WHERE state IN ('held','pending','leased')))/1000,0)) subscriber_queue_seconds,
    MAX(0,coalesce((?-(SELECT min(started) FROM delivery_intent WHERE state='uncertain'))/1000,0)) subscriber_reconcile_seconds,
+   MAX(0,coalesce((?-(SELECT min(received) FROM observation))/1000,0)) observation_retention_lag_seconds,
+   MAX(0,coalesce((?-(SELECT min(slot) FROM m1_slot))/1000,0)) slot_retention_lag_seconds,
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
@@ -27,7 +29,17 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM pages WHERE state='submitted') AS applications_open,
    MAX(0,COALESCE((?- (SELECT min(due) FROM letters WHERE state='queued'))/1000,0)) AS mail_lag_seconds,
    MAX(0,COALESCE((?- (SELECT min(opened) FROM contacts WHERE closed IS NULL))/1000,0)) AS oldest_inquiry_seconds`,
-    [now, now, JSON.stringify(store.config.hosts ?? []), now, now - 86400000, now, now]
+    [
+      now,
+      now,
+      now - 7 * 86400000,
+      now - 7 * 86400000,
+      JSON.stringify(store.config.hosts ?? []),
+      now,
+      now - 86400000,
+      now,
+      now,
+    ]
   )!;
   return counts;
 }
@@ -49,6 +61,8 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       subscriber_delivered: tr('Confirmed deliveries', 'Doğrulanmış teslimatlar'),
       subscriber_queue_seconds: tr('Oldest subscriber job (s)', 'En eski abone işi (sn)'),
       subscriber_reconcile_seconds: tr('Oldest unresolved submission (s)', 'En eski belirsiz gönderim (sn)'),
+      slot_retention_lag_seconds: tr('Minute retention delay (s)', 'Dakika kaydı temizleme gecikmesi (sn)'),
+      observation_retention_lag_seconds: tr('Observation retention delay (s)', 'Ölçüm temizleme gecikmesi (sn)'),
       mail_queued: tr('Queued messages', 'Sıradaki e-postalar'),
       mail_retrying: tr('Retrying messages', 'Yeniden denenen e-postalar'),
       mail_unconfirmed: tr('Unconfirmed messages', 'Teslimi belirsiz e-postalar'),

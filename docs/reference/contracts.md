@@ -4,6 +4,8 @@
 
 Public numeric percentages are HTML-only and require versioned per-page approval and the metric's minimum evidence in [ADR-07](../decisions/07-public-numeric-approval.md). Reader JSON carries no measurement counts or percentages.
 
+**Release package · 22 December 2026 UTC.** [Phase 02 verification](../evidence/phase02-monitoring.md) covers isolated observation intake and an independent reader. The separate [updates 1.0 contract](public-updates.md) specifies replacement, change pagination and cache eviction. The status schema is unchanged.
+
 ## Common rules
 
 UTF-8 JSON. All times use RFC 3339 UTC with `Z` and whole seconds. Durations in payloads are integer ms. IDs are case-sensitive, opaque, 1–64 lowercase ASCII letters, digits or hyphens starting with a letter. Integers are nonnegative and at most 2,147,483,647. Reject duplicate keys, unknown private fields, nulls except where specified, oversized or free-form labels and nonfinite numbers. Examples are synthetic.
@@ -15,6 +17,10 @@ Each private writer authenticates over TLS with its own rotatable bounded bearer
 Proposed product-owned `GET /health/ready` on the approved public service host. External runner expects 200, JSON `{"ready":true}` under 1 KiB with no redirects, cookies, caching or authentication. Return 503 and false for locally unready. No versions, dependency names, diagnostics or transactions. Limit by approved monitor identities or network origins plus abuse controls. Portal owns predicate freshness per M1. Page and catalog markers use versioned, separately approved public paths instead. A monitor change requires owner proof, a new mapping and isolated validation.
 
 ## Private observation submission
+
+The [packaged handler](../../src/release/monitoring/intake.ts) accepts only the `ingest.uptimefinch.com` audience on the private observations socket. The disposable rehearsal injects peer identity. Any future ingress must authenticate the peer independently, discard untrusted identity headers and set `X-UptimeFinch-Writer` and `X-UF-Client` from the authenticated producer and its certificate fingerprint. A valid grant must also match the bearer, page, binding, producer and series. Browser identity and public proxy requests have no authority here. The public proxy exposes no observation route.
+
+A producer and scope share limits across rotations. Apply 120 requests per rolling minute and 60 per ten seconds. After the observed cutoff, limit replay to 108 and 54 respectively to leave live capacity. Credential overlap can preserve continuous authority. Once that continuity breaks, a cached vote cannot regain authority in the same reader generation.
 
 Producers are regional runners or a product exporter. Consumer is the environment-specific ingest service. `POST /v1/observations` accepts **one** event up to 8 KiB, with `Idempotency-Key` equal to `id`. Batch transport would require negotiation. Client clock and series registrations must satisfy M1.
 
@@ -49,7 +55,7 @@ Producers are regional runners or a product exporter. Consumer is the environmen
 | Required keys | Meaning and validation |
 | --- | --- |
 | schema, id, producer, series, map, release | Literal version string, event ID, bound writer, registered series, active mapping revision and product or monitor release ID. Each series binds one owner, primary writer per region, target class and operation. No unregistered model labels. |
-| start, observed, revision | Minute start, probe start or exact traffic bucket end, and integer revision starting at 1. Server adds receipt time. A producer exports only a closed minute. Allow at most five seconds of clock skew for both the exact traffic end and the probe start. |
+| start, observed, revision | `start` is the aligned UTC minute start. For probes, `observed` is the actual start within the first 10 seconds inclusive. A probe result may arrive before minute end. Export traffic only after the bucket closes, with `observed` exactly 60 seconds after `start`. Both kinds allow at most five seconds of clock skew. Integer `revision` starts at 1. The server records receipt time for [M1 admission](measurement.md#time-and-admission). |
 | kind, region | `probe` requires `a` or `b`. `traffic` requires registered `all`, `a` or `b`. Never pool global and constituent series. |
 | probe only · durationMs, result | 0–8,000. One of `pass`, `dns`, `tls`, `connect`, `timeout`, `response`, `runner`. Runner indicates missing vote. Late starts are rejected as invalid, generating a staff gap. This event also serves as the runner heartbeat for the slot. A failed self-test or uncertain clock must send `runner` where possible, never a target failure. |
 | traffic only · complete, counts | Boolean and all eleven counters shown, each ≤ 1,000,000. Zero traffic requires complete true and zero counts. Incomplete data requires false, zero counts and no performance. |
@@ -60,6 +66,8 @@ One writer per registered series/region. Semantic key = scope, series, region, s
 Commit event, key digest and pending evaluation cursor together. Reply 202 `{"id":"evt-a-1000","state":"stored"}` after durable write, without promising publication. A retry with the same ID and equivalent validated fields returns 200 `duplicate`. Changed content or a second ID for an occupied slot revision returns 409 `conflict`. Enforce across concurrent calls. Validate current grant first, then exact replay, then mapping and time for a new event. A revoked grant can never retrieve a prior receipt. Keep deduplication for seven days from receipt. The M1 admission horizon includes `start + 24h`. Unseen events and revisions after this boundary get 422 `expired`. A missing or mismatched idempotency key gets 422 `invalid`. Late eligible records can update history only.
 
 ## Public read
+
+**22 December 2026 UTC · [Release subset](public-updates.md).** The local package serves status on all offers with complete English and Turkish copies. Current manual incident, maintenance and resolution use `investigating`, `active` and `resolved`. The extended lifecycle and optional scheduling fields below apply only to publishers with that workflow. The separate [Team and Scale feed](public-updates.md#replacement-and-changes) supports all enabled visitor languages. It carries approved references and removals. The [retry contract](public-updates.md#expiry-and-retry) covers JSON fallback, scope loss and cursor replacement.
 
 Visitors or optional product clients read `GET /v1/status?lang=en` on a verified page host. No account, cookies or private fields. `en` default, `tr` supported. Return 200 with ETag scoped to host binding generation, page revision, locale and the effective representation after freshness checks. Return 304 only when still fresh and validator matches. Cache up to 30 seconds bounded by remaining validity. Page-wide expiry uses no-store, an explicit stale marker and unknown observed states. A missing projection gives 503 with a safe static fallback link. Unknown host returns 404 without a default product.
 

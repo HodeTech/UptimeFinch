@@ -1,3 +1,9 @@
+import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
+import { validateArchive } from './reader-data/archive.ts';
+import { validateCases } from './monitoring/cases.ts';
+import { validateSources } from './monitoring/sources.ts';
+import { validateIntake } from './monitoring/intake.ts';
+import { validateEvaluation } from './monitoring/evaluate.ts';
 import { readFileSync, lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { verifyMigrations } from '../db/database.ts';
@@ -7,10 +13,11 @@ import { check, compareEntries, productionSettings, releaseSchema, Store, migrat
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
-const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 6) as Settings & {
+const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 10) as Settings & {
   mailKey: string;
 };
 productionSettings(config);
+if(config.monitoring) validateMonitoringSettings(config, parseStrictJson(readFileSync(dir+'/hosts.json','utf8'),131072,10) as string[]);
 const key = new Store(':memory:', config);
 const file = 'platform.sqlite';
 check(lstatSync(file).isFile());
@@ -20,6 +27,12 @@ try {
   verifyMigrations(db, migrationsForRelease, true);
   const schema = releaseSchema;
   check(JSON.stringify(db.prepare(schema).all()) === JSON.stringify(key.db.all(schema)));
+  validateDutyRoster(db,config);
+  validateSources(db,config.secret);
+  validateIntake(db);
+  validateEvaluation(db);
+  validateCases(db);
+  validateArchive(db);
   check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
   check(
     db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&

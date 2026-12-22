@@ -1,3 +1,5 @@
+import { sourceRoutes } from './monitoring/sources.ts';
+import { caseRoutes } from './monitoring/case-routes.ts';
 import { subscribe } from './subscribers/routes.ts';
 import type { Journal } from './subscribers/journal.ts';
 export function subscriptions(store: Store, journal: Journal, held: () => boolean) {
@@ -31,6 +33,8 @@ function operations(c: Context, user: Actor, store: Store) {
     '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),
     '/customers': tr('Trials, access dates and publication', 'Deneme süreleri, erişim ve yayın durumu'),
     '/promotions': tr('Codes, recipients and limits', 'Kodlar, alıcılar ve kullanım sınırları'),
+    '/sources': tr('Source approvals and diagnostics', 'Kaynak onayları ve testler'),
+    '/cases': tr('Staff alerts, impact and recovery', 'Ekip uyarıları, etki ve iyileşme'),
     '/diagnostics': tr('Delivery, queues and recent errors', 'Teslimat, kuyruklar ve son hatalar'),
     '/': '',
     '/setup': '',
@@ -64,6 +68,8 @@ export function portals(store: Store, metrics?: Telemetry) {
       await next();
     });
   protect(management, 'management');
+  sourceRoutes(management, admin, store);
+  caseRoutes(admin, store);
   setup(management, admin, store);
   workspaces(management, admin, store);
   promotions(admin, management, store);

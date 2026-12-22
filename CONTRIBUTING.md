@@ -2,7 +2,7 @@
 
 Start with the [reading paths](docs/README.md), [standards](docs/standards/README.md) and [implementation plan](docs/roadmap/current.md#implementation-and-review). Work within the requested scope. Preserve unrelated edits, including untracked files.
 
-Write English Markdown with relative links, descriptive headings, kebab-case topic names, small tables and readable Mermaid. Update the canonical definition, link its consumers and include a normal case and a failure case. Cite a date, source and scope for changing facts. Mark estimates and recommendations. Keep proposed decisions Proposed until accepted. After acceptance preserve history through a linked successor.
+Use Turkish for the existing [Turkish product inventory](docs/reviews/product-capabilities-tr.md) and its updates. Otherwise write English Markdown with relative links, descriptive headings, kebab-case topic names, small tables and readable Mermaid. Update the canonical definition, link its consumers and include a normal case and a failure case. Cite a date, source and scope for changing facts. Mark estimates and recommendations. Keep proposed decisions Proposed until accepted. After acceptance preserve history through a linked successor.
 
 ## Reference implementation
 

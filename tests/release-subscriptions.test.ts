@@ -259,8 +259,10 @@ async function publish(env: Env, page = 'a', extra: Record<string, string> = {})
     operation: randomToken(18),
     claim: identity(env.store, page).alias,
     notify: 'on',
+    ...(extra.action === 'correct' ? { confirm_fr: 'on', confirm_es: 'on', confirm_de: 'on' } : {}),
     ...extra,
   };
+  if (extra.notify === '') Reflect.deleteProperty(update, 'notify');
   assert.equal((await env.owner.post('/manage', update)).status, 303);
   assert.ok(publishOne(env.store, env.dir));
   return update;
@@ -1336,4 +1338,79 @@ test('narrowing remains possible during sender drift, wider grants stay pending'
   assert.equal(wider.status, 303);
   assert.match(wider.headers.get('location')!, /^\/paused/u);
   assert.equal(env.db.get('SELECT 1 FROM challenge'), undefined);
+});
+
+test('withdrawing an unrelated notice retains the first visibility boundary and original delivery deadline', async (t) => {
+  const env = await setup(t);
+  const { store, owner, db, dir } = env;
+  const first = await publish(env);
+  const pending = await challenge(env);
+  const second = { ...first, version: '2', operation: randomToken(18), text_en: 'Second notification' };
+  assert.equal((await owner.post('/manage', second)).status, 303);
+  const displayed = store.now;
+  assert.throws(() =>
+    publishOne(store, dir, () => {
+      throw Error('interrupted after rename');
+    })
+  );
+  const withdrawal = {
+    action: 'withdraw',
+    claim: first.claim,
+    id: 'a',
+    notice: '1',
+    version: '3',
+    operation: randomToken(18),
+  };
+  assert.equal((await owner.post('/manage', withdrawal)).status, 303);
+  assert.equal((await form(env, '/confirm', { csrf: pending.csrf }, pending.token)).status, 503);
+  env.advance(minute);
+  assert.ok(publishOne(store, dir));
+  assert.ok(db.get("SELECT 1 FROM publication_receipt WHERE page='a' AND seq=2 AND at=?", [displayed]));
+  assert.equal((await form(env, '/confirm', { csrf: pending.csrf }, pending.token)).status, 303);
+  assert.ok(db.get('SELECT 1 FROM preference WHERE boundary=2'));
+});
+
+test('an archived correction cannot request an undeliverable notification', async (t) => {
+  const env = await setup(t);
+  const first = await publish(env);
+  await publish(env, 'a', { kind: 'resolved' });
+  for (let n = 0; n < 29; n++) await publish(env, 'a', { kind: 'incident' });
+  const fields = {
+    ...first,
+    action: 'correct',
+    notice: '1',
+    operation: randomToken(18),
+    version: '32',
+    text_en: 'Revised incident',
+  };
+  const res = await env.owner.post('/manage', fields);
+  assert.equal(res.status, 422);
+  assert.match(await res.text(), /archive only/u);
+  assert.equal(identity(env.store, 'a').allocated, 31);
+});
+
+test('dispatch counts the same thirty visible reports as the reader after a withdrawal', async (t) => {
+  const env = await setup(t);
+  const { store, db, owner, dir } = env;
+  await enroll(env, 'a');
+  for (let n = 0; n < 31; n++) await publish(env, 'a', { notify: '' });
+  const { version } = db.get<{ version: number }>("SELECT version FROM pages WHERE id='a'")!;
+  assert.equal(
+    (
+      await owner.post('/manage', {
+        id: 'a',
+        version: String(version),
+        claim: identity(store, 'a').alias,
+        action: 'withdraw',
+        notice: '31',
+        operation: randomToken(18),
+      })
+    ).status,
+    303
+  );
+  assert.ok(publishOne(store, dir));
+  await publish(env, 'a', { action: 'correct', notice: '1', text_en: 'Corrected', text_tr: 'Düzeltildi' });
+  assert.equal(fanout(store), 1);
+  assert.equal(await env.pump(), 'submitted');
+  assert.match(env.sent.at(-1)!.text, /Düzeltildi/u);
 });

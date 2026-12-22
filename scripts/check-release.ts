@@ -1,3 +1,9 @@
+import {insertRegistration} from '../src/release/monitoring/sources.ts';
+import {evaluateOne} from '../src/release/monitoring/evaluate.ts';
+import {bucket,load} from '../tests/release-evaluate-fixture.ts';
+import {issue} from '../tests/release-intake-fixture.ts';
+import { observeCase, alertWork } from '../src/release/monitoring/cases.ts';
+import { identity, services } from '../src/release/identity.ts';
 import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
 import { runDelivery } from '../src/release/subscribers/worker.ts';
@@ -19,12 +25,15 @@ const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrom
 accessSync(executablePath, constants.X_OK);
 const staff = {
   email: 'alice@example.test',
+  monitorDomains: ['example.com'],
   name: 'Alice',
   factor: generateTotpSecret(),
   roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
 };
 const second = { ...staff, email: 'bob@example.test', factor: generateTotpSecret(), name: 'Bob' };
+let fixtureTime:number|undefined;
 const store = new Store(':memory:', {
+  monitoring:{targets:[],grants:[]},
   hosts: ['status.example.com'],
   prove: async () => true,
   secret: randomToken(),
@@ -33,7 +42,7 @@ const store = new Store(':memory:', {
   customers: [
     { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
   ],
-});
+},()=>fixtureTime??Date.now());
 const monitor = new Telemetry('synthetic');
 const apps = portals(store, monitor);
 const journal = new Journal(':memory:', store.clock, true);
@@ -161,6 +170,15 @@ try {
     });
     assert.deepEqual(violations, [], new URL(page.url()).pathname + ' ' + JSON.stringify(violations));
     scans++;
+  };
+  const enlarged=async()=>{
+    const previous=page.viewportSize()!;
+    await page.setViewportSize({width:320,height:900});
+    await page.evaluate("document.documentElement.style.fontSize='200%'");
+    await layout();
+    await accessibility();
+    await page.evaluate("document.documentElement.style.fontSize=''");
+    await page.setViewportSize(previous);
   };
   const submit = async (path: string, action = '') => {
     await Promise.all([
@@ -472,6 +490,32 @@ try {
         await submit('/logout');
         continue;
       }
+      const activePage=store.db.get<{id:string}>("SELECT id FROM pages WHERE state='active'")!.id;
+      const scope={page:activePage,binding:identity(store,activePage).binding,key:services(store,activePage)[0]!.publicKey};
+      const source={kind:'traffic' as const,series:'checkout',targetRevision:'marker-one',producer:'gateway',region:'all' as const};
+      const target={...scope,source,map:'map-one',release:'build-one',marker:'ready',owner:'team'};
+      fixtureTime=store.now;
+      store.config.monitoring!.targets.push({...target,expires:store.now+86400000});
+      const slot=Math.floor((store.now-1)/60000)*60000-120000;
+      const registration={...target,from:slot,to:null,dependsOn:[],revision:'first'};
+      store.config.monitoring!.grants.push(issue(activePage,scope.binding,source.producer,source.series,slot).grant);
+      store.db.transaction(()=>insertRegistration(store,registration));
+      const result={display:'degraded' as const,recoveryChecks:0 as const,latched:true,lastEvidenceAt:slot+60000,inheritedEvidenceAt:null,configurationChanged:false,
+        raw:{state:'degraded' as const,ownState:'degraded' as const,manual:false,inherited:false,inheritedFailure:false,
+          inheritedFrom:[],missingRegions:[],failedRegions:[],validVotes:0,evidenceAt:slot+60000}};
+      store.db.transaction(()=>observeCase(store,{...target,from:slot,to:null,dependsOn:[],revision:'first'},slot,result));
+      assert.equal(alertWork(store),'delivered');
+      for(const locale of ['en','tr']){
+        for(const route of ['/sources?id='+activePage,'/cases?id=1']){
+          await page.goto(origins.admin+route+'&lang='+locale);
+          assert.equal(await page.locator('[role=alert]').count(),0);
+          if(route.startsWith('/cases'))await page.locator('main details').evaluateAll(nodes=>nodes.forEach(node=>node.setAttribute('open','')));
+          await layout();await accessibility();await enlarged();
+        }
+        await page.goto(origins.management+'/sources?id='+activePage+'&lang='+locale);
+        await page.locator('main select[name=option]').waitFor({state:'attached'});
+        await layout();await accessibility();await enlarged();
+      }
       monitor.sample(gauges(store));
       for (const route of ['/customers', '/promotions', '/diagnostics']) {
         await page.goto(origins.admin + route + '?lang=tr');
@@ -496,6 +540,10 @@ try {
       );
       await submit('/manage', 'publish');
       await capture('published');
+      const removal=page.locator('details:has(button[value=withdraw])').last();
+      await removal.locator('summary').first().click();
+      await enlarged();
+      await removal.locator('summary').first().click();
       await page.locator('section:has(button[value=correct]) summary').first().click();
       const correction = page.locator('form:has(button[value=correct])');
       await correction.locator('summary').click();
@@ -508,6 +556,7 @@ try {
       await correction
         .locator('[name=text_fr]')
         .fill('Le transfert prend plus de temps que prévu. Vous pouvez ouvrir et partager les fichiers existants.');
+      for(const checkbox of await correction.locator('input[name^=confirm_]').all()) await checkbox.check();
       await submit('/manage', 'correct');
       for (const tab of ['design', 'team', 'term']) {
         await page.click('a[href*="tab=' + tab + '"]');
@@ -524,7 +573,10 @@ try {
         await accessibility();
       }
       await submit('/logout');
+      load(store,[bucket(registration,slot,19,1)]);
+      assert.equal(evaluateOne(store),'observed');
       assert.ok(publishOne(store, dir));
+      fixtureTime=undefined;
       await page.goto('https://status.example.com/?lang=es');
       await layout();
       await capture('public');
@@ -549,6 +601,22 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
       await page.goto('https://status.example.com/?lang=' + code);
+      assert.equal(await page.locator('#measurements').count(),1);
+      await page.locator('header a[href^="/history"]').click();
+      await page.locator('main form').waitFor({state:'visible'});
+      await layout();
+      await accessibility();
+      if(code==='tr'||code==='en'){
+        if(width===320)await enlarged();
+        await capture('history-'+code);
+        const link=page.locator('article a[href*="report="]').first();
+        await link.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForURL(u=>u.searchParams.has('report'));
+        await layout();
+        await accessibility();
+        await page.goto('https://status.example.com/?lang='+code);
+      }
       const subscribeLink = page.locator('a[href^="' + subscriberOrigin + '"]');
       await subscribeLink.focus();
       await page.keyboard.press('Enter');
@@ -654,7 +722,8 @@ try {
       origins.admin + '/signin',
       'https://status.example.com/',
     ]) {
-      await page.goto(path);
+      const res=await page.goto(path);
+      assert.equal(res?.status(),200,path);
       await layout();
       await accessibility();
       await page.keyboard.press('Tab');
@@ -662,6 +731,7 @@ try {
     }
   }
   assert.deepEqual(bad, []);
+  assert.ok(scans>=92,'Accessibility scan regression');
   console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {

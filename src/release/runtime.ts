@@ -33,7 +33,7 @@ export const revision = readFileSync(new URL('./REVISION', import.meta.url), 'ut
 if (!/^[\da-f]{40}$/u.test(revision)) throw new Error('Invalid revision');
 export const metrics = new Telemetry(revision);
 export function config(file: string) {
-  return parseStrictJson(readFileSync(configDir + '/' + file, 'utf8'), 131072, 6);
+  return parseStrictJson(readFileSync(configDir + '/' + file, 'utf8'), 131072, 10);
 }
 export const hosts = config('hosts.json') as string[];
 if (
@@ -60,7 +60,7 @@ export async function bind(name: string, fetch: (req: Request) => Response | Pro
   });
   server.listen(socket);
   await once(server, 'listening');
-  chmodSync(socket, name === 'monitor' ? 0o600 : 0o660);
+  chmodSync(socket, name === 'monitor' || name === 'observations' ? 0o600 : 0o660);
   servers.push(server);
 }
 export async function monitor(healthy: () => boolean, subscriberReady?: () => boolean) {

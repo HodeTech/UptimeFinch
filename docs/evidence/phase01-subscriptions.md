@@ -2,7 +2,7 @@
 
 **21 December 2026 UTC · Local engineering passed. Hosted release on hold.** [Phase contract](../roadmap/phase01-subscriptions-and-notifications.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Delivery rules](../reference/delivery.md#release-package) · [Recovery](../runbooks/delivery.md#packaged-recovery)
 
-[PR #3 remediation](pr-3-remediation.md) supersedes the implementation details below for the current candidate. These measurements and review steps describe the earlier revisions.
+**Historical baseline.** The [PR 3 merge record](pr-3-remediation.md#merge-and-verification) supersedes these measurements and identifies the merged schemas and outstanding evidence.
 
 ## Scope and comparison
 
@@ -67,9 +67,9 @@ No supplier was contacted or provisioned. Re-estimate after comparison and owner
 
 ## Disposition and skipped checks
 
-**Proceed to local PR review. Hold hosting changes and customer dispatch.** The release owner retains activation authority. Use compatible readers and recovery tooling before writer migration. On a wrong audience, missing witness, unaccounted handoff, inconsistent projection or duplicate acceptance, pause the affected sender and new enrollment. Preserve independent removal, deletion and safe reads. Use a compatible corrective writer after new writes. Retain the prior installation and matching recovery artifacts.
+**PR review completed on 22 December. Hold hosting changes and customer dispatch.** The release owner retains activation authority. Use compatible readers and recovery tooling before writer migration. On a wrong audience, missing witness, unaccounted handoff, inconsistent projection or duplicate acceptance, pause the affected sender and new enrollment. Preserve independent removal, deletion and safe reads. Use a compatible corrective writer after new writes. Retain the prior installation and matching recovery artifacts.
 
-Local evidence contributes to A1.3, A2.3, A3.1, A4.3, J10, J14, R08 and R11. All 19 [acceptance decisions](../roadmap/current.md#acceptance-register) remain open. R14 feed, R15 restricted audience and R16 comparative charts retain their [separate decisions](verification.md#expanded-scope).
+Local evidence contributes to A1.3, A2.3, A3.1, A4.3, J10, J14, R08 and R11. All 19 [acceptance decisions](../roadmap/current.md#acceptance-register) remain outstanding. R14 feed, R15 restricted audience and R16 comparative charts retain their [separate decisions](verification.md#expanded-scope).
 
-- **P1-UAT** requires a pushed revision, hosted CI and confirmed remote LCOV ingestion. The [historical 258 findings](journey-evidence.md) had only 50 local annotations. The [later S4 result](master-release.md#s4--full-sonarcloud-review-on-pr-2) belongs to another SHA. Full current report matching remains unverified. Product still needs the owner walkthrough of EN/TR enrollment, real QR scan, two-person approval, incident preview and tenant denial on the promoted build.
+- **P1-UAT** remains blocked. The [final PR and Master results](pr-3-remediation.md#merge-and-verification) supersede the earlier CI gap. Resolve Master analysis capacity, verify remote LCOV ingestion and reconcile the [historical 258 findings](journey-evidence.md) against the current report. The [S4 result](master-release.md#s4--full-sonarcloud-review-on-pr-2) belongs to a different revision. Product still needs the owner walkthrough on the approved build.
 - **P4-INCIDENT and P6-PRIVACY** require scheduled maintenance evidence, separate sender and privacy approval, provider events, domain custody, verified recipients and independent off-host recovery. No live delivery, real data, public probe, supplier account, DNS edit, payment, deployment or opening occurred. No hosted slow-network, assistive technology user study or field observation was performed.
