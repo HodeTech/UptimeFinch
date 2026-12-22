@@ -1,6 +1,6 @@
 # Commercial platform assurance
 
-**Proposed · 2026-12-20.** Apply these acceptance checks to the shared [provisioning design](tenant-provisioning.md), three [portal surfaces](commercial-portals.md) and their integrations. Use provider services and the current architecture decisions where qualified. Map applicable OWASP ASVS 5.0.0 controls for authenticated surfaces and server-side APIs to scoped evidence. A local pass covers only the synthetic boundary exercised. [OWASP ASVS](https://asvs.owasp.org/) · [Pilot matrix](../roadmap/verification.md)
+**Proposed · 2026-12-20.** Apply these acceptance checks to the shared [provisioning design](tenant-provisioning.md), three [portal surfaces](commercial-portals.md) and their integrations. Use provider services and the current architecture decisions where qualified. Map applicable OWASP ASVS 5.0.0 controls for authenticated surfaces and server-side APIs to scoped evidence. A local pass covers only the synthetic boundary exercised. [OWASP ASVS](https://asvs.owasp.org/) · [Pilot matrix](../evidence/verification.md)
 
 ## Platform controls and proof
 

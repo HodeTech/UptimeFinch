@@ -16,7 +16,7 @@ Use UTC clocks. For percentiles apply M1 nearest rank. At small counts show indi
 
 ## Production performance budgets
 
-**Proposed · 2026-12-21.** Use these additional targets for the [A1 comparison and A4 qualification](../roadmap/production-architecture.md). They apply to the intended production paths. Contractual commitments require a separate review. Preserve the service hypotheses above.
+**Proposed · 2026-12-21.** Use these additional targets for the [A1 comparison and A4 qualification](../roadmap/current.md#traceability). They apply to the intended production paths. Contractual commitments require a separate review. Preserve the service hypotheses above.
 
 | Surface | Budget | Measurement |
 | --- | --- | --- |
@@ -34,11 +34,11 @@ The [two-sponsor workload](../research/commercial-costs.md#pooled-workload) assu
 1. Freeze build, schema, dataset, retention, regions, runtime size, pool and worker limits, feature flags and test duration before comparing candidates. Record which provider services and caches are included. Measure both sponsors plus the [larger commercial scenarios](../research/commercial-costs.md#pooled-workload).
 2. Run steady load, the burst cases below, cold start, customer A replay during customer B publication, backup, DNS or issuer loss and scoped recovery. Capture attempted and completed counts, timeout and error rates, p50, p95, p99, scheduling delay, recovery time and resource peaks per scenario. Preserve failed and incorrect responses as misses. Report overload behavior separately. A fast incorrect response always fails correctness.
 3. Compare quota headroom, data location, private host and provider costs, backup and standby, domain and sender charges, support, on-call time and cost per tenant. Show both allocated and incremental staging cost. Keep the original pilot allowance and commercial budget separate. Averages cannot override [isolation or continuity holds](commercial-assurance.md#hold-criteria).
-4. Record the build, per-region sample sizes, limiting resource, corrective action and retest in a [release record](../templates/release.md). A small or missing sample remains unverified. The [local reader measurements](../roadmap/journey-evidence.md#verification-on-the-local-machine) exclude external network and hosting effects.
+4. Record the build, per-region sample sizes, limiting resource, corrective action and retest in a [release record](../templates/release.md). A small or missing sample remains unverified. The [local reader measurements](../evidence/journey-evidence.md#verification-on-the-local-machine) exclude external network and hosting effects.
 
 ## Capacity and alarms
 
-Plan to the [cost workloads](../research/cost.md). Qualify a 10× normal intake burst for five minutes, complete reordering of a closed slot, 20 concurrent probe starts per runner and at least 120 public requests/s sustained during a simulated wave with short 1,200/s bursts. These are external trial loads. The local reference measured paced and queued in-process reads, durable intake receipts and modeled costs. See [local evidence](../roadmap/implementation-evidence.md#step-7--qualification-accessibility-and-opening). Capture tail latency, queue depths, database busy time, memory, location misses and cost deltas. Include cold caches.
+Plan to the [cost workloads](../research/cost.md). Qualify a 10× normal intake burst for five minutes, complete reordering of a closed slot, 20 concurrent probe starts per runner and at least 120 public requests/s sustained during a simulated wave with short 1,200/s bursts. These are external trial loads. The local reference measured paced and queued in-process reads, durable intake receipts and modeled costs. See [local evidence](../evidence/implementation-evidence.md#step-7--qualification-accessibility-and-opening). Capture tail latency, queue depths, database busy time, memory, location misses and cost deltas. Include cold caches.
 
 - Duty responder watches outside failures, probe skew and missing slots. Trigger on a single missed runner or a stale page. Verify using a second vantage. Clear on three fresh cycles. A missing watchdog heartbeat goes to an independent staff route.
 - Platform operator watches oldest unprocessed cursor, failed projection and recovery checkpoint age. At a minute of cursor lag or checkpoint older than an hour, isolate the failed job, protect live evidence and defer noncritical history. Retry bounded batches by fence. A stale snapshot takes precedence over a green dashboard.

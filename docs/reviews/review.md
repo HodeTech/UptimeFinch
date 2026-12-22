@@ -1,6 +1,6 @@
 # Documentation review · 2026-12-19
 
-**For the owner and next engineer.** Is the package ready for design review? Yes. Is the service qualified? No. This is a review of written material and synthetic examples only. Begin with the [owner decisions](owner.md), [Portal handoff](../integrations/relavium.md) and [gates](../roadmap/verification.md).
+**For the owner and next engineer.** Is the package ready for design review? Yes. Is the service qualified? No. This is a review of written material and synthetic examples only. Begin with the [owner decisions](owner.md), [Portal handoff](../integrations/relavium.md) and [gates](../evidence/verification.md).
 
 ## Review scope
 
@@ -61,4 +61,4 @@ Repeat the test with a retired host, attempted foreign export, removed staff mem
 | High · estimates rely on capacity and staffing | Owner and release lead | D01–D02. Validate host sizes, quotas, transfer charges, actual cost, external waits and people. No contract or date commitment. |
 | Medium · optional reuse or expansion could change obligations | Maintainer and education owner | D09–D10. Exact dependency rights, cohort safety, classroom readiness and any commercial approval. |
 
-Next review [ST-00-01](../roadmap/tasks.md#validate) under new authorization. Keep all implementation evidence separate from this review.
+Next review [ST-00-01](../evidence/pilot-register.md#validate) under new authorization. Keep all implementation evidence separate from this review.

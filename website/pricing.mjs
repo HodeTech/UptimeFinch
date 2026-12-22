@@ -54,29 +54,50 @@ function highlights(t, urls, format) {
 }
 
 function estimator(t, urls, fields) {
+  const action = urls.release ? t('Request an invite', 'Davet iste') : t('Preview setup', 'Kurulumu incele');
+  const destination = urls.release ? urls.invite('launch') : urls.launch;
+  const hint = urls.release ? t('Each page has one address under your platform domain. Count your team once and use the service count from your largest page.', 'Her sayfanın alan adınız altında bir adresi olur. Toplam ekip üyesi sayısını ve en çok hizmet içeren sayfadaki hizmet sayısını girin.') : undefined;
   const input = ([key, label, min, value]) => `<label>${label}
     <input required type="number" name="${key}" inputmode="numeric" value="${value}" min="${min}" step="1" data-label="${label}" data-caps="${plans.map(plan=>plan[key]).join(',')}"></label>`;
   return `<section id="finder" class="finder js">
     <div>
       <p class="overline">${t('Plan finder', 'Paket seçimi')}</p>
       <h2>${t('What <em>fits?</em>', 'Hangi <em>paket?</em>')}</h2>
-      <p>${t('Change the example numbers to find the smallest plan that fits. Check support and features in the comparison below.', 'Örnek değerleri değiştirerek kapasite ihtiyacınıza uyan en küçük paketi bulun. Destek ve özellikleri ayrıca karşılaştırın.')}</p>
+      <p>${hint ?? t('Change the example numbers to find the smallest plan that fits. Check support and features in the comparison below.', 'Örnek değerleri değiştirerek kapasite ihtiyacınıza uyan en küçük paketi bulun. Destek ve özellikleri ayrıca karşılaştırın.')}</p>
     </div>
     <form id="estimate">
       <div class="split">${fields.slice(0,4).map(input).join('')}</div>
-      <details><summary>${t('Services, domains and checks', 'Hizmetler, alan adları ve kontroller')}${icon('plus')}</summary>
+      ${fields.length > 4 ? `<details><summary>${t('Services, domains and checks', 'Hizmetler, alan adları ve kontroller')}${icon('plus')}</summary>
         <div class="split">${fields.slice(4).map(input).join('')}</div>
-      </details>
+      </details>` : ''}
       <div class="suggestion" aria-live="polite" aria-atomic="true">
         ${plans.map((plan,i) => `<p ${i?'hidden':''}><strong>${plan.name}</strong>${formatPrice(t, plan)} ${t('/ month', '/ ay')}</p>`).join('')}
         <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed Scale capacity.', 'İhtiyacınız Scale kapasitesini aşıyor.')}</p>
-        <p hidden>${t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
-        <a class="button" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup('launch') : urls.launch}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : t('Preview setup', 'Kurulumu incele')}</a>
+        <p hidden id="estimate-error">${urls.release ? t('Enter a whole number of at least 1 in every field.', 'Her alana en az 1 olacak şekilde tam sayı girin.') : t('Enter whole numbers at or above each minimum. Use at least one page, team member and service.', 'En az bir sayfa, bir ekip üyesi ve bir hizmet girin. Tüm değerler sıfır veya daha büyük tam sayı olmalıdır.')}</p>
+        <a class="button" data-action="${action}" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup('launch') : destination}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : action}</a>
+        ${urls.release ? `<a class="invited" href="${urls.signin('launch')}">${t('Sign in', 'Giriş yap')}</a>` : ''}
         <span class="reason" hidden></span>
       </div>
       <button class="plain reset" type="reset">${t('Reset example', 'Örnek değerlere dön')}</button>
     </form>
   </section>`;
+}
+
+export function pilotTools(t, urls, trial) {
+  const fields = dimensions(t).filter(([key]) => ['pages','seats','components','hosts'].includes(key)).map(field => field[0] === 'hosts' ? ['hosts', t('Page addresses','Sayfa adresi'), 1, 1] : field);
+  const rows = [
+    [t('Monthly price (USD)', 'Aylık fiyat (USD)'), ...plans.map(p=>`$${p.price}${p.startingAt ? '+' : ''}`)],
+    ...fields.map(([key, title])=>[title, ...plans.map(plan=>plan[key])]),
+    [t('Status page languages','Durum sayfası dilleri'), ...plans.map(() => 5)],
+    [t('Free trial', 'Ücretsiz deneme'), ...plans.map(() => t(`${trialDays} days`, `${trialDays} gün`))],
+    [t('Setup', 'Kurulum'), ...plans.map(() => t('Wizard or JSON', 'Sihirbaz veya JSON'))],
+  ];
+  const summary = t('Every plan includes multilingual updates and corrections, team roles and two-step verification. Prices are estimates per platform domain before tax. A plus sign marks a starting price.', 'Her pakete çok dilli duyuru ve düzeltme, ekip rolleri ve iki adımlı doğrulama dahildir. Tahmini aylık ücretler platform alan adı başınadır, vergiler hariçtir. + işareti başlangıç fiyatını gösterir.');
+  const terms = `<div class="terms"><div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
+     <p>${t('Each page has one verified address within your platform domain. Your team shares the seat limit across those pages. Count the most services on any one page.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. Ekip üyesi sınırı tüm sayfalarda ortaktır. Hizmet sayısı için en kalabalık sayfanızı esas alın.')}</p></div>
+     <div><h3>${t('When does the trial start?', 'Deneme ne zaman başlar?')}</h3><p>${trial}</p></div></div>`;
+  // A release page always has exactly one address. Ask for the capacity only once.
+  return estimator(t, urls, fields.filter(([key]) => key !== 'hosts')) + comparisonTable(t,rows,summary,terms);
 }
 
 function comparison(t, fields, format) {
@@ -94,20 +115,24 @@ function comparison(t, fields, format) {
     [t('Setup assistance','Kurulum desteği'), t('Self-service','Kendi kendine'), t('Guided setup','Rehberli kurulum'), t('Migration assistance','Taşıma desteği')],
     [t('Support','Destek'), t('Business hours','Mesai saatlerinde'), t('Priority in business hours','Mesai saatlerinde öncelikli'), t('By agreement','Sözleşmeye göre')],
   );
-  return `<section class="comparison" id="compare">
-    <h2>${t('Compare <em>plans.</em>', 'Paketleri <em>karşılaştırın.</em>')}</h2>
-    <p>${t('All proposed plans include status pages in five languages, planned maintenance, service-specific email, a separate backup bulletin, a JSON status feed and multi-factor sign-in for staff.', 'Tüm paketlerde beş dilde durum sayfaları, planlı bakım, hizmete özel e-posta, ayrı bir yedek duyuru sayfası, JSON durum verisi ve ekip üyeleri için çok faktörlü giriş planlanıyor.')}</p>
-    <table>
-      <caption class="sr">${t('Proposed capacity and support by plan', 'Paketlere göre öngörülen kapasite ve destek')}</caption>
-      <thead><tr><th scope="col">${t('Features and limits','Özellikler ve sınırlar')}</th>${plans.map(p=>`<th scope="col">${p.name}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell,i)=>`<td><span aria-hidden="true">${plans[i].name}</span>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
-    </table>
-    <div class="terms">
+  return comparisonTable(t, rows, t('All proposed plans include status pages in five languages, planned maintenance, service-specific email, a separate backup bulletin, a JSON status feed and multi-factor sign-in for staff.', 'Tüm paketlerde beş dilde durum sayfaları, planlı bakım, hizmete özel e-posta, ayrı bir yedek duyuru sayfası, JSON durum verisi ve ekip üyeleri için çok faktörlü giriş planlanıyor.'), `<div class="terms">
       <div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
         <p>${t('Limits are shared across the platform domain unless listed per page. Email volume counts messages accepted for delivery. An HTTP target is a checked URL. A series tracks one aggregated measurement over time.', 'Sayfa başına belirtilenler dışındaki sınırlar platformun ana alan adı genelinde geçerlidir. Gönderim için kabul edilen e-postalar sayılır. HTTP hedefi kontrol edilen adrestir. Bir seri, toplu bir ölçümün zaman içindeki değerlerini izler.')}</p></div>
       <div><h3>${t('What needs a quote?', 'Ne zaman teklif gerekir?')}</h3>
         <p>${t('Extra capacity and custom migration are priced separately. Scale starts at $199. Private pages, SAML and audit exports are subject to review. Confirm availability and support hours before a pilot.', 'Ek kapasite ve özel taşıma çalışmaları ayrıca fiyatlandırılır. Scale 199 dolardan başlar. Özel sayfalar, SAML ve denetim kayıtlarının dışa aktarımı değerlendirmeye tabidir. Pilot öncesi kapsam ve destek saatleri netleştirilir.')}</p></div>
-    </div>
+    </div>`);
+}
+
+function comparisonTable(t, rows, summary, terms) {
+  return `<section class="comparison" id="compare">
+    <h2>${t('Compare <em>plans.</em>', 'Paketleri <em>karşılaştırın.</em>')}</h2>
+    <p>${summary}</p>
+    <table>
+      <caption class="sr">${t('Plan comparison', 'Paket karşılaştırması')}</caption>
+      <thead><tr><th scope="col">${t('Features and limits','Özellikler ve sınırlar')}</th>${plans.map(p=>`<th scope="col">${p.name}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell,i)=>`<td><span aria-hidden="true">${plans[i].name}</span>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table>
+    ${terms}
   </section>`;
 }
 
@@ -116,7 +141,7 @@ export function pricing(t, urls) {
   const format = new Intl.NumberFormat(t('en-US','tr-TR')).format;
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
-      t('Monthly prices per platform domain in USD, before tax. Every plan includes English, Turkish, German, French and Spanish.', 'Platform alan adı başına aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir. Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca tüm paketlere dahildir.'),
+      t('Proposed monthly prices per platform domain in USD, before tax. Automatic monitoring and subscriber email are planned. The limits below are estimates.', 'Önerilen aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir. Otomatik izleme ve abone e-postaları planlanıyor. Aşağıdaki sınırlar tahminidir.'),
       `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
     <div class="wrap inset">
       <div class="trial-strip">

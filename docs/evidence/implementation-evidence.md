@@ -1,5 +1,7 @@
 # Local implementation evidence register
 
+> Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
+
 **For reviewers and release owners · 2026-12-19.** What has actually been demonstrated? This register records **local synthetic evidence** produced by commands in the repository, with revision, command and observed result. It never substitutes for external operational evidence in the [verification matrix](verification.md). External gates remain blocked until an authorized operator records them.
 
 See [PR 1 qualification](../reviews/pr-1-remediation.md#qualification) and the [Helsinki record](../reviews/helsinki-uat-2026-12-20.md) for the merged candidate and test deployment. All older counts below are historical.
@@ -95,4 +97,4 @@ The follow-up from `c900e9b` added local reproducible onboarding for ST-03-01 an
 | One reader for both products | At `b0ee4da` a local rehearsal used temporary fixtures with two distinct organization IDs, served two pages with one reader, stored 22 observations and returned 22 duplicate receipts. It sent zero messages. | [Provisioning evidence](../architecture/tenant-provisioning.md#evidence-and-acceptance) |
 | Commercial quality baseline | The `cb13de0` review recorded checks on the `fc01cbe` local baseline. `npm run check` passed type checking, lint and 103 tests. `npm run check:ui` on local Brave passed eight fixture views at 320 and 1280 CSS pixels and exercised staff and subscriber flows. | [Commercial quality evidence](../reviews/commercial-quality.md#evidence-and-disposition) |
 
-The hosted portal split, live identity, real recipients, paid activation and external release still require the [commercial phase evidence](commercial-readiness.md#delivery-phases) and [pilot checks](verification.md).
+The hosted portal split, live identity, real recipients, paid activation and external release still require the [commercial phase evidence](../roadmap/current.md#acceptance-register) and [pilot checks](verification.md).

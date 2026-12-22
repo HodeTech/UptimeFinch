@@ -47,19 +47,21 @@ async function workspace(t: TestContext) {
     assert.equal(response.status, 303);
     return new URL(response.headers.get('location')!, 'https://example.com').searchParams.get('id')!;
   }
+  const marker = async (user: typeof reviewer, id: string) =>
+    get(await (await user.get('/reviews?id=' + id)).text(), 'expectedVote');
   const approve = async (id: string, version = '1') => {
     const fields = { action: 'approve', id, version };
-    const first = await reviewer.post('/reviews', fields);
+    const first = await reviewer.post('/reviews', { ...fields, expectedVote: await marker(reviewer, id) });
     if (first.status !== 303) return first;
     assert.equal(getPage(store, id).r.state, 'submitted');
-    return operator.post('/reviews', fields);
+    return operator.post('/reviews', { ...fields, expectedVote: await marker(operator, id) });
   };
   const activate = async (host = setup.host, actor = owner) => {
     const id = await apply(host, actor);
     assert.equal((await approve(id)).status, 303);
     return id;
   };
-  return { ...env, owner, reviewer, operator, db, apply, approve, activate };
+  return { ...env, owner, reviewer, operator, db, apply, approve, activate, marker };
 }
 test('strict setup, independent review, revalidation and platform terms survive changes of account', async (t) => {
   const { owner, reviewer, apply, approve, db, store, signIn } = await workspace(t);
@@ -163,12 +165,33 @@ test('a recoverable setup error keeps the existing page, draft and correction fi
   assert.equal(result.status, 422);
   const text = await result.text();
   assert.match(text, /farklı hizmet adları/u);
-  assert.match(text, /name="services" aria-invalid="true" aria-describedby="setup-error"/u);
+  assert.match(text, /name="services" aria-invalid="true" aria-describedby="setup-error service-help service-limit"/u);
   const form = text.split('action="/setup?lang=en">')[1]!.split('</form>')[0]!;
   assert.equal(get(form, 'id'), id);
   assert.equal(get(form, 'title'), fields.title);
   assert.equal(get(form, 'version'), '1');
   assert.equal(get(form, 'services'), fields.services);
+  const translated = await owner.post('/setup?lang=en', { ...fields, action: 'translate', retry: get(form, 'retry') });
+  assert.equal(translated.status, 422);
+  assert.match(await translated.text(), /unique service names/u);
+  const corrected = await owner.post('/setup?lang=en', {
+    ...fields,
+    services: 'API',
+    action: 'translate',
+    retry: 'preview',
+  });
+  assert.equal(corrected.status, 200);
+  assert.doesNotMatch(await corrected.text(), /role="alert"|value="submit"/u);
+  const invalidJSON = await owner.post('/setup?lang=tr', {
+    id,
+    version: '1',
+    action: 'translate',
+    retry: 'import',
+    expanded: '1',
+    document: '{',
+  });
+  assert.equal(invalidJSON.status, 422);
+  assert.match(await invalidJSON.text(), /name="document" aria-invalid="true"/u);
 });
 test('member registration cannot reserve the namespace and concurrent publication cannot erase DNS withdrawal', async (t) => {
   const { activate, store, owner, signIn, advance } = await workspace(t);
@@ -487,13 +510,13 @@ test('additional pages show the existing plan and a preview cannot outlive fresh
 });
 
 test('one current decision per independent reviewer, shared domain proof, durable customer-platform consumption', async (t) => {
-  const { apply, activate, operator, reviewer, db, store, advance } = await workspace(t);
+  const { apply, activate, operator, reviewer, db, store, advance, marker } = await workspace(t);
   const id = await apply(),
     vote = { id, version: '1', action: 'approve' };
-  assert.equal((await reviewer.post('/reviews', vote)).status, 303);
-  assert.equal((await reviewer.post('/reviews', vote)).status, 409);
+  assert.equal((await reviewer.post('/reviews', { ...vote, expectedVote: await marker(reviewer, id) })).status, 303);
+  assert.equal((await reviewer.post('/reviews', { ...vote, expectedVote: await marker(reviewer, id) })).status, 409);
   assert.equal(db.all('SELECT * FROM trial_history').length, 0);
-  assert.equal((await operator.post('/reviews', vote)).status, 303);
+  assert.equal((await operator.post('/reviews', { ...vote, expectedVote: await marker(operator, id) })).status, 303);
   const second = await activate('other.example.com');
   assert.equal(getPage(store, second).r.proof, getPage(store, id).r.proof);
   assert.equal(db.all('SELECT * FROM trial_history').length, 1);
@@ -501,11 +524,11 @@ test('one current decision per independent reviewer, shared domain proof, durabl
   const alias = store.config.customers!.find((x) => x.email === 'owner@one.test' && x.domain === 'example.org')!;
   alias.platform = 'example.com';
   const other = { ...vote, id: next };
-  assert.equal((await reviewer.post('/reviews', other)).status, 303);
-  assert.equal((await operator.post('/reviews', other)).status, 409);
+  assert.equal((await reviewer.post('/reviews', { ...other, expectedVote: await marker(reviewer, next) })).status, 303);
+  assert.equal((await operator.post('/reviews', { ...other, expectedVote: await marker(operator, next) })).status, 409);
   assert.equal(getPage(store, next).r.state, 'submitted');
   advance(10 * minute);
-  assert.equal((await operator.post('/reviews', other)).status, 401);
+  assert.equal((await operator.post('/reviews', { ...other, expectedVote: await marker(operator, next) })).status, 401);
 });
 
 test('one damaged projection cannot starve another and fresh validators respect expiry, removal and reader budgets', async (t) => {
@@ -568,4 +591,218 @@ test('private translations survive a correction but cannot go live without confi
   assert.equal((await post('4', enable)).status, 422);
   assert.equal((await post('4', { ...change, confirm_de: 'on' })).status, 303);
   assert.equal((await post('5', { ...enable, version: '5' })).status, 303);
+});
+
+test('A second reviewer must see the current vote before completing a decision', async (t) => {
+  const { apply, reviewer, operator, staff, advance, signIn, db, marker } = await workspace(t);
+  const id = await apply();
+  const action = { id, version: '1', action: 'approve' };
+  const stale = await marker(operator, id);
+  assert.equal((await reviewer.post('/reviews', action)).status, 409);
+  assert.equal((await reviewer.post('/reviews', { ...action, expectedVote: await marker(reviewer, id) })).status, 303);
+  const queue = async () => (await operator.get('/reviews')).text();
+  assert.match(await queue(), /First vote recorded/);
+  const expectedVote = get(await (await operator.get('/reviews?id=' + id)).text(), 'expectedVote');
+  assert.notEqual(expectedVote, stale);
+  assert.equal((await operator.post('/reviews', action)).status, 409);
+  assert.equal((await operator.post('/reviews', { ...action, expectedVote: '' })).status, 409);
+  assert.equal((await operator.post('/reviews', { ...action, expectedVote: stale })).status, 409);
+  staff[0]!.roles = ['sales'];
+  assert.doesNotMatch(await queue(), /First vote recorded/);
+  staff[0]!.roles.push('review');
+  advance(9 * minute);
+  const next = await signIn('admin', staff[1]!.email);
+  const activeMarker = await marker(next, id);
+  assert.notEqual(activeMarker, expectedVote);
+  assert.equal((await next.post('/reviews', { ...action, expectedVote })).status, 409);
+  advance(minute + 1);
+  const result = await next.post('/reviews', { ...action, expectedVote: activeMarker });
+  assert.equal(result.status, 409);
+  assert.match(await result.text(), /No vote was recorded/);
+  assert.equal(db.all('SELECT * FROM approvals').length, 1);
+  assert.equal(db.all('SELECT * FROM platforms').length, 0);
+});
+
+test('publish and correct errors preserve editable translations, selections and original concurrency tokens', async (t) => {
+  const { owner, activate, db, store, advance } = await workspace(t);
+  const id = await activate();
+  const currentPage = await (await owner.get('/page?id=' + id)).text();
+  assert.match(currentPage, /Email delivery paused/u);
+  assert.doesNotMatch(currentPage, /name="notify"/u);
+  const draft = {
+    id,
+    version: '2',
+    action: 'publish',
+    claim: get(currentPage, 'claim'),
+    operation: get(currentPage, 'operation'),
+    kind: 'maintenance',
+    service: 'Web',
+    affected: 'API',
+    text_en: '<draft> & text',
+    text_tr: '',
+    text_fr: 'Brouillon',
+  };
+  const invalid = await owner.post('/manage', draft);
+  assert.equal(invalid.status, 422);
+  const html = await invalid.text();
+  assert.doesNotMatch(html, /readonly|<draft>/u);
+  assert.match(html, /name="text_tr"[^>]*aria-invalid="true"/u);
+  assert.match(html, /name="text_en"[^>]*>&lt;draft&gt; &amp; text/u);
+  assert.match(html, /name="text_fr"[^>]*>Brouillon/u);
+  assert.match(html, /name="affected" value="API" checked/u);
+  assert.match(html, /value="maintenance" selected/u);
+  for (const key of ['version', 'claim', 'operation'] as const) assert.equal(get(html, key), draft[key]);
+  const fixed = { ...draft, text_tr: 'Taslak' };
+  assert.equal((await owner.post('/manage', { ...fixed, notify: 'on' })).status, 422);
+  assert.equal((await owner.post('/manage', fixed)).status, 303);
+  const reused = await owner.post('/manage', { ...fixed, text_en: 'Second draft' });
+  assert.equal(reused.status, 409);
+  assert.match(await reused.text(), /name="review" value="publish"/u);
+  const stale = await owner.post('/manage', { ...fixed, operation: 's'.repeat(24) });
+  assert.equal(stale.status, 409);
+  const conflict = await stale.text();
+  assert.equal(get(conflict, 'version'), '2');
+  assert.equal(get(conflict, 'operation'), 's'.repeat(24));
+  assert.match(conflict, /name="text_tr"[^>]*>Taslak/u);
+  assert.match(conflict, /name="review" value="publish"/u);
+  const reviewFields = { ...fixed, operation: get(conflict, 'operation'), review: 'publish', text_tr: 'Karşılaştır' };
+  const review = await owner.post(
+    '/manage',
+    Object.fromEntries(Object.entries(reviewFields).filter(([key]) => key !== 'action'))
+  );
+  assert.equal(review.status, 200);
+  const preview = await review.text();
+  assert.equal(get(preview, 'version'), '3');
+  assert.match(preview, /Select the services again/u);
+  assert.doesNotMatch(preview, /name="affected" value="API" checked/u);
+  assert.match(preview, /value="" selected[^>]*>Choose a current service/u);
+  assert.notEqual(get(preview, 'operation'), get(conflict, 'operation'));
+  assert.match(preview, /Current version[\s\S]*Taslak[\s\S]*Your draft[\s\S]*Karşılaştır/u);
+  assert.match(preview, /name="action" value="publish"/u);
+  assert.equal(db.all('SELECT * FROM publication_command').length, 1);
+  const correction = {
+    ...draft,
+    action: 'correct',
+    notice: '1',
+    version: '3',
+    operation: 'c'.repeat(24),
+    text_en: 'Correction',
+  };
+  const rejected = await owner.post('/manage', correction);
+  assert.equal(rejected.status, 422);
+  const correctionHtml = await rejected.text();
+  assert.equal(get(correctionHtml, 'notice'), '1');
+  assert.match(correctionHtml, /name="text_en"[^>]*>Correction/u);
+  assert.match(correctionHtml, /value="correct"/u);
+  assert.equal(db.all('SELECT * FROM notices').length, 1);
+  db.run('UPDATE budget SET hits=120 WHERE bucket=?', [store.hash('manage', owner.principal)]);
+  const limited = await owner.post('/manage', { ...correction, text_tr: 'Düzeltme' });
+  assert.equal(limited.status, 429);
+  assert.match(await limited.text(), /name="text_tr"[^>]*>Düzeltme/u);
+  advance(15 * minute);
+  const fresh = {
+    ...fixed,
+    version: get(preview, 'version'),
+    operation: get(preview, 'operation'),
+    text_tr: 'Karşılaştır',
+  };
+  assert.equal((await owner.post('/manage', { ...fresh, review: 'publish' })).status, 400);
+  assert.equal((await owner.post('/manage', fresh)).status, 303);
+  assert.equal(db.all('SELECT * FROM notices').length, 2);
+});
+
+test('settings and rename errors identify the failure and keep editable fields', async (t) => {
+  const { owner, activate } = await workspace(t);
+  const id = await activate();
+  assert.equal(
+    (
+      await owner.post('/manage', {
+        id,
+        version: '2',
+        action: 'publish',
+        kind: 'incident',
+        service: 'API',
+        text_en: 'Problem',
+        text_tr: 'Sorun',
+      })
+    ).status,
+    303
+  );
+  const fields = {
+    id,
+    version: '3',
+    title: 'Changed title',
+    plan: 'team',
+    host: setup.host,
+    color: 'ocean',
+    action: 'settings',
+    services: 'Web',
+    primary: 'en',
+    show_en: 'on',
+    show_tr: 'on',
+  };
+  const history = await owner.post('/manage', fields);
+  assert.equal(history.status, 422);
+  const html = await history.text();
+  assert.match(html, /Keep services with published history/u);
+  assert.match(html, /name="services" aria-invalid="true"[^>]*>Web/u);
+  assert.match(html, /name="title" value="Changed title"/u);
+  assert.match(html, /value="ocean" selected/u);
+  const locked = await owner.post('/manage', { ...fields, plan: 'scale' });
+  assert.match(await locked.text(), /address and plan cannot be changed/u);
+  const design = await (await owner.get('/page?id=' + id + '&tab=design')).text();
+  const key = design.match(/<option value="([^"]+)"[^>]*>API<\/option>/u)![1]!;
+  const rename = await owner.post('/manage', {
+    id,
+    version: '3',
+    action: 'rename',
+    claim: get(design, 'claim'),
+    operation: get(design, 'operation'),
+    key,
+    label: 'Web',
+  });
+  assert.equal(rename.status, 422);
+  const retry = await rename.text();
+  assert.match(retry, /name="label" value="Web"[^>]*aria-invalid="true"/u);
+  assert.equal(get(retry, 'operation'), get(design, 'operation'));
+  assert.ok(retry.includes('value="' + key + '" selected'));
+});
+
+test('an active platform controls setup defaults and the overview separates approval from publication', async (t) => {
+  const { owner, activate, store, db, signIn, advance } = await workspace(t);
+  await activate();
+  advance(minute);
+  const again = await signIn('management', 'owner@one.test', '', owner.key, 'scale');
+  assert.match(await (await again.get('/setup?plan=launch')).text(), /value="team" selected/u);
+  const home = async () => (await again.get('/')).text();
+  assert.match(await home(), /Approved · Team · Publication queued/u);
+  store.config.hosts = [];
+  assert.match(await home(), /Approved · Team · Suspended/u);
+  db.run('UPDATE platforms SET until=?', [store.now]);
+  assert.match(await home(), /Approved · Team · Expired/u);
+  for (let i = 0; i < 60; i++) store.limit('setup', owner.principal, 100);
+  const limited = await again.post('/setup', {
+    action: 'preview',
+    title: 'Draft after limit',
+    services: 'Mail',
+    plan: 'team',
+  });
+  assert.equal(limited.status, 429);
+  assert.match(await limited.text(), /name="title" value="Draft after limit"/u);
+});
+test('a stale application keeps the proposed JSON and requires a new preview', async (t) => {
+  const { owner, apply, db } = await workspace(t);
+  const id = await apply();
+  await apply(setup.host, owner, id, '1');
+  const reply = await owner.post('/setup', {
+    id,
+    version: '1',
+    document: JSON.stringify({ ...setup, title: 'Preserved draft' }),
+    action: 'import',
+  });
+  assert.equal(reply.status, 409);
+  const html = await reply.text();
+  assert.match(html, /Current application[\s\S]*Preserved draft/u);
+  assert.equal(get(html, 'version'), '2');
+  assert.equal(db.get<{ version: number }>('SELECT version FROM pages WHERE id=?', [id])!.version, 2);
 });

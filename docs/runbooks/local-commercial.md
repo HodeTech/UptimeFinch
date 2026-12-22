@@ -1,6 +1,6 @@
 # Rehearse the commercial workspace locally
 
-Use disposable directories, separate browser profiles and synthetic accounts. The back office sends setup requests over a [private socket](../decisions/10-private-placement-channel.md). It has its own registry, origin and secret. The reader and bulletin can run independently. [Portal design](../architecture/commercial-portals.md) · [Commercial implementation](../roadmap/commercial-implementation.md)
+Use disposable directories, separate browser profiles and synthetic accounts. The back office sends setup requests over a [private socket](../decisions/10-private-placement-channel.md). It has its own registry, origin and secret. The reader and bulletin can run independently. [Portal design](../architecture/commercial-portals.md) · [Commercial implementation](../evidence/commercial-implementation.md)
 
 ## Start the two portals
 

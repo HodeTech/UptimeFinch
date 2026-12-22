@@ -1,14 +1,55 @@
-import { Hono } from 'hono';
+import { subscribe } from './subscribers/routes.ts';
+import type { Journal } from './subscribers/journal.ts';
+export function subscriptions(store: Store, journal: Journal, held: () => boolean) {
+  return subscribe(store, journal, held);
+}
+import { symbol } from './navigation.ts';
+import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { access } from './access.ts';
 import { receive, inbox } from './contact.ts';
-import { account, cookie, link, page, protect, t, url, type Store } from './core.ts';
+import { account, cookie, portalRoutes, page, protect, t, url, type Store, type Actor } from './core.ts';
 import { setup } from './setup.ts';
 import { overview, workspaces } from './workspaces.ts';
 import { promotions } from './promotions.ts';
 import { diagnostics } from './diagnostics.ts';
 import type { Telemetry } from './telemetry.ts';
 import { help } from './help.ts';
+
+declare module 'hono' {
+  interface ContextVariableMap {
+    ufDiagnostics?: boolean;
+    editingPage?: boolean;
+  }
+}
+
+function operations(c: Context, user: Actor, store: Store) {
+  const tr = t(c);
+  const routes = portalRoutes(c, user).slice(1);
+  const descriptions = {
+    '/reviews': tr('Awaiting verification and approval', 'Doğrulama ve onay bekleyenler'),
+    '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),
+    '/customers': tr('Trials, access dates and publication', 'Deneme süreleri, erişim ve yayın durumu'),
+    '/promotions': tr('Codes, recipients and limits', 'Kodlar, alıcılar ve kullanım sınırları'),
+    '/diagnostics': tr('Delivery, queues and recent errors', 'Teslimat, kuyruklar ve son hatalar'),
+    '/': '',
+    '/setup': '',
+    '/help': '',
+  };
+  function pending(path: string) {
+    // Bound the dashboard queries independently of the queue size.
+    let count: number;
+    if (path === '/reviews') count = store.db.all("SELECT 1 FROM pages WHERE state='submitted' LIMIT 100").length;
+    else if (path === '/inbox')
+      count = store.db.all(
+        `SELECT 1 FROM contacts WHERE closed IS NULL AND role IN (${user.roles.map(() => '?')}) LIMIT 100`,
+        user.roles
+      ).length;
+    else return '';
+    return `<strong>${count === 100 ? '99+' : count}</strong>`;
+  }
+  return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${routes.map(({ path, label }) => `<a href="${url(c, path)}">${symbol(path)}<span>${label}<small>${descriptions[path]}</small></span>${pending(path)}<span aria-hidden="true">→</span></a>`).join('')}</div>`;
+}
 
 export function portals(store: Store, metrics?: Telemetry) {
   const admin = new Hono(),
@@ -17,6 +58,11 @@ export function portals(store: Store, metrics?: Telemetry) {
   protect(site, 'site');
   receive(site, store);
   protect(admin, 'admin');
+  if (metrics)
+    admin.use('*', async (c, next) => {
+      c.set('ufDiagnostics', true);
+      await next();
+    });
   protect(management, 'management');
   setup(management, admin, store);
   workspaces(management, admin, store);
@@ -30,51 +76,9 @@ export function portals(store: Store, metrics?: Telemetry) {
       const actor = account(c, store, surface),
         tr = t(c);
       if (surface === 'admin') {
-        const tools = [
-          [
-            'review',
-            '/reviews',
-            tr('Setup reviews', 'Kurulum incelemeleri'),
-            tr('Check ownership and activate a page.', 'Sahipliği doğrulayın ve sayfayı etkinleştirin.'),
-          ],
-          [
-            'operations',
-            '/customers',
-            tr('Platforms', 'Platformlar'),
-            tr('Check trials, service dates and publication.', 'Deneme, hizmet bitişi ve yayın durumunu izleyin.'),
-          ],
-          [
-            'promotions',
-            '/promotions',
-            tr('Promotions', 'Kampanyalar'),
-            tr('Issue codes and manage redemption limits.', 'Kod üretin ve kullanım sınırlarını yönetin.'),
-          ],
-        ] as const;
-        const cards = tools
-          .filter(([role]) => actor.roles.includes(role))
-          .map(
-            ([, path, title, copy]) =>
-              `<section><h2>${title}</h2><p>${copy}</p>${link(c, path, tr('Open', 'Aç'), true)}</section>`
-          )
-          .join('');
-        const contact = actor.roles.some((r) => ['sales', 'support', 'integrations'].includes(r));
-        const diagnosticCard = metrics && actor.roles.includes('operations')
-          ? `<section><h2>${tr('Diagnostics', 'Tanılama')}</h2><p>${tr('Requests, queues and errors', 'İstekler, kuyruklar ve hatalar')}</p>${link(c, '/diagnostics', tr('Service health', 'Sistem sağlığı'), true)}</section>`
-          : '';
-        const inboxCard = contact
-          ? `<section><h2>${tr('Contact requests', 'İletişim talepleri')}</h2><p>${tr('Review new messages, assign an owner and follow up.', 'Yeni mesajları inceleyin, üstlenin ve takip edin.')}</p>${link(c, '/inbox', tr('Open inbox', 'Mesajları aç'), true)}</section>`
-          : '';
-        return c.html(
-          page(
-            c,
-            surface,
-            tr('Operations', 'Operasyonlar'),
-            `<div class="grid">${cards}${diagnosticCard}${inboxCard}</div>`,
-            actor
-          )
-        );
+        return c.html(page(c, surface, tr('Operations', 'Operasyonlar'), operations(c, actor, store), actor));
       }
-      return c.html(page(c, surface, tr('Your platforms', 'Platformlarınız'), overview(c, store, actor), actor));
+      return c.html(page(c, surface, tr('Overview', 'Genel bakış'), overview(c, store, actor), actor));
     });
   }
   management.get('/help', (c) => help(c, store));

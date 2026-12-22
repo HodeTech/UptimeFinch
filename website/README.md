@@ -6,6 +6,16 @@ For the [local journey candidate](../docs/runbooks/journey.md), `npm run journey
 
 The private portals use the same logo, symbol, illustration and font sources as the website. The [interface review](../docs/reviews/portal-experience.md) records the responsive rules and checks. After changing shared artwork, rebuild and verify both the website and the portal package. The website test command also builds the local variant to verify signup handoff.
 
+## Packaged website
+
+Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. The home page uses the flying finch on narrow screens and the larger alpine print on wide screens. Pricing, FAQ and contact each have their own integrated landscape. The two management illustrations are served by the portal. Review desktop, tablet and mobile crops with the navigation visible.
+
+The three demo stages illustrate maintenance, an incident and its resolution on 12 June 2026 UTC. The fictional notice calendar spans 14 May through 12 June 2026 UTC (30 days). It includes four earlier marked days for context. The final day changes from maintenance to incident and retains the incident after resolution. Unmarked days mean no report. The calendar makes no availability claim. Keep invite links, pricing per platform domain and published features aligned with the manual reader.
+
+The packaged pricing page includes the plan finder and comparison. It counts pages, people and the busiest page’s service count. One page maps to one approved address. Switching language carries only those numeric choices in the URL fragment. Requesting an invite selects a plan on the contact form. Invited users can go directly to sign-in with the same plan. The wider calculator and quotas in the preview are proposed targets. See the [feature assessment](../docs/reviews/product-capabilities-tr.md).
+
+Run `npm run check:release` with `UPTIMEFINCH_BROWSER` set to a Chromium executable. The browser checks all 18 generated HTML files (six destinations and three plan-specific contact forms per language) at 320 and 1280 pixels with 100% and 200% text. It uses local request handlers for the portal journey. The packaged server and Caddy have separate [release checks](../infra/release/verify.sh). Adding `UF_UI_CAPTURE=1` writes synthetic desktop and mobile screenshots to `artifacts/ux-check`. Keep this directory out of the deployment.
+
 ## Run
 
 Use Node 22 and the system `/usr/bin/zip` command. Run from the repository root.
@@ -24,7 +34,7 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 - `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards.
 - `assets/fonts` carries the English and Turkish web subsets from Fontsource Variable 5.3.1. Newsreader uses optical size 60 and weight 410. The wordmark uses custom spacing and outlines from DM Sans at 740. Both font licenses ship with the kit.
 
-## Visitor journeys
+## Preview journeys
 
 | English | Turkish | Purpose |
 | --- | --- | --- |
@@ -46,7 +56,7 @@ The contact page accepts only known plan identifiers from the query string. Buil
 
 The orange breast and two dark wing shapes link the small mark to the illustrated chaffinch. Pine carries the primary action. Use restrained italics for the second part of a headline. In service reports, prioritize specific actions and timestamps over the editorial voice of the marketing page.
 
-The landscape illustrations were created with the built-in ImageGen tool. [Art briefs](art-direction.md) records the three generation prompts. All images and fonts are served locally.
+The landscape illustrations were created with the built-in ImageGen tool. The [art briefs](art-direction.md) describe the original scenes and their five companions. All images and fonts are served locally.
 
 ## Preview boundary
 

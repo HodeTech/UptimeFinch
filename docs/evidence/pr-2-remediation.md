@@ -1,5 +1,7 @@
 # PR 2 owner review · 2026-12-21
 
+> Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
+
 **Hold merge and deployment.** Base c869d30, reviewed development fb6b895. Preserve the [original evidence](master-release.md) and repeat checks on the integrated revision. The owner retains release and risk acceptance. No live actions.
 
 ## Implementation plan

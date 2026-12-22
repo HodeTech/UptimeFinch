@@ -14,3 +14,19 @@ Use case: illustration-story. Secondary panoramic footer illustration for the sa
 ## [Finch in flight](assets/in-flight.webp)
 
 Use case: illustration-story. Asset: borderless editorial panorama, new companion header artwork for the same website, ultra-wide 3:1 horizontal banner. Use image 1 as color, character and engraving style reference, not the same composition. Show that same lifelike warm cinnamon male chaffinch now IN FLIGHT, seen in side profile flying to the LEFT with wings elegantly lifted, dramatic spread of finely etched black, white and teal feathers, alert eye and very short conical beak, feet tucked away, warm orange breast. One bird only, entire silhouette visible. IMPORTANT LAYOUT: bird is small, entirely within the right quarter at center x=78%, y=49%, wingspan approximately 22% of image WIDTH and around 50% of height. Leave empty sky above its wingtips. Dark pine boughs with delicate needles, tiny cones, and a misty blue green alpine valley on the far right edge, receding away to the left. Keep ALL the LEFT 60% and top 18% of canvas near-empty, warm white lightly textured ivory paper sky, ample negative space for future website copy. Very distant pine ridges only along the bottom 12%, lighter on the left and visible dark pines at the far right. No obstructions. Subtle warm light. Fine-grained shin-hanga print meets vintage ornithological copper engraving. Restrained, calming, confident, detailed mark making. No buildings. No graphic devices, no typography, no text, no signature, no UI, no border.
+
+## Pricing, questions and contact
+
+Use the original alpine chaffinch to set the species, feather detail and ink palette. Each illustration includes its landscape, light, branch or perch and the bird as one continuous print. Keep the text side quiet. Retain the entire point of contact with the perch at narrow widths. Serve the cropped WebP scenes locally without a separate bird layer.
+
+| Page | Print | Composition |
+| --- | --- | --- |
+| Pricing | [Summit](assets/summit.webp) | A lookout on a rocky ledge above the alpine ridgeline. Keep the crest and bird above the cards. |
+| FAQ | [Blossom](assets/blossom.webp) | A finch among flowering branches with open space for the question heading and search. |
+| Contact | [Lakeside](assets/lakeside.webp) | A singing bird by the water. Keep the beak, bank and waterline in the same scene. |
+
+## Management
+
+[Refuge](assets/refuge.webp) brings the viewpoint under the pine canopy beside a lakeside cabin. Show it beside the sign-in form on wide screens and in a shallow crop above the first input on mobile. Keep verification steps focused on the code.
+
+[Return](assets/return.webp) shows the bird landing on a branch over the valley. Keep the landing on the right side of the overview with the heading and next action legible on the left. Check both the empty and populated page list in English and Turkish. Keep illustrations out of the customer’s public reports.

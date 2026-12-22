@@ -11,4 +11,4 @@ For hosted provisioning, add the request reference, expected and applied manifes
 
 For a [commercial application](../product/customer-journey.md), include the verified platform reference, application revision, confirmation of independent review, eligibility decision, agreement type and start and end instants. Record resubmission or blocked proof, notification state and the next responsible role. Keep verification material and financial records in their owning systems.
 
-Record the date in UTC and distinguish planned steps from observations. Link the relevant [task](../roadmap/tasks.md) and supporting material. Keep restricted records outside public copy.
+Record the date in UTC and distinguish planned steps from observations. Link the relevant [phase task](../roadmap/current.md#engineering-tasks) and supporting material. Keep restricted records outside public copy.

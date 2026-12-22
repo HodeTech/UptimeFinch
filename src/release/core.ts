@@ -1,4 +1,7 @@
+import { continuity, subscriptions, type Sender } from './subscribers/schema.ts';
+import { destinations, navigation } from './navigation.ts';
 import { failure, current, effect } from './telemetry.ts';
+import { auditLegacy, publicationSchema } from './identity.ts';
 import { commercial } from './schema.ts';
 import { networkKey } from '../web/network.ts';
 import type { Context, Hono } from 'hono';
@@ -18,7 +21,16 @@ export const origins = {
   admin: 'https://admin.uptimefinch.com',
 };
 export type Surface = keyof typeof origins;
-export const duties = ['sales', 'support', 'integrations', 'review', 'promotions', 'operations'] as const;
+export const duties = [
+  'sales',
+  'support',
+  'integrations',
+  'review',
+  'promotions',
+  'operations',
+  'privacy',
+  'suppression',
+] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
   const [local, domain] = email(address).split('@');
@@ -38,9 +50,33 @@ export interface Staff {
   name: string;
   factor: string;
   roles: Duty[];
+  privacyDomains?: string[];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
-  const { staff, mailKey, from } = settings;
+  const { staff, mailKey, from, subscribers: s } = settings;
+  if (s !== undefined) {
+    check(
+      process.env.UF_DISPOSABLE === '1' &&
+        s?.mode === 'qualification' &&
+        email(s.from) === s.from &&
+        s.from.endsWith('@alerts.uptimefinch.com') &&
+        [s.account, s.region].every((x) => typeof x === 'string' && /^[a-z0-9_-]{1,48}$/u.test(x)) &&
+        [s.key, s.callback].every((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{43,128}$/u.test(x)) &&
+        new Set([s.key, s.callback, mailKey, settings.secret]).size === 4 &&
+        Number.isSafeInteger(s.rate) &&
+        s.rate > 0 &&
+        s.rate <= 10 &&
+        Number.isSafeInteger(s.daily) &&
+        s.daily > 0 &&
+        s.daily <= 60000 &&
+        Array.isArray(s.recipients) &&
+        s.recipients.length > 0 &&
+        s.recipients.length <= 100 &&
+        new Set(s.recipients).size === s.recipients.length &&
+        s.recipients.every((x) => typeof x === 'string' && /^[a-f0-9]{64}$/u.test(x)) &&
+        (s.paused === undefined || typeof s.paused === 'boolean')
+    );
+  }
   check(
     typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com')
   );
@@ -48,7 +84,7 @@ export function productionSettings(settings: Settings & { mailKey: string }) {
     staff.every((s) => /^[a-z0-9_-]{3,64}$/u.test(s.identity ?? '') && /^[a-f0-9]{64}$/u.test(s.certificate ?? '')) &&
       new Set(staff.map((s) => s.certificate)).size === staff.length &&
       new Set(staff.map((s) => s.identity)).size === staff.length &&
-      staff.some((s) => s.roles.includes('operations')) &&
+      staff.filter((x) => x.roles.includes('operations')).length >= (s ? 2 : 1) &&
       staff.filter((s) => s.roles.includes('review')).length >= 2
   );
 }
@@ -59,11 +95,13 @@ export interface Settings {
   secret: string;
   staff: readonly Staff[];
   from: string;
+  subscribers?: Sender;
   hosts?: string[];
   customers?: Invitation[];
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
 }
 export interface Actor {
+  scope?: string;
   id: string;
   email: string;
   portal: Surface;
@@ -129,6 +167,9 @@ export const migrationsForRelease = [
   initial,
   commercial,
   { version: 3, name: 'correlated-delivery', sql: 'ALTER TABLE letters ADD COLUMN trace TEXT;' },
+  publicationSchema,
+  subscriptions,
+  continuity,
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -154,7 +195,7 @@ function validateInvitations(invitations: readonly Invitation[], staff: readonly
 }
 export const releaseSchema =
   "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
-function checkSchema(db: Database, migrations: Migration[]) {
+export function checkSchema(db: Database, migrations: Migration[]) {
   const reference = new Database(':memory:', migrations, Date.now);
   try {
     check(JSON.stringify(db.all(releaseSchema)) === JSON.stringify(reference.all(releaseSchema)), 503);
@@ -164,6 +205,8 @@ function checkSchema(db: Database, migrations: Migration[]) {
 }
 export class Store {
   readonly db: Database;
+  registry?: import('./subscribers/journal.ts').Journal;
+  onHold = () => false;
   constructor(
     file: string,
     readonly config: Settings,
@@ -185,7 +228,12 @@ export class Store {
           /^[A-Z2-7]{32}$/u.test(s.factor) &&
           Array.isArray(s.roles) &&
           s.roles.length &&
-          s.roles.every((r) => duties.includes(r))
+          s.roles.every((r) => duties.includes(r)) &&
+          (!s.roles.includes('privacy') ||
+            (s.roles.includes('operations') &&
+              Array.isArray(s.privacyDomains) &&
+              s.privacyDomains.length &&
+              s.privacyDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x))))
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
     validateInvitations(config.customers ?? [], staff);
@@ -206,6 +254,10 @@ export class Store {
           503
         );
         checkSchema(db, expected.slice(0, existing.length));
+        if (existing.length < 4) {
+          const { ambiguous, unmatched } = auditLegacy(db);
+          check(!ambiguous && !unmatched, 503);
+        }
         check(db.get('SELECT 1 FROM authority WHERE id=1 AND stamp=?', [stamp]), 503);
       },
       (db) => {
@@ -273,6 +325,7 @@ export class Store {
       this.db.run('DELETE FROM ' + table + ' WHERE expires<=?', [this.now]);
     this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
     this.db.run('DELETE FROM letters WHERE expires<?', [this.now - 30 * day]);
+    this.db.run('DELETE FROM publication_command WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
@@ -288,7 +341,14 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
   const person = portal === 'admin' ? store.person(row.email) : undefined;
   if (portal === 'admin') check(person && device(c, person) && safeEqualText(factor, store.credential(person)), 403);
   if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
-  return { ...actor, roles: person?.roles ?? [] };
+  const scope =
+    portal === 'management'
+      ? store.config.customers?.find((x) => x.access === 'owner' && x.email === actor.email)?.domain
+      : undefined;
+  const contract = scope
+    ? store.db.get<{ plan: Plan }>('SELECT plan FROM platforms WHERE owner=? AND domain=?', [actor.id, scope])
+    : undefined;
+  return { ...actor, plan: contract?.plan ?? actor.plan, scope, roles: person?.roles ?? [] };
 }
 export const field = (f: URLSearchParams, key: string) => {
   check(f.getAll(key).length <= 1, 400);
@@ -301,6 +361,15 @@ export async function body(c: Context, limit = 16384) {
     415
   );
   return readForm(c, limit);
+}
+// Persisted command digests and feedback use UTF-16 code unit order. Keep
+// the original comma-joined representation of entry pairs across upgrades.
+export function compareText(a: string, b: string) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+export function compareEntries(a: readonly unknown[], b: readonly unknown[]) {
+  return compareText(a.join(','), b.join(','));
 }
 export function ip(c: Context) {
   const address = c.req.header('x-real-ip') ?? '';
@@ -363,14 +432,8 @@ function languageLink(c: Context, surface: Surface) {
   params.set('lang', alternate);
   return path + '?' + params;
 }
-function accountNav(c: Context, surface: Surface, user?: Actor) {
-  if (!user) return '';
-  const tr = t(c);
-  return (
-    link(c, '/', tr('Overview', 'Genel bakış')) +
-    (surface === 'admin' ? '' : link(c, '/help', tr('Guide', 'Rehber'))) +
-    form(c, '/logout', button(tr('Sign out', 'Çıkış yap'), '', true), user)
-  );
+export function portalRoutes(c: Context, user: Actor) {
+  return destinations(user, t(c), c.get('ufDiagnostics') === true);
 }
 export function page(
   c: Context,
@@ -386,14 +449,18 @@ export function page(
   const name = portalName(c, surface);
   const alternate = languageLink(c, surface);
   const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
-  const nav = accountNav(c, surface, user);
+  const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
+  const editing = c.req.path === '/setup' && (c.req.query('id') || c.get('editingPage'));
+  const current = editing || ['/page', '/manage', '/redeem'].includes(c.req.path) ? 'workspace' : c.req.path;
+  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path)) : '';
   const locale =
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${nav}${locale}</nav></div></header>`;
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
-  const policy = `<p><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></p>`;
+  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
-  return head + `<main id="main" tabindex="-1">${contentHtml}${policy}</main></body></html>`;
+  const mainContent = `<main id="main" tabindex="-1">${contentHtml}</main>`;
+  return head + (nav ? `<div class="desk">${nav}${mainContent}</div>` : mainContent) + policy + '</body></html>';
 }
 function errorMessage(c: Context, code: number) {
   const tr = t(c);
@@ -410,6 +477,11 @@ function errorMessage(c: Context, code: number) {
         'Service unavailable. Check the saved result before retrying.',
         'Hizmete ulaşılamıyor. Tekrarlamadan önce sonucu kontrol edin.'
       );
+    case 403:
+      return tr(
+        'You do not have permission for this action. Check your role and refresh the page.',
+        'Bu işlem için yetkiniz yok. Rolünüzü kontrol edin ve sayfayı yenileyin.'
+      );
     case 401:
       return tr('Sign in to continue.', 'Devam etmek için giriş yapın.');
     default:
@@ -421,8 +493,10 @@ function returnPath(c: Context, surface: Surface, signIn: boolean) {
   if (!signIn) return '/';
   const ticket = c.req.query('id') ?? '';
   const intent = c.req.query('plan') ?? '';
-  if (surface === 'admin' && /^[\w-]{24}$/u.test(ticket)) return '/signin?ticket=' + ticket;
-  if (surface === 'management' && Object.hasOwn(PLANS, intent)) return '/signin?plan=' + intent;
+  if (surface === 'admin' && ['/inbox', '/verify'].includes(c.req.path) && /^[\w-]{24}$/u.test(ticket))
+    return '/signin?ticket=' + ticket;
+  if (surface === 'management' && c.req.queries('plan')?.length === 1 && Object.hasOwn(PLANS, intent))
+    return '/signin?plan=' + intent;
   return '/signin';
 }
 export function protect(app: Hono, surface: Surface) {
@@ -431,7 +505,7 @@ export function protect(app: Hono, surface: Surface) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
-    const signIn = surface !== 'site' && (code === 401 || code === 403);
+    const signIn = surface !== 'site' && code === 401;
     const trace = current();
     const reference = trace ? `<p><code>${trace.id}</code></p>` : '';
     const label = signIn ? tr('Sign in', 'Giriş yap') : tr('Return', 'Geri dön');

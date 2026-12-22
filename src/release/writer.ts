@@ -1,7 +1,12 @@
-import { accessSync, constants, lstatSync, readdirSync } from 'node:fs';
+import { Journal, reconcile, available } from './subscribers/journal.ts';
+import { gateway } from './subscribers/gateway.ts';
+import { fanout, runDelivery } from './subscribers/worker.ts';
+import { cleanSubscriptions } from './subscribers/ledger.ts';
+import { origin } from './subscribers/routes.ts';
+import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, readdirSync } from 'node:fs';
 import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
-import { portals } from './app.ts';
+import { portals, subscriptions } from './app.ts';
 import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
 import { gauges } from './diagnostics.ts';
@@ -10,7 +15,7 @@ const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
 const settings = config('production.json') as Settings & { mailKey: string };
 productionSettings(settings);
-const { staff, secret, from, mailKey, customers = [] } = settings;
+const { staff, secret, from, mailKey, subscribers, customers = [] } = settings;
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -19,12 +24,60 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
-const store = new Store(database, { staff, secret, from, hosts, customers });
+const store = new Store(database, { staff, secret, from, hosts, customers, ...(subscribers ? { subscribers } : {}) });
 const db = store.db;
+store.onHold = held;
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
 const apps = portals(store, metrics),
   send = resend(mailKey);
+let journal: Journal | undefined;
+let visitor: ReturnType<typeof subscriptions> | undefined;
+const journalDir = process.env.UF_JOURNAL;
+let registryReady = false,
+  lastAvailable = false;
+function connectRegistry() {
+  if (!journalDir?.startsWith('/')) return;
+  try {
+    if (!journal) {
+      journal = new Journal(journalDir + '/revocations.sqlite', store.clock, !db.get('SELECT 1 FROM sender_control'));
+      // A readable registry can still accept removal while reconciliation is held.
+      visitor = subscriptions(store, journal, held);
+    }
+    registryReady = reconcile(store, journal);
+  } catch {
+    registryReady = false;
+    metrics.observe('subscriber_hold', () => new Response(null, { status: 503 }));
+  }
+  const current = registryReady && available(store);
+  const marker = shared + '/.subscriber-ready';
+  if (current) {
+    const now = new Date();
+    if (!lstatSync(marker, { throwIfNoEntry: false })) writeFileSync(marker, '', { flag: 'wx', mode: 0o640 });
+    else utimesSync(marker, now, now);
+  } else rmSync(marker, { force: true });
+  if (lastAvailable !== current) {
+    db.run("UPDATE pages SET dirty=1,retry=0 WHERE state='active'");
+    lastAvailable = current;
+  }
+}
+function registryHealthy() {
+  if (!journalDir && !subscribers) return true;
+  try {
+    journal?.current();
+    return !!journal && registryReady;
+  } catch {
+    return false;
+  }
+}
+connectRegistry();
+await bind('subscriptions', (req) => {
+  if (req.headers.get('host') !== new URL(origin).host) return new Response(null, { status: 404 });
+  if (!visitor) connectRegistry();
+  if (!visitor)
+    return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+  return metrics.route('subscribe', visitor, req);
+});
 const routes = new Map(Object.entries(origins).map(([key, value]) => [new URL(value).host, key as Surface]));
 await bind('portals', (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
@@ -51,7 +104,12 @@ const active = new Set<Promise<string>>();
 function schedule(name: string, delay: number, fn: () => string | Promise<string>) {
   async function run() {
     if (stopping) return;
-    if (!held() || ((name === 'publish' || name === 'dns') && recovering())) {
+    if (
+      name === 'retention' ||
+      name === 'revocations' ||
+      !held() ||
+      ((name === 'publish' || name === 'dns') && recovering())
+    ) {
       const pending = metrics.task(name, fn);
       active.add(pending);
       const result = await pending;
@@ -62,6 +120,23 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
   }
   setTimeout(() => void run(), delay).unref();
 }
+if (journalDir) {
+  if (subscribers) {
+    const transport = gateway(subscribers);
+    schedule('audience', 500, () => (registryReady && fanout(store) ? 'queued' : 'idle'));
+    schedule('subscriber', Math.ceil(1000 / subscribers.rate), () =>
+      journal && registryReady && available(store) ? runDelivery(store, journal, transport, held) : 'idle'
+    );
+  }
+  schedule('revocations', 1500, () => {
+    connectRegistry();
+    return registryReady ? 'idle' : 'failed';
+  });
+  schedule('retention', 60000, () => {
+    if (journal) cleanSubscriptions(store, journal);
+    return 'idle';
+  });
+}
 let turn = 0;
 schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
@@ -71,12 +146,26 @@ schedule('housekeeping', 60000, () => {
   return 'done';
 });
 const sample = () =>
-  metrics.sample({ ...gauges(store), worker_failures_total: failures, writes_paused: Number(held()) });
+  metrics.sample({
+    ...gauges(store),
+    worker_failures_total: failures,
+    subscriber_registry_hold: Number(!registryHealthy() || (!!subscribers && !available(store))),
+    writes_paused: Number(held()),
+  });
 sample();
 setInterval(sample, 15000).unref();
-await monitor(() => !!db.get('SELECT 1'));
+await monitor(
+  () => {
+    if (!registryReady && held()) connectRegistry();
+    return !!db.get('SELECT 1') && registryHealthy();
+  },
+  () => available(store)
+);
 shutdown(
-  () => db.close(),
+  () => {
+    journal?.db.close();
+    db.close();
+  },
   () => {
     stopping = true;
     return Promise.allSettled(active);

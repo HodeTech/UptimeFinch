@@ -45,17 +45,33 @@ const locked = { secure: true, httpOnly: true, sameSite: 'Strict', path: '/' } a
 
 export function chooser(c: Context) {
   const tr = t(c);
-  return `<p>${tr('Invitation only. Manual updates and a single 15-day trial after approval. No automatic charge.', 'Yalnızca davetliler için. Elle yapılan duyurular ve onaydan sonra tek seferlik 15 günlük deneme. Otomatik ödeme alınmaz.')}</p><div class="offers">${Object.entries(
-    PLANS
-  )
-    .map(
-      ([
-        key,
-        p,
-      ]) => `<details class="offer" ${key === 'team' ? 'open' : ''}><summary><span>${p.name}<small>${p.staff} ${tr('people', 'kişi')} · ${p.pages} ${tr('pages', 'sayfa')}</small></span><strong>$${p.monthlyCents / 100}${key === 'scale' ? '+' : ''} <small>/ ${tr('mo', 'ay')}</small></strong></summary>
- <div><ul><li>${p.components} ${tr('services per page', 'hizmet / sayfa')}</li><li>${tr('Manual updates on your domain', 'Kendi alan adınızda manuel duyurular')}</li><li>English · Türkçe · Deutsch · Français · Español</li></ul>${link(c, '/signup?plan=' + key, tr('Choose ', 'Seç · ') + p.name, true)}</div></details>`
-    )
-    .join('')}</div>`;
+  const current = c.req.query('compare');
+  const expanded = current && Object.hasOwn(PLANS, current) ? current : 'team';
+  const audiences = {
+    launch: tr('A single product and a small team', 'Tek ürün ve küçük bir ekip'),
+    team: tr('Several products in one workspace', 'Birden çok ürünü yöneten ekipler'),
+    scale: tr('Operations across many services', 'Çok sayıda hizmeti olan platformlar'),
+  };
+  const options = (Object.keys(PLANS) as Plan[]).map((key) => {
+    const p = PLANS[key];
+    const capacity = [
+      [p.pages, tr('Status pages', 'Durum sayfası')],
+      [p.staff, tr('Team seats', 'Ekip üyesi')],
+      [p.components, tr('Services per page', 'Sayfa başına hizmet')],
+    ];
+    return `<details class="offer" name="plan" ${key === expanded ? 'open' : ''}>
+      <summary><span>${p.name}<small>${audiences[key]}</small></span>
+      <strong>$${p.monthlyCents / 100}${key === 'scale' ? '+' : ''}<small> / ${tr('mo', 'ay')}</small></strong></summary>
+      <div><dl>${capacity.map(([count, label]) => `<div><dt>${label}</dt><dd>${count}</dd></div>`).join('')}</dl>
+      <div class="offer-actions">${link(c, '/signup?plan=' + key, tr('Continue with ' + p.name, p.name + ' ile devam et') + ' →', true)}
+      ${link(c, '/signin?plan=' + key, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))}</div></div></details>`;
+  });
+  return `<p class="lead">${tr('Capacity is per platform domain. All plans include manual updates and five languages.', 'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.')}</p>
+  <div class="plan-picker"><div class="offers">${options.join('')}</div>
+  <aside class="plan-note"><strong>${tr('15 days free', '15 gün ücretsiz')}</strong>
+  <p>${tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
+  <hr><p>${tr('Use your invited work email to register.', 'Kayıtta davet aldığınız iş adresini kullanın.')}</p>
+  </aside></div>`;
 }
 function accessHelp(c: Context, portal: Portal) {
   const tr = t(c);
@@ -65,42 +81,74 @@ function accessHelp(c: Context, portal: Portal) {
       : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Lost device support', 'Kayıp cihaz desteği')}</a>`;
   return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
-function start(c: Context, portal: Portal, offer?: Plan, intent?: Plan) {
+function start(
+  c: Context,
+  portal: Portal,
+  offer?: Plan,
+  intent?: Plan,
+  retry?: { status: 429 | 422; fields: URLSearchParams }
+) {
   const tr = t(c);
   const staff = portal === 'admin';
   const customerHeading = offer
     ? tr('Create your account', 'Hesabınızı oluşturun')
     : tr('Welcome back', 'Tekrar hoş geldiniz');
   const heading = staff ? tr('Staff sign-in', 'Ekip girişi') : customerHeading;
-  const context = staff
+  const context = offer
     ? tr(
-        'Use your authorized work address and assigned authenticator.',
-        'Yetkili iş adresinizi ve size tanımlanan doğrulayıcıyı kullanın.'
+        'Enter the work email on your invitation. After verifying it, set up Google Authenticator.',
+        'Davet aldığınız iş e-postasını girin. Adresi doğruladıktan sonra Google Authenticator kurulumu yapacaksınız.'
       )
-    : tr(
-        'Enter your email to receive a single-use code. Then confirm with your authenticator.',
-        'E-postanıza gelen tek kullanımlık kodu girin. Ardından doğrulayıcınızla onaylayın.'
-      );
+    : staff
+      ? tr(
+          'Use your authorized device and work email. Have the authenticator assigned by your administrator ready.',
+          'Yetkili cihazınızdan iş e-postanızı girin. Size tanımlanan doğrulayıcıyı hazır bulundurun.'
+        )
+      : tr(
+          'Enter your email to receive a single-use code. Then confirm with your authenticator.',
+          'E-postanıza gelen tek kullanımlık kodu girin. Ardından doğrulayıcınızla onaylayın.'
+        );
+  const choice = offer ?? intent;
   const selected = offer
-    ? `<p><span class="tag">${PLANS[offer].name} · ${tr('15 days', '15 gün')}</span> ${link(c, '/signup', tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
+    ? `<p><span class="tag">${PLANS[offer].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
     : '';
+  const ticket = staff ? (retry?.fields.get('ticket') ?? c.req.query('ticket') ?? '') : '';
   const fields =
     hidden('plan', offer ?? '') +
     hidden('intent', intent ?? '') +
-    hidden('ticket', staff ? (c.req.query('ticket') ?? '') : '') +
+    hidden('ticket', ticket) +
     input(
       'email',
       tr('Work email', 'İş e-postası'),
-      '',
-      'type="email" maxlength="254" required autocomplete="username"'
+      retry?.fields.get('email')?.slice(0, 254) ?? '',
+      'type="email" maxlength="254" required autocomplete="username"' +
+        (retry?.status === 422 ? ' aria-invalid="true" aria-describedby="access-error"' : '')
     ) +
     button(tr('Email my code', 'Kod gönder'));
   const customerLink = offer
     ? link(c, '/signin?plan=' + offer, tr('Already registered? Sign in', 'Hesabınız var mı? Giriş yapın'))
-    : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
+    : intent
+      ? link(
+          c,
+          '/signup?plan=' + intent,
+          tr('Have an invitation? Register with ', 'Davetiniz varsa kayıt olun · ') + PLANS[intent].name
+        )
+      : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
   const content =
-    `${selected}<p>${context}</p>` + form(c, '/access', fields) + (staff ? '' : customerLink) + accessHelp(c, portal);
-  return c.html(page(c, portal, heading, content, undefined, true));
+    `<p class="eyebrow">${tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${selected}<p>${context}</p>` +
+    (retry
+      ? `<p id="access-error" role="alert" tabindex="-1" autofocus>${retry.status === 422 ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.') : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.')}</p>`
+      : '') +
+    form(c, '/access', fields) +
+    (staff ? '' : customerLink) +
+    accessHelp(c, portal);
+  const target = offer ? '/signup' : '/signin';
+  const query = choice ? '&amp;plan=' + choice : /^[\w-]{24}$/u.test(ticket) ? '&amp;ticket=' + ticket : '';
+  const alternate = tr('tr', 'en');
+  const locale = retry
+    ? `<a hreflang="${alternate}" href="${target}?lang=${alternate}${query}">${tr('Türkçe', 'English')}</a>`
+    : undefined;
+  return c.html(page(c, portal, heading, content, undefined, true, locale), retry?.status ?? 200);
 }
 function verificationPath(row: Challenge) {
   if (row.ticket) return '/verify?id=' + row.ticket;
@@ -126,6 +174,12 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
       'Use the current six-digit code from your authenticator.',
       'Doğrulayıcınızdaki güncel altı haneli kodu girin.'
     );
+  if (row.enrollment && portal === 'admin') {
+    help = tr(
+      'Enter the six-digit code from your staff account in Google Authenticator. For first setup use the private setup key or QR code provided separately by your administrator. If you did not receive it, request enrollment before continuing.',
+      'Google Authenticator’daki ekip hesabınızın altı haneli kodunu girin. İlk kurulum için yöneticinizin ayrıca ilettiği kurulum anahtarını girin veya QR kodunu okutun. Kod elinize ulaşmadıysa yöneticinizden cihaz kaydı isteyin.'
+    );
+  }
   const digits = row.enrollment ? 6 : 8;
   const title = row.enrollment
     ? tr('Two-step verification', 'İki adımlı doğrulama')
@@ -136,7 +190,7 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
   const attrs = `${retry ? 'autofocus aria-invalid="true" aria-describedby="invalid"' : ''} autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{${digits}}" maxlength="${digits}" required`;
   const fields = input('code', tr('Verification code', 'Doğrulama kodu'), '', attrs) + button(tr('Verify', 'Doğrula'));
   const content =
-    `${alert}<div>${help}</div>` +
+    `<p class="eyebrow">${row.enrollment ? tr('Step 2 of 2 · Authenticator', 'Adım 2 / 2 · Authenticator') : tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${alert}<div>${help}</div>` +
     form(c, verificationPath(row), fields) +
     link(c, restartPath(row), tr('Start again', 'Tekrar başla')) +
     accessHelp(c, portal);
@@ -161,6 +215,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
   const staff = portal === 'admin';
   app.get('/signin', (c) => {
     const key = c.req.query('plan');
+    check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
     return start(c, portal, undefined, !staff && key ? plan(key) : undefined);
   });
   if (!staff)
@@ -171,13 +226,22 @@ export function access(app: Hono, store: Store, portal: Portal) {
       return start(c, portal, plan(values[0]!));
     });
   app.post('/access', async (c) => {
-    store.limit('access-ip', ip(c), 15);
     const f = await body(c, 1024),
-      to = email(field(f, 'email')),
       offer = field(f, 'plan');
     const intent = field(f, 'intent');
     if (intent) check(!staff && !offer && plan(intent));
     if (offer) check(!staff && plan(offer));
+    let to: string;
+    try {
+      store.limit('access-ip', ip(c), 15);
+      to = email(field(f, 'email'));
+    } catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 422 && error.status !== 429)) throw error;
+      return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, {
+        status: error.status,
+        fields: f,
+      });
+    }
     const nonce = randomToken(),
       digest = sha256Hex(nonce),
       code = String(randomInt(10000000, 100000000));
@@ -296,7 +360,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         randomToken(),
         store.now,
         store.now + 30 * minute,
-        row.plan,
+        existing ? null : row.plan,
       ]);
       store.event(id, 'login', id);
     });

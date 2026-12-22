@@ -39,8 +39,8 @@ import {
 } from './publication.ts';
 export const date = (n: number) => new Date(n).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 export const revision = (r: PageRecord) => hidden('id', r.id) + hidden('version', r.version);
-export function select(key: string, label: string, choices: Record<string, string>, value = '') {
-  return `<label>${esc(label)}<select name="${key}">${Object.entries(choices)
+export function select(key: string, label: string, choices: Record<string, string>, value = '', attrs = '') {
+  return `<label>${esc(label)}<select name="${key}"${attrs}>${Object.entries(choices)
     .map(([k, v]) => `<option value="${esc(k)}" ${value === k ? 'selected' : ''}>${esc(v)}</option>`)
     .join('')}</select></label>`;
 }
@@ -54,91 +54,179 @@ function colorNames(c: Context) {
     graphite: tr('Graphite', 'Grafit'),
   };
 }
-export function editor(c: Context, s: Setup, active = false, issue?: string) {
+function languageFields(c: Context, s: Setup, invalid: string) {
   const tr = t(c);
-  const invalid = (key: string) => (key === issue ? ' aria-invalid="true" aria-describedby="setup-error"' : '');
-  return `<section><h2>${tr('1 · Page identity', '1 · Sayfa kimliği')}</h2><div class="grid">${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"')}${active ? hidden('host', s.host) + hidden('plan', s.plan) : input('host', tr('Public address', 'Yayın adresi'), s.host, 'required placeholder="status.example.com" maxlength="238"' + invalid('host')) + select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent', 'Vurgu rengi'), colorNames(c), s.color)}</div>
- <h2>${tr('2 · Languages', '2 · Diller')}</h2><fieldset${invalid('languages')}><legend>${tr('Show translations for', 'Ziyaretçilerin seçebileceği diller')}</legend><div class="row">${locales.map((k) => `<label><input type="checkbox" name="show_${k}" ${s.languages.includes(k) ? 'checked' : ''}> ${languages[k]}</label>`).join('')}</div></fieldset>
- ${select('primary', tr('Default • include it above', 'Varsayılan • yukarıda da işaretleyin'), languages, s.primary)}
- <h2>${tr('3 · Services', '3 · Hizmetler')}</h2><label>${tr('One public service name per line', 'Her satıra bir hizmet adı')}<textarea name="services"${invalid('services')} rows="4" maxlength="3300" required>${esc(s.services.join('\n'))}</textarea></label>
- <small>${tr('Use public names in all languages. Limits per page', 'Tüm diller için ortak isimler girin. Sayfa başına sınırlar')} · ${Object.values(
-   PLANS
- )
-   .map((p) => p.name + ' ' + p.components)
-   .join(' · ')}</small></section>`;
+  const choices = locales.map(
+    (k) =>
+      `<label><input type="checkbox" name="show_${k}" data-locale="${k}" ${s.languages.includes(k) ? 'checked' : ''}> <span lang="${k}">${languages[k]}</span></label>`
+  );
+  return `<p>${tr('Choose the languages visitors can read. Every update needs text in each selected language.', 'Ziyaretçilerin okuyabileceği dilleri seçin. Her duyuruda seçtiğiniz dillerin tamamı için metin girmeniz gerekir.')}</p>
+  <fieldset class="language-set"${invalid}><legend>${tr('Available languages', 'Sayfada gösterilecek diller')}</legend><div>${choices.join('')}</div></fieldset>
+  ${select('primary', tr('Default language', 'Varsayılan dil'), languages, s.primary)}
+  <small>${tr('Choose one of the languages above. Visitors see it if their browser language is unavailable.', 'Yukarıdaki dillerden birini seçin. Ziyaretçinin tarayıcı dili desteklenmiyorsa sayfa bu dilde açılır.')}</small>`;
+}
+function serviceFields(c: Context, s: Setup, invalid: string) {
+  const tr = t(c);
+  const examples = [
+    tr('Sign-in', 'Oturum açma'),
+    tr('Payments', 'Ödemeler'),
+    'API',
+    tr('File uploads', 'Dosya yükleme'),
+  ];
+  const limits = Object.fromEntries(Object.entries(PLANS).map(([key, p]) => [key, p.components]));
+  return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
+    <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
+      <textarea name="services"${invalid} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
+    <div id="service-limit"><small>${tr('Unique names, up to 64 characters each. Use the same names in all languages.', 'Her ad farklı ve en fazla 64 karakter olmalı. Bu adlar tüm dillerde aynı görünür.')}</small>
+    <output data-limits="${esc(JSON.stringify(limits))}">${Object.values(PLANS)
+      .map((p) => p.name + ' ' + p.components)
+      .join(' · ')}</output></div>
+    <div class="examples" hidden><strong>${tr('Add an example', 'Örnek ekle')}</strong>${examples.map((name) => `<button type="button" class="secondary" data-example="${name}">+ ${name}</button>`).join('')}</div>
+    <details><summary>${tr('How should I group services?', 'Hizmetleri nasıl gruplamalıyım?')}</summary><p>${tr('List features that can have separate incidents. Combine internal components under a public name. Keep private URLs, keys and personal data out of this list.', 'Birbirinden bağımsız aksayabilen işlemleri ayrı yazın. İç bileşenleri müşterinizin bildiği tek bir ad altında toplayın. İç ağ adresleri, anahtar veya kişisel veri eklemeyin.')}</p></details>`;
+}
+export function editor(c: Context, s: Setup, active = false, issue?: string, host = 'status.example.com') {
+  const tr = t(c);
+  const invalid = (key: string, help = '') => {
+    const ids = [key === issue ? 'setup-error' : '', help].filter(Boolean).join(' ');
+    return (key === issue ? ' aria-invalid="true"' : '') + (ids ? ` aria-describedby="${ids}"` : '');
+  };
+  const address = active
+    ? hidden('host', s.host) + hidden('plan', s.plan)
+    : input(
+        'host',
+        tr('Public address', 'Yayın adresi'),
+        s.host,
+        'required placeholder="' + esc(host) + '" maxlength="238"' + invalid('host', 'host-guide')
+      ) +
+      `<small id="host-guide">${tr('Use a free subdomain of your invited domain, without https:// or a path.', 'Davetinizdeki alan adının boş bir alt alanını yazın. https:// veya sayfa yolu eklemeyin.')}</small>`;
+  const guidance = active
+    ? ''
+    : `<details class="domain-tip"><summary>${tr('Which address can I use?', 'Hangi adresi kullanabilirim?')}</summary><p>${tr('Pick an unused address such as', 'Kullanılmayan bir alt alan adı seçin. Örnek')} <b>${esc(host)}</b>. ${tr('You will get two DNS records after submitting. Leave your main website unchanged.', 'Başvuru sonrası iki DNS kaydı alacaksınız. Ana sitenizin kayıtlarını değiştirmeyin.')}</p></details>`;
+  const identity = `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
+   ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"' + invalid('title'))}
+   ${address}${guidance}
+   <div class="pair">${active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan)}${select('color', tr('Accent color', 'Vurgu rengi'), colorNames(c), s.color, invalid('color'))}</div>`;
+  const parts = [
+    [tr('Page details', 'Sayfa bilgileri'), identity],
+    [tr('Languages', 'Diller'), languageFields(c, s, invalid('languages'))],
+    [tr('Services', 'Hizmetler'), serviceFields(c, s, invalid('services', 'service-help service-limit'))],
+  ];
+  const steps = parts.map(([title], i) => `<li><span>${i + 1}</span>${title}</li>`).join('');
+  return `<script defer src="/ui/setup.js"></script><div class="editor" data-guided="${!active}">
+    <p id="field-error" aria-live="assertive" hidden></p><ol class="progress" hidden>${steps}<li><span>4</span>${tr('Review', 'Önizleme')}</li></ol>
+    ${parts.map(([title, body], i) => `<section data-step="${i}"><h2 tabindex="-1">${title}</h2>${body}</section>`).join('')}
+    <div class="row switch-step" hidden><button class="secondary" type="button" data-back>← ${tr('Back', 'Geri')}</button><button type="button" data-next>${tr('Continue', 'Devam et')} →</button></div>
+  </div>`;
 }
 export function details(c: Context, s: Setup) {
-  return `<section><h2>${esc(s.title)}</h2><p>${esc(s.host)} · ${PLANS[s.plan].name} · ${esc(colorNames(c)[s.color])}</p><p>${s.languages.map((l) => languages[l] + (s.primary === l ? ' ★' : '')).join(' · ')}</p><ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
+  const tr = t(c);
+  return `<section class="page-preview" data-color="${s.color}"><div class="row"><span class="eyebrow">${esc(s.host)}</span><span class="tag">${PLANS[s.plan].name}</span></div>
+  <h2>${esc(s.title)}</h2><p>${esc(colorNames(c)[s.color])} · ${s.languages.map((l) => languages[l] + (s.primary === l ? tr(' (default)', ' (varsayılan)') : '')).join(' · ')}</p>
+  <ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
 }
 export function dns(c: Context, r: PageRecord) {
   const tr = t(c);
-  return `<section><h2>${tr('Verify ownership', 'Sahipliği doğrulayın')}</h2><p>${tr('Add both records in DNS. Keep them in place. Ask the operator to activate HTTPS before approval.', 'İki DNS kaydını ekleyin ve yayında tutun. Onay öncesi operatörden HTTPS etkinleştirmesini isteyin.')}</p><pre>TXT     ${recordName(r.domain)}\n        ${r.proof}\nCNAME   ${r.host}\n        edge.uptimefinch.com</pre></section>`;
+  const records = [
+    ['TXT', recordName(r.domain), r.proof],
+    ['CNAME', r.host, 'edge.uptimefinch.com'],
+  ];
+  return `<section class="dns"><h2>${tr('Verify ownership', 'Alan adınızı doğrulayın')}</h2><p>${tr('Ask your DNS administrator to add both records and keep them in place. HTTPS must be active before approval.', 'DNS yöneticinizden iki kaydı da eklemesini ve yayında tutmasını isteyin. Onay öncesinde HTTPS etkin olmalıdır.')}</p>
+  ${records.map(([type, name, value]) => `<div class="dns-line"><strong>${type}</strong><div><small>${tr('Name', 'Ad')}</small><code>${esc(name!)}</code></div><div><small>${tr('Value', 'Değer')}</small><code>${esc(value!)}</code></div></div>`).join('')}</section>`;
 }
 function start(
-  store: Store,
   c: Context,
   user: Actor,
   s: Setup,
   id: string,
   version: string,
-  correction?: { error: string; fields: URLSearchParams; key?: string }
+  correction?: { current?: Setup; status?: 429 | 409; error?: string; fields: URLSearchParams; key?: string }
 ) {
   const tr = t(c),
     fields = hidden('id', id) + hidden('version', version);
   const error = correction?.error;
   const isImport = correction?.fields.get('action') === 'import';
-  const retryAction = isImport ? 'import' : 'preview';
-  const draft = isImport ? correction.fields.get('document')?.slice(0, 32768) : undefined;
-  const invited = ownedScope(store, user.email);
+  const translating = correction?.fields.get('action') === 'translate';
+  const step =
+    translating && ['1', '2'].includes(field(correction.fields, 'step')) ? field(correction.fields, 'step') : '0';
+  const draft =
+    isImport || translating ? correction.fields.get('document')?.replaceAll('\r\n', '\n').slice(0, 32768) : undefined;
+  const expanded = isImport || (translating && correction.fields.get('expanded') === '1');
+  const invited = user.scope;
   const exampleHost = invited ? 'status.' + invited : 'status.example.com';
-  const example = error
-    ? {
-        version: 1,
-        title: 'Acme',
-        host: exampleHost,
+  // Draft inputs may be incomplete. The copyable template must stay valid independently.
+  const example = {
+    version: 1,
+    title: 'Acme',
+    host: exampleHost,
+    plan: s.plan,
+    color: s.color,
+    languages: [s.primary],
+    primary: s.primary,
+    services: ['API'],
+  };
+  const localeFields = correction
+    ? new URLSearchParams(correction.fields)
+    : new URLSearchParams({
+        id,
+        version,
+        title: s.title,
+        host: s.host,
+        primary: s.primary,
         plan: s.plan,
-        color: 'forest',
-        languages: ['en'],
-        primary: 'en',
-        services: ['API'],
-      }
-    : { ...s, title: s.title || 'Acme', host: s.host || exampleHost };
-  const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
+        color: s.color,
+        services: s.services.join('\n'),
+        ...Object.fromEntries(s.languages.map((k) => ['show_' + k, 'on'])),
+      });
+  if (error) localeFields.set('retry', isImport ? 'import' : 'preview');
+  else localeFields.delete('retry');
+  const changeLanguage = (mode: 'preview' | 'import') => `<span class="native-language">
+    ${mode === 'import' ? hidden('expanded', 1) : ''}
+    ${error && localeFields.get('retry') === mode ? hidden('retry', mode) : ''}
+    <button type="submit" class="secondary" name="action" value="translate" formnovalidate formaction="/setup?lang=${tr('tr', 'en')}">${tr('Türkçe', 'English')}</button>
+  </span>`;
+  const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport && !correction?.status ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
     page(
       c,
       'management',
       tr('Set up a status page', 'Durum sayfasını kurun'),
-      (error
-        ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong> · ${tr('Check the JSON schema, public subdomain, default language and unique service names. Keep the limits below.', 'JSON şemasını, herkese açık alt alan adını, varsayılan dili ve benzersiz hizmet adlarını kontrol edin. Aşağıdaki sınırlara uyun.')}</p>`
-        : '') +
-        `<p>${tr('Use the guided form or import a JSON document. You can review everything before submission.', 'Formu doldurun veya JSON belgenizi aktarın. Göndermeden önce tüm bilgileri gözden geçirebilirsiniz.')}</p><details ${draft !== undefined ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import'), user)}</details><script src="/ui/import.js" defer></script>` +
+      (error ? `<p id="setup-error" tabindex="-1" autofocus role="alert"><strong>${esc(error)}</strong></p>` : '') +
+        (correction?.current
+          ? `<h2>${tr('Current application', 'Güncel başvuru')}</h2>` +
+            details(c, correction.current) +
+            `<h2>${tr('Your draft', 'Taslağınız')}</h2>`
+          : '') +
+        `<div class="setup-intro" data-resume="${step}"><p>${tr('Follow the steps or import JSON. Review before sending.', 'Adımları izleyin veya JSON yükleyin. Son adımda başvuruyu kontrol edin.')}</p><details ${expanded ? 'open' : ''}><summary>${tr('Import JSON', 'JSON aktar')}</summary><pre>${esc(JSON.stringify(example, null, 2))}</pre>${form(c, '/setup', fields + hidden('plan', s.plan) + upload + button(tr('Validate and preview', 'Doğrula ve önizle'), 'import') + changeLanguage('import'), user)}</details></div><script src="/ui/import.js" defer></script>` +
         form(
           c,
           '/setup',
           fields +
-            editor(c, s, false, isImport ? undefined : correction?.key) +
-            button(tr('Review setup', 'Kurulumu incele'), 'preview'),
+            editor(c, s, false, isImport ? undefined : correction?.key, exampleHost) +
+            button(tr('Review setup', 'Kurulumu incele'), 'preview') +
+            changeLanguage('preview'),
           user
         ),
       user,
       false,
-      correction
-        ? translateDraft(c, user, '/setup', retryAction, correction.fields, [
-            'id',
-            'version',
-            'document',
-            'plan',
-            'host',
-            'title',
-            'primary',
-            'color',
-            'services',
-            ...locales.map((k) => 'show_' + k),
-          ])
-        : undefined
+      '<div id="draft-locale" hidden>' +
+        translateDraft(c, user, '/setup', 'translate', localeFields, [
+          'id',
+          'version',
+          'title',
+          'host',
+          'primary',
+          'plan',
+          'color',
+          'services',
+          'document',
+          'step',
+          'expanded',
+          'retry',
+          ...locales.map((k) => 'show_' + k),
+        ]) +
+        '</div>'
     ),
-    error ? 422 : 200
+    correction?.status ?? (error ? 422 : 200)
   );
 }
 function planConflict(c: Context, store: Store, owner: string, s: Setup, domain: string, review = false) {
@@ -182,7 +270,7 @@ function notify(store: Store, r: PageRecord) {
     'Application updated / Başvurunuz güncellendi\n' + origins.management + '/'
   );
 }
-function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
+export function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
   const l = lang(c);
   return {
     title: field(f, 'title').slice(0, 64),
@@ -191,18 +279,20 @@ function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
     version: 1,
     primary: locales.find((k) => k === field(f, 'primary')) ?? l,
     languages: locales.filter((k) => field(f, 'show_' + k)),
-    services: field(f, 'services').slice(0, 3300).split(/\r?\n/u),
+    services: field(f, 'services').replaceAll('\r\n', '\n').slice(0, 3300).split(/\r?\n/u),
     color: Object.hasOwn(colors, field(f, 'color')) ? (field(f, 'color') as Setup['color']) : 'forest',
   };
 }
-export function ownedScope(store: Store, email: string) {
-  return store.config.customers?.find((x) => x.access === 'owner' && x.email === email)?.domain;
-}
-function setupProblem(c: Context, key?: string) {
+export function setupProblem(c: Context, key?: string) {
   const tr = t(c);
   if (key === 'languages')
     return tr('Include the default language in your selection.', 'Varsayılan dili seçiminize ekleyin.');
   if (key === 'host') return tr('Enter a valid public address.', 'Geçerli bir yayın adresi girin.');
+  if (key === 'service-name')
+    return tr(
+      'Use plain names up to 64 characters, without tabs or control characters.',
+      'Sekme veya denetim karakteri içermeyen, en fazla 64 karakterlik adlar yazın.'
+    );
   if (key === 'services')
     return tr('Use unique service names within the plan limit.', 'Paket sınırını aşmadan farklı hizmet adları girin.');
   return tr('Invalid setup', 'Geçersiz kurulum');
@@ -216,13 +306,18 @@ function namespace(store: Store, address: string, host: string, root: string) {
     .sort((a, b) => b.domain.length - a.domain.length)[0];
   return scope?.email === address ? scope.domain : undefined;
 }
-function trialKey(store: Store, address: string, r: PageRecord) {
+function invitedLineage(store: Store, address: string, r: PageRecord) {
   const matches = store.config.customers?.filter(
     (x) => x.access === 'owner' && x.email === address && x.domain === r.domain
   );
-  check(matches?.length === 1 && r.host.endsWith('.' + r.domain), 403);
+  if (matches?.length !== 1 || !r.host.endsWith('.' + r.domain)) return;
   const { customer, platform } = matches[0]!;
   return store.hash('trial-lineage', JSON.stringify([customer, platform]));
+}
+function trialKey(store: Store, address: string, r: PageRecord) {
+  const lineage = invitedLineage(store, address, r);
+  check(lineage, 403);
+  return lineage;
 }
 interface Vote {
   identity: string;
@@ -231,26 +326,53 @@ interface Vote {
   email: string;
   at: number;
 }
-function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string) {
-  const { db } = store;
-  const person = store.person(user.email)!;
-  const identity = person.identity ?? mailbox(user.email);
-  const digest = store.hash(
+function decisionDigest(store: Store, r: PageRecord, lineage: string) {
+  return store.hash(
     'decision',
     JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage])
   );
-  const votes = db.all<Vote>(
-    'SELECT a.*,p.email FROM approvals a JOIN principals p ON p.id=a.reviewer WHERE a.page=? AND a.version=? AND a.digest=? AND a.at>?',
-    [r.id, r.version, digest, store.now - 10 * minute]
+}
+function eligibleVote(store: Store, v: Vote) {
+  const actor = store.person(v.email);
+  return (
+    actor?.roles.includes('review') &&
+    v.identity === (actor.identity ?? mailbox(v.email)) &&
+    v.credential === store.credential(actor)
   );
-  const previous = votes.find((v) => {
-    const actor = store.person(v.email);
-    return (
-      actor?.roles.includes('review') &&
-      v.identity === (actor.identity ?? mailbox(v.email)) &&
-      v.credential === store.credential(actor)
-    );
-  });
+}
+function currentVote(store: Store, r: PageRecord, digest: string) {
+  return store.db
+    .all<Vote>(
+      'SELECT a.*,p.email FROM approvals a JOIN principals p ON p.id=a.reviewer WHERE a.page=? AND a.version=? AND a.digest=? AND a.at>?',
+      [r.id, r.version, digest, store.now - 10 * minute]
+    )
+    .find((v) => eligibleVote(store, v));
+}
+function pendingVotes(store: Store, ids: string[]) {
+  const active = new Set<string>();
+  const rows = store.db.all<PageRecord & Vote & { digest: string; ownerEmail: string }>(
+    `SELECT p.*,u.email AS ownerEmail,a.digest,a.at,a.credential,a.identity,a.reviewer,s.email
+     FROM pages p JOIN approvals a ON a.page=p.id AND a.version=p.version
+     JOIN principals u ON u.id=p.owner JOIN principals s ON s.id=a.reviewer
+     WHERE p.id IN (SELECT value FROM json_each(?)) AND p.state='submitted' AND a.at>?`,
+    [JSON.stringify(ids), store.now - 10 * minute]
+  );
+  for (const row of rows) {
+    const lineage = invitedLineage(store, row.ownerEmail, row);
+    if (lineage && row.digest === decisionDigest(store, row, lineage) && eligibleVote(store, row)) active.add(row.id);
+  }
+  return active;
+}
+function voteMarker(store: Store, user: Actor, digest: string, vote?: Vote) {
+  return store.hash('review-marker', JSON.stringify([user.csrf, digest, vote?.reviewer, vote?.at, vote?.credential]));
+}
+function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: string, expected: string) {
+  const { db } = store;
+  const person = store.person(user.email)!;
+  const identity = person.identity ?? mailbox(user.email);
+  const digest = decisionDigest(store, r, lineage);
+  const previous = currentVote(store, r, digest);
+  if (expected !== voteMarker(store, user, digest, previous)) return 'changed';
   check(!previous || (previous.identity !== identity && previous.reviewer !== user.id), 409);
   if (!previous) db.run('DELETE FROM approvals WHERE page=? AND version=?', [r.id, r.version]);
   db.run('INSERT INTO approvals VALUES(?,?,?,?,?,?,?)', [
@@ -263,7 +385,7 @@ function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: strin
     store.now,
   ]);
   store.event(user.id, 'review_vote', r.id);
-  return !!previous;
+  return previous ? 'final' : 'first';
 }
 function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) {
   const tr = t(c);
@@ -300,7 +422,7 @@ function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) 
 function validateSubmission(c: Context, store: Store, user: Actor, f: URLSearchParams) {
   const action = field(f, 'action');
   const fail = (s: Setup, error: string, key?: string) => ({
-    response: start(store, c, user, s, field(f, 'id'), field(f, 'version'), { error, fields: f, key }),
+    response: start(c, user, s, field(f, 'id'), field(f, 'version'), { error, fields: f, key }),
   });
   let config: ReturnType<typeof validate>;
   try {
@@ -308,7 +430,7 @@ function validateSubmission(c: Context, store: Store, user: Actor, f: URLSearchP
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
     const key = typeof e.detail?.key === 'string' ? e.detail.key : undefined;
-    return fail(setupDraft(c, f, user), setupProblem(c, key), key);
+    return fail(setupDraft(c, f, user), setupProblem(c, key), key === 'service-name' ? 'services' : key);
   }
   const { settings: s } = config;
   const domain = namespace(store, user.email, s.host, config.domain);
@@ -343,24 +465,27 @@ export function setup(management: Hono, admin: Hono, store: Store) {
   management.get('/setup', (c) => {
     const user = account(c, store, 'management'),
       id = c.req.query('id') ?? '';
-    check(ownedScope(store, user.email), 403);
+    check(user.scope, 403);
     if (id) {
       const { r, settings, role } = getPage(store, id, user);
       check(role === 'owner' && r.state !== 'active', 403);
-      return start(store, c, user, settings, id, String(r.version));
+      return start(c, user, settings, id, String(r.version));
     }
+    const choices = c.req.queries('plan') ?? [];
+    const contract = db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [user.id, user.scope]);
+    const selected =
+      contract?.plan ?? (choices.length === 1 && Object.hasOwn(PLANS, choices[0]!) ? (choices[0] as Plan) : user.plan);
     return start(
-      store,
       c,
       user,
       {
         title: '',
         host: '',
-        plan: user.plan ?? 'team',
+        plan: selected ?? 'team',
         version: 1,
         primary: lang(c),
         languages: [lang(c)],
-        services: ['API'],
+        services: [],
         color: 'forest',
       },
       '',
@@ -368,76 +493,123 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     );
   });
   management.post('/setup', async (c) => {
-    store.limit('setup', account(c, store, 'management').id, 60);
+    account(c, store, 'management');
     const f = await body(c, 160000),
       user = account(c, store, 'management', f),
       id = field(f, 'id'),
       version = field(f, 'version'),
       action = field(f, 'action'),
       tr = t(c);
-    check(ownedScope(store, user.email), 403);
+    check(user.scope, 403);
     if (id) {
-      const { r, role } = getPage(store, id, user, version);
+      c.set('editingPage', true);
+      const { r, role, settings } = getPage(store, id, user);
       check(role === 'owner' && r.state !== 'active', 403);
+      if (String(r.version) !== version) {
+        const fields = new URLSearchParams(f);
+        if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+        fields.set('version', String(r.version));
+        return start(c, user, setupDraft(c, fields, user), id, String(r.version), {
+          fields,
+          current: settings,
+          status: 409,
+          error: tr(
+            'The application has changed. Compare the current version with your draft and preview again before submitting.',
+            'Başvuru değişti. Taslağınızı güncel sürümle karşılaştırın ve göndermeden önce tekrar önizleyin.'
+          ),
+        });
+      }
     }
-    const result = validateSubmission(c, store, user, f);
-    if ('response' in result) return result.response;
-    const { s, domain } = result;
-    if (action === 'edit') return start(store, c, user, s, id, version);
-    const document = JSON.stringify(s),
-      stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
-    if (action === 'preview' || action === 'import') {
-      return c.html(
-        page(
-          c,
-          'management',
-          tr('Review your application', 'Başvurunuzu inceleyin'),
-          details(c, s) +
-            form(
-              c,
-              '/setup',
-              hidden('id', id) +
-                hidden('version', version) +
-                hidden('document', document) +
-                hidden('stamp', stamp) +
-                button(tr('Edit', 'Düzenle'), 'edit', true) +
-                button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
-              user
-            ),
-          user,
-          false,
-          `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
-        )
-      );
-    }
-    check(action === 'submit' && stamp === field(f, 'stamp'), 409);
-    store.limit('submission', user.id, 15);
-    const key = id || randomToken(18);
-    db.transaction(() => {
-      check(!db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, user.id]), 409);
-      check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
-      const proof =
-        db.get<{ proof: string }>('SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1', [
-          domain,
-          user.id,
-        ])?.proof ?? 'uf-' + randomToken();
-      if (id) {
-        const { r, role } = getPage(store, id, user, version);
-        check(role === 'owner' && r.state !== 'active', 403);
-        db.run(
-          "UPDATE pages SET settings=?,host=?,domain=?,proof=?,state='submitted',reason='',updated=?,version=version+1 WHERE id=?",
-          [document, s.host, domain, proof, store.now, key]
-        );
-      } else {
-        check(!db.get("SELECT 1 FROM pages WHERE owner=? AND state<>'active' LIMIT 1 OFFSET 19", [user.id]), 429);
-        db.run(
-          "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES(?,?,?,?,?,'submitted',?,?)",
-          [key, user.id, domain, s.host, document, proof, store.now]
+    try {
+      store.limit('setup', user.id, 60);
+      if (action === 'translate') {
+        const retry = field(f, 'retry');
+        if (retry === 'preview' || retry === 'import') {
+          const current = new URLSearchParams(f);
+          current.set('action', retry);
+          const checked = validateSubmission(c, store, user, current);
+          if ('response' in checked) return checked.response;
+        }
+        return start(c, user, setupDraft(c, f, user), id, version, { fields: f });
+      }
+      const result = validateSubmission(c, store, user, f);
+      if ('response' in result) return result.response;
+      const { s, domain } = result;
+      if (action === 'edit') return start(c, user, s, id, version);
+      const document = JSON.stringify(s),
+        stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
+      if (action === 'preview' || action === 'import') {
+        return c.html(
+          page(
+            c,
+            'management',
+            tr('Review your application', 'Başvurunuzu inceleyin'),
+            `<p class="eyebrow">${tr('Step 4 of 4 · Review', 'Adım 4 / 4 · Önizleme')}</p> <p>${tr('After submission we will show the DNS records. Your page stays private until two reviewers approve it.', 'Başvuruyu gönderdiğinizde DNS kayıtlarını göreceksiniz. İki yetkili onaylayana kadar sayfanız yayımlanmaz.')}</p>` +
+              details(c, s) +
+              form(
+                c,
+                '/setup',
+                hidden('id', id) +
+                  hidden('version', version) +
+                  hidden('document', document) +
+                  hidden('stamp', stamp) +
+                  button(tr('Edit', 'Düzenle'), 'edit', true) +
+                  button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
+                user
+              ),
+            user,
+            false,
+            `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
+          )
         );
       }
-      store.event(user.id, 'submit', key);
-    });
-    return c.redirect(url(c, '/page?id=' + key), 303);
+      check(action === 'submit' && stamp === field(f, 'stamp'), 409);
+      store.limit('submission', user.id, 15);
+      const key = id || randomToken(18);
+      db.transaction(() => {
+        check(!db.get('SELECT 1 FROM pages WHERE domain=? AND owner<>?', [domain, user.id]), 409);
+        check(!db.get('SELECT 1 FROM pages WHERE host=? AND owner=? AND id<>?', [s.host, user.id, key]), 409);
+        const proof =
+          db.get<{ proof: string }>(
+            'SELECT proof FROM pages WHERE domain=? AND owner=? ORDER BY verified DESC LIMIT 1',
+            [domain, user.id]
+          )?.proof ?? 'uf-' + randomToken();
+        if (id) {
+          const { r, role } = getPage(store, id, user, version);
+          check(role === 'owner' && r.state !== 'active', 403);
+          db.run(
+            "UPDATE pages SET settings=?,host=?,domain=?,proof=?,state='submitted',reason='',updated=?,version=version+1 WHERE id=?",
+            [document, s.host, domain, proof, store.now, key]
+          );
+        } else {
+          check(!db.get("SELECT 1 FROM pages WHERE owner=? AND state<>'active' LIMIT 1 OFFSET 19", [user.id]), 429);
+          db.run(
+            "INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES(?,?,?,?,?,'submitted',?,?)",
+            [key, user.id, domain, s.host, document, proof, store.now]
+          );
+        }
+        store.event(user.id, 'submit', key);
+      });
+      return c.redirect(url(c, '/page?id=' + key), 303);
+    } catch (error) {
+      if (!(error instanceof AppError) || (error.status !== 429 && error.status !== 409)) throw error;
+      const fields = new URLSearchParams(f);
+      if (action === 'edit' || action === 'submit') fields.set('action', 'import');
+      return start(c, user, setupDraft(c, fields, user), id, version, {
+        fields,
+        status: error.status,
+        error:
+          error.status === 429
+            ? tr(
+                'Request limit reached. Wait before retrying and check your pending applications.',
+                'İstek sınırına ulaşıldı. Tekrar denemeden önce bekleyin ve bekleyen başvurularınızı kontrol edin.'
+              )
+            : tr(
+                'Review the address and preview your application again.',
+                'Adresi kontrol edin ve başvurunuzu tekrar önizleyin.'
+              ),
+      });
+    }
   });
   admin.get('/reviews', (c) => {
     const user = account(c, store, 'admin'),
@@ -447,9 +619,14 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     if (!id) {
       const after = c.req.query('after') ?? '';
       check(!after || /^\d{13}\.[\w-]{24}$/u.test(after));
-      const rows = db.all<PageRecord>(
-        "SELECT id,host,updated FROM pages WHERE state='submitted' AND (updated,id)>(?,?) ORDER BY updated,id LIMIT 51",
+      const rows = db.all<Pick<PageRecord, 'id' | 'host' | 'updated'>>(
+        `SELECT p.id,p.host,p.updated
+        FROM pages p WHERE p.state='submitted' AND (p.updated,p.id)>(?,?) ORDER BY p.updated,p.id LIMIT 51`,
         [Number(after.slice(0, 13)), after.slice(14)]
+      );
+      const pending = pendingVotes(
+        store,
+        rows.map((r) => r.id)
       );
       const more =
         rows.length > 50
@@ -460,26 +637,39 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           c,
           'admin',
           tr('Setup reviews', 'Kurulum incelemeleri'),
-          rows
-            .slice(0, 50)
-            .map(
-              (r) =>
-                `<section class="record">${link(c, '/reviews?id=' + r.id, r.host)}<span>${date(r.updated)}</span></section>`
-            )
-            .join('') + more || tr('Queue clear', 'Bekleyen başvuru yok'),
+          `<p class="lead">${tr('Oldest first. Check ownership and review each application with a second reviewer.', 'En eski başvuru üstte. Alan adı sahipliğini doğrulayın ve başvuruyu ikinci bir yetkiliyle inceleyin.')}</p>` +
+            (rows
+              .slice(0, 50)
+              .map(
+                (r) =>
+                  `<section class="record request"><div>${link(c, '/reviews?id=' + r.id, r.host)}<small>${date(r.updated)}</small></div><span class="tag">${pending.has(r.id) ? tr('First vote recorded', 'İlk onay kaydedildi') : tr('Awaiting review', 'İnceleme bekliyor')}</span></section>`
+              )
+              .join('') + more || `<section class="empty">${tr('Queue clear', 'Bekleyen başvuru yok')}</section>`),
           user
         )
       );
     }
     const { r, settings } = getPage(store, id);
     const owner = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;
-    const voteStatus = db.get('SELECT 1 FROM approvals WHERE page=? AND version=? AND at>?', [
-      r.id,
-      r.version,
-      store.now - 10 * minute,
-    ])
-      ? tr('First approval received.', 'İlk onay alındı.')
+    const lineage = invitedLineage(store, owner.email, r);
+    const digest = lineage && r.state === 'submitted' ? decisionDigest(store, r, lineage) : undefined;
+    const vote = digest ? currentVote(store, r, digest) : undefined;
+    const same =
+      vote &&
+      (vote.reviewer === user.id || vote.identity === (store.person(user.email)?.identity ?? mailbox(user.email)));
+    const voteStatus = vote
+      ? tr('First approval received.', 'İlk onay alındı.') +
+        ' ' +
+        tr('Second approval before', 'İkinci onay için son saat') +
+        ' ' +
+        new Date(vote.at + 10 * minute).toISOString().slice(0, 19).replace('T', ' ') +
+        ' UTC'
       : '';
+    const approval = !lineage
+      ? `<p class="notice">${tr('The owner invitation is no longer valid. Confirm ownership before approving.', 'Sahip daveti artık geçerli değil. Onaydan önce sahipliği kontrol edin.')}</p>`
+      : same
+        ? `<p class="notice">${tr('Your approval is recorded. A different reviewer must complete this decision.', 'Onayınız kaydedildi. Kararı başka bir yetkili tamamlamalı.')}</p>`
+        : button(vote ? tr('Give final approval', 'Son onayı ver') : tr('Record approval', 'Onay ver'), 'approve');
     return c.html(
       page(
         c,
@@ -489,15 +679,18 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           details(c, settings) +
           dns(c, r) +
           (r.state === 'submitted'
-            ? form(
+            ? `<section class="decision"><h2>${tr('Review decision', 'İnceleme kararı')}</h2>` +
+              form(
                 c,
                 '/reviews',
                 revision(r) +
+                  (digest ? hidden('expectedVote', voteMarker(store, user, digest, vote)) : '') +
                   button(tr('Check DNS', 'DNS kontrolü'), 'check', true) +
-                  button(tr('Record approval', 'Onay ver'), 'approve') +
+                  approval +
                   `<p>${tr('Two independent approvals within 10 minutes are required. Sign in again before approving if needed.', '10 dakika içinde iki bağımsız onay gerekir. Gerekirse önce yeniden giriş yapın.')} ${voteStatus}</p>`,
                 user
               ) +
+              `<details><summary>${tr('Request changes', 'Düzeltme iste')}</summary>` +
               form(
                 c,
                 '/reviews',
@@ -510,7 +703,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
                   ) +
                   button(tr('Request changes', 'Düzeltme iste'), 'changes', true),
                 user
-              )
+              ) +
+              '</details></section>'
             : link(c, '/reviews', tr('Queue', 'Kuyruk'))),
         user
       )
@@ -558,7 +752,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       if (conflict)
         return c.html(page(c, 'admin', conflict, link(c, '/reviews?id=' + id, tr('Review', 'İncele')), user), 409);
     }
-    db.transaction(() => {
+    const outcome = db.transaction(() => {
       const { r, settings } = getPage(store, id, undefined, version);
       check(r.state === 'submitted', 409);
       if (action === 'changes') {
@@ -569,7 +763,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         ]);
       } else {
         const lineage = trialKey(store, owner.email, r);
-        if (!recordApproval(store, user, r, lineage)) return;
+        const result = recordApproval(store, user, r, lineage, field(f, 'expectedVote'));
+        if (result !== 'final') return result;
         const term = db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [r.domain]);
         const started = store.now;
         const until = started + 15 * day;
@@ -599,6 +794,18 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       db.run('UPDATE pages SET decision=version WHERE id=?', [id]);
       notify(store, getPage(store, id).r);
     });
-    return c.redirect(url(c, '/reviews'), 303);
+    if (outcome === 'changed')
+      return c.html(
+        page(
+          c,
+          'admin',
+          tr('Approval changed or expired', 'Onay değişti veya süresi doldu'),
+          `<p role="alert">${tr('No vote was recorded. Reopen the application and review the current decision.', 'Onay kaydedilmedi. Başvuruyu yeniden açıp güncel durumu kontrol edin.')}</p>` +
+            link(c, '/reviews?id=' + id, tr('Review application', 'Başvuruyu incele'), true),
+          user
+        ),
+        409
+      );
+    return c.redirect(url(c, outcome === 'first' ? '/reviews?id=' + id : '/reviews'), 303);
   });
 }

@@ -24,7 +24,20 @@ def copy_and_verify(source, dest):
     if baseline != [("finch-release",)] or authority != [(1,64)]:
         raise ValueError("Unrecognized production authority")
     required = {"principals", "contacts", "sessions", "events", "letters", "pages", "platforms", "grants"}
-    required.update({"challenges","budget","members","notices","promotions"})
+    required.update({"challenges","budget","members","notices","promotions","approvals","trial_history"})
+    migrations = dest.execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall()
+    expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
+                (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity")]
+    if len(migrations) < 3 or migrations != expected[:len(migrations)]:
+        raise ValueError("Unsupported checkpoint version")
+    if len(migrations) >= 4:
+        required.update({"host_claim", "page_identity", "service", "legacy_service", "notice_scope",
+                     "publication_event", "publication_receipt", "projection_switch", "publication_command"})
+    if len(migrations) >= 5:
+        required.update({"sender_control", "subscriber_limit", "challenge", "enrollment", "destination", "preference",
+                         "removal", "fanout", "delivery_intent", "tenant_turn", "usage_entry", "feedback", "feedback_match", "report_consent", "unmatched", "sender_vote"})
+    if len(migrations) >= 6:
+        required.update({"publication_skip", "restricted_review", "restored_usage","usage_archive"})
     tables = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "recovery_hold" in tables or not required.issubset(tables):
         raise ValueError("Missing production tables or recovery hold")

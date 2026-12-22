@@ -82,6 +82,7 @@ export function receive(site: Hono, store: Store) {
       return contactDraft(c, await body(c, 40000), true);
     }
     const data = await body(c, 40000);
+    let issue = 'email';
     try {
       const keys = ['subject', 'plan', 'email', 'website', 'message'];
       check(
@@ -91,7 +92,9 @@ export function receive(site: Hono, store: Store) {
       const to = email(field(data, 'email')),
         topic = field(data, 'subject') as Ticket['topic'],
         offer = field(data, 'plan');
+      issue = 'subject';
       check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
+      issue = 'message';
       const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
       const [role] = topics[topic];
       store.limit('contact-mail', to, 4, 60 * minute);
@@ -124,11 +127,12 @@ export function receive(site: Hono, store: Store) {
       );
     } catch (error) {
       if (!(error instanceof AppError) || ![422, 429].includes(error.status)) throw error;
-      return contactDraft(c, data, error.status === 429);
+      return contactDraft(c, data, error.status === 429, issue);
     }
   });
 }
-function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
+function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue?: string) {
+  const attrs = (key: string) => (!limited && issue === key ? ' aria-invalid="true" aria-describedby="problem"' : '');
   const tr = t(c);
   if (limited) c.header('Retry-After', '3600');
   const note = limited
@@ -136,10 +140,12 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
         'Please try again in one hour. Copy the draft before leaving.',
         'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.'
       )
-    : tr(
-        'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
-        'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
-      );
+    : issue === 'subject'
+      ? tr('Choose a listed topic.', 'Listeden bir konu seçin.')
+      : tr(
+          'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
+          'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
+        );
   const options = Object.entries(topics)
     .map(
       ([key, row]) =>
@@ -158,9 +164,9 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean) {
           'email',
           tr('Email', 'E-posta'),
           data.get('email')?.slice(0, 254),
-          'type="email" maxlength="254" required aria-describedby="problem"'
+          'type="email" maxlength="254" required' + attrs('email')
         ) +
-        `<label>${tr('Topic', 'Konu')}<select name="subject">${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message" aria-describedby="problem">${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
+        `<label>${tr('Topic', 'Konu')}<select name="subject"${attrs('subject')}>${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message"${attrs('message')}>${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
     );
   return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), limited ? 429 : 422);
 }
@@ -196,6 +202,10 @@ export function inbox(app: Hono, store: Store) {
     const user = account(c, store, 'admin'),
       tr = t(c),
       index = lang(c) === 'en' ? 0 : 1;
+    check(
+      user.roles.some((role) => ['sales', 'support', 'integrations'].includes(role)),
+      403
+    );
     const label = (r: Ticket) => topics[r.topic][index + 1]!;
     const owner = (r: Ticket) =>
       esc((!available(r) ? store.person(r.assignee ?? '')?.name : undefined) ?? tr('Unassigned', 'Atanmadı'));
@@ -232,7 +242,7 @@ export function inbox(app: Hono, store: Store) {
       const activity = log
         .map(
           (e) =>
-            `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16)} UTC</p>`
+            `<p>${esc(store.person(e.name)?.name ?? e.name ?? tr('Visitor', 'Ziyaretçi'))} · ${describe(e.action)} · ${new Date(e.at).toISOString().slice(0, 16).replace('T', ' ')} UTC</p>`
         )
         .join('');
       return c.html(
@@ -241,7 +251,7 @@ export function inbox(app: Hono, store: Store) {
           'admin',
           label(r),
           link(c, '/inbox', tr('All inquiries', 'Tüm mesajlar')) +
-            `<section>${stamp(r)}<p>${esc(to)} · ${esc(r.plan)}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
+            `<section class="ticket">${stamp(r)}<p>${esc(to)}${r.plan ? ' · ' + esc(r.plan) : ''}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
  <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${activity}</section>`,
           user
         )
@@ -276,7 +286,7 @@ export function inbox(app: Hono, store: Store) {
             .slice(0, 25)
             .map(
               (r) =>
-                `<section class="record"><div>${link(c, '/inbox?id=' + r.id, label(r) + ' · ' + r.id.slice(-6))}<p>${stamp(r)}</p></div><span>${owner(r)} · ${state(r)}</span></section>`
+                `<section class="record request"><div>${link(c, '/inbox?id=' + r.id, label(r) + ' · ' + r.id.slice(-6))}<p>${stamp(r)}</p></div><span class="tag">${owner(r)} · ${state(r)}</span></section>`
             )
             .join('') || `<p>${tr('No inquiries in this view.', 'Bu görünümde mesaj yok.')}</p>`) +
           `<nav class="pager" aria-label="${tr('Pages', 'Sayfalar')}">` +

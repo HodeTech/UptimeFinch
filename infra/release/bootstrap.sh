@@ -34,6 +34,8 @@ fi
 install -d -o root -g root -m 0755 "$home" "$home/.ssh"
 install -d -m 0755 "$lib" "$etc" "$etc/sites" "$etc/control" /opt/uptimefinch /opt/uptimefinch/releases
 install -d -m 0700 /var/backups/uptimefinch
+[[ ! -L /var/lib/uf-journal ]]
+install -d -m 0700 -o uf-writer -g uf-gateway /var/lib/uf-journal
 install -d -m 2750 -o uf-writer -g uf-public /var/lib/uf-public
 install -m 0755 "$1" /opt/uptimefinch/node
 for file in admit.py archive.py provision.py check-admin.py snapshot.py recover.py host.py checkpoint.sh gate.sh backup.sh metrics.sh; do install -m 0755 "$here/$file" "$lib/$file"; done
@@ -57,5 +59,5 @@ chown root:root "$keyfile"
 chmod 0644 "$keyfile" "$etc/sites/approved.caddy"
 mv -Tf "$keyfile" "$home/.ssh/authorized_keys"
 systemctl daemon-reload
-systemctl enable uf-writer uf-reader
+systemctl enable uf-writer uf-reader uf-withdrawal
 echo 'Complete private configuration, Caddy import and backup enrollment before activation.'

@@ -106,6 +106,7 @@ export class Telemetry {
     const warning = typeof status === 'number' ? status >= 400 : ['queued', 'canceled'].includes(status);
     if (warning && !error) row.rejections++;
     const report = error || warning || seconds > 1;
+    if(name.startsWith('subscribe_') && warning && !error && row.rejections%100!==1)return;
     if (report) {
       this.recent.unshift(`${new Date().toISOString()} ${name} ${status} · ${trace.id}`);
       this.recent.length = Math.min(this.recent.length, 30);

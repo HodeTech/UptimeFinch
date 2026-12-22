@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { plans } from './offers.mjs';
+import { plans, trialDays } from './offers.mjs';
 
 const dist = new URL('./dist/', import.meta.url);
 const pairs = [
@@ -34,6 +34,27 @@ for (const pair of pairs) {
     });
   });
 }
+
+test('Proposed monthly catalog and trial match the reviewed capacities', () => {
+  assert.equal(trialDays, 15);
+  assert.deepEqual(plans, [
+    { id: 'launch', name: 'Launch', price: 19, pages: 1, hosts: 1, components: 15, seats: 3,
+      subscribers: 250, emails: 1500, targets: 3, series: 5, archive: 90 },
+    { id: 'team', name: 'Team', price: 59, pages: 3, hosts: 3, components: 35, seats: 10,
+      subscribers: 2000, emails: 10000, targets: 8, series: 15, archive: 365 },
+    { id: 'scale', name: 'Scale', price: 199, startingAt: true, pages: 10, hosts: 10, components: 50,
+      seats: 25, subscribers: 10000, emails: 60000, targets: 25, series: 40, archive: 365 },
+  ]);
+});
+
+test('Preview pages identify monitoring and subscriber email as planned', () => {
+  for (const page of ['index', 'faq', 'tr', 'sss']) {
+    assert.match(read(page), /Automatic monitoring is planned|Otomatik izleme planlanıyor/u);
+    assert.match(read(page), /Subscriber email is planned|Abone e-postaları planlanıyor/u);
+  }
+  assert.match(read('pricing'), /Automatic monitoring and subscriber email are planned/u);
+  assert.match(read('fiyatlar'), /Otomatik izleme ve abone e-postaları planlanıyor/u);
+});
 
 test('Every plan has matching draft and capacity options in both languages', () => {
   for (const [prices, contact] of [['pricing','contact'],['fiyatlar','iletisim']]) {
@@ -104,6 +125,15 @@ function checkReleasePage(name, file, lang) {
   const page = readFileSync(new URL('../artifacts/release-site/' + file + '.html', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /mailto:|localhost|\.test\b|info@|private test|test verisi/iu);
   assert.ok(page.includes('https://management.uptimefinch.com/signin?lang=' + lang));
+  if (name === 'index') {
+    const days = [...page.matchAll(/<li data-kind="(\w+)" title="([^"]+)"><time class="sr" datetime="([^"]+)">([^<]+)<span>([^<]+)<\/span><\/time>/gu)];
+    assert.equal(days.length, 30);
+    assert.equal(days[0][3], '2026-05-14');
+    assert.equal(days.at(-1)[3], '2026-06-12');
+    assert.equal(days.at(-1)[1], 'incident');
+    assert.equal(days.filter(([,kind]) => kind !== 'none').length, 5);
+    for (const [, , title, , date, label] of days) assert.equal(title, date + label);
+  }
   if (['pricing','faq'].includes(name)) {
     assert.match(page, lang === 'tr' ? /müşteri ve platform için/iu : /per customer and platform/iu);
     assert.match(page, lang==='tr'? /Davetle katılım/u : /Invite-only access/u);
@@ -115,14 +145,17 @@ function checkReleasePage(name, file, lang) {
     assert.doesNotMatch(page, /type="file"|multipart/);
   }
   if (name === 'pricing') {
+    assert.deepEqual([...page.matchAll(/<div class="amount"><span>([^<]+)<\/span>/gu)].map(m => m[1]), ['$19', '$59', '$199+']);
     assert.equal(page.match(/EN · TR · DE · FR · ES/g)?.length, plans.length);
     for (const {id} of plans) {
       const file=(lang==='tr'?'iletisim':'contact')+'-'+id+'.html';
       assert.ok(page.includes('href="'+file+'"'));
+      assert.ok(page.includes(`href="https://management.uptimefinch.com/signin?plan=${id}&amp;lang=${lang}"`));
       const form=readFileSync(new URL('../artifacts/release-site/'+file,import.meta.url),'utf8');
       assert.ok(form.includes('<option value="'+id+'" selected>'));
       assert.ok(form.includes('<option value="plans" selected>'));
       assert.ok(form.includes('href="'+(lang==='tr'?'contact':'iletisim')+'-'+id+'.html"'));
+      assert.ok(form.includes(`hreflang="${lang}" href="${file}"`));
     }
   }
 }

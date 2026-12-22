@@ -29,7 +29,7 @@ function questions(t, local, release) {
       ['availability', t('Can customers read updates if my app goes down?', 'Uygulamam çalışmazsa müşteriler duyuruları okuyabilir mi?'),
         t('Yes. The public page runs separately from your app and its sign-in. People can read the last published update without a product account.', 'Evet. Herkese açık durum sayfası, uygulamanızdan ve giriş sisteminizden bağımsız çalışır. Son duyuruyu okumak için ürün hesabı gerekmez.')],
       ['gap', t('What happens when measurements stop?', 'Ölçümler kesilirse ne olur?'),
-        t('The affected service is marked “Unknown” and the page shows the last verified time. Published incident updates remain visible.', 'İlgili hizmet “Bilinmiyor” olarak işaretlenir ve son doğrulama saati gösterilir. Yayımlanan olay duyuruları görünür kalır.')],
+        t('Automatic monitoring is planned. In the example, missing measurements leave the service “Unknown”. Visitors can still read the latest report.', 'Otomatik izleme planlanıyor. Örnekte ölçüm kesildiğinde hizmet “Bilinmiyor” olarak işaretlenir. Ziyaretçiler son duyuruyu okumaya devam edebilir.')],
       ['bars', t('How do I read the history bars?', 'Geçmiş çubuklarını nasıl okurum?'),
         t('Each bar shows the worst observed state in one UTC day. Select a bar for its date and status. The example shows 90 days on large screens and 30 on small ones.', 'Her çubuk bir UTC gününde gözlenen en olumsuz durumu gösterir. Tarihi ve durumu görmek için çubuğu seçin. Örnekte geniş ekranlarda 90, dar ekranlarda 30 gün gösterilir.')],
       ['recovery', t('Why is a bar still amber after recovery?', 'Hizmet düzelince çubuk neden sarı kalıyor?'),
@@ -37,9 +37,9 @@ function questions(t, local, release) {
     ]],
     [t('Notifications','Bildirimler'), [
       ['scope', t('Can subscribers choose which updates they get?', 'Aboneler alacakları bildirimleri seçebilir mi?'),
-        t('Yes. People can follow individual services and select English or Turkish. The demo lets you preview a sample email without sharing an address or signing up.', 'Evet. Aboneler hizmetleri seçebilir, Türkçe veya İngilizce bildirim alabilir. Demoda adresinizi paylaşmadan ve abone olmadan örnek bir e-postayı görüntüleyebilirsiniz.')],
+        t('Subscriber email is planned. Choose services in the demo to preview a message. The demo collects no addresses and sends no email.', 'Abone e-postaları planlanıyor. Örnek mesajı görmek için demoda hizmet seçin. Demo adres toplamaz ve e-posta göndermez.')],
       ['unsubscribe', t('How do people stop emails?', 'E-postalar nasıl durdurulur?'),
-        t('A subscriber can use the link in their email to update preferences or unsubscribe without signing in to your product.', 'Abone, e-postadaki bağlantıdan tercihlerini güncelleyebilir veya abonelikten ayrılabilir. Ürününüzde oturum açması gerekmez.')],
+        t('We plan to include a link in each email so subscribers can update preferences or unsubscribe without signing in to your product.', 'Abonelerin ürününüzde oturum açmadan tercihlerini güncelleyebilmesi veya abonelikten ayrılabilmesi için her e-postaya bir bağlantı eklemeyi planlıyoruz.')],
       ['sample', t('Does the demo send a message?', 'Demo e-posta gönderir mi?'),
         t('No. All incidents and emails in the demo are fictional. Choose services to see a preview in your browser.', 'Hayır. Demodaki olaylar ve e-postalar örnektir. Hizmetleri seçerek tarayıcınızda bir önizleme görebilirsiniz.')],
     ]],
@@ -52,7 +52,7 @@ function questions(t, local, release) {
       ['terms', t('Are the prices final?', 'Fiyatlar kesinleşti mi?'),
         t('These are proposed monthly prices in USD per platform domain before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Platform alan adı başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
       ['volume', t('How is email volume counted?', 'E-posta adedi nasıl hesaplanıyor?'),
-        t('One update accepted for delivery to 50 addresses counts as 50 emails. Verified subscriptions are counted separately across your pages.', '50 adres için gönderimi kabul edilen bir duyuru 50 e-posta sayılır. Doğrulanmış abonelikler sayfalarınızın tamamında ayrıca sayılır.')],
+        t('Under the proposed limits, one update accepted for delivery to 50 addresses would count as 50 emails. Verified subscriptions would count separately across your pages.', 'Önerilen sınırlara göre 50 adres için gönderimi kabul edilen bir duyuru 50 e-posta sayılacak. Doğrulanmış abonelikler tüm sayfalarınız için ayrıca hesaplanacak.')],
     ]],
   ];
 }
@@ -71,11 +71,10 @@ export function faq(t, urls) {
   </section>`;
 }
 
-export function faqPage(t, urls) {
-  const sections = questions(t, urls.local, urls.release);
+export function faqPage(t, urls, sections = questions(t, urls.local, urls.release)) {
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
-      t('From your first service check to the last email of an incident.', 'İlk hizmet kontrolünden çözüm bildirimine kadar merak edilenler.'))}
+      urls.release ? t('Invite-only access · Find answers about setup, publishing and plans.', 'Davetle katılım · Kurulum, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore the demo and the proposed plans for monitoring and notifications.', 'Demoyu ve izleme ile bildirimler için önerilen özellikleri inceleyin.'))}
     <div class="wrap inset answers">
       <div class="lookup js">
         <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>

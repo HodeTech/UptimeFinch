@@ -33,8 +33,8 @@ The Console quoted **$9.99/month** for CX33 with either 20 or 80 GB. Adding $0.6
 
 ## What would allow a public pilot?
 
-**Hold** pending the [release matrix](../roadmap/verification.md) and an owner decision. Both the [edge and portable candidates](../architecture/overview.md) need hosted evidence. The H1–H7 results above used local fixtures. No paired Portal revision, VM load trial, two-region readback, independent publication or off-site restore was verified here.
+**Hold** pending the [release matrix](../evidence/verification.md) and an owner decision. Both the [edge and portable candidates](../architecture/overview.md) need hosted evidence. The H1–H7 results above used local fixtures. No paired Portal revision, VM load trial, two-region readback, independent publication or off-site restore was verified here.
 
 1. In authorized staging, simulate loss of the shared origin and product identity. Read the independent page and JSON from two locations, publish an approved update without product access and verify it externally. Show missing evidence as unknown on expiry.
 2. Exercise [fallback and recovery](../runbooks/continuity.md) without the main publisher. Rehearse the reverse outage and confirm product traffic continues without UptimeFinch.
-3. Record capacity, costs, recovery and rollback against [R10 and R12](../roadmap/verification.md) in the [release record](../templates/release.md). The release owner must verify all other mandatory gates before requesting separate authorization to open.
+3. Record capacity, costs, recovery and rollback against [R10 and R12](../evidence/verification.md) in the [release record](../templates/release.md). The release owner must verify all other mandatory gates before requesting separate authorization to open.

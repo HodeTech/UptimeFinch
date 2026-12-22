@@ -1,6 +1,6 @@
 # Draft · continuity, missing observations and recovery
 
-**For the incident lead.** Where can users read and staff publish if the primary path fails? Use the first surviving verified channel. Keep dated evidence and refuse uncertain sends. Production requires prior independent host distribution, duty access, off-site recovery material, controlled simulations and designated authority. The [local qualification](../roadmap/implementation-evidence.md#step-7--qualification-accessibility-and-opening) exercises separate synthetic custody, combined loss and reverse loss. [System diagram](../architecture/overview.md).
+**For the incident lead.** Where can users read and staff publish if the primary path fails? Use the first surviving verified channel. Keep dated evidence and refuse uncertain sends. Production requires prior independent host distribution, duty access, off-site recovery material, controlled simulations and designated authority. The [local qualification](../evidence/implementation-evidence.md#step-7--qualification-accessibility-and-opening) exercises separate synthetic custody, combined loss and reverse loss. [System diagram](../architecture/overview.md).
 
 ## Decide where to publish
 

@@ -20,16 +20,16 @@ export function closing(t, urls, showPlans = true) {
   </section>`;
 }
 
-export function why(t, urls) {
+export function why(t, urls, benefits) {
   const reasons = [
     [ 'globe', t('Reach people during a sign-in failure', 'Giriş sorunu yaşayanlara ulaşın'),
       t('A public status page runs separately from your app. A customer locked out of their account can still read your last published update.', 'Durum sayfası uygulamanızdan bağımsız çalışır. Hesabına giriş yapamayan bir müşteri de son duyurunuzu okuyabilir.') ],
     [ 'pulse', t('Separate an outage from a gap in data', 'Ölçüm eksikliği ile kesintiyi ayırın'),
-      t('If measurements stop, the page shows “Unknown” and the last verified time. The history keeps a record of the gap, even after checks resume.', 'Ölçüm kesildiğinde sayfa “Bilinmiyor” durumunu ve son doğrulama saatini gösterir. Ölçümler yeniden başladığında da eksik dönem geçmişte görünür.') ],
+      t('In this example, the page shows “Unknown” when measurements stop. The gap remains visible after checks resume. Automatic monitoring is planned.', 'Bu örnekte ölçüm kesildiğinde sayfa “Bilinmiyor” durumunu gösterir. Ölçümler yeniden başladığında da eksik dönem geçmişte görünür. Otomatik izleme planlanıyor.') ],
     [ 'feather', t('Give support and engineering the same answer', 'Destek ve mühendislik aynı bilgiyi paylaşsın'),
       t('Your team can review a draft before publishing. Put customer impact, a workaround and the next check-in time together in English and Turkish.', 'Ekibiniz duyuruyu yayımlamadan önce inceleyebilir. Sorunun etkisini, geçici çözümü ve bir sonraki duyurunun saatini Türkçe ve İngilizce paylaşın.') ],
     [ 'bell', t('Keep updates relevant', 'Yalnızca ilgili kişilere haber verin'),
-      t('A developer watching the API can opt in to API updates without getting every notice about the web app. Subscribers choose a language and can leave at any time.', 'API’yi izleyen bir geliştirici sadece API bildirimlerini alabilir. Aboneler dili kendileri seçer ve istedikleri zaman abonelikten çıkabilir.') ],
+      t('We plan to let subscribers choose a language and follow specific services. A developer could then receive API updates alone.', 'Abonelerin dil ve hizmet seçebilmesini planlıyoruz. Örneğin bir geliştirici yalnızca API bildirimlerini alabilecek.') ],
   ];
   const stories = [
     [ 'SaaS', t('Can I open yesterday’s files?', 'Dünkü dosyaları açabilir miyim?'),
@@ -65,7 +65,7 @@ export function why(t, urls) {
       <div><h2>${t('A page people can <em>rely on.</em>', 'Güven veren bir <em>durum sayfası.</em>')}</h2>
         <a class="button" href="${urls.home}#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
       </div>
-      <div>${reasons.map(([symbol, title, body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
+      <div>${(benefits ?? reasons).map(([symbol, title, body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
     </section>
     ${closing(t, urls)}
   </main>`;
@@ -98,7 +98,7 @@ export function contactPage(t, urls) {
         <h2>${t('Contact the team', 'Doğrudan iletişim')}</h2>
         <p>${t('Choose a topic so your request reaches the right team. We will reply to the address you provide.', 'Talebinizin doğru ekibe ulaşması için konuyu seçin. Yanıtımızı yazdığınız adrese göndereceğiz.')}</p>
         <h3>${t('What helps us reply?', 'Neleri paylaşabilirsiniz?')}</h3>
-        <p>${t('A rough count of status pages, services and subscribers is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve abone sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
+        <p>${t('A rough count of status pages, services and team members is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve ekip üyesi sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
         <a class="more" href="${urls.faq}">${t('Browse common questions', 'Sık sorulan sorulara göz atın')}</a>
       </section>
       <form ${urls.release?`method="post" action="/contact?lang=${t('en','tr')}"`:''} class="letter" id="compose" aria-labelledby="letter-title">

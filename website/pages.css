@@ -76,7 +76,7 @@ footer nav { justify-content: center }
 .tier h2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font: 670 1.6rem/1.25 "DM Sans",sans-serif; letter-spacing: -.04em }
 .tier h2 small { color: var(--pine); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
 .tier p { margin-top: .72rem; min-height: 3.25rem }
-.amount { display: flex; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
+.amount { display: flex; flex-wrap: wrap; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
 .amount span { font: 400 clamp(3.5rem, 4.4vw, 4.8rem)/1 var(--serif); letter-spacing: -.055em }
 .tier ul { padding: 1.45rem 0 1.85rem; margin: 0; border-top: 1px solid var(--line); list-style: none; display: grid; gap: .8rem }
 .tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
@@ -91,6 +91,8 @@ footer nav { justify-content: center }
 .finder details[open] { padding-bottom: 1.25rem }
 .suggestion { display: flex; gap: 1.1rem; justify-content: space-between; align-items: center; background: var(--mist); padding: 1.15rem 1.4rem; border-radius: 1rem; flex-wrap: wrap }
 .reason { flex: 1 0 100%; font-size: .94rem; border-top: 1px solid #b4ccc0; padding-top: .8rem }
+#estimate>.split {margin-bottom:1rem}
+.suggestion .invited {color:var(--pine);font-weight:600;text-underline-offset:.2rem}
 .suggestion strong { display: block; font-weight: 650; color: var(--ink); font-size: 1.25rem }
 .suggestion .button { min-height: 2.9rem; padding: .6rem 1.25rem; font-size: .96rem }
 .reset { margin-top: .35rem; font-size: .92rem }
@@ -106,6 +108,33 @@ footer nav { justify-content: center }
 .comparison td span { display: none }
 .terms { display: grid; gap: 6%; grid-template-columns: repeat(2,1fr) }
 .terms p { font-size: 1rem; margin-top: .65rem }
+
+/* Keep plan selection close to the illustration, with one focal plan. */
+.pilot-pricing .inset {max-width:71rem}
+.interior .pilot-pricing .tier {padding:clamp(1.28rem,2.25vw,2rem);border-radius:1.4rem;box-shadow:0 .9rem 2.4rem -.85rem #2c493816}
+.pilot-pricing .tier .button {border-radius:3rem}
+.pilot-pricing .tier .invited {font-size:.88rem}
+.interior .pilot-pricing .tier-team {background:#183e35;border-color:#183e35;color:#fff}
+.pilot-pricing .tier-team :is(.icon,.invited,p) {color:#f7fbf5}
+.pilot-pricing .tier-team :focus-visible {outline-color:#fff9ee}
+.pilot-pricing .tier-team ul {border-top-color:#ffffff40}
+.pilot-pricing .tier-team h2 small {background:#ffe4be;color:#1b3932}
+.pilot-pricing .tier-team .button {background:#fff9ee;color:#14382f}
+.pilot-pricing .tier-team .button:hover {background:#f4e5cc;color:#142f2b}
+.pilot-pricing .finder {padding-bottom:clamp(2.8rem,5vw,5rem)}
+.pilot-pricing .finder .split label:last-child {grid-column:1 / -1}
+.pilot-pricing .suggestion {gap:.8rem}
+.pilot-pricing .suggestion p {margin-right:auto}
+@media(min-width:54.01rem) {
+  .interior[data-page=pricing] .pilot-pricing .page-intro {padding:2rem 0 5.5rem;margin-bottom:-3.1rem;min-height:26vw}
+  .interior[data-page=pricing] .pilot-pricing .page-intro::after {mask-image:linear-gradient(transparent,#000 6% 83%,transparent)}
+  .interior .pilot-pricing .page-intro p {font-size:clamp(1rem,1.31vw,1.16rem);max-width:min(50%,52ch)}
+  .pilot-pricing .tiers {position:relative}
+}
+@media(max-width:54rem) {
+  .pilot-pricing .inset {max-width:39rem}
+  .pilot-pricing .tier p {min-height:0}
+}
 
 /* Industry examples and reasons */
 .stories, .correspondence { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 6%; padding: clamp(2rem,4vw,4.2rem) }
@@ -140,7 +169,7 @@ footer nav { justify-content: center }
 .answers .faq + .more { margin-top: .25rem }
 
 /* Draft editor */
-.correspondence { margin-bottom: clamp(4.5rem,9vw,9rem); grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr) }
+.correspondence { row-gap:2rem;margin-bottom: clamp(4.5rem,9vw,9rem); grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr) }
 .correspondence h2 { font-size: clamp(2.1rem, 2.9vw, 3rem) }
 .letter h2 { margin-bottom: 1.5rem }
 .contact-target { display: none }
@@ -148,6 +177,9 @@ footer nav { justify-content: center }
 .recipient { gap: .6rem; margin-top: 1.1rem; font-weight: 560; color: var(--pine); font-size: 1.15rem }
 .recipient button { width: 2.75rem; height: 2.75rem; background: var(--mist); display: grid; place-items: center; border-radius: 50% }
 .recipient button:hover { background: #c5dfcd }
+.mailbox#privacy {grid-column:1/-1;border:none;border-top:1px solid var(--line);padding:1.65rem 0 0}
+.mailbox#privacy h2 {font:650 1.12rem/1.3 "DM Sans",sans-serif;letter-spacing:-.02em}
+.mailbox#privacy p {font-size:.94rem;max-width:90ch}
 .mailbox h3 { margin-top: 1.75rem; font-size: 1.15rem }
 .mailbox p { font-size: 1rem; margin-top: .65rem }
 .letter .split { margin-bottom: 1.15rem }
@@ -175,7 +207,8 @@ footer nav { justify-content: center }
   .tier h2 small { padding: .25rem .5rem; font-size: .77rem }
   .tier li { gap: .4rem; font-size: .94rem }
   .amount { font-size: .94rem }
-  .amount span { font-size: 3.65rem }
+  .amount span { font-size: clamp(3rem,5.8vw,3.65rem) }
+  .pilot-pricing .tier .button {padding-inline:.45rem;font-size:.92rem}
   .finder, .reasons { gap: 5% }
   .page-intro h1 { font-size: 5.85vw }
   .answers .faq { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem }
@@ -236,79 +269,79 @@ footer nav { justify-content: center }
   .tier h2 { font-size: 1.45rem }
   .letter-actions { gap: .6rem }
   .letter-actions button { justify-content: center; width: 100%; padding-inline: 1rem }
-  .letter .split { grid-template-columns: 1fr }
+  .letter .split { grid-template-columns: minmax(0,1fr) }
   .contact .button { font-size: .95rem; padding-inline: 1.05rem }
   footer .wrap { justify-content: center }
   footer nav { column-gap: 1.4rem }
   .mast nav { flex-wrap: wrap; row-gap: 0 }
 }
 @media (max-width: 25rem) {
-  .finder .split { grid-template-columns: 1fr }
+  .finder .split { grid-template-columns: minmax(0,1fr) }
   .tier li { font-size: .955rem }
   .quick-links a { font-size: .9rem }
   .contact .address { flex-direction: column; align-items: center }
-  .contact .button { min-width: 12rem }
+  .contact .button { min-width: min(12rem, 100%) }
   .recipient { font-size: 1rem }
   .suggestion { padding: .9rem }
   .interior main .search-box input { font-size: .92rem }
   .story-choices h2 { font-size: 2.1rem }
 }
 
-/* One reading rhythm across the six destinations. */
-:root { --intro-space: clamp(1.4rem,3vw,2.65rem) }
-.home { --art-height: clamp(26rem,34vw,33rem) }
-.home .hero, .interior .page-intro, .kit .brand-intro { padding-block: var(--intro-space); min-height: 0 }
-.home .hero h1 { font-size: clamp(2.8rem,5.7vw,5.5rem) }
-.home .hero h1:lang(tr) { font-size: clamp(2.55rem,5vw,4.8rem) }
-.home .hero-actions { margin-top: 1.45rem }
-.home .hero p { font-size: clamp(1rem,1.4vw,1.2rem) }
-.home .landscape img { object-position: 75% 32% }
-.interior, .brand { --sky: clamp(21rem,26vw,27rem); background: linear-gradient(#fff3df,var(--body) var(--sky)) }
-.interior::before, .interior .page-intro::after { content:none }
-.brand .kit { padding-top:0 }
-.kit .brand-intro, .page-intro .wrap { position:relative; min-height:clamp(11rem,17vw,16rem); isolation:isolate }
-.kit .brand-intro { box-sizing:content-box; padding-right:36% }
-.kit .brand-intro h1, .interior .page-intro h1 { font-size:clamp(2.6rem,4.45vw,4.6rem); line-height:1.04 }
-.page-intro .wrap::after, .brand-intro::after {
-  content:""; position:absolute; z-index:-1; inset:50% 0 auto auto; transform:translateY(-50%);
-  width:min(34%,25rem); aspect-ratio:3/2; background:url(assets/finch-seasons.webp) var(--scene,0 0)/200% 200%;
-  mask-image:radial-gradient(ellipse closest-side,black 65%,transparent);
+/* A single print fills each title spread. Leave the bird and foreground unobstructed. */
+[data-page=pricing] { --print:url(assets/summit.webp) }
+[data-page=faq] { --print:url(assets/blossom.webp) }
+[data-page=contact] { --print:url(assets/lakeside.webp) }
+:is(.interior:not([data-page=why]),.brand) {background:linear-gradient(#fff4e2,#faecd7 10rem,var(--body) 30rem)}
+.interior:not([data-page=why])::before {content:none}
+.interior:not([data-page=why]) .page-intro {
+  position:relative;display:grid;align-items:center;
+  min-height:22vw;padding-block:2rem 3rem;margin-bottom:clamp(1.5rem,3vw,3rem);
 }
-[data-page=why] .page-intro .wrap::after { background:url(assets/in-flight.webp) right center/cover; width:min(39%,28rem) }
-[data-page=faq] { --scene:100% 0 }
-[data-page=contact] { --scene:0 100% }
-[data-page=brand] { --scene:100% 100% }
+.interior:not([data-page=why]) .page-intro::after {
+  position:absolute;content:"";inset:0;z-index:-1;height:auto;
+  background:var(--print) 71% bottom /cover no-repeat;
+  mask-image:linear-gradient(transparent,#000 6%);
+}
+.brand .brand-intro {position:relative;text-align:center;padding-bottom:clamp(5rem,9vw,10rem)}
+.kit .brand-intro p {margin-inline:auto}
+.brand .brand-intro::after {
+  position:absolute;content:"";inset:0 calc(50% - 50vw);z-index:-1;
+  background:url(assets/valley.webp) center bottom/cover;
+  mask-image:linear-gradient(transparent 32%,#0004 63%,#000 93%,transparent)
+}
+.tier .invited {display:block;padding:.9rem .15rem .15rem;font-weight:590;font-size:.91rem;text-align:center;color:var(--pine);text-underline-offset:.23em}
+@media (min-width:42.01rem) {
+ .page-intro h1 {max-width:58%}
+ .page-intro p {max-width:min(50%,47ch)}
+ .page-intro {padding-block:clamp(2.6rem,4.5vw,5rem) 2.6rem}
+ .interior:not([data-page=why]) .page-intro h1 {font-size:clamp(2.7rem,5.1vw,5.5rem);max-width:55%}
+ .interior:not([data-page=why]) .page-intro::after {background-image:linear-gradient(90deg,#faecd7 2%,#faecd7ec 49%,transparent 64%),var(--print)}
+}
+@media (max-width:42rem) {
+ .interior:not([data-page=why]) .page-intro {padding-block:1.6rem calc(42vw + 1.1rem)}
+ .interior:not([data-page=why]) .page-intro::after {inset:auto 0 0;height:42vw;background-position:90% bottom}
+ .hero-actions {flex-wrap:wrap}
+}
 .letter [hidden] { display:none }
 .letter input[type=email] { margin:.5rem 0 1rem; width:100%; padding:.78rem 1rem; font:inherit; border:1px solid #87968c; border-radius:.75rem; background:white }
-@media (min-width:49rem) {
-  .interior .page-intro h1,.interior .page-intro p,.interior .quick-links { max-width:60% }
-  .interior .page-intro p { font-size:1.075rem }
-}
-@media (max-width:48.99rem) {
-  .home .landscape,.home .hero::after { display:none }
-  .home .hero { position:relative; width:100%; text-align:center; padding:1.5rem .8rem .6rem }
-  .home .hero h1,.home .hero h1:lang(tr) { font-size:clamp(2.35rem,10vw,3.55rem) }
-  .home .hero p,.interior .page-intro p,.interior .page-intro h1 { max-width:34rem; margin-inline:auto; text-align:center }
-  .home .hero-actions,.interior .quick-links { justify-content:center; flex-wrap:wrap }
-  .interior .page-intro { text-align:center; padding-bottom:1rem }
-  .kit .brand-intro { padding-right:0 }
-  .home .hero::before,.page-intro .wrap::after,.brand-intro::after,[data-page=why] .page-intro .wrap::after {
-    content:""; width:9rem; display:block; position:static; transform:none; margin:.6rem auto 0; aspect-ratio:3/2
-  }
-  .home .hero::before { background:url(assets/alpine-finch.webp) 93% center/auto 130%; mask-image:radial-gradient(ellipse closest-side,black 68%,transparent); margin:0 auto .8rem }
-  .kit section:first-of-type { margin-top:1rem }
-}
-@media (min-width: 49rem) {
- .home .landscape { background:linear-gradient(#fdf3e1 80%,var(--body)); }
- .home .landscape img { height:100%; width:auto; max-width:100%; margin-left:auto; object-position:80% center; mask-image:linear-gradient(90deg,transparent,black 35%) }
-}
 
 form fieldset {min-width:0; margin:0; padding:0; border:none;}
-.pilot { max-width: 55rem; margin-block: clamp(2rem,6vw,5rem); line-height: 1.65 }
-.pilot h2 { font-size: clamp(1.8rem,4vw,2.6rem); margin-block: .8rem 1.3rem }
-.pilot details { padding-block: 1rem; border-bottom: 1px solid var(--line) }
-.pilot summary { font-weight: 620; cursor: pointer }
-.pilot p { margin-block: .75rem; max-width: 66ch }
-.pilot.example { border-radius: 1.4rem; padding: clamp(1.2rem,4vw,3rem); background: white; border: 1px solid var(--line) }
 .letter fieldset:disabled { opacity: .7 }
 .letter :disabled { cursor: not-allowed }
+
+@container (max-width: 50em) {
+  .tiers, .stories, .correspondence, .finder, .reasons, .answers .faq {
+    grid-template-columns: minmax(0,1fr); gap: 1.5rem;
+  }
+  .mailbox { padding: 0; border: 0 }
+}
+@container (max-width: 18em) {
+  .page-intro h1, .interior h2 { font-size: 1.85rem }
+  .stories, .story-list article, .interior .answers, .correspondence, .interior .pilot-pricing .tier { padding: .6rem }
+  .amount span { font-size: 2.5rem }
+  .comparison tr { grid-template-columns: minmax(0,1fr) }
+  .comparison td { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem }
+  .interior main :is(input, select, textarea) { padding-inline: .35rem }
+  .interior main select { padding-right: 1.5rem }
+  .select .icon { right: .25rem }
+}

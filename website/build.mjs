@@ -1,4 +1,4 @@
-import { livePages,sample } from './release.mjs';
+import { livePages, featured, manualDemo } from './release.mjs';
 import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,9 @@ const approvedAssets=[
   "assets/brand/uptimefinch-symbol-light.svg",
   "assets/brand/uptimefinch-symbol.png",
   "assets/brand/uptimefinch-tr.jpg",
-  "assets/finch-seasons.webp",
+  "assets/summit.webp",
+  "assets/blossom.webp",
+  "assets/lakeside.webp",
   "assets/fonts/dm-sans-latin-ext-normal.woff2",
   "assets/fonts/dm-sans-latin-normal.woff2",
   "assets/fonts/dm-sans-license.txt",
@@ -95,7 +97,7 @@ function header(t, tr, page,selected) {
       <details class="language">
         <summary aria-label="${t('Language, English', 'Dil, Türkçe')}">${icon('globe')}${tr ? 'TR' : 'EN'}${icon('chevron')}</summary>
         <div class="options">
-          ${[false, true].map((turkish) => `<a lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
+          ${[false, true].map((turkish) => `<a hreflang="${turkish?'tr':'en'}" lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
       ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
@@ -107,17 +109,19 @@ function header(t, tr, page,selected) {
 
 function tour(t, urls) {
   const steps = [
-    ['pulse',t('Track each service', 'Her hizmeti ayrı izleyin'),
+    ['pulse',t('Identify the affected service', 'Etkilenen hizmeti belirtin'),
       t('A file upload can fail while the rest of your app works. Show customers exactly which service is affected.', 'Dosya yükleme aksasa da uygulamanızın kalanı çalışabilir. Hangi hizmetin etkilendiğini açıkça gösterin.')],
     ['feather', t('Publish a clear update','Açık bir duyuru paylaşın'),
       t('Review the impact in plain language. Share what people can still do, and give them a time for the next update.', 'Etkilenen işlemleri sade bir dille anlatın. Kullanıcıların neler yapabildiğini ve bir sonraki duyurunun saatini belirtin.')],
-    ['bell',t('Notify the right people','İlgili kişilere haber verin'),
-      t('Let people follow the services they use. When uploads recover, send the all-clear to the people waiting for it.', 'Herkes kullandığı hizmetleri takip edebilir. Yükleme sorunu çözüldüğünde, haber bekleyen abonelere bilgi verin.')],
+    urls.release ? ['check', t('Confirm the recovery','Çözümü duyurun'),
+      t('Post a resolution on the same page. Include the time of recovery and tell customers if they need to retry.', 'Çözümü aynı sayfada yayımlayın. Hizmetin ne zaman düzeldiğini ve kullanıcının işlemi tekrarlaması gerekip gerekmediğini yazın.')] :
+    ['bell',t('Preview a subscriber email','Abone e-postasını önizleyin'),
+      t('Choose services to see a sample message when uploads recover. This preview sends no email.', 'Yükleme sorunu çözüldüğünde abonelere nasıl bilgi verileceğini görmek için hizmet seçin. Bu önizleme e-posta göndermez.')],
   ];
   return `<section id="how" class="tour wrap" aria-labelledby="tour-title">
     <div>
       <p class="overline">${t('How it works','Nasıl çalışır?')}</p>
-      <h2 id="tour-title">${t('From first signal <br>to <em>all clear.</em>','İlk sinyalden <br><em>çözüme kadar.</em>')}</h2>
+      <h2 id="tour-title">${t('From first report <br>to <em>all clear.</em>','İlk bildirimden <br><em>çözüme kadar.</em>')}</h2>
       <div class="steps">
         ${steps.map(([name,title,body],i)=>`<details name="steps" ${i===0?'open':''}>
           <summary>${icon(name)}${title}${icon('plus')}</summary><p>${body}</p>
@@ -127,7 +131,7 @@ function tour(t, urls) {
     </div>
     <div class="desk" aria-live="polite">
       <article class="note">
-        <div class="postmark">${icon('pulse')}${t('Service checks','Hizmet kontrolleri')}<time>10:05 UTC</time></div>
+        <div class="postmark">${icon('pulse')}${t('First report','İlk bildirim')}<time>10:05 UTC</time></div>
         <h3>${t('Uploads are slow.','Yüklemeler yavaşladı.')}</h3>
         <p>${t('Uploading a file takes longer than usual. Existing files still open normally.', 'Dosya yüklemek normalden uzun sürüyor. Mevcut dosyalar sorunsuz açılıyor.')}</p>
         <div class="reading">${icon('web')}${t('Web app','Web uygulaması')} <b>${t('Operational','Çalışıyor')}</b></div>
@@ -140,10 +144,10 @@ function tour(t, urls) {
         <div class="note-foot">${t('Next update by 10:40 UTC', 'Sonraki duyuru en geç 10:40 UTC')}</div>
       </article>
       <article class="note" hidden>
-        <div class="postmark">${icon('mail')}${t('Subscriber email','Abone e-postası')}<time>10:32 UTC</time></div>
+        <div class="postmark">${icon('mail')}${urls.release ? t('Resolution','Çözüm') : t('Subscriber email','Abone e-postası')}<time>10:32 UTC</time></div>
         <h3>${t('Uploads are back to normal.','Yüklemeler normale döndü.')}</h3>
         <p>${t('We verified that files are uploading at normal speed again. No action is needed.', 'Dosyaların yeniden normal hızda yüklendiğini doğruladık. Herhangi bir işlem yapmanız gerekmiyor.')}</p>
-        <div class="note-foot">${t('Following file uploads','Takip edilen hizmet · Dosya yükleme')}</div>
+        <div class="note-foot">${t('File uploads','Dosya yükleme')}</div>
       </article>
     </div>
   </section>`;
@@ -152,6 +156,10 @@ function tour(t, urls) {
 function landing(t, urls) {
   return `<main id="main">
     <section class="hero wrap" aria-labelledby="headline">
+      <picture class="landscape">
+        <source media="(max-width: 42rem)" srcset="assets/in-flight.webp">
+        <img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high">
+      </picture>
       <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
       <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
       <div class="hero-actions">
@@ -159,7 +167,7 @@ function landing(t, urls) {
         <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${release?sample(t):example(t)+tour(t,urls)+faq(t,urls)}
+    ${(release ? manualDemo(t) : example(t)) + tour(t,urls) + (release ? featured(t,urls) : faq(t,urls))}
     ${closing(t, urls)}
   </main>`;
 }
@@ -174,7 +182,10 @@ function render(tr, page,selected) {
   urls.local = journey;
   urls.release = release;
   urls.selected = selected;
-  if(release)urls.defaultTopic='general';
+  if (release) {
+    urls.defaultTopic = 'general';
+    urls.signin = id => `${management}/signin?plan=${id}&amp;lang=${lang}`;
+  }
   urls.invite = id=>destinationFor(tr,'contact',id);
   if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
@@ -186,7 +197,7 @@ function render(tr, page,selected) {
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
       t('See how a service-specific update helps customers decide what to do during an incident.', 'Bir aksaklık sırasında hizmete özel bir duyurunun müşterilerinize nasıl yardımcı olduğunu görün.')],
     pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
-      t('Compare Launch, Team and Scale. Find the plan that fits your services, operators and audience.', 'Launch, Team ve Scale paketlerini karşılaştırın. Hizmetlerinize, ekibinize ve abone sayınıza uygun paketi bulun.')],
+      t('Compare plans for your services and team.', 'Hizmetlerinize ve ekibinize uygun paketi bulun.')],
     faq: [t('Frequently asked questions','Sık sorulan sorular'),
       t('Find answers about setup, service status, notifications and pricing.', 'Kurulum, hizmet durumu, bildirimler ve fiyatlarla ilgili yanıtları bulun.')],
     contact: [t('Contact','İletişim'),
@@ -203,13 +214,14 @@ function render(tr, page,selected) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
+  <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#fffaef">
   ${release?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">
-  <link rel="alternate" hreflang="en" href="${links(false)[page]}">
-  <link rel="alternate" hreflang="tr" href="${links(true)[page]}">
+  <link rel="alternate" hreflang="en" href="${destinationFor(false,page,selected)}">
+  <link rel="alternate" hreflang="tr" href="${destinationFor(true,page,selected)}">
   <link rel="icon" href="assets/brand/uptimefinch-symbol-full.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/newsreader-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
@@ -218,7 +230,6 @@ function render(tr, page,selected) {
 ${interior ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
-  ${page !== 'home'?'':'<div class="landscape" aria-hidden="true"><img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high"></div>'}
   ${header(t,tr,page,selected)}
   ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">

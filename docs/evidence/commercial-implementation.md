@@ -1,12 +1,14 @@
 # Commercial implementation and review plan
 
-**Local delivery scope · 2026-12-20.** The owner authorized continuing the commercial engineering on `development`. Use the [commercial checklist](commercial-readiness.md#delivery-phases) for phase acceptance. Local commands use synthetic identities, events and recipients. Hosted resources, billing, real integrations and public activation keep their separate release approvals.
+> Historical record. See [current work](../roadmap/current.md) for the latest scope and remaining decisions. Dates, holds and next steps below refer to the recorded revisions.
+
+**Local delivery scope · 2026-12-20.** The owner authorized continuing the commercial engineering on `development`. Use the [commercial checklist](../roadmap/current.md#acceptance-register) for phase acceptance. Local commands use synthetic identities, events and recipients. Hosted resources, billing, real integrations and public activation keep their separate release approvals.
 
 ## Documentation review
 
 | Reviewed sources | Implementation consequence |
 | --- | --- |
-| [Pilot plan](implementation-plan.md), [pilot tasks](tasks.md), [release matrix](verification.md), [owner decisions](../reviews/owner.md) | Preserve all completed pilot entry points. Keep local acceptance and hosted obligations distinct. |
+| [Pilot plan](../roadmap/completed-works.md#original-pilot-tasks), [pilot tasks](pilot-register.md), [release matrix](verification.md), [owner decisions](../reviews/owner.md) | Preserve all completed pilot entry points. Keep local acceptance and hosted obligations distinct. |
 | [ADR-05](../decisions/05-portable-reference-runtime.md), [ADR-09](../decisions/09-shared-tenant-provisioning.md), [placement workflow](../architecture/tenant-provisioning.md), [hosting](../architecture/commercial-deployment.md), [capacity](../reviews/hetzner-capacity.md) | Exercise allocation and resumption in SQLite. Staging and production continue to require distinct provider placement and credentials. Existing ADRs already define the provider decision and the local reference boundary. |
 | [Manifest](../reference/onboarding-manifest.md), [onboarding](../integrations/onboarding.md), [contracts](../reference/contracts.md), [Relavium](../integrations/relavium.md), [LearnStack](../integrations/learnstack.md) | Preserve manifest v1 and producer receipts. Use the same validation at every new manifest input. Keep registration, credential issue and public activation explicit. |
 | [Portals](../architecture/commercial-portals.md), [ADR-06](../decisions/06-independent-staff-identity.md), [access](../reference/access.md), [operations](../product/commercial-operations.md), [experience](../product/commercial-experience.md) | Separate workforce and customer trust. Show current scope, blocked actions and a next step. Preserve keyboard access, fallback language and private no-store responses. |
@@ -40,4 +42,4 @@ All five steps ran two review rounds with fresh agents using the session model. 
 
 **Historical pre-rename run.** `d659a81` passed 108 tests and seven local H cases with opening rollback and sends held. The repository browser script then exercised eight views. A wider disposable check was mentioned in an earlier note, but its harness was not retained. Use the [committed browser checks](../../scripts/check-ui.ts) and [current results](../reviews/pr-1-remediation.md#qualification) for reproducible coverage. [Local runbook](../runbooks/local-commercial.md)
 
-Production runtime comparison, actual DNS/TLS, workforce issuer, partner signals, sender, processor and paid activation remain subject to the [commercial checklist](commercial-readiness.md#delivery-phases) and [verification matrix](verification.md). Local transfer prepares a public-data preview and export. A reviewed vendor import apply and consent migration require their own acceptance. Provider-accepted email usage remains open until the real delivery adapter is qualified.
+Production runtime comparison, actual DNS/TLS, workforce issuer, partner signals, sender, processor and paid activation remain subject to the [commercial checklist](../roadmap/current.md#acceptance-register) and [verification matrix](verification.md). Local transfer prepares a public-data preview and export. A reviewed vendor import apply and consent migration require their own acceptance. Provider-accepted email usage remains open until the real delivery adapter is qualified.

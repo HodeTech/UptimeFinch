@@ -47,6 +47,8 @@
   unicode-range: U+011E-011F, U+0130, U+015E-015F;
 }
 :root {
+  color-scheme: light;
+  overflow-wrap: anywhere;
   --ink: #142f2b;
   --pine: #205c48;
   --finch: #db7238;
@@ -66,7 +68,7 @@
 }
 * { box-sizing: border-box }
 body, h1, h2, h3, p, blockquote { margin: 0 }
-body { background: var(--body); position: relative; isolation: isolate }
+body { container-type: inline-size; background: var(--body); position: relative; isolation: isolate }
 a { color: inherit; text-underline-offset: .25em }
 button, summary, input { font: inherit; cursor: pointer; color: inherit }
 button { background: transparent; border: 0; padding: 0 }
@@ -84,6 +86,8 @@ h1 { font-size: clamp(5rem, 7.25vw, 8rem); line-height: 1.015 }
 em { color: var(--pine); font-weight: inherit }
 .button, button.copy, .follow {
   display: inline-flex;
+  max-width: 100%;
+  text-align: center;
   justify-content: center;
   align-items: center;
   gap: .65rem;
@@ -105,9 +109,10 @@ em { color: var(--pine); font-weight: inherit }
 .outline:hover, .outline:focus-visible, .follow:hover { background: #ffffff9c; border-color: var(--pine) }
 .compact { min-height: 2.75rem; font-size: .9375rem; padding: .6rem 1.3rem }
 .mast, .mast nav, .actions, .language summary, .options a, .hero-actions, footer .wrap { display: flex; align-items: center }
+.mast, .mast nav, .actions, .hero-actions, .legend, .scenarios, .controls, .row, .reading, .postmark { flex-wrap: wrap }
 .mast { position: relative; z-index: 3; justify-content: space-between; gap: 1.5rem; min-height: 6.4rem; font-size: .96rem; font-weight: 550; letter-spacing: -.012em }
-.wordmark { display: inline-block; flex: none }
-.wordmark img { display: block; height: auto; width: 11.15rem }
+.wordmark { display: inline-block; flex: none; max-width: 100% }
+.wordmark img { display: block; max-width: 100%; height: auto; width: 11.15rem }
 .mast nav { gap: clamp(1.7rem,3vw,3.4rem) }
 .mast nav a, .options a, footer a { text-decoration: none }
 .mast nav a { padding: .6rem 0 }
@@ -189,7 +194,7 @@ details[open] .chevron { transform: rotate(180deg) }
 .controls strong, .scenarios button { font-size: .9rem; font-weight: 600 }
 .controls strong { gap: .5rem }
 .scenarios { gap: .15rem }
-.scenarios button { color: #485c53; padding: .55rem .92rem; border-radius: .7rem; white-space: nowrap }
+.scenarios button { color: #485c53; padding: .55rem .92rem; border-radius: .7rem }
 .scenarios button:hover { background: var(--mist) }
 .scenarios [aria-pressed="true"], .scenarios [aria-pressed="true"]:hover { color: white; background: var(--pine) }
 
@@ -230,8 +235,8 @@ dialog .button { width: 100% }
 details[open] .plus path { d: path("M4 12h16") }
 .steps p, .faq p { color: var(--muted); padding: 0 .75rem 1.35rem 0; line-height: 1.68; font-size: 1.06rem }
 .steps p { padding-left: 2.25rem }
-.desk { background: #e0eae1 url("assets/valley.webp") center bottom/cover; display: grid; align-items: center; border-radius: 1.2rem; padding: 4rem clamp(2rem,3.5vw,3.75rem); min-height: 30rem; overflow: hidden }
-.note { background: #fffefa; border: 1px solid #142f2b26; box-shadow: 0 1rem 2.5rem #142f2b23; border-radius: .85rem; padding: clamp(1.45rem,2.3vw,2.35rem); transform: rotate(-2deg) }
+.desk { grid-template-columns: minmax(0,1fr); background: #e0eae1 url("assets/valley.webp") center bottom/cover; display: grid; align-items: center; border-radius: 1.2rem; padding: 4rem clamp(2rem,3.5vw,3.75rem); min-height: 30rem; overflow: hidden }
+.note { min-width: 0; background: #fffefa; border: 1px solid #142f2b26; box-shadow: 0 1rem 2.5rem #142f2b23; border-radius: .85rem; padding: clamp(1.45rem,2.3vw,2.35rem); transform: rotate(-2deg) }
 .postmark, .reading { font-size: .88rem; display: flex; align-items: center; gap: .5rem; font-weight: 600; color: var(--pine) }
 .postmark time { margin-left: auto; font-size: .82rem; font-weight: 500 }
 .note h3 { margin: 1.55rem 0 .6rem; font: 400 2.35rem/1.05 var(--serif); letter-spacing: -.035em }
@@ -246,7 +251,7 @@ details[open] .plus path { d: path("M4 12h16") }
 .contact p { max-width: 32em; margin: 1rem auto 1.7rem; color: #344740; font-size: 1.14rem; text-wrap: balance }
 .address { display: flex; justify-content: center; gap: .6rem }
 button.copy { width: 3.25rem; padding: 0 }
-.feedback { height: 1.6rem; font-size: .9rem; padding-top: .5rem; font-weight: 620 }
+.feedback { min-height: 1.6rem; font-size: .9rem; padding-top: .5rem; font-weight: 620 }
 footer { background: var(--ink); color: var(--paper); font-size: .92rem }
 footer .wrap { gap: 2rem; padding-block: 2.15rem; flex-wrap: wrap }
 footer .wordmark img { width: 9rem }
@@ -365,8 +370,8 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   html:not(.ready) .mast a.narrow { display: inline-flex !important }
   .wordmark img { width: 9.45rem }
   .hero { min-height: auto; padding-top: 2.1rem; padding-bottom: calc(var(--art-height) - .35rem); text-align: center; position: relative; width: 100% }
-  .landscape { display: none }
-  .hero::after { content: ""; position: absolute; z-index: -1; inset: auto 0 -1.5rem; height: calc(var(--art-height) + 2.6rem); background: url("assets/alpine-finch.webp") 91% bottom/cover; mask-image: linear-gradient(transparent, black 16% 90%, transparent) }
+  .landscape { inset: auto 0 -1.5rem; height: calc(var(--art-height) + 2.6rem); mask-image: linear-gradient(transparent, black 16% 90%, transparent) }
+  .landscape img { height: 100%; object-position: 96% center; mask-image: none }
   .hero h1 { font-size: clamp(3.1rem,13.6vw,5.2rem); line-height: 1 }
   .hero h1:lang(tr) { font-size: clamp(2.65rem,12.6vw,4.8rem) }
   .hero p { max-width: min(90%,26rem); margin: 1.05rem auto 0; font-size: 1.045rem; text-wrap: balance; line-height: 1.48 }
@@ -443,4 +448,87 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .reading .icon { display: none }
   footer .wrap { gap: .8rem }
   .legend span { gap: .23rem }
+}
+
+.manual-demo [data-kind=resolved] { --signal:#276e58;--soft:#e4f1ea;--text:#235b48 }
+.manual-demo [data-kind=incident] { --signal:#ae4b35;--soft:#faece6;--text:#933522 }
+.manual-demo [data-kind=maintenance] { --signal:#9d691e;--soft:#fff2d8;--text:#7f4f0a }
+.manual-demo [data-kind=none] { --signal:#a2ada6;--text:var(--muted) }
+.manual-demo .report .explanation {max-width:52ch}
+.manual-demo .service {margin:0;padding-block:.9rem;border-bottom:1px solid var(--line)}
+.manual-demo .days {display:flex;align-items:end;gap:clamp(2px,.4vw,6px);margin:1.2rem 0 0;padding:0;list-style:none}
+.manual-demo .days li {flex:1;height:1.6rem}
+.manual-demo .legend span::before {flex:none;width:.75rem;height:.95rem}
+.manual-demo .days li, .manual-demo .legend span::before {
+  background:var(--signal);border-radius:2px;box-sizing:border-box;
+}
+.manual-demo .days [data-kind=none] {height:.3rem;background:#d5dfd9}
+.manual-demo .days [data-kind=maintenance], .manual-demo .legend [data-kind=maintenance]::before {
+  background:transparent;border-block:.2rem solid var(--signal)
+}
+.manual-demo .days [data-kind=resolved], .manual-demo .legend [data-kind=resolved]::before {
+  height:.65rem;border-radius:1rem
+}
+@media (forced-colors: active) {
+  .scenarios [aria-pressed="true"], .pills [aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px }
+  .manual-demo .days li, .manual-demo .legend span::before {background:CanvasText}
+  .manual-demo .days [data-kind=none] {background:none;border-bottom:1px solid GrayText}
+  .manual-demo .days [data-kind=maintenance], .manual-demo .legend [data-kind=maintenance]::before {
+    background:none;border-color:CanvasText
+  }
+}
+.manual-demo .calendar-note {font-size:.85rem;color:var(--muted);margin-top:.45rem}
+.manual-demo .scale {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.7rem;line-height:1.5}
+@media(max-width:42rem) {
+  .manual-demo .row {flex-wrap:wrap;gap:.3rem}
+  .manual-demo .report div:nth-child(2) {padding-right:0}
+  .manual-demo .follow {position:static;width:auto;margin-top:.7rem;font-size:.88rem;padding:0 .85rem;gap:.4rem}
+  .manual-demo .scenarios {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .manual-demo .scenarios button {padding-inline:.25rem;font-size:.84rem;overflow-wrap:anywhere}
+  .manual-demo .legend {justify-content:start}
+}
+
+@media(max-width:42rem) {
+  .manual-demo {display:flex;flex-direction:column}
+  .manual-demo .controls {order:-1;border-radius:1rem 1rem 0 0;border-top:none;border-bottom:1px solid var(--line)}
+  .manual-demo .scenarios:lang(en) {grid-template-columns:1.4fr 1fr 1fr}
+}
+
+
+/* Keep the desktop illustration below enlarged headlines. */
+@media (min-width: 42.01rem) {
+  @container (max-width: 50em) {
+    .hero { position: relative; width: 100%; padding: 1.8rem var(--pad) 40vw; text-align: center }
+    .hero p { max-width: 28em; margin-inline: auto }
+    .hero-actions { justify-content: center }
+    .landscape { inset: auto 0 -4vw; height: 45vw; mask-image: linear-gradient(transparent, black 20%) }
+    .landscape img { height: 100% }
+  }
+}
+/* Follow enlarged text as well as the viewport. Keep both navigation menus reachable. */
+@container (max-width: 50em) {
+  .mast { row-gap: .5rem; padding-block: .5rem }
+  .mast nav { order: 3; row-gap: .15rem }
+  .actions { margin-left: auto }
+  .summary { flex-wrap: wrap }
+  .note { transform: none }
+}
+@container (max-width: 26em) {
+  .language { position: static }
+  .options { min-width: min(9rem, 100%); max-width: 100%; z-index: 1 }
+  .actions { justify-content: space-between }
+}
+@container (max-width: 18em) {
+  .mast .actions { width: 100%; margin: 0 }
+  .mast .account-link { order: 1; width: 100% }
+  .hero h1, .hero h1:lang(tr) { font-size: 2rem }
+  .manual-demo .scenarios, .manual-demo .scenarios:lang(en) { grid-template-columns: 1fr }
+  .manual-demo .report { grid-template-columns: minmax(0,1fr) }
+  .desk, .note { padding: .5rem }
+  .steps summary, .faq summary { gap: .35rem }
+  .steps p { padding-inline: 0 }
+  .kit h1 { font-size: 1.65rem }
+  .brand-intro .button { flex-wrap: wrap }
+  .palette { grid-template-columns: 1fr }
+  .button { padding-inline: .65rem }
 }

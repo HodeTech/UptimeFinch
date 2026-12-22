@@ -6,13 +6,16 @@ exporter=${TEXTFILE_DIRECTORY:-/var/lib/prometheus/node-exporter}
 [[ -d $exporter ]]
 tmp=$(mktemp "$exporter/.uptimefinch.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-for unit in reader writer; do
-  if result=$(curl -qfsS --max-time 3 --unix-socket "/run/uf-$unit/monitor.sock" http://localhost/metrics); then
-    printf 'uptimefinch_service_up{component="%s"} 1\n' "$unit" >> "$tmp"
+expected=$(cat /opt/uptimefinch/current/REVISION 2>/dev/null || true)
+for unit in reader writer withdrawal; do
+  up=0
+  socket=/run/uf-$unit/monitor.sock
+  if result=$(curl -qfsS --max-time 3 --unix-socket "$socket" http://localhost/metrics); then
     printf '%s\n' "$result" | sed "s/uptimefinch_/uptimefinch_${unit}_/g" >> "$tmp"
-  else
-    printf 'uptimefinch_service_up{component="%s"} 0\n' "$unit" >> "$tmp"
+    if ready=$(curl -qfsS --max-time 3 --unix-socket "$socket" http://localhost/ready) &&
+      [[ $expected =~ ^[a-f0-9]{40}$ && $ready == "$expected" ]]; then up=1; fi
   fi
+  printf 'uptimefinch_service_up{component="%s"} %s\n' "$unit" "$up" >> "$tmp"
 done
 last=$(stat -c %Y /var/lib/uf-backup/last-success 2>/dev/null || echo 0)
 printf 'uptimefinch_last_backup_seconds %s\n' "$last" >> "$tmp"

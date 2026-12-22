@@ -7,4 +7,4 @@ Copy these prompts into a scoped review. Use synthetic or redacted references on
 3. **Comparison** — Aligned inputs, old and new results, gap and conflict cases, privacy and cost delta.
 4. **Disposition** — Reader rollout, writer cutover, rollback order, compatibility period, decision owner.
 
-Record the date in UTC and distinguish planned steps from observations. Link the relevant [task](../roadmap/tasks.md) and supporting material. Keep restricted records outside public copy.
+Record the date in UTC and distinguish planned steps from observations. Link the relevant [phase task](../roadmap/current.md#engineering-tasks) and supporting material. Keep restricted records outside public copy.

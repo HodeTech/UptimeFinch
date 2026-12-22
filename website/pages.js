@@ -21,10 +21,33 @@
     const choices = form.querySelectorAll('.suggestion p');
     const link = form.querySelector('.suggestion a');
     const reason = form.querySelector('.reason');
+    const signin = form.querySelector('.invited');
     const limits = inputs.map(input => input.dataset.caps.split(',').map(Number));
 
+    // Only non-sensitive capacity choices travel between translations, in the fragment.
+    const languages = [...document.querySelectorAll('.language a')];
+    const saved = location.hash.startsWith('#finder=') ? location.hash.slice(8).split('.') : [];
+    if (saved.length===inputs.length && saved.every(v=>/^\d{1,16}$/u.test(v) && Number.isSafeInteger(Number(v)))) {
+      inputs.forEach((input,i)=>{input.value=saved[i];});
+      form.closest('#finder').scrollIntoView();
+    }
     function estimate() {
-      const valid = inputs.every(input => input.validity.valid && Number.isSafeInteger(input.valueAsNumber));
+      let valid = true;
+      for (const input of inputs) {
+        const invalid = !input.validity.valid || !Number.isSafeInteger(input.valueAsNumber);
+        if (invalid) {
+          valid = false;
+          input.setAttribute('aria-invalid','true');
+          input.setAttribute('aria-describedby','estimate-error');
+        } else {
+          input.removeAttribute('aria-invalid');
+          input.removeAttribute('aria-describedby');
+        }
+      }
+      const changed = inputs.some(input=>input.value!==input.defaultValue);
+      for (const language of languages) {
+        language.hash = valid && changed ? 'finder='+inputs.map(input=>input.valueAsNumber).join('.') : '';
+      }
       const match = tiers.findIndex((_, i) =>
         inputs.every((input, j) => input.valueAsNumber <= limits[j][i]));
       const suggested = match < 0 ? tiers.length : match;
@@ -38,16 +61,25 @@
         reason.textContent = t(`Above the ${lower} limit · ${labels}`, `${lower} sınırını aşan değerler · ${labels}`);
       }
       link.hidden = !valid;
+      if (signin) {
+        signin.hidden = !valid || match < 0;
+        if (!signin.hidden) signin.href = tiers[match].querySelector('.invited').href;
+      }
       if (valid) {
         const tier = tiers[index];
         link.href = tier ? tier.querySelector('a').href : link.dataset.custom;
-        const setup = link.dataset.journey !== undefined ? t('Apply for a trial', 'Denemeye başvur') : t('Preview setup', 'Kurulumu incele');
+        const setup = link.dataset.journey !== undefined ? t('Apply for a trial', 'Denemeye başvur') : link.dataset.action;
         link.textContent = tier ? setup : t('Request a quote', 'Teklif iste');
       }
     }
 
-    form.addEventListener('input', estimate);
-    form.addEventListener('reset', () => requestAnimationFrame(estimate));
+    function afterEdit() {
+      // Retire the imported values on the first change so refresh cannot resurrect them.
+      if (location.hash.startsWith('#finder=')) history.replaceState(history.state, '', '#finder');
+      estimate();
+    }
+    form.addEventListener('input', afterEdit);
+    form.addEventListener('reset', () => requestAnimationFrame(afterEdit));
     form.addEventListener('submit', event => event.preventDefault());
     window.addEventListener('pageshow', estimate);
     estimate();

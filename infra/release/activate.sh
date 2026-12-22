@@ -18,6 +18,11 @@ prior=$(readlink "$base/current" || true)
 [[ -z $prior || $prior =~ ^/opt/uptimefinch/releases/[0-9a-f]{40}$ ]]
 pending=/etc/uptimefinch/control/deploying
 control=/etc/uptimefinch/control
+[[ -d /var/lib/uf-journal && ! -L /var/lib/uf-journal &&
+   $(stat -c '%U:%G:%a' /var/lib/uf-journal) == uf-writer:uf-gateway:700 ]] || {
+  echo 'Missing or unsafe withdrawal journal directory. Check ownership and mode before activation.' >&2
+  exit 1
+}
 if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
@@ -41,6 +46,12 @@ else
   chmod 755 "$scratch/bundle"
   mv -T "$scratch/bundle" "$dest"
 fi
+# Never start an irreversible journal upgrade with an incompatible fallback.
+# Initial adoption from a reader/writer-only release has no previous journal.
+if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$dest/JOURNAL"; then
+  echo 'Incompatible withdrawal journal. Keep the prior service running and prepare a compatible transition.' >&2
+  exit 1
+fi
 for item in production.json hosts.json; do
   [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
 done
@@ -54,7 +65,7 @@ switch_release() {
 }
 healthy() {
   local name expected=$1
-  for name in reader writer; do
+  for name in reader writer withdrawal; do
     [[ $(curl -qsf --max-time 2 --unix-socket "/run/uf-$name/monitor.sock" http://localhost/ready) == "$expected" ]] || return 1
   done
   curl -qsf --max-time 3 --unix-socket /run/uf-writer/portals.sock -H 'Host: management.uptimefinch.com' http://localhost/signin -o /dev/null
@@ -74,11 +85,12 @@ rollback() {
   if (( BASH_SUBSHELL > 0 )); then exit 1; fi
   set +e
   touch "$hold" || exit 1
-  systemctl stop uf-writer uf-reader
+  systemctl stop uf-writer uf-reader uf-withdrawal || exit 1
+  systemctl reset-failed uf-reader uf-writer uf-withdrawal
   if [[ -n $prior ]]; then
     switch_release "$prior" || exit 1
-    systemctl reset-failed uf-reader uf-writer
     systemctl start uf-reader
+    if [[ -f "$prior/withdrawal.mjs" ]]; then systemctl start uf-withdrawal; fi
     if cmp -s "$prior/SCHEMA" "$dest/SCHEMA"; then systemctl start uf-writer; fi
   else
     rm -f "$base/current"
@@ -99,13 +111,14 @@ if [[ -f /var/lib/uf-writer/platform.sqlite ]]; then
 fi
 switch_release "$dest"
 systemctl restart uf-reader
+systemctl restart uf-withdrawal
 systemctl start uf-writer
 for ((i=0;i<30;i++)); do
   if healthy "$rev"; then break; fi
   sleep 1
 done
 healthy "$rev"
-for address in uptimefinch.com/ management.uptimefinch.com/signin; do
+for address in subscribe.uptimefinch.com/subscriber.css uptimefinch.com/ management.uptimefinch.com/signin; do
   host=${address%%/*}
   status=$(curl -qfsS --max-time 12 --resolve "$host:443:127.0.0.1" "https://$address" -o /dev/null -w '%{http_code}')
   [[ $status == 200 ]]

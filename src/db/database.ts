@@ -33,10 +33,12 @@ export class Database {
     migrations: readonly Migration[],
     clock: Clock,
     verifyExisting?: (db: Database) => void,
-    initialize?: (db: Database) => void
+    initialize?: (db: Database) => void,
+    requireExisting = false
   ) {
     this.path = filePath;
     const {memory,info}=preparePath(filePath);
+    if(requireExisting && !info) throw new Error("Existing SQLite file required");
     // Publish only a closed, complete rollback-journal database. Never replace a competing initializer.
     const staging = !memory && !info ? fs.mkdtempSync(path.join(path.dirname(filePath), '.init-')) : undefined;
     const target = staging ? path.join(staging, 'store.sqlite') : filePath;
@@ -49,6 +51,10 @@ export class Database {
     try {
       this.raw = connect(target);
       try {
+        if (info) {
+          const opened = fs.lstatSync(filePath);
+          if (!opened.isFile() || info.dev!==opened.dev || info.ino!==opened.ino) throw new Error("SQLite file changed");
+        }
         this.transaction(() => {
           if (info && migrations.length) {
             verifyMigrations(this.raw, migrations);

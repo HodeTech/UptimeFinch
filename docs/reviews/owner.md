@@ -1,6 +1,6 @@
 # Owner decision brief
 
-**For the HodeTech owner · 2026-12-19.** What needs a ruling before production work begins? Keep the independent shared product. Test the edge option against a portable alternative before procurement. The 2026-12-19 delegation below authorizes local reference implementation and synthetic review evidence only. See [cost](../research/cost.md), [effort](../roadmap/README.md), [implementation plan](../roadmap/implementation-plan.md) and [review](review.md).
+**For the HodeTech owner · 2026-12-19.** What needs a ruling before production work begins? Keep the independent shared product. Test the edge option against a portable alternative before procurement. The 2026-12-19 delegation below authorizes local reference implementation and synthetic review evidence only. See [cost](../research/cost.md), [effort](../evidence/pilot-register.md#original-pilot-estimates), [implementation plan](../roadmap/current.md#implementation-and-review) and [review](review.md).
 
 ## Owner decisions already in force
 
@@ -8,7 +8,13 @@
 - Public reading, external observation and authorized communications must survive primary Relavium site or identity loss. No product runtime may depend on UptimeFinch.
 - The internal monthly gateway objective is 99.9%. Supplier-only failure affects its route. Gateway loss affects the gateway and dependent routes. Overlap counts once per route. No per-route target or contractual promise. Portal decisions 75–76 reserve separately quoted optional enterprise terms after validation.
 - $15/month is a pilot planning baseline for status, monitoring and notifications. Paid inference is separate. Ownership of additional brand domains is unknown.
-- **Implementation delegation · 2026-12-19.** The owner delegated decision-making and implementation authority for all planned tasks ST-00-01 through ST-06-03 on the repository `development` branch. The delegation covers local source code, tests, synthetic fixtures, documentation and review evidence. External provisioning, paid services, live probes, real notices, real personal data, public deployment and opening still require separate authorization. See the [implementation plan](../roadmap/implementation-plan.md).
+- **Implementation delegation · 2026-12-19.** The owner delegated decision-making and implementation authority for all planned tasks ST-00-01 through ST-06-03 on the repository `development` branch. The delegation covers local source code, tests, synthetic fixtures, documentation and review evidence. External provisioning, paid services, live probes, real notices, real personal data, public deployment and opening still require separate authorization. See the [implementation plan](../roadmap/current.md#implementation-and-review).
+
+## Email delivery · 22 December 2026
+
+The decision was recorded at 2026-12-21 22:17 UTC, corresponding to 2026-12-22 01:17 in Istanbul. References to 22 December for this decision use Istanbul time.
+
+The owner selected HodeTech’s HodeMail as the future email service and paused email work pending its readiness. Migrate existing Resend account and operational mail when work resumes. Use HodeMail for subscriber delivery as well. Keep the current installation unchanged and subscriber traffic limited to offline qualification. Other work and PR review can proceed. The [migration handoff](../integrations/hodemail.md) records the dependencies. This direction grants no authority for purchase, provisioning, live traffic or production cutover.
 
 ## Open questions and recommended defaults
 
@@ -17,7 +23,7 @@ Production acceptance of every recommendation below still awaits disposition; th
 | Decision | Recommended default | Alternative and impact | Latest decision point |
 | --- | --- | --- | --- |
 | D01 · Authority and staffing | Approve qualification only, two generalists plus reviewers. Assign lead and backup publisher. | One engineer extends readiness to about 23–36 weeks. No staffed fallback blocks opening. | Scope before ST-00-01, coverage before ST-05-03 |
-| D02 · Hosting and spend | Test edge design at $13.23/month, reapprove any forecast above $15. | Portable $26.23 pilot gives more database control. Managed probes raise monthly cost. | Before provisioning or ST-01-01 |
+| D02 · Hosting and spend | The original $13.23/month edge estimate excludes HodeMail. Reprice delivery and reapprove any forecast above $15. | Portable $26.23 pilot gives more database control. Managed probes raise monthly cost. | Before provisioning or ST-01-01 |
 | D03 · Independent identity and host | Verify controlled zone, existing independent multifactor issuer and preannounced provider bulletin with separate factors. | New identity seats, owned fallback zone or paid distribution need quotes and independent recovery proof. | Before ST-01-03 and host work ST-04-04 |
 | D04 · Contract and visibility | Adopt v1 after fixture review, manual website until marker approved, HTML history and minimal current API, publish only cleared family keys. | Sixth check and machine-readable history add validation. At one minute a sixth target adds 86,400 events/month, still under modeled allowances. | P01-03 fixture agreement, final projection before P10-04 |
 | D05 · Measurement | Test M1 with two votes, minimum 20 eligible outcomes and visible gaps. Hold public numeric claims until approved. | More locations or longer aggregation could improve coverage at additional cost or slower detection. | Test baseline ST-00-03, operational choice P10-02 |
@@ -33,7 +39,7 @@ Under the delegation above, these are local build dispositions that adapt or def
 
 | Decision | Disposition for this build | Evidence or remaining external gate |
 | --- | --- | --- |
-| D01 · Authority and staffing | A single implementation role executes ST-00-01 to ST-06-03; production duty coverage remains unassigned. | [Implementation plan](../roadmap/implementation-plan.md); real coverage still blocks opening. |
+| D01 · Authority and staffing | A single implementation role executes ST-00-01 to ST-06-03; production duty coverage remains unassigned. | [Implementation plan](../roadmap/current.md#implementation-and-review); real coverage still blocks opening. |
 | D02 · Hosting and spend | Follow the portable reference runtime in [ADR-05](../decisions/05-portable-reference-runtime.md). No cloud provisioning or spend. | Local tests only; provider pricing and quotas remain unverified. |
 | D03 · Identity and host | Use local independent staff issuer and recovery path from [ADR-06](../decisions/06-independent-staff-identity.md) and synthetic DNS proofs following [onboarding](../integrations/onboarding.md) and [ADR-05](../decisions/05-portable-reference-runtime.md). | External issuer, zone control and provider bulletin remain blocked. |
 | D04 · Contract and visibility | Implement v1 fixtures and contract routes. Keep public numeric claims behind the versioned, dual-controlled page approval in [ADR-07](../decisions/07-public-numeric-approval.md), off by default. | Fixture tests in the reference suite; Portal paired approval remains external. |
@@ -41,20 +47,20 @@ Under the delegation above, these are local build dispositions that adapt or def
 | D06 · Inference | Keep paid checks off and absent from the reference service. | No paid provider calls or credentials. |
 | D07 · Privacy and retention | Use synthetic data only; implement minimised fields, retention jobs and removal evidence. | Specialist privacy review precedes real data. |
 | D08 · Notices and operations | Use a local mail sink and synthetic recipients; no real messages. | Provider approval, quotas and real escalation hours remain external. |
-| D09 · Source reuse | Own the core logic; use vetted runtime libraries without forks. | Versions and licenses recorded in the [dependency manifest](../architecture/dependencies.md); local evidence in the [evidence register](../roadmap/implementation-evidence.md). |
+| D09 · Source reuse | Own the core logic; use vetted runtime libraries without forks. | Versions and licenses recorded in the [dependency manifest](../architecture/dependencies.md); local evidence in the [evidence register](../evidence/implementation-evidence.md). |
 | D10 · Expansion | Exercise LearnStack through a synthetic isolated environment and privacy-gated exporter. | Real classroom cohort and commercial terms remain deferred. |
 
 No decision here executes a deployment, live probe, message to a real person or Portal change.
 
 ## Commercial implementation disposition · 2026-12-20
 
-The owner directed implementation on `development` with local fixture evidence and two independent review rounds per step. The [commercial implementation record](../roadmap/commercial-implementation.md) lists the delivered behavior and verification. Production placement, real processing, purchasing, payment collection and opening retain their separate approvals.
+The owner directed implementation on `development` with local fixture evidence and two independent review rounds per step. The [commercial implementation record](../evidence/commercial-implementation.md) lists the delivered behavior and verification. Production placement, real processing, purchasing, payment collection and opening retain their separate approvals.
 
 ## Commercial product direction · 2026-12-20
 
 HodeTech requested preparation of UptimeFinch for sale as a commercial product. Relavium and LearnStack are the first HodeTech customers, each with the highest package at no charge under an internal campaign. Apply a consistent integration, activation and administration standard to sponsored and paid customers.
 
-This direction authorizes product research and a commercial proposal. The price points, plan limits, commercial workspace design, budget and delivery sequencing remain proposals for review. Procurement, payment collection, production processing and opening retain separate owner approvals. The earlier pilot dispositions still describe their original scope. Follow the [commercial proposal](../product/commercialization.md) and [readiness roadmap](../roadmap/commercial-readiness.md).
+This direction authorizes product research and a commercial proposal. The price points, plan limits, commercial workspace design, budget and delivery sequencing remain proposals for review. Procurement, payment collection, production processing and opening retain separate owner approvals. The earlier pilot dispositions still describe their original scope. Follow the [commercial proposal](../product/commercialization.md) and [readiness roadmap](../roadmap/current.md#acceptance-register).
 
 The [commercial cost review](../research/commercial-costs.md) estimates a broader hosted footprint above the pilot allowance in D02. Review a separately approved commercial budget and a qualified deployment before buying resources.
 
@@ -74,16 +80,16 @@ The owner selected **UptimeFinch** for the product, repository and local checkou
 
 **Owner direction · 2026-12-20.** Design the journey from plan selection to management signup, verified email, authenticator QR enrollment, guided or validated JSON setup, automatic workforce review and role-scoped operation. Before approval customers may correct only their own application. Include role-controlled customer, payment, trial, license, support, language and incident workflows. Every plan offers a single trial of at most 15 days per customer and platform, including across email changes. The owner will supply payment provider details later.
 
-The [journey](../product/customer-journey.md), [decision proposal](../decisions/11-customer-applications-and-trials.md) and [delivery sequence](../roadmap/commercial-readiness.md#delivery-phases) distinguish that direction from proposed implementation details such as starting the clock at usable workspace readiness and correcting dates inside the original cap. The existing no-charge sponsorships remain separate. This design does not open live registration, processing, service checks, publication or payments.
+The [journey](../product/customer-journey.md), [decision proposal](../decisions/11-customer-applications-and-trials.md) and [delivery sequence](../roadmap/current.md#delivery-phases) distinguish that direction from proposed implementation details such as starting the clock at usable workspace readiness and correcting dates inside the original cap. The existing no-charge sponsorships remain separate. This design does not open live registration, processing, service checks, publication or payments.
 
-**Implementation delegation · 2026-12-20.** The owner requested execution of P1–P7 and other open roadmap work on `development`, delegated engineering decisions and requested two independent review rounds per delivery before PR review. [ADR-12](../decisions/12-journey-candidate.md) records the isolated implementation. [Evidence and outstanding gates](../roadmap/journey-evidence.md) distinguish the implemented candidate from deployed services and externally witnessed approvals. No seller, hosted opening, charge, provider, actual personal-data processing or owner UAT outcome is inferred.
+**Implementation delegation · 2026-12-20.** The owner requested execution of P1–P7 and other open roadmap work on `development`, delegated engineering decisions and requested two independent review rounds per delivery before PR review. [ADR-12](../decisions/12-journey-candidate.md) records the isolated implementation. [Evidence and outstanding gates](../evidence/journey-evidence.md) distinguish the implemented candidate from deployed services and externally witnessed approvals. No seller, hosted opening, charge, provider, actual personal-data processing or owner UAT outcome is inferred.
 
 ## Production architecture planning
 
 **Owner direction · 2026-12-21.** Prioritize performance, security, maintainability and efficient use of infrastructure. Justify each new dependency against UptimeFinch’s workload, recovery needs and operating cost. Document the analysis and organize the work into development phases. This request is limited to documentation.
 
-[ADR-13](../decisions/13-production-runtime.md) proposes the technical direction. [A1–A5](../roadmap/production-architecture.md) maps the work to [P1–P7](../roadmap/commercial-readiness.md#delivery-phases). The engineering preference for a portable writer, managed identity and a typed query layer remains subject to comparison and acceptance. No release, purchase, migration or execution decision was made by this request.
+[ADR-13](../decisions/13-production-runtime.md) proposes the technical direction. The [current engineering map](../roadmap/current.md#traceability) relates A1–A5 to the [P1–P7 acceptance IDs](../roadmap/current.md#acceptance-register). The engineering preference for a portable writer, managed identity and a typed query layer remains subject to comparison and acceptance. No release, purchase, migration or execution decision was made by this request.
 
 ## Production engineering implementation
 
-**Owner direction · 2026-12-21.** The follow-up request authorizes A1–A5 implementation on `development` with delegated engineering choices and two fresh review rounds per step. The owner asked whether the existing CX33 can cover test workloads. The [staging plan](../runbooks/shared-journey.md) makes reuse conditional on host eligibility, measured headroom and co-tenant impact. No additional machine was purchased. No change to hosted services, provider selection, production data, live sends, charging or public release follows from the [local results](../roadmap/production-evidence.md).
+**Owner direction · 2026-12-21.** The follow-up request authorizes A1–A5 implementation on `development` with delegated engineering choices and two fresh review rounds per step. The owner asked whether the existing CX33 can cover test workloads. The [staging plan](../runbooks/shared-journey.md) makes reuse conditional on host eligibility, measured headroom and co-tenant impact. No additional machine was purchased. No change to hosted services, provider selection, production data, live sends, charging or public release follows from the [local results](../evidence/production-evidence.md).

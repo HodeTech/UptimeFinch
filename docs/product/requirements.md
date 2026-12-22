@@ -1,6 +1,6 @@
 # Pilot product requirements
 
-**For product, design and test leads.** What is the smallest trustworthy release? Start with a private page, an approved message and one measured target. The public pilot adds product-specific evidence, subscriber rights and tested continuity. [Verification matrix](../roadmap/verification.md) maps these requirements to work.
+**For product, design and test leads.** What is the smallest trustworthy release? Start with a private page, an approved message and one measured target. The public pilot adds product-specific evidence, subscriber rights and tested continuity. [Verification matrix](../evidence/verification.md) maps these requirements to work.
 
 ## Users and responsibilities
 

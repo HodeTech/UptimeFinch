@@ -1,11 +1,33 @@
+import { available } from './subscribers/journal.ts';
 import { AppError } from '../lib/errors.ts';
 import { Resolver } from 'node:dns/promises';
-import { renameSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { identity, services } from './identity.ts';
+import { sha256Hex } from '../lib/crypto.ts';
+import {
+  existsSync,
+  readFileSync,
+  fsyncSync,
+  openSync,
+  closeSync,
+  renameSync,
+  writeFileSync,
+  rmSync,
+  chmodSync,
+} from 'node:fs';
 import { parse } from 'tldts';
 import { PLANS, type Plan } from '../domain/plans.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { check, clean, day, field, plan, type Store, type Actor } from './core.ts';
-import { colors, languages, locales, type Notice, type Setup, type Snapshot, type Language } from './public.ts';
+import {
+  validSnapshot,
+  colors,
+  languages,
+  locales,
+  type Notice,
+  type Setup,
+  type Snapshot,
+  type Language,
+} from './public.ts';
 
 export interface PageRecord {
   id: string;
@@ -63,7 +85,14 @@ export function validate(v: unknown) {
     Array.isArray(raw.services) && raw.services.length > 0 && raw.services.length <= PLANS[offer].components,
     'services'
   );
-  const services = raw.services.map((n) => oneLine(n, 64));
+  const services = raw.services.map((n) => {
+    try {
+      return oneLine(n, 64);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 422) throw error;
+      throw new AppError(422, 'invalid', 'Invalid service name', { detail: { key: 'service-name' } });
+    }
+  });
   valid(new Set(services.map((s) => s.toLowerCase())).size === services.length, 'services');
   const list = raw.languages;
   valid(
@@ -122,11 +151,23 @@ export function getPage(store: Store, id: string, user?: Actor, version?: string
 export function messages(store: Store, id: string): Notice[] {
   // Keep the last 30 messages and the most recent state of every service even after a long quiet period.
   return store.db
-    .all<Omit<Notice, 'translations' | 'stale'> & { translations: string; stale: string }>(
-      `SELECT id,service,kind,translations,stale,at,edited FROM notices WHERE id IN (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30) UNION SELECT max(id) FROM notices WHERE page=? AND kind<>'notice' GROUP BY service) ORDER BY id DESC`,
-      [id, id]
+    .all<Omit<Notice, 'translations' | 'stale'> & { translations: string; stale: string; affected: string }>(
+      `WITH chosen(id) AS (SELECT id FROM (SELECT id FROM notices WHERE page=? ORDER BY id DESC LIMIT 30)
+      UNION SELECT (SELECT s.notice FROM notice_scope s
+        WHERE s.page=a.page AND s.publicKey=a.publicKey AND s.isState=1 ORDER BY s.notice DESC LIMIT 1)
+        FROM service a WHERE a.page=? AND a.retiredAt IS NULL)
+      SELECT n.id,n.service,n.kind,n.translations,n.stale,n.at,n.edited,json_group_array(a.label) affected
+      FROM chosen CROSS JOIN notices n ON n.page=? AND n.id=chosen.id CROSS JOIN notice_scope s ON s.page=n.page AND s.notice=n.id
+      CROSS JOIN service a ON a.page=s.page AND a.publicKey=s.publicKey AND a.retiredAt IS NULL
+      GROUP BY n.id ORDER BY n.id DESC`,
+      [id, id, id]
     )
-    .map((r) => ({ ...r, stale: JSON.parse(r.stale), translations: JSON.parse(r.translations) }));
+    .map((r) => ({
+      ...r,
+      affected: JSON.parse(r.affected),
+      stale: JSON.parse(r.stale),
+      translations: JSON.parse(r.translations),
+    }));
 }
 export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
@@ -134,32 +175,47 @@ export function touch(store: Store, id: string, actor: Actor, action: string) {
 }
 export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
-export function publishOne(store: Store, dir: string) {
+export function publishOne(store: Store, dir: string, interrupted?: () => void) {
   const row = store.db.get<PageRecord>(
     "SELECT * FROM pages WHERE dirty=1 AND state='active' AND retry<=? ORDER BY updated,id LIMIT 1",
     [store.now]
   );
   if (!row) return false;
   try {
-    return project(store, dir, row);
+    return project(store, dir, row, interrupted);
   } catch (error) {
     store.db.run('UPDATE pages SET retry=? WHERE id=? AND version=?', [store.now + 60000, row.id, row.version]);
     store.event('writer', 'projection_failed', row.id);
     throw error;
   }
 }
-function project(store: Store, dir: string, row: PageRecord) {
-  check(canonicalizeHostname(row.host) === row.host, 503);
-  const contract = store.db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [
-    row.owner,
-    row.domain,
-  ]);
-  if (!authorized(store, row) || !contract || contract.until <= store.now) {
-    rmSync(dir + '/' + row.host + '.json', { force: true });
-    store.db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
-    return true;
+interface Switch {
+  page: string;
+  binding: number;
+  version: number;
+  payload: string;
+  sequences: string;
+  started: number;
+}
+
+function prepare(store: Store, row: PageRecord, contract: Contract) {
+  const { db } = store;
+  const id = identity(store, row.id);
+  const pending = db.get<Switch>('SELECT * FROM projection_switch WHERE page=?', [row.id]);
+  if (pending) {
+    const prior = JSON.parse(pending.payload) as Snapshot;
+    if (
+      pending.binding === id.binding &&
+      prior.host === row.host &&
+      prior.expires > store.now &&
+      prior.expires <= Math.min(contract.until, row.verified + day)
+    )
+      return pending;
+    db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
   }
   const { settings: s } = getPage(store, row.id);
+  const labels = services(store, row.id);
+  check(labels.length === s.services.length && labels.every((x) => s.services.includes(x.label)), 503);
   const items = messages(store, row.id).map(({ stale: _private, ...n }) => ({
     ...n,
     translations: Object.fromEntries(
@@ -176,17 +232,103 @@ function project(store: Store, dir: string, row: PageRecord) {
     color: s.color,
     languages: s.languages,
     services: s.services,
+    subscribe: available(store),
+    page: id.alias,
+    binding: id.binding,
     items,
     expires: Math.min(contract.until, row.verified + day),
     version: row.version,
   };
+  const sequences = db
+    .all<{ seq: number }>(
+      `SELECT max(seq) seq FROM publication_event
+    WHERE page=? AND binding=? AND seq>? AND eventId IN (SELECT value FROM json_each(?)) GROUP BY eventId ORDER BY seq`,
+      [row.id, id.binding, id.visible, JSON.stringify(items.map((n) => n.id))]
+    )
+    .map((x) => x.seq);
+  const value = JSON.stringify(payload);
+  check(validSnapshot(payload, row.host) && Buffer.byteLength(value) <= 4194304, 503);
+  const started = store.now;
+  db.run('INSERT INTO projection_switch VALUES(?,?,?,?,?,?)', [
+    row.id,
+    id.binding,
+    row.version,
+    value,
+    JSON.stringify(sequences),
+    started,
+  ]);
+  return {
+    page: row.id,
+    binding: id.binding,
+    version: row.version,
+    payload: value,
+    sequences: JSON.stringify(sequences),
+    started,
+  };
+}
+function project(store: Store, dir: string, row: PageRecord, interrupted?: () => void) {
+  check(canonicalizeHostname(row.host) === row.host, 503);
+  const { db } = store;
+  const contract = db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [row.owner, row.domain]);
   const path = dir + '/' + row.host + '.json',
     temp = path + '.tmp';
+  if (!authorized(store, row) || !contract || contract.until <= store.now) {
+    rmSync(path, { force: true });
+    db.transaction(() => {
+      db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
+      db.run('UPDATE pages SET dirty=0,verified=0 WHERE id=?', [row.id]);
+    });
+    return true;
+  }
+  const entry = db.transaction(() => prepare(store, row, contract));
   try {
-    writeFileSync(temp, JSON.stringify(payload), { mode: 0o600, flag: 'wx', flush: true });
-    chmodSync(temp, 0o640);
-    renameSync(temp, path);
-    store.db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=?', [row.id, row.version]);
+    const digest = sha256Hex(entry.payload);
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== entry.payload) {
+      writeFileSync(temp, entry.payload, { mode: 0o600, flag: 'wx', flush: true });
+      chmodSync(temp, 0o640);
+      entry.started = store.now;
+      db.run('UPDATE projection_switch SET started=? WHERE page=?', [entry.started, row.id]);
+      renameSync(temp, path);
+      const fd = openSync(dir, 'r');
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      interrupted?.();
+    }
+    db.transaction(() => {
+      const value = readFileSync(path, 'utf8');
+      const snapshot = JSON.parse(value) as Snapshot;
+      check(value === entry.payload && validSnapshot(snapshot, row.host) && snapshot.expires > store.now, 503);
+      check(identity(store, row.id).binding === entry.binding, 503);
+      const sequences = JSON.parse(entry.sequences) as number[];
+      for (const seq of sequences)
+        db.run('INSERT INTO publication_receipt VALUES(?,?,?,?)', [row.id, seq, entry.started, digest]);
+      if (sequences.length) {
+        // Resolve every gap within this switch, including revisions outside the reader's bounded history.
+        db.run(
+          `INSERT INTO publication_skip SELECT e.page,e.seq,'superseded',? FROM publication_event e JOIN page_identity i USING(page)
+          WHERE e.page=? AND e.seq>i.visible AND e.seq<=? AND NOT EXISTS(SELECT 1 FROM publication_receipt r WHERE r.page=e.page AND r.seq=e.seq)`,
+          [entry.started, row.id, sequences.at(-1)!]
+        );
+        db.run('UPDATE page_identity SET visible=max(visible,?) WHERE page=?', [sequences.at(-1)!, row.id]);
+      }
+      check(
+        db.run('DELETE FROM projection_switch WHERE page=? AND binding=? AND version=?', [
+          row.id,
+          entry.binding,
+          entry.version,
+        ]).changes,
+        503
+      );
+      if (snapshot.subscribe === available(store) && snapshot.expires === Math.min(contract.until, row.verified + day))
+        db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
+          row.id,
+          entry.version,
+          row.verified,
+        ]);
+    });
   } finally {
     rmSync(temp, { force: true });
   }

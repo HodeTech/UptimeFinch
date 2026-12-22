@@ -1,12 +1,18 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Hono } from 'hono';
 
 // Only the branded portal entry points use these files. The independent public reader needs none of them.
 const packaged = import.meta.packagedPortal === true;
 const resources = {
+  'setup.js': ['./setup.js', 'text/javascript; charset=utf-8'],
+  'workspace.css': ['./workspace.css', 'text/css; charset=utf-8'],
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],
   'symbol.svg': ['../../website/assets/brand/uptimefinch-symbol-full.svg', 'image/svg+xml'],
+  'return.webp': ['../../website/assets/return.webp', 'image/webp'],
+  'in-flight.webp': ['../../website/assets/in-flight.webp', 'image/webp'],
+  'refuge.webp': ['../../website/assets/refuge.webp', 'image/webp'],
   'ridge.webp': ['../../website/assets/alpine-finch.webp', 'image/webp'],
   'dm-sans.woff2': ['../../website/assets/fonts/dm-sans-latin-normal.woff2', 'font/woff2'],
   'dm-sans-ext.woff2': ['../../website/assets/fonts/dm-sans-latin-ext-normal.woff2', 'font/woff2'],
@@ -32,19 +38,24 @@ export function mountPortalAssets(app: Hono) {
     : portalFiles();
   for (const [name, [, type]] of Object.entries(resources)) {
     const bytes = Buffer.from(files![name]!, 'base64');
-    app.get(
-      '/ui/' + name,
-      () =>
-        new Response(bytes, {
-          headers: {
-            'Content-Type': type,
-            'Cache-Control': 'private, no-cache',
-            'Content-Security-Policy': "default-src 'none';frame-ancestors 'none';base-uri 'none'",
-            'Referrer-Policy': 'no-referrer',
-            'X-Content-Type-Options': 'nosniff',
-            'Cross-Origin-Resource-Policy': 'same-origin',
-          },
-        })
-    );
+    const etag = '"' + createHash('sha256').update(bytes).digest('hex') + '"';
+    app.get('/ui/' + name, (c) => {
+      const unchanged = c.req
+        .header('if-none-match')
+        ?.split(',')
+        .some((tag) => tag.trim().replace(/^W\//u, '') === etag || tag.trim() === '*');
+      return new Response(unchanged ? null : bytes, {
+        status: unchanged ? 304 : 200,
+        headers: {
+          ETag: etag,
+          'Content-Type': type,
+          'Cache-Control': 'private, no-cache',
+          'Content-Security-Policy': "default-src 'none';frame-ancestors 'none';base-uri 'none'",
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+        },
+      });
+    });
   }
 }

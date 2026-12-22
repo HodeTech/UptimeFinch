@@ -161,14 +161,18 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
             -- "uf-deploy@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/production.tar"
-          for path in uptimefinch.com/ management.uptimefinch.com/signin; do
+          for path in subscribe.uptimefinch.com/subscriber.css uptimefinch.com/ management.uptimefinch.com/signin; do
             status=$(curl -qfsS --max-time 15 --retry 2 "https://$path" -D "$dir/headers" -o "$dir/page" -w '%{http_code}')
             [[ $status == 200 ]]
             if [[ $path == uptimefinch.com/ ]]; then
               grep -Fq "name=\"release\" content=\"$GITHUB_SHA\"" "$dir/page"
             else
               grep -Eiq "^X-UptimeFinch-Revision: ${GITHUB_SHA}[[:space:]]*$" "$dir/headers"
-              grep -q '/access?' "$dir/page"
+              if [[ $path == subscribe.* ]]; then
+                grep -q 'fieldset' "$dir/page"
+              else
+                grep -q '/access?' "$dir/page"
+              fi
             fi
           done
           if curl -qsS --http1.1 --max-time 15 --tlsv1.3 https://admin.uptimefinch.com/signin -o "$dir/admin" 2>"$dir/denied"; then exit 1; fi

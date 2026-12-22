@@ -45,6 +45,7 @@ uptimefinch.com {
 }
 admin.uptimefinch.com {
 	import uf_guard
+	log_skip
 	tls {
 		client_auth {
 			mode require_and_verify
@@ -63,6 +64,35 @@ management.uptimefinch.com {
 	import uf_guard
 	header X-Robots-Tag "noindex, nofollow"
 	import uf_portal
+}
+subscribe.uptimefinch.com {
+	import uf_guard
+	log_skip
+	header X-Robots-Tag "noindex, nofollow"
+	handle /return/* {
+		reverse_proxy unix//run/uf-reader/public.sock {
+			header_up Host {host}
+			header_up X-Real-IP {http.request.remote.host}
+			header_up -Cookie
+			header_up -X-UF-Client
+		}
+	}
+	@removal path /unsubscribe /deletion /removed /subscriber.css
+	handle @removal {
+		reverse_proxy unix//run/uf-withdrawal/removal.sock unix//run/uf-writer/subscriptions.sock {
+			lb_policy first
+			lb_try_duration 2s
+			fail_duration 3s
+			import uf_writer_headers
+			header_up -X-UF-Client
+		}
+	}
+	handle {
+		reverse_proxy unix//run/uf-writer/subscriptions.sock {
+			import uf_writer_headers
+			header_up -X-UF-Client
+		}
+	}
 }
 (uf_status) {
 	import uf_guard

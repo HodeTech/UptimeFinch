@@ -111,7 +111,7 @@ UptimeFinch maintains this contract with product producer review. Freeze example
 
 ## PR 1 compatibility review · 2026-12-20 UTC
 
-Local synthetic review for [ST-02 through ST-04](../roadmap/tasks.md). The wire schema remains the v1.0 draft. M1 units, producer mappings, event identities and raw thresholds are unchanged. The [evidence tests](../../tests/evidence-review.test.ts) and [editorial tests](../../tests/editorial-review.test.ts) exercise the corrected behavior. The previous outcomes are from the review of `7ac9044`.
+Local synthetic review for [ST-02 through ST-04](../evidence/pilot-register.md). The wire schema remains the v1.0 draft. M1 units, producer mappings, event identities and raw thresholds are unchanged. The [evidence tests](../../tests/evidence-review.test.ts) and [editorial tests](../../tests/editorial-review.test.ts) exercise the corrected behavior. The previous outcomes are from the review of `7ac9044`.
 
 | Input | Reviewed behavior | Corrected local behavior |
 | --- | --- | --- |

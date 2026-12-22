@@ -1,15 +1,22 @@
+import { subscribe, origin as subscriberOrigin } from '../src/release/subscribers/routes.ts';
+import { Journal, reconcile } from '../src/release/subscribers/journal.ts';
+import { runDelivery } from '../src/release/subscribers/worker.ts';
+import { Telemetry } from '../src/release/telemetry.ts';
+import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
-import { reader } from '../src/release/public.ts';
-import { chromium } from 'playwright-core';
+import { reader, renderSnapshot, type Kind } from '../src/release/public.ts';
+import { chromium, type Browser } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { portals } from '../src/release/app.ts';
 import { Store, origins, type Surface } from '../src/release/core.ts';
-import { randomToken, generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
+import { randomToken, generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { deliver } from '../src/release/mail.ts';
 
+const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome';
+accessSync(executablePath, constants.X_OK);
 const staff = {
   email: 'alice@example.test',
   name: 'Alice',
@@ -27,15 +34,32 @@ const store = new Store(':memory:', {
     { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
   ],
 });
+const monitor = new Telemetry('synthetic');
+const apps = portals(store, monitor);
+const journal = new Journal(':memory:', store.clock, true);
+store.config.subscribers = {
+  mode: 'qualification',
+  key: randomToken(),
+  callback: randomToken(),
+  from: 'mail@alerts.uptimefinch.com',
+  recipients: [sha256Hex('follower@example.invalid')],
+  account: 'controlled',
+  region: 'eu',
+  daily: 100,
+  rate: 5,
+};
+assert.ok(reconcile(store, journal));
+const visitor = subscribe(store, journal);
+const files = readdirSync('artifacts/release-site').filter((name) => name.endsWith('.html'));
 const dir = mkdtempSync(tmpdir() + '/uf-ui-');
-const status = reader(dir, store.clock, store.config.hosts);
-const apps = portals(store);
-const browser = await chromium.launch({
-  executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
-  headless: true,
-  args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
-});
+let browser: Browser | undefined;
 try {
+  const status = reader(dir, store.clock, store.config.hosts);
+  browser = await chromium.launch({
+    executablePath,
+    headless: true,
+    args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-component-update'],
+  });
   const page = await browser.newPage({ viewport: { width: 375, height: 820 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(4500);
   const bad: (number | string)[] = [];
@@ -53,19 +77,17 @@ try {
         body: await response.text(),
       });
     }
-    if (!surface) {
+    if (!surface && u.origin !== subscriberOrigin) {
       bad.push(u.origin);
       return route.abort();
     }
     if (
       surface === 'site' &&
-      /^\/(contact(?:-team)?\.html|pricing\.html|(?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(
-        u.pathname
-      )
+      (files.includes(u.pathname.slice(1)) || /^\/((?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname))
     ) {
       return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
     }
-    const res = await apps[surface].request(u.href, {
+    const res = await (surface ? apps[surface] : visitor).request(u.href, {
       method: req.method(),
       headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
       body: req.postData(),
@@ -97,15 +119,45 @@ try {
         ))
     );
   };
+  const capture = async (name: string) => {
+    if (process.env.UF_UI_CAPTURE !== '1') return;
+    const previous = page.viewportSize()!;
+    for (const width of [1360, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await layout();
+      const height = await page.evaluate<number>('Math.max(900, document.documentElement.scrollHeight)');
+      await page.setViewportSize({ width, height });
+      await page.evaluate(`document.fonts.ready.then(() => {
+        window.scrollTo({top:0,behavior:"instant"});
+        return new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      })`);
+      await page.screenshot({
+        path: 'artifacts/ux-check/' + name + '-' + width + '.jpg',
+        quality: 88,
+        mask: [page.locator('.dns-line:first-of-type code:last-child').last()],
+        maskColor: '#dde6de',
+      });
+    }
+    await page.setViewportSize(previous);
+  };
   let scans = 0;
   const accessibility = async () => {
+    // Text resizing can trigger font reflow and short CSS transitions.
+    // Let the browser paint the final frame before sampling contrast.
+    await page.evaluate(`(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.getAnimations()
+        .filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime <= 1000)
+        .map(a => a.finished.catch(() => undefined)));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
     await page.evaluate(axe.source);
     const violations = await page.evaluate(async () => {
       const api = (globalThis as unknown as { axe: typeof axe }).axe;
       const result = await api.run({
         runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
       });
-      return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)]);
+      return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => [node.target, node.failureSummary])]);
     });
     assert.deepEqual(violations, [], new URL(page.url()).pathname + ' ' + JSON.stringify(violations));
     scans++;
@@ -126,6 +178,35 @@ try {
     assert.deepEqual(bad, []);
     await layout();
   };
+  const originalViewport = page.viewportSize()!;
+  assert.equal(files.length, 18); // Six destinations and three invitation variants per locale.
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
+    for (const file of files) {
+      await page.goto(origins.site + '/' + file);
+      if (file === 'index.html' || file === 'tr.html') {
+        const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
+        const downloads = await page.evaluate<string[]>(
+          "performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\\.webp$/.test(name))"
+        );
+        assert.deepEqual(downloads, [origins.site + '/assets/' + image]);
+      }
+      await layout();
+      await page.evaluate("document.documentElement.style.fontSize = '200%'");
+      assert.equal(await page.evaluate('getComputedStyle(document.documentElement).fontSize'), '32px');
+      await layout();
+      if (width === 320) await accessibility();
+      await page.locator('.language summary').click();
+      await layout();
+      for (const locale of ['en', 'tr']) {
+        const bounds = await page.locator('.language a[lang=' + locale + ']').boundingBox();
+        assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, file + ' language menu');
+      }
+    }
+  }
+  console.log(files.length + ' static pages passed at 100% and 200% text, 320px and 1280px.');
+  await page.setViewportSize(originalViewport);
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setScriptExecutionDisabled', { value: true });
   await page.goto(origins.site + '/pricing.html');
@@ -135,19 +216,103 @@ try {
   assert.equal(await page.inputValue('[name=subject]'), 'plans');
   await client.send('Emulation.setScriptExecutionDisabled', { value: false });
   await client.detach();
+  for (const file of ['tr', 'neden', 'pricing', 'fiyatlar', 'sss', 'iletisim', 'marka']) {
+    await page.goto(origins.site + '/' + file + '.html');
+    await layout();
+    await capture('site-' + file);
+    if (file === 'tr') {
+      await page.emulateMedia({ forcedColors: 'active' });
+      const calendar = page.getByRole('list', { name: '30 günlük duyuru takvimi' });
+      assert.equal(await calendar.getByRole('listitem').count(), 30);
+      for (const [index, label] of ['Bakım', 'Olay', 'Olay'].entries()) {
+        await page.locator('.scenarios button').nth(index).click();
+        if (index === 1) assert.match(await page.innerText('.reports'), /Kısmi aksama/u);
+        const last = calendar.getByRole('listitem').last();
+        assert.equal(await last.getAttribute('title'), '12 Haz 2026 · ' + label);
+        assert.equal(await last.textContent(), '12 Haz 2026 · ' + label);
+      }
+      await layout();
+      await page.emulateMedia({ forcedColors: 'none' });
+    }
+    if (file === 'fiyatlar') {
+      await accessibility();
+      assert.equal(await page.locator('#compare table thead th').count(), 4);
+      for (const [value, expected] of [
+        ['1', 'launch'],
+        ['2', 'team'],
+        ['4', 'scale'],
+        ['11', 'custom'],
+      ] as const) {
+        await page.fill('#estimate [name=pages]', value);
+        const href = await page.getAttribute('.suggestion a.button', 'href');
+        assert.ok(href?.includes(expected));
+        assert.equal(await page.isVisible('.suggestion .invited'), expected !== 'custom');
+        if (expected !== 'custom')
+          assert.ok((await page.getAttribute('.suggestion .invited', 'href'))?.includes('plan=' + expected));
+      }
+      await page.fill('#estimate [name=pages]', '4');
+      const english = await page.locator('.language a[href*="pricing.html"]').first().getAttribute('href');
+      await page.goto(new URL(english!, page.url()).href);
+      assert.equal(await page.inputValue('#estimate [name=pages]'), '4');
+      assert.match((await page.getAttribute('.suggestion .invited', 'href')) ?? '', /plan=scale/u);
+      await page.click('#estimate .reset');
+      await page.locator('.suggestion a.button[href*="launch"]').waitFor();
+      await page.reload();
+      assert.equal(await page.inputValue('#estimate [name=pages]'), '1');
+      assert.equal(await page.locator('#estimate [name=hosts]').count(), 0);
+      await page.goto(origins.site + '/fiyatlar.html');
+      await page.fill('#estimate [name=components]', '0');
+      assert.equal(await page.getAttribute('#estimate [name=components]', 'aria-describedby'), 'estimate-error');
+      assert.match(await page.innerText('#estimate-error'), /en az 1/u);
+      await page.fill('#estimate [name=pages]', '0');
+      assert.equal(await page.locator('.suggestion a:visible').count(), 0);
+      await page.click('#estimate .reset');
+      await page.locator('.suggestion a.button[href*="launch"]').waitFor();
+    }
+    if (file === 'sss') {
+      await page.fill('.lookup input', 'CNAME');
+      assert.equal(await page.locator('.answers details:visible').count(), 1);
+    }
+  }
   await page.goto(origins.site + '/contact.html');
   await page.fill('[name=email]', 'customer@example.test');
   await page.fill('[name=message]', 'A question about prices');
   await page.selectOption('[name=subject]', 'plans');
   await submit('/contact');
   assert.equal(await page.innerText('h1'), 'Message received');
+  await page.goto(origins.management + '/signin?lang=tr');
+  await capture('signin');
+  await accessibility();
   for (const person of [undefined, staff, second]) {
     const admin = !!person,
       portal = admin ? 'admin' : 'management';
     await page.goto(origins[portal] + (admin ? '/signin' : '/signup'));
     if (!admin) {
       await layout();
-      await page.click('a[href^="/signup?plan=team"]');
+      await page.goto(origins.management + '/signup?lang=tr');
+      await capture('plans');
+      await page.goto(origins.management + '/signup');
+      for (const index of [0, 2, 1]) {
+        await page.locator('.offer summary').nth(index).click();
+        assert.equal(await page.locator('.offer[open]').count(), 1);
+        assert.notEqual(await page.locator('.offer').nth(index).getAttribute('open'), null);
+      }
+      await page.goto(origins.site + '/fiyatlar.html');
+      await page.click('#scale .invited');
+      assert.equal(await page.inputValue('[name=intent]'), 'scale');
+      await page.click('a[href^="/signup?plan=scale"]');
+      assert.equal(await page.inputValue('[name=plan]'), 'scale');
+      await page.click('a[href^="/signup?compare="]');
+      assert.match(await page.innerText('.offer[open] summary'), /Scale/u);
+      await page.click('.offer[open] a[href^="/signin?plan=scale"]');
+      assert.equal(await page.inputValue('[name=intent]'), 'scale');
+      await page.click('a[href^="/signup?plan=scale"]');
+      await page.click('[hreflang=en]');
+    }
+    if (person === staff) {
+      await page.goto(origins.admin + '/signin?lang=tr');
+      await capture('admin');
+      await page.goto(origins.admin + '/signin');
     }
     await page.fill('[name=email]', admin ? person.email : 'customer@example.test');
     await submit('/access');
@@ -164,15 +329,56 @@ try {
     }
     await page.fill('[name=code]', code);
     await submit('/verify');
+    assert.equal(await page.locator('[role=img] svg').count(), admin ? 0 : 1);
+    if (admin) {
+      assert.ok(!(await page.content()).includes(person.factor));
+      if (person === staff) await capture('staff-code');
+    }
     const key = admin ? person.factor : await page.locator('code').textContent();
     assert.match(key ?? '', /^[A-Z2-7]{32}$/u);
     await page.fill('[name=code]', totpCode(key!, store.now));
     await submit('/verify');
-    await page.click(admin ? 'a[href^="/inbox"]' : 'a[href^="/help"]');
+    await capture(admin ? 'operations' : 'overview');
+    await layout();
+    await accessibility();
+    await page.click(admin ? '.primary-nav a[href^="/inbox"]' : '.primary-nav a[href^="/help"]');
     await layout();
     await accessibility();
     if (!admin) {
+      await capture('guide');
+      await page.fill('[type=search]', 'hizmetleri');
+      await page.click('form[action="/help"] button');
+      await page.waitForURL('**/help?lang=tr&q=*');
+      assert.match(await page.innerText('.chapter'), /Hizmetleri belirleme/u);
+      await page.click('a[hreflang=en]');
+      await page.waitForURL('**/help?lang=en&topic=services&q=hizmetleri');
+      assert.equal(await page.inputValue('[type=search]'), 'hizmetleri');
+      await page.getByRole('link', { name: 'Clear search' }).click();
+      assert.equal(new URL(page.url()).searchParams.get('topic'), 'services');
+      assert.equal(await page.inputValue('[type=search]'), '');
+      assert.match(await page.innerText('.chapter'), /Choosing services/u);
+      await page.click('.primary-nav a[href^="/?"]');
+      await page.click('main a[href^="/setup"]');
+      assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
       await page.goto(origins.management + '/setup?lang=tr');
+      assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
+      const fallback = await page.context().newCDPSession(page);
+      await fallback.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await page.reload();
+      assert.ok(await page.locator('main [name=services]').isVisible());
+      assert.ok(await page.locator('[value=preview]').isVisible());
+      await page.fill('main [name=title]', 'Native draft');
+      await Promise.all([page.waitForNavigation(), page.locator('form:has(.editor) .native-language button').click()]);
+      assert.equal(await page.inputValue('main [name=title]'), 'Native draft');
+      assert.equal(await page.getAttribute('html', 'lang'), 'en');
+      await fallback.send('Emulation.setScriptExecutionDisabled', { value: false });
+      await fallback.detach();
+      await page.goto(origins.management + '/setup?lang=tr');
+      await submit('/setup?lang=en', 'translate');
+      await submit('/setup?lang=tr', 'translate');
+      assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
+      await capture('wizard');
+      await accessibility();
       await layout();
       await page.locator('details summary').first().click();
       const json = await page.locator('details pre').first().innerText();
@@ -190,68 +396,256 @@ try {
         assert.deepEqual(JSON.parse(await page.locator('main [name=document]').inputValue()), JSON.parse(json));
       }
       await submit('/setup', 'edit');
-      await page.fill('[name=title]', 'Acme');
-      await page.fill('[name=host]', 'status.example.com');
-      await page.check('[name=show_de]');
+      await page.fill('main [name=title]', 'Acme');
+      await page.fill('main [name=host]', 'status.example.com');
+      await page.click('[data-next]');
+      const languageOptions = () => page.locator('select[name=primary] option').allTextContents();
+      assert.deepEqual(await languageOptions(), ['Türkçe']);
+      await page.check('main [name=show_de]');
+      assert.deepEqual(await languageOptions(), ['Türkçe', 'Deutsch']);
+      await page.selectOption('main [name=primary]', 'de');
+      await page.uncheck('main [name=show_de]');
+      assert.equal(await page.inputValue('main [name=primary]'), 'tr');
+      await page.uncheck('main [name=show_tr]');
+      await page.click('[data-next]');
+      assert.ok(await page.isDisabled('main [name=primary]'));
+      assert.ok(await page.isVisible('#field-error'));
+      assert.equal(await page.innerText('#field-error'), 'En az bir dil seçin.');
+      await page.check('main [name=show_tr]');
+      assert.ok(await page.isHidden('#field-error'));
+      await page.check('main [name=show_de]');
+      await capture('languages');
+      await accessibility();
+      await page.click('[data-next]');
+      await page.fill('main [name=services]', 'Web\tApp');
+      assert.equal(await page.locator('main [name=services]:invalid').count(), 1);
+      await page.fill('main [name=services]', 'Web');
+      await page.click('[data-example="API"]');
+      assert.ok(await page.isDisabled('[data-example="API"]'));
+      await page.click('[data-back]');
+      assert.deepEqual(await languageOptions(), ['Türkçe', 'Deutsch']);
+      await page.click('[data-next]');
+      for (const locale of ['en', 'tr']) {
+        await submit('/setup?lang=' + locale, 'translate');
+        assert.ok(await page.isVisible('main [name=services]'));
+        assert.equal(await page.inputValue('main [name=services]'), 'Web\nAPI');
+        assert.equal(await page.inputValue('main [name=title]'), 'Acme');
+        assert.deepEqual(await languageOptions(), ['Türkçe', 'Deutsch']);
+      }
+      await capture('services');
+      await accessibility();
       await submit('/setup', 'preview');
+      await capture('preview');
       await submit('/setup', 'submit');
       assert.match(await page.innerText('h1'), /İncelemede/u);
+      await accessibility();
     } else {
-      await page.goto(origins.admin + '/reviews?lang=tr');
+      await capture('inbox');
+      await page.click('.request a[href^="/inbox?id="]');
+      await capture('ticket');
+      await accessibility();
+      if (person === staff) {
+        await submit('/inbox', 'claim');
+        await capture('assigned');
+        await submit('/inbox', 'waiting');
+        await submit('/inbox', 'closed');
+        await page.click('.primary-nav a[href^="/inbox"]');
+        await page.click('main a[href^="/inbox?closed=1"]');
+        await capture('closed');
+        await page.click('.request a');
+        await submit('/inbox', 'working');
+      }
+      await page.click('.primary-nav a[href^="/reviews"]');
+      await accessibility();
+      if (person === staff) await capture('reviews');
       await page.click('a[href^="/reviews?id="]');
+      await accessibility();
+      await capture(person === staff ? 'review' : 'approval');
+      if (person === staff) {
+        await submit('/reviews', 'check');
+        assert.match(await page.innerText('h1'), /Sahiplik doğrulandı/u);
+        await page.click('main a[href^="/reviews?id="]');
+      }
       await submit('/reviews', 'approve');
       if (person === staff) {
+        assert.equal(await page.locator('button[value=approve]').count(), 0);
         await submit('/logout');
         continue;
       }
-      for (const route of ['/customers', '/promotions']) {
+      monitor.sample(gauges(store));
+      for (const route of ['/customers', '/promotions', '/diagnostics']) {
         await page.goto(origins.admin + route + '?lang=tr');
         if (route === '/promotions') await page.locator('summary').first().click();
+        await capture(route.slice(1));
         await layout();
+        await accessibility();
       }
       await submit('/logout');
       await page.goto(origins.management + '/?lang=tr');
+      await capture('returning');
       await page.click('a[href^="/page?id="]');
-      await page.fill('[name=text_tr]', 'Bakım');
-      await page.fill('[name=text_de]', 'Wartung');
+      await capture('workspace');
+      await accessibility();
+      await page.fill(
+        '[name=text_tr]',
+        'Dosya yükleme normalden uzun sürüyor. Mevcut dosyalarınızı açabilir ve paylaşabilirsiniz.'
+      );
+      await page.fill(
+        '[name=text_de]',
+        'Datei-Uploads dauern länger als üblich. Bestehende Dateien können geöffnet und geteilt werden.'
+      );
       await submit('/manage', 'publish');
+      await capture('published');
       await page.locator('section:has(button[value=correct]) summary').first().click();
       const correction = page.locator('form:has(button[value=correct])');
       await correction.locator('summary').click();
-      await correction.locator('[name=text_es]').fill('Mantenimiento');
-      await correction.locator('[name=text_en]').fill('Maintenance window');
-      await correction.locator('[name=text_fr]').fill('Entretien');
+      await correction
+        .locator('[name=text_es]')
+        .fill('La carga de archivos tarda más de lo habitual. Puede abrir y compartir archivos existentes.');
+      await correction
+        .locator('[name=text_en]')
+        .fill('Uploads are slower than usual. You can still open and share existing files.');
+      await correction
+        .locator('[name=text_fr]')
+        .fill('Le transfert prend plus de temps que prévu. Vous pouvez ouvrir et partager les fichiers existants.');
       await submit('/manage', 'correct');
       for (const tab of ['design', 'team', 'term']) {
         await page.click('a[href*="tab=' + tab + '"]');
         await page.waitForURL((u) => u.searchParams.get('tab') === tab);
         await page.waitForLoadState('load');
+        await capture(tab);
+        await accessibility();
         if (tab === 'design') {
           for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
+          assert.equal(await page.locator('select[name=primary] option').count(), 5);
           await submit('/manage', 'settings');
         }
         await layout();
+        await accessibility();
       }
       await submit('/logout');
       assert.ok(publishOne(store, dir));
       await page.goto('https://status.example.com/?lang=es');
       await layout();
-      assert.match(await page.innerText('article'), /Mantenimiento/u);
+      await capture('public');
+      assert.match(await page.innerText('article'), /La carga de archivos/u);
       await accessibility();
       for (const [locale, label] of Object.entries({
-        de: 'Wartung',
-        en: 'Maintenance window',
-        fr: 'Entretien',
-        tr: 'Bakım',
+        de: 'Datei-Uploads dauern länger als üblich. Bestehende Dateien können geöffnet und geteilt werden.',
+        en: 'Uploads are slower than usual. You can still open and share existing files.',
+        fr: 'Le transfert prend plus de temps que prévu. Vous pouvez ouvrir et partager les fichiers existants.',
+        tr: 'Dosya yükleme',
       })) {
         await page.click('a[lang=' + locale + ']');
         assert.equal(await page.getAttribute('html', 'lang'), locale);
+        if (locale === 'tr') await capture('status');
         assert.ok((await page.innerText('article')).includes(label));
         await accessibility();
         await layout();
       }
     }
   }
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
+      await page.goto('https://status.example.com/?lang=' + code);
+      const subscribeLink = page.locator('a[href^="' + subscriberOrigin + '"]');
+      await subscribeLink.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForURL(subscriberOrigin + '/**');
+      assert.equal(await page.getAttribute('html', 'lang'), code);
+      if (width === 320 && code === 'de') {
+        await page.evaluate("document.documentElement.style.fontSize = '200%'");
+        await layout();
+      }
+      await page.check('[name=mode][value=selected]');
+      await page.check('[name=incident]');
+      await page.locator('[name=key]').first().check();
+      await layout();
+      await accessibility();
+    }
+  }
+  const visitorClient = await page.context().newCDPSession(page);
+  await visitorClient.send('Emulation.setScriptExecutionDisabled', { value: true });
+  await page.fill('[name=email]', 'follower@example.invalid');
+  await submit('/p/');
+  let proofUrl = '';
+  assert.equal(
+    await runDelivery(store, journal, async (mail) => {
+      proofUrl = mail.text.split('\n').find((x) => x.startsWith(subscriberOrigin + '/confirm'))!;
+      return { result: 'accepted', at: store.now, message: randomToken() };
+    }),
+    'submitted'
+  );
+  const visitMailLink = async (link: string) => {
+    await page.goto(link);
+    const clean = destination;
+    destination = '';
+    assert.ok(clean && !clean.includes('proof'));
+    await page.goto(clean);
+    await layout();
+  };
+  await visitMailLink(proofUrl);
+  await submit('/confirm');
+  assert.equal(new URL(page.url()).pathname, '/preferences');
+  await visitorClient.send('Emulation.setScriptExecutionDisabled', { value: false });
+  await accessibility();
+  await visitMailLink(
+    new URL((await page.locator('a[href^="/unsubscribe"]').getAttribute('href'))!, subscriberOrigin).href
+  );
+  await accessibility();
+  await submit('/unsubscribe');
+  assert.equal(store.db.all('SELECT * FROM destination').length, 0);
+  await visitorClient.detach();
+  await page.goto('https://status.example.com/?lang=tr');
+  // Exercise concurrent reports and expanded disclosures without adding data to a real site.
+  const reports: [number, string, Kind, string][] = [
+    [0, 'Web', 'notice', 'Yeni yardım merkezi kullanıma açıldı.'],
+    [
+      1,
+      'Dosya paylaşımı',
+      'incident',
+      'Bazı dosyaların önizlemesi gecikiyor. Dosyalarınızı indirmeye devam edebilirsiniz.',
+    ],
+    [1, 'Dosya paylaşımı', 'incident', 'Önizleme isteklerinde gecikme bildirildi.'],
+    [2, 'API', 'maintenance', 'Arama dizinini yeniliyoruz. Sonuçlar geç güncellenebilir.'],
+    [5, 'Web', 'resolved', 'Giriş ekranındaki gecikme giderildi.'],
+    [6, 'Web', 'incident', 'Bazı kullanıcılar oturum açarken bekliyor.'],
+    [13, 'Dosya paylaşımı', 'resolved', 'Bağlantıyla paylaşım tekrar kullanılabilir.'],
+    [14, 'Dosya paylaşımı', 'maintenance', 'Paylaşım altyapısı güncelleniyor.'],
+  ];
+  await page.setContent(
+    renderSnapshot(
+      {
+        title: 'Örnek Platform',
+        host: 'status.example.com',
+        color: 'forest',
+        languages: ['tr'],
+        primary: 'tr',
+        version: 1,
+        expires: Date.UTC(2027, 0, 1),
+        services: ['Web', 'API', 'Dosya paylaşımı', 'Mobil uygulama'],
+        items: reports.map(([days, service, kind, tr], index) => {
+          const at = Date.UTC(2026, 11, 21 - days, 11, 30);
+          return { id: reports.length - index, service, kind, at, edited: at, translations: { tr } };
+        }),
+      },
+      'tr'
+    )
+  );
+  await page.click('.additional summary');
+  await page.click('.calendar summary');
+  assert.match(await page.innerText('.summary'), /Dosya paylaşımı/u);
+  assert.equal(await page.locator('.days').count(), 3);
+  assert.match(await page.innerText('.additional a'), /API/u);
+  const links = page.locator('.calendar').first().locator('a');
+  assert.notEqual(await links.nth(0).innerText(), await links.nth(1).innerText());
+  await layout();
+  await accessibility();
+  await capture('history');
+  await links.nth(1).click();
+  assert.equal(new URL(page.url()).hash, '#n-6');
+  assert.match(await page.innerText('article:target'), /Önizleme isteklerinde/u);
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const path of [
@@ -271,7 +665,12 @@ try {
   console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {
-  await browser.close();
-  store.db.close();
-  rmSync(dir, { recursive: true, force: true });
+  try {
+    await browser?.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    journal.db.close();
+    monitor.close();
+    store.db.close();
+  }
 }
