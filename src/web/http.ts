@@ -66,6 +66,22 @@ async function staffError(c: Context, safe: AppError, workforce: boolean, staffO
     <a href="${home}" target="_blank" rel="noopener">${action} ↗</a>` }), safe.status as ContentfulStatusCode);
 }
 
+// The machine origin has no staff routes, HTML errors or browser sessions.
+export function configureMachineHttp(app: Hono) {
+  app.use('*', async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Referrer-Policy', 'no-referrer');
+    await next();
+  });
+  app.onError((error, c) => {
+    const safe = safeHttpError(error);
+    if (safe.retryAfterSeconds !== undefined) c.header('Retry-After', String(safe.retryAfterSeconds));
+    return c.json(errorResponseBody(safe), safe.status as ContentfulStatusCode);
+  });
+  app.notFound((c) => c.json(errorResponseBody(new AppError(404, 'missing', 'Unknown route')), 404));
+}
+
 export function configureHttp(app: Hono, staffOrigin?: string, workforce = false): void {
   app.use('*', async (c, next) => {
     await next();

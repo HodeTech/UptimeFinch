@@ -4,7 +4,7 @@ import { observedCutoff, revisedCutoff } from '../../domain/m1/slot.ts';
 import { MINUTE_MS } from '../../domain/time.ts';
 import { safeEqualText, sha256Hex } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
-import { configureHttp, readJson } from '../../web/http.ts';
+import { configureMachineHttp, readJson } from '../../web/http.ts';
 import type { Store } from '../core.ts';
 import { dirtySlot } from './evaluate.ts';
 import { active, audience } from './intake-grants.ts';
@@ -145,7 +145,7 @@ function audit(store: Store, grant: MachineGrant | undefined, action: string, co
 // The edge replaces both identity headers before forwarding to the socket.
 export function observations(store: Store): Hono {
   const app = new Hono();
-  configureHttp(app);
+  configureMachineHttp(app);
   app.post('/v1/observations', async (c) => {
     const host = (c.req.header('host') ?? new URL(c.req.url).host).toLowerCase();
     if (host !== audience && host !== audience + ':443') throw new AppError(404, 'missing', 'Invalid receiver');
