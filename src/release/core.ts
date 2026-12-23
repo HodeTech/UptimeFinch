@@ -1,3 +1,4 @@
+import { financeSchema } from './commerce/finance-schema.ts';
 import { commercialSchema } from './commerce/schema.ts';
 import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
@@ -268,6 +269,7 @@ export const migrationsForRelease = [
     sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema + enterpriseSchema,
   },
   { version: 15, name: 'commercial-agreements', sql: commercialSchema },
+  { version: 16, name: 'commercial-statements', sql: financeSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {

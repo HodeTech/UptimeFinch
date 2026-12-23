@@ -4,6 +4,8 @@ import { validateDecisions } from './operations/deadlines.ts';
 import { validateSupport } from './support/schema.ts';
 import { validateRestricted } from './restricted/schema.ts';
 import { validateMigration } from './migration/schema.ts';
+import { validateCosts } from './commerce/resources.ts';
+import { validateBook } from './commerce/book.ts';
 import { validateCommerce } from './commerce/schema.ts';
 import { validateTerms } from './operations/terms.ts';
 import { validateTeam } from './team/schema.ts';
@@ -106,7 +108,7 @@ try {
   const revision = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version;
   const legacy = revision === 12;
   const older = legacy || revision === 13;
-  const prefix = older || revision === 14;
+  const prefix = older || revision === 14 || revision === 15;
   const migrations = prefix ? migrationsForRelease.slice(0, Number(revision)) : migrationsForRelease;
   verifyMigrations(db, migrations, true);
   const reference = prefix ? new Database(':memory:', migrations, Date.now) : key.db;
@@ -115,7 +117,11 @@ try {
   } finally {
     if (prefix) reference.close();
   }
-  if (!prefix) validateCommerce(db);
+  if (!older && revision !== 14) validateCommerce(db);
+  if (!prefix) {
+    validateBook(db);
+    validateCosts(db);
+  }
   if (!older) {
     validateCustody(db);
     validateDecisions(db);

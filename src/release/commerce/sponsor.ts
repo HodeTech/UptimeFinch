@@ -1,3 +1,5 @@
+import { resourceCommand } from './resources.ts';
+import { review } from './statements.ts';
 import { quote } from './quotes.ts';
 import { estimate } from '../../domain/plans.ts';
 import { randomToken, safeEqualText } from '../../lib/crypto.ts';
@@ -198,6 +200,8 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
     check(store.continuity && !store.continuity.paused && !store.onHold(), 503);
     if (action === 'issue' || action === 'quote')
       check(safeEqualText(authorityStamp(store, actor, scope.row), field(f, 'authority')), 409);
+    if (action === 'review') return review(store, actor, scope, f);
+    if (action === 'cost' || action === 'request') return resourceCommand(store, actor, scope, f);
     if (action === 'quote' || action === 'agree') return quote(store, actor, scope, f);
     check(scope.row.plan === 'scale', 409);
     if (action === 'issue') return issue(store, actor, f, scope);

@@ -1,3 +1,4 @@
+import { type Fact, receive, reconcile, statement, validateBook } from '../src/release/commerce/book.ts';
 import { strict as assert } from 'node:assert';
 import test, { type TestContext } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -5,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANS, estimate } from '../src/domain/plans.ts';
 import { offerRevision } from '../src/release/admissions/entry.ts';
-import { day, minute } from '../src/release/core.ts';
+import { validateCosts } from '../src/release/commerce/resources.ts';
+import { day, minute, Store } from '../src/release/core.ts';
 import { renewalGap } from '../src/release/monitoring/sources-policy.ts';
 import { Continuity } from '../src/release/operations/continuity.ts';
 import { reminders } from '../src/release/operations/deadlines.ts';
@@ -243,4 +245,192 @@ test('finance form and issued code both expire on a change in delegated authorit
   const f = await preview(await issue(b), b, other);
   store.db.run('UPDATE account_state SET generation=generation+1 WHERE principal=?', [finance.principal]);
   assert.equal((await other.post('/billing', f)).status, 409);
+});
+
+async function agreement(t: TestContext) {
+  const env = await setup(t);
+  const { store, finance, owner, other, route } = env;
+  const { db, now } = store;
+  db.run(
+    `INSERT INTO team_request VALUES('billing',?,'',0,?,'session',?,'account','invite','["billing"]',NULL,1,1,?,0,'accepted',?)`,
+    [a, owner.principal, other.principal, now + day, now]
+  );
+  db.run("INSERT INTO team_grant VALUES(?,'',?,'billing',1,'billing')", [a, other.principal]);
+  const markup = await (await finance.get(route(a))).text();
+  const offer = {
+    domain: a,
+    operation: hidden(markup, 'operation'),
+    authority: hidden(markup, 'authority'),
+    action: 'quote',
+    version: '0',
+    cents: '5900',
+  };
+  assert.equal((await finance.post('/billing', offer)).status, 303);
+  const quote = hidden(await (await other.get(route(a))).text(), 'quote');
+  assert.equal((await other.post('/billing', { action: 'agree', domain: a, quote })).status, 303);
+  const event: Fact = {
+    environment: 'synthetic',
+    merchant: 'lab',
+    quote,
+    domain: a,
+    currency: 'USD',
+    start: now,
+    end: now + 30 * day,
+    version: 1,
+    id: 'event1',
+    movement: 'movement1',
+    kind: 'capture',
+    amount: 5900,
+  };
+  const fact = (version: number, kind: Fact['kind'], amount: number) => ({
+    ...event,
+    version,
+    kind,
+    amount,
+    id: 'event' + version,
+    movement: 'movement' + version,
+  });
+  return { ...env, event, fact };
+}
+test('receipt before application, ordering, duplicate movements, protected readback and restored mismatch', async (t) => {
+  const { store, event, fact, finance, other, owner, support } = await agreement(t);
+  const { db } = store;
+  assert.equal(receive(store, event), 'pending');
+  assert.equal(receive(store, fact(3, 'fee', 200)), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(receive(store, fact(2, 'refund', 1000)), 'pending');
+  assert.equal(receive(store, fact(4, 'deposit', 4600)), 'pending');
+  assert.equal(reconcile(store, event.quote), 3);
+  assert.equal(receive(store, event), 'duplicate');
+  assert.equal(receive(store, { ...event, id: 'retry' }), 'duplicate');
+  assert.equal(receive(store, { ...event, amount: 5300 }), 'review');
+  const row = statement(store, event.quote)!;
+  assert.equal(row.capture - row.refund - row.fee, 4700);
+  assert.equal(row.difference, 100);
+  assert.equal(row.version, 4);
+  assert.equal(row.state, 'mismatch');
+  const doc = '/billing/statement?domain=' + a + '&id=' + event.quote;
+  assert.equal((await other.get(doc)).status, 200);
+  assert.equal((await owner.get(doc)).status, 403);
+  assert.equal((await support.get(doc)).status, 403);
+  assert.equal((await finance.get(doc.replace(a, b))).status, 403);
+  assert.match(await (await finance.get('/billing?domain=' + a + '&filter=mismatch')).text(), /1\.00/);
+  assert.doesNotMatch(await (await other.get(doc)).text(), /supplier|deposit|mismatch|fee/i);
+  assert.equal(
+    db.get<{ until: number }>('SELECT until FROM platforms WHERE domain=?', [a])!.until,
+    store.now + 15 * day
+  );
+  validateBook(db.raw);
+  db.run('DELETE FROM team_grant WHERE domain=?', [a]);
+  assert.equal((await other.get(doc)).status, 403);
+});
+test('grace, recovery, bounded correction and denial without service side effects', async (t) => {
+  const { store, event, fact } = await agreement(t);
+  for (const invalid of [{ currency: 'EUR' }, { merchant: 'other' }, { version: 0 }, { domain: b }, { amount: 5899 }])
+    assert.equal(receive(store, { ...event, ...invalid }), 'review');
+  for (const [version, kind, amount] of [
+    [1, 'failed', 5900],
+    [2, 'capture', 5900],
+    [3, 'credit', 500],
+    [4, 'dispute', 1000],
+    [5, 'reversal', 1000],
+    [6, 'cancel', 0],
+  ] as const) {
+    assert.equal(receive(store, fact(version, kind, amount)), 'pending');
+    assert.equal(reconcile(store, event.quote), 1);
+  }
+  assert.equal(receive(store, fact(7, 'refund', 6000)), 'pending');
+  assert.equal(reconcile(store, event.quote), 0);
+  assert.equal(statement(store, event.quote)!.capture, 5900);
+  assert.equal(statement(store, event.quote)!.refund, 0);
+  assert.equal(statement(store, event.quote)!.credit, 500);
+  assert.equal(store.db.all('SELECT * FROM sponsorship').length, 0);
+  validateBook(store.db.raw);
+});
+
+function command(html: string, action: string) {
+  const tag = html.split('<form').find((x) => x.includes('value="' + action + '"'))!;
+  return { domain: a, action, stamp: hidden(tag, 'stamp'), request: hidden(tag, 'request') };
+}
+test('costs separate accepted and pending messages, are immutable and never reach management', async (t) => {
+  const { store, finance, owner, route, issue, preview } = await setup(t);
+  const { db, now } = store;
+  assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
+  for (const [id, at] of [
+    ['accepted', now],
+    ['held', null],
+  ] as const) {
+    db.run('INSERT INTO usage_entry VALUES(?,?,?,?,?,?)', [
+      id,
+      a,
+      new Date(now).toISOString().slice(0, 7),
+      now,
+      at,
+      at ? id : null,
+    ]);
+  }
+  const form = command(await (await finance.get(route(a))).text(), 'cost');
+  const f = { ...form, hosting: '3000', supplier: '15', staff: '2', support: '10', target: '20', storage: '5' };
+  assert.equal((await owner.post('/billing', f)).status, 403);
+  assert.equal((await finance.post('/billing', f)).status, 303);
+  assert.equal((await finance.post('/billing', f)).status, 303);
+  const reports = db.all<{ report: string }>('SELECT report FROM cost_record');
+  assert.equal(reports.length, 1);
+  const report = JSON.parse(reports[0]!.report);
+  assert.equal(report.total, 4215);
+  assert.equal(report.count.reserved, 1);
+  assert.equal(report.count.accepted, 1);
+  validateCosts(db.raw);
+  assert.match(await (await finance.get(route(a))).text(), /42\.15/);
+  assert.doesNotMatch(await (await owner.get(route(a))).text(), /42\.15|supplier/i);
+});
+test('change requests preserve service, record last usable date and reject stale state', async (t) => {
+  const { store, other, route, end } = await agreement(t);
+  const form = command(await (await other.get(route(a))).text(), 'request');
+  const f = { ...form, requested: 'team' };
+  assert.equal((await other.post('/billing', f)).status, 303);
+  assert.equal((await other.post('/billing', f)).status, 303);
+  assert.equal((await other.post('/billing', { ...f, requested: 'end' })).status, 409);
+  const cancel = command(await (await other.get(route(a))).text(), 'request');
+  assert.equal((await other.post('/billing', { ...cancel, requested: 'end' })).status, 303);
+  assert.equal(store.db.all('SELECT * FROM term_request').length, 2);
+  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms WHERE domain=?', [a])!.until, end);
+});
+test('isolated checkpoint reconciles a missing deposit, replays without duplication, rejects earlier restore', async (t) => {
+  const { store, finance, dir, event, fact } = await agreement(t);
+  const earlier = join(dir, 'prior.sqlite'),
+    snapshot = join(dir, 'recovery.sqlite');
+  store.db.run('VACUUM INTO ?', [earlier]);
+  for (const f of [event, fact(2, 'refund', 1000), fact(3, 'fee', 200), fact(4, 'deposit', 4600)]) receive(store, f);
+  assert.equal(reconcile(store, event.quote), 4);
+  const audit = { domain: a, quote: event.quote, action: 'review', version: '4', note: 'case-123' };
+  assert.equal((await finance.post('/billing', audit)).status, 303);
+  store.db.run('VACUUM INTO ?', [snapshot]);
+  const stale = new Store(earlier, store.config, store.clock);
+  assert.throws(() => new Continuity(stale, join(dir, 'customer.sqlite')));
+  stale.db.close();
+  const recovered = new Store(snapshot, store.config, store.clock);
+  const ledger = new Continuity(recovered, join(dir, 'customer.sqlite'));
+  t.after(() => {
+    ledger.db.close();
+    recovered.db.close();
+  });
+  assert.equal(receive(recovered, event), 'duplicate');
+  assert.equal(receive(recovered, fact(5, 'deposit', 100)), 'pending');
+  assert.equal(reconcile(recovered, event.quote), 1);
+  assert.equal(statement(recovered, event.quote)?.difference, 0);
+  assert.equal(reconcile(recovered, event.quote), 0);
+  assert.equal(recovered.db.all('SELECT * FROM finance_entry').length, 5);
+  validateBook(recovered.db.raw);
+});
+test('future periods, disabled source and retirement never create additional service', async (t) => {
+  const { store, event, advance } = await agreement(t);
+  const later = { ...event, start: event.start + day };
+  assert.equal(receive(store, later), 'pending');
+  assert.equal(reconcile(store, event.quote), 0);
+  advance(day);
+  store.db.run('UPDATE platform_term SET retired=? WHERE domain=?', [store.now, a]);
+  assert.equal(reconcile(store, event.quote), 0);
+  assert.equal(statement(store, event.quote), undefined);
+  assert.equal(store.db.all('SELECT * FROM sponsorship').length, 0);
 });

@@ -1,3 +1,5 @@
+import { history, receipt } from './statements.ts';
+import { resources } from './resources.ts';
 import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
@@ -91,6 +93,7 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
   result += '</section>';
   const stamp = finance ? authorityStamp(store, user, row) : '';
   result += quoteView(c, store, user, scope, stamp, draft);
+  result += resources(c, store, user, scope, draft) + history(c, store, user, scope);
   if (row.plan !== 'scale' || (!owner && !finance)) return result;
   result +=
     '<section><h2>' +
@@ -161,10 +164,21 @@ const fields: Record<string, string[]> = {
   accept: ['offer', 'at', 'stamp'],
   revoke: ['offer'],
   stop: ['offer'],
+  review: ['quote', 'version', 'note'],
+  cost: ['stamp', 'request', 'hosting', 'supplier', 'target', 'storage', 'staff', 'support'],
+  request: ['stamp', 'request', 'requested'],
 };
 export function billingRoutes(management: Hono, admin: Hono, store: Store) {
   for (const portal of ['admin', 'management'] as const) {
     const app = portal === 'admin' ? admin : management;
+    app.get('/billing/statement', (c) => {
+      const user = account(c, store, portal);
+      const detail = access(store, user, c.req.query('domain') ?? '');
+      const doc = receipt(store, detail, c.req.query('id') ?? '');
+      c.header('Content-Disposition', 'attachment; filename="statement.json"');
+      c.header('Cache-Control', 'private, no-store');
+      return c.json(doc);
+    });
     app.get(path, (c) => {
       const user = account(c, store, portal),
         tr = t(c),

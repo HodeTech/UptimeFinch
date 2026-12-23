@@ -38,7 +38,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements")]
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -67,6 +67,8 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 16:
+        required.update({"finance_event", "finance_entry", "finance_exception", "finance_review", "term_request", "cost_record"})
     if len(migrations) >= 15:
         required.update({"commercial_quote", "quote_acceptance", "quote_void", "sponsor_offer", "sponsorship", "sponsor_stop", "promotion_hold", "promotion_receipt"})
     if len(migrations) >= 14:

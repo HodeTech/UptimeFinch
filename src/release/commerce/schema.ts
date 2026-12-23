@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-function protect(table: string) {
+export function protect(table: string) {
   return `
  CREATE TRIGGER freeze_${table} BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable commercial record'); END;
  CREATE TRIGGER retain_${table} BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'Retained commercial record'); END;

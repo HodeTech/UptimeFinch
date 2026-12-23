@@ -46,6 +46,7 @@ const paths = new Set([
   '/team',
   '/portfolio',
   '/billing',
+  '/billing/statement',
   '/retirement',
   '/support',
   '/restricted',
