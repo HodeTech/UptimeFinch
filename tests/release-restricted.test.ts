@@ -14,7 +14,14 @@ import { registerPool } from '../src/release/operations/terms.ts';
 import { restrictedReader } from '../src/release/restricted/routes.ts';
 import { acs, origin, entity } from '../src/release/restricted/federation.ts';
 import type { Binding, Download, Member } from '../src/release/restricted/policy.ts';
-import { available, readContent, closeRestricted, saveContent } from '../src/release/restricted/storage.ts';
+import {
+  available,
+  readContent,
+  closeRestricted,
+  reconcileRestricted,
+  saveContent,
+  withdraw,
+} from '../src/release/restricted/storage.ts';
 import { validateRestricted } from '../src/release/restricted/schema.ts';
 
 function keys() {
@@ -319,6 +326,7 @@ test('custodian is limited to holding the binding, viewer and operator remain se
   assert.equal((await j.request('/hold/' + b.id, viewer.cookie, { csrf: viewer.csrf })).status, 403);
   const hold = await j.request('/hold/' + b.id, custodian.cookie, { csrf: custodian.csrf });
   assert.equal(hold.status, 303);
+  assert.throws(() => readContent(j.store, b));
   assert.match(hold.headers.get('set-cookie')!, /Max-Age=0/u);
   assert.equal(hold.headers.get('location'), '/withdrawn?lang=en');
   const landing = await j.request(hold.headers.get('location')!);
@@ -520,10 +528,12 @@ test('term, grant and session expiry, retirement, owner transfer and recovery cl
     validateRestricted(j.db.raw);
   }
 });
-test('An automatic ownership hold withdraws the private asset even if the writer transaction rolls back', async (t) => {
+test('A failed ownership hold quarantines the binding and preserves its private content', async (t) => {
   const j = await setup(t);
   const b = await j.approve(await j.propose());
-  assert.ok(readContent(j.store, b));
+  const content = readContent(j.store, b);
+  await j.grant(b);
+  const viewer = await j.login(b);
   assert.throws(
     () =>
       j.db.transaction(() => {
@@ -532,9 +542,52 @@ test('An automatic ownership hold withdraws the private asset even if the writer
       }),
     /rollback/u
   );
-  assert.ok(j.db.get("SELECT 1 FROM restricted_binding WHERE state='active'"));
-  assert.throws(() => readContent(j.store, b));
+  assert.ok(j.db.get("SELECT 1 FROM restricted_binding WHERE id=? AND state='held'", [b.id]));
+  validateRestricted(j.db.raw);
+  assert.deepEqual(readContent(j.store, b), content);
   assert.throws(() => available(j.store, 'binding', b.id));
+  assert.equal((await j.request('/page/' + b.id, viewer.cookie)).status, 403);
+  reconcileRestricted(j.store);
+  assert.ok(j.db.get("SELECT 1 FROM restricted_binding WHERE id=? AND state='held'", [b.id]));
+  assert.deepEqual(readContent(j.store, b), content);
+  validateRestricted(j.db.raw);
+});
+
+test('Startup quarantines withdrawn bindings, keeps their tombstones and leaves other content available', async (t) => {
+  const j = await setup(t);
+  const b = await j.approve(await j.propose());
+  const g = await j.grant(b);
+  await j.login(b);
+  await j.allow(b, g);
+  const pending = await j.propose();
+  // A stale platform copy can still refer to a binding whose content is already gone.
+  const dir = mkdtempSync(join(tmpdir(), 'uf-quarantine-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const seed = new Store(join(dir, 'seed.sqlite'), j.store.config, j.store.clock);
+  withdraw(seed, 'binding', b.id);
+  saveContent(seed, pending.id, readContent(j.store, pending));
+  closeRestricted(seed);
+  seed.db.close();
+  const file = join(dir, 'platform.sqlite');
+  j.db.run('VACUUM INTO ?', [file]);
+  const restored = new Store(file, j.store.config, j.store.clock);
+  const { db } = restored;
+  t.after(() => {
+    closeRestricted(restored);
+    db.close();
+  });
+  assert.ok(db.get("SELECT 1 FROM restricted_binding WHERE id=? AND state='active'", [b.id]));
+  for (let i = 0; i < 2; i++) {
+    reconcileRestricted(restored);
+    assert.ok(db.get("SELECT 1 FROM restricted_binding WHERE id=? AND state='held'", [b.id]));
+    assert.throws(() => available(restored, 'binding', b.id));
+    assert.throws(() => readContent(restored, b));
+    assert.ok(db.get('SELECT 1 FROM restricted_grant WHERE id=? AND revoked IS NOT NULL AND generation=2', [g.id]));
+    assert.equal(db.get('SELECT 1 FROM restricted_session WHERE member=?', [g.id]), undefined);
+    assert.equal(db.get('SELECT 1 FROM restricted_export WHERE member=?', [g.id]), undefined);
+    assert.ok(readContent(restored, pending));
+    validateRestricted(db.raw);
+  }
 });
 
 test('a stale writer snapshot cannot resurrect a redeemed export or revoked audience', async (t) => {

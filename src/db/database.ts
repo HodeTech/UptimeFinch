@@ -161,8 +161,20 @@ export class Database {
       } catch {
         // Preserve the original failure.
       }
-      interrupted?.(rolledBack);
-      if (rolledBack) for (const rebuild of this.recovery) rebuild();
+      try {
+        interrupted?.(rolledBack);
+      } catch {
+        // A failed witness write must not mask the transaction error or prevent repairs.
+      }
+      if (rolledBack) {
+        for (const rebuild of this.recovery) {
+          try {
+            rebuild();
+          } catch {
+            // Repairs are independent. Continue and report the original transaction error.
+          }
+        }
+      }
       throw error;
     } finally {
       this.recovery.clear();

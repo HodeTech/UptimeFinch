@@ -235,6 +235,7 @@ export function touch(store: Store, id: string, actor: Actor, action: string) {
 export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
 export function publishOne(store: Store, dir: string, interrupted?: () => void) {
+  if (store.continuity?.paused) return false;
   const row = store.db.get<PageRecord>(
     "SELECT * FROM pages WHERE dirty=1 AND state='active' AND retry<=? ORDER BY updated,id LIMIT 1",
     [store.now]

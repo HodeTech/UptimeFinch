@@ -229,8 +229,10 @@ export function restrictedReader(store: Store) {
   app.post('/hold/:id', async (c) => {
     const { b, g, s } = access(c, store, await body(c, 1024));
     check(g.role === 'custodian' && s.started + approvalWindow > store.now, 403);
-    hold(store, b.id);
-    store.event(g.id, 'restricted-hold', b.id);
+    store.db.transaction(() => {
+      hold(store, b.id);
+      store.event(g.id, 'restricted-hold', b.id);
+    });
     setCookie(c, cookie, '', { ...flags, maxAge: 0 });
     return c.redirect(url(c, '/withdrawn'), 303);
   });

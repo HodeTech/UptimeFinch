@@ -378,6 +378,43 @@ test('Checkpoint captures a consistent platform and both witnesses, and refuses 
   }
 });
 
+test('Rollback preserves the transaction error and repairs projections even if the witness and another repair fail', async (t) => {
+  const { store, db, dir, ledger } = await fixture(t);
+  assert.equal(publishOne(store, dir), true);
+  db.run('UPDATE pages SET retry=?', [store.now + day]);
+  ledger.db.exec("CREATE TRIGGER refuse_proof BEFORE INSERT ON aborted BEGIN SELECT RAISE(ABORT,'proof failed'); END");
+  let attempted = 0;
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        db.afterRollback(() => {
+          attempted++;
+          throw new Error('repair failed');
+        });
+        db.exec(`PRAGMA defer_foreign_keys=ON;
+          UPDATE account_state SET generation=generation+1;
+          UPDATE pages SET verified=0;
+          INSERT INTO team_scope VALUES ('missing',1)`);
+      }),
+    /FOREIGN KEY/u
+  );
+  assert.equal(ledger.paused, true);
+  assert.equal(attempted, 1);
+  assert.equal(existsSync(join(dir, host + '.json')), false);
+  assert.ok(db.get("SELECT 1 FROM pages WHERE id='ready' AND dirty=1 AND retry=0"));
+  const original = new Error('no confirmed rollback');
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        db.afterRollback(() => attempted++);
+        db.exec('ROLLBACK');
+        throw original;
+      }),
+    (error) => error === original
+  );
+  assert.equal(attempted, 1);
+});
+
 test('A lost local commit after the independent fence holds the writer for reconciliation', async (t) => {
   const { store, db, ledger, ledgerPath, dir } = await fixture(t);
   assert.throws(
@@ -390,6 +427,9 @@ test('A lost local commit after the independent fence holds the writer for recon
     /FOREIGN KEY/u
   );
   assert.equal(ledger.paused, true);
+  assert.equal(publishOne(store, dir), false);
+  assert.equal(existsSync(join(dir, host + '.json')), false);
+  assert.ok(db.get("SELECT 1 FROM pages WHERE id='ready' AND dirty=1 AND retry=0"));
   assert.throws(() => db.transaction(() => db.run('UPDATE account_state SET generation=generation+1')));
   assert.equal(term(store, domain).version, 1);
   const file = join(dir, 'rolled-back.sqlite');

@@ -80,10 +80,7 @@ export function withdrawalStamp(store: Store, seq: number, kind: string, ref: st
 }
 export function withdraw(store: Store, kind: Kind, id: string) {
   const db = storage(store, true);
-  db.transaction(() => {
-    db.run('INSERT OR IGNORE INTO withdrawn VALUES(?,?)', [kind, id]);
-    if (kind === 'binding') db.run('DELETE FROM asset WHERE binding=?', [id]);
-  });
+  const { changes } = db.run('INSERT OR IGNORE INTO withdrawn VALUES(?,?)', [kind, id]);
   if (store.continuity) {
     const row = db.get<{ seq: number; kind: string; ref: string }>(
       'SELECT rowid seq,kind,ref FROM withdrawn ORDER BY rowid DESC LIMIT 1'
@@ -93,12 +90,35 @@ export function withdraw(store: Store, kind: Kind, id: string) {
       [row.seq, withdrawalStamp(store, row.seq, row.kind, row.ref)]
     );
   }
+  return changes > 0;
 }
-// A quarantined platform copy never reactivates independent grants. Complete its missing tombstones at startup.
+
+function quarantine(store: Store, id: string) {
+  store.db.run("UPDATE restricted_binding SET state='held' WHERE id=? AND state<>'held'", [id]);
+}
+
+// A replayed tombstone closes access without deleting the evidence of an interrupted hold.
+export function withdrawBinding(store: Store, id: string) {
+  if (!withdraw(store, 'binding', id)) return;
+  store.db.afterRollback(() => quarantine(store, id));
+  store.db.afterCommit(() => {
+    if (store.db.get("SELECT 1 FROM restricted_binding WHERE id=? AND state='held'", [id]))
+      storage(store, true).run('DELETE FROM asset WHERE binding=?', [id]);
+  });
+}
+
+// Finish either side of an interrupted hold without ever undoing a durable withdrawal.
 export function reconcileRestricted(store: Store) {
   const db = storage(store, true);
+  const withdrawn = db.raw.prepare("SELECT 1 FROM withdrawn WHERE kind='binding' AND ref=?");
   for (const row of store.db.raw.prepare("SELECT id FROM restricted_binding WHERE state='held'").iterate()) {
-    if (!db.get("SELECT 1 FROM withdrawn WHERE kind='binding' AND ref=?", [row.id!]))
-      withdraw(store, 'binding', String(row.id));
+    if (!withdrawn.get(row.id!)) withdrawBinding(store, String(row.id));
   }
+  const stale = store.db
+    .all<{ id: string }>("SELECT id FROM restricted_binding WHERE state<>'held'")
+    .filter(({ id }) => withdrawn.get(id));
+  if (stale.length)
+    store.db.transaction(() => {
+      for (const { id } of stale) quarantine(store, id);
+    });
 }

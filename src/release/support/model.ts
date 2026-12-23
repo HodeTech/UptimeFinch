@@ -208,13 +208,16 @@ export function list(store: Store, user: Actor, f: Filter) {
   if (f.state && f.state !== 'escalated') params.push(f.state === 'overdue' ? store.now : f.state);
   params.push(Number(due), key!);
   const status = "CASE WHEN c.state='assigned' AND a.agent IS NULL THEN 'open' ELSE c.state END";
-  const rows = store.db.all<Summary>(
+  // Apply the same live authority as ticket() before filtering and taking the cursor page.
+  const rows = store.db.all<Summary & { assigneeEmail: string | null }>(
     `SELECT c.id,c.domain,c.opened,c.due,${status} state,c.category,c.locale,c.priority,
   c.publicVersion,c.resolved,c.closed,${staff ? 'c.version' : 'c.publicVersion'} version,
   ${staff ? 'a.agent' : 'NULL'} assignee, ${staff ? 'c.escalated' : 'NULL'} escalated,
+  ${staff ? '(SELECT email FROM principals WHERE id=a.agent)' : 'NULL'} assigneeEmail,
   ${staff ? 'NULL' : '(SELECT n.at FROM support_notice n WHERE n.ticket=c.id AND n.recipient=c.customer ORDER BY n.ordinal DESC LIMIT 1)'} notice
  FROM support_case c JOIN platforms p USING(domain) JOIN platform_term t USING(domain)
  LEFT JOIN support_assignment a ON a.ticket=c.id AND a.ended IS NULL AND a.expires>?
+  AND a.id=support_assignment_id(a.ticket,c.domain,c.category)
  WHERE c.archived IS NULL AND t.retired IS NULL AND ${filter}
   AND (c.page IS NULL OR EXISTS(SELECT 1 FROM page_identity i JOIN pages q ON q.id=i.page
     WHERE i.page=c.page AND i.binding=c.binding AND q.domain=c.domain AND q.state='active'))
@@ -224,18 +227,10 @@ export function list(store: Store, user: Actor, f: Filter) {
   AND (c.due,c.id)>(?,?) ORDER BY c.due,c.id LIMIT 26`,
     [store.now, ...params]
   );
-  // Directory changes can revoke an assignee between sweeps. Allow a
-  // replacement to claim access immediately without showing the old thread.
-  if (staff)
-    for (const row of rows) {
-      const current = row.assignee && agent(store, row);
-      if (current) row.assigneeName = store.person(current.email)?.name;
-      if (row.assignee && !current) {
-        row.assignee = null;
-        if (row.state === 'assigned') row.state = 'open';
-      }
-    }
-  return rows;
+  return rows.map(({ assigneeEmail, ...row }) => {
+    if (assigneeEmail) row.assigneeName = store.person(assigneeEmail)?.name;
+    return row;
+  });
 }
 
 export function transcript(store: Store, r: Ticket, user: Actor, after = 0, limit = 26) {

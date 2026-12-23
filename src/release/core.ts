@@ -3,8 +3,9 @@ import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
 import { migrationSchema } from './migration/schema.ts';
-import { withdraw as withdrawPrivate } from './restricted/storage.ts';
+import { withdrawBinding } from './restricted/storage.ts';
 import { restrictedSchema } from './restricted/schema.ts';
+import { agent as supportAgent, type Category } from './support/model.ts';
 import { supportSchema, cleanupSupport } from './support/schema.ts';
 import { portfolioSchema } from './operations/portfolio-schema.ts';
 import { termSchema } from './operations/schema.ts';
@@ -386,9 +387,12 @@ export class Store {
     });
     this.db.raw.function('withdraw_private', (id) => {
       check(typeof id === 'string', 503);
-      withdrawPrivate(this, 'binding', id);
+      withdrawBinding(this, id);
       return 1;
     });
+    this.db.raw.function('support_assignment_id', { directOnly: true }, (id, domain, category) =>
+      supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
+    );
     this.db.raw.function('writer_ms', () => this.now);
     this.db.exec(`
       CREATE TEMP TRIGGER private_hold BEFORE UPDATE OF state ON main.restricted_binding

@@ -282,7 +282,7 @@ test('The support form pairs each topic with an eligible scope and preserves dra
   assert.equal(db.all('SELECT 1 FROM support_case').length, 1);
 });
 test('Queue pages stay bounded across tied deadlines, filters and tenant boundaries', async (t) => {
-  const { db, store, customer, other, first } = await setup(t);
+  const { db, store, customer, other, first, second } = await setup(t);
   const ids = Array.from({ length: 2500 }, () => randomToken(18)).sort(compareIdentifiers);
   db.transaction(() => {
     const insert = db.raw
@@ -316,6 +316,38 @@ test('Queue pages stay bounded across tied deadlines, filters and tenant boundar
   assert.ok(next.includes(ids[25]!) && !next.includes('name="id" value="' + ids[24] + '"'));
   assert.ok(!(await (await other.get(path)).text()).includes(ids[0]!));
   assert.ok((await (await customer.get(path + '&reference=' + ids.at(-1))).text()).includes(ids.at(-1)!));
+  // Revoked agents occupy the entire first page in the unfiltered ordering.
+  db.transaction(() => {
+    for (const [index, id] of ids.slice(0, 55).entries()) {
+      db.run("UPDATE support_case SET state='assigned' WHERE id=?", [id]);
+      db.run(
+        `INSERT INTO support_assignment(ticket,agent,purpose,generation,started,expires)
+        SELECT ?,principal,'service',generation,?,? FROM account_state WHERE principal=?`,
+        [id, store.now, store.now + 30 * minute, index < 28 ? first.principal : second.principal]
+      );
+    }
+  });
+  store.config.staff[1]!.supportDomains = [];
+  for (const user of [second, customer]) {
+    const page = async (state: string, after = '') =>
+      (await user.get('/support?state=' + state + (after && '&after=' + (store.now - minute) + '.' + after))).text();
+    const open = await page('open');
+    assert.ok(open.includes(ids[0]!) && open.includes(ids[24]!) && !open.includes(ids[25]!));
+    const more = await page('open', ids[24]);
+    assert.ok(more.includes(ids[25]!) && !more.includes(ids[28]!) && more.includes(ids[55]!));
+    const assigned = await page('assigned');
+    assert.ok(!assigned.includes(ids[0]!) && assigned.includes(ids[28]!) && assigned.includes(ids[52]!));
+    const rest = await page('assigned', ids[52]);
+    assert.ok(rest.includes(ids[53]!) && rest.includes(ids[54]!) && !rest.includes(ids[55]!));
+  }
+  db.run('UPDATE support_assignment SET started=?,expires=? WHERE agent=?', [
+    store.now - 30 * minute,
+    store.now,
+    second.principal,
+  ]);
+  const filter = '&reference=' + ids[28];
+  assert.ok((await (await second.get('/support?state=open' + filter)).text()).includes('Take this case'));
+  assert.ok(!(await (await second.get('/support?state=assigned' + filter)).text()).includes('Assigned to'));
   t.diagnostic(
     '2,500 synthetic overdue cases · 25 rows · 20 list requests · p95 ' +
       times.sort((a, b) => a - b)[18]!.toFixed(2) +
