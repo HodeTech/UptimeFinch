@@ -2,6 +2,8 @@
 
 **Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. These capabilities are planned beyond the [current release](../reviews/helsinki-uat-2026-12-20.md).
 
+**Development · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md) for implemented controls. Plans and billing includes private Scale codes, acknowledged estimates, term requests, authorized statements and internal costs. Invoice, provider and payment controls below remain future scope.
+
 ## Shared interaction design
 
 Use the pine, ink and warm paper palette from the website. Reserve illustration and editorial type for orientation and empty states. Use a readable sans serif for controls, tabular numerals for usage and dates, and consistent text and symbols for warnings. Keep the working view quiet. Prioritize the next decision, its consequences and the active customer over charts or generic welcome cards.

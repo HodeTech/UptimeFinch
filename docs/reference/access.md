@@ -82,3 +82,17 @@ This procedure covers disposable synthetic fixtures. The private filesystem oper
 The [packaged controls](../../src/release/subscribers/operations.ts) require a current admin session, registered device and CSRF token. Decisions require verification within five minutes. Two distinct operations staff approve the same sender change or usage evidence, then approve resumption separately. The independent record remains restricted.
 
 For backup erasure, both staff also need `privacy` and the exact platform domain in their `privacyDomains` array. Both confirm the named backup-erasure purpose and the same restricted evidence SHA-256. Recheck the first grant at approval. Persist receipt, page, original domain, purpose, digest, reviewer, time and the two audit events. A single reviewer can only record continued protection of a due withdrawal in their own scope. The separate `suppression` duty with operations permits review of global suppression without access to destinations. No review removes a suppression. Escalate unmapped historic records to Privacy and keep the protection in place.
+
+## Commercial access
+
+**23 December 2026 UTC · [ADR-19](../decisions/19-zero-charge-agreements.md).** The [commercial routes](../../src/release/commerce/routes.ts) run in the isolated customer operations environment. A new login less than five minutes old, a current session and a matching CSRF value are required for changes. Recheck the account, platform, role and transaction state at commit. [Procedure](../runbooks/cx33-production.md#commercial-rehearsal).
+
+| Acting principal | Allowed | Boundary |
+| --- | --- | --- |
+| Current platform owner | View rights and usage, preview and accept the private Scale code, stop extensions at expiry | Ownership alone cannot read estimates or statements. An offer tied to an earlier owner or transfer generation is unusable. |
+| Management platform member with explicit `billing` | View and acknowledge estimates, submit a request effective at term end, read statements and download the protected JSON | Require the current ownership generation. A page role or finance duty in another portal grants no delegate authority. |
+| Workforce `finance` | Issue, revoke unused and review funded offers, issue estimates, record projected costs, inspect queues, assign reviews and dispose rejected evidence | Set `financeDomains` to 1–500 exact platform domains in the roster. An absent scope grants no access. Retired domains allow scoped finance history and review only. An expired or no longer eligible reviewer can be replaced. |
+| Workforce `promotions` and `revokePromotions` | Issue ordinary campaigns and revoke unused capacity respectively | Assign duties explicitly. Redemption uses the verified customer flow. Neither role grants a financial statement. |
+| Workforce support | Work on authorized cases | Case access never grants an estimate, statement or finance export. Finance case access also requires an independent support scope. |
+
+Use a private channel for the single display of a newly issued code. Keep the code, confirmation data, account IDs, internal case references and amounts out of tickets, URLs, analytics and public evidence. Never reuse an administrative session across portals.
