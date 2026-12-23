@@ -101,3 +101,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 ## Phase 05 without payment
 
 **23 December 2026 · Cemil ILIK.** Implement [Phase 05](../roadmap/phase05-billing-and-commercial-operations.md) on `development` without taking payment or connecting a payment provider. HodeTech products including Relavium and LearnStack can enter a private coupon for free service. [ADR-19](../decisions/19-zero-charge-agreements.md) records the local implementation boundary. The owner merged [PR 7](../evidence/phase05-commerce.md#merge-and-verification) on 23 December 2026. Live grants, rollout and email delivery remain separate.
+
+## Shared CX33 preparation
+
+**24 December 2026, Istanbul · Cemil ILIK.** Prepare the website, all portals and continuity tooling on development for the existing shared CX33 at zero incremental spend. Exclude demo and test data from production. [ADR-20](../decisions/20-shared-cx33-preparation.md) records the delegated engineering choices. Preserve the existing pilot, email hold and no-payment scope. This request prepares a candidate. Host access, provisioning, public activation, live observations, real data and commercial acceptance require separate authority.
