@@ -26,6 +26,12 @@ control=/etc/uptimefinch/control
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
   [[ -s /var/lib/uf-writer/platform.sqlite ]]
+  if [[ ! -f $control/enrolled || -f $prior/PROFILE ]]; then touch "$hold"; fi
+  if [[ -f $prior/PROFILE ]]; then
+    for db in /var/lib/uf-writer/restricted.sqlite /var/lib/uf-journal/revocations.sqlite /var/lib/uf-customer-ledger/continuity.sqlite; do
+      [[ -f $db && -s $db && ! -L $db ]]
+    done
+  fi
   touch "$control/enrolled"
   rm -f "$control/initialize" "$control/initialize-customer-ledger" "$control/reconciled-init"
   rm "$pending"
@@ -65,7 +71,7 @@ if [[ -f $scratch/bundle/PROFILE ]]; then
     if [[ -f $control/reconciled-init ]]; then
       [[ $(stat -c '%u:%a' "$control/reconciled-init") == 0:600 &&
         $(cat "$control/reconciled-init") == "$rev $digest" &&
-        -s /var/lib/uf-writer/platform.sqlite && -s /var/lib/uf-customer-ledger/continuity.sqlite &&
+        -s /var/lib/uf-writer/platform.sqlite && -s /var/lib/uf-writer/restricted.sqlite && -s /var/lib/uf-customer-ledger/continuity.sqlite &&
         -s /var/lib/uf-journal/revocations.sqlite ]]
     else
       for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do

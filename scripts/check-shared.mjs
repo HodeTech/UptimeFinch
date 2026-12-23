@@ -130,6 +130,14 @@ try {
   assert.equal((await get(portal, 'uptimefinch.com', '/contact', true)).status, 503);
   assert.equal((await get(portal, 'management.uptimefinch.com', '/v1/pages/unknown')).status, 503);
   assert.match((await get('writer/monitor', 'localhost', '/metrics')).text, /uptimefinch_writes_paused 1/u);
+  const subscriber = 'subscribe.uptimefinch.com';
+  for (const url of ['/check', '/updated', '/paused', '/confirm', '/preferences']) {
+    const page = await get('writer/subscriptions', subscriber, url + '?lang=tr');
+    assert.equal(page.status, 503);
+    assert.match(page.text, /duraklatıldı/u);
+  }
+  assert.equal((await get('writer/subscriptions', subscriber, '/subscriber.css')).status, 200);
+  assert.equal((await get('withdrawal/removal', subscriber, '/subscriber.css')).status, 200);
   const metrics = (await get('writer/monitor', 'localhost', '/metrics')).text;
   assert.match(metrics, /uptimefinch_last_error_seconds 0\n/u);
   assert.match(metrics, /uptimefinch_shared_hold 1/u);
@@ -147,6 +155,11 @@ try {
   db.close();
   for (const file of ['ledger/continuity.sqlite', 'state/restricted.sqlite'])
     copyFileSync(dir + '/' + file, dir + '/private/' + file.split('/')[1]);
+  for (const file of ['/copy/platform.sqlite', '/private/continuity.sqlite', '/private/restricted.sqlite']) {
+    const checkpoint = new DatabaseSync(dir + file);
+    checkpoint.exec('PRAGMA journal_mode=DELETE');
+    checkpoint.close();
+  }
   const result = spawnSync(process.execPath, ['/bundle/validate.mjs'], {
     env: env('writer'),
     cwd: dir + '/copy',

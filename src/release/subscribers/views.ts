@@ -169,6 +169,13 @@ const strings = {
     'Lien expiré ou remplacé. Demandez un nouveau lien sur la page de statut.',
     'Enlace caducado o sustituido. Solicita otro en la página de estado.',
   ],
+  accessPaused: [
+    'Subscriptions and preference changes are paused. Unsubscribe and deletion links remain available.',
+    'Abonelik ve tercih değişiklikleri duraklatıldı. Abonelikten çıkma ve silme bağlantıları kullanılabilir.',
+    'Abonnements und Änderungen sind pausiert. Abmelde- und Löschlinks bleiben verfügbar.',
+    'Les abonnements et modifications sont suspendus. Les liens de désinscription et de suppression restent disponibles.',
+    'Las suscripciones y los cambios están en pausa. Los enlaces para cancelar y eliminar siguen disponibles.',
+  ],
   unavailable: [
     'Unable to confirm your request. Please try again in a minute.',
     'Talep doğrulanamadı. Bir dakika sonra tekrar deneyin.',

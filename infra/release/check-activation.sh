@@ -142,8 +142,23 @@ if [[ ${1:-} == shared ]]; then
   if send; then exit 1; fi
   [[ ! -e /tmp/services && -f /var/lib/uf-public/unrelated ]]
   rm /var/lib/uf-public/unrelated
+  mkdir /var/lib/uf-writer
+  echo partial > /var/lib/uf-writer/platform.sqlite
+  if send; then exit 1; fi
+  mv /var/lib/uf-writer/platform.sqlite /tmp/quarantine
+  grep -qxF 'import /etc/uptimefinch/sites/approved.caddy' /fixture/uptimefinch.caddy
   send
   [[ -f $control/hold && -s $control/deploying && -f /opt/uptimefinch/current/PROFILE ]]
+  echo state > /var/lib/uf-writer/platform.sqlite
+  rm "$control/hold"
+  if confirm; then exit 1; fi
+  [[ -f $control/hold && -s $control/deploying && ! -e $control/enrolled ]]
+  echo state > /var/lib/uf-writer/restricted.sqlite
+  echo state > /var/lib/uf-customer-ledger/continuity.sqlite
+  echo state > /var/lib/uf-journal/revocations.sqlite
+  rm "$control/hold"
+  confirm
+  [[ -f $control/hold && -f $control/enrolled && ! -e $control/initialize-customer-ledger ]]
   echo 'Held profile selection and empty shared startup passed.'
   exit 0
 fi
@@ -170,7 +185,9 @@ if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1
 cp /recovery/quarantined /var/lib/uf-writer/platform.sqlite
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
 cp /recovery/database /var/lib/uf-writer/platform.sqlite
+rm "$control/hold"
 confirm
+[[ -f $control/hold ]]
 [[ -e $control/enrolled && ! -e $control/initialize && ! -e $control/deploying ]]
 # A pre-existing database still requires a durable hold on first activation.
 rm /opt/uptimefinch/current "$control/hold"

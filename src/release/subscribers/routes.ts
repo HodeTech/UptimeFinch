@@ -26,6 +26,7 @@ import {
 import { applyRemoval, available, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
 import { feedback, type Feedback } from './ledger.ts';
 import { brandStyle, copy, fields, screen, style, summary } from './views.ts';
+import { effect } from '../telemetry.ts';
 import { replacement } from './languages.ts';
 export { origin };
 type Action = 'confirm' | 'preferences' | 'unsubscribe' | 'deletion';
@@ -260,6 +261,15 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
 }
 export function subscribe(store: Store, journal: Journal, held: () => boolean = () => false) {
   const app = removals(() => journal, store, held);
+  if (store.config.profile === 'shared-cx33') {
+    app.all('*', (c) => {
+      const l = language(c);
+      effect('access_held');
+      c.header('Retry-After', '3600');
+      return c.html(screen(l, copy(l).accessPaused, ''), 503);
+    });
+    return app;
+  }
   function open() {
     check(!held() && available(store), 503);
   }

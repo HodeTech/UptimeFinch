@@ -2,6 +2,12 @@
 .live { --rule:1px solid var(--line); --lift:0 12px 35px -22px #163b3242 }
 .live main {width:min(100% - 2 * var(--gutter),68rem)}
 .live header {background:#fff}
+.live .portal-bar .signature {max-width:100%;min-width:0}
+@media(max-width:34rem) {
+ .live .signature picture {flex:0 0 1.8rem}
+ .live .signature img {width:100%;height:1.65rem;object-fit:contain}
+}
+.live .signature span {min-width:0;overflow-wrap:anywhere}
 .live .portal-bar, .live footer {max-width:76rem}
 .live footer {display:flex;justify-content:space-between;flex-wrap:wrap;gap:.65rem}
 .live h1 {letter-spacing:-.043em;margin-bottom:.85rem}

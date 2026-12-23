@@ -122,7 +122,7 @@ function accessHold(app: Hono, surface: Surface) {
         'Sign-in and new requests are paused. No information has been saved. For urgent help, use your agreed support channel.',
         'Giriş ve yeni talepler duraklatıldı. Bilgileriniz kaydedilmedi. Acil yardım için kuruluşunuzun destek kanalını kullanın.'
       ) +
-      '</p><a class="button" href="' +
+      '</p><a href="' +
       origins.site +
       tr('/faq.html', '/sss.html') +
       '">' +

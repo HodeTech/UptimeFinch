@@ -81,6 +81,12 @@ try {
     if (width === 320) return '192.0.2.2';
     return width === 1280 ? '192.0.2.3' : '192.0.2.1';
   }
+  const held = new Store(':memory:', {
+    profile: 'shared-cx33', operations: true, staff: store.config.staff,
+    secret: randomToken(), from: 'notifications@uptimefinch.com',
+  });
+  const closed = portals(held);
+  let shared = true;
   await page.context().route('**/*', async (route) => {
     const req = route.request(),
       u = new URL(req.url());
@@ -104,9 +110,9 @@ try {
       surface === 'site' &&
       (files.includes(u.pathname.slice(1)) || /^\/((?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname))
     ) {
-      return route.fulfill({ path: 'artifacts/release-site' + u.pathname });
+      return route.fulfill({ path: (shared ? 'artifacts/shared-site' : 'artifacts/release-site') + u.pathname });
     }
-    const res = await (surface ? apps[surface] : visitor).request(u.href, {
+    const res = await (surface ? (shared ? closed : apps)[surface] : visitor).request(u.href, {
       method: req.method(),
       headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
       body: req.postDataBuffer() ?? undefined,
@@ -127,6 +133,7 @@ try {
   });
   const layout = async () => {
     await page.evaluate('document.fonts.ready');
+    await page.evaluate('document.querySelector(".signature img")?.decode()');
     assert.ok(
       await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),
       new URL(page.url()).pathname +
@@ -210,6 +217,36 @@ try {
     await submitted();
   };
   const originalViewport = page.viewportSize()!;
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const file of files.filter((f) => !f.includes('-'))) {
+      await page.goto(origins.site + '/' + file);
+      await layout();
+      if (width === 320) {
+        await page.locator('.menu-toggle').click();
+        await page.locator('.menu-toggle').click();
+      }
+      if (['faq.html','sss.html'].includes(file)) {
+        await page.locator('input[type=search]').fill('UptimeFinch');
+        await page.locator('input[type=search]').clear();
+      }
+      if (width === 320) await accessibility();
+      await page.evaluate("document.documentElement.style.fontSize = '200%'");
+      await layout();
+    }
+    for (const origin of [origins.admin,origins.management]) {
+      for (const lang of ['tr','en']) {
+        await page.goto(origin + '/signin?lang=' + lang);
+        assert.equal(await page.locator('[data-access=held]').count(), 1);
+        await enlarged();
+        await accessibility();
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+  held.db.close();
+  shared = false;
+  console.log('Shared site, FAQ and held portals passed narrow, wide, enlarged text and accessibility checks.');
   assert.equal(files.length, 18); // Six destinations and three invitation variants per locale.
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });

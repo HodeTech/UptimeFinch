@@ -136,4 +136,4 @@ subscribe.uptimefinch.com {
 		}
 	}
 }
-import /etc/uptimefinch/sites/*.caddy
+import /etc/uptimefinch/sites/approved.caddy
