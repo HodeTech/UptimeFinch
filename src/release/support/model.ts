@@ -174,6 +174,7 @@ export interface Summary {
   locale: string;
   priority: Priority;
   assignee: string | null;
+  assigneeName?: string;
   escalated: number | null;
   notice: number | null;
   publicVersion: number;
@@ -227,7 +228,9 @@ export function list(store: Store, user: Actor, f: Filter) {
   // replacement to claim access immediately without showing the old thread.
   if (staff)
     for (const row of rows) {
-      if (row.assignee && !agent(store, row)) {
+      const current = row.assignee && agent(store, row);
+      if (current) row.assigneeName = store.person(current.email)?.name;
+      if (row.assignee && !current) {
         row.assignee = null;
         if (row.state === 'assigned') row.state = 'open';
       }

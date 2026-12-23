@@ -275,6 +275,14 @@ test('Reversal preserves a later private translation even when the public revisi
   validateArchive(db.raw);
 });
 
+test('A history batch accepts all 25 rows and a full-length translation', async (t) => {
+  const { stage, row, db } = await setup(t);
+  const rows = Array.from({ length: 25 }, (_, i) => row(i + 1));
+  rows[0]!.text.en = 'a'.repeat(1500);
+  const { command } = await stage(rows);
+  assert.ok(db.get("SELECT 1 FROM migration_batch WHERE id=? AND rows=25 AND state='staged'", [command.batch]));
+});
+
 test('Incompatible history is a scoped dry run. Duplicate keys, excessive bytes and obsolete mappings cannot publish', async (t) => {
   const { author, reviewer, other, db, post, stage, row, context, id, store } = await setup(t);
   const bad = [

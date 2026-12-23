@@ -586,7 +586,7 @@ export function ip(c: Context) {
   return networkKey(address);
 }
 export const lang = (c: Context) => {
-  const explicit = c.req.query('lang');
+  const explicit = c.get('ufLoginLocale') ?? c.req.query('lang');
   if (explicit !== undefined) return explicit === 'tr' ? 'tr' : 'en';
   return preferredLanguage(c.req.header('accept-language'), ['en', 'tr'] as const, 'en');
 };

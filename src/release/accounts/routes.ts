@@ -189,16 +189,18 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
       const action = field(f, 'action');
       const tr = t(c);
       store.limit('account-action', actor.id, 15);
-      return store.db.transaction(() => {
+      const response = store.db.transaction(() => {
         if (action === 'terminate') {
           invalidate(store, actor.id, 'active');
           store.event(actor.id, 'account_terminate', actor.id);
-          setCookie(c, cookie, '', { ...locked, maxAge: 0 });
-          return c.redirect(url(c, '/signin'), 303);
+          return () => {
+            setCookie(c, cookie, '', { ...locked, maxAge: 0 });
+            return c.redirect(url(c, '/signin'), 303);
+          };
         }
         if (action === 'backup') {
           const code = backupCode(store, actor);
-          return c.html(
+          return () => c.html(
             page(
               c,
               realm,
@@ -239,8 +241,9 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
           issue(c, store, actor.id, actor.plan, store.now, session.started);
           store.event(actor.id, 'account_verified', actor.id);
         }
-        return c.redirect(url(c, '/account'), 303);
+        return () => c.redirect(url(c, '/account'), 303);
       });
+      return response();
     });
   }
   admin.post('/account/custody', async (c) => {

@@ -161,5 +161,5 @@ export function issue(
     stamp(store, p, revision),
     revision,
   ]);
-  setCookie(c, cookie, token, { ...locked, maxAge: Math.ceil((expires - now) / 1000) });
+  store.db.afterCommit(() => setCookie(c, cookie, token, { ...locked, maxAge: Math.ceil((expires - now) / 1000) }));
 }

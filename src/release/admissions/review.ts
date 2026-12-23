@@ -254,6 +254,14 @@ export function witnessedPlacement(store: Store, a: Application, r: Task) {
   check(!placed || placed.receipt === receipt, 409);
   return { started, receipt };
 }
+export function reviewExpired(store: Store, row: Task) {
+  return (
+    row.expires <= store.now ||
+    row.approved + 5 * minute <= store.now ||
+    !currentSession(store, row.reviewer, row.reviewerSession) ||
+    !currentSession(store, row.approver, row.approverSession)
+  );
+}
 export function review(
   store: Store,
   user: Actor,
@@ -271,14 +279,7 @@ export function review(
   check(a.state === 'submitted' || a.state === 'preparing', 409);
   if (action === 'claim') return assign(store, user, a, row);
   if (action === 'reopen') {
-    check(
-      row.state === 'preparing' &&
-        (row.expires <= store.now ||
-          row.approved + 5 * minute <= store.now ||
-          !currentSession(store, row.reviewer, row.reviewerSession) ||
-          !currentSession(store, row.approver, row.approverSession)),
-      409
-    );
+    check(row.state === 'preparing' && reviewExpired(store, row), 409);
     check(!witnessedPlacement(store, a, row), 409);
     db.run("UPDATE admission_task SET state='held' WHERE application=? AND version=?", [a.id, a.version]);
     return;

@@ -10,6 +10,7 @@ const cookie = '__Host-uf-staff-sso';
 const flags = { ...locked, sameSite: 'None' } as const;
 const callback = () => origins.management + '/sso/acs';
 const audience = (domain: string) => origins.management + '/sso/sp/' + domain;
+const staffRealm = (domain: string) => ({ kind: 'staff' as const, callback: callback(), audience: audience(domain) });
 type Attempt = {
   scope: string;
   domain: string;
@@ -67,7 +68,7 @@ export function sso(app: Hono, store: Store) {
     const relay = randomToken(),
       browser = randomToken(),
       challenge = newChallenge();
-    const client = federation(trust, challenge, callback(), audience(domain));
+    const client = federation(trust, challenge, staffRealm(domain));
     const seq = store.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM events')!.seq;
     const expires = store.now + 5 * minute;
     const location = await client.getAuthorizeUrlAsync(relay, {});
@@ -98,7 +99,13 @@ export function sso(app: Hono, store: Store) {
     pending.delete(key);
     setCookie(c, cookie, '', { ...flags, maxAge: 0 });
     try {
-      const result = await assertion(prior.client, trust, prior.challenge, field(f, 'SAMLResponse'), callback());
+      const result = await assertion(
+        prior.client,
+        trust,
+        prior.challenge,
+        field(f, 'SAMLResponse'),
+        staffRealm(prior.domain)
+      );
       check(result.role === 'staff' && result.subject, 403);
       const subject = store.hash('issuer-subject', result.subject);
       store.db.transaction(() => {
@@ -137,13 +144,14 @@ export function sso(app: Hono, store: Store) {
     } catch {
       check(false, 403);
     }
+    c.set('ufLoginLocale', prior.locale);
     // Intermediate same-origin navigation activates the Strict session cookie.
     return c.html(
       page(
         c,
         'management',
         prior.locale === 'tr' ? 'Giriş yapıldı' : 'Signed in',
-        link(c, '/?lang=' + prior.locale, prior.locale === 'tr' ? 'Devam et' : 'Continue', true)
+        link(c, '/', prior.locale === 'tr' ? 'Devam et' : 'Continue', true)
       )
     );
   });

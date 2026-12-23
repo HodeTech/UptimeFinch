@@ -60,8 +60,8 @@ export function exitScope(store: Store, domain: string) {
   return store.hash('exit-scope', JSON.stringify([domain, term, rows, privatePage]));
 }
 
-// This ledger is in its own private directory, never inside a
-// restorable checkpoint. A durable fence precedes any destructive effects.
+// The live ledger is independent of platform restore. Its backup is reconciliation
+// evidence only. A durable fence precedes any destructive effects.
 export class Continuity {
   readonly db: Database;
   readonly stamp: string;

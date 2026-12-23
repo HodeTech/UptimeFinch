@@ -28,6 +28,11 @@ export class Database {
   // Optional independent durability check for the outermost transaction.
   // A successful check may provide a fail-closed handler for a lost commit.
   beforeCommit?: () => ((rolledBack: boolean) => void) | undefined;
+  private readonly committed: Array<() => void> = [];
+  afterCommit(publish: () => void) {
+    if (this.transactionDepth) this.committed.push(publish);
+    else publish();
+  }
   private readonly recovery = new Set<() => void>();
   afterRollback(rebuild: () => void) {
     if (this.transactionDepth) this.recovery.add(rebuild);
@@ -119,12 +124,14 @@ export class Database {
     if (this.transactionDepth > 0) {
       const savepoint = `sp_${++this.savepointCounter}`;
       this.raw.exec(`SAVEPOINT ${savepoint}`);
+      const prior = this.committed.length;
       this.transactionDepth += 1;
       try {
         const result = execute();
         this.raw.exec(`RELEASE ${savepoint}`);
         return result;
       } catch (error) {
+        this.committed.length = prior;
         this.raw.exec(`ROLLBACK TO ${savepoint}`);
         this.raw.exec(`RELEASE ${savepoint}`);
         throw error;
@@ -140,12 +147,13 @@ export class Database {
     }
     this.transactionDepth = 1;
     let interrupted: ((rolledBack: boolean) => void) | undefined;
+    let result: T;
     try {
-      const result = execute();
+      result = execute();
       interrupted = this.beforeCommit?.();
       this.raw.exec('COMMIT');
-      return result;
     } catch (error) {
+      this.committed.length = 0;
       let rolledBack = false;
       try {
         this.raw.exec('ROLLBACK');
@@ -160,6 +168,9 @@ export class Database {
       this.recovery.clear();
       this.transactionDepth = 0;
     }
+    // Once committed, a response error must never trigger a rollback or invalidate a durable fence.
+    if (this.committed.length) for (const publish of this.committed.splice(0)) publish();
+    return result;
   }
 
   close(): void {

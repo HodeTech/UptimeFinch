@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { Hono } from 'hono';
 import { randomToken, generateTotpSecret, sha256Hex } from '../src/lib/crypto.ts';
+import { Continuity } from '../src/release/operations/continuity.ts';
 import { Store, day, minute, origins, type Staff } from '../src/release/core.ts';
 import { portals } from '../src/release/app.ts';
 import { invalidate, issue } from '../src/release/accounts/sessions.ts';
@@ -276,6 +277,33 @@ test('Revocation fences scheduled work, old votes and direct page rights without
   assert.equal(teamRole(store, domain, 'spare', 'support'), false);
   assert.equal(platform(store, other).owner, 'neighbor');
   validateTeam(db.raw);
+});
+
+test('A failed independent transfer checkpoint requeues only the withdrawn public claim', async (t) => {
+  const { store, db, accepted, proposal, approve, page, post, change, login } = fixture(t);
+  page('a');
+  page('b', other);
+  const ledger = new Continuity(store, ':memory:', true);
+  t.after(() => ledger.db.close());
+  const id = await accepted('owner', proposal('extra', [], 'transfer'));
+  await approve(id);
+  await login('extra');
+  const withdrawn = new Set<string>();
+  store.invalidateProjection = (host) => {
+    withdrawn.add(host);
+  };
+  db.run('UPDATE pages SET dirty=0,retry=123');
+  ledger.db.exec('PRAGMA query_only=ON');
+  const rejected = await post('extra', change(id, 'accept'));
+  assert.equal(rejected.status, 503);
+  assert.equal(rejected.headers.has('set-cookie'), false);
+  assert.deepEqual([...withdrawn], ['status.' + domain]);
+  assert.ok(db.get("SELECT 1 FROM pages WHERE id='a' AND owner='owner' AND dirty=1 AND retry=0"));
+  assert.ok(db.get("SELECT 1 FROM pages WHERE id='b' AND owner='neighbor' AND dirty=0 AND retry=123"));
+  assert.equal(db.get('SELECT 1 FROM team_transfer'), undefined);
+  ledger.db.exec('PRAGMA query_only=OFF');
+  await accepted('extra', change(id, 'accept'));
+  assert.equal(platform(store, domain).owner, 'extra');
 });
 
 test('A transfer retires the old binding and preserves the original trial and promotion beneficiary', async (t) => {

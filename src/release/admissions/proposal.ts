@@ -1,3 +1,4 @@
+import { parse } from 'tldts';
 import { canonicalizeHostname } from '../../domain/domains.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { parseOnboardingManifest, validateSourceMap, type OnboardingManifest } from '../../integrations/manifest.ts';
@@ -175,6 +176,7 @@ export function checkProbeHost(store: Store, page: string, host: string) {
 }
 export function validateProposal(store: Store, a: Application, data: Candidate) {
   const d = normalize(a.id, data);
+  valid(!!parse(d.domain, { allowPrivateDomains: true }).domain, 'domain');
   checkProbeHost(store, a.id, d.host);
   const reserved = new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])]);
   check(

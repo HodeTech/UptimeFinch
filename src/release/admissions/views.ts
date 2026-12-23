@@ -8,7 +8,7 @@ import { button, check, form, hidden, input, link, minute, page, t, url, type Ac
 import { date, offers, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
 import { application, termsRevision, type Application } from './entry.ts';
-import { mayReview, sync, task, witnessedPlacement, type Task } from './review.ts';
+import { mayReview, sync, task, reviewExpired, witnessedPlacement, type Task } from './review.ts';
 import type { Candidate } from './proposal.ts';
 
 export const path = '/applications';
@@ -407,7 +407,11 @@ export function queue(c: Context, store: Store, user: Actor) {
             ' · v' +
             x.version +
             ' · ' +
-            x.state +
+            (x.state === 'held'
+              ? tr('On hold', 'Beklemede')
+              : x.state === 'preparing'
+                ? tr('Preparing', 'Hazırlanıyor')
+                : tr('Open', 'Açık')) +
             '</section>'
         )
         .join('') || '<p>' + tr('No pending applications', 'Bekleyen başvuru yok') + '</p>';
@@ -436,11 +440,13 @@ export function decision(c: Context, store: Store, user: Actor, id: string) {
   let actions = '';
   if (claim) actions = act(button(tr('Claim review', 'İncelemeyi üstlen'), 'claim'));
   else if (r.state === 'preparing') {
-    if (r.approver === user.id)
+    const witnessed = witnessedPlacement(store, a, r);
+    const expired = reviewExpired(store, r);
+    if (r.approver === user.id && (witnessed || !expired))
       actions = act(
         hidden('reservation', r.reservation) + button(tr('Resume private placement', 'Özel kuruluma devam et'), 'retry')
       );
-    if (!witnessedPlacement(store, a, r))
+    if (!witnessed && expired)
       actions += act(button(tr('Reopen expired review', 'Süresi biten incelemeyi yeniden aç'), 'reopen', true));
   } else if (r.state === 'open' && r.reviewer === user.id) {
     actions = act(

@@ -362,6 +362,29 @@ test('script-free proposal reviews keep reports private and honor ownership, hol
   assert.equal(j.db.get('SELECT 1 FROM notices LIMIT 1'), undefined);
   assert.equal((await j.apps.site.request('https://uptimefinch.com/page/' + b.id)).status, 404);
 });
+test('Private metadata and approval remain separate from staff trust and other review domains', async (t) => {
+  const j = await setup(t);
+  const pending = await j.propose();
+  const cfg = {
+    domain: 'example.org',
+    entry: 'https://staff.invalid/start',
+    issuer: 'https://staff.invalid/issuer',
+    certificate: one.certificate,
+    revision: 1,
+    evidence: 'a'.repeat(64),
+  };
+  j.store.config.enterprise = [cfg];
+  assert.equal((await post(j.reviewer, 'approve', ref(pending))).status, 403);
+  j.store.config.enterprise = [{ ...cfg, certificate: two.certificate, issuer: pending.issuer }];
+  assert.equal((await post(j.reviewer, 'approve', ref(pending))).status, 403);
+  j.store.config.enterprise = undefined;
+  j.store.config.staff[1]!.reviewDomains = ['example.org'];
+  const peer = await j.signIn('admin', 'bo@two.test');
+  assert.doesNotMatch(await (await peer.get('/restricted')).text(), new RegExp(pending.id, 'u'));
+  assert.equal((await post(peer, 'approve', ref(pending))).status, 403);
+  assert.equal((await post(j.reviewer, 'approve', ref(pending))).status, 303);
+});
+
 test('ownership checks revalidate the prior session after asynchronous proof and enforce a ten-page pool', async (t) => {
   const j = await setup(t);
   j.db.run("UPDATE platform_term SET pool='shared'");
@@ -604,7 +627,9 @@ test('qualification opt-in, explicit Scale entitlement, isolated metadata and fr
   const j = await setup(t);
   const fields = j.proposal();
   assert.equal((await post(j.owner, 'propose', { ...fields, entry: 'https://one.example.com/signin' })).status, 422);
-  assert.equal((await post(j.owner, 'propose', { ...fields, certificate: 'missing' })).status, 422);
+  const correction = await post(j.owner, 'propose', { ...fields, certificate: 'missing' });
+  assert.equal(correction.status, 422);
+  assert.ok((await correction.text()).includes(fields.title));
   assert.equal((await post(j.owner, 'propose', { ...fields, evidence: '' })).status, 422);
   assert.equal((await post(j.other, 'propose', fields)).status, 403);
   j.db.run("UPDATE platforms SET plan='team' WHERE domain='example.com'");

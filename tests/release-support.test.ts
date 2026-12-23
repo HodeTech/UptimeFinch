@@ -59,6 +59,18 @@ function value(html: string, key: string) {
 }
 test('Only the original inquiry receipt and matching verified author can explicitly link a case once', async (t) => {
   const { store, db, customer, other, request, open, send } = await setup(t);
+  assert.equal(
+    (
+      await request(
+        'management',
+        '/support',
+        { ...opening, operation: randomToken(18), action: 'open' },
+        customer.token
+      )
+    ).status,
+    403
+  );
+  assert.equal(db.get('SELECT 1 FROM support_case'), undefined);
   const receipt = await request('site', '/contact', inquiry);
   assert.equal(receipt.status, 201);
   const [contact, proof] = [...(await receipt.text()).matchAll(/<code>([\w-]+)<\/code>/gu)].map((m) => m[1]!) as [

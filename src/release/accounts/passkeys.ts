@@ -46,14 +46,13 @@ form.addEventListener('submit',async event=>{
    form.elements.options.remove();
    form.submit();
  } catch { error.hidden=false; }
-});`;
+});
+form.querySelector('button').disabled=false;`;
 
 export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
   const origin = origins[realm];
   const rpID = new URL(origin).hostname;
-  app.get('/account/passkey.js', (c) =>
-    c.body(browser, 200, { 'Content-Type': 'text/javascript; charset=utf-8' })
-  );
+  app.get('/account/passkey.js', (c) => c.body(browser, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }));
   app.post('/account/passkey', async (c) => {
     const f = await body(c, 1024);
     const actor = account(c, store, realm, f);
@@ -91,7 +90,7 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
       hidden('challenge', options.challenge) +
       hidden('response', '') +
       hidden('purpose', purpose) +
-      button(prompt);
+      button(prompt).replace('<button ', '<button disabled ');
     return c.html(
       page(
         c,

@@ -300,6 +300,22 @@ test('Withdrawal survives an interrupted purge and restore to the checkpoint tak
   validateDecisions(old.db.raw);
 });
 
+test('A scoped reviewer sees retention deadlines only for their own domains', async (t) => {
+  const { first, store, db, signIn, second, advance } = await fixture(t);
+  const now = store.now;
+  db.run('UPDATE platform_term SET retired=? WHERE domain=?', [now, domain]);
+  db.run("INSERT INTO exit_receipt VALUES(?,'retired-ref',?,?,'digest')", [domain, now, now + 30 * day]);
+  const queue = await (await first.get('/retirement')).text();
+  assert.ok(queue.includes(new Date(now + 30 * day).toISOString()));
+  assert.match(queue, /example\.com/u);
+  const peer = store.config.staff[1]!;
+  peer.reviewDomains = [];
+  advance(minute);
+  const unassigned = await signIn('admin', peer.email, '', second.key);
+  assert.equal((await unassigned.get('/retirement?domain=' + domain)).status, 403);
+  assert.doesNotMatch(await (await unassigned.get('/retirement')).text(), /example\.com/u);
+});
+
 test('A missing independent write rolls back term and custody decisions before a response', async (t) => {
   const { ledger, db, store, first, second, owner, cap, propose, dir, ledgerPath } = await fixture(t);
   const proposal = await propose(cap - day);

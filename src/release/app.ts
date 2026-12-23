@@ -35,6 +35,7 @@ import { help } from './help.ts';
 declare module 'hono' {
   interface ContextVariableMap {
     ufDiagnostics?: boolean;
+    ufLoginLocale?: string;
     editingPage?: boolean;
   }
 }

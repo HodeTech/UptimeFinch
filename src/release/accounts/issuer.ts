@@ -89,6 +89,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
       max_age: '300',
       ui_locales: attempt.lang,
     });
+    check(!store.onHold() && trust === store.config.accounts?.[realm] && stamp(trust) === attempt.stamp, 503);
     attempts.delete(sha256Hex(getCookie(c, binding) ?? ''));
     for (const [key, row] of attempts) if (row.until <= store.now) attempts.delete(key);
     check(attempts.size < 512, 429);

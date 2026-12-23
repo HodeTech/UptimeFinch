@@ -11,12 +11,15 @@ const identifier = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
 
 export type Metadata = Pick<Binding, 'id' | 'issuer' | 'entry' | 'certificate'>;
 export const staffContext = 'https://refeds.org/profile/mfa';
-export function federation(b: Metadata, challenge: string, callbackUrl = acs, audience = entity(b.id)) {
+type StaffRealm = { kind: 'staff'; callback: string; audience: string };
+export function federation(b: Metadata, challenge: string, staff?: StaffRealm) {
+  const callbackUrl = staff?.callback ?? acs;
+  const audience = staff?.audience ?? entity(b.id);
   return new SAML({
     issuer: audience,
     audience,
     callbackUrl,
-    ...(callbackUrl === acs ? {} : { authnContext: [staffContext] }),
+    ...(staff ? { authnContext: [staffContext] } : {}),
     entryPoint: b.entry,
     idpIssuer: b.issuer,
     idpCert: b.certificate,
@@ -56,7 +59,8 @@ function requireSignaturePolicy(doc: Awaited<ReturnType<typeof parseDomFromStrin
 export function newChallenge() {
   return '_' + randomToken();
 }
-export async function assertion(saml: SAML, b: Metadata, challenge: string, response: string, callbackUrl = acs) {
+export async function assertion(saml: SAML, b: Metadata, challenge: string, response: string, staff?: StaffRealm) {
+  const callbackUrl = staff?.callback ?? acs;
   const { profile, loggedOut } = await saml.validatePostResponseAsync({ SAMLResponse: response });
   check(
     !loggedOut &&
@@ -113,7 +117,7 @@ export async function assertion(saml: SAML, b: Metadata, challenge: string, resp
     "/*[local-name()='Assertion']/*[local-name()='AttributeStatement']/*[local-name()='Attribute' and @Name='ufRole']/*[local-name()='AttributeValue']"
   );
   check(roles.length === 1, 403);
-  if (callbackUrl !== acs) {
+  if (staff) {
     const contexts = xpath.selectElements(
       statements[0]!,
       "./*[local-name()='AuthnContext']/*[local-name()='AuthnContextClassRef']"

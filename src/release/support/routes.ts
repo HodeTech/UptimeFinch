@@ -1,6 +1,7 @@
 import type { Context, Hono } from 'hono';
 import { AppError } from '../../lib/errors.ts';
 import { account, body, field, page, t, url, type Actor, type Store } from '../core.ts';
+import { ticket } from './model.ts';
 import { supportAction } from './commands.ts';
 import { detail, queue } from './views.ts';
 
@@ -18,16 +19,23 @@ export function supportRoutes(management: Hono, admin: Hono, store: Store) {
     app.post('/support', async (c) => {
       const fields = await body(c, 40000),
         user = account(c, store, portal, fields);
-      store.limit('support', user.id, 90);
-      if (field(fields, 'action') === 'open') store.limit('support-open', user.id, 10);
       try {
+        store.limit('support', user.id, 90);
+        if (field(fields, 'action') === 'open') store.limit('support-open', user.id, 10);
         const { id, data, exportAfter } = supportAction(store, user, fields);
         if (data) {
           c.header('Content-Disposition', 'attachment; filename="' + data.filename + '"');
           c.header('Content-Type', 'application/json; charset=utf-8');
           return c.body(data.content);
         }
-        const part = exportAfter === undefined ? '' : '&exportAfter=' + exportAfter + '#transcript';
+        const reply = ['reply', 'reopen'].includes(field(fields, 'action'));
+        const count = reply && id ? ticket(store, user, id).publicVersion : undefined;
+        const part =
+          exportAfter !== undefined
+            ? '&exportAfter=' + exportAfter + '#transcript'
+            : count && count > 25
+              ? '&after=' + (count - 25)
+              : '';
         return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')) + part, 303);
       } catch (error) {
         return failure(c, store, user, fields, error);
@@ -67,22 +75,36 @@ function failure(c: Context, store: Store, user: Actor, fields: URLSearchParams,
       error.status
     );
   }
-  const conflict = error.status === 409 && portal === 'management' && action === 'reply';
-  if (!conflict && error.status !== 422) throw error;
+  const conflict =
+    error.status === 409 &&
+    portal === 'management' &&
+    ['reply', 'reopen', 'export', 'download', 'revoke'].includes(action);
+  const throttled = error.status === 429 && portal === 'management' && ['open', 'reply', 'reopen'].includes(action);
+  if (!conflict && !throttled && error.status !== 422) throw error;
   const id = field(fields, 'id');
-  const message = conflict
+  const message = throttled
     ? tr(
-        'The thread changed. Review the latest messages before sending your reply again.',
-        'Yazışma değişti. Yanıtınızı yeniden göndermeden önce son mesajları inceleyin.'
+        'Please wait before trying again. Review the draft below.',
+        'Tekrar denemeden önce bekleyin. Aşağıdaki taslağı gözden geçirin.'
       )
-    : tr(
-        'Check your selections. Use 1–3000 characters without control characters. Re-enter any confirmation code.',
-        'Seçimlerinizi kontrol edin. Kontrol karakterleri olmadan 1–3000 karakter yazın. Varsa doğrulama kodunu yeniden girin.'
-      );
+    : conflict && !['reply', 'reopen'].includes(action)
+      ? tr(
+          'Check the current transcript and request a new file if needed.',
+          'Güncel yazışmayı kontrol edin ve gerekirse yeni bir dosya isteyin.'
+        )
+      : conflict
+        ? tr(
+            'The thread changed. Review the latest messages before sending your reply again.',
+            'Yazışma değişti. Yanıtınızı yeniden göndermeden önce son mesajları inceleyin.'
+          )
+        : tr(
+            'Check your selections. Use 1–3000 characters without control characters. Re-enter any confirmation code.',
+            'Seçimlerinizi kontrol edin. Kontrol karakterleri olmadan 1–3000 karakter yazın. Varsa doğrulama kodunu yeniden girin.'
+          );
   const warning = `<p role="alert" tabindex="-1" autofocus>${message}</p>`;
   const content = id ? detail(c, store, user, id, fields) : queue(c, store, user, fields);
   return c.html(
     page(c, portal, tr('Check your case', 'Talebinizi kontrol edin'), warning + content, user),
-    conflict ? 409 : 422
+    error.status as 409 | 422 | 429
   );
 }

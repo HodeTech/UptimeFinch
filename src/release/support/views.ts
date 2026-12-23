@@ -196,7 +196,7 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
    <p>${labels[r.state]} · ${labels[r.priority]} · ${esc(r.locale)} · ${tr('Messages', 'Mesajlar')} ${r.publicVersion}</p>
    ${r.notice ? '<p>' + tr('Latest reply', 'Son yanıt') + ' · ' + stamp(r.notice) + '</p>' : ''}
    ${r.escalated ? '<p>' + tr('Incident review requested', 'Olay incelemesi istendi') + ' · ' + stamp(r.escalated) + '</p>' : ''}
-   ${r.assignee ? '<p>' + tr('Assigned to', 'Görevli') + ' · ' + esc(r.assignee) + '</p>' : ''}
+   ${r.assignee ? '<p>' + tr('Assigned to', 'Görevli') + ' · ' + esc(r.assigneeName ?? r.assignee) + '</p>' : ''}
    ${timing(c, store, r)}${claim}</section>`;
     })
     .join('');
@@ -212,9 +212,15 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
     (staff ? '' : compose(c, store, user, draft))
   );
 }
+function exportOffset(c: Context, r: Ticket) {
+  const offset = Number(c.req.query('exportAfter') ?? 0);
+  return Number.isSafeInteger(offset) && offset >= 0 && offset < r.publicVersion && offset % transcriptLimit === 0
+    ? offset
+    : 0;
+}
 function customerActions(c: Context, store: Store, user: Actor, r: Ticket) {
   const tr = t(c);
-  const { after, next, total } = transcriptRange(r.publicVersion, Number(c.req.query('exportAfter') ?? 0));
+  const { after, next, total } = transcriptRange(r.publicVersion, exportOffset(c, r));
   const cursor = hidden('exportAfter', after);
   const jump = (start: number, label: string) => {
     const href = url(c, '/support?id=' + r.id + '&exportAfter=' + start);
@@ -325,9 +331,9 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
   const tr = t(c),
     labels = names(c);
   const after =
-    !staff && draft?.get('action') === 'reply'
+    !staff && draft && ['reply', 'reopen'].includes(draft.get('action') ?? '')
       ? Math.max(0, r.publicVersion - 25)
-      : Number(c.req.query('after') ?? (staff ? 0 : (c.req.query('exportAfter') ?? 0)));
+      : Number(c.req.query('after') ?? (staff ? 0 : exportOffset(c, r)));
   check(Number.isSafeInteger(after) && after >= 0);
   const rows = transcript(store, r, user, after);
   const next =

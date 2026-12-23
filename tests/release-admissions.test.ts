@@ -20,6 +20,10 @@ test('An application is resumed privately before workspace or trial creation', a
   acceptOwner(store, user.principal, 'owner@one.test', 'team', 'tr');
   acceptOwner(store, user.principal, 'owner@one.test', 'scale', 'en');
   assert.equal(store.db.all('SELECT 1 FROM admission_application').length, 1);
+  assert.deepEqual(
+    { ...store.db.get<{ plan: string; locale: string }>('SELECT plan,locale FROM admission_application') },
+    { plan: 'team', locale: 'tr' }
+  );
   assert.equal(store.db.get('SELECT 1 FROM pages'), undefined);
   assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
 });
@@ -42,6 +46,9 @@ test('Both admissions use one private request with a verified owner and a held i
   assert.equal((await user.get('/setup')).status, 403);
   assert.equal((await user.get(path + '/workspace?id=' + id)).status, 403);
   assert.equal((await user.get('/opening?id=' + id)).status, 403);
+  assert.equal((await sales.post(path, { ...invite, operation: nonce(), locale: 'en', plan: 'team' })).status, 303);
+  assert.equal(store.db.all('SELECT 1 FROM admission_notice').length, 2);
+  assert.equal(get().plan, 'scale');
 });
 test('Wizard and UTF-8 v1 import agree for all plans and locales, invalid imports retain the last revision', async (t) => {
   for (const offer of ['launch', 'team', 'scale'] as const)
@@ -130,6 +137,33 @@ test('Multipart imports recognize full boundary lines across chunks and preserve
   assert.equal((await send(body, '\r\n--b--\r\nextra')).status, 400);
   assert.equal((await send(body + '\r\n--bX' + ' '.repeat(65536))).status, 413);
 });
+test('When saving a reviewed application fails, only a valid same-version candidate is preserved', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  const before = app.get().candidate;
+  const preview = await app.raw({ ...app.data(), ...app.wizard, title: 'Reviewed title', action: 'preview' });
+  assert.equal(preview.status, 200);
+  const body = await preview.text();
+  const failed = await app.raw({
+    ...app.data(),
+    action: 'save',
+    candidate: hidden(body, 'candidate'),
+    digest: hidden(body, 'digest'),
+    terms: 'old',
+  });
+  assert.equal(failed.status, 409);
+  assert.match(await failed.text(), /value="Reviewed title"/u);
+  assert.equal(app.get().candidate, before);
+  const suffix = await app.raw({
+    ...app.data(),
+    ...app.wizard,
+    domain: 'co.uk',
+    host: 'status.example.co.uk',
+    action: 'preview',
+  });
+  assert.equal(suffix.status, 422);
+});
+
 test('A stale wizard cannot reapply indexed edits to services replaced by another tab', async (t) => {
   const app = await fixture(release(t, true));
   const stale = { ...app.data(), ...app.wizard, en0: 'Stale label', remove0: 'on', action: 'preview' };

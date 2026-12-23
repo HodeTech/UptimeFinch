@@ -68,14 +68,8 @@ async function issuer(j: Fixture, realm: Realm) {
     redirect = new URL(start.headers.get('location')!).searchParams;
     assert.equal(redirect.get('redirect_uri'), origins[realm] + '/identity/callback');
     const bound = token(start, '__Host-uf-correlation');
-    return (headers: Record<string, string> = {}) =>
-      j.request(
-        realm,
-        '/identity/callback?code=offline&state=' + redirect.get('state'),
-        undefined,
-        bound,
-        headers
-      );
+    return (headers: Record<string, string> = {}, state = redirect.get('state')) =>
+      j.request(realm, '/identity/callback?code=offline&state=' + state, undefined, bound, headers);
   }
   return { trust, begin };
 }
@@ -113,6 +107,12 @@ test('Signed OIDC at both release origins resolves only reviewed subjects despit
     for (const actor of [a, b]) assert.equal((await actor.post('/account/custody', request)).status, 303);
   }
   assert.equal((await user.get('/account')).status, 401);
+  await failure(await (await customer.begin())({}, 'invalid-state'));
+  const pending = await customer.begin();
+  j.store.onHold = () => true;
+  assert.equal((await j.request('management', '/identity/start')).status, 503);
+  assert.equal((await pending()).status, 503);
+  j.store.onHold = () => false;
   for (const bad of [
     { sub: 'unmapped' },
     { email_verified: false },
@@ -130,6 +130,8 @@ test('Signed OIDC at both release origins resolves only reviewed subjects despit
   assert.equal((await j.request('management', '/account', undefined, workforce)).status, 401);
   const callback = await customer.begin();
   const result = await callback();
+  const cookie = result.headers.getSetCookie().find((v) => v.startsWith('__Host-uf-session='))!;
+  for (const flag of ['Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/']) assert.ok(cookie.includes(flag));
   const customerSession = token(result);
   assert.match(result.headers.get('location')!, /^\/identity\/complete\?lang=tr&resume=1$/u);
   assert.equal((await callback()).headers.get('location'), '/identity/retry?lang=en');
@@ -161,11 +163,7 @@ test('Two custodians can replace a linked staff device only through its reviewed
   };
   j.staff.push(employee);
   const { db } = j.store;
-  db.run("INSERT INTO principals VALUES('reviewer','admin',?,?,?)", [
-    employee.email,
-    j.store.credential(employee),
-    -1,
-  ]);
+  db.run("INSERT INTO principals VALUES('reviewer','admin',?,?,?)", [employee.email, j.store.credential(employee), -1]);
   const command = { target: 'reviewer', evidence: sha256Hex('staff custody'), action: 'recover' };
   const decide = async (action: 'migrate' | 'recover') => {
     const request = action === 'migrate' ? { ...command, action, subject: 'linked-subject' } : command;
@@ -280,14 +278,10 @@ test('WebAuthn verifies a synthetic registration and signed assertion under the 
   });
   assert.equal(registration.status, 303);
   j.advance(6 * minute);
-  const assertion = async (challenge: string, site: string) => {
+  const assertion = async (challenge: string, site: string, flags = 5) => {
     const client = Buffer.from(JSON.stringify({ type: 'webauthn.get', origin: site, challenge }));
-    const assertionData = Buffer.concat([rpHash, Buffer.from([5, 0, 0, 0, 1])]);
-    const signature = sign(
-      'sha256',
-      Buffer.concat([assertionData, Buffer.from(sha256Hex(client), 'hex')]),
-      privateKey
-    );
+    const assertionData = Buffer.concat([rpHash, Buffer.from([flags, 0, 0, 0, 1])]);
+    const signature = sign('sha256', Buffer.concat([assertionData, Buffer.from(sha256Hex(client), 'hex')]), privateKey);
     return answer('verify', challenge, {
       clientDataJSON: client.toString('base64url'),
       authenticatorData: assertionData.toString('base64url'),
@@ -297,6 +291,7 @@ test('WebAuthn verifies a synthetic registration and signed assertion under the 
   const challenge = await start('verify');
   assert.equal((await assertion(challenge, origins.admin)).status, 401);
   assert.equal((await assertion(challenge, origin)).status, 401);
+  assert.equal((await assertion(await start('verify'), origin, 1)).status, 401);
   const signed = await assertion(await start('verify'), origin);
   assert.equal(signed.status, 303);
   assert.equal((await user.get('/account')).status, 401);

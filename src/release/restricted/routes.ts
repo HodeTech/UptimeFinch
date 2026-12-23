@@ -1,5 +1,6 @@
 import type { Hono, Context } from 'hono';
 import { X509Certificate } from 'node:crypto';
+import { AppError } from '../../lib/errors.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import {
@@ -25,7 +26,7 @@ import type { Binding, Download, Member } from './policy.ts';
 export { restrictedReader } from './reader.ts';
 
 const path = '/restricted';
-function screen(c: Context, store: Store, a: Actor) {
+function screen(c: Context, store: Store, a: Actor, draft?: URLSearchParams) {
   const admin = a.portal === 'admin',
     tr = t(c);
   function control(content: string, label: string, action: string, row?: { id: string; digest: string }) {
@@ -41,8 +42,20 @@ function screen(c: Context, store: Store, a: Actor) {
       a
     );
   }
+  const retained = (key: string, limit: number) => draft?.get(key)?.slice(0, limit) ?? '';
+  function text(key: string, label: string, limit: number) {
+    return input(key, label, retained(key, limit), 'required maxlength="' + limit + '"');
+  }
   function area(key: string, label: string) {
-    return '<label>' + esc(label) + '<textarea name="' + key + '" required rows="4"></textarea></label>';
+    return (
+      '<label>' +
+      esc(label) +
+      '<textarea name="' +
+      key +
+      '" required rows="4">' +
+      esc(retained(key, 16000)) +
+      '</textarea></label>'
+    );
   }
   let html =
     '<p>' +
@@ -51,7 +64,30 @@ function screen(c: Context, store: Store, a: Actor) {
       'Değişiklikten önce yeniden giriş yapın. İnceleme süresi beş dakikadır.'
     ) +
     '</p>';
-  if (!admin)
+  if (draft)
+    html =
+      '<p role="alert" tabindex="-1" autofocus>' +
+      tr(
+        'Review your domain, metadata and content before submitting again. No changes were saved.',
+        'Yeniden göndermeden önce alan adını, üst verileri ve içeriği kontrol edin. Değişiklikler kaydedilmedi.'
+      ) +
+      '</p>' +
+      html;
+  const entitled =
+    !admin &&
+    store.db.get(
+      "SELECT 1 FROM platforms JOIN platform_term USING(domain) WHERE owner=? AND plan='scale' AND until>? AND retired IS NULL",
+      [a.id, store.now]
+    );
+  if (!admin && !entitled)
+    html +=
+      '<p>' +
+      tr(
+        'An active Scale platform is required to create a restricted page.',
+        'Kısıtlı sayfa oluşturmak için etkin bir Scale platformu gerekir.'
+      ) +
+      '</p>';
+  if (entitled)
     html +=
       '<h2>' +
       tr('New or replacement Scale page', 'Yeni veya yenilenen Scale sayfası') +
@@ -62,12 +98,12 @@ function screen(c: Context, store: Store, a: Actor) {
       ) +
       '</p>' +
       control(
-        input('domain', tr('Verified domain', 'Doğrulanmış alan adı')) +
-          input('issuer', tr('SAML issuer URL (.invalid)', 'SAML sağlayıcı adresi (.invalid)')) +
-          input('entry', tr('Sign-in URL (.invalid)', 'Giriş adresi (.invalid)')) +
+        text('domain', tr('Verified domain', 'Doğrulanmış alan adı'), 238) +
+          text('issuer', tr('SAML issuer URL (.invalid)', 'SAML sağlayıcı adresi (.invalid)'), 300) +
+          text('entry', tr('Sign-in URL (.invalid)', 'Giriş adresi (.invalid)'), 300) +
           area('certificate', tr('Signing certificate (PEM)', 'İmza sertifikası (PEM)')) +
-          input('evidence', tr('Privacy and metadata review SHA-256', 'Gizlilik ve üst veri incelemesi SHA-256')) +
-          input('title', tr('Private title', 'Özel başlık')) +
+          text('evidence', tr('Privacy and metadata review SHA-256', 'Gizlilik ve üst veri incelemesi SHA-256'), 64) +
+          text('title', tr('Private title', 'Özel başlık'), 140) +
           area('report', tr('Report', 'Rapor')) +
           area('attachment', tr('Plain text attachment', 'Düz metin eki')),
         tr('Submit for review', 'İncelemeye gönder'),
@@ -201,8 +237,21 @@ export function restrictedRoutes(management: Hono, admin: Hono, store: Store) {
     }
     app.get(path, (c) => c.html(screen(c, store, user(c))));
     app.post(path, async (c) => {
+      user(c);
       const f = await body(c, 128 * 1024);
-      await command(store, user(c, f), f);
+      const actor = user(c, f);
+      try {
+        await command(store, actor, f);
+      } catch (error) {
+        if (
+          !(error instanceof AppError) ||
+          portal !== 'management' ||
+          f.get('action') !== 'propose' ||
+          ![409, 422, 429].includes(error.status)
+        )
+          throw error;
+        return c.html(screen(c, store, user(c, f), f), error.status as 422);
+      }
       return c.redirect(url(c, path), 303);
     });
   }
