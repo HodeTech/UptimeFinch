@@ -156,6 +156,8 @@ async function applicant(c: Context, store: Store) {
           manifest,
         };
       } else d = guided(a, f);
+      // Canonicalize sets at preview only. Never reorder an already witnessed candidate.
+      for (const service of d.manifest.components) service.dependsOn.sort(compareIdentifiers);
       const proposal = validateProposal(store, a, d);
       return c.html(confirm(c, user, a, proposal.d, proposal.digest));
     }
@@ -197,6 +199,7 @@ async function applicant(c: Context, store: Store) {
     const key = typeof error.detail?.path === 'string' ? error.detail.path : 'manifest';
     const mapped = key
       .replace(/^components\[(\d+)\]\.labels\.(en|tr)$/u, '$2$1')
+      .replace(/^page\.productName$/u, 'product')
       .replace(/^page\.titles\./u, '')
       .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1');
     const repair = /^(?:en|tr|company|title|domain|host|product|(?:en|tr|url)\d+)$/u.test(mapped)

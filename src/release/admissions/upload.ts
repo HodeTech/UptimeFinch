@@ -121,7 +121,7 @@ export async function multipart(c: Context) {
         disposition[2] &&
           /\.json$/iu.test(disposition[2]) &&
           headers.length === 2 &&
-          /^content-type: *application\/(?:json|octet-stream)$/iu.test(headers[1]!),
+          /^content-type: *application\/(?:json(?:; *charset=(?:utf-8|"utf-8"))?|octet-stream)$/iu.test(headers[1]!),
         415
       );
       check(data && Buffer.byteLength(data) <= MAX_MANIFEST_BYTES, data ? 413 : 400);

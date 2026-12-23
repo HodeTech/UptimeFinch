@@ -55,9 +55,9 @@ function host(value: string, path: string) {
     valid(false, path);
   }
 }
-function text(value: string, path: string) {
+function text(value: string, path: string, max = 64) {
   try {
-    return oneLine(value, 64);
+    return oneLine(value, max);
   } catch {
     valid(false, path);
   }
@@ -176,6 +176,12 @@ export function checkProbeHost(store: Store, page: string, host: string) {
 }
 export function validateProposal(store: Store, a: Application, data: Candidate) {
   const d = normalize(a.id, data);
+  const { productName, titles } = d.manifest.page;
+  valid(text(productName, 'page.productName', 240) === productName, 'page.productName');
+  for (const locale of ['en', 'tr'] as const) {
+    const path = 'page.titles.' + locale;
+    valid(text(titles[locale], path, 240) === titles[locale], path);
+  }
   valid(!!parse(d.domain, { allowPrivateDomains: true }).domain, 'domain');
   checkProbeHost(store, a.id, d.host);
   const reserved = new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])]);

@@ -740,6 +740,15 @@ export function page(
 }
 function errorMessage(c: Context, code: number) {
   const tr = t(c);
+  if (
+    c.req.path === '/applications' &&
+    [400, 413, 415].includes(code) &&
+    c.req.header('content-type')?.startsWith('multipart/')
+  )
+    return tr(
+      'Check the upload. Choose one UTF-8 JSON manifest of up to 65,536 bytes and preview it again. The saved draft is unchanged.',
+      'Yüklemeyi kontrol edin. En fazla 65.536 baytlık tek bir UTF-8 JSON dosyası seçip yeniden önizleyin. Kayıtlı taslak değişmedi.'
+    );
   switch (code) {
     case 404:
       return tr(

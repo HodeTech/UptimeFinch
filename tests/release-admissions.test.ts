@@ -83,6 +83,9 @@ test('Wizard and UTF-8 v1 import agree for all plans and locales, invalid import
         document.replace('"owners":{', '"owners":{"\\u0064omain":"bad",'),
         document.replace('"staging"', '"production"'),
         document.replace(id, 'another'),
+        document.replace('"Product"', '" Product "'),
+        document.replace('"Service status"', '"Service\\ud800"'),
+        document.replace('"Hizmet durumu"', '"Hizmet�"'),
         new Uint8Array([0xff]),
         '['.repeat(17) + ']'.repeat(17),
       ]) {
@@ -108,7 +111,7 @@ test('Multipart imports recognize full boundary lines across chunks and preserve
     Object.entries(fields)
       .map(([key, value]) => '--b\r\nContent-Disposition: form-data; name="' + key + '"\r\n\r\n' + value + '\r\n')
       .join('') +
-    '--b\r\nContent-Disposition: form-data; name="manifest"; filename="a--b.json"\r\nContent-Type: application/json\r\n\r\n';
+    '--b\r\nContent-Disposition: form-data; name="manifest"; filename="a--b.json"\r\nContent-Type: application/json; charset=utf-8\r\n\r\n';
   const send = (payload: string, trailer = '\r\n--b--') => {
     const data = Buffer.from(header + payload + trailer);
     return env.apps.management.request(origins.management + path, {
@@ -135,7 +138,9 @@ test('Multipart imports recognize full boundary lines across chunks and preserve
   }
   assert.equal((await send(body, '\r\n--b-X')).status, 400);
   assert.equal((await send(body, '\r\n--b--\r\nextra')).status, 400);
-  assert.equal((await send(body + '\r\n--bX' + ' '.repeat(65536))).status, 413);
+  const oversized = await send(body + '\r\n--bX' + ' '.repeat(65536));
+  assert.equal(oversized.status, 413);
+  assert.match(await oversized.text(), /65[.,]536/);
 });
 test('When saving a reviewed application fails, only a valid same-version candidate is preserved', async (t) => {
   const env = release(t, true);
@@ -217,6 +222,17 @@ test('An applicant and assigned reviewer can compare product, services, sources 
       dependsOn: ['gateway'],
     },
   ];
+  const extended = structuredClone(manifest);
+  extended.components.push({
+    key: 'orders',
+    labels: { en: 'Orders', tr: 'Sipariş' },
+    source: { kind: 'traffic', series: 'orders', targetRevision: 'v3', producer: 'exporter', region: 'b' },
+    dependsOn: ['gateway', 'checkout'],
+  });
+  const digest = async () => hidden(await (await app.upload(JSON.stringify(extended))).text(), 'digest');
+  const firstOrder = await digest();
+  extended.components[2]!.dependsOn.reverse();
+  assert.equal(await digest(), firstOrder);
   const preview = await app.upload(JSON.stringify(manifest));
   assert.equal(preview.status, 200);
   const html = await preview.text();
