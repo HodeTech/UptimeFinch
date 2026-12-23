@@ -240,7 +240,9 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
       ? link(
           c,
           '/billing?domain=' + row.domain,
-          tr('Plans and free access codes', 'Paketler ve ücretsiz kullanım kodları')
+          row.plan === 'scale' && row.owner === user.id
+            ? tr('Plans and free access codes', 'Paketler ve ücretsiz kullanım kodları')
+            : tr('Plan and billing', 'Paket ve faturalama')
         )
       : tr('No payment scheduled.', 'Planlanmış ödeme yok.')) +
     '</p></section>';

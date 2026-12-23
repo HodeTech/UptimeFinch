@@ -10,6 +10,7 @@ import {
   button,
   check,
   confirmAction,
+  day,
   field,
   form,
   hidden,
@@ -77,7 +78,14 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
       result += '<p>' + tr('End at expiry confirmed.', 'Dönem sonunda bitiş onaylandı.') + '</p>';
     else if (owner && row.until > store.now)
       result += submit(
-        hidden('offer', current.id) + confirmAction(c, tr('End at expiry', 'Dönem sonunda bitir'), 'stop', true)
+        '<p>' +
+          tr(
+            'This cancels unused extension codes. Current access continues until the date above.',
+            'Bu işlem kullanılmamış uzatma kodlarını iptal eder. Erişim yukarıdaki tarihe kadar sürer.'
+          ) +
+          '</p>' +
+          hidden('offer', current.id) +
+          confirmAction(c, tr('End at expiry', 'Dönem sonunda bitir'), 'stop', true)
       );
   }
   result += '</section>';
@@ -100,6 +108,7 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
       ) + button(tr('Review coupon', 'Kuponu incele'), 'preview')
     );
   if (finance) {
+    const minDays = Math.max(30, Math.floor((row.until - store.now) / day) + 1);
     const item = pending(store, domain);
     if (item)
       result +=
@@ -114,6 +123,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
           hidden('offer', item.id) +
             confirmAction(c, tr('Revoke unused coupon', 'Kullanılmamış kuponu iptal et'), 'revoke', true)
         );
+    else if (minDays > 730)
+      result += '<p>' + tr('Review closer to the end of this term.', 'Dönem sonuna yakın tekrar inceleyin.') + '</p>';
     else
       result +=
         '<p>' +
@@ -134,8 +145,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
             input(
               'days',
               tr('Days from issue', 'Düzenleme tarihinden itibaren gün'),
-              draft?.get('days')?.slice(0, 3) ?? '365',
-              'type="number" min="30" max="730" required'
+              draft?.get('days')?.slice(0, 3) ?? String(Math.max(365, minDays)),
+              `type="number" min="${minDays}" max="730" required`
             ) +
             button(tr('Issue one coupon', 'Tek kullanımlık kupon oluştur'), 'issue')
         );

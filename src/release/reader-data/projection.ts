@@ -1,4 +1,4 @@
-import type { Plan } from '../../domain/plans.ts';
+import { policy, type Plan } from '../../domain/plans.ts';
 import { day, minute, type Store } from '../core.ts';
 import { services } from '../identity.ts';
 import { dailyHistory, dependencyDeadlines, liveDisplay, type Daily } from '../monitoring/history.ts';
@@ -10,7 +10,7 @@ import type { ReaderData, HistoryDay, PublicLive } from './types.ts';
 
 export function windowDays(store: Store, page: string, binding: number, plan: Plan) {
   const policies = store.config.retention?.filter((r) => r.page === page && r.binding === binding) ?? [];
-  return plan !== 'launch' &&
+  return policy[plan].archive >= 365 &&
     policies.length === 1 &&
     policies[0]?.days === 365 &&
     /^[a-z0-9_-]{1,64}$/u.test(policies[0].revision)

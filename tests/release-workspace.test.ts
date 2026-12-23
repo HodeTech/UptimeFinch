@@ -467,7 +467,8 @@ test('free days start on confirmation after expiry', async (t) => {
   const user = await signIn('management', 'owner@one.test', '', owner.key);
   const apply = await confirm(code, id, user);
   advance(4 * minute);
-  assert.equal((await apply()).status, 303);
+  const repeated=await Promise.all([apply(),apply()]);
+  assert.deepEqual(repeated.map(r=>r.status),[303,303]);
   assert.equal(db.get<{ ms: number }>('SELECT until-at ms FROM grants')!.ms, day);
 });
 test('renewal wakes the current monitoring binding across the domain without losing its pending minute', async (t) => {

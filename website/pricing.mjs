@@ -1,6 +1,6 @@
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
-import { plans, trialDays } from './offers.mjs';
+import { languages, plans, trialDays } from './offers.mjs';
 
 function formatPrice(t, plan) {
   const amount = '$' + plan.price;
@@ -94,7 +94,7 @@ export function pilotTools(t, urls, trial) {
   ];
   const summary = t('Every plan includes multilingual updates and corrections, team roles and two-step verification. Prices are estimates per platform domain before tax. A plus sign marks a starting price.', 'Her pakete çok dilli duyuru ve düzeltme, ekip rolleri ve iki adımlı doğrulama dahildir. Tahmini aylık ücretler platform alan adı başınadır, vergiler hariçtir. + işareti başlangıç fiyatını gösterir.');
   const terms = `<div class="terms"><div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
-     <p>${t('Each page has one verified address within your platform domain. Your team shares the seat limit across those pages. Count the most services on any one page.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. Ekip üyesi sınırı tüm sayfalarda ortaktır. Hizmet sayısı için en kalabalık sayfanızı esas alın.')}</p></div>
+     <p>${t('Each page has one verified address within your platform domain. Verified organizations share page and seat limits across their included platforms. Count the most services on any one page.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. Doğrulanmış kuruluşlar kapsam dahilindeki platformlarda ortak sayfa ve ekip sınırlarını kullanır. Hizmet sayısı için en kalabalık sayfanızı esas alın.')}</p></div>
      <div><h3>${t('When does the trial start?', 'Deneme ne zaman başlar?')}</h3><p>${trial}</p></div></div>`;
   // A release page always has exactly one address. Ask for the capacity only once.
   return estimator(t, urls, fields.filter(([key]) => key !== 'hosts')) + comparisonTable(t,rows,summary,terms);
@@ -103,12 +103,12 @@ export function pilotTools(t, urls, trial) {
 function comparison(t, fields, format) {
   const rows = fields.map(([key, title]) => [title, ...plans.map(plan=>format(plan[key]))]);
   const days = t('90 days','90 gün');
-  const year = t('Up to 365 days', '365 güne kadar');
+  const scale = plans.find(plan => plan.id === 'scale');
   rows.push(
-    [t('Status page languages','Durum sayfası dilleri'), ...plans.map(() => 'EN · TR · DE · FR · ES')],
+    [t('Status page languages','Durum sayfası dilleri'), ...plans.map(() => languages.join(' · ').toUpperCase())],
     [t('Free trial', 'Ücretsiz deneme'), ...plans.map(() => t(`${trialDays} days`, `${trialDays} gün`))],
     [t('Daily measurements', 'Günlük ölçümler'), days, days, days],
-    [t('Incident archive', 'Olay arşivi'), ...plans.map(p=>p.archive===90 ? days : year)],
+    [t('Incident archive', 'Olay arşivi'), ...plans.map(p=>p.archive===90 ? days : t(`Up to ${p.archive} days`, `${p.archive} güne kadar`))],
     [t('Branding','Markalama'), t('Logo and colors','Logo ve renkler'), t('Shared theme, no badge','Ortak tema, etiketsiz'), t('Per-page variants','Sayfaya özel temalar')],
     [t('Publishing', 'Yayın süreci'), t('Incident updates and corrections','Olay duyuruları ve düzeltmeler'), t('Templates and approvals','Şablonlar ve onaylar'), t('Templates and approvals','Şablonlar ve onaylar')],
     [t('Setup', 'Kurulum'), ...plans.map(() => t('Wizard or JSON', 'Sihirbaz veya JSON'))],
@@ -119,7 +119,7 @@ function comparison(t, fields, format) {
       <div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
         <p>${t('Limits are shared across the platform domain unless listed per page. Email volume counts messages accepted for delivery. An HTTP target is a checked URL. A series tracks one aggregated measurement over time.', 'Sayfa başına belirtilenler dışındaki sınırlar platformun ana alan adı genelinde geçerlidir. Gönderim için kabul edilen e-postalar sayılır. HTTP hedefi kontrol edilen adrestir. Bir seri, toplu bir ölçümün zaman içindeki değerlerini izler.')}</p></div>
       <div><h3>${t('What needs a quote?', 'Ne zaman teklif gerekir?')}</h3>
-        <p>${t('Extra capacity and custom migration are priced separately. Scale starts at $199. Private pages, SAML and audit exports are subject to review. Confirm availability and support hours before a pilot.', 'Ek kapasite ve özel taşıma çalışmaları ayrıca fiyatlandırılır. Scale 199 dolardan başlar. Özel sayfalar, SAML ve denetim kayıtlarının dışa aktarımı değerlendirmeye tabidir. Pilot öncesi kapsam ve destek saatleri netleştirilir.')}</p></div>
+        <p>${t('Extra capacity and custom migration are priced separately. Scale starts at $' + scale.price + '. Private pages, SAML and audit exports are subject to review. Confirm availability and support hours before a pilot.', 'Ek kapasite ve özel taşıma çalışmaları ayrıca fiyatlandırılır. Scale ' + scale.price + ' dolardan başlar. Özel sayfalar, SAML ve denetim kayıtlarının dışa aktarımı değerlendirmeye tabidir. Pilot öncesi kapsam ve destek saatleri netleştirilir.')}</p></div>
     </div>`);
 }
 

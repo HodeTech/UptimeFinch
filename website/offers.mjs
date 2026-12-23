@@ -1,5 +1,6 @@
 import catalog from '../src/domain/catalog.json' with { type: 'json' };
 
+export const languages = catalog.languages;
 export const trialDays = catalog.trialDays;
 export const plans = Object.entries(catalog.plans).map(([id, p]) => ({
   id, name: p.name, price: p.monthlyCents / 100,

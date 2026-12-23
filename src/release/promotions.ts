@@ -224,6 +224,11 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     check(user.roles.includes(action === 'revoke' ? 'revokePromotions' : 'promotions'), 403);
     fresh(user, store);
     store.limit('issue', user.id, 30);
+    if (action === 'issue')
+      check(
+        store.config.staff.some((p) => p.roles.includes('revokePromotions')),
+        503
+      );
     if (action === 'translate') return correctPromotion(c, store, user, f);
     if (action === 'revoke') {
       const id = field(f, 'id');
@@ -294,7 +299,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             c,
             'admin',
             tr('Code already issued', 'Kod zaten üretildi'),
-            `<p>${tr('If you lost the code, revoke this campaign before replacing it.', 'Kodu kaybettiyseniz yenisini oluşturmadan önce bu kampanyayı iptal edin.')} · ${existing.id.slice(-8)}</p>` +
+            `<p>${tr('If lost, ask a campaign revoker to cancel this reference before replacing it.', 'Kod kaybolduysa yenisini oluşturmadan önce yetkiliden bu kampanyayı iptal etmesini isteyin.')} · ${existing.id.slice(-8)}</p>` +
               link(c, '/promotions', tr('All promotions', 'Tüm kampanyalar')),
             user
           ),
@@ -326,31 +331,35 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     store.limit('redeem', user.id, 12);
     store.limit('redeem-ip', ip(c), 40);
     let verified = false;
+    const applied = (domain: string) =>
+      db.get(
+        `SELECT 1 FROM promotion_receipt q JOIN grants g USING(domain) WHERE q.domain=? AND q.page=?
+       AND q.version=? AND q.stamp=? AND q.preview=? AND g.principal=? AND g.promotion=?`,
+        [domain, id, field(f, 'version'), field(f, 'stamp'), field(f, 'at'), user.id, field(f, 'promotion')]
+      );
     if (action === 'apply') {
       const { r, role, contract } = getPage(store, id, user);
       check(role === 'owner' && contract, 403);
       check(!store.onHold() && !store.continuity?.paused, 503);
-      if (
-        db.get(
-          `SELECT 1 FROM promotion_receipt q JOIN grants g USING(domain) WHERE q.domain=? AND q.page=?
-       AND q.version=? AND q.stamp=? AND q.preview=? AND g.principal=? AND g.promotion=?`,
-          [r.domain, id, field(f, 'version'), field(f, 'stamp'), field(f, 'at'), user.id, field(f, 'promotion')]
-        )
-      )
-        return c.redirect(url(c, '/page?id=' + id + '&tab=term'), 303);
+      if (applied(r.domain)) return c.redirect(url(c, '/page?id=' + id + '&tab=term'), 303);
       check(String(r.version) === field(f, 'version'), 409);
       if (!authorized(store, r) || contract.until <= store.now) {
         verified = await verifyDomain(store, r);
-        check(verified && store.config.hosts?.includes(r.host), 409);
+
         check(account(c, store, 'management', f).id === user.id, 403);
         fresh(user, store);
       }
     }
     try {
       const result = db.transaction(() => {
-        check(!store.onHold(), 503);
-        const { role, r, contract } = getPage(store, id, user, field(f, 'version'));
+        check(!store.onHold() && !store.continuity?.paused, 503);
+        const { role, r, contract } = getPage(store, id, user);
         check(role === 'owner' && contract && !store.person(user.email), 403);
+        if (action === 'apply' && applied(r.domain)) return null;
+        check(String(r.version) === field(f, 'version'), 409);
+        const now = store.now;
+        if (action === 'apply' && (!authorized(store, r) || contract.until <= now))
+          check(verified && store.config.hosts?.includes(r.host), 409);
         check(!db.get('SELECT 1 FROM sponsorship WHERE domain=?', [r.domain]), 409);
         const preview = action === 'preview';
         check(preview || action === 'apply');
@@ -358,7 +367,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           ? db.get<Campaign>('SELECT * FROM promotions WHERE digest=?', [store.hash('code', field(f, 'code').trim())])
           : db.get<Campaign>('SELECT * FROM promotions WHERE id=?', [field(f, 'promotion')]);
         check(p);
-        const at = preview ? store.now : Number(field(f, 'at'));
+        const at = preview ? now : Number(field(f, 'at'));
         const terms = estimate(contract.plan, p.kind === 'percent' ? p.amount : 0);
         const grant: Grant = {
           at,
@@ -383,17 +392,14 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         );
         if (!preview) {
           check(
-            Number.isSafeInteger(at) &&
-              at <= store.now &&
-              store.now - at < 5 * minute &&
-              safeEqualText(stamp, field(f, 'stamp')),
+            Number.isSafeInteger(at) && at <= now && now - at < 5 * minute && safeEqualText(stamp, field(f, 'stamp')),
             409
           );
         }
         check(
           !p.revoked &&
-            p.starts <= store.now &&
-            store.now < p.ends &&
+            p.starts <= now &&
+            now < p.ends &&
             (!p.plan || contract.plan === p.plan) &&
             (!p.recipient || p.recipient === user.email)
         );
@@ -402,7 +408,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           `SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine
           FROM (SELECT principal FROM grants WHERE promotion=? UNION ALL SELECT principal FROM promotion_hold
           WHERE promotion=? AND expires>? AND domain<>?)`,
-          [user.id, p.id, p.id, store.now, r.domain]
+          [user.id, p.id, p.id, now, r.domain]
         )!;
         check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
         if (preview) {
@@ -416,11 +422,10 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           return { r, p, grant, stamp, contract };
         }
         check(
-          db.run('DELETE FROM promotion_hold WHERE domain=? AND stamp=? AND expires>?', [r.domain, stamp, store.now])
-            .changes,
+          db.run('DELETE FROM promotion_hold WHERE domain=? AND stamp=? AND expires>?', [r.domain, stamp, now]).changes,
           409
         );
-        grant.at = store.now;
+        grant.at = now;
         if (p.kind === 'days') grant.until = Math.max(contract.until, grant.at) + p.amount * day;
         db.run('INSERT INTO grants VALUES(?,?,?,?,?,?)', [
           r.domain,

@@ -43,6 +43,11 @@ CREATE TRIGGER sponsor_retain BEFORE DELETE ON sponsor_offer BEGIN SELECT RAISE(
 export function validateCommerce(db: DatabaseSync) {
   validateSnapshots(db);
   for (const query of [
+    `SELECT 1 FROM promotions p JOIN grants g ON g.promotion=p.id GROUP BY p.id
+     HAVING count(*)>p.maxUses OR count(DISTINCT g.principal)>p.maxPeople`,
+    `SELECT 1 FROM promotions p JOIN grants g ON g.promotion=p.id JOIN principals a ON a.id=g.principal
+      WHERE p.recipient IS NOT NULL AND p.recipient<>a.email`,
+    `SELECT 1 FROM promotions p JOIN grants g ON g.promotion=p.id GROUP BY p.id,g.principal HAVING count(*)>p.perPerson`,
     `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM continuity_anchor WHERE id=1)
  AND (EXISTS(SELECT 1 FROM sponsor_offer) OR EXISTS(SELECT 1 FROM commercial_quote))`,
     `SELECT 1 FROM sponsor_stop c JOIN sponsorship s ON s.offer=c.offer JOIN platform_term t USING(domain)

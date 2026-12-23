@@ -151,6 +151,13 @@ test('negotiated estimate requires a current finance scope and explicit billing 
   assert.equal((await other.post('/billing', accept)).status, 303);
   assert.equal(db.all('SELECT * FROM quote_acceptance').length, 1);
   validateCommerce(db.raw);
+  db.run("INSERT INTO team_transfer(domain,previousOwner,nextOwner,request,at) VALUES(?,?,?,'billing',?)", [
+    a,
+    owner.principal,
+    other.principal,
+    now,
+  ]);
+  assert.doesNotMatch(await (await other.get(route(a))).text(), /225\.50/u);
   db.run('DELETE FROM team_grant WHERE domain=?', [a]);
   assert.equal((await other.post('/billing', accept)).status, 403);
 });

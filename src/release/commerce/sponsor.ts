@@ -218,15 +218,16 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
     }
     check(scope.owner, 403);
     if (action === 'stop') {
-      const current = active(store, domain);
-      check(current && current.id === field(f, 'offer') && current.deadline > store.now, 409);
+      const current = active(store, domain),
+        now = store.now;
+      check(current && current.id === field(f, 'offer') && current.deadline > now, 409);
       if (current.stopped === null) {
         db.run(
           `UPDATE sponsor_offer SET revoked=? WHERE domain=? AND revoked IS NULL
          AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)`,
-          [store.now, domain]
+          [now, domain]
         );
-        db.run('INSERT INTO sponsor_stop VALUES(?,?,?)', [current.id, actor.id, store.now]);
+        db.run('INSERT INTO sponsor_stop VALUES(?,?,?)', [current.id, actor.id, now]);
         store.event(actor.id, 'sponsor_stop', current.id);
       }
       return;

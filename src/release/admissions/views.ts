@@ -235,6 +235,12 @@ export function customer(
           path,
           operation() +
             select('plan', tr('Plan', 'Paket'), offers, user.plan ?? 'team') +
+            '<p>' +
+            tr(
+              'For private sponsorship, select Scale and enter your coupon after approval.',
+              'Özel sponsorluk için Scale seçin ve onaydan sonra kuponunuzu girin.'
+            ) +
+            '</p>' +
             button(tr('Start an application', 'Başvuru başlat'), 'create'),
           user
         )
@@ -326,7 +332,13 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
     tr('Private workspace', 'Özel çalışma alanı'),
     preview(c, JSON.parse(row.candidate)) +
       `<p>${tr('Ready', 'Hazır')} · ${date(row.ready)} · ${tr('Access ends', 'Erişim sonu')} · ${date(row.until)}</p>` +
-      link(c, '/billing?domain=' + row.domain, tr('Plan and free access codes', 'Paket ve ücretsiz kullanım kodları')) +
+      link(
+        c,
+        '/billing?domain=' + row.domain,
+        JSON.parse(row.candidate).plan === 'scale'
+          ? tr('Plan and free access codes', 'Paket ve ücretsiz kullanım kodları')
+          : tr('Plan and billing', 'Paket ve faturalama')
+      ) +
       link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'))
   );
 }

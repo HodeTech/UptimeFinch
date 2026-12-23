@@ -17,6 +17,10 @@ export interface Quote {
   accepted: number | null;
   voided: string | null;
 }
+export function transferVersion(store: Store, domain: string) {
+  return store.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM team_transfer WHERE domain=?', [domain])!
+    .seq;
+}
 export function latest(store: Store, domain: string) {
   return store.db.get<Quote>(
     `SELECT q.*,a.at accepted,v.quote voided FROM commercial_quote q
@@ -28,7 +32,7 @@ export function latest(store: Store, domain: string) {
 function basis(store: Store, { row }: Access, issuer: string, amount?: number) {
   const origin = store.db.get<{ lineage: string; team: number; promotion: string | null; amount: number | null }>(
     `
- SELECT h.lineage,coalesce(s.version,0) team,g.promotion,p.amount FROM trial_history h
+ SELECT h.lineage,coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=h.domain),0) ownership,coalesce(s.version,0) team,g.promotion,p.amount FROM trial_history h
  LEFT JOIN team_scope s USING(domain) LEFT JOIN grants g USING(domain)
  LEFT JOIN promotions p ON p.id=g.promotion AND p.kind='percent' WHERE h.domain=?`,
     [row.domain]
@@ -108,7 +112,7 @@ export function rights(c: Context, offer: ReturnType<typeof estimate>) {
     ' · ' +
     limit.pages +
     ' ' +
-    tr('pages', 'sayfa') +
+    tr('shared pages', 'ortak sayfa') +
     ' · ' +
     limit.staff +
     ' ' +
@@ -147,7 +151,11 @@ export function quoteView(
   const { row, finance, billing } = scope;
   if ((!finance && !billing) || row.benefit === 'sponsor') return '';
   const tr = t(c),
-    q = latest(store, row.domain);
+    latestQuote = latest(store, row.domain);
+  const q =
+    latestQuote && (finance || JSON.parse(latestQuote.scope)[1].ownership === transferVersion(store, row.domain))
+      ? latestQuote
+      : undefined;
   const submit = (body: string) => form(c, '/billing', hidden('domain', row.domain) + body, user);
   let html =
     '<section><h2>' +
