@@ -568,3 +568,64 @@ test('a subsecond grant change after a gap defers the probe to a representable s
   assert.equal(count('observation'), 1);
   validateIntake(store.db.raw);
 });
+
+test('twenty concurrent starts in each independent observer lane preserve every receipt', async (t) => {
+  const { store, user, west, east, settings, advance, count } = await intakeFixture(t);
+  const page = seedMonitor(store, user.principal, {
+    page: 'other',
+    domain: 'example.org',
+    plan: 'scale',
+    services: Array.from({ length: 19 }, (_, i) => 'Service ' + i),
+  });
+  const westOther = issue(page.page, page.binding),
+    eastOther = issue(page.page, page.binding, 'east');
+  const series = page.keys.map((key, i) => {
+    const name = 'target-' + i;
+    page.register(
+      { ...ready, series: name, targetRevision: name, url: 'https://other.example.org/health/ready' },
+      { key }
+    );
+    return name;
+  });
+  westOther.grant.series = series;
+  eastOther.grant.series = series;
+  settings.grants.push(westOther.grant, eastOther.grant);
+  let resume!: () => void;
+  const barrier = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const calls = [0, 0];
+  function transport(index: number, bearers: string[]) {
+    return {
+      ...control(bearers[0]!),
+      bearers,
+      probe: async () => {
+        calls[index] = calls[index]! + 1;
+        await barrier;
+        return good;
+      },
+    };
+  }
+  settings.observer = {
+    a: transport(0, [west.bearer, westOther.bearer]),
+    b: transport(1, [east.bearer, eastOther.bearer]),
+  };
+  async function step() {
+    await Promise.all([observerWork(store, 'a'), observerWork(store, 'b')]);
+  }
+  try {
+    for (let i = 0; i < 3; i++) {
+      await step();
+      advance(1000);
+    }
+    assert.deepEqual(calls, [20, 20]);
+    assert.equal(count('observation'), 0);
+  } finally {
+    resume();
+    await drainObservers(store);
+  }
+  for (let n = 0; n < 4; n++) await step();
+  assert.equal(count('observation'), 40);
+  assert.equal(count('observation_queue'), 0);
+  validateIntake(store.db.raw);
+});

@@ -45,6 +45,8 @@ jobs:
           npm audit --audit-level=high
           npm run qualify:local
           npm run compare:local
+          npm run build:emergency
+          npm run bench:continuity
           mkdir "$RUNNER_TEMP/journey"
           bash infra/hetzner/package-journey.sh "$RUNNER_TEMP/journey"
           bash infra/hetzner/rehearse-journey.sh "$RUNNER_TEMP/journey"

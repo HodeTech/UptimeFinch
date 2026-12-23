@@ -132,8 +132,7 @@ function evidenceIssue(gate: string, inputs: string[], rows: Map<string, Evidenc
   if (!row) return 'missing';
   if (row.outcome === 'fail') return 'failed';
   if (row.expires <= now) return 'expired';
-  if (row.observed < prior || inputs.some((k) => (rows.get(k)?.observed ?? 0) > row.observed))
-    return 'out-of-order';
+  if (row.observed < prior || inputs.some((k) => (rows.get(k)?.observed ?? 0) > row.observed)) return 'out-of-order';
   return '';
 }
 
@@ -192,6 +191,7 @@ export function assess(revision: string, now: number, input: string) {
   let prior = 0;
   const reports = stages.map(([stage, gates]) => {
     const dependsOn: Record<string, string[]> = {
+      R12: stages[0][1].filter((gate) => gate !== 'R12'),
       'relavium-opening': [...JOINT_CASES, 'paired-revisions', 'scale-relavium'],
       'first-period': ['relavium-opening'],
       'learnstack-opening': ['R13', 'classroom-approval', 'scale-learnstack'],
@@ -211,13 +211,14 @@ export function assess(revision: string, now: number, input: string) {
       'cancellation-rollback': ['checkout'],
       J16: ['pilot-authority'],
       'unit-economics': ['J16'],
-      'trial-readback': ['offer-launch', 'offer-team', 'offer-scale'],
+      'trial-readback': ['offer-launch', 'offer-team', 'offer-scale', 'localized-terms', 'support-capacity'],
       'site-readback': ['trial-readback', 'localized-terms', 'support-capacity'],
     };
     const blocked = new Map<string, string>();
     const evaluated = new Set<string>();
     // Each stage is ordered by prerequisites. Fail closed on a missing or forward declaration.
-    const exceptions = gates.flatMap((gate) => {
+    const order = stage === 'hosted' ? [...gates.filter((gate) => gate !== 'R12'), 'R12'] : [...gates];
+    const exceptions = order.flatMap((gate) => {
       const inputs = dependsOn[gate] ?? [];
       ensure(inputs.every((input) => evaluated.has(input)));
       evaluated.add(gate);
@@ -261,6 +262,15 @@ export function assess(revision: string, now: number, input: string) {
     revision,
     reports,
     checklist,
+    offers: ['launch', 'team', 'scale'].map((plan) => ({
+      plan,
+      evidence: reports.at(-1)!.exceptions.some((e) => e.gate === 'offer-' + plan)
+        ? 'held'
+        : 'awaiting independent verification',
+      rollout: reports.at(-1)!.state,
+      sales: 'held',
+    })),
+    separateScope: ['R14', 'R15', 'R16'].map((gate) => ({ gate, state: 'requires separate decision' })),
     opening: 'held',
     liveMail: 'held',
     collection: 'held',

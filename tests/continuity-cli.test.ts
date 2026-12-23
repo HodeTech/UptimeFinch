@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { request } from 'node:http';
+import { setTimeout as wait } from 'node:timers/promises';
+import { build } from 'esbuild';
+
+test('standalone emergency bundle runs without accounts or network and exposes a read-only socket', async (t) => {
+  const root = mkdtempSync('/tmp/uf-bulletin-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cli = root + '/emergency.mjs',
+    cfg = root + '/policy',
+    db = root + '/copy',
+    socketPath = root + '/read.sock';
+  await build({ entryPoints: ['scripts/emergency.ts'], bundle: true, platform: 'node', format: 'esm', outfile: cli });
+  const scope = {
+    scope: 'one',
+    generation: 'e'.repeat(32),
+    host: 'updates.example.org',
+    primary: 'status.example.net',
+  };
+  const now = Date.now();
+  const body = JSON.stringify({
+    ...scope,
+    action: 'publish',
+    revision: 1,
+    previous: '0'.repeat(64),
+    updated: now,
+    next: now + 60000,
+    expires: now + 120000,
+    en: 'Delayed',
+    tr: 'Gecikme',
+  });
+  function key(name: string) {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    writeFileSync(root + '/' + name, sign(null, Buffer.from(body), privateKey));
+    return publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  }
+  writeFileSync(cfg, JSON.stringify({ ...scope, publisher: key('author'), reviewer: key('peer') }));
+  writeFileSync(root + '/payload', body);
+  function command(action: string, ...args: string[]) {
+    return spawnSync(process.execPath, [cli, action, cfg, ...args], { cwd: root, env: {}, timeout: 5000 }).status;
+  }
+  assert.equal(command('init', db), 0);
+  assert.equal(command('inspect', 'payload'), 0);
+  assert.equal(command('apply', db, 'payload', 'peer', 'peer'), 1);
+  assert.equal(command('apply', db, 'payload', 'author', 'peer'), 0);
+  const server = spawn(process.execPath, [cli, 'serve', cfg, db, socketPath], { cwd: root, env: {} });
+  t.after(async () => {
+    if (server.exitCode === null) {
+      const end = once(server, 'exit');
+      server.kill();
+      await end;
+    }
+  });
+  for (let n = 0; n < 100 && !existsSync(socketPath); n++) await wait(30);
+  function read(host: string, method = 'GET') {
+    return new Promise<{ status: number | undefined; body: string; cache: string | undefined }>((resolve, reject) => {
+      const req = request({ method, path: '/tr', socketPath, headers: { host }, agent: false }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () => resolve({ body, status: res.statusCode, cache: res.headers['cache-control'] }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  }
+  const result = await read(scope.host);
+  assert.equal(result.status, 200);
+  assert.match(result.cache!, /no-store/);
+  assert.match(result.body, /Gecikme/);
+  assert.equal((await read(scope.primary)).status, 404);
+  assert.equal((await read(scope.host, 'POST')).status, 405);
+});

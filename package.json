@@ -28,12 +28,15 @@
     "check:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts",
     "preview:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --serve",
     "rehearse:education": "node scripts/rehearse-education.mjs",
+    "build:emergency": "esbuild scripts/emergency.ts --bundle --platform=node --format=esm --target=node22.23 --outfile=artifacts/continuity/emergency.mjs",
+    "capacity:shared": "node --disable-warning=ExperimentalWarning --import tsx scripts/staging-capacity.ts --shared-cx33",
     "compare:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/compare.ts",
     "check:customer": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-customer.ts",
     "check:release": "node website/build.mjs --release && node website/build.mjs --release --shared && node --disable-warning=ExperimentalWarning --import tsx scripts/check-release.ts",
     "check:shared": "npm run build:shared && bash infra/release/verify.sh shared",
     "build:shared": "node website/build.mjs --release --shared && node --import tsx scripts/package-release.mjs --shared",
     "build:production": "node website/build.mjs --release && node --import tsx scripts/package-release.mjs",
+    "bench:continuity": "node --disable-warning=ExperimentalWarning --import tsx --test tests/continuity-benchmark.mjs",
     "bench:archive": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-archive-benchmark.mjs"
   },
   "dependencies": {
