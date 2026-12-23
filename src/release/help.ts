@@ -99,11 +99,11 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
   if (owner || duties.includes('billing'))
     add(
       'billing',
-      '/portfolio',
+      '/billing',
       tr('Plan and deadlines', 'Paket ve süreler'),
       tr(
-        'Open the platform in Portfolio. Compare the trial dates and effective end before scheduling changes.',
-        'Portföyde platformu açın. Değişiklik planlamadan önce deneme tarihlerini ve geçerli bitişi karşılaştırın.'
+        'Choose the platform. Scale owners can review a private coupon here, even before publication. Use Portfolio for the original trial dates.',
+        'Platformu seçin. Scale sahipleri özel kuponu yayından önce de burada inceleyebilir. İlk deneme tarihleri için Portföyü açın.'
       ),
       tr(
         'If a date looks wrong, keep the reference and contact support. Expiry alone does not close the platform.',

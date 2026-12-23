@@ -1,4 +1,4 @@
-import { quoteView } from './quotes.ts';
+import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
@@ -23,7 +23,7 @@ import {
   type Actor,
   type Store,
 } from '../core.ts';
-import { access, active, financeDomains, pending, sponsor, type Access } from './sponsor.ts';
+import { access, active, authorityStamp, financeDomains, pending, sponsor, type Access } from './sponsor.ts';
 const path = '/billing';
 const destination = (domain: string) => path + '?domain=' + encodeURIComponent(domain);
 const utc = (at: number) => new Date(at).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
@@ -34,14 +34,14 @@ function list(c: Context, store: Store, user: Actor) {
   const admin = user.portal === 'admin';
   if (admin) check(user.roles.includes('finance'), 403);
   const rows = store.db.all<{ domain: string }>(
-    `SELECT t.domain FROM platform_term t JOIN platforms p USING(domain)
- WHERE t.retired IS NULL AND t.domain>? AND ${
-   admin
-     ? 't.domain IN(SELECT value FROM json_each(?))'
-     : "(p.owner=? OR t.domain IN (SELECT domain FROM team_grant WHERE principal=? AND role='billing' AND page=''))"
- }
- ORDER BY t.domain LIMIT 26`,
-    admin ? [after, JSON.stringify(financeDomains(store, user))] : [after, user.id, user.id]
+    `WITH scope AS (${
+      admin
+        ? 'SELECT DISTINCT value domain FROM json_each(?)'
+        : "SELECT domain FROM platforms WHERE owner=? UNION SELECT domain FROM team_grant WHERE principal=? AND role='billing' AND page=''"
+    })
+ SELECT domain FROM scope s WHERE domain>? AND EXISTS(SELECT 1 FROM platform_term t
+ WHERE t.domain=s.domain AND t.retired IS NULL) ORDER BY domain LIMIT 26`,
+    admin ? [JSON.stringify(financeDomains(store, user)), after] : [user.id, user.id, after]
   );
   if (!rows.length) return '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
   return (
@@ -81,7 +81,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
       );
   }
   result += '</section>';
-  result += quoteView(c, store, user, scope, draft);
+  const stamp = finance ? authorityStamp(store, user, row) : '';
+  result += quoteView(c, store, user, scope, stamp, draft);
   if (row.plan !== 'scale' || (!owner && !finance)) return result;
   result +=
     '<section><h2>' +
@@ -122,7 +123,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
         ) +
         '</p>' +
         submit(
-          hidden('operation', randomToken(18)) +
+          hidden('authority', stamp) +
+            hidden('operation', randomToken(18)) +
             input(
               'funding',
               tr('Funding owner and budget reference', 'Bütçe sorumlusu ve referansı'),
@@ -141,9 +143,9 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
   return result + '</section>';
 }
 const fields: Record<string, string[]> = {
-  quote: ['operation', 'version', 'cents'],
+  quote: ['authority', 'operation', 'version', 'cents'],
   agree: ['quote'],
-  issue: ['funding', 'days', 'operation'],
+  issue: ['authority', 'funding', 'days', 'operation'],
   preview: ['code'],
   accept: ['offer', 'at', 'stamp'],
   revoke: ['offer'],
@@ -187,13 +189,21 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
               '<section><p>' +
                 esc(domain) +
                 ' · ' +
+                esc(result.funding) +
+                '</p><p>' +
+                tr('Redeem by', 'Son kullanım') +
+                ' · ' +
+                utc(result.expires) +
+                '</p><p>' +
+                tr('Service through', 'Hizmet bitişi') +
+                ' · ' +
                 utc(result.deadline) +
                 '</p><code>' +
                 result.code +
                 '</code><p>' +
                 tr(
-                  'Shown once. Share privately with the current owner.',
-                  'Yalnızca bir kez gösterilir. Mevcut sahiple güvenli bir şekilde paylaşın.'
+                  'Shown once. Share privately with the current owner. If lost, revoke it before issuing another.',
+                  'Yalnızca bir kez gösterilir. Mevcut sahiple güvenli şekilde paylaşın. Kaybolursa yenisini oluşturmadan önce iptal edin.'
                 ) +
                 '</p></section>' +
                 back,
@@ -207,7 +217,9 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
           esc(domain) +
           ' · Scale · ' +
           tr('USD 0.00', '0,00 USD') +
-          '</h2><p>' +
+          '</h2>' +
+          rights(c, JSON.parse(o.terms)) +
+          '<p>' +
           tr('Free from confirmation through', 'Onaydan itibaren ücretsiz kullanım bitişi') +
           ' ' +
           utc(o.deadline) +

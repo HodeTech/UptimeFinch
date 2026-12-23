@@ -1,7 +1,7 @@
 import { quote } from './quotes.ts';
 import { estimate } from '../../domain/plans.ts';
 import { randomToken, safeEqualText } from '../../lib/crypto.ts';
-import { freshActor, accountActive } from '../accounts/sessions.ts';
+import { freshActor, accountActive, principal } from '../accounts/sessions.ts';
 import { check, day, field, minute, type Actor, type Store } from '../core.ts';
 import { resumeMonitoring } from '../monitoring/evaluate.ts';
 import { term } from '../operations/deadlines.ts';
@@ -64,6 +64,28 @@ export function active(store: Store, domain: string) {
     [domain]
   );
 }
+function funded(store: Store, issuer: string, owner: string) {
+  return JSON.stringify({
+    ...estimate('scale', 100),
+    quoteOnly: false,
+    issuerGeneration: principal(store, issuer)?.generation,
+    ownerGeneration: principal(store, owner)?.generation,
+  });
+}
+export function authorityStamp(store: Store, actor: Actor, row: Access['row']) {
+  const current = active(store, row.domain);
+  return store.hash(
+    'offer-scope',
+    JSON.stringify([
+      actor.csrf,
+      row,
+      lineage(store, row.domain),
+      current?.stopped,
+      principal(store, row.owner)?.generation,
+      estimate(row.plan),
+    ])
+  );
+}
 function issue(store: Store, actor: Actor, f: URLSearchParams, { row, finance }: Access) {
   check(finance, 403);
   const days = Number(field(f, 'days')),
@@ -93,7 +115,7 @@ function issue(store: Store, actor: Actor, f: URLSearchParams, { row, finance }:
     scope.ownership,
     actor.id,
     funding,
-    JSON.stringify(estimate('scale', 100)),
+    funded(store, actor.id, row.owner),
     now,
     now + 7 * day,
     deadline - 14 * day,
@@ -102,7 +124,7 @@ function issue(store: Store, actor: Actor, f: URLSearchParams, { row, finance }:
     scope.version,
   ]);
   store.event(actor.id, 'sponsor_issued', id);
-  return { kind: 'issued', code, deadline } as const;
+  return { kind: 'issued', code, deadline, expires: now + 7 * day, funding } as const;
 }
 function live(store: Store, o: Offer, scope: Access) {
   const { row } = scope;
@@ -120,7 +142,7 @@ function live(store: Store, o: Offer, scope: Access) {
       o.version === key.version &&
       o.lineage === key.lineage &&
       o.ownership === key.ownership &&
-      o.terms === JSON.stringify(estimate('scale', 100)) &&
+      o.terms === funded(store, o.issuer, o.owner) &&
       staff?.roles.includes('finance') &&
       staff.financeDomains?.includes(row.domain) &&
       accountActive(store, o.issuer),
@@ -174,6 +196,8 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
     const scope = access(store, actor, domain);
     freshActor(store, actor);
     check(store.continuity && !store.continuity.paused && !store.onHold(), 503);
+    if (action === 'issue' || action === 'quote')
+      check(safeEqualText(authorityStamp(store, actor, scope.row), field(f, 'authority')), 409);
     if (action === 'quote' || action === 'agree') return quote(store, actor, scope, f);
     check(scope.row.plan === 'scale', 409);
     if (action === 'issue') return issue(store, actor, f, scope);
@@ -197,6 +221,11 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
       const current = active(store, domain);
       check(current && current.id === field(f, 'offer') && current.deadline > store.now, 409);
       if (current.stopped === null) {
+        db.run(
+          `UPDATE sponsor_offer SET revoked=? WHERE domain=? AND revoked IS NULL
+         AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)`,
+          [store.now, domain]
+        );
         db.run('INSERT INTO sponsor_stop VALUES(?,?,?)', [current.id, actor.id, store.now]);
         store.event(actor.id, 'sponsor_stop', current.id);
       }

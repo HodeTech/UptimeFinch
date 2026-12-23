@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { PLANS, estimate } from '../src/domain/plans.ts';
 import { offerRevision } from '../src/release/admissions/entry.ts';
 import { day, minute } from '../src/release/core.ts';
+import { renewalGap } from '../src/release/monitoring/sources-policy.ts';
 import { Continuity } from '../src/release/operations/continuity.ts';
 import { reminders } from '../src/release/operations/deadlines.ts';
 import { validateTerms } from '../src/release/operations/terms.ts';
@@ -44,10 +45,12 @@ async function setup(t: TestContext) {
   const issue = async (domain = a, days = 365) => {
     const form = await finance.get(route(domain));
     assert.equal(form.status, 200);
+    const markup = (await form.text()).split('<form').find((x) => x.includes('value="issue"'))!;
     const fields = {
       action: 'issue',
       domain,
-      operation: hidden(await form.text(), 'operation'),
+      operation: hidden(markup, 'operation'),
+      authority: hidden(markup, 'authority'),
       funding: 'Internal budget',
       days: String(days),
     };
@@ -132,8 +135,10 @@ test('negotiated estimate requires a current finance scope and explicit billing 
     [a, owner.principal, other.principal, now + day, now]
   );
   db.run("INSERT INTO team_grant VALUES(?,'',?,'billing',1,'billing')", [a, other.principal]);
-  const operation = hidden(await (await finance.get(route(a))).text(), 'operation');
-  const request = { domain: a, operation, action: 'quote', version: '0', cents: '22550' };
+  const markup = await (await finance.get(route(a))).text();
+  const operation = hidden(markup, 'operation'),
+    authority = hidden(markup, 'authority');
+  const request = { domain: a, operation, authority, action: 'quote', version: '0', cents: '22550' };
   assert.equal((await finance.post('/billing', request)).status, 303);
   assert.equal((await finance.post('/billing', request)).status, 303);
   assert.equal((await finance.post('/billing', { ...request, cents: '100' })).status, 409);
@@ -148,4 +153,87 @@ test('negotiated estimate requires a current finance scope and explicit billing 
   validateCommerce(db.raw);
   db.run('DELETE FROM team_grant WHERE domain=?', [a]);
   assert.equal((await other.post('/billing', accept)).status, 403);
+});
+
+test('end at expiry fences pending extensions and a fresh authorization preserves earned rights', async (t) => {
+  const { owner, issue, preview, store } = await setup(t);
+  const first = await preview(await issue(a, 60));
+  assert.equal((await owner.post('/billing', first)).status, 303);
+  const next = await preview(await issue(a, 90));
+  const stop = { domain: a, action: 'stop', offer: first.offer };
+  assert.equal((await owner.post('/billing', stop)).status, 303);
+  assert.equal((await owner.post('/billing', next)).status, 409);
+  assert.equal((await owner.post('/billing', await preview(await issue(a, 120)))).status, 303);
+  assert.equal((await owner.post('/billing', stop)).status, 409);
+  validateCommerce(store.db.raw);
+  store.db.run('DELETE FROM continuity_anchor');
+  assert.throws(() => validateCommerce(store.db.raw));
+});
+test('expired intervals between successive funded terms stay outside measurement', async (t) => {
+  const { store, signIn, owner, advance, end } = await setup(t);
+  const { db, now } = store;
+  db.run(
+    `INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated,verified,dirty)
+ VALUES('ready',?,?, 'status.one.example','{}','active','proof',?,?,1)`,
+    [owner.principal, a, now, now]
+  );
+  const gaps: number[] = [];
+  for (const expiry of [end, end + 30 * day + 2 * minute]) {
+    advance(expiry - store.now + 2 * minute);
+    const admin = await signIn('admin', 'alice@one.test');
+    const user = await signIn('management', 'owner@one.test', '', owner.key);
+    const markup = (await (await admin.get('/billing?domain=' + a)).text())
+      .split('<form')
+      .find((x) => x.includes('value="issue"'))!;
+    const res = await admin.post('/billing', {
+      action: 'issue',
+      operation: hidden(markup, 'operation'),
+      authority: hidden(markup, 'authority'),
+      funding: 'Internal budget',
+      days: '30',
+      domain: a,
+    });
+    assert.equal(res.status, 201);
+    const code = (await res.text()).match(/<code>(UF-S-[\w-]+)<\/code>/u)![1]!;
+    const preview = await (await user.post('/billing', { action: 'preview', domain: a, code })).text();
+    assert.equal(
+      (
+        await user.post('/billing', {
+          action: 'accept',
+          offer: hidden(preview, 'offer'),
+          at: hidden(preview, 'at'),
+          stamp: hidden(preview, 'stamp'),
+          domain: a,
+        })
+      ).status,
+      303
+    );
+    gaps.push(expiry);
+    for (const start of gaps) {
+      assert.equal(renewalGap(store, 'ready', start - minute), undefined);
+      assert.equal(renewalGap(store, 'ready', start)?.end, start + 2 * minute);
+      assert.equal(renewalGap(store, 'ready', start + minute)?.start, start);
+      assert.equal(renewalGap(store, 'ready', start + 2 * minute), undefined);
+    }
+  }
+  validateTerms(db.raw);
+  validateCommerce(db.raw);
+});
+
+test('finance form and issued code both expire on a change in delegated authority', async (t) => {
+  const { store, finance, owner, other, route, issue, preview } = await setup(t);
+  const markup = (await (await finance.get(route(a))).text()).split('<form').find((x) => x.includes('value="issue"'))!;
+  const form = {
+    action: 'issue',
+    operation: hidden(markup, 'operation'),
+    authority: hidden(markup, 'authority'),
+    funding: 'Internal budget',
+    days: '30',
+    domain: a,
+  };
+  store.db.run('UPDATE account_state SET generation=generation+1 WHERE principal=?', [owner.principal]);
+  assert.equal((await finance.post('/billing', form)).status, 409);
+  const f = await preview(await issue(b), b, other);
+  store.db.run('UPDATE account_state SET generation=generation+1 WHERE principal=?', [finance.principal]);
+  assert.equal((await other.post('/billing', f)).status, 409);
 });

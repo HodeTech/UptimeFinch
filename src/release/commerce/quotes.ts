@@ -1,7 +1,8 @@
 import type { Context } from 'hono';
 import { estimate } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { accountActive } from '../accounts/sessions.ts';
+import { escapeHtml as esc } from '../../web/html.ts';
+import { accountActive, principal } from '../accounts/sessions.ts';
 import { check, confirmAction, day, field, form, hidden, input, t, type Actor, type Store } from '../core.ts';
 import type { Access } from './sponsor.ts';
 
@@ -24,7 +25,7 @@ export function latest(store: Store, domain: string) {
     [domain]
   );
 }
-function basis(store: Store, { row }: Access, amount?: number) {
+function basis(store: Store, { row }: Access, issuer: string, amount?: number) {
   const origin = store.db.get<{ lineage: string; team: number; promotion: string | null; amount: number | null }>(
     `
  SELECT h.lineage,coalesce(s.version,0) team,g.promotion,p.amount FROM trial_history h
@@ -35,7 +36,7 @@ function basis(store: Store, { row }: Access, amount?: number) {
   check(origin, 409);
   return {
     terms: JSON.stringify(estimate(row.plan, origin.amount ?? 0, amount)),
-    scope: JSON.stringify([row, origin]),
+    scope: JSON.stringify([row, origin, principal(store, issuer)?.generation, principal(store, row.owner)?.generation]),
   };
 }
 export function quote(store: Store, user: Actor, scope: Access, f: URLSearchParams) {
@@ -49,7 +50,7 @@ export function quote(store: Store, user: Actor, scope: Access, f: URLSearchPara
     const operation = field(f, 'operation'),
       raw = field(f, 'cents');
     check(/^[\w-]{16,64}$/u.test(operation) && (row.plan === 'scale' ? /^[1-9]\d{0,8}$/u.test(raw) : !raw));
-    const { terms, scope: stamp } = basis(store, scope, raw ? Number(raw) : undefined);
+    const { terms, scope: stamp } = basis(store, scope, user.id, raw ? Number(raw) : undefined);
     const existing = db.get<Quote>('SELECT * FROM commercial_quote WHERE operation=?', [operation]);
     if (existing) {
       check(existing.issuer === user.id && existing.terms === terms && existing.scope === stamp, 409);
@@ -80,30 +81,69 @@ export function quote(store: Store, user: Actor, scope: Access, f: URLSearchPara
     )
   )
     return;
-  check(
-    current &&
-      current.id === id &&
-      current.accepted === null &&
-      !current.voided &&
-      current.issued <= now &&
-      current.expires > now,
-    409
-  );
-  const staff = db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [current.issuer]);
-  const person = staff && store.person(staff.email);
-  check(
-    person?.roles.includes('finance') &&
-      person.financeDomains?.includes(domain) &&
-      accountActive(store, current.issuer),
-    409
-  );
-  const parsed = JSON.parse(current.terms);
-  const next = basis(store, scope, row.plan === 'scale' ? parsed.base : undefined);
-  check(current.scope === next.scope && current.terms === next.terms, 409);
+  check(current && current.id === id && current.accepted === null && eligible(store, scope, current), 409);
   db.run('INSERT INTO quote_acceptance VALUES(?,?,?)', [id, user.id, now]);
   store.event(user.id, 'quote_acknowledged', id);
 }
-export function quoteView(c: Context, store: Store, user: Actor, scope: Access, draft?: URLSearchParams) {
+function eligible(store: Store, scope: Access, current: Quote) {
+  if (current.voided || current.issued > store.now || current.expires <= store.now) return false;
+  const issuer = principal(store, current.issuer);
+  const person = issuer && store.person(issuer.email);
+  if (
+    !person?.roles.includes('finance') ||
+    !person.financeDomains?.includes(scope.row.domain) ||
+    !accountActive(store, current.issuer)
+  )
+    return false;
+  const parsed = JSON.parse(current.terms);
+  const next = basis(store, scope, current.issuer, scope.row.plan === 'scale' ? parsed.base : undefined);
+  return current.scope === next.scope && current.terms === next.terms;
+}
+export function rights(c: Context, offer: ReturnType<typeof estimate>) {
+  const tr = t(c),
+    limit = offer.limits;
+  return (
+    '<p>' +
+    tr('One platform', 'Tek platform') +
+    ' · ' +
+    limit.pages +
+    ' ' +
+    tr('pages', 'sayfa') +
+    ' · ' +
+    limit.staff +
+    ' ' +
+    tr('shared seats', 'ortak koltuk') +
+    ' · ' +
+    limit.components +
+    ' ' +
+    tr('services per page', 'sayfa başına hizmet') +
+    ' · ' +
+    offer.languages.length +
+    ' ' +
+    tr('languages', 'dil') +
+    ' · ' +
+    tr('Archive up to', 'Arşiv üst sınırı') +
+    ' ' +
+    offer.policy.archive +
+    ' ' +
+    tr('days', 'gün') +
+    ' · ' +
+    tr('Support target', 'Destek hedefi') +
+    ' ' +
+    offer.policy.responseHours +
+    ' ' +
+    tr('business hours', 'iş saati') +
+    '</p>'
+  );
+}
+export function quoteView(
+  c: Context,
+  store: Store,
+  user: Actor,
+  scope: Access,
+  authority: string,
+  draft?: URLSearchParams
+) {
   const { row, finance, billing } = scope;
   if ((!finance && !billing) || row.benefit === 'sponsor') return '';
   const tr = t(c),
@@ -122,7 +162,8 @@ export function quoteView(c: Context, store: Store, user: Actor, scope: Access, 
     const offer = JSON.parse(q.terms) as ReturnType<typeof estimate>;
     const price = (value: number) =>
       new Intl.NumberFormat(tr('en-US', 'tr-TR'), { style: 'currency', currency: 'USD' }).format(value / 100);
-    const valid = !q.voided && q.expires > store.now && q.issued <= store.now;
+    const valid = q.accepted === null && eligible(store, scope, q);
+    html += rights(c, offer);
     html +=
       '<p>' +
       tr('First month', 'İlk ay') +
@@ -139,7 +180,7 @@ export function quoteView(c: Context, store: Store, user: Actor, scope: Access, 
       '</p><p>' +
       tr('Catalog', 'Katalog') +
       ' ' +
-      offer.revision +
+      esc(offer.revision) +
       ' · v' +
       q.version +
       ' · ' +
@@ -155,7 +196,8 @@ export function quoteView(c: Context, store: Store, user: Actor, scope: Access, 
   } else html += '<p>' + tr('No current estimate.', 'Güncel tahmin yok.') + '</p>';
   if (finance)
     html += submit(
-      hidden('operation', randomToken(18)) +
+      hidden('authority', authority) +
+        hidden('operation', randomToken(18)) +
         hidden('version', q?.version ?? 0) +
         (row.plan === 'scale'
           ? input(

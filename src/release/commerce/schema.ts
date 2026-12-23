@@ -41,14 +41,30 @@ CREATE TRIGGER sponsor_retain BEFORE DELETE ON sponsor_offer BEGIN SELECT RAISE(
 `;
 
 export function validateCommerce(db: DatabaseSync) {
+  validateSnapshots(db);
   for (const query of [
+    `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM continuity_anchor WHERE id=1)
+ AND (EXISTS(SELECT 1 FROM sponsor_offer) OR EXISTS(SELECT 1 FROM commercial_quote))`,
+    `SELECT 1 FROM sponsor_stop c JOIN sponsorship s ON s.offer=c.offer JOIN platform_term t USING(domain)
+ WHERE c.at<s.accepted OR c.at>=s.deadline OR c.at>t.retired
+ OR (c.actor IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=s.domain AND x.at<c.at ORDER BY seq DESC LIMIT 1),t.originalOwner)
+ AND NOT EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=s.domain AND x.at=c.at AND x.nextOwner=c.actor))`,
     `SELECT 1 FROM commercial_quote q LEFT JOIN quote_acceptance a ON a.quote=q.id LEFT JOIN quote_void v ON v.quote=q.id
- WHERE a.at<q.issued OR a.at>=q.expires OR (v.quote IS NOT NULL AND a.quote IS NOT NULL)
+ JOIN principals staff ON staff.id=q.issuer LEFT JOIN principals recipient ON recipient.id=a.actor
+ JOIN trial_history h ON h.domain=q.domain JOIN platform_term t ON t.domain=q.domain
+ WHERE staff.portal<>'admin' OR recipient.portal<>'management' OR q.issued>t.retired OR a.at>t.retired
+ OR q.expires<>q.issued+86400000 OR q.version<1 OR (q.version>1 AND NOT EXISTS(
+ SELECT 1 FROM commercial_quote prior WHERE prior.domain=q.domain AND prior.version=q.version-1))
+ OR json_extract(q.scope,'$[0].domain') IS NOT q.domain OR json_extract(q.scope,'$[1].lineage') IS NOT h.lineage
+ OR json_extract(q.scope,'$[0].plan') IS NOT json_extract(q.terms,'$.plan') OR a.at<q.issued OR a.at>=q.expires OR (v.quote IS NOT NULL AND a.quote IS NOT NULL)
  OR json_extract(q.terms,'$.currency') IS NOT 'USD' OR json_extract(q.terms,'$.quoteOnly') IS NOT 0
  OR json_extract(q.terms,'$.total') IS NOT json_extract(q.terms,'$.base')-json_extract(q.terms,'$.discount')`,
     `SELECT 1 FROM sponsor_offer o JOIN trial_history h USING(domain) JOIN platforms p USING(domain)
  JOIN platform_term t USING(domain) JOIN principals staff ON staff.id=o.issuer
- WHERE h.lineage<>o.lineage OR p.plan<>'scale' OR staff.portal<>'admin'
+ WHERE o.issued>t.retired OR o.deadline-o.issued NOT BETWEEN 2592000000 AND 63072000000
+ OR (o.deadline-o.issued)%86400000<>0 OR o.expires<>o.issued+604800000 OR o.review<>o.deadline-1209600000
+ OR (o.ownership<>0 AND NOT EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=o.domain AND x.seq=o.ownership))
+ OR h.lineage<>o.lineage OR p.plan<>'scale' OR staff.portal<>'admin'
  OR o.owner IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=o.domain AND x.seq=o.ownership),t.originalOwner)
  OR o.ownership NOT BETWEEN coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=o.domain AND x.at<o.issued),0)
  AND coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=o.domain AND x.at<=o.issued),0)
@@ -57,7 +73,7 @@ export function validateCommerce(db: DatabaseSync) {
     `SELECT 1 FROM sponsorship s JOIN sponsor_offer o ON s.offer=o.id JOIN platform_term t ON t.domain=s.domain
  LEFT JOIN sponsorship prior ON prior.domain=s.domain AND prior.version=s.version-1
  LEFT JOIN grants g ON g.domain=s.domain
- WHERE s.domain<>o.domain OR s.recipient<>o.owner OR s.deadline<>o.deadline OR s.version<>o.version
+ WHERE s.accepted>t.retired OR s.domain<>o.domain OR s.recipient<>o.owner OR s.deadline<>o.deadline OR s.version<>o.version
  OR (s.version>1 AND prior.offer IS NULL) OR o.previous IS NOT coalesce(prior.deadline,g.until,t.effectiveEnd)
  OR o.revoked IS NOT NULL OR s.accepted<o.issued OR s.accepted>=o.expires
  OR EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=s.domain AND x.at<s.accepted AND x.seq>o.ownership)`,
@@ -66,4 +82,43 @@ export function validateCommerce(db: DatabaseSync) {
  OR (p.kind='percent' AND json_extract(r.terms,'$.total') IS NOT g.quoteCents)`,
   ])
     if (db.prepare(query).get()) throw new Error('Inconsistent commercial history');
+}
+
+function validateSnapshots(db: DatabaseSync) {
+  const records = db.prepare(`SELECT terms,1 sponsored FROM sponsor_offer UNION ALL SELECT terms,0 FROM commercial_quote
+ UNION ALL SELECT terms,2 FROM promotion_receipt`);
+  for (const row of records.iterate()) {
+    const q = JSON.parse(String(row.terms));
+    if (
+      !q ||
+      !['launch', 'team', 'scale'].includes(q.plan) ||
+      !/^\d{4}-\d\d-\d\d\.\d+$/u.test(q.revision) ||
+      q.quantity !== 1 ||
+      q.currency !== 'USD' ||
+      q.precision !== 2 ||
+      q.tax !== null ||
+      q.credit !== 0 ||
+      !Number.isSafeInteger(q.base) ||
+      q.base < 1 ||
+      q.base > 1000000000 ||
+      !Number.isInteger(q.percent) ||
+      q.percent < 0 ||
+      q.percent > 100 ||
+      q.total !== Math.floor((q.base * (100 - q.percent) + 50) / 100) ||
+      q.discount !== q.base - q.total ||
+      !Array.isArray(q.languages) ||
+      q.languages.length !== 5 ||
+      !Number.isInteger(q.policy?.archive) ||
+      !Number.isInteger(q.policy?.responseHours) ||
+      !['pages', 'staff', 'components', 'hostnames', 'email', 'subscribers', 'checks', 'series', 'monthlyCents'].every(
+        (k) => Number.isSafeInteger(q.limits?.[k]) && q.limits[k] > 0
+      ) ||
+      (row.sponsored === 1 &&
+        (q.quoteOnly !== false ||
+          q.percent !== 100 ||
+          !Number.isInteger(q.issuerGeneration) ||
+          !Number.isInteger(q.ownerGeneration)))
+    )
+      throw new Error('Invalid commercial snapshot');
+  }
 }

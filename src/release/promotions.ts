@@ -75,6 +75,10 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
       [r.domain]
     );
   if (store.db.get('SELECT 1 FROM sponsorship WHERE domain=?', [r.domain])) return '';
+  const sponsorLink =
+    user.operations && JSON.parse(r.settings).plan === 'scale'
+      ? link(c, '/billing?domain=' + r.domain, tr('Use a private Scale coupon', 'Özel Scale kuponu kullan'))
+      : '';
   const content = applied
     ? `<p>${date(applied.at)} · ${summary(c, applied, JSON.parse(r.settings).plan)}</p>`
     : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` +
@@ -91,7 +95,7 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
           button(tr('Check offer', 'Teklifi incele'), 'preview'),
         user
       );
-  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${content}</section>`;
+  return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${sponsorLink}${content}</section>`;
 }
 function campaignStatus(c: Context, store: Store, p: Campaign, user: Actor) {
   const tr = t(c);

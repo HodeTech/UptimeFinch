@@ -314,8 +314,8 @@ export function customer(
 }
 export function workspace(c: Context, store: Store, user: Actor, id: string) {
   const tr = t(c);
-  const row = store.db.get<{ candidate: string; until: number; ready: number }>(
-    `SELECT a.candidate,p.until,w.ready FROM admission_workspace w JOIN platforms p ON p.domain=w.domain AND w.owner=p.owner JOIN platform_term x ON x.domain=w.domain JOIN admission_application a ON a.id=w.application
+  const row = store.db.get<{ candidate: string; until: number; ready: number; domain: string }>(
+    `SELECT a.candidate,p.until,w.ready,w.domain FROM admission_workspace w JOIN platforms p ON p.domain=w.domain AND w.owner=p.owner JOIN platform_term x ON x.domain=w.domain JOIN admission_application a ON a.id=w.application
  WHERE w.id=? AND w.owner=? AND x.retired IS NULL AND w.ready<=? AND p.until>?`,
     [id, user.id, store.now, store.now]
   );
@@ -326,6 +326,7 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
     tr('Private workspace', 'Özel çalışma alanı'),
     preview(c, JSON.parse(row.candidate)) +
       `<p>${tr('Ready', 'Hazır')} · ${date(row.ready)} · ${tr('Access ends', 'Erişim sonu')} · ${date(row.until)}</p>` +
+      link(c, '/billing?domain=' + row.domain, tr('Plan and free access codes', 'Paket ve ücretsiz kullanım kodları')) +
       link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'))
   );
 }

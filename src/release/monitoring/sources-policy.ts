@@ -275,14 +275,15 @@ export function registrations(
     )
     .map((row) => (row.retiredAt === null ? registration(row) : { ...registration(row), retired: true }));
 }
-// A platform has one trial and at most one grant. A late grant cannot
-// authorize slots that started between expiry and confirmation.
-export function renewalGap(store: Store, page: string) {
+// A late grant or renewal never authorizes the intervening slot starts.
+export function renewalGap(store: Store, page: string, slot: number) {
   return store.db.get<{ start: number; end: number }>(
-    `SELECT x.basis AS start,g.at AS end FROM pages p
-     JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
-     JOIN grants g ON g.domain=a.domain JOIN grant_attribution x ON x.domain=g.domain WHERE p.id=? AND g.at>x.basis`,
-    [page]
+    `WITH scope AS (SELECT p.domain FROM pages p JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner WHERE p.id=?)
+    SELECT x.basis AS start,g.at AS end FROM scope JOIN grants g USING(domain)
+    JOIN grant_attribution x USING(domain) WHERE x.basis<=? AND g.at>?
+    UNION ALL SELECT o.previous,s.accepted FROM scope JOIN sponsorship s USING(domain)
+    JOIN sponsor_offer o ON o.id=s.offer WHERE o.previous<=? AND s.accepted>? LIMIT 1`,
+    [page, slot, slot, slot, slot]
   );
 }
 
@@ -297,8 +298,7 @@ function allowedRows(
 ): StoredRegistration[] {
   try {
     if (store.onHold() || sourceScope(store, page, undefined, revision === undefined).binding !== binding) return [];
-    const gap = at < store.now ? renewalGap(store, page) : undefined;
-    if (gap && at >= gap.start && at < gap.end) return [];
+    if (at < store.now && renewalGap(store, page, at)) return [];
     const rows = store.db.all<StoredRegistration>(
       `SELECT r.* FROM source_registration r JOIN service s ON s.page=r.page AND s.publicKey=r.key
      WHERE r.page=? AND r.binding=? AND r.suspended=0 AND s.retiredAt IS NULL
