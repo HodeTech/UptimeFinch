@@ -1,4 +1,4 @@
-import { livePages, featured, manualDemo } from './release.mjs';
+import { livePages, featured, publishing, availability } from './release.mjs';
 import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -16,10 +16,12 @@ const journey = process.argv.includes('--journey');
 const release = process.argv.includes('--release');
 const applications = release && process.argv.includes('--applications');
 if (release && journey) throw new Error('Choose one destination');
+const shared = process.argv.includes('--shared');
+if (shared && (!release || applications)) throw new Error('Shared host requires the closed release');
 const accounts = journey || release;
 const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
 const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
-const destination = applications ? '../artifacts/applications-site' : release ? '../artifacts/release-site' : previewDestination;
+const destination = shared ? '../artifacts/shared-site' : applications ? '../artifacts/applications-site' : release ? '../artifacts/release-site' : previewDestination;
 rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
 const approvedAssets=[
@@ -49,7 +51,7 @@ const approvedAssets=[
   "assets/in-flight.webp",
   "assets/valley.webp"
 ];
-for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js']) {
+for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js', ...(release ? [] : ['preview.js'])]) {
   if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
   const copy=`${destination}/${file}`;
   cpSync(file,copy);
@@ -80,7 +82,7 @@ function header(t, tr, page,selected) {
   const urls = links(tr);
   const root = page === 'home' ? '' : urls.home;
   const nav = [
-    ['demo', 'Demo'],
+    ...(release ? [] : [['demo', 'Demo']]),
     ['why', t('Why UptimeFinch?', 'Neden UptimeFinch?')],
     ['pricing', t('Pricing', 'Fiyatlar')],
     ['faq', t('FAQ', 'SSS')],
@@ -164,11 +166,11 @@ function landing(t, urls) {
       <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
       <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
       <div class="hero-actions">
-        <a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
+        ${release ? `<a class="button" href="#publishing">${t('How it works', 'Nasıl çalışır?')}</a>` : `<a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>`}
         <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${(release ? manualDemo(t) : example(t)) + tour(t,urls) + (release ? featured(t,urls) : faq(t,urls))}
+    ${(release ? publishing(t, urls) : example(t) + tour(t,urls)) + (release ? featured(t,urls) : faq(t,urls))}
     ${closing(t, urls)}
   </main>`;
 }
@@ -182,6 +184,7 @@ function render(tr, page,selected) {
   const plan = plans.find(({ id }) => id === page);
   urls.local = journey;
   urls.release = release;
+  urls.shared = shared;
   urls.selected = selected;
   if (release) {
     urls.defaultTopic = 'general';
@@ -217,7 +220,7 @@ function render(tr, page,selected) {
   <meta name="description" content="${description}">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#fffaef">
-  ${release?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
+  ${release && !shared?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">
@@ -228,11 +231,12 @@ function render(tr, page,selected) {
   <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="pages.css">
   <script defer src="site.js"></script>
+${release ? '' : '<script defer src="preview.js"></script>'}
 ${interior ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${header(t,tr,page,selected)}
-  ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
+  ${plan ? setupPreview(t, urls, plan) : (shared && page === 'contact' ? availability : release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
     <span>© 2026 HodeTech</span>
@@ -252,9 +256,9 @@ for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
     if (release && plans.some(plan => plan.id === page)) continue;
     const html = render(tr, page);
-    if (release && /\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
+    if (release && /#demo|manual-demo|preview\.js|2026-06-12|\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
     writeFileSync(`${destination}/${file}`, html);
-    if (release && page==='contact') {
+    if (release && !shared && page==='contact') {
       for (const {id} of plans) {
         writeFileSync(`${destination}/${destinationFor(tr,page,id)}`,render(tr,page,id));
       }

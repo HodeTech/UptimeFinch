@@ -3,14 +3,16 @@ import { cpSync, writeFileSync, readdirSync, rmSync, mkdirSync, readFileSync } f
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-const root = 'artifacts/production';
+const shared = process.argv[2] === '--shared';
+const root = shared ? 'artifacts/shared' : 'artifacts/production';
 if (execFileSync('/usr/bin/git', ['status', '--porcelain'], { encoding: 'utf8' }).trim())
   throw new Error('A clean worktree is required');
 const rev = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 if (!/^[0-9a-f]{40}$/.test(rev)) throw new Error('Invalid Git revision');
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true });
-cpSync('artifacts/release-site', root + '/site', { recursive: true });
+if (shared) writeFileSync(root + '/PROFILE', 'shared-cx33\n');
+cpSync(shared ? 'artifacts/shared-site' : 'artifacts/release-site', root + '/site', { recursive: true });
 const landing = root + '/site/index.html';
 writeFileSync(
   landing,
@@ -30,6 +32,7 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
     entryPoints: ['src/release/' + source + '.ts'],
     bundle: true,
     metafile: true,
+    minifySyntax: shared,
     platform: 'node',
     target: 'node22.23',
     format: 'esm',
@@ -37,7 +40,7 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
     sourcesContent: false,
     legalComments: 'eof',
     outfile: root + '/' + name + '.mjs',
-    define: { 'import.meta.packagedPortal': 'true' },
+    define: { 'import.meta.packagedPortal': 'true', 'import.meta.sharedCX33': String(shared) },
     banner: { js: "import {createRequire as load} from 'node:module';const require=load(import.meta.url);" },
   });
   for (const input of Object.keys(built.metafile.inputs)) {
@@ -46,10 +49,21 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
   }
   if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
     throw new Error('Non-production dependencies');
-  if (Object.keys(built.metafile.inputs).some((p) => p.startsWith('node_modules/@cf-wasm/')) !== (name === 'logo-worker'))
+  if (
+    Object.keys(built.metafile.inputs).some((p) => p.startsWith('node_modules/@cf-wasm/')) !==
+    (name === 'logo-worker')
+  )
     throw new Error('Image codec must be isolated');
 }
-for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core', '@cf-wasm/photon', '@cf-wasm/internals']) {
+for (const name of [
+  'hono',
+  '@hono/node-server',
+  'qrcode-generator',
+  'tldts',
+  'tldts-core',
+  '@cf-wasm/photon',
+  '@cf-wasm/internals',
+]) {
   const dir = 'node_modules/' + name;
   bundled.delete(dir);
   const license = readdirSync(dir).find((f) => /^licen[sc]e(?:\..*)?$/iu.test(f));
@@ -71,7 +85,9 @@ for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 't
 const { compareIdentifiers } = await import('../src/domain/identifiers.ts');
 const notices = [...bundled].sort(compareIdentifiers).map((dir) => {
   const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  const files = readdirSync(dir).filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p)).sort(compareIdentifiers);
+  const files = readdirSync(dir)
+    .filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p))
+    .sort(compareIdentifiers);
   if (!files.some((p) => /^licen/iu.test(p))) throw new Error('Missing license for ' + name);
   return [name + ' ' + version, ...files.map((p) => readFileSync(join(dir, p), 'utf8'))].join('\n');
 });
@@ -92,6 +108,15 @@ for (const f of files) {
     )
   )
     throw new Error('Unexpected preview marker in ' + path);
+  if (
+    shared &&
+    ((path === 'writer.mjs' && /qualification\.sqlite|api\.resend\.com/u.test(content.toString())) ||
+      (path.startsWith('site/') &&
+        (path.endsWith('preview.js') ||
+          (path.endsWith('.html') &&
+            /#demo|data-kind=|\/signup|action="\/contact|\.example\./iu.test(content.toString())))))
+  )
+    throw new Error('Unexpected shared-host dependency in ' + path);
   manifest.push(createHash('sha256').update(content).digest('hex') + '  ' + path);
 }
 writeFileSync(

@@ -12,9 +12,9 @@ export function intro(title, text, extra = '') {
 export function closing(t, urls, showPlans = true) {
   return `<section id="contact" class="contact" aria-labelledby="contact-title">
     <h2 id="contact-title">${t('Let’s talk <em>status.</em>', '<em>Tanışalım.</em>')}</h2>
-    <p>${t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
+    <p>${urls.shared ? t('New applications are paused.', 'Yeni başvurular duraklatıldı.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
     <div class="address">
-      <a class="button" href="${urls.contact}">${icon('mail')}${t('Get in touch', 'Bize ulaşın')}</a>
+      <a class="button" href="${urls.contact}">${urls.shared ? t('Access and support', 'Erişim ve destek') : icon('mail') + t('Get in touch', 'Bize ulaşın')}</a>
       ${showPlans ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}
     </div>
   </section>`;
@@ -44,8 +44,8 @@ export function why(t, urls, benefits) {
   ];
   return `<main id="main">
     ${intro(t('Why <em>UptimeFinch?</em>', 'Neden <em>UptimeFinch?</em>'),
-      t('When something breaks, customers want to know what they can still do. Give them a clear answer, even if your app is down.', 'Bir aksaklıkta müşterileriniz hangi işlemlere devam edebileceklerini bilmek ister. Uygulamanız kapalıyken bile onlara net bir yanıt verin.'))}
-    <section class="wrap stories inset">
+      t('When something breaks, customers want to know what they can still do. Explain the impact on each service and when to expect the next update.', 'Bir aksaklıkta müşterileriniz hangi işlemlere devam edebileceklerini bilmek ister. Etkilenen hizmetleri ve sonraki duyurunun zamanını net biçimde belirtin.'))}
+    ${urls.release ? '' : `<section class="wrap stories inset">
       <div class="story-choices">
         <p class="overline">${t('Sample incidents','Örnek olaylar')}</p>
         <h2>${t('What customers <em>ask.</em>','Müşterinin <em>sorusu.</em>')}</h2>
@@ -60,10 +60,10 @@ export function why(t, urls, benefits) {
             <small>${t('Next update by 10:40 UTC', 'Sonraki duyuru en geç 10:40 UTC’de')}</small>
           </div></article>`).join('')}
       </div>
-    </section>
+    </section>`}
     <section class="wrap reasons">
       <div><h2>${t('A page people can <em>rely on.</em>', 'Güven veren bir <em>durum sayfası.</em>')}</h2>
-        <a class="button" href="${urls.home}#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
+        <a class="button" href="${urls.home}${urls.release ? '#publishing' : '#demo'}">${urls.release ? t('How it works','Nasıl çalışır?') : icon('play') + t('Explore demo','Demoyu dene')}</a>
       </div>
       <div>${(benefits ?? reasons).map(([symbol, title, body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
     </section>

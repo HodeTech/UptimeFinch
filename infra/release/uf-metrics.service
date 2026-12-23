@@ -2,6 +2,8 @@
 Description=Collect local UptimeFinch service metrics
 
 [Service]
+Slice=uptimefinch.slice
+UnsetEnvironment=UF_DISPOSABLE
 Type=oneshot
 ExecStart=/usr/local/lib/uptimefinch/metrics.sh
 TimeoutStartSec=22s

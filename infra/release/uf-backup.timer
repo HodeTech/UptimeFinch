@@ -1,9 +1,10 @@
 [Unit]
-Description=Hourly UptimeFinch backup
+Description=UptimeFinch recovery checkpoint twice per hour
 
 [Timer]
-OnCalendar=hourly
-RandomizedDelaySec=90
+OnCalendar=*-*-* *:00,30:00
+AccuracySec=10s
+RandomizedDelaySec=45
 Persistent=true
 
 [Install]

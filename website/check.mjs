@@ -98,8 +98,8 @@ test('One 15-day offer per platform across every plan and locale', () => {
 });
 
 // Keep the standalone builds usable on Node 22 before TypeScript stripping was enabled by default.
-function buildSite(mode) {
-  execFileSync(process.execPath, ['--no-experimental-strip-types', 'build.mjs', mode], { cwd: new URL('.', import.meta.url) });
+function buildSite(...mode) {
+  execFileSync(process.execPath, ['--no-experimental-strip-types', 'build.mjs', ...mode], { cwd: new URL('.', import.meta.url) });
 }
 
 test('Only the local journey offers sign-in and carries plan and language to signup', () => {
@@ -130,14 +130,10 @@ function checkReleasePage(name, file, lang) {
   const page = readFileSync(new URL('../artifacts/release-site/' + file + '.html', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /mailto:|localhost|\.test\b|info@|private test|test verisi/iu);
   assert.ok(page.includes('https://management.uptimefinch.com/signin?lang=' + lang));
+  assert.doesNotMatch(page, /#demo|preview\.js|data-kind=|10:32 UTC|Sample incidents|Örnek olaylar/iu);
   if (name === 'index') {
-    const days = [...page.matchAll(/<li data-kind="(\w+)" title="([^"]+)"><time class="sr" datetime="([^"]+)">([^<]+)<span>([^<]+)<\/span><\/time>/gu)];
-    assert.equal(days.length, 30);
-    assert.equal(days[0][3], '2026-05-14');
-    assert.equal(days.at(-1)[3], '2026-06-12');
-    assert.equal(days.at(-1)[1], 'incident');
-    assert.equal(days.filter(([,kind]) => kind !== 'none').length, 5);
-    for (const [, , title, , date, label] of days) assert.equal(title, date + label);
+    assert.match(page, /href="#publishing"/u);
+    assert.match(page, /id="publishing"/u);
   }
   if (['pricing','faq'].includes(name)) {
     assert.match(page, lang === 'tr' ? /müşteri ve platform için/iu : /per customer and platform/iu);
@@ -191,5 +187,23 @@ test('website offers match every application limit and quote policy', async () =
     assert.equal(site.catalog.policy[p.id].responseHours,catalog.policy[p.id].responseHours);
     assert.equal(p.archive,catalog.policy[p.id].archive);
     assert.equal(Boolean(p.startingAt),catalog.policy[p.id].quoteOnly);
+  }
+});
+
+test('Shared maintenance offers no simulated data, collection, or ordering in either language', () => {
+  buildSite('--release', '--shared');
+  const root = new URL('../artifacts/shared-site/', import.meta.url);
+  assert.equal(existsSync(new URL('preview.js',root)), false);
+  for (const file of pairs.flat().filter(name => !name.includes('-'))) {
+    const page = new URL(file + '.html', root);
+    const html = readFileSync(page,'utf8');
+    assert.match(html, /noindex/);
+    assert.doesNotMatch(html, /#demo|data-kind=|\/signup|<form|\.example\.|mailto:|preview\.js/i);
+    for (const [,path] of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
+      const target = new URL(path, page);
+      if (target.origin === 'https://management.uptimefinch.com' && target.pathname === '/signin') continue;
+      assert.ok(target.href.startsWith(root.href) && existsSync(target), file + ' ' + path);
+      if (target.hash) assert.ok(readFileSync(target,'utf8').includes(`id="${target.hash.slice(1)}"`), path);
+    }
   }
 });

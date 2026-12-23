@@ -5,6 +5,8 @@ Requires=uf-checkpoint.service
 After=network-online.target uf-checkpoint.service
 
 [Service]
+Slice=uptimefinch.slice
+UnsetEnvironment=UF_DISPOSABLE
 Type=oneshot
 User=uf-backup
 Group=uf-backup
@@ -13,9 +15,8 @@ LoadCredential=production.json:/etc/uptimefinch/production.json
 LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
 LoadCredential=backup.env:/etc/uptimefinch/backup.env
 LoadCredential=backup.password:/etc/uptimefinch/backup.password
-LoadCredential=Caddyfile:/etc/caddy/Caddyfile
 ExecStart=/usr/local/lib/uptimefinch/backup.sh
-TimeoutStartSec=15min
+TimeoutStartSec=12min
 StateDirectory=uf-backup
 StateDirectoryMode=0700
 CacheDirectory=uf-backup

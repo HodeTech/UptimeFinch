@@ -253,15 +253,9 @@ try {
     await capture('site-' + file);
     if (file === 'tr') {
       await page.emulateMedia({ forcedColors: 'active' });
-      const calendar = page.getByRole('list', { name: '30 günlük duyuru takvimi' });
-      assert.equal(await calendar.getByRole('listitem').count(), 30);
-      for (const [index, label] of ['Bakım', 'Olay', 'Olay'].entries()) {
-        await page.locator('.scenarios button').nth(index).click();
-        if (index === 1) assert.match(await page.innerText('.reports'), /Kısmi aksama/u);
-        const last = calendar.getByRole('listitem').last();
-        assert.equal(await last.getAttribute('title'), '12 Haz 2026 · ' + label);
-        assert.equal(await last.textContent(), '12 Haz 2026 · ' + label);
-      }
+      await page.locator('a[href="#publishing"]').click();
+      assert.equal(await page.locator('#publishing article').count(), 3);
+      assert.equal(await page.locator('.demo, .scenarios').count(), 0);
       await layout();
       await page.emulateMedia({ forcedColors: 'none' });
     }

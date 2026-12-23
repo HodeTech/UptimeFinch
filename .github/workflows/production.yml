@@ -69,7 +69,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
           mkdir -p "$RUNNER_TEMP/units"
-          for unit in infra/release/*.service infra/release/*.timer infra/hetzner/uptimefinch-journey*.service; do
+          for unit in infra/release/*.slice infra/release/*.service infra/release/*.timer infra/hetzner/uptimefinch-journey*.service; do
             sed -e "s|^ExecStart=/opt/uptimefinch/node |ExecStart=$(command -v node) |" \
                 -e "s|^ExecStart=/opt/relavium-previews/[^ ]* |ExecStart=$(command -v node) |" \
                 -e 's|^ExecStart=/usr/local/lib/uptimefinch/.*.sh|ExecStart=/bin/true|' "$unit" > "$RUNNER_TEMP/units/$(basename "$unit")"
@@ -94,6 +94,7 @@ jobs:
         id: bundle
         run: |
           set -euo pipefail
+          npm run check:shared
           npm run build:production
           bash infra/release/verify.sh
           echo "name=release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"

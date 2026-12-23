@@ -1,0 +1,10 @@
+[Unit]
+Description=Shared host limits for UptimeFinch including backup and recovery
+
+[Slice]
+CPUQuota=200%
+MemoryHigh=1792M
+MemoryMax=2G
+MemorySwapMax=0
+TasksMax=256
+IOWeight=50

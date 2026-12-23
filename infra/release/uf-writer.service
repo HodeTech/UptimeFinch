@@ -6,6 +6,8 @@ StartLimitBurst=4
 StartLimitIntervalSec=60
 
 [Service]
+Slice=uptimefinch.slice
+UnsetEnvironment=UF_DISPOSABLE
 User=uf-writer
 Group=uf-gateway
 SupplementaryGroups=uf-public

@@ -28,7 +28,7 @@ if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
   [[ -s /var/lib/uf-writer/platform.sqlite ]]
   touch "$control/enrolled"
-  rm -f "$control/initialize"
+  rm -f "$control/initialize" "$control/initialize-customer-ledger" "$control/reconciled-init"
   rm "$pending"
   echo "External readback confirmed. Any operator hold is preserved."
   exit 0
@@ -46,6 +46,34 @@ else
   chmod 755 "$scratch/bundle"
   mv -T "$scratch/bundle" "$dest"
 fi
+# A shared installation may never import the private pilot or an old public directory.
+if [[ -f $dest/PROFILE ]]; then
+  [[ -f $hold && ( -z $prior || -f $prior/PROFILE ) ]]
+  [[ -d /var/lib/uf-customer-ledger && ! -L /var/lib/uf-customer-ledger &&
+    $(stat -c '%U:%G:%a' /var/lib/uf-customer-ledger) == uf-writer:uf-gateway:700 ]]
+  if [[ -z $prior ]]; then
+    [[ -f $control/initialize && -f $control/initialize-customer-ledger && ! -e $control/enrolled ]]
+    # Retry only an explicitly reconciled, interrupted first boot of the same sealed package.
+    if [[ -f $control/reconciled-init ]]; then
+      [[ $(stat -c '%u:%a' "$control/reconciled-init") == 0:600 &&
+        $(cat "$control/reconciled-init") == "$rev $digest" &&
+        -s /var/lib/uf-writer/platform.sqlite && -s /var/lib/uf-customer-ledger/continuity.sqlite &&
+        -s /var/lib/uf-journal/revocations.sqlite ]]
+    else
+      for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do
+      [[ ! -L $dir ]]
+      if [[ -e $dir ]]; then
+        [[ -d $dir ]]
+        first=$(find "$dir" -mindepth 1 -print -quit)
+        [[ -z $first ]] || { echo 'Shared initialization requires empty state. Preserve and reconcile existing records.' >&2; exit 1; }
+      fi
+      done
+    fi
+  fi
+elif [[ -n $prior && -f $prior/PROFILE ]]; then
+  echo 'A shared placement requires an explicit transition.' >&2
+  exit 1
+fi
 # Never start an irreversible journal upgrade with an incompatible fallback.
 # Initial adoption from a reader/writer-only release has no previous journal.
 if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$dest/JOURNAL"; then
@@ -55,6 +83,12 @@ fi
 for item in production.json hosts.json; do
   [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
 done
+if [[ -f $dest/PROFILE ]]; then
+  python3 -I -c 'import json, pathlib
+root = pathlib.Path("/etc/uptimefinch")
+if json.loads((root/"hosts.json").read_text()) != [] or json.loads((root/"production.json").read_text()).get("profile") != "shared-cx33":
+    raise SystemExit("Expected held shared configuration without customer routes")'
+fi
 python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
 cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
 caddy adapt --config /etc/caddy/Caddyfile --validate | python3 -I "$root/check-admin.py"

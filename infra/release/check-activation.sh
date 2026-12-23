@@ -48,6 +48,11 @@ with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", retu
         else:
             raise AssertionError("Single reviewer accepted")
     staff.write_text(original)
+    with patch("sys.argv", ["/fixture/provision.py", "--shared"]), patch("getpass.getpass", side_effect=AssertionError):
+        runpy.run_path("/fixture/provision.py")
+        config = json.loads(target.read_text())
+        assert config["profile"] == "shared-cx33" and config["operations"] and "mailKey" not in config
+        target.unlink()
     runpy.run_path("/fixture/provision.py")
     assert target.stat().st_mode & 0o777 == 0o600
     assert len(json.loads(target.read_text())["staff"][0]["factor"]) == 32

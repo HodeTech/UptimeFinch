@@ -4,6 +4,8 @@ After=local-fs.target
 ConditionPathExists=/opt/uptimefinch/current/withdrawal.mjs
 
 [Service]
+Slice=uptimefinch.slice
+UnsetEnvironment=UF_DISPOSABLE
 User=uf-writer
 Group=uf-gateway
 WorkingDirectory=/opt/uptimefinch/current

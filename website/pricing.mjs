@@ -78,7 +78,7 @@ function estimator(t, urls, fields) {
         ${urls.release ? `<a class="invited" href="${urls.signin('launch')}">${t('Sign in', 'Giriş yap')}</a>` : ''}
         <span class="reason" hidden></span>
       </div>
-      <button class="plain reset" type="reset">${t('Reset example', 'Örnek değerlere dön')}</button>
+      <button class="plain reset" type="reset">${t('Reset', 'Sıfırla')}</button>
     </form>
   </section>`;
 }
@@ -97,7 +97,7 @@ export function pilotTools(t, urls, trial) {
      <p>${t('Each page has one verified address within your platform domain. Verified organizations share page and seat limits across their included platforms. Count the most services on any one page.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. Doğrulanmış kuruluşlar kapsam dahilindeki platformlarda ortak sayfa ve ekip sınırlarını kullanır. Hizmet sayısı için en kalabalık sayfanızı esas alın.')}</p></div>
      <div><h3>${t('When does the trial start?', 'Deneme ne zaman başlar?')}</h3><p>${trial}</p></div></div>`;
   // A release page always has exactly one address. Ask for the capacity only once.
-  return estimator(t, urls, fields.filter(([key]) => key !== 'hosts')) + comparisonTable(t,rows,summary,terms);
+  return (urls.shared ? '' : estimator(t, urls, fields.filter(([key]) => key !== 'hosts'))) + comparisonTable(t,rows,summary,terms);
 }
 
 function comparison(t, fields, format) {

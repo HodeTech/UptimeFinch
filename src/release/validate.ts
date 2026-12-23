@@ -147,7 +147,7 @@ try {
   validateEditorial(db);
   validateCalendar(db);
   validateLocales(db);
-  check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
+  check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', config.profile ?? 'release')));
   check(
     db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get()

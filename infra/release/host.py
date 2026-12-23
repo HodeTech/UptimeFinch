@@ -12,7 +12,7 @@ import sys
 
 lib = Path(__file__).resolve().parent
 release = Path("/opt/uptimefinch/current")
-private = ("production.json", "hosts.json", "backup.env", "Caddyfile")
+private = ("production.json", "hosts.json", "backup.env")
 approved_name = "approved.caddy"
 files = {
     "staff-ca.pem": Path("/etc/uptimefinch/staff-ca.pem"),
@@ -31,7 +31,8 @@ for name in ("uf-withdrawal.service", "uf-reader.service", "uf-writer.service", 
 host = Path("host")
 database = Path("platform.sqlite")
 manifest = host / "inventory.json"
-inventory_version = 3
+inventory_version = 4
+files["uptimefinch.slice"] = Path("/etc/systemd/system/uptimefinch.slice")
 custody = ("continuity.sqlite", "restricted.sqlite")
 
 
@@ -109,8 +110,15 @@ if sys.argv[1] == "verify":
         raise SystemExit("Host inventory v1 predates withdrawal. Use the trusted matching pre-upgrade recovery tools in isolation.")
     if saved.get("version") == 2:
         raise SystemExit("Host inventory v2 lacks the journal fingerprint. Verify in isolation with matching trusted tools.")
+    if saved.get("version") == 3:
+        # v3 may contain unrelated sites. Verify only inside isolated recovery.
+        inventory_version = 3
+        private = (*private, "Caddyfile")
+        del files["uptimefinch.slice"]
     if saved.get("version") != inventory_version:
         raise SystemExit("Unsupported host inventory version")
+if inventory_version == 4 and os.path.lexists(host / "Caddyfile"):
+    raise ValueError("Shared proxy configuration in scoped backup")
 contents = {name: digest(host / name) for name in (*files, *private)}
 contents[database.name] = digest(database)
 if any(os.path.lexists(host / name) for name in custody):

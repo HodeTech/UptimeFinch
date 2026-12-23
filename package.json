@@ -31,6 +31,8 @@
     "compare:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/compare.ts",
     "check:customer": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-customer.ts",
     "check:release": "node website/build.mjs --release && node --disable-warning=ExperimentalWarning --import tsx scripts/check-release.ts",
+    "check:shared": "npm run build:shared && bash infra/release/verify.sh shared",
+    "build:shared": "node website/build.mjs --release --shared && node --import tsx scripts/package-release.mjs --shared",
     "build:production": "node website/build.mjs --release && node --import tsx scripts/package-release.mjs",
     "bench:archive": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-archive-benchmark.mjs"
   },

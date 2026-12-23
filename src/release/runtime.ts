@@ -38,6 +38,7 @@ export function config(file: string) {
 export const hosts = config('hosts.json') as string[];
 if (
   !Array.isArray(hosts) ||
+  (import.meta.sharedCX33 && (hosts.length > 0 || !!process.env.UF_DISPOSABLE)) ||
   hosts.length > 500 ||
   new Set(hosts).size !== hosts.length ||
   !hosts.every(

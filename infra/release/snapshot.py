@@ -127,7 +127,7 @@ try:
             original.execute("SELECT 1 FROM continuity_anchor").fetchone()
         if anchored:
             ledger = pathlib.Path("/var/lib/uf-customer-ledger")
-            if ledger.is_symlink() or ledger.stat().st_mode & 0o077 or ledger.stat().st_uid != os.geteuid():
+            if ledger.is_symlink() or ledger.stat().st_mode & 0o077 or ledger.stat().st_uid != source.stat().st_uid or (os.geteuid() not in (0, ledger.stat().st_uid)):
                 raise ValueError("Unsafe customer ledger directory")
             # The sole writer always takes the platform lock first. Copy committed data via separate readers.
             with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True, timeout=5)) as lock:

@@ -94,12 +94,18 @@ export function reviewDomains(store: Store, email: string) {
   const person = store.person(email);
   return person?.roles.includes('review') ? (person.reviewDomains ?? []) : [];
 }
-export function productionSettings(settings: Settings & { mailKey: string }) {
+export function productionSettings(settings: Settings & { mailKey?: string }) {
+  const shared = settings.profile === 'shared-cx33';
+  if (import.meta.packagedPortal) check(shared === !!import.meta.sharedCX33);
+  if (settings.profile !== undefined) {
+    check(shared && !process.env.UF_DISPOSABLE && settings.operations === true);
+    check(Object.keys(settings).every((k) => ['profile', 'secret', 'staff', 'from', 'operations'].includes(k)));
+  }
   if (settings.enterprise !== undefined) {
     check(settings.operations === true);
     validateEnterprise(settings.enterprise);
   }
-  if (settings.operations !== undefined || settings.accounts !== undefined)
+  if (!shared && (settings.operations !== undefined || settings.accounts !== undefined))
     check(settings.operations === true && process.env.UF_DISPOSABLE === '1' && !settings.accounts);
   if (settings.retention !== undefined)
     check(
@@ -146,7 +152,8 @@ export function productionSettings(settings: Settings & { mailKey: string }) {
     );
   }
   check(
-    typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com')
+    (shared || (typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey))) &&
+      from.endsWith('@uptimefinch.com')
   );
   check(
     staff.every((s) => /^[a-z0-9_-]{3,64}$/u.test(s.identity ?? '') && /^[a-f0-9]{64}$/u.test(s.certificate ?? '')) &&
@@ -160,6 +167,7 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
+  profile?: 'shared-cx33';
   operations?: boolean;
   accounts?: AccountSettings;
   enterprise?: Enterprise[];
@@ -366,7 +374,7 @@ export class Store {
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
     validateInvitations(config.customers ?? [], staff);
-    const stamp = this.hash('store', 'release');
+    const stamp = this.hash('store', config.profile ?? 'release');
     const expected = [...migrationsForRelease, ...migrations];
     this.db = new Database(
       file,

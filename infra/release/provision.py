@@ -10,7 +10,8 @@ import secrets
 import sys
 import unicodedata
 
-if os.geteuid() != 0 or not sys.stdin.isatty() or len(sys.argv) != 1:
+shared = sys.argv[1:] == ["--shared"]
+if os.geteuid() != 0 or not sys.stdin.isatty() or (not shared and len(sys.argv) != 1):
     raise SystemExit("Use an interactive root terminal")
 target = Path("/etc/uptimefinch/production.json")
 if target.exists():
@@ -23,6 +24,8 @@ if metadata.st_uid != 0 or metadata.st_mode & 0o077 or metadata.st_size > 131072
     raise ValueError("Expected a private, root-owned staff directory up to 128 KiB")
 directory = json.loads(staff_file.read_text(encoding="utf-8"))
 roles = {"sales", "support", "integrations", "review", "promotions", "revokePromotions", "finance", "operations", "privacy", "suppression"}
+if shared:
+    roles |= {"terms", "custody"}
 if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")
 seen = set()
@@ -30,7 +33,7 @@ identities = set()
 certificates = set()
 assigned = set()
 def valid_staff(person):
-    if not isinstance(person, dict) or set(person) - {"privacyDomains", "financeDomains"} != {"email", "name", "roles", "identity", "certificate"}:
+    if not isinstance(person, dict) or set(person) - ({"privacyDomains", "financeDomains", "supportDomains", "reviewDomains"} if shared else {"privacyDomains", "financeDomains"}) != {"email", "name", "roles", "identity", "certificate"}:
         return False
     if (not isinstance(person["identity"], str) or not re.fullmatch(r"[a-z0-9_-]{3,64}", person["identity"])
             or not isinstance(person["certificate"], str) or not re.fullmatch(r"[a-f0-9]{64}", person["certificate"])
@@ -52,6 +55,15 @@ def valid_staff(person):
             return False
     elif "privacyDomains" in person:
         return False
+    for role in ("support", "review"):
+        field = role + "Domains"
+        if field in person:
+            domains = person[field]
+            if (not isinstance(person["roles"], list) or role not in person["roles"] or
+                    not isinstance(domains, list) or len(domains) > 500 or
+                    any(not isinstance(x, str) or not re.fullmatch(r"[a-z0-9.-]{3,238}", x) for x in domains)
+                    or len(set(domains)) != len(domains)):
+                return False
     email = person["email"]
     name = person["name"]
     if not isinstance(email, str) or not isinstance(name, str):
@@ -76,14 +88,17 @@ if sum("review" in person["roles"] for person in directory) < 2:
     raise ValueError("Two independent reviewers required")
 if "promotions" in assigned and "revokePromotions" not in assigned:
     raise ValueError("Campaign revocation duty required")
-if roles - {"revokePromotions", "finance", "promotions", "privacy", "suppression"} - assigned:
+if roles - {"terms", "custody", "revokePromotions", "finance", "promotions", "privacy", "suppression"} - assigned:
     raise ValueError("Missing mandatory duties")
-key = getpass.getpass("Resend sending key: ")
-if not re.fullmatch(r"re_[A-Za-z0-9_-]{20,200}", key):
-    raise ValueError("Invalid sending key")
-payload = json.dumps({"secret": secrets.token_urlsafe(32), "mailKey": key,
-                      "from": "notifications@uptimefinch.com", "staff": directory},
-                     ensure_ascii=False, indent=2).encode("utf-8")
+settings = {"secret": secrets.token_urlsafe(32), "from": "notifications@uptimefinch.com", "staff": directory}
+if shared:
+    settings.update(profile="shared-cx33", operations=True)
+else:
+    key = getpass.getpass("Resend sending key: ")
+    if not re.fullmatch(r"re_[A-Za-z0-9_-]{20,200}", key):
+        raise ValueError("Invalid sending key")
+    settings["mailKey"] = key
+payload = json.dumps(settings, ensure_ascii=False, indent=2).encode("utf-8")
 if len(payload) > 131072:
     raise ValueError("Production configuration exceeds 128 KiB")
 os.umask(0o077)

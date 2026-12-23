@@ -19,5 +19,13 @@ for unit in reader writer withdrawal; do
 done
 last=$(stat -c %Y /var/lib/uf-backup/last-success 2>/dev/null || echo 0)
 printf 'uptimefinch_last_backup_seconds %s\n' "$last" >> "$tmp"
+# Only an independent restoration check may write this root-owned receipt.
+verified=0
+receipt=/etc/uptimefinch/control/verified-checkpoint
+if [[ -f $receipt && ! -L $receipt && $(stat -c '%u:%a' "$receipt") == 0:600 ]]; then
+  if read -r revision epoch extra < "$receipt" && [[ $revision == "$expected" && $epoch =~ ^[1-9][0-9]{8,9}$ && -z $extra ]] &&
+     (( epoch <= last && epoch <= $(date +%s) )); then verified=$epoch; fi
+fi
+printf 'uptimefinch_verified_checkpoint_seconds %s\n' "$verified" >> "$tmp"
 chmod 0644 "$tmp"
 mv "$tmp" "$exporter/uptimefinch.prom"

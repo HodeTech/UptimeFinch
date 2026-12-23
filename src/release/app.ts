@@ -24,7 +24,19 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { access } from './access.ts';
 import { receive, inbox } from './contact.ts';
-import { account, cookie, portalRoutes, page, protect, t, url, type Store, type Actor } from './core.ts';
+import {
+  account,
+  cookie,
+  type Surface,
+  origins,
+  portalRoutes,
+  page,
+  protect,
+  t,
+  url,
+  type Store,
+  type Actor,
+} from './core.ts';
 import { setup } from './setup.ts';
 import { overview, workspaces } from './workspaces.ts';
 import { billingRoutes } from './commerce/routes.ts';
@@ -86,12 +98,44 @@ function operations(c: Context, user: Actor, store: Store) {
   return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${links}</div>`;
 }
 
+// The shared placement has no sender. Never collect unserviceable requests.
+function accessHold(app: Hono, surface: Surface) {
+  app.use('*', async (c) => {
+    const tr = t(c);
+    const entry =
+      c.req.method !== 'POST' && surface !== 'site' && ['/', '/signin', '/signup', '/recover'].includes(c.req.path);
+    if (!entry) {
+      c.header('Retry-After', '3600');
+      if (c.req.path.startsWith('/v1/'))
+        return c.json({ error: 'unavailable', reference: 'ref-' + crypto.randomUUID() }, 503);
+    }
+    const heading =
+      surface === 'admin'
+        ? tr('Staff access', 'Ekip erişimi')
+        : surface === 'management'
+          ? tr('Workspace access', 'Çalışma alanı erişimi')
+          : tr('Contact requests', 'İletişim talepleri');
+    const content =
+      '<p>' +
+      tr(
+        'Sign-in and new requests are paused. No information has been saved. For urgent help, use your agreed support channel.',
+        'Giriş ve yeni talepler duraklatıldı. Bilgileriniz kaydedilmedi. Acil yardım için kuruluşunuzun destek kanalını kullanın.'
+      ) +
+      '</p><a class="button" href="' +
+      origins.site +
+      tr('/faq.html', '/sss.html') +
+      '">' +
+      tr('Frequently asked questions', 'Sık sorulan sorular') +
+      '</a>';
+    return c.html(page(c, surface, heading, content, undefined, true), entry ? 200 : 503);
+  });
+}
+
 export function portals(store: Store, metrics?: Telemetry) {
   const admin = new Hono(),
     management = new Hono(),
     site = new Hono();
   protect(site, 'site');
-  receive(site, store);
   protect(admin, 'admin');
   if (metrics)
     admin.use('*', async (c, next) => {
@@ -99,6 +143,12 @@ export function portals(store: Store, metrics?: Telemetry) {
       await next();
     });
   protect(management, 'management', store.config.operations && !!store.config.enterprise);
+  if (store.config.profile === 'shared-cx33') {
+    accessHold(site, 'site');
+    accessHold(management, 'management');
+    accessHold(admin, 'admin');
+  }
+  receive(site, store);
   if (store.config.operations) {
     accountRoutes(management, admin, store);
     admissionRoutes(management, admin, store);

@@ -2,6 +2,8 @@
 Description=Create the UptimeFinch database checkpoint for upload
 
 [Service]
+Slice=uptimefinch.slice
+UnsetEnvironment=UF_DISPOSABLE
 Type=oneshot
 User=uf-writer
 Group=uf-backup

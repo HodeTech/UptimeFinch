@@ -19,7 +19,7 @@ const trial = (t) =>
     `One ${trialDays}-day trial per customer and platform. Two reviewers confirm setup before the trial starts. No automatic charge.`,
     `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre iki yetkilinin onayından sonra başlar. Otomatik ödeme alınmaz.`
   );
-const details = (t) => [
+const details = (t, shared) => [
   [
     t('What can we publish?', 'Neler yayımlayabiliriz?'),
     t(
@@ -37,8 +37,8 @@ const details = (t) => [
   [
     t('How do we start?', 'Nasıl başlarız?'),
     t(
-      'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
-      'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
+      shared ? 'Applications are paused. Check access and support for availability.' : 'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
+      shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
     ),
   ],
   [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t)],
@@ -53,13 +53,13 @@ const details = (t) => [
 export function featured(t, urls) {
   return `<section class="wrap faq"><div><h2>${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
   <a class="more" href="${urls.faq}">${t('All questions', 'Tüm sorular')}</a></div>
-  <div>${details(t)
+  <div>${details(t, urls.shared)
     .map(([q, a]) => `<details><summary>${q}${icon('plus')}</summary><p>${a}</p></details>`)
     .join('')}</div></section>`;
 }
 
 function guide(t, urls) {
-  const rows = details(t).map(([q, a], i) => ['topic-' + i, q, a]);
+  const rows = details(t, urls.shared).map(([q, a], i) => ['topic-' + i, q, a]);
   return faqPage(t, urls, [
     [
       t('First steps', 'İlk adımlar'),
@@ -69,8 +69,8 @@ function guide(t, urls) {
           'domain',
           t('What address should I use?', 'Hangi adresi kullanmalıyım?'),
           t(
-            'Choose an unused subdomain like status.example.com. Add the TXT and CNAME records shown after submission.',
-            'status.example.com gibi boş bir alt alan adı seçin. Başvurunun ardından gösterilen TXT ve CNAME kayıtlarını DNS yöneticiniz eklemeli.'
+            'Choose an unused subdomain that you control. Add the TXT and CNAME records shown after submission.',
+            'Kontrolünüzdeki boş bir alt alan adı seçin. Başvurunun ardından gösterilen TXT ve CNAME kayıtlarını DNS yöneticiniz eklemeli.'
           ),
         ],
         [
@@ -115,11 +115,11 @@ function pricing(t, urls) {
     const badge = id === 'team' ? `<small>${t('For teams','Ekipler için')}</small>` : '';
     return `<article class="tier tier-${id}" id="${id}" data-plan-name="${name}"><h2>${name}${badge}</h2><p>${audience(t)[id]}</p>
     <div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
-    <ul>${list}</ul><a href="${urls.signup ? urls.signup(id) : urls.invite(id)}" class="button outline">${urls.signup ? t('Apply for a trial', 'Denemeye başvur') : t('Request an invite', 'Davet iste')} · ${name}</a>
-    <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a></article>`;
+    <ul>${list}</ul>${urls.shared ? `<a class="button outline" href="#compare">${t('Compare', 'Karşılaştır')} · ${name}</a>` : `<a href="${urls.signup ? urls.signup(id) : urls.invite(id)}" class="button outline">${urls.signup ? t('Apply for a trial', 'Denemeye başvur') : t('Request an invite', 'Davet iste')} · ${name}</a>
+    <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a>`}</article>`;
   });
-  const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`;
-  const lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
+  const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a>${urls.shared ? '' : `<a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a>`}</div>`;
+  const lead = urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
     <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t))}</div>
     ${closing(t, urls, false)}</main>`;
@@ -159,80 +159,18 @@ function audience(t) {
 }
 export const livePages = { pricing, why: (t, urls) => why(t, urls, benefits(t)), faq: guide };
 
-// The public product records notices, not continuous measurements.
-export function manualDemo(t) {
-  const scenarios = [
-    [
-      t('Maintenance', 'Bakım'),
-      'maintenance',
-      t('Scheduled maintenance', 'Planlı bakım'),
-      '09:00',
-      t(
-        'File uploads will pause for ten minutes at 10:00 UTC. Existing files will remain available.',
-        'Saat 10.00 UTC’de dosya yüklemeye on dakika ara verilecek. Mevcut dosyalara erişebileceksiniz.'
-      ),
-    ],
-    [
-      t('Incident', 'Olay'),
-      'incident',
-      t('Partial disruption', 'Kısmi aksama'),
-      '10:10',
-      t(
-        'Uploads are still delayed. You can open and share existing files. Next update by 10:40 UTC.',
-        'Yeni dosyaların yüklenmesi hâlâ gecikiyor. Mevcut dosyaları açabilir ve paylaşabilirsiniz. Bir sonraki duyuru en geç 10.40 UTC’de.'
-      ),
-    ],
-    [
-      t('Resolved', 'Çözüldü'),
-      'resolved',
-      t('Uploads restored', 'Dosya yükleme normale döndü'),
-      '10:32',
-      t(
-        'Uploads are back to normal. Queued transfers will finish automatically.',
-        'Dosyalar yeniden normal hızda yükleniyor. Sıradaki aktarımlar otomatik olarak tamamlanacak.'
-      ),
-    ],
-  ];
-  const reports = scenarios.map(
-    (
-      [name, kind, heading, time, detail],
-      i
-    ) => `<div class="report" data-kind="${kind}" data-label="${name}" ${i === 2 ? '' : 'hidden'}>
-    <div class="badge">${icon(['tune', 'alert', 'check'][i])}</div>
-    <div><h2>${heading}</h2><p>${t('Example · Manual update', 'Örnek · Manuel duyuru')} · ${t('12 Jun', '12 Haz')} 2026, ${time} UTC</p></div>
-    <p class="explanation">${detail}</p></div>`
-  );
-  const services = [
-    ['api', 'API', t('No report', 'Bildirim yok'), 'none'],
-    ['web', t('Web app', 'Web uygulaması'), t('Resolved', 'Çözüldü'), 'resolved'],
-    ['cloud', t('File uploads', 'Dosya yükleme'), t('Resolved', 'Çözüldü'), 'resolved'],
-  ];
-  const calendar = t('30-day notice calendar', '30 günlük duyuru takvimi');
-  const date = new Intl.DateTimeFormat(t('en-GB', 'tr-TR'), {
-    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-  });
-  const marks = { 3: 'maintenance', 11: 'incident', 12: 'resolved', 23: 'resolved', 29: 'incident' };
-  const labels = Object.fromEntries(scenarios.map(([label, kind]) => [kind, label]));
-  labels.none = t('No report', 'Bildirim yok');
-  const days = Array.from({ length: 30 }, (_, i) => {
-    const day = new Date(Date.UTC(2026, 5, 12 - (29 - i)));
-    const kind = marks[i] ?? 'none';
-    const label = date.format(day) + ' · ' + labels[kind];
-    return `<li data-kind="${kind}" title="${label}"><time class="sr" datetime="${day.toISOString().slice(0, 10)}">${date.format(day)} · <span>${labels[kind]}</span></time></li>`;
-  });
-  return `<section class="demo manual-demo" id="demo" aria-label="${t('Example status page', 'Örnek durum sayfası')}">
-    <div class="demo-content">
-      <div class="summary"><div aria-live="polite" aria-atomic="true" class="reports">${reports.join('')}</div>
-      <a class="follow" href="#how" aria-label="${t('How it works', 'Nasıl çalışır?')}">${icon('feather')}${t('How it works', 'Nasıl çalışır?')}</a></div>
-      ${services.map(([glyph, name, label, kind]) => `<div class="service"><div class="row"><h3>${icon(glyph)}${name}</h3><span class="state" data-kind="${kind}">${label}</span></div></div>`).join('')}
-      <ol class="days" role="list" aria-label="${calendar}">${days.join('')}</ol>
-      <div class="scale">
-        <span>${calendar} · ${t('14 May – 12 Jun', '14 May – 12 Haz')} 2026 UTC</span>
-        <span class="legend">${scenarios.map(([label, kind]) => `<span data-kind="${kind}">${label}</span>`).join('')}</span>
-      </div><p class="calendar-note">${t('Marks show example reports. A blank day means no report. An incident stays marked if resolved the same day.', 'İşaretler örnek duyuruları gösterir. Boş günlerde duyuru yoktur. Aynı gün çözülen olayların işareti kalır.')}</p>
-    </div>
-    <div class="controls js"><strong>${icon('tune')}${t('Explore the timeline', 'Olayın akışı')}</strong><div class="scenarios" role="group" aria-label="${t('Select a report', 'Duyuru seçin')}">
-      ${scenarios.map(([name], i) => `<button type="button" aria-pressed="${i === 2}">${name}</button>`).join('')}
-    </div></div>
+export function publishing(t, urls) {
+  return `<section id="publishing" class="wrap reasons" aria-labelledby="publishing-title">
+    <div><h2 id="publishing-title">${t('How publishing <em>works.</em>', 'Yayın süreci <em>nasıl işler?</em>')}</h2>
+    <a class="button outline" href="${urls.faq}">${t('Setup questions', 'Kurulum soruları')}</a></div>
+    <div>${benefits(t).map(([symbol,title,body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
   </section>`;
+}
+
+export function availability(t, urls) {
+  return `<main id="main">${intro(t('Access and <em>support.</em>', 'Erişim ve <em>destek.</em>'),
+    t('Sign-in, applications and contact requests are paused. For help, use your agreed support channel.', 'Giriş, başvuru ve iletişim talepleri duraklatıldı. Yardım için kuruluşunuzun destek kanalını kullanın.'))}
+    <section id="privacy" class="wrap inset"><h2>${t('Privacy', 'Gizlilik')}</h2>
+    <p>${t('This page does not collect applications. Do not share passwords, verification codes or personal information.', 'Bu sayfada başvuru bilgisi toplanmaz. Şifre, doğrulama kodu veya kişisel bilgi paylaşmayın.')}</p>
+    <a class="button" href="${urls.faq}">${t('Read the FAQ', 'Sık sorulan sorular')}</a></section></main>`;
 }

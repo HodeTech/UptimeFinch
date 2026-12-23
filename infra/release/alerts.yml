@@ -6,9 +6,16 @@ groups:
         for: 2m
         labels: {severity: critical}
       - alert: UptimeFinchBackupLate
-        expr: time() - uptimefinch_last_backup_seconds > 4500
+        expr: time() - uptimefinch_last_backup_seconds > 3300 or uptimefinch_last_backup_seconds > time() or absent(uptimefinch_last_backup_seconds)
         for: 1m
         labels: {severity: critical}
+      - alert: UptimeFinchRecoveryUnverified
+        expr: time() - uptimefinch_verified_checkpoint_seconds > 3600 or absent(uptimefinch_verified_checkpoint_seconds)
+        labels: {severity: critical}
+      - alert: UptimeFinchMaintenanceHeld
+        expr: uptimefinch_writer_maintenance_held > 0
+        for: 1m
+        labels: {severity: warning}
       - alert: UptimeFinchObservationRetention
         expr: uptimefinch_writer_observation_retention_lag_seconds > 900 or uptimefinch_writer_slot_retention_lag_seconds > 900
         for: 5m
@@ -33,6 +40,6 @@ groups:
         expr: time() - max by (instance, job) ({__name__=~"uptimefinch_(writer|reader|withdrawal)_last_error_seconds"}) < 300
         labels: {severity: warning}
       - alert: UptimeFinchReaderSlow
-        expr: histogram_quantile(0.95, sum by (le) (rate(uptimefinch_reader_duration_seconds_bucket{operation="reader_home_read"}[5m]))) > 0.25
+        expr: histogram_quantile(0.95, sum by (le) (rate(uptimefinch_reader_duration_seconds_bucket{operation="reader_home_read"}[5m]))) > 0.20
         for: 5m
         labels: {severity: warning}

@@ -107,6 +107,7 @@ copy_checkpoint
 cd /tmp/restore
 export CREDENTIALS_DIRECTORY=/tmp/backup-creds
 setpriv --reuid=1204 --regid=1304 --clear-groups python3 -I /tmp/host-tools/host.py capture
+[[ ! -e host/Caddyfile && -f host/uptimefinch.slice ]]
 chown -R 1205:1305 /tmp/restore
 setpriv --reuid=1205 --regid=1305 --clear-groups python3 -I - <<'PY'
 import hashlib
