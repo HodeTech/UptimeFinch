@@ -353,6 +353,11 @@ test('receipt before application, ordering, duplicate movements, protected readb
   assert.equal(row.difference, 100);
   assert.equal(row.version, 4);
   assert.equal(row.state, 'mismatch');
+  const reordered = Object.fromEntries(Object.entries({ ...event, amount: 5300 }).reverse()) as unknown as Fact;
+  assert.equal(receive(store, reordered), 'review');
+  assert.equal(db.all('SELECT * FROM finance_exception').length, 1);
+  assert.equal(receive(store, { ...event, extra: 'unknown' } as Fact), 'review');
+  assert.equal(db.all("SELECT * FROM finance_exception WHERE reason='unmatched'").length, 1);
   assert.equal(
     db.get<{ reason: string }>('SELECT reason FROM finance_exception WHERE quote=?', [event.quote])?.reason,
     'conflicting'

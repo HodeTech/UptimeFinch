@@ -270,16 +270,14 @@ export function history(c: Context, store: Store, user: Actor, scope: Access, dr
   );
   const path = '/billing?domain=' + scope.row.domain + '&filter=';
   const menu =
-    scope.billing || scope.finance
-      ? '<details><summary>' +
-        tr('Filter estimates and simulations', 'Tahmin ve simülasyonları filtrele') +
-        '</summary>' +
-        Object.entries(filters)
-          .filter(([key]) => scope.finance || customerFilters.has(key))
-          .map(([id, label]) => '<p>' + link(c, path + id, tr(label[0], label[1])) + '</p>')
-          .join('') +
-        '</details>'
-      : '';
+    '<details><summary>' +
+    tr('Filter estimates and simulations', 'Tahmin ve simülasyonları filtrele') +
+    '</summary>' +
+    Object.entries(filters)
+      .filter(([key]) => scope.finance || customerFilters.has(key))
+      .map(([id, label]) => '<p>' + link(c, path + id, tr(label[0], label[1])) + '</p>')
+      .join('') +
+    '</details>';
   const last = rows[24];
   return (
     '<section><h2>' +

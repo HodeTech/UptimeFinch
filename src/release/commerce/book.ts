@@ -164,7 +164,8 @@ export function receive(store: Store, f: Fact) {
     if (
       !f ||
       typeof f !== 'object' ||
-      Object.keys(f).sort().join(',') !== fields.join(',') ||
+      Object.keys(f).length !== fields.length ||
+      !fields.every((key) => Object.hasOwn(f, key)) ||
       Object.values(f).some((value) => typeof value !== 'number' && typeof value !== 'string')
     )
       return exception(store, null, sha256Hex('invalid finance envelope'), 'unmatched');
@@ -415,61 +416,86 @@ export function validateBook(db: DatabaseSync, legacy = false) {
       end ??= e.end;
       check(valid(e, a) && Number.isSafeInteger(e.received) && e.received >= a.accepted);
       if (entry.applied === null) continue;
-      const skipped = !legacy && db.prepare('SELECT digest FROM finance_disposition WHERE event=?').get(e.id);
-      if (skipped)
-        check(
-          skipped.digest === sha256Hex(JSON.stringify(db.prepare('SELECT * FROM finance_event WHERE id=?').get(e.id)))
-        );
-      else check(e.start === start && e.end === end);
-      const recognized = e.kind === 'capture' || e.kind === 'waive';
-      const earned = recognized && e.start <= e.received;
-      const at = Number(entry.applied);
-      const inactive =
-        !(state.capture || state.waived) &&
-        changedBefore(db, a, (earned ? e.received : at) + (skipped && !earned ? 1 : 0));
-      // A discount is available only on the first recognized period. A
-      // subsequent full-price, disjoint period cannot invalidate that history.
-      const conflict =
-        recognized &&
-        db
-          .prepare(
-            `SELECT 1 FROM commercial_quote q JOIN finance_entry t ON t.quote=q.id
+
+      state = replayEntry(
+        db,
+        a,
+        state,
+        entry as unknown as AppliedEvent,
+        { start, end, applied },
+        legacy,
+        prior('event', e.id)
+      );
+      applied = Number(entry.applied);
+    }
+  }
+}
+type AppliedEvent = EventRow & { applied: number; totals: string; state: string };
+function canApplyAt(db: DatabaseSync, a: Agreement, state: Statement, e: EventRow, at: number, skipped: boolean) {
+  const recognized = e.kind === 'capture' || e.kind === 'waive';
+  const earned = recognized && e.start <= e.received;
+
+  const inactive =
+    !(state.capture || state.waived) && changedBefore(db, a, (earned ? e.received : at) + (skipped && !earned ? 1 : 0));
+  // A discount is available only on the first recognized period. A
+  // subsequent full-price, disjoint period cannot invalidate that history.
+  const conflict =
+    recognized &&
+    db
+      .prepare(
+        `SELECT 1 FROM commercial_quote q JOIN finance_entry t ON t.quote=q.id
         JOIN finance_event f ON f.quote=t.quote AND f.version=1 WHERE q.domain=? AND q.id<>?
         AND (json_extract(t.totals,'$.capture')>0 OR json_extract(t.totals,'$.waived')=1)
         AND ((?>0 AND (json_extract(q.terms,'$.discount')>0 OR t.at<?)) OR (f.start<? AND f.end>?))
         AND t.at<=?`
-          )
-          .get(
-            a.domain,
-            e.quote,
-            a.discount,
-            at + (skipped ? 1 : 0),
-            e.end,
-            e.start,
-            skipped ? at : Number.MAX_SAFE_INTEGER
-          );
-      let next = e.start === start && e.end === end && !inactive && !conflict ? apply(state, e) : undefined;
-      if (skipped) {
-        check(!next);
-        next = { ...state, version: e.version };
-      } else if (prior('event', e.id) && next && entry.totals !== JSON.stringify(next)) {
-        next = apply(state, e, true);
-      }
-      check(
-        next &&
-          Number.isSafeInteger(at) &&
-          e.version === state.version + 1 &&
-          Number(entry.applied) >=
-            Math.max(skipped && (e.start !== start || e.end !== end) ? 0 : start, e.received, applied) &&
-          entry.state === next.state &&
-          entry.totals === JSON.stringify(next)
+      )
+      .get(
+        a.domain,
+        e.quote,
+        a.discount,
+        at + (skipped ? 1 : 0),
+        e.end,
+        e.start,
+        skipped ? at : Number.MAX_SAFE_INTEGER
       );
-      applied = Number(entry.applied);
-      state = next;
-    }
-  }
-}
 
+  return !inactive && !conflict;
+}
+function replayEntry(
+  db: DatabaseSync,
+  a: Agreement,
+  state: Statement,
+  entry: AppliedEvent,
+  period: { start: number; end: number; applied: number },
+  legacy: boolean,
+  historicalEvent: boolean
+) {
+  const { start, end, applied } = period;
+  const e = entry,
+    at = entry.applied;
+  const skipped = !legacy && db.prepare('SELECT digest FROM finance_disposition WHERE event=?').get(e.id);
+  if (skipped)
+    check(skipped.digest === sha256Hex(JSON.stringify(db.prepare('SELECT * FROM finance_event WHERE id=?').get(e.id))));
+  else check(e.start === start && e.end === end);
+  let next =
+    e.start === start && e.end === end && canApplyAt(db, a, state, e, at, !!skipped) ? apply(state, e) : undefined;
+  if (skipped) {
+    check(!next);
+    next = { ...state, version: e.version };
+  } else if (historicalEvent && next && entry.totals !== JSON.stringify(next)) {
+    next = apply(state, e, true);
+  }
+  check(
+    next &&
+      Number.isSafeInteger(at) &&
+      e.version === state.version + 1 &&
+      at >= Math.max(skipped && (e.start !== start || e.end !== end) ? 0 : start, e.received, applied) &&
+      entry.state === next.state &&
+      entry.totals === JSON.stringify(next)
+  );
+
+  return next;
+}
 function validateFollowup(db: DatabaseSync) {
   const current = db.prepare("SELECT 1 FROM sqlite_master WHERE name='finance_authority' AND type='table'").get();
   if (current) {

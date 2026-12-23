@@ -178,6 +178,20 @@ function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchPa
       : '';
   return `<script defer src="/ui/benefit.js"></script><details class="campaign" ${draft ? 'open' : ''}><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${problem}${form(c, '/promotions', fields, user)}</details>`;
 }
+function revoke(c: Context, store: Store, user: Actor, id: string) {
+  const { db } = store;
+  db.transaction(() => {
+    check(
+      db.run('UPDATE promotions SET revoked=? WHERE id=? AND revoked IS NULL AND ends>?', [store.now, id, store.now])
+        .changes,
+      409
+    );
+    db.run('DELETE FROM promotion_hold WHERE promotion=?', [id]);
+    db.run('UPDATE continuity_anchor SET revision=revision+1');
+    store.event(user.id, 'revoke', id);
+  });
+  return c.redirect(url(c, '/promotions'), 303);
+}
 function hasRevoker(store: Store) {
   return store.config.staff.some((person) => {
     if (!person.roles.includes('revokePromotions')) return false;
@@ -201,16 +215,16 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
       tr = t(c);
     check(user.roles.includes('promotions') || user.roles.includes('revokePromotions'), 403);
     const cursor = c.req.query('after') ?? '';
-    const create = user.roles.includes('promotions')
-      ? hasRevoker(store)
+    let create = '';
+    if (user.roles.includes('promotions'))
+      create = hasRevoker(store)
         ? campaignForm(c, store, user)
         : '<p role="alert">' +
           tr(
             'An active campaign revoker is required before issuing a code.',
             'Kod oluşturmak için etkin bir kampanya iptal yetkilisi gerekli.'
           ) +
-          '</p>'
-      : '';
+          '</p>';
     const campaigns = db.all<Campaign & { uses: number; people: number }>(
       'SELECT p.*,count(g.domain) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN grants g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
       [cursor]
@@ -264,23 +278,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
       );
     }
     if (action === 'translate') return correctPromotion(c, store, user, f);
-    if (action === 'revoke') {
-      const id = field(f, 'id');
-      db.transaction(() => {
-        check(
-          db.run('UPDATE promotions SET revoked=? WHERE id=? AND revoked IS NULL AND ends>?', [
-            store.now,
-            id,
-            store.now,
-          ]).changes,
-          409
-        );
-        db.run('DELETE FROM promotion_hold WHERE promotion=?', [id]);
-        db.run('UPDATE continuity_anchor SET revision=revision+1');
-        store.event(user.id, 'revoke', id);
-      });
-      return c.redirect(url(c, '/promotions'), 303);
-    }
+    if (action === 'revoke') return revoke(c, store, user, field(f, 'id'));
     try {
       const kind = field(f, 'kind'),
         offer = field(f, 'plan'),

@@ -60,6 +60,11 @@ function list(c: Context, store: Store, user: Actor) {
       ? [JSON.stringify(financeDomains(store, user)), after, ...(queue === 'terms' ? [store.now + 14 * day] : [])]
       : [user.id, user.id, after]
   );
+  function termLabel(row: (typeof rows)[number]) {
+    if (row.retired !== null) return ' · ' + tr('Retired', 'Kapatıldı');
+    if (row.until > store.now + 14 * day) return '';
+    return ' · ' + tr('Term review', 'Dönem incelemesi') + ' · ' + utc(row.until);
+  }
   if (!rows.length) return menu + '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
   return (
     menu +
@@ -70,11 +75,7 @@ function list(c: Context, store: Store, user: Actor) {
           '<p>' +
           link(c, destination(r.domain), r.domain) +
           (r.attention ? ' · ' + tr('Review required', 'İnceleme gerekiyor') : '') +
-          (r.retired !== null
-            ? ' · ' + tr('Retired', 'Kapatıldı')
-            : r.until <= store.now + 14 * day
-              ? ' · ' + tr('Term review', 'Dönem incelemesi') + ' · ' + utc(r.until)
-              : '') +
+          termLabel(r) +
           '</p>'
       )
       .join('') +
@@ -97,17 +98,14 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     );
   const submit = (fields: string) => form(c, path, hidden('domain', domain) + fields, user);
   const current = active(store, domain);
+  const termKind = row.benefit ? tr('Campaign', 'Kampanya') : tr('Trial', 'Deneme');
   let result =
     '<section><h2>' +
     esc(domain) +
     ' · ' +
     PLANS[row.plan].name +
     '</h2><p>' +
-    (current
-      ? tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0)
-      : row.benefit
-        ? tr('Campaign', 'Kampanya')
-        : tr('Trial', 'Deneme')) +
+    (current ? tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0) : termKind) +
     ' · ' +
     (row.until <= store.now ? tr('Expired', 'Süresi doldu') : tr('Until', 'Bitiş')) +
     ' ' +
@@ -229,6 +227,39 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
         );
   }
   return result + '</section>' + details;
+}
+function guidance(c: Context, action: string, status: number) {
+  const tr = t(c);
+  if (action === 'quote' || action === 'agree')
+    return tr(
+      'Check the latest estimate and the minimum price, then try again.',
+      'Son tahmini ve alt fiyat sınırını kontrol edip yeniden deneyin.'
+    );
+  if (action === 'request')
+    return tr(
+      'Review current usage and term dates before requesting a change.',
+      'Değişiklik istemeden önce kullanımı ve dönem tarihlerini gözden geçirin.'
+    );
+  if (action === 'issue' && status === 409)
+    return tr(
+      'Review the current term and any unused code. Revoke a lost code before replacing it.',
+      'Mevcut süreyi ve kullanılmamış kodu kontrol edin. Kayıp kodu yenilemeden önce iptal edin.'
+    );
+  if (action === 'review' || action === 'resolve')
+    return status === 409
+      ? tr('This review has changed. Check the current record.', 'İnceleme değişti. Güncel kaydı kontrol edin.')
+      : tr('Check the internal reference format.', 'Dahili referans biçimini kontrol edin.');
+  if (action === 'cost')
+    return tr(
+      'Check the amounts and the latest estimate before submitting again.',
+      'Yeniden göndermeden önce tutarları ve son tahmini kontrol edin.'
+    );
+  return status === 409
+    ? tr(
+        'The offer has changed or expired. Review your plan before retrying.',
+        'Teklif değişti veya süresi doldu. Yeniden denemeden önce paketi inceleyin.'
+      )
+    : tr('Check the coupon, platform or funding details.', 'Kuponu, platformu veya bütçe bilgilerini kontrol edin.');
 }
 const fields: Record<string, string[]> = {
   quote: ['authority', 'operation', 'version', 'cents'],
@@ -355,43 +386,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
         return c.html(page(c, portal, tr('Confirm coupon', 'Kuponu onaylayın'), preview + back, user));
       } catch (e) {
         if (!(e instanceof AppError) || (e.status !== 422 && e.status !== 409)) throw e;
-        const reason =
-          action === 'quote' || action === 'agree'
-            ? tr(
-                'Check the latest estimate and the minimum price, then try again.',
-                'Son tahmini ve alt fiyat sınırını kontrol edip yeniden deneyin.'
-              )
-            : action === 'request'
-              ? tr(
-                  'Review current usage and term dates before requesting a change.',
-                  'Değişiklik istemeden önce kullanımı ve dönem tarihlerini gözden geçirin.'
-                )
-              : action === 'issue' && e.status === 409
-                ? tr(
-                    'Review the current term and any unused code. Revoke a lost code before replacing it.',
-                    'Mevcut süreyi ve kullanılmamış kodu kontrol edin. Kayıp kodu yenilemeden önce iptal edin.'
-                  )
-                : action === 'review' || action === 'resolve'
-                  ? e.status === 409
-                    ? tr(
-                        'This review has changed. Check the current record.',
-                        'İnceleme değişti. Güncel kaydı kontrol edin.'
-                      )
-                    : tr('Check the internal reference format.', 'Dahili referans biçimini kontrol edin.')
-                  : action === 'cost'
-                    ? tr(
-                        'Check the amounts and the latest estimate before submitting again.',
-                        'Yeniden göndermeden önce tutarları ve son tahmini kontrol edin.'
-                      )
-                    : e.status === 409
-                      ? tr(
-                          'The offer has changed or expired. Review your plan before retrying.',
-                          'Teklif değişti veya süresi doldu. Yeniden denemeden önce paketi inceleyin.'
-                        )
-                      : tr(
-                          'Check the coupon, platform or funding details.',
-                          'Kuponu, platformu veya bütçe bilgilerini kontrol edin.'
-                        );
+        const reason = guidance(c, action, e.status);
         return c.html(
           page(
             c,

@@ -125,59 +125,63 @@ export function validateCommerce(db: DatabaseSync) {
     if (db.prepare(query).get()) throw new Error('Inconsistent commercial history');
 }
 
+const fail = () => {
+  throw new Error('Invalid commercial snapshot');
+};
+type Snapshot = ReturnType<typeof estimate>;
+function validateQuote(scopeText: string, q: Snapshot, expected: Snapshot, legacy: boolean) {
+  const scope = JSON.parse(scopeText);
+  const old = legacy && scope.length === 2;
+  if (
+    !Array.isArray(scope) ||
+    !Number.isSafeInteger(scope[0].effectiveEnd) ||
+    !Number.isSafeInteger(scope[0].until) ||
+    ![null, 'percent', 'days'].includes(scope[0].benefit) ||
+    (scope[1].promotion === null) !== (scope[0].benefit === null) ||
+    (!old &&
+      (scope.length !== 4 ||
+        !Number.isInteger(scope[1].ownership) ||
+        !scope.slice(2).every((g) => Number.isInteger(g) && g > 0))) ||
+    !Number.isInteger(scope[1].team) ||
+    scope[1].team < 0 ||
+    !Number.isInteger(scope[0].version) ||
+    scope[0].retired !== null ||
+    (scope[1].amount ?? 0) !== q.percent
+  )
+    fail();
+  if (q.plan === 'scale') {
+    if (!Number.isSafeInteger(q.base) || q.base < (legacy ? 1 : PLANS.scale.monthlyCents) || q.base > maxQuoteCents)
+      fail();
+    expected.base = q.base;
+    expected.total = Math.floor((q.base * (100 - q.percent) + 50) / 100);
+    expected.discount = q.base - expected.total;
+    expected.quoteOnly = false;
+  }
+}
+function validateFunding(q: Snapshot & Record<string, unknown>, expected: Snapshot, legacy: boolean) {
+  if (q.plan !== 'scale' || q.percent !== 100) fail();
+  if (!legacy || q.quoteOnly === false) {
+    expected.quoteOnly = false;
+    for (const k of ['issuerGeneration', 'ownerGeneration', 'termVersion']) {
+      if (legacy && k === 'termVersion' && q[k] === undefined) continue;
+      if (typeof q[k] !== 'number' || !Number.isSafeInteger(q[k]) || q[k] < 1) fail();
+      Object.assign(expected, { [k]: q[k] });
+    }
+  }
+}
 function validateSnapshots(db: DatabaseSync) {
   const prior = historical(db);
   const rows = db.prepare(`SELECT terms,'offer' kind,id, NULL scope FROM sponsor_offer
  UNION ALL SELECT terms,'quote',id,scope FROM commercial_quote
  UNION ALL SELECT terms,'promotion',domain,NULL FROM promotion_receipt`);
-  const fail = () => {
-    throw new Error('Invalid commercial snapshot');
-  };
   for (const row of rows.iterate()) {
     const q = JSON.parse(String(row.terms));
     const plan = q?.plan as Plan;
     if (!Object.hasOwn(PLANS, plan) || !Number.isSafeInteger(q.percent) || q.percent < 0 || q.percent > 100) fail();
     const legacy = prior(String(row.kind), String(row.id));
     const expected = estimate(plan, q.percent);
-    if (row.kind === 'quote') {
-      const scope = JSON.parse(String(row.scope));
-      const old = legacy && scope.length === 2;
-      if (
-        !Array.isArray(scope) ||
-        !Number.isSafeInteger(scope[0].effectiveEnd) ||
-        !Number.isSafeInteger(scope[0].until) ||
-        ![null, 'percent', 'days'].includes(scope[0].benefit) ||
-        (scope[1].promotion === null) !== (scope[0].benefit === null) ||
-        (!old &&
-          (scope.length !== 4 ||
-            !Number.isInteger(scope[1].ownership) ||
-            !scope.slice(2).every((g) => Number.isInteger(g) && g > 0))) ||
-        !Number.isInteger(scope[1].team) ||
-        scope[1].team < 0 ||
-        !Number.isInteger(scope[0].version) ||
-        scope[0].retired !== null ||
-        (scope[1].amount ?? 0) !== q.percent
-      )
-        fail();
-      if (plan === 'scale') {
-        if (!Number.isSafeInteger(q.base) || q.base < (legacy ? 1 : PLANS.scale.monthlyCents) || q.base > maxQuoteCents)
-          fail();
-        expected.base = q.base;
-        expected.total = Math.floor((q.base * (100 - q.percent) + 50) / 100);
-        expected.discount = q.base - expected.total;
-        expected.quoteOnly = false;
-      }
-    } else if (row.kind === 'offer') {
-      if (plan !== 'scale' || q.percent !== 100) fail();
-      if (!legacy || q.quoteOnly === false) {
-        expected.quoteOnly = false;
-        for (const k of ['issuerGeneration', 'ownerGeneration', 'termVersion']) {
-          if (legacy && k === 'termVersion' && q[k] === undefined) continue;
-          if (!Number.isSafeInteger(q[k]) || q[k] < 1) fail();
-          Object.assign(expected, { [k]: q[k] });
-        }
-      }
-    }
+    if (row.kind === 'quote') validateQuote(String(row.scope), q, expected, legacy);
+    if (row.kind === 'offer') validateFunding(q, expected, legacy);
     if (!isDeepStrictEqual(q, expected)) fail();
   }
 }
