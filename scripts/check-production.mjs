@@ -186,8 +186,9 @@ try {
   db.close();
   const seed = new DatabaseSync(dir + '/state/platform.sqlite');
   const now = Date.now(),
-    until = now + 3600000;
+    until = now + 15 * 86400000;
   seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test','unused',0)").run();
+  seed.prepare("INSERT INTO trial_history VALUES('packaged','example.com',?)").run(now);
   seed.prepare("INSERT INTO platforms VALUES('example.com','fixture','team',?,?)").run(until, until);
   seed
     .prepare(
@@ -236,6 +237,8 @@ try {
   writeFileSync(dir + '/control/initialize-customer-ledger', '');
   await start('writer', true);
   rmSync(dir + '/control/initialize-customer-ledger');
+  assert.equal((await get('writer/restricted', 'restricted.uptimefinch.com','/page/unknown')).status,403);
+  assert.equal((await get('writer/restricted',management,'/page/unknown')).status,404);
   const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
   assert.equal(admission.status, 200);
   const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
