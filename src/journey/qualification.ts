@@ -10,7 +10,7 @@ const stages = [
     'hosted',
     [
       ...cases('J', 14),
-      ...cases('R', 12),
+      ...cases('R', 11),
       'owner-uat',
       'quality-import',
       'maintenance-triage',
@@ -37,6 +37,7 @@ const stages = [
       'privacy',
       'participant-en',
       'participant-tr',
+      'R12',
     ],
   ],
   ['relavium', [...JOINT_CASES, 'scale-relavium', 'paired-revisions', 'relavium-opening', 'first-period']],
@@ -217,8 +218,7 @@ export function assess(revision: string, now: number, input: string) {
     const blocked = new Map<string, string>();
     const evaluated = new Set<string>();
     // Each stage is ordered by prerequisites. Fail closed on a missing or forward declaration.
-    const order = stage === 'hosted' ? [...gates.filter((gate) => gate !== 'R12'), 'R12'] : [...gates];
-    const exceptions = order.flatMap((gate) => {
+    const exceptions = gates.flatMap((gate) => {
       const inputs = dependsOn[gate] ?? [];
       ensure(inputs.every((input) => evaluated.has(input)));
       evaluated.add(gate);

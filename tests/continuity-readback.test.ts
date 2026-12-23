@@ -7,6 +7,8 @@ const revision = '3'.repeat(40);
 test('two independent networks must agree on every checked binding, denial and conditional reassignment', () => {
   const rows = worksheet(revision).map((row, i) => {
     const current = i >= 10;
+    const day = 86400000;
+    const verified = current ? day + 195 : i >= 6 ? day + 155 : 50;
     const ok = i < 4 || current;
     const code = ok ? 200 : 503;
     return {
@@ -18,19 +20,20 @@ test('two independent networks must agree on every checked binding, denial and c
       reference: 'ref-' + i,
       network: 'net-' + (i % 2),
       credential: 'peer-' + (i % 2),
-      observed: 100 + i * 10,
-      verified: current ? 195 : 50,
-      nextVerification: 300,
-      tlsExpires: 400,
-      snapshot: (current ? 'c' : 'd').repeat(64),
-      validUntil: current ? 400 : 140,
+      observed: (i >= 4 ? day : 0) + 100 + i * 10,
+      verified,
+      nextVerification: verified + 600000,
+      tlsExpires: day * 3,
+      snapshot: (current ? 'c' : i >= 6 ? 'e' : 'd').repeat(64),
+      validUntil: verified + day,
+      purge: row.phase === 'withdrawn' ? 'proof-' + i : '',
       html: code,
       api: code,
       feed: code,
       previousValidator: current,
     };
   });
-  const check = (input: unknown) => checkReadback(JSON.stringify(input), revision, 220);
+  const check = (input: unknown) => checkReadback(JSON.stringify(input), revision, 86400220);
   assert.equal(check(rows).approval, 'held');
   assert.throws(() => check(rows.slice(1)));
   for (const [index, change] of [
@@ -40,6 +43,8 @@ test('two independent networks must agree on every checked binding, denial and c
     [5, { html: 200 }],
     [6, { feed: 200 }],
     [9, { observed: 200 }],
+    [8, { purge: '' }],
+    [6, { validUntil: 86400159 }],
     [10, { previousValidator: false }],
     [10, { snapshot: 'd'.repeat(64) }],
     [11, { page: 'old' }],
@@ -58,6 +63,8 @@ test('pre-opening R12 is last in hosted evidence and each offer remains separate
     reference: 'ref-' + r.gate.toLowerCase(),
     outcome: 'pass',
   }));
+  const ordered = assess(revision, 199, JSON.stringify(rows.map((r, i) => ({ ...r, observed: 100 + i }))));
+  assert.ok(ordered.reports.every((r) => r.exceptions.length === 0));
   const result = assess(
     revision,
     150,

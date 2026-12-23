@@ -13,7 +13,7 @@ function text(file: string) {
 try {
   const [action, config, file, extra, publisher, reviewer, ...rest] = process.argv.slice(2);
   if (!config || !file || rest.length || process.argv.slice(2).some((arg) => arg.length === 0)) throw new Error();
-  const policy = authority(text(config));
+  const policy = authority(text(config), config + '.witness');
   if (action === 'init' && !extra) initialize(file, policy);
   else if (action === 'inspect' && !extra) console.log(JSON.stringify(inspect(policy, text(file)), null, 2));
   else if (action === 'apply' && extra && publisher && reviewer) {

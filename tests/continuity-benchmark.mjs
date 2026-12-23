@@ -15,6 +15,8 @@ import { issue, origin, probe, ready } from './release-intake-fixture.ts';
 import { observations, validateIntake } from '../src/release/monitoring/intake.ts';
 import { evaluateOne } from '../src/release/monitoring/evaluate.ts';
 import { publishOne } from '../src/release/publication.ts';
+import { identity, services } from '../src/release/identity.ts';
+import { validateDutyRoster } from '../src/release/monitoring/config.ts';
 import { reader } from '../src/release/public.ts';
 
 function sample(values, attempts = values.length) {
@@ -41,6 +43,11 @@ test('local WAL and public projections during isolated recovery', async (t) => {
   const ingest = observations(store);
   const sources = [];
   const domains = ['example.com', 'example.org'];
+  for (const [i, person] of store.config.staff.entries()) {
+    person.identity = 'duty-' + i;
+    person.monitorDomains = domains;
+    if (!person.roles.includes('operations')) person.roles.push('operations');
+  }
   for (const [tenant, domain] of domains.entries()) {
     const monitor = seedMonitor(store, user.principal, {
       domain,
@@ -116,12 +123,38 @@ test('local WAL and public projections during isolated recovery', async (t) => {
     advance(60000);
   }
   validateIntake(store.db.raw);
-  for (let i = 0; i < 100 && evaluateOne(store); i++) {}
+  validateDutyRoster(store.db.raw, store.config);
+  let cycles = 0;
+  while (evaluateOne(store) !== 'idle') assert.ok(++cycles < 100);
+  for (const page of ['p', 'second']) {
+    for (let i = 0; i < 5; i++)
+      assert.ok(store.db.get('SELECT 1 FROM m1_slot WHERE page=? AND slot=?', [page, start + i * 60000]));
+    assert.ok(store.db.get('SELECT 1 FROM m1_cursor WHERE page=? AND watermark>=?', [page, start + 300000]));
+  }
+  const portalWrite = [];
+  const key = services(store, 'p')[1].publicKey;
+  const claim = identity(store, 'p').alias;
+  const preview = reader(dir, store.clock, store.config.hosts);
+  const rename = (i) =>
+    user.post('/manage', {
+      action: 'rename',
+      id: 'p',
+      key,
+      label: 'Renamed ' + i,
+      operation: sha256Hex('edit-' + i).slice(0, 24),
+      claim,
+      version: String(i + 1),
+    });
   for (let i = 0; i < 20; i++) {
     const from = performance.now();
-    store.db.run('UPDATE pages SET dirty=1');
+    assert.equal((await rename(i)).status, 303);
+    portalWrite.push(performance.now() - from);
     assert.ok(publishOne(store, dir));
-    assert.ok(publishOne(store, dir));
+    if (!i) assert.ok(publishOne(store, dir));
+    const visible = await preview.request('https://status.example.com/');
+    assert.equal(visible.status, 200);
+    assert.ok((await visible.text()).includes('Renamed ' + i));
+    assert.equal(JSON.parse(readFileSync(dir + '/status.example.com.json', 'utf8')).version, i + 2);
     publication.push(performance.now() - from);
     const now = performance.now();
     assert.equal((await user.get('/')).status, 200);
@@ -134,16 +167,33 @@ test('local WAL and public projections during isolated recovery', async (t) => {
   await backup(store.db.raw, root + '/checkpoint.sqlite');
   const checkpointMs = performance.now() - snapshot;
   const recovery = performance.now();
-  const copy = new DatabaseSync(root + '/checkpoint.sqlite', { readOnly: true });
+  const checkpoint = new DatabaseSync(root + '/checkpoint.sqlite', { readOnly: true });
+  mkdirSync(root + '/isolated');
+  const restoring = backup(checkpoint, root + '/isolated/platform.sqlite', { rate: 16 });
+  try {
+    await Promise.all([
+      restoring,
+      (async () => {
+        assert.equal((await rename(20)).status, 303);
+        assert.ok(publishOne(store, dir));
+      })(),
+    ]);
+  } finally {
+    await restoring.finally(() => checkpoint.close());
+  }
+  const copy = new DatabaseSync(root + '/isolated/platform.sqlite', { readOnly: true });
   try {
     assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     assert.equal(copy.prepare('SELECT count(*) n FROM observation').get().n, 110);
+    validateDutyRoster(copy, store.config);
+    assert.equal(copy.prepare("SELECT version FROM pages WHERE id='p'").get().version, 21);
+    assert.equal(store.db.get("SELECT version FROM pages WHERE id='p'").version, 22);
     validateIntake(copy);
     assert.equal(neighbor(), untouched);
   } finally {
     copy.close();
   }
-  const verifyMs = performance.now() - recovery;
+  const restoreAndVerifyMs = performance.now() - recovery;
   // Treat request scheduling delays and rejected attempts as part of the result.
   const epoch = performance.now();
   const app = reader(dir, () => store.now + Math.floor(performance.now() - epoch), hosts);
@@ -193,8 +243,9 @@ test('local WAL and public projections during isolated recovery', async (t) => {
     counts,
     publication: sample(publication),
     portal: sample(portal),
+    portalWrite: sample(portalWrite),
     checkpointMs,
-    verifyMs,
+    restoreAndVerifyMs,
     queued: store.db.get('SELECT count(*) n FROM m1_dirty').n,
     cold,
     steady,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { generateKeyPairSync, sign } from 'node:crypto';
@@ -22,7 +22,7 @@ const scope = {
   primary: 'status.example.net',
 };
 const config = { ...scope, publisher: first.public, reviewer: second.public };
-const policy = authority(JSON.stringify(config));
+const policy = authority(JSON.stringify(config), 'unused');
 const initial = {
   ...scope,
   action: 'publish',
@@ -42,6 +42,7 @@ test('Independent bulletin checks both signatures, correction, no stale return, 
   const dir = mkdtempSync(tmpdir() + '/bulletin-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = dir + '/copy.sqlite';
+  const policy = authority(JSON.stringify(config), dir + '/witness');
   const read = (time = 1100, path = '/', host = scope.host) => render(policy, file, host, path, () => time);
   assert.equal(read().status, 503);
   initialize(file, policy);
@@ -60,6 +61,7 @@ test('Independent bulletin checks both signatures, correction, no stale return, 
   assert.equal(read(1100, '/', 'other.example.org').status, 404);
   assert.equal(read(1100, '/?lang=tr').status, 404);
   assert.match(read().body, /A &amp; B delayed/);
+  assert.match(read().body, /datetime="1970-01-01T00:00:02.000Z"/u);
   assert.doesNotMatch(read().body, /status.example.net|script|<form/);
   assert.match(read(1100, '/tr').body, /Gecikme var/);
   assert.match(read(2000).body, /overdue/);
@@ -75,7 +77,14 @@ test('Independent bulletin checks both signatures, correction, no stale return, 
   const returned = publish(back);
   assert.match(read().body, /https:\/\/status.example.net\//);
   assert.doesNotMatch(read(4000).body, /status.example.net/);
-  publish({ ...back, revision: 4, previous: returned.hash, action: 'withdraw' });
+  copyFileSync(file, dir + '/prior');
+  const removal = { ...back, revision: 4, previous: returned.hash, action: 'withdraw' };
+  publish(removal);
+  copyFileSync(dir + '/prior', file);
+  assert.equal(read().status, 503);
+  assert.throws(() => publish(back));
+  assert.throws(() => publish({ ...removal, updated: 1001 }));
+  publish(removal);
   assert.equal(read().status, 410);
   assert.throws(() => publish(back));
   const db = new DatabaseSync(file);
@@ -94,7 +103,7 @@ test('Independent bulletin accepts only exact public bilingual scope and bounded
     { publisher: 'invalid' },
     { secret: 'x' },
   ])
-    assert.throws(() => authority(JSON.stringify({ ...config, ...change })));
+    assert.throws(() => authority(JSON.stringify({ ...config, ...change }), 'unused'));
   for (const change of [
     { tr: '' },
     { en: 'a@b' },

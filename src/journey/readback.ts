@@ -25,6 +25,7 @@ interface Readback {
   api: number;
   feed: number;
   previousValidator: boolean;
+  purge: string;
 }
 const empty = {
   revision: '',
@@ -45,6 +46,7 @@ const empty = {
   api: 0,
   feed: 0,
   previousValidator: false,
+  purge: '',
 };
 export function worksheet(revision: string) {
   return phases.flatMap((phase) => [0, 1].map(() => ({ ...empty, phase, revision })));
@@ -71,13 +73,16 @@ function validate(row: Readback, revision: string, now: number) {
     row.verified <= row.observed &&
       row.observed <= now &&
       row.observed < row.tlsExpires &&
-      row.observed < row.nextVerification &&
-      row.verified < row.validUntil
+      row.verified < row.nextVerification &&
+      row.verified < row.validUntil &&
+      row.validUntil <= row.verified + 86400000
   );
   requireValid(typeof row.previousValidator === 'boolean' && (row.phase !== 'reassigned' || row.previousValidator));
   // Record the digest of the expected snapshot even during intentional denial.
   if (row.phase === 'expired') requireValid(row.validUntil <= row.observed);
-  if (!denied.has(row.phase)) requireValid(row.observed < row.validUntil);
+  else requireValid(row.observed < row.validUntil);
+  if (row.phase === 'current' || row.phase === 'reassigned') requireValid(row.observed < row.nextVerification);
+  requireValid(row.phase === 'withdrawn' ? isContractId(row.purge) : row.purge === '');
   for (const status of [row.html, row.api, row.feed])
     requireValid(denied.has(row.phase) ? [404, 410, 503].includes(status) : status === 200);
 }
@@ -104,7 +109,8 @@ export function checkReadback(input: string, revision: string, now: number) {
   );
   for (const row of rows) validate(row, revision, now);
   const initial = rows.find((row) => row.phase === 'current');
-  requireValid(initial);
+  const renewed = rows.find((row) => row.phase === 'corrupt');
+  requireValid(initial && renewed);
   requireValid(new Set(rows.map((row) => row.reference)).size === rows.length);
   const peers = new Map(rows.map((r) => [r.network, r.credential]));
   requireValid(peers.size === 2 && new Set(peers.values()).size === 2);
@@ -120,9 +126,19 @@ export function checkReadback(input: string, revision: string, now: number) {
             row.proof !== initial.proof &&
             row.generation > initial.generation &&
             row.snapshot !== initial.snapshot &&
+            row.snapshot !== renewed.snapshot &&
             row.verified > prior &&
             Math.min(row.nextVerification, row.validUntil, row.tlsExpires) > now
         );
+      } else if (phase === 'corrupt' || phase === 'withdrawn') {
+        requireValid(
+          row.page === initial.page &&
+            row.generation === initial.generation &&
+            row.proof === initial.proof &&
+            row.snapshot !== initial.snapshot &&
+            binding(row) === binding(renewed)
+        );
+        if (phase === 'corrupt') requireValid(row.verified > prior);
       } else requireValid(binding(row) === binding(initial));
     }
     prior = Math.max(...pair.map((r) => r.observed));

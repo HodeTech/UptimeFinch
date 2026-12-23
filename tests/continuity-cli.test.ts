@@ -48,9 +48,10 @@ test('standalone emergency bundle runs without accounts or network and exposes a
   assert.equal(command('inspect', 'payload'), 0);
   assert.equal(command('apply', db, 'payload', 'peer', 'peer'), 1);
   assert.equal(command('apply', db, 'payload', 'author', 'peer'), 0);
-  const server = spawn(process.execPath, [cli, 'serve', cfg, db, socketPath], { cwd: root, env: {} });
+  const launch = () => spawn(process.execPath, [cli, 'serve', cfg, db, socketPath], { cwd: root, env: {} });
+  let server = launch();
   t.after(async () => {
-    if (server.exitCode === null) {
+    if (server.exitCode === null && server.signalCode === null) {
       const end = once(server, 'exit');
       server.kill();
       await end;
@@ -77,4 +78,14 @@ test('standalone emergency bundle runs without accounts or network and exposes a
   assert.match(result.body, /Gecikme/);
   assert.equal((await read(scope.primary)).status, 404);
   assert.equal((await read(scope.host, 'POST')).status, 405);
+  const stopped = once(server, 'exit');
+  server.kill('SIGKILL');
+  await stopped;
+  // Only the supervisor removes the previous socket, after confirming exit.
+  rmSync(socketPath, { force: true });
+  server = launch();
+  for (let n = 0; n < 100 && !existsSync(socketPath); n++) await wait(30);
+  assert.equal((await read(scope.host)).status, 200);
+  rmSync(cfg + '.witness');
+  assert.equal((await read(scope.host)).status, 503);
 });

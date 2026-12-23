@@ -30,13 +30,13 @@ function publicKey(value: string) {
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const scopeKeys = ['scope', 'generation', 'host', 'primary'];
 type Scope = { scope: string; generation: string; host: string; primary: string };
-export function authority(input: string) {
+export function authority(input: string, witness: string) {
   const p = exact(input, [...scopeKeys, 'publisher', 'reviewer']) as Scope & { publisher: string; reviewer: string };
   requireValid(typeof p.scope === 'string' && /^[a-z][a-z0-9-]{1,47}$/u.test(p.scope));
   requireValid(typeof p.generation === 'string' && /^[a-f0-9]{32}$/u.test(p.generation));
   requireValid([p.host, p.primary].every((h) => canonicalizeHostname(h) === h) && p.host !== p.primary);
   requireValid(p.publisher !== p.reviewer);
-  return { ...p, author: publicKey(p.publisher), review: publicKey(p.reviewer), stamp: digest(input) };
+  return { ...p, witness, author: publicKey(p.publisher), review: publicKey(p.reviewer), stamp: digest(input) };
 }
 type Authority = ReturnType<typeof authority>;
 interface Update extends Scope {
@@ -109,12 +109,46 @@ export function initialize(file: string, policy: Authority) {
   closeSync(openSync(file, 'wx', 0o640));
   const db = connect(file, false);
   try {
+    closeSync(openSync(policy.witness, 'wx', 0o640));
+    const record = connect(policy.witness, false);
+    try {
+      record.exec(
+        'PRAGMA journal_mode=DELETE; CREATE TABLE receipt(stamp TEXT PRIMARY KEY, revision INTEGER, digest TEXT)'
+      );
+      record.prepare('INSERT INTO receipt VALUES(?,0,?)').run(policy.stamp, '0'.repeat(64));
+    } finally {
+      record.close();
+    }
     db.exec(`PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE;
     CREATE TABLE origin(stamp TEXT PRIMARY KEY);
     CREATE TABLE current(id INTEGER PRIMARY KEY CHECK(id=1),raw TEXT,publisher BLOB,reviewer BLOB);
     CREATE TABLE audit(revision INTEGER PRIMARY KEY,digest TEXT UNIQUE,action TEXT,updated INTEGER,applied INTEGER);`);
     db.prepare('INSERT INTO origin VALUES(?)').run(policy.stamp);
     db.exec('COMMIT');
+  } finally {
+    db.close();
+  }
+}
+function witness(policy: Authority) {
+  const receipt = connect(policy.witness, true);
+  try {
+    const record = receipt.prepare('SELECT revision,digest FROM receipt WHERE stamp=?').get(policy.stamp);
+    requireValid(record);
+    return record;
+  } finally {
+    receipt.close();
+  }
+}
+// Commit the independent floor first. A crash can only withhold visibility.
+// CAS prevents concurrent copies of the same origin from advancing incompatible heads.
+function advance(policy: Authority, row: Update, hash: string) {
+  const db = connect(policy.witness, false);
+  try {
+    db.exec('PRAGMA synchronous=FULL');
+    const updated = db
+      .prepare('UPDATE receipt SET revision=?,digest=? WHERE stamp=? AND revision=? AND digest=?')
+      .run(row.revision, hash, policy.stamp, row.revision - 1, row.previous);
+    requireValid(updated.changes === 1);
   } finally {
     db.close();
   }
@@ -140,15 +174,21 @@ export function apply(file: string, policy: Authority, copy: Signed, clock = Dat
     db.exec('PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
     const prior = head(db, policy);
     const now = clock();
-    if (prior?.hash === hash) return { revision: row.revision, hash, repeated: true };
+    const floor = witness(policy);
+    const committed = floor.revision === row.revision && floor.digest === hash;
+    if (prior?.hash === hash) {
+      requireValid(committed);
+      return { revision: row.revision, hash, repeated: true };
+    }
     requireValid(row.previous === (prior?.hash ?? '0'.repeat(64)) && row.revision === (prior?.row.revision ?? 0) + 1);
-    requireValid(row.updated >= (prior?.row.updated ?? 0) && row.updated <= now && now < row.next);
+    requireValid(row.updated >= (prior?.row.updated ?? 0) && row.updated <= now && (committed || now < row.next));
     const active = prior && (prior.row.action === 'publish' || prior.row.action === 'correct');
     if (row.action === 'publish') requireValid(!active);
     else if (row.action === 'withdraw') requireValid(prior && prior.row.action !== 'withdraw');
     else requireValid(active);
     db.prepare('INSERT INTO audit VALUES(?,?,?,?,?)').run(row.revision, hash, row.action, row.updated, now);
     db.prepare('INSERT OR REPLACE INTO current VALUES(1,?,?,?)').run(copy.raw, copy.publisher, copy.reviewer);
+    if (!committed) advance(policy, row, hash);
     db.exec('COMMIT');
     return { revision: row.revision, hash, repeated: false };
   } finally {
@@ -171,6 +211,8 @@ export function render(policy: Authority, file: string, host: string, path: stri
     try {
       db.exec('BEGIN');
       current = head(db, policy);
+      const floor = witness(policy);
+      requireValid(current && current.hash === floor.digest && current.row.revision === floor.revision);
     } finally {
       db.close();
     }
@@ -189,7 +231,11 @@ export function render(policy: Authority, file: string, host: string, path: stri
           ? t('Corrected update', 'Düzeltilmiş duyuru')
           : t('Service update', 'Hizmet duyurusu'));
     const date = (ms: number) =>
-      '<time>' + new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC') + '</time>';
+      '<time datetime="' +
+      new Date(ms).toISOString() +
+      '">' +
+      new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC') +
+      '</time>';
     const text = back
       ? '<a href="https://' +
         policy.primary +
