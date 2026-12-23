@@ -61,7 +61,7 @@ Only the trusted [Caddy routes](../../infra/release/uptimefinch.caddy) may forwa
 
 ### Capacity, ordering and retention
 
-Each platform shares its seats and UTC monthly email allowance across pages. Count one verified enrollment per page and address on the active claim. Reserve one unit for each challenge or notice at attempt start. A definitive refusal frees the reservation. An uncertain attempt keeps it across month boundaries. A correlated acceptance charges its original UTC month once. `acceptedUsage` is an internal TypeScript query for domain, period and count. Phase 05 still needs an authorized integration or export. Exclude account and inquiry email. No payment operation is connected.
+Each platform shares its seats and UTC monthly email allowance across pages. Count one verified enrollment per page and address on the active claim. Reserve one unit for each challenge or notice at attempt start. A definitive refusal frees the reservation. An uncertain attempt keeps it across month boundaries. A correlated acceptance charges its original UTC month once. `acceptedUsage` is an internal TypeScript query for domain, period and count. The scoped [Phase 05 cost report](../../src/release/commerce/resources.ts) reads it locally and separates reservations from acceptances. External export remains unapproved. Exclude account and inquiry email. No payment operation is connected.
 
 Readback gives a receipt only to visible revisions. When the 30-message window or an edit displaces an unseen revision, record an immutable superseded outcome before advancing visibility. A DNS failure suspends the page until the same proof is verified. A change of owner, hostname, domain or proof rotates the claim and retires old authority.
 

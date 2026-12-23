@@ -986,3 +986,55 @@ test('Active settings preserve branded identity and order while allowing service
   assert.equal((await edit({ services: 'Web\nMail' })).status, 303);
   assert.deepEqual(services(store, id)[0], catalog[1]);
 });
+
+test('a competing platform can reserve the last campaign use exactly when the original hold expires', async (t) => {
+  const { signIn, issue, confirm, preview, activate, advance, db } = await campaigns(t);
+  const other = await signIn('management', 'other@one.test');
+  const second = await activate('status.second.example.org', other);
+  const code = await issue({ recipient: '' });
+  const original = await confirm(code);
+  advance(4 * minute);
+  await confirm(code);
+  assert.equal((await preview(code, second, other)).status, 422);
+  advance(minute);
+  const competing = await confirm(code, second, other);
+  assert.equal((await original()).status, 409);
+  assert.equal((await competing()).status, 303);
+  assert.equal(db.get<{ principal: string }>('SELECT principal FROM grants')?.principal, other.principal);
+});
+
+test('campaign creation and revocation scopes, recovery copy and recipient privacy', async (t) => {
+  const { staff, signIn, advance, operator } = await campaigns(t);
+  const path = '/promotions';
+  const operation = get(await (await operator.get(path)).text(), 'operation');
+  staff[1]!.roles = staff[1]!.roles.filter((x) => x !== 'revokePromotions');
+  advance(minute);
+  const issuer = await signIn('admin', 'bo@two.test');
+  const unavailable = await issuer.post(path, { ...offer, operation });
+  assert.equal(unavailable.status, 503);
+  assert.match(await unavailable.text(), /owner@one.test/);
+  assert.doesNotMatch(await (await issuer.get(path)).text(), /name="operation"/);
+  staff[0]!.roles.push('revokePromotions');
+  const revoker = await signIn('admin', 'alice@one.test');
+  assert.equal(
+    (await issuer.post(path, { ...offer, operation: get(await (await issuer.get(path)).text(), 'operation') })).status,
+    201
+  );
+  assert.equal((await revoker.post(path, { ...offer, operation })).status, 403);
+  const markup = await (await revoker.get(path)).text();
+  assert.ok(!markup.includes(offer.recipient));
+  const id = get(markup, 'id');
+  assert.equal((await issuer.post(path, { action: 'revoke', id })).status, 403);
+  assert.equal((await revoker.post(path, { action: 'revoke', id })).status, 303);
+});
+
+test('the Team writer allows three pages and refuses another on the same domain', async (t) => {
+  const { store, activate, owner, db } = await workspace(t);
+  const extra = ['third.example.com', 'fourth.example.com'];
+  store.config.hosts = [...store.config.hosts!, ...extra];
+  for (const host of [setup.host, 'other.example.com', extra[0]!]) await activate(host);
+  const document = JSON.stringify({ ...setup, host: extra[1] });
+  const preview = await owner.post('/setup', { action: 'import', document, id: '', version: '0' });
+  assert.match(await preview.text(), /Page limit reached/);
+  assert.equal(db.all("SELECT * FROM pages WHERE state='active'").length, 3);
+});

@@ -1,4 +1,5 @@
-import catalog from '../src/domain/catalog.json' with { type: 'json' };
+import { catalogSnapshot as catalog } from '../src/domain/plans.ts';
+export { catalog };
 
 export const languages = catalog.languages;
 export const trialDays = catalog.trialDays;

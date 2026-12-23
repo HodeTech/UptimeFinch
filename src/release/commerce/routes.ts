@@ -1,7 +1,8 @@
-import { history, receipt } from './statements.ts';
+import { history, receipt, money, queueAttention } from './statements.ts';
 import { costHistory, resources } from './resources.ts';
 import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
+import { freshActor } from '../accounts/sessions.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -36,22 +37,48 @@ function list(c: Context, store: Store, user: Actor) {
   check(/^[a-z0-9.-]{0,238}$/u.test(after));
   const admin = user.portal === 'admin';
   if (admin) check(user.roles.includes('finance'), 403);
-  const rows = store.db.all<{ domain: string }>(
+  const queue = c.req.query('queue') ?? 'all';
+  check(queue === 'all' || (admin && ['review', 'terms'].includes(queue)), 403);
+  const menu = admin
+    ? '<p>' +
+      link(c, path, tr('All platforms', 'Tüm platformlar')) +
+      ' · ' +
+      link(c, path + '?queue=review', tr('Finance review', 'Finans incelemesi')) +
+      ' · ' +
+      link(c, path + '?queue=terms', tr('Due within 14 days or expired', '14 gün içinde bitecek veya süresi dolmuş')) +
+      '</p>'
+    : '';
+  const rows = store.db.all<{ domain: string; attention: number; until: number; retired: number | null }>(
     `WITH scope AS (${
       admin
         ? 'SELECT DISTINCT value domain FROM json_each(?)'
         : "SELECT domain FROM platforms WHERE owner=? UNION SELECT domain FROM team_grant WHERE principal=? AND role='billing' AND page=''"
     })
- SELECT domain FROM scope s WHERE domain>? AND EXISTS(SELECT 1 FROM platform_term t
- WHERE t.domain=s.domain ${admin ? '' : 'AND t.retired IS NULL'}) ORDER BY domain LIMIT 26`,
-    admin ? [JSON.stringify(financeDomains(store, user)), after] : [user.id, user.id, after]
+ SELECT s.domain,p.until,t.retired,${admin ? queueAttention : '0'} attention FROM scope s JOIN platform_term t USING(domain) JOIN platforms p USING(domain)
+ WHERE s.domain>? ${admin ? '' : 'AND t.retired IS NULL'} ${queue === 'review' ? 'AND attention' : queue === 'terms' ? 'AND t.retired IS NULL AND p.until<=?' : ''} ORDER BY s.domain LIMIT 26`,
+    admin
+      ? [JSON.stringify(financeDomains(store, user)), after, ...(queue === 'terms' ? [store.now + 14 * day] : [])]
+      : [user.id, user.id, after]
   );
-  if (!rows.length) return '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
+  if (!rows.length) return menu + '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
   return (
+    menu +
     rows
       .slice(0, 25)
-      .map((r) => '<p>' + link(c, destination(r.domain), r.domain) + '</p>')
-      .join('') + (rows.length > 25 ? link(c, path + '?after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '')
+      .map(
+        (r) =>
+          '<p>' +
+          link(c, destination(r.domain), r.domain) +
+          (r.attention ? ' · ' + tr('Review required', 'İnceleme gerekiyor') : '') +
+          (r.retired !== null
+            ? ' · ' + tr('Retired', 'Kapatıldı')
+            : r.until <= store.now + 14 * day
+              ? ' · ' + tr('Term review', 'Dönem incelemesi') + ' · ' + utc(r.until)
+              : '') +
+          '</p>'
+      )
+      .join('') +
+    (rows.length > 25 ? link(c, path + '?queue=' + queue + '&after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '')
   );
 }
 function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: URLSearchParams) {
@@ -76,7 +103,11 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     ' · ' +
     PLANS[row.plan].name +
     '</h2><p>' +
-    (current ? tr('Sponsored · USD 0.00', 'Sponsorlu · 0,00 USD') : tr('Service term', 'Hizmet süresi')) +
+    (current
+      ? tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0)
+      : row.benefit
+        ? tr('Campaign', 'Kampanya')
+        : tr('Trial', 'Deneme')) +
     ' · ' +
     (row.until <= store.now ? tr('Expired', 'Süresi doldu') : tr('Until', 'Bitiş')) +
     ' ' +
@@ -84,6 +115,17 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     '</p><p>' +
     tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.') +
     '</p>';
+  if (!current)
+    result +=
+      '<p>' +
+      tr('Monthly estimate before tax', 'Aylık vergi hariç tahmin') +
+      ' · ' +
+      (row.plan === 'scale' ? tr('From ', 'Başlangıç ') : '') +
+      money(c, PLANS[row.plan].monthlyCents) +
+      '</p>';
+  if (row.until <= store.now)
+    result +=
+      '<p>' + tr('Contact support to review your next term.', 'Yeni dönem için destek ekibiyle görüşün.') + '</p>';
   if (current) {
     result += '<p>' + tr('Review', 'Gözden geçirme') + ' · ' + utc(current.review) + '</p>';
     if (current.stopped !== null)
@@ -113,7 +155,13 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     '</h2><p>' +
     tr('Sign in again if five minutes have passed.', 'Girişinizden itibaren beş dakika geçtiyse tekrar giriş yapın.') +
     '</p>';
-  if (owner)
+  const campaign = !!store.db.get('SELECT 1 FROM grants WHERE domain=?', [domain]);
+  if (campaign)
+    result +=
+      '<p>' +
+      tr('An existing campaign prevents sponsored access.', 'Mevcut kampanya sponsorlu erişimi engelliyor.') +
+      '</p>';
+  if (owner && !campaign)
     result += submit(
       input(
         'code',
@@ -133,11 +181,24 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
         tr('Redeem by', 'Son kullanım') +
         ' ' +
         utc(item.expires) +
+        ' · ' +
+        tr('Current end', 'Mevcut bitiş') +
+        ' ' +
+        utc(item.previous) +
+        ' · ' +
+        tr('New end', 'Yeni bitiş') +
+        ' ' +
+        utc(item.deadline) +
+        ' · ' +
+        tr('Review', 'Gözden geçirme') +
+        ' ' +
+        utc(item.review) +
         '</p>' +
         submit(
           hidden('offer', item.id) +
             confirmAction(c, tr('Revoke unused coupon', 'Kullanılmamış kuponu iptal et'), 'revoke', true)
         );
+    else if (campaign) return result + '</section>' + details;
     else if (minDays > 730)
       result += '<p>' + tr('Review closer to the end of this term.', 'Dönem sonuna yakın tekrar inceleyin.') + '</p>';
     else
@@ -160,7 +221,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
             input(
               'days',
               tr('Days from issue', 'Düzenleme tarihinden itibaren gün'),
-              draft?.get('days')?.slice(0, 3) ?? String(Math.max(365, minDays)),
+              draft?.get('days')?.slice(0, 3) ??
+                String(Math.min(730, 365 + Math.max(0, Math.ceil((row.until - store.now) / day)))),
               `type="number" min="${minDays}" max="730" required`
             ) +
             button(tr('Issue one coupon', 'Tek kullanımlık kupon oluştur'), 'issue')
@@ -188,6 +250,8 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       const user = account(c, store, portal);
       const detail = access(store, user, c.req.query('domain') ?? '');
       const doc = receipt(store, detail, c.req.query('id') ?? '');
+      if (detail.finance) freshActor(store, user);
+      store.event(user.id, 'statement_download', doc.reference);
       c.header('Content-Disposition', 'attachment; filename="statement.json"');
       c.header('Cache-Control', 'private, no-store');
       return c.json(doc);
@@ -237,7 +301,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
                 ' · ' +
                 utc(result.deadline) +
                 '</p><code>' +
-                result.code +
+                esc(result.code) +
                 '</code><p>' +
                 tr(
                   'Shown once. Share privately with the current owner. If lost, revoke it before issuing another.',
@@ -254,9 +318,18 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
           '<section><h2>' +
           esc(domain) +
           ' · Scale · ' +
-          tr('USD 0.00', '0,00 USD') +
+          money(c, 0) +
           '</h2>' +
           rights(c, JSON.parse(o.terms)) +
+          '<p>' +
+          tr('Current end', 'Mevcut bitiş') +
+          ' ' +
+          utc(o.previous) +
+          ' · ' +
+          tr('Funding review', 'Bütçe incelemesi') +
+          ' ' +
+          utc(o.review) +
+          '</p>' +
           '<p>' +
           tr('Free from confirmation through', 'Onaydan itibaren ücretsiz kullanım bitişi') +
           ' ' +
@@ -283,24 +356,42 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       } catch (e) {
         if (!(e instanceof AppError) || (e.status !== 422 && e.status !== 409)) throw e;
         const reason =
-          action === 'review' || action === 'resolve'
-            ? e.status === 409
-              ? tr('This review has changed. Check the current record.', 'İnceleme değişti. Güncel kaydı kontrol edin.')
-              : tr('Check the internal reference format.', 'Dahili referans biçimini kontrol edin.')
-            : action === 'cost'
+          action === 'quote' || action === 'agree'
+            ? tr(
+                'Check the latest estimate and the minimum price, then try again.',
+                'Son tahmini ve alt fiyat sınırını kontrol edip yeniden deneyin.'
+              )
+            : action === 'request'
               ? tr(
-                  'Check the amounts and the latest estimate before submitting again.',
-                  'Yeniden göndermeden önce tutarları ve son tahmini kontrol edin.'
+                  'Review current usage and term dates before requesting a change.',
+                  'Değişiklik istemeden önce kullanımı ve dönem tarihlerini gözden geçirin.'
                 )
-              : e.status === 409
+              : action === 'issue' && e.status === 409
                 ? tr(
-                    'The offer has changed or expired. Review your plan before retrying.',
-                    'Teklif değişti veya süresi doldu. Yeniden denemeden önce paketi inceleyin.'
+                    'Review the current term and any unused code. Revoke a lost code before replacing it.',
+                    'Mevcut süreyi ve kullanılmamış kodu kontrol edin. Kayıp kodu yenilemeden önce iptal edin.'
                   )
-                : tr(
-                    'Check the coupon, platform or funding details.',
-                    'Kuponu, platformu veya bütçe bilgilerini kontrol edin.'
-                  );
+                : action === 'review' || action === 'resolve'
+                  ? e.status === 409
+                    ? tr(
+                        'This review has changed. Check the current record.',
+                        'İnceleme değişti. Güncel kaydı kontrol edin.'
+                      )
+                    : tr('Check the internal reference format.', 'Dahili referans biçimini kontrol edin.')
+                  : action === 'cost'
+                    ? tr(
+                        'Check the amounts and the latest estimate before submitting again.',
+                        'Yeniden göndermeden önce tutarları ve son tahmini kontrol edin.'
+                      )
+                    : e.status === 409
+                      ? tr(
+                          'The offer has changed or expired. Review your plan before retrying.',
+                          'Teklif değişti veya süresi doldu. Yeniden denemeden önce paketi inceleyin.'
+                        )
+                      : tr(
+                          'Check the coupon, platform or funding details.',
+                          'Kuponu, platformu veya bütçe bilgilerini kontrol edin.'
+                        );
         return c.html(
           page(
             c,

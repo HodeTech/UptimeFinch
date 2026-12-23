@@ -13,7 +13,7 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
   const duties = store.db
     .all<{ role: string }>(
       `SELECT DISTINCT g.role FROM team_grant g JOIN platform_term t USING(domain)
- WHERE g.principal=? AND t.retired IS NULL`,
+ WHERE g.principal=? AND t.retired IS NULL AND (g.role<>'billing' OR g.page='')`,
       [id]
     )
     .map((r) => r.role);

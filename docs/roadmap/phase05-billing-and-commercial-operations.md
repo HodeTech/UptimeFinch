@@ -70,7 +70,7 @@ Reserve promotion capacity and bind the confirmation to the actor, current plan,
 
 Separate operator permissions for issuing, revoking, redeeming and reconciling promotions. Bind eligible offer, verified recipient when restricted, start and end instants, total uses, distinct verified accounts and per-account limits. Preserve existing grants. Check one redemption per platform, concurrent use of the final allowance, expiry at confirmation, repeat requests, account changes and reversal after restore. Record the granted amount and rule version. Confirm first-month discounts once on the right invoice. Additional days extend service separately from trial eligibility.
 
-Prepare distinct zero-recurring-charge Scale agreements for Relavium and LearnStack. Record funding owner, platform, approved scope, capacity, review and end dates, usage and renewal decision. Keep sponsorship separate from a trial, coupon or customer payment method. Exclude it from automatic collection and payment prompts. Confirm one sponsor's costs, renewal or closure cannot affect the other. Actual grants require the phase 06 decisions.
+Prepare distinct zero-recurring-charge Scale agreements for Relavium and LearnStack. Record funding owner, platform, approved scope, capacity, review and end dates, usage and renewal decision. Use a private code solely to confirm the funding agreement. Keep sponsorship separate from trials, ordinary promotions and customer payment methods. Exclude it from automatic collection and payment prompts. Confirm one sponsor's costs, renewal or closure cannot affect the other. Actual grants require the phase 06 decisions.
 
 **Verification case.** A proposed 25% Team concession reduces the first 5,900-unit base by 1,475 to 4,425 before taxes. Retry confirmation at the same reference, then quote the next month. Expect one redemption and an undiscounted next base. A sponsored customer sees zero due and no checkout.
 
@@ -94,7 +94,7 @@ Persist immutable references for acceptance, operation, attempt, invoice, paymen
 
 ### F05-04 · Deliver customer and finance screens
 
-- [x] Customer and staff can explain past, current and upcoming amounts using only authorized data.
+- [x] Customer and staff can explain past and current amounts and verify that no upcoming payment is scheduled using only authorized data.
 
 **Integration inputs** [F05-02](#f05-02--govern-campaigns-and-funded-access), [F05-03](#f05-03--reconcile-synthetic-events), [F04-07](phase04-customer-and-support-operations.md#f04-07--resolve-support-cases-across-both-portals) · **Regression starting point** [journey-operations](../../tests/journey-operations.test.ts) · [portal-experience](../../tests/portal-experience.test.ts)
 
@@ -104,7 +104,7 @@ In Management show current rights, usage, payment history, outstanding invoices,
 
 Rehearse opt-in conversion, renewal, cancellation racing renewal, nonpayment, recovery, plan change, partial credit, dispute, refund, reversal and closure. Give a clear path to resolve over-limit resources before downgrading. Preserve previously earned rights, existing incident communication, history, hostname custody, last administrators, withdrawal and privacy actions. Verify that settlement after retirement cannot reopen a platform. Use the [lifecycle rules](../product/billing-lifecycle.md#expiry-and-continuity).
 
-**Verification case.** Issue a renewal failure, repeated recovery and partial credit. The customer's statement, next due amount and restricted finance view agree. Support can reference the case but cannot infer the amount from filters, totals, downloads or error copy. Existing incident and withdrawal routes stay reachable.
+**Verification case.** Issue a renewal failure, repeated recovery and partial credit. The customer and finance views agree on the simulated adjustments. Both show no scheduled payment (`scheduledPayment: null`). Support can reference the case but cannot infer the amount from filters, totals, downloads or error copy. Existing incident and withdrawal routes stay reachable.
 
 ### F05-05 · Measure cost and rehearse financial recovery
 

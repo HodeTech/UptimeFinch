@@ -1,3 +1,4 @@
+import { accountActive } from './accounts/sessions.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Hono, Context } from 'hono';
 import { randomToken, safeEqualText } from '../lib/crypto.ts';
@@ -131,7 +132,7 @@ function correctPromotion(c: Context, store: Store, user: Actor, f: URLSearchPar
     422
   );
 }
-function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchParams) {
+function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchParams, unavailable = false) {
   const tr = t(c);
   const read = (key: string, defaultValue = '') => draft?.get(key) ?? defaultValue;
   const count = (name: string, label: string) =>
@@ -171,10 +172,20 @@ function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchPa
     count('per', tr('Uses per account', 'Hesap başına kullanım')) +
     '</div>' +
     button(tr('Issue code', 'Kod üret'), 'issue');
-  const problem = draft
-    ? `<p role="alert" autofocus tabindex="-1">${tr('Check the dates, recipient and limits. Percent is capped at 100. Total uses cannot exceed accounts × uses per account.', 'Tarihleri, alıcıyı ve sınırları kontrol edin. Yüzde en fazla 100 olabilir. Toplam kullanım, hesap sayısı × hesap başına kullanım değerini aşamaz.')}</p>`
-    : '';
+  const problem =
+    draft && !unavailable
+      ? `<p role="alert" autofocus tabindex="-1">${tr('Check the dates, recipient and limits. Percent is capped at 100. Total uses cannot exceed accounts × uses per account.', 'Tarihleri, alıcıyı ve sınırları kontrol edin. Yüzde en fazla 100 olabilir. Toplam kullanım, hesap sayısı × hesap başına kullanım değerini aşamaz.')}</p>`
+      : '';
   return `<script defer src="/ui/benefit.js"></script><details class="campaign" ${draft ? 'open' : ''}><summary>${tr('Create a promotion', 'Kampanya oluştur')}</summary><p>${tr('Issue to verified accounts. Leave the email blank for a shared code. Times are UTC. Reauthenticate if your sign-in is older than ten minutes.', 'Doğrulanmış hesaplara tanımlayın. Ortak kullanım için adresi boş bırakın. Saatler UTC’dir. Oturum on dakikadan eskiyse tekrar giriş yapın.')}</p>${problem}${form(c, '/promotions', fields, user)}</details>`;
+}
+function hasRevoker(store: Store) {
+  return store.config.staff.some((person) => {
+    if (!person.roles.includes('revokePromotions')) return false;
+    const principal = store.db.get<{ id: string }>("SELECT id FROM principals WHERE portal='admin' AND email=?", [
+      person.email,
+    ]);
+    return !principal || accountActive(store, principal.id);
+  });
 }
 export function promotions(admin: Hono, management: Hono, store: Store) {
   const { db } = store;
@@ -190,7 +201,16 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
       tr = t(c);
     check(user.roles.includes('promotions') || user.roles.includes('revokePromotions'), 403);
     const cursor = c.req.query('after') ?? '';
-    const create = user.roles.includes('promotions') ? campaignForm(c, store, user) : '';
+    const create = user.roles.includes('promotions')
+      ? hasRevoker(store)
+        ? campaignForm(c, store, user)
+        : '<p role="alert">' +
+          tr(
+            'An active campaign revoker is required before issuing a code.',
+            'Kod oluşturmak için etkin bir kampanya iptal yetkilisi gerekli.'
+          ) +
+          '</p>'
+      : '';
     const campaigns = db.all<Campaign & { uses: number; people: number }>(
       'SELECT p.*,count(g.domain) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN grants g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
       [cursor]
@@ -208,7 +228,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             .slice(0, 50)
             .map(
               (p) =>
-                `<section><h2>${esc(p.label)} · ${p.id.slice(-8)}</h2><p>${p.amount}${p.kind === 'days' ? tr(' days', ' gün') : '%'} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ?? tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${campaignStatus(c, store, p, user)}</section>`
+                `<section><h2>${esc(p.label)} · ${p.id.slice(-8)}</h2><p>${p.amount}${p.kind === 'days' ? tr(' days', ' gün') : '%'} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ? (user.roles.includes('promotions') ? p.recipient : tr('Restricted', 'Kısıtlı')) : tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${campaignStatus(c, store, p, user)}</section>`
             )
             .join('') +
           (campaigns.length > 50 ? link(c, '/promotions?after=' + campaigns[49]!.id, tr('Next', 'Sonraki')) : ''),
@@ -224,11 +244,25 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     check(user.roles.includes(action === 'revoke' ? 'revokePromotions' : 'promotions'), 403);
     fresh(user, store);
     store.limit('issue', user.id, 30);
-    if (action === 'issue')
-      check(
-        store.config.staff.some((p) => p.roles.includes('revokePromotions')),
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    if (action === 'issue' && !hasRevoker(store)) {
+      return c.html(
+        page(
+          c,
+          'admin',
+          tr('Promotions', 'Kampanyalar'),
+          '<p role="alert">' +
+            tr(
+              'An active campaign revoker is required. Check the roster before retrying.',
+              'Etkin bir kampanya iptal yetkilisi gerekli. Yeniden denemeden önce yetkileri kontrol edin.'
+            ) +
+            '</p>' +
+            campaignForm(c, store, user, f, true),
+          user
+        ),
         503
       );
+    }
     if (action === 'translate') return correctPromotion(c, store, user, f);
     if (action === 'revoke') {
       const id = field(f, 'id');
@@ -412,14 +446,13 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         )!;
         check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
         if (preview) {
-          db.run('INSERT OR REPLACE INTO promotion_hold VALUES(?,?,?,?,?)', [
-            r.domain,
-            p.id,
-            user.id,
-            stamp,
-            Math.min(at + 5 * minute, p.ends, user.issued + 10 * minute),
-          ]);
-          return { r, p, grant, stamp, contract };
+          const hold = db.get<{ expires: number }>(
+            'SELECT expires FROM promotion_hold WHERE domain=? AND promotion=? AND expires>?',
+            [r.domain, p.id, now]
+          );
+          const expires = Math.min(hold?.expires ?? at + 5 * minute, p.ends, user.issued + 10 * minute);
+          db.run('INSERT OR REPLACE INTO promotion_hold VALUES(?,?,?,?,?)', [r.domain, p.id, user.id, stamp, expires]);
+          return { r, p, grant, stamp, contract, expires };
         }
         check(
           db.run('DELETE FROM promotion_hold WHERE domain=? AND stamp=? AND expires>?', [r.domain, stamp, now]).changes,
@@ -468,7 +501,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           c,
           'management',
           tr('Confirm promotion', 'Kampanyayı doğrulayın'),
-          `<p>${r.domain} · ${PLANS[contract.plan].name} · ${summary(c, grant, contract.plan)}</p><p>${tr('Apply before', 'Son onay zamanı')} · ${new Date(Math.min(p.ends, grant.at + 5 * minute, user.issued + 10 * minute)).toISOString().slice(0, 19).replace('T', ' ')} UTC · ${tr('After signing in again, enter the code again.', 'Tekrar giriş yaptıktan sonra kodu yeniden girin.')}</p>${p.kind === 'days' ? '<p>' + tr('Estimated end date. Days start at confirmation or the end of current service, whichever is later.', 'Tahmini bitiştir. Ek günler onay anında veya mevcut hizmetin bitişinde, hangisi daha geçse o zaman başlar.') + '</p>' : ''}<p>${tr('This uses your one promotion for this platform.', 'Bu işlem platformun tek kampanya hakkını kullanır.')}</p>` +
+          `<p>${r.domain} · ${PLANS[contract.plan].name} · ${summary(c, grant, contract.plan)}</p><p>${tr('Apply before', 'Son onay zamanı')} · ${new Date(result.expires).toISOString().slice(0, 19).replace('T', ' ')} UTC · ${tr('After signing in again, enter the code again.', 'Tekrar giriş yaptıktan sonra kodu yeniden girin.')}</p>${p.kind === 'days' ? '<p>' + tr('Estimated end date. Days start at confirmation or the end of current service, whichever is later.', 'Tahmini bitiştir. Ek günler onay anında veya mevcut hizmetin bitişinde, hangisi daha geçse o zaman başlar.') + '</p>' : ''}<p>${tr('This uses your one promotion for this platform.', 'Bu işlem platformun tek kampanya hakkını kullanır.')}</p>` +
             form(
               c,
               '/redeem',

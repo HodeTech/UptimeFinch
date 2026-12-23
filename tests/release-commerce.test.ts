@@ -1,14 +1,17 @@
 import { type Fact, receive, reconcile, statement, validateBook } from '../src/release/commerce/book.ts';
 import { strict as assert } from 'node:assert';
 import test, { type TestContext } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { sha256Hex } from '../src/lib/crypto.ts';
+import { Database } from '../src/db/database.ts';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PLANS, estimate } from '../src/domain/plans.ts';
-import { offerRevision } from '../src/release/admissions/entry.ts';
-import { validateCosts } from '../src/release/commerce/resources.ts';
+import { PLANS, catalogSnapshot, validateCatalog, estimate } from '../src/domain/plans.ts';
+import { offerRevision, pilotOffer } from '../src/release/admissions/entry.ts';
+import { validateCosts, calculate } from '../src/release/commerce/resources.ts';
 import { validateTeam } from '../src/release/team/schema.ts';
-import { day, minute, Store } from '../src/release/core.ts';
+import { day, minute, Store, migrationsForRelease } from '../src/release/core.ts';
 import { renewalGap } from '../src/release/monitoring/sources-policy.ts';
 import { Continuity } from '../src/release/operations/continuity.ts';
 import { reminders } from '../src/release/operations/deadlines.ts';
@@ -80,7 +83,12 @@ async function setup(t: TestContext) {
   return { ...env, owner, other, finance, support, issue, preview, ledger, route, end, dir };
 }
 test('single offer projection preserves admission identity and integer first-month concessions', () => {
-  assert.equal(offerRevision, '74848b50fb831359cbedcc755d4dbd349fffe5f9574007ba6318d8713f71a95f');
+  assert.notEqual(offerRevision, pilotOffer);
+  assert.ok(Object.isFrozen(estimate('launch').languages));
+  assert.throws(() => validateCatalog({ ...catalogSnapshot, languages: ['en', 'en', 'de', 'fr', 'es'] }));
+  assert.throws(() => estimate('scale', 0, 1));
+  assert.throws(() => estimate('scale', 0, null as unknown as number));
+  assert.equal(pilotOffer, '74848b50fb831359cbedcc755d4dbd349fffe5f9574007ba6318d8713f71a95f');
   assert.equal(estimate('team', 25).total, 4425);
   assert.equal(estimate('team').total, 5900);
   assert.equal(estimate('scale').quoteOnly, true);
@@ -120,24 +128,35 @@ test('independent free placement before opening, scoped preview and replay', asy
   validateCommerce(db.raw);
 });
 test('revocation and stale confirmation leave the original trial intact', async (t) => {
-  const { owner, finance, preview, issue, advance, store } = await setup(t);
+  const { owner, finance, preview, issue, advance, store, signIn, end } = await setup(t);
   const pending = await preview(await issue());
   assert.equal((await finance.post('/billing', { action: 'revoke', domain: a, offer: pending.offer })).status, 303);
   assert.equal((await owner.post('/billing', pending)).status, 409);
   const f = await preview(await issue());
   advance(5 * minute);
-  assert.notEqual((await owner.post('/billing', f)).status, 303);
+  assert.equal((await owner.post('/billing', f)).status, 401);
+  const again = await signIn('management', 'owner@one.test', 'team', owner.key);
+  assert.equal((await again.post('/billing', f)).status, 409);
+  assert.deepEqual(
+    {
+      ...store.db.get<{ trialEnd: number; until: number }>('SELECT trialEnd,until FROM platforms WHERE domain=?', [a]),
+    },
+    { trialEnd: end, until: end }
+  );
   assert.equal(store.db.all('SELECT * FROM sponsorship').length, 0);
 });
 
 test('negotiated estimate requires a current finance scope and explicit billing delegation', async (t) => {
-  const { store, finance, owner, other, route } = await setup(t);
+  const { store, finance, owner, other, route, signIn } = await setup(t);
+  const voter = await signIn('management', 'customer@one.test');
   const { db, now } = store;
   db.run(
     `INSERT INTO team_request VALUES('billing',?,'',0,?,'session',?,'account','invite','["billing"]',NULL,1,1,?,0,'accepted',?)`,
     [a, owner.principal, other.principal, now + day, now]
   );
   db.run("INSERT INTO team_grant VALUES(?,'',?,'billing',1,'billing')", [a, other.principal]);
+  db.run("INSERT INTO team_vote VALUES('billing',1,?,'session','customer',?)", [voter.principal, now]);
+  db.run("INSERT INTO team_receipt VALUES(?,'accept','digest','billing','accept',?)", [other.principal, now]);
   const markup = await (await finance.get(route(a))).text();
   const operation = hidden(markup, 'operation'),
     authority = hidden(markup, 'authority');
@@ -248,16 +267,16 @@ test('finance form and issued code both expire on a change in delegated authorit
   assert.equal((await other.post('/billing', f)).status, 409);
 });
 
-async function agreement(t: TestContext, discount = 0) {
+async function agreement(t: TestContext, discount = 0, scale = false) {
   const env = await setup(t);
   const voter = await env.signIn('management', 'customer@one.test');
+  if (!scale) env.store.db.run("UPDATE platforms SET plan='team' WHERE domain=?", [a]);
   if (discount) {
     const {
       store: { db, now },
       end,
       owner,
     } = env;
-    db.run("UPDATE platforms SET plan='team' WHERE domain=?", [a]);
     db.run("INSERT INTO promotions VALUES('promo','op','hash','test','percent',?,'team',NULL,?,?,1,1,1,NULL,NULL)", [
       discount,
       now,
@@ -288,7 +307,7 @@ async function agreement(t: TestContext, discount = 0) {
     authority: hidden(markup, 'authority'),
     action: 'quote',
     version: '0',
-    cents: discount ? '' : '5900',
+    cents: scale ? '19900' : '',
   };
   assert.equal((await finance.post('/billing', offer)).status, 303);
   const quote = hidden(await (await other.get(route(a))).text(), 'quote');
@@ -305,7 +324,7 @@ async function agreement(t: TestContext, discount = 0) {
     id: 'event1',
     movement: 'movement1',
     kind: 'capture',
-    amount: estimate('team', discount).total,
+    amount: estimate(scale ? 'scale' : 'team', discount).total,
   };
   const fact = (version: number, kind: Fact['kind'], amount: number) => ({
     ...event,
@@ -334,13 +353,36 @@ test('receipt before application, ordering, duplicate movements, protected readb
   assert.equal(row.difference, 100);
   assert.equal(row.version, 4);
   assert.equal(row.state, 'mismatch');
+  assert.equal(
+    db.get<{ reason: string }>('SELECT reason FROM finance_exception WHERE quote=?', [event.quote])?.reason,
+    'conflicting'
+  );
   const doc = '/billing/statement?domain=' + a + '&id=' + event.quote;
+  const internal = await finance.get(doc);
+  assert.equal(internal.status, 200);
+  assert.match(internal.headers.get('cache-control')!, /no-store/);
+  assert.match(internal.headers.get('content-disposition')!, /attachment/);
+  assert.equal((await finance.get('/billing/statement?domain=' + a + '&id=bad')).status, 403);
+  assert.match(await (await finance.get('/billing?queue=review')).text(), /one\.example/u);
+  assert.doesNotMatch(await (await finance.get('/billing?queue=review')).text(), /two\.example/u);
+  const data = (await internal.json()) as { status: string; settlement: unknown };
+  assert.equal(data.status, 'mismatch');
+  assert.deepEqual(data.settlement, { deposit: 4600, debit: 0, fee: 200, difference: 100, settled: true });
+  assert.ok(
+    db.get("SELECT 1 FROM events WHERE actor=? AND action='statement_download' AND entity=?", [
+      finance.principal,
+      event.quote,
+    ])
+  );
   assert.equal((await other.get(doc)).status, 200);
   assert.equal((await owner.get(doc)).status, 403);
   assert.equal((await support.get(doc)).status, 403);
   assert.equal((await finance.get(doc.replace(a, b))).status, 403);
   assert.match(await (await finance.get('/billing?domain=' + a + '&filter=mismatch')).text(), /1\.00/);
-  assert.doesNotMatch(await (await other.get(doc)).text(), /supplier|deposit|mismatch|fee/i);
+  const safe = (await (await other.get(doc)).json()) as Record<string, unknown>;
+  assert.equal(safe.scheduledPayment, null);
+  for (const field of ['settlement', 'supplier', 'fee', 'deposit', 'difference', 'debit'])
+    assert.ok(!(field in safe) && !(field in (safe.simulation as object)));
   assert.equal(
     db.get<{ until: number }>('SELECT until FROM platforms WHERE domain=?', [a])!.until,
     store.now + 15 * day
@@ -406,6 +448,15 @@ test('costs separate accepted and pending messages, are immutable and never reac
   assert.equal(report.total, 4215);
   assert.equal(report.count.reserved, 1);
   assert.equal(report.count.accepted, 1);
+  for (const [accepted, expected] of [
+    [49, 0],
+    [50, 1],
+  ] as const) {
+    const lines = calculate({ ...report.count, accepted, localTargets: 3, assets: 536870912 }, report.values).lines;
+    assert.equal(lines.email, expected);
+    assert.equal(lines.targets, 60);
+    assert.equal(lines.assets, 3);
+  }
   validateCosts(db.raw);
   assert.match(await (await finance.get(route(a))).text(), /42\.15/);
   assert.doesNotMatch(await (await owner.get(route(a))).text(), /42\.15|supplier/i);
@@ -422,7 +473,7 @@ test('costs separate accepted and pending messages, are immutable and never reac
 test('change requests preserve service, record last usable date and reject stale state', async (t) => {
   const { store, other, route, end } = await agreement(t);
   const form = command(await (await other.get(route(a))).text(), 'request');
-  const f = { ...form, requested: 'team' };
+  const f = { ...form, requested: 'launch' };
   assert.equal((await other.post('/billing', f)).status, 303);
   assert.equal((await other.post('/billing', f)).status, 303);
   assert.equal((await other.post('/billing', { ...f, requested: 'end' })).status, 409);
@@ -603,7 +654,7 @@ test('review expires, grace starts no earlier than period, ended platforms retai
   validateBook(store.db.raw);
 });
 test('sponsorship supersedes requests while previous settlements can still reconcile', async (t) => {
-  const { store, owner, other, event, fact, finance, route, issue, preview } = await agreement(t);
+  const { store, owner, other, event, fact, finance, route, issue, preview } = await agreement(t, 0, true);
   receive(store, event);
   reconcile(store, event.quote);
   const form = command(await (await other.get(route(a))).text(), 'request');
@@ -611,14 +662,14 @@ test('sponsorship supersedes requests while previous settlements can still recon
   assert.match(await (await finance.get(route(a))).text(), /Requested at term end/);
   assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
   assert.doesNotMatch(await (await finance.get(route(a))).text(), /Requested at term end/);
-  assert.equal(receive(store, fact(2, 'deposit', 5900)), 'pending');
+  assert.equal(receive(store, fact(2, 'deposit', event.amount)), 'pending');
   assert.equal(reconcile(store, event.quote), 1);
   assert.equal(statement(store, event.quote)?.difference, 0);
   validateBook(store.db.raw);
 });
 
 test('pooled private reservation blocks a downgrade until it expires', async (t) => {
-  const { store, owner, other, route, advance } = await agreement(t);
+  const { store, owner, other, route, advance } = await agreement(t, 0, true);
   store.db.run(
     `INSERT INTO restricted_binding VALUES('one',?,'domain/one.example',?,'session',NULL,'issuer','link','cert','ref','asset','proof','hash',?,?,NULL,NULL,1,'pending')`,
     [a, owner.principal, store.now, store.now + minute]
@@ -630,6 +681,15 @@ test('pooled private reservation blocks a downgrade until it expires', async (t)
   advance(minute);
   assert.doesNotMatch(await (await other.get(route(a))).text(), /Review before reducing · Private pages/);
   assert.equal((await other.post('/billing', request)).status, 409);
+  assert.equal(
+    (
+      await other.post('/billing', {
+        ...command(await (await other.get(route(a))).text(), 'request'),
+        requested: 'launch',
+      })
+    ).status,
+    303
+  );
 });
 
 test('zero total is confirmed once without recording a simulated capture', async (t) => {
@@ -638,6 +698,7 @@ test('zero total is confirmed once without recording a simulated capture', async
   assert.equal(receive(store, { ...event, kind: 'waive' }), 'pending');
   assert.equal(reconcile(store, event.quote), 1);
   assert.equal(statement(store, event.quote)?.waived, true);
+  assert.equal(statement(store, event.quote)?.capture, 0);
   const page = await (await finance.get(route(a))).text();
   assert.equal(
     (
@@ -667,10 +728,10 @@ test('late refund and settlement return have independent queue status', async (t
   for (const status of ['refunded', 'disputed', 'mismatch']) {
     assert.match(await (await finance.get(route(a) + '&filter=' + status)).text(), /Review required/);
   }
-  assert.equal(receive(store, fact(5, 'debit', 5901)), 'review');
   assert.equal(receive(store, fact(5, 'debit', 1100)), 'pending');
   assert.equal(reconcile(store, event.quote), 1);
   assert.equal(statement(store, event.quote)?.difference, 0);
+  assert.equal(receive(store, fact(6, 'debit', 5901)), 'review');
   validateBook(store.db.raw);
 });
 test('pre-capture cancellation clears grace, queue and hold eligibility', async (t) => {
@@ -718,7 +779,7 @@ test('a late first ordinal defines the period, and a newly scoped reviewer can d
   validateBook(store.db.raw);
 });
 test('acceptance and sponsor history remain restorable after temporary command receipts expire', async (t) => {
-  const { store, advance, owner, preview, issue } = await agreement(t);
+  const { store, advance, owner, preview, issue } = await agreement(t, 0, true);
   assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
   advance(91 * day);
   store.cleanup();
@@ -726,4 +787,415 @@ test('acceptance and sponsor history remain restorable after temporary command r
   store.db.run(`INSERT INTO commercial_quote SELECT 'bad',domain,2,issuer,issued,expires,terms,
  json_set(scope,'$[1].ownership',42),'bad-operation' FROM commercial_quote WHERE version=1`);
   assert.throws(() => validateCommerce(store.db.raw));
+});
+
+test('after a lost response the same owner can confirm the receipt after a new login without a second grant', async (t) => {
+  const { store, owner, preview, issue, advance, signIn, route } = await setup(t);
+  const fields = await preview(await issue(a, 400));
+  assert.equal((await owner.post('/billing', fields)).status, 303);
+  advance(6 * minute);
+  const again = await signIn('management', 'owner@one.test', 'team', owner.key);
+  assert.equal((await again.post('/billing', fields)).status, 303);
+  assert.equal((await again.post('/billing', { ...fields, stamp: 'changed' })).status, 409);
+  assert.equal(store.db.all('SELECT * FROM sponsorship').length, 1);
+  const finance = await signIn('admin', 'alice@one.test');
+  assert.match(await (await finance.get(route(a))).text(), /name="days"[^>]*value="730"/u);
+});
+
+test('a changed term, a week-old code and a campaign grant independently invalidate free access', async (t) => {
+  const { store, owner, preview, issue, other, advance, signIn, end } = await setup(t);
+  const { db, now } = store;
+  const fields = await preview(await issue());
+  db.run('UPDATE platform_term SET version=version+2 WHERE domain=?', [a]);
+  assert.equal((await owner.post('/billing', fields)).status, 409);
+  const code = await issue(b);
+  const second = await preview(code, b, other);
+  db.run("INSERT INTO promotions VALUES('promo','op','hash','test','percent',25,'scale',NULL,?,?,1,1,1,NULL,NULL)", [
+    now,
+    now + day,
+  ]);
+  db.run("INSERT INTO grants VALUES(?,'promo',?,?,?,?)", [b, other.principal, now, estimate('scale', 25).total, end]);
+  assert.equal((await other.post('/billing', second)).status, 409);
+  assert.throws(
+    () =>
+      db.run(
+        "INSERT INTO sponsorship SELECT id,domain,version,owner,issued,deadline,'receipt' FROM sponsor_offer WHERE domain=?",
+        [b]
+      ),
+    /Existing grant/
+  );
+  assert.throws(() => db.run("UPDATE sponsor_offer SET revoked=issued,funding='changed'"), /Immutable/);
+  assert.throws(() => db.run('INSERT INTO quote_void VALUES(NULL)'), /Missing commercial/);
+  assert.throws(
+    () => db.run('INSERT INTO sponsor_stop VALUES(NULL,?,?)', [owner.principal, now]),
+    /Missing commercial/
+  );
+  assert.equal(db.all('SELECT * FROM sponsorship').length, 0);
+  advance(7 * day);
+  const again = await signIn('management', 'other@one.test', 'team', other.key);
+  assert.equal((await again.post('/billing', { action: 'preview', domain: b, code })).status, 409);
+});
+test('ordinary campaigns cannot be added to an existing free term, and expiry is exclusive', async (t) => {
+  const { store, issue, preview, owner, advance, signIn, other } = await setup(t);
+  const { db, now } = store;
+  assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
+  db.run("INSERT INTO promotions VALUES('promo','op','hash','test','days',3,'scale',NULL,?,?,1,1,1,NULL,NULL)", [
+    now,
+    now + day,
+  ]);
+  assert.throws(
+    () => db.run("INSERT INTO grants VALUES(?,'promo',?,?,NULL,?)", [a, owner.principal, now, now + 368 * day]),
+    /Sponsored/
+  );
+  const code = await issue(b);
+  advance(7 * day);
+  const again = await signIn('management', 'other@one.test', 'team', other.key);
+  assert.equal((await again.post('/billing', { action: 'preview', domain: b, code })).status, 409);
+  validateCommerce(db.raw);
+});
+
+test('an invalid next movement can be excluded by its assigned reviewer and does not block a deposit', async (t) => {
+  const { store, event, fact, route, finance } = await agreement(t);
+  assert.equal(receive(store, event), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(receive(store, fact(2, 'refund', event.amount + 1)), 'review');
+  assert.equal(receive(store, fact(3, 'deposit', event.amount)), 'pending');
+  assert.equal(reconcile(store, event.quote), 0);
+  for (const action of ['review', 'resolve']) {
+    const html = await (await finance.get(route(a))).text();
+    const data = {
+      domain: a,
+      quote: event.quote,
+      version: '1',
+      note: 'case123',
+      assignment: hidden(html, 'assignment'),
+      issue: hidden(html, 'issue'),
+      action,
+    };
+    assert.equal((await finance.post('/billing', data)).status, 303);
+  }
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.state, 'balanced');
+  assert.equal(statement(store, event.quote)?.refund, 0);
+  validateBook(store.db.raw);
+});
+
+test('a period already effective at intake can settle after retirement', async (t) => {
+  const { store, event, advance } = await agreement(t);
+  assert.equal(receive(store, event), 'pending');
+  advance(minute);
+  store.db.run('UPDATE platform_term SET retired=? WHERE domain=?', [store.now, a]);
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.capture, event.amount);
+  validateBook(store.db.raw);
+});
+
+test('billing returns bounded form, role, continuity, session and retry responses', async (t) => {
+  const { owner, request, store } = await setup(t);
+  const path = '/billing',
+    payload = { domain: a, action: 'preview', code: 'invalid' };
+  assert.equal(
+    (await request('management', path, payload, owner.token, { 'content-type': 'application/json' })).status,
+    415
+  );
+  assert.equal((await owner.post(path, { ...payload, code: 'x'.repeat(2049) })).status, 413);
+  assert.equal((await owner.post(path, { ...payload, extra: '1' })).status, 400);
+  assert.equal((await owner.post(path, { action: 'issue', domain: a })).status, 403);
+  assert.equal((await owner.post(path, { action: 'cost', domain: a })).status, 403);
+  const continuity = store.continuity;
+  store.continuity = undefined;
+  assert.equal((await owner.post(path, payload)).status, 503);
+  store.continuity = continuity;
+  for (let n = 0; n < 17; n++) assert.equal((await owner.post(path, payload)).status, 422);
+  const denied = await owner.post(path, payload);
+  assert.equal(denied.status, 429);
+  assert.equal(denied.headers.get('retry-after'), '900');
+});
+
+test('populated v14 through v17 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
+  const { dir, store, issue, event, fact } = await agreement(t, 0, true);
+  await issue();
+  const failed = { ...fact(1, 'failed', event.amount), start: event.start + day };
+  receive(store, failed);
+  const path = join(dir, 'upgrade.sqlite');
+  const open = (version: number) => new Database(path, migrationsForRelease.slice(0, version), store.clock);
+  let db = open(14);
+  const copy = (...tables: string[]) => {
+    for (const table of tables)
+      for (const row of store.db.raw.prepare('SELECT * FROM ' + table).all()) {
+        db.raw
+          .prepare(
+            'INSERT INTO ' +
+              table +
+              ' VALUES(' +
+              Object.keys(row)
+                .map(() => '?')
+                .join(',') +
+              ')'
+          )
+          .run(...Object.values(row));
+      }
+  };
+  copy(
+    'principals',
+    'trial_history',
+    'platforms',
+    'continuity_anchor',
+    'team_request',
+    'team_vote',
+    'team_receipt',
+    'team_grant'
+  );
+  const upgrade = (version: number) => {
+    db.close();
+    const migration = migrationsForRelease[version - 1]!;
+    assert.throws(
+      () =>
+        new Database(
+          path,
+          [
+            ...migrationsForRelease.slice(0, version - 1),
+            { ...migration, sql: migration.sql + '; SELECT * FROM interrupted_migration;' },
+          ],
+          store.clock
+        ),
+      /interrupted_migration/
+    );
+    db = open(version - 1);
+    assert.equal(db.all('SELECT * FROM schema_migrations').length, version - 1);
+    assert.equal(db.all('SELECT * FROM platforms').length, 2);
+    db.close();
+    db = open(version);
+  };
+  upgrade(15);
+  db.run(`INSERT INTO commercial_quote SELECT ?,domain,1,?, ?,?,?,?,? FROM platforms WHERE domain=?`, [
+    event.quote,
+    store.db.get<{ issuer: string }>('SELECT issuer FROM commercial_quote')!.issuer,
+    store.now,
+    store.now + day,
+    JSON.stringify(estimate('scale', 0, event.amount)),
+    store.db.get<{ scope: string }>(
+      `SELECT json_remove(scope,'$[3]','$[2]','$[1].ownership') scope FROM commercial_quote`
+    )!.scope,
+    'old-quote',
+    a,
+  ]);
+  copy('quote_acceptance');
+  const old = store.db.raw.prepare('SELECT * FROM sponsor_offer').get()!;
+  old.terms = JSON.stringify(estimate('scale', 100));
+  db.raw.prepare('INSERT INTO sponsor_offer VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...Object.values(old));
+  validateCommerce(db.raw);
+  upgrade(16);
+  copy('finance_event');
+  const totals = {
+    version: 1,
+    capture: 0,
+    credit: 0,
+    refund: 0,
+    fee: 0,
+    deposit: 0,
+    dispute: 0,
+    reversal: 0,
+    difference: 0,
+    grace: store.now + 3 * day,
+    held: false,
+    cancelled: false,
+    state: 'unpaid',
+    settled: false,
+  };
+  db.run("INSERT INTO finance_entry VALUES(?,1,?,'unpaid',?)", [event.quote, failed.start, JSON.stringify(totals)]);
+  validateBook(db.raw, true);
+  upgrade(17);
+  validateBook(db.raw);
+  upgrade(18);
+  for (const validate of [validateCommerce, validateBook, validateTerms, validateCosts]) validate(db.raw);
+  assert.equal(db.get<{ totals: string }>('SELECT totals FROM finance_entry')?.totals, JSON.stringify(totals));
+  assert.throws(() => db.run("INSERT INTO commercial_baseline VALUES('quote','new')"), /Closed baseline/);
+  db.close();
+});
+
+test('quarantine and approval close open offers, expire reviews and fence an earlier copy exactly once', async (t) => {
+  const { store, finance, dir, issue, event, route } = await agreement(t, 0, true);
+  receive(store, event);
+  reconcile(store, event.quote);
+  assert.equal(
+    (
+      await finance.post('/billing', {
+        domain: a,
+        quote: event.quote,
+        action: 'review',
+        version: '1',
+        note: 'case-123',
+        assignment: '0',
+        issue: '',
+      })
+    ).status,
+    303
+  );
+  const html = await (await finance.get(route(a))).text();
+  assert.equal(
+    (
+      await finance.post('/billing', {
+        domain: a,
+        action: 'quote',
+        version: '1',
+        operation: hidden(html, 'operation'),
+        authority: hidden(html, 'authority'),
+        cents: '20000',
+      })
+    ).status,
+    303
+  );
+  await issue();
+  store.db.run("INSERT INTO sender_control(id,anchor) VALUES(1,'isolated')");
+  const snapshot = join(dir, 'quarantine.sqlite'),
+    original = join(dir, 'original.sqlite'),
+    independent = join(dir, 'customer.sqlite');
+  store.db.run('VACUUM INTO ?', [snapshot]);
+  store.db.run('VACUUM INTO ?', [original]);
+  const helper = readFileSync('infra/release/recover.py', 'utf8').split('private = os.stat(".")')[0]!;
+  execFileSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      helper +
+        `
+with closing(sqlite3.connect(sys.argv[1])) as db:
+    db.execute("PRAGMA foreign_keys=ON")
+    with db:
+        quarantine(db)
+    validate(db)
+    digest = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()
+    with db:
+        approve(db, digest)
+    validate(db)
+`,
+      snapshot,
+    ],
+    { stdio: 'pipe' }
+  );
+  const revision = () => store.continuity!.db.get<{ revision: number }>('SELECT revision FROM anchor')!.revision;
+  const before = revision();
+  for (let index = 0; index < 2; index++) {
+    const recovered = new Store(snapshot, store.config, store.clock);
+    const ledger = new Continuity(recovered, independent);
+    const { db } = recovered;
+    assert.equal(revision(), before + 1);
+    assert.equal(db.all('SELECT * FROM quote_void').length, 1);
+    assert.equal(db.all('SELECT * FROM sponsor_offer WHERE revoked IS NULL').length, 0);
+    assert.equal(db.get<{ throughAssignment: number }>('SELECT * FROM commercial_restore')?.throughAssignment, 1);
+    assert.throws(() => db.run('DELETE FROM quote_void'), /Retained/);
+    assert.equal(statement(recovered, event.quote)?.capture, event.amount);
+    validateBook(db.raw);
+    validateCommerce(db.raw);
+    ledger.db.close();
+    db.close();
+  }
+  const stale = new Store(original, store.config, store.clock);
+  assert.throws(() => new Continuity(stale, independent));
+  stale.db.close();
+});
+
+test('billing delegation cannot redeem or stop funding, and a transfer invalidates the prior owner preview', async (t) => {
+  const { store, owner, other, issue, preview } = await agreement(t, 0, true);
+  const code = await issue(),
+    fields = await preview(code);
+  const commands: Record<string, string>[] = [
+    { action: 'preview', domain: a, code },
+    fields,
+    { action: 'stop', domain: a, offer: fields.offer },
+  ];
+  for (const args of commands) {
+    assert.equal((await other.post('/billing', args)).status, 403);
+  }
+  store.db.run("INSERT INTO team_transfer(domain,previousOwner,nextOwner,request,at) VALUES(?,?,?,'billing',?)", [
+    a,
+    owner.principal,
+    other.principal,
+    store.now,
+  ]);
+  store.db.run('UPDATE platforms SET owner=? WHERE domain=?', [other.principal, a]);
+  assert.equal((await owner.post('/billing', fields)).status, 403);
+  assert.equal((await other.post('/billing', { action: 'preview', domain: a, code })).status, 409);
+  assert.equal(store.db.all('SELECT * FROM sponsorship').length, 0);
+});
+
+test('a delegate with a renewed login cannot acknowledge an estimate at the 24-hour boundary', async (t) => {
+  const { store, finance, other, route, signIn, advance } = await agreement(t);
+  const html = await (await finance.get(route(a))).text();
+  const offer = {
+    action: 'quote',
+    domain: a,
+    version: '1',
+    operation: hidden(html, 'operation'),
+    authority: hidden(html, 'authority'),
+  };
+  assert.equal((await finance.post('/billing', offer)).status, 303);
+  const quote = hidden(await (await other.get(route(a))).text(), 'quote');
+  advance(day);
+  const again = await signIn('management', 'other@one.test', 'team', other.key);
+  assert.equal((await again.post('/billing', { domain: a, quote, action: 'agree' })).status, 409);
+  assert.equal(store.db.all('SELECT * FROM quote_acceptance').length, 1);
+  assert.equal((await again.get(route(a) + '&filter=refunded')).status, 200);
+  assert.equal((await again.get(route(a) + '&filter=mismatch')).status, 403);
+});
+
+test('offline replay refuses a zero-effect entry over a valid capture', async (t) => {
+  const { store, finance, event } = await agreement(t);
+  const { db, now } = store;
+  receive(store, event);
+  const digest = sha256Hex(JSON.stringify(db.get('SELECT * FROM finance_event')));
+  db.run("INSERT INTO finance_exception VALUES(?,?,'inconsistent',?)", [digest, event.quote, now]);
+  db.run("INSERT INTO finance_assignment VALUES(1,?,0,?,?,?,'case')", [event.quote, finance.principal, now, now + day]);
+  const totals = {
+    version: 1,
+    capture: 0,
+    credit: 0,
+    refund: 0,
+    fee: 0,
+    deposit: 0,
+    dispute: 0,
+    reversal: 0,
+    difference: 0,
+    grace: 0,
+    held: false,
+    cancelled: false,
+    state: 'pending',
+    settled: false,
+  };
+  db.run("INSERT INTO finance_entry VALUES(?,1,?,'pending',?)", [event.quote, now, JSON.stringify(totals)]);
+  db.run("INSERT INTO finance_disposition VALUES(?,1,?,?,'case')", [digest, event.id, now]);
+  assert.throws(() => validateBook(db.raw));
+});
+
+test('validators reject altered prices, missing request provenance and unsupported private usage', async (t) => {
+  const { store, finance, other, route, end } = await agreement(t);
+  const { db, now } = store;
+  db.run(`INSERT INTO commercial_quote SELECT 'bad',domain,2,issuer,issued,expires,
+ json_set(terms,'$.limits.pages',99),scope,'bad-op' FROM commercial_quote`);
+  assert.throws(() => validateCommerce(db.raw));
+  db.run("INSERT INTO term_request VALUES('test',?,0,?,1,'end',?,?)", [a, other.principal, end, now]);
+  assert.throws(() => validateBook(db.raw));
+  const form = command(await (await finance.get(route(a))).text(), 'cost');
+  assert.equal(
+    (
+      await finance.post('/billing', {
+        ...form,
+        hosting: '1',
+        supplier: '0',
+        staff: '0',
+        support: '0',
+        target: '0',
+        storage: '0',
+      })
+    ).status,
+    303
+  );
+  db.run(
+    `INSERT INTO cost_record SELECT 'bad',domain,actor,at,month,json_set(report,'$.count.privatePages',2,'$.count.pages',2) FROM cost_record`
+  );
+  assert.throws(() => validateCosts(db.raw));
+  db.run("INSERT INTO cost_revision(domain,id) VALUES(?,'bad')", [a]);
+  assert.throws(() => validateCosts(db.raw));
 });

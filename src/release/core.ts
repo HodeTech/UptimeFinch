@@ -1,3 +1,4 @@
+import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
 import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
 import { commercialSchema } from './commerce/schema.ts';
 import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
@@ -271,6 +272,7 @@ export const migrationsForRelease = [
   { version: 15, name: 'commercial-agreements', sql: commercialSchema },
   { version: 16, name: 'commercial-statements', sql: financeSchema },
   { version: 17, name: 'commercial-followup', sql: followupSchema },
+  { version: 18, name: 'commercial-integrity', sql: integritySchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -336,10 +338,18 @@ export class Store {
             (Array.isArray(s.reviewDomains) &&
               s.reviewDomains.length <= 500 &&
               s.reviewDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
-          (s.financeDomains === undefined ||
-            (Array.isArray(s.financeDomains) &&
+          (s.roles.includes('finance')
+            ? Array.isArray(s.financeDomains) &&
+              s.financeDomains.length > 0 &&
               s.financeDomains.length <= 500 &&
-              s.financeDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
+              new Set(s.financeDomains).size === s.financeDomains.length &&
+              s.financeDomains.every(
+                (x) =>
+                  typeof x === 'string' &&
+                  x.length <= 238 &&
+                  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(x)
+              )
+            : s.financeDomains === undefined) &&
           (s.supportDomains === undefined ||
             (Array.isArray(s.supportDomains) &&
               s.supportDomains.length <= 500 &&
@@ -373,6 +383,13 @@ export class Store {
           503
         );
         checkSchema(db, expected.slice(0, existing.length));
+        validateIdentifiers(db.raw, existing.length);
+        if (existing.length >= 16)
+          check(
+            !db.get(`SELECT 1 FROM finance_entry WHERE NOT json_valid(totals) OR json_extract(totals,'$.state') IS NOT state
+         OR json_extract(totals,'$.version') IS NOT version OR state NOT IN('pending','disputed','mismatch','ending','held','unpaid','refunded','credited','balanced','unconfirmed') LIMIT 1`),
+            503
+          );
         if (existing.length < 4) {
           const { ambiguous, unmatched } = auditLegacy(db);
           check(!ambiguous && !unmatched, 503);
@@ -539,6 +556,10 @@ export class Store {
     this.db.run('DELETE FROM template_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM brand_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM locale_receipt WHERE at<?', [this.now - 90 * day]);
+    this.db.run(
+      'DELETE FROM promotion_hold WHERE rowid IN (SELECT rowid FROM promotion_hold WHERE expires<=? LIMIT 200)',
+      [this.now]
+    );
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
@@ -839,6 +860,7 @@ export function protect(app: Hono, surface: Surface, federation = false) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
+    if (code === 429 && c.req.path === '/billing') c.header('Retry-After', '900');
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {

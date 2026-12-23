@@ -419,7 +419,7 @@ test('The new owner can prove a transfer before first opening with the rotated T
 });
 
 test('Billing and custody changes preserve queued publication grants', async (t) => {
-  const { db, accepted, proposal, approve, change, authorize } = await openLaunch(t);
+  const { db, accepted, proposal, approve, change, authorize, advance, store } = await openLaunch(t);
   const grants = () => db.all("SELECT principal,generation FROM editorial_grant WHERE page='trial' ORDER BY principal");
   const original = grants();
   await authorize('owner', 'deputy', ['billing']);
@@ -430,6 +430,9 @@ test('Billing and custody changes preserve queued publication grants', async (t)
   await approve(custody);
   await accepted('spare', change(custody, 'accept'));
   assert.deepEqual(grants(), original);
+  advance(91 * day);
+  store.cleanup();
+  assert.ok(db.get("SELECT 1 FROM team_receipt WHERE request=? AND action='approve'", [removal]));
   validateTeam(db.raw);
 });
 

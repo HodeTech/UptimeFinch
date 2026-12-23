@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { estimate } from '../../domain/plans.ts';
+import { estimate, PLANS, maxQuoteCents } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { accountActive, principal } from '../accounts/sessions.ts';
@@ -56,8 +56,9 @@ export function quote(store: Store, user: Actor, scope: Access, f: URLSearchPara
     const operation = field(f, 'operation'),
       raw = field(f, 'cents');
     check(/^[\w-]{16,64}$/u.test(operation) && (row.plan === 'scale' ? /^[1-9]\d{0,8}$/u.test(raw) : !raw));
-    const { terms, scope: stamp } = basis(store, scope, user.id, raw ? Number(raw) : undefined);
     const existing = db.get<Quote>('SELECT * FROM commercial_quote WHERE operation=?', [operation]);
+    if (raw) check(Number(raw) >= PLANS.scale.monthlyCents && Number(raw) <= maxQuoteCents, existing ? 409 : 422);
+    const { terms, scope: stamp } = basis(store, scope, user.id, raw ? Number(raw) : undefined);
     if (existing) {
       check(existing.issuer === user.id && existing.terms === terms && existing.scope === stamp, 409);
       return;
@@ -102,6 +103,7 @@ function eligible(store: Store, scope: Access, current: Quote) {
   )
     return false;
   const parsed = JSON.parse(current.terms);
+  if (scope.row.plan === 'scale' && parsed.base < PLANS.scale.monthlyCents) return false;
   const next = basis(store, scope, current.issuer, scope.row.plan === 'scale' ? parsed.base : undefined);
   return current.scope === next.scope && current.terms === next.terms;
 }
@@ -114,11 +116,11 @@ export function rights(c: Context, offer: ReturnType<typeof estimate>) {
     ' · ' +
     limit.pages +
     ' ' +
-    tr('shared pages', 'ortak sayfa') +
+    tr(limit.pages === 1 ? 'shared page' : 'shared pages', 'ortak sayfa') +
     ' · ' +
     limit.staff +
     ' ' +
-    tr('shared seats', 'ortak koltuk') +
+    tr(limit.staff === 1 ? 'shared seat' : 'shared seats', 'ortak koltuk') +
     ' · ' +
     limit.components +
     ' ' +
@@ -155,7 +157,7 @@ export function quoteView(
   const tr = t(c),
     latestQuote = latest(store, row.domain);
   const q =
-    latestQuote && (finance || JSON.parse(latestQuote.scope)[1].ownership === transferVersion(store, row.domain))
+    latestQuote && (finance || (JSON.parse(latestQuote.scope)[1].ownership ?? 0) === transferVersion(store, row.domain))
       ? latestQuote
       : undefined;
   const submit = (body: string) => form(c, '/billing', hidden('domain', row.domain) + body, user);
@@ -203,7 +205,14 @@ export function quoteView(
     else if (!valid) html += '<p>' + tr('Request a new estimate.', 'Yeni tahmin isteyin.') + '</p>';
     else if (billing)
       html += submit(hidden('quote', q.id) + confirmAction(c, tr('Acknowledge estimate', 'Tahmini onayla'), 'agree'));
-  } else html += '<p>' + tr('No current estimate.', 'Güncel tahmin yok.') + '</p>';
+  } else
+    html +=
+      '<p>' +
+      tr(
+        'No current estimate. Contact support to request one.',
+        'Güncel tahmin yok. Tahmin istemek için destek ekibiyle iletişime geçin.'
+      ) +
+      '</p>';
   if (finance)
     html += submit(
       hidden('authority', authority) +
@@ -214,7 +223,7 @@ export function quoteView(
               'cents',
               tr('Agreed monthly base in USD cents', 'Aylık taban fiyat (ABD senti)'),
               draft?.get('cents')?.slice(0, 9),
-              'required type="number" min="1" max="999999999"'
+              `required type="number" min="${PLANS.scale.monthlyCents}" max="${maxQuoteCents}"`
             )
           : '') +
         confirmAction(c, tr('Issue a 24-hour estimate', '24 saatlik tahmin oluştur'), 'quote')

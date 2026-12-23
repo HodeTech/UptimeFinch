@@ -1,4 +1,4 @@
-import { protect } from './schema.ts';
+import { protect } from './integrity.ts';
 export const financeSchema = `
 CREATE TABLE finance_event(
  id TEXT PRIMARY KEY, movement TEXT NOT NULL UNIQUE,quote TEXT NOT NULL REFERENCES quote_acceptance,

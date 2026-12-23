@@ -39,7 +39,9 @@ def valid_staff(person):
     if isinstance(person["roles"], list) and "finance" in person["roles"]:
         domains = person.get("financeDomains")
         if (not isinstance(domains, list) or not 1 <= len(domains) <= 500
-                or any(not isinstance(x, str) or not re.fullmatch(r"[a-z0-9.-]{3,238}", x) for x in domains)):
+                or any(not isinstance(x, str) or len(x)>238 or not re.fullmatch(
+                        r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x)
+                       for x in domains) or len(set(domains)) != len(domains)):
             return False
     elif "financeDomains" in person:
         return False

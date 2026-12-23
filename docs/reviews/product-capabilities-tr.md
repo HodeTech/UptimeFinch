@@ -86,7 +86,7 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 | Markalama | Logo ve renk | Ortak tema ve rozeti kaldırma | Sayfaya özel marka | [Faz 03](../evidence/phase03-publishing.md) ile logo yükleme, erişilebilir ad, hizmet sırası, önizleme ve eski görünüme dönüş eklendi. |
 | Olay yayını | Önizleme ve doğrudan yayın | Şablon ve onay | Şablon ve onay | Team ve Scale’de onay ve yayın için yazardan farklı bir yayıncı gerekir. Kurulum onayı yayın yetkisi vermez. |
 | Kurulum desteği | Kendi kurulumu | Rehberli kurulum | Taşıma desteği | Başvuru sihirbazı, JSON aktarımı ve ekip yardımıyla başvuru sınandı. Canlı taşıma hizmeti onay bekliyor. |
-| Destek seviyesi | Mesai saatleri | Öncelikli | Sözleşmeli | [Deneme takviminde](../reference/contracts.md#customer-operations) normal öncelikli talepler için sırasıyla 8, 4 ve 2 iş saati hedefleniyor. Müşteriye taahhüt edilen süreler henüz onaylanmadı. |
+| Destek seviyesi | Mesai saatleri | Öncelikli | Sözleşmeli | [Destek takviminde](../reference/contracts.md#customer-operations) normal öncelikli talepler için sırasıyla 8, 4 ve 2 iş saati hedefleniyor. Müşteriye taahhüt edilen süreler henüz onaylanmadı. |
 
 [İki müşterili provada](../evidence/phase01-subscriptions.md) yalnızca Web hizmetine abone olan ziyaretçiye, sadece API’yi etkileyen duyuru gönderilmedi. [Planlı bakım](../evidence/phase03-publishing.md#what-changed-for-operators-and-visitors) pakette sınandı. Gerçek alıcılara bildirim gönderimi ve bağımsız yedek duyuru sayfası henüz devrede değil. Müşteri özel sayfası, kurumsal tek oturum açma ve denetim kaydı dışa aktarımı sözleşmeyle satılabilir durumda değil.
 

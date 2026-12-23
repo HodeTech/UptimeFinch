@@ -38,7 +38,7 @@ function highlights(t, urls, format) {
       const {id, name, pages, seats, subscribers, emails, price, startingAt} = plan;
       const [audience, first, second] = copy[i];
       const features = [
-        t('5 status page languages', 'Durum sayfasında 5 dil'),
+        t(`${languages.length} status page languages`, `Durum sayfasında ${languages.length} dil`),
         t(`${pages} status page${pages > 1 ? 's' : ''} · ${seats} seats`, `${pages} durum sayfası · ${seats} ekip üyesi`),
         t(`${format(subscribers)} verified subscriptions`, `${format(subscribers)} doğrulanmış abonelik`),
         t(`${format(emails)} emails per month`, `Aylık ${format(emails)} e-posta`), first, second,
@@ -88,7 +88,7 @@ export function pilotTools(t, urls, trial) {
   const rows = [
     [t('Monthly price (USD)', 'Aylık fiyat (USD)'), ...plans.map(p=>`$${p.price}${p.startingAt ? '+' : ''}`)],
     ...fields.map(([key, title])=>[title, ...plans.map(plan=>plan[key])]),
-    [t('Status page languages','Durum sayfası dilleri'), ...plans.map(() => 5)],
+    [t('Status page languages','Durum sayfası dilleri'), ...plans.map(() => languages.length)],
     [t('Free trial', 'Ücretsiz deneme'), ...plans.map(() => t(`${trialDays} days`, `${trialDays} gün`))],
     [t('Setup', 'Kurulum'), ...plans.map(() => t('Wizard or JSON', 'Sihirbaz veya JSON'))],
   ];

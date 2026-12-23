@@ -282,7 +282,7 @@ export function renewalGap(store: Store, page: string, slot: number) {
     SELECT x.basis AS start,g.at AS end FROM scope JOIN grants g USING(domain)
     JOIN grant_attribution x USING(domain) WHERE x.basis<=? AND g.at>?
     UNION ALL SELECT o.previous,s.accepted FROM scope JOIN sponsorship s USING(domain)
-    JOIN sponsor_offer o ON o.id=s.offer WHERE o.previous<=? AND s.accepted>? LIMIT 1`,
+    JOIN sponsor_offer o ON o.id=s.offer WHERE o.previous<=? AND s.accepted>? ORDER BY 2 DESC LIMIT 1`,
     [page, slot, slot, slot, slot]
   );
 }

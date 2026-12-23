@@ -29,7 +29,7 @@ const staff = {
   monitorDomains: ['example.com'],
   name: 'Alice',
   factor: generateTotpSecret(),
-  roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions'] as const,
+  roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions', 'revokePromotions'] as const,
 };
 const second = { ...staff, email: 'bob@example.test', factor: generateTotpSecret(), name: 'Bob' };
 let fixtureTime:number|undefined;

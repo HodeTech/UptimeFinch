@@ -72,7 +72,7 @@ def quarantine(db):
         db.execute("UPDATE admission_owner SET expires=0 WHERE accepted IS NULL")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=15").fetchone():
         db.execute("INSERT OR IGNORE INTO quote_void SELECT id FROM commercial_quote "
-                   "WHERE id NOT IN (SELECT quote FROM quote_acceptance)")
+                   "WHERE NOT EXISTS(SELECT 1 FROM quote_acceptance a WHERE a.quote=commercial_quote.id)")
         db.execute("DELETE FROM promotion_hold")
         db.execute("UPDATE sponsor_offer SET revoked=unixepoch()*1000 WHERE revoked IS NULL "
                    "AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)")
@@ -107,7 +107,8 @@ def approve(db, digest):
     # Recheck every new capability on the reviewed copy. An operator may have
     # edited it during reconciliation, so a matching file digest alone is insufficient.
     checks = {
-        15: ("commercial_quote WHERE id NOT IN (SELECT quote FROM quote_acceptance) AND id NOT IN (SELECT quote FROM quote_void)",
+        15: ("commercial_quote q WHERE NOT EXISTS(SELECT 1 FROM quote_acceptance a WHERE a.quote=q.id) "
+             "AND NOT EXISTS(SELECT 1 FROM quote_void v WHERE v.quote=q.id)",
              "promotion_hold", "sponsor_offer WHERE revoked IS NULL AND NOT EXISTS("
              "SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)"),
         13: ("account_challenge", "account_decision WHERE confirmedBy IS NULL",

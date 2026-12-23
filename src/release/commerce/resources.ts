@@ -133,15 +133,16 @@ export function resourceCommand(store: Store, user: Actor, scope: Access, f: URL
     domain = row.domain;
   const id = field(f, 'request'),
     action = field(f, 'action');
-  check(/^[\w-]{24}$/u.test(id));
   const cost = action === 'cost';
   check(cost ? scope.finance : scope.billing, 403);
+  check(/^[\w-]{24}$/u.test(id));
   const count = inventory(store, scope);
   const requested = field(f, 'requested');
   const args = cost ? costFields.map((key) => field(f, key)) : [requested];
   const key = store.hash('commercial-request', JSON.stringify([user.id, domain, action, id, field(f, 'stamp'), args]));
   const table = cost ? 'cost_record' : 'term_request';
   if (db.get('SELECT 1 FROM ' + table + ' WHERE id=?', [key])) return;
+  check(!db.get('SELECT 1 FROM ' + table + ' WHERE domain=? AND at>?', [domain, now]), 409);
   check(field(f, 'stamp') === signature(store, user, scope, count), 409);
   if (cost) {
     const values = {} as Rates;
@@ -393,6 +394,16 @@ export function costHistory(
   );
 }
 export function validateCosts(db: import('node:sqlite').DatabaseSync) {
+  check(!db.prepare("SELECT 1 FROM cost_record WHERE id IS NULL OR typeof(at)<>'integer'").get());
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='cost_revision' AND type='table'").get())
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM (SELECT c.domain,r.domain linked,c.at,lag(c.at) OVER(PARTITION BY c.domain ORDER BY r.seq) previous
+     FROM cost_record c LEFT JOIN cost_revision r USING(id)) WHERE domain IS NOT linked OR previous>at`
+        )
+        .get()
+    );
   for (const r of db.prepare('SELECT at,month,report FROM cost_record').iterate()) {
     const report = JSON.parse(String(r.report));
     check(
@@ -405,6 +416,8 @@ export function validateCosts(db: import('node:sqlite').DatabaseSync) {
           (k) => Number.isSafeInteger(report.count[k]) && report.count[k] >= 0
         ) &&
         report.count.email === report.count.accepted + report.count.reserved &&
+        report.count.privatePages <= 1 &&
+        report.count.privatePages <= report.count.pages &&
         report.count.localTargets <= report.count.checks
     );
     const { lines, total } = calculate(report.count, report.values);

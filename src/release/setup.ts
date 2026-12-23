@@ -1,5 +1,5 @@
 import type { Context, Hono } from 'hono';
-import { PLANS, type Plan } from '../domain/plans.ts';
+import { trialDays, PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import { randomToken } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
@@ -835,7 +835,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         if (result !== 'final') return result;
         const term = db.get<Contract>('SELECT * FROM platforms WHERE domain=?', [r.domain]);
         const started = store.now;
-        const until = started + 15 * day;
+        const until = started + trialDays * day;
         if (term) {
           check(term.owner === r.owner && term.plan === settings.plan && term.until > store.now, 409);
           check(db.get('SELECT 1 FROM trial_history WHERE domain=? AND lineage=?', [r.domain, lineage]), 409);

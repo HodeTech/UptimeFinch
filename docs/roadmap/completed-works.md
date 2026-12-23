@@ -6,7 +6,7 @@
 
 ## Phase 05 · 23 December 2026
 
-**Complete locally on development · F05-01 through F05-05.** [ADR-19](../decisions/19-zero-charge-agreements.md) and the [owner decision](../reviews/owner.md#phase-05-without-payment) exclude checkout, collection and payment providers. [Evidence and review record](../evidence/phase05-commerce.md) covers the versioned catalog and sponsored access (`3e619e8` → `1847e8c` → `a2fd742`) and synthetic reconciliation, finance views and cost recovery (`15e768f` → `9da6c7a` → `d831d26`). Packaged verification used `e0a9f34`. No real grant, deployment or email delivery occurred. F06-01 was the next engineering item at handoff.
+**Complete locally on development · F05-01 through F05-05.** [ADR-19](../decisions/19-zero-charge-agreements.md) and the [owner decision](../reviews/owner.md#phase-05-without-payment) exclude checkout, collection and payment providers. [Evidence and review record](../evidence/phase05-commerce.md) covers the versioned catalog and sponsored access (`3e619e8` → `1847e8c` → `a2fd742`) and synthetic reconciliation, finance views and cost recovery (`15e768f` → `9da6c7a` → `d831d26`). Initial packaged verification used `e0a9f34`. [PR 7 follow-up](../evidence/pr-7-remediation.md) records the later integrity and recovery checks. No real grant, deployment or email delivery occurred. F06-01 was the next engineering item at handoff.
 
 ## Phase 04 · 23 December 2026
 

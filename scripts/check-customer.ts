@@ -155,7 +155,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await check('');
       assert.match(await page.locator('main').innerText(), /42,15/);
       await page.locator('input[name=funding]').fill('Synthetic funding');
-      await page.locator('button[value=issue]').click();
+      await page.locator('button[value=issue]').press('Enter');
       await check('');
       const code = await page.locator('main code').textContent();
       assert.ok(code?.startsWith('UF-S-'));
@@ -163,7 +163,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await page.locator('input[name=code]').fill(code!);
       await page.locator('input[name=code]').press('Enter');
       await check('');
-      await page.locator('button[value=accept]').click();
+      await page.locator('button[value=accept]').press('Enter');
     }
     await check(plan);
     assert.equal(await page.locator('button[value=stop]').count(), 1);

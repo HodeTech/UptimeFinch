@@ -66,10 +66,11 @@ export function active(store: Store, domain: string) {
     [domain]
   );
 }
-function funded(store: Store, issuer: string, owner: string) {
+function funded(store: Store, issuer: string, owner: string, termVersion: number) {
   return JSON.stringify({
     ...estimate('scale', 100),
     quoteOnly: false,
+    termVersion,
     issuerGeneration: principal(store, issuer)?.generation,
     ownerGeneration: principal(store, owner)?.generation,
   });
@@ -100,7 +101,8 @@ function issue(store: Store, actor: Actor, f: URLSearchParams, { row, finance }:
   const deadline = now + days * day;
   const scope = lineage(store, row.domain);
   check(
-    deadline > row.until &&
+    !db.get('SELECT 1 FROM grants WHERE domain=?', [row.domain]) &&
+      deadline > row.until &&
       !pending(store, row.domain) &&
       !db.get('SELECT 1 FROM sponsor_offer WHERE operation=?', [operation]),
     409
@@ -117,7 +119,7 @@ function issue(store: Store, actor: Actor, f: URLSearchParams, { row, finance }:
     scope.ownership,
     actor.id,
     funding,
-    funded(store, actor.id, row.owner),
+    funded(store, actor.id, row.owner, row.version),
     now,
     now + 7 * day,
     deadline - 14 * day,
@@ -144,7 +146,8 @@ function live(store: Store, o: Offer, scope: Access) {
       o.version === key.version &&
       o.lineage === key.lineage &&
       o.ownership === key.ownership &&
-      o.terms === funded(store, o.issuer, o.owner) &&
+      !store.db.get('SELECT 1 FROM grants WHERE domain=?', [row.domain]) &&
+      o.terms === funded(store, o.issuer, o.owner, row.version) &&
       staff?.roles.includes('finance') &&
       staff.financeDomains?.includes(row.domain) &&
       accountActive(store, o.issuer),
@@ -159,8 +162,21 @@ function accept(store: Store, actor: Actor, f: URLSearchParams, scope: Access, o
   const { db, now } = store;
   const at = Number(field(f, 'at')),
     receipt = seal(store, actor, o, at);
-  check(Number.isSafeInteger(at) && o.owner === actor.id && safeEqualText(field(f, 'stamp'), receipt), 409);
-  if (db.get('SELECT 1 FROM sponsorship WHERE receipt=?', [receipt])) return;
+  check(Number.isSafeInteger(at) && o.owner === actor.id, 409);
+  // A committed receipt can be acknowledged after sign-in. A new grant
+  // still requires the original session-bound preview and the current term.
+  if (
+    db.get('SELECT 1 FROM sponsorship WHERE offer=? AND receipt=? AND recipient=? AND domain=?', [
+      o.id,
+      field(f, 'stamp'),
+      actor.id,
+      row.domain,
+    ])
+  ) {
+    check(o.ownership === lineage(store, row.domain).ownership, 409);
+    return;
+  }
+  check(safeEqualText(field(f, 'stamp'), receipt), 409);
   check(at >= o.issued && at <= now && now < at + 5 * minute, 409);
   live(store, o, scope);
   db.run('INSERT INTO sponsorship VALUES(?,?,?,?,?,?,?)', [
@@ -200,8 +216,10 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
     check(store.continuity && !store.continuity.paused && !store.onHold(), 503);
     if (action === 'review' || action === 'resolve') return review(store, actor, scope, f);
     check(scope.row.retired === null, 403);
-    if (action === 'issue' || action === 'quote')
+    if (action === 'issue' || action === 'quote') {
+      check(scope.finance, 403);
       check(safeEqualText(authorityStamp(store, actor, scope.row), field(f, 'authority')), 409);
+    }
     if (action === 'cost' || action === 'request') return resourceCommand(store, actor, scope, f);
     if (action === 'quote' || action === 'agree') return quote(store, actor, scope, f);
     check(scope.row.plan === 'scale', 409);
@@ -209,6 +227,7 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
     if (action === 'revoke') {
       check(scope.finance, 403);
       const id = field(f, 'offer');
+      if (db.get('SELECT 1 FROM sponsor_offer WHERE id=? AND domain=? AND revoked IS NOT NULL', [id, domain])) return;
       check(
         db.run(
           `UPDATE sponsor_offer SET revoked=? WHERE id=? AND domain=? AND revoked IS NULL

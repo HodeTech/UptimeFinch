@@ -1,5 +1,5 @@
 import { reminders } from '../operations/deadlines.ts';
-import { PLANS } from '../../domain/plans.ts';
+import { trialDays, PLANS } from '../../domain/plans.ts';
 import { isContractId } from '../../domain/contracts.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
@@ -397,7 +397,7 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     );
     check(placed && placed.payload === payload && placed.receipt === receipt, 409);
     const ready = started ?? store.now,
-      end = ready + 15 * day;
+      end = ready + trialDays * day;
     check(
       r.approved <= placed.staged && placed.staged <= ready && ready < r.expires && ready < r.approved + 5 * minute,
       409

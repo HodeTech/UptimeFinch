@@ -24,6 +24,15 @@ export function registerPool(store: Store, domain: string, organization: string)
 
 export function validateTerms(db: DatabaseSync) {
   const sponsored = db.prepare("SELECT 1 FROM sqlite_master WHERE name='sponsorship' AND type='table'").get();
+  if (sponsored)
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM sponsorship s LEFT JOIN sponsor_offer o ON o.id=s.offer
+    WHERE o.id IS NULL OR o.domain<>s.domain OR EXISTS(SELECT 1 FROM grants g WHERE g.domain=s.domain)`
+        )
+        .get()
+    );
   const deadline = (alias: string, base: string) =>
     sponsored
       ? `coalesce((SELECT deadline FROM sponsorship s WHERE s.domain=${alias}.domain ORDER BY version DESC LIMIT 1),${base})`

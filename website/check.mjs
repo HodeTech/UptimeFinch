@@ -172,11 +172,18 @@ test('Release build contains six real destinations per locale with a same-origin
 
 test('website offers match every application limit and quote policy', async () => {
   const {default: catalog} = await import('../src/domain/catalog.json', {with:{type:'json'}});
+  const site=await import('./offers.mjs');
+  assert.deepEqual(site.languages,catalog.languages);
+  assert.equal(trialDays,catalog.trialDays);
+  assert.equal(site.catalog.revision,catalog.revision);
+  assert.equal(site.catalog.currency,'USD');
+  assert.equal(site.catalog.precision,2);
   assert.equal(plans.length, Object.keys(catalog.plans).length);
   for(const p of plans){
     const expected=catalog.plans[p.id];
     assert.deepEqual([p.name, p.price*100, p.pages, p.hosts, p.components, p.seats, p.targets, p.series, p.subscribers, p.emails],
       [expected.name, expected.monthlyCents, expected.pages, expected.hostnames, expected.components, expected.staff, expected.checks, expected.series, expected.subscribers, expected.email]);
+    assert.equal(site.catalog.policy[p.id].responseHours,catalog.policy[p.id].responseHours);
     assert.equal(p.archive,catalog.policy[p.id].archive);
     assert.equal(Boolean(p.startingAt),catalog.policy[p.id].quoteOnly);
   }

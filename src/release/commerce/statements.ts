@@ -19,6 +19,7 @@ interface Document {
   end: number | null;
   at: number | null;
   assigned: string | null;
+  generation: number | null;
   followup: number | null;
   pending: number;
   issue: string | null;
@@ -41,9 +42,14 @@ const filters = {
   ending: ['Ends at expiry', 'Süre sonunda biter'],
   review: ['Review', 'İnceleme'],
 } as const;
+const customerFilters = new Set(['all', 'credited', 'refunded', 'disputed', 'pending', 'ending', 'unpaid', 'held']);
 const waiting = 'EXISTS(SELECT 1 FROM finance_event n WHERE n.quote=q.id AND n.version>coalesce(e.version,0))';
 const attention = `(x.digest IS NOT NULL OR ${waiting} OR coalesce(json_extract(e.totals,'$.difference'),0)<>0
  OR coalesce(json_extract(e.totals,'$.grace'),0)>0 OR e.state='disputed')`;
+export const queueAttention = `EXISTS(SELECT 1 FROM commercial_quote q JOIN quote_acceptance a ON a.quote=q.id
+ LEFT JOIN finance_entry e ON e.quote=q.id AND e.version=(SELECT max(version) FROM finance_entry l WHERE l.quote=q.id)
+ LEFT JOIN finance_exception x ON x.quote=q.id AND NOT EXISTS(SELECT 1 FROM finance_disposition z WHERE z.digest=x.digest)
+ WHERE q.domain=s.domain AND ${attention})`;
 function records(store: Store, scope: Access, filter: string, cursor: string, id = '') {
   check(scope.billing || scope.finance, 403);
   check(Object.hasOwn(filters, filter) && /^\d{1,15}\/[\w-]{0,32}$/u.test(cursor));
@@ -52,8 +58,8 @@ function records(store: Store, scope: Access, filter: string, cursor: string, id
   const params: (string | number)[] = [domain, Number(stamp), after!];
   const conditions: string[] = [];
   if (!scope.finance) {
-    check(filter === 'all', 403);
-    conditions.push("json_extract(q.scope,'$[1].ownership')=?");
+    check(customerFilters.has(filter), 403);
+    conditions.push("coalesce(json_extract(q.scope,'$[1].ownership'),0)=?");
     params.push(transferVersion(store, domain));
   }
   if (id) {
@@ -76,11 +82,12 @@ function records(store: Store, scope: Access, filter: string, cursor: string, id
   return store.db.all<Document>(
     `SELECT q.id,q.version,q.issued,a.at accepted,q.terms,coalesce(e.state,'pending') state,e.totals,
  v.start,v.end,e.at,r.actor assigned,r.followup,
- ${waiting} pending,x.digest issue,x.reason,r.seq sequence,r.note,${attention} actionable
+ ${waiting} pending,x.digest issue,x.reason,r.seq sequence,r.note,auth.generation,${attention} actionable
  FROM commercial_quote q JOIN quote_acceptance a ON a.quote=q.id
  LEFT JOIN finance_entry e ON e.quote=q.id AND e.version=(SELECT max(version) FROM finance_entry l WHERE l.quote=q.id)
  LEFT JOIN finance_event v ON v.quote=e.quote AND v.version=1
  LEFT JOIN finance_assignment r ON r.seq=(SELECT max(seq) FROM finance_assignment j WHERE j.quote=q.id AND j.version=coalesce(e.version,0))
+ LEFT JOIN finance_authority auth ON auth.assignment=r.seq AND r.seq>coalesce((SELECT max(throughAssignment) FROM commercial_restore),0)
  LEFT JOIN finance_exception x ON x.digest=(SELECT i.digest FROM finance_exception i WHERE i.quote=q.id
  AND NOT EXISTS(SELECT 1 FROM finance_disposition z WHERE z.digest=i.digest) ORDER BY i.at,i.digest LIMIT 1)
  WHERE q.domain=? AND (q.issued,q.id)<(?,?) ${conditions.map((x) => 'AND ' + x).join(' ')}
@@ -93,7 +100,10 @@ export function receipt(store: Store, scope: Access, id: string) {
   check(/^[\w-]{24}$/u.test(id), 403);
   const record = records(store, scope, 'all', first, id)[0];
   check(record, 403);
-  return summary(record, scope.row.domain);
+  const result = summary(record, scope.row.domain);
+  if (!scope.finance || !record.totals) return result;
+  const { deposit, debit, fee, difference, settled } = JSON.parse(record.totals) as Statement;
+  return { ...result, status: record.state, settlement: { deposit, debit: debit ?? 0, fee, difference, settled } };
 }
 function publicState(item: Statement) {
   if (item.held) return 'held';
@@ -141,6 +151,7 @@ function assigned(store: Store, domain: string, doc: Document) {
   const p = principal(store, doc.assigned);
   const current = p && store.person(p.email);
   return !!(
+    p?.generation === doc.generation &&
     current?.roles.includes('finance') &&
     current.financeDomains?.includes(domain) &&
     accountActive(store, doc.assigned)
@@ -153,8 +164,12 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, store: Stor
   const item = doc.totals ? (JSON.parse(doc.totals) as Statement) : undefined;
   const line = (title: string, value: string) => '<p>' + esc(title) + ' · ' + esc(value) + '</p>';
   let html =
-    '<article><h3>' +
-    tr('Estimate', 'Tahmin') +
+    '<article aria-labelledby="estimate-' +
+    doc.version +
+    '"><h3 id="estimate-' +
+    doc.version +
+    '">' +
+    tr('Simulation · Estimate', 'Simülasyon · Tahmin') +
     ' v' +
     doc.version +
     ' · ' +
@@ -170,7 +185,7 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, store: Stor
       ) +
       line(tr('Period', 'Dönem'), new Date(doc.start!).toISOString() + ' – ' + new Date(doc.end!).toISOString()) +
       line(tr('Last confirmed', 'Son doğrulama'), new Date(doc.at!).toISOString()) +
-      line(tr('Captured', 'Tahsil edilen'), money(c, item.capture)) +
+      line(tr('Simulated capture', 'Simüle edilen tahsilat'), money(c, item.capture)) +
       line(tr('Refunds', 'İadeler'), money(c, item.refund)) +
       line(tr('Credits', 'Alacak'), money(c, item.credit)) +
       line(tr('Disputed', 'İtirazlı'), money(c, item.dispute - item.reversal));
@@ -221,11 +236,13 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, store: Stor
             tr(
               'Internal reference · 3–64 letters A–Z, a–z, digits, dot, underscore or hyphen',
               'Dahili referans · 3–64 karakter, A–Z, a–z, rakam, nokta, alt çizgi veya tire'
-            ),
+            ) +
+              ' · v' +
+              doc.version,
             draft?.get('quote') === doc.id ? draft.get('note')?.slice(0, 64) : '',
             'minlength="3" maxlength="64" required'
           ) +
-          confirmAction(c, label, available ? 'review' : 'resolve'),
+          confirmAction(c, label + ' · v' + doc.version, available ? 'review' : 'resolve'),
         user
       );
     }
@@ -235,7 +252,7 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, store: Stor
     link(
       c,
       '/billing/statement?domain=' + domain + '&id=' + doc.id,
-      tr('Download statement (JSON)', 'Hesap özetini indir (JSON)')
+      tr('Download statement (JSON)', 'Hesap özetini indir (JSON)') + ' · v' + doc.version
     ) +
     '</article>'
   );
@@ -252,15 +269,17 @@ export function history(c: Context, store: Store, user: Actor, scope: Access, dr
     draft?.get('action') === 'review' || draft?.get('action') === 'resolve' ? (draft.get('quote') ?? '') : ''
   );
   const path = '/billing?domain=' + scope.row.domain + '&filter=';
-  const menu = scope.finance
-    ? '<details><summary>' +
-      tr('Filter estimates and simulations', 'Tahmin ve simülasyonları filtrele') +
-      '</summary>' +
-      Object.entries(filters)
-        .map(([id, label]) => '<p>' + link(c, path + id, tr(label[0], label[1])) + '</p>')
-        .join('') +
-      '</details>'
-    : '';
+  const menu =
+    scope.billing || scope.finance
+      ? '<details><summary>' +
+        tr('Filter estimates and simulations', 'Tahmin ve simülasyonları filtrele') +
+        '</summary>' +
+        Object.entries(filters)
+          .filter(([key]) => scope.finance || customerFilters.has(key))
+          .map(([id, label]) => '<p>' + link(c, path + id, tr(label[0], label[1])) + '</p>')
+          .join('') +
+        '</details>'
+      : '';
   const last = rows[24];
   return (
     '<section><h2>' +
@@ -302,6 +321,7 @@ export function review(store: Store, actor: Actor, scope: Access, f: URLSearchPa
   if (field(f, 'action') === 'resolve') {
     check(
       record.issue &&
+        assigned(store, scope.row.domain, record) &&
         record.assigned === actor.id &&
         record.followup &&
         record.followup > now &&
