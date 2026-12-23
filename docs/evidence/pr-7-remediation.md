@@ -24,4 +24,11 @@
 
 ## Verification and reversal
 
+The candidate at `9981731` passed these local checks.
+
+- `npm run check` and `npm run coverage` passed 752 tests with zero skipped. Coverage mapped 55,184 of 57,740 lines across 248 files (95.57%). The repository threshold remains 90%. The site build and all 16 site tests passed.
+- Browser checks passed 18 release pages and 125 accessibility scans. The campaign fixture includes the required revocation role. The narrow Turkish flow used keyboard issue, preview and confirmation without application scripts. The journey covered all three plans, English and Turkish, at 320 and 1,280 pixels. No participant or hosted qualification is implied.
+- [Production packaging](../../scripts/check-production.mjs) built 70 files. Isolated Docker verification accepted a populated campaign hold and rejected a malformed one. [Packaged recovery](../../infra/release/check-recovery.sh) cleared a hold, tested interruptions and restarted under restrictions. Separately, the store test ran the Python quarantine and approval functions with populated estimates, funding, a review and a settlement. It checked one ledger advance, repeat startup and rejection of the pre-approval copy. The upgrade test interrupted and retried each step from a populated v14 through v18.
+- ShellCheck, local qualification, comparison, the packaged private journey, education rehearsal and both synthetic onboarding fixtures passed. The onboarding rehearsal recorded 22 duplicates on replay and zero sends.
+
 Use the [commercial rehearsal](../runbooks/cx33-production.md#commercial-rehearsal) with synthetic fixtures. On disagreement, stop writes, preserve the independent originals and compare the current position and private withdrawals. Before new writes, return only to a verified compatible release and checkpoint. After new writes, correct forward. The release owner decides hosted readiness.
