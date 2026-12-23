@@ -518,9 +518,12 @@ export class Store {
         db.run('DELETE FROM ' + name + ' WHERE rowid IN (SELECT rowid FROM ' + name + ' WHERE created<=? LIMIT 200)', [
           now - 90 * day,
         ]);
-      db.run('DELETE FROM team_receipt WHERE rowid IN (SELECT rowid FROM team_receipt WHERE at<=? LIMIT 200)', [
-        now - 90 * day,
-      ]);
+      db.run(
+        `DELETE FROM team_receipt WHERE rowid IN (SELECT x.rowid FROM team_receipt x JOIN team_request r ON r.id=x.request
+       WHERE x.at<=? AND NOT (r.state='accepted' AND ((r.purpose='remove' AND x.action='approve')
+         OR (x.action='accept' AND x.actor=r.target))) LIMIT 200)`,
+        [now - 90 * day]
+      );
     });
   }
   cleanup() {

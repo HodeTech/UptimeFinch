@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { check, confirmAction, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
-import { period, usage } from '../subscribers/ledger.ts';
+import { acceptedUsage, period, usage } from '../subscribers/ledger.ts';
 import { seats } from '../team/authority.ts';
 import { transferVersion } from './quotes.ts';
 import type { Access } from './sponsor.ts';
@@ -88,6 +88,7 @@ function rates(c: Context) {
   };
 }
 type Rates = Record<(typeof costFields)[number], number>;
+const messageCost = (accepted: number) => Math.floor((accepted + 50) / 100);
 export function calculate(count: Counts, r: Rates) {
   // USD cents. The planning model uses USD 60/hour and USD 0.10 per thousand accepted messages.
   const lines = {
@@ -97,7 +98,7 @@ export function calculate(count: Counts, r: Rates) {
     support: r.support * 100,
     targets: r.target * count.localTargets,
     assets: Number((BigInt(count.assets) * BigInt(r.storage) + 536870912n) / 1073741824n),
-    email: Math.floor((count.accepted + 50) / 100),
+    email: messageCost(count.accepted),
   };
   const total = Object.values(lines).reduce((a, b) => a + b, 0);
   check(Number.isSafeInteger(total));
@@ -279,6 +280,19 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
       ) + '</section>';
   }
   if (!finance) return html;
+  return html + costHistory(c, store, scope, user, common, draft);
+}
+export function costHistory(
+  c: Context,
+  store: Store,
+  scope: Access,
+  user: Actor,
+  common = '',
+  draft?: URLSearchParams
+) {
+  check(scope.finance, 403);
+  const { domain } = scope.row,
+    tr = t(c);
   const before = c.req.query('costBefore') ?? '9007199254740991';
   check(/^\d{1,16}$/u.test(before) && Number.isSafeInteger(Number(before)));
   const reports = store.db.all<{ report: string; at: number; seq: number }>(
@@ -286,7 +300,8 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
     [domain, Number(before)]
   );
   const titles = rates(c);
-  html += '<section><h2>' + tr('Operating cost estimate', 'İşletim maliyeti tahmini') + '</h2>';
+  const ledger = new Map<string, number>();
+  let html = '<section><h2>' + tr('Operating cost estimate', 'İşletim maliyeti tahmini') + '</h2>';
   const totals = {
     ...titles,
     staff: tr('Staff cost', 'Personel maliyeti'),
@@ -296,6 +311,9 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
   };
   for (const [i, report] of reports.slice(0, 10).entries()) {
     const { total, lines, count: meter } = JSON.parse(report.report);
+    const accepted = ledger.get(meter.month) ?? acceptedUsage(store, domain, meter.month).accepted;
+    ledger.set(meter.month, accepted);
+    const delta = messageCost(accepted) - lines.email;
     html +=
       '<details' +
       (i === 0 ? ' open' : '') +
@@ -328,6 +346,18 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
       tr('Messages', 'İletiler') +
       ' · ' +
       money(c, lines.email) +
+      '</p><p>' +
+      tr('Accepted in ledger', 'Defterde kabul edilen') +
+      ' · ' +
+      accepted +
+      ' · ' +
+      tr('Cost adjustment', 'Maliyet farkı') +
+      ' · ' +
+      money(c, delta) +
+      ' · ' +
+      tr('Revised total', 'Güncel toplam') +
+      ' · ' +
+      money(c, total + delta) +
       '</p></details>';
   }
   if (reports.length > 10)
@@ -336,6 +366,7 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
       '/billing?domain=' + domain + '&costBefore=' + reports[9]!.seq,
       tr('Earlier estimates', 'Önceki tahminler')
     );
+  if (scope.row.retired !== null) return html + '</section>';
   return (
     html +
     (draft?.get('action') === 'cost' ? '<details open><summary>' : '<details><summary>') +

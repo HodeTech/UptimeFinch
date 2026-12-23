@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { check, confirmAction, day, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
+import { accountActive, principal } from '../accounts/sessions.ts';
 import { oneLine } from '../publication.ts';
 import { transferVersion } from './quotes.ts';
 import { type Access } from './sponsor.ts';
@@ -61,6 +62,13 @@ function records(store: Store, scope: Access, filter: string, cursor: string, id
   }
   if (filter === 'review') conditions.push(attention);
   else if (filter === 'pending') conditions.push(waiting);
+  else if (filter === 'credited') conditions.push("json_extract(e.totals,'$.credit')>0");
+  else if (filter === 'refunded') conditions.push("json_extract(e.totals,'$.refund')>0");
+  else if (filter === 'disputed')
+    conditions.push("json_extract(e.totals,'$.dispute')>json_extract(e.totals,'$.reversal')");
+  else if (filter === 'mismatch')
+    conditions.push("json_extract(e.totals,'$.settled')=1 AND json_extract(e.totals,'$.difference')<>0");
+  else if (filter === 'ending') conditions.push("json_extract(e.totals,'$.cancelled')=1");
   else if (filter !== 'all') {
     conditions.push("coalesce(e.state,'pending')=?");
     params.push(filter);
@@ -71,7 +79,7 @@ function records(store: Store, scope: Access, filter: string, cursor: string, id
  ${waiting} pending,x.digest issue,x.reason,r.seq sequence,r.note,${attention} actionable
  FROM commercial_quote q JOIN quote_acceptance a ON a.quote=q.id
  LEFT JOIN finance_entry e ON e.quote=q.id AND e.version=(SELECT max(version) FROM finance_entry l WHERE l.quote=q.id)
- LEFT JOIN finance_event v ON v.quote=e.quote AND v.version=e.version
+ LEFT JOIN finance_event v ON v.quote=e.quote AND v.version=1
  LEFT JOIN finance_assignment r ON r.seq=(SELECT max(seq) FROM finance_assignment j WHERE j.quote=q.id AND j.version=coalesce(e.version,0))
  LEFT JOIN finance_exception x ON x.digest=(SELECT i.digest FROM finance_exception i WHERE i.quote=q.id
  AND NOT EXISTS(SELECT 1 FROM finance_disposition z WHERE z.digest=i.digest) ORDER BY i.at,i.digest LIMIT 1)
@@ -87,6 +95,15 @@ export function receipt(store: Store, scope: Access, id: string) {
   check(record, 403);
   return summary(record, scope.row.domain);
 }
+function publicState(item: Statement) {
+  if (item.held) return 'held';
+  if (item.grace) return 'unpaid';
+  if (item.cancelled) return 'ending';
+  if (item.dispute > item.reversal) return 'disputed';
+  if (item.refund) return 'refunded';
+  if (item.credit) return 'credited';
+  return item.settled && item.difference === 0 ? 'balanced' : 'unconfirmed';
+}
 function summary(doc: Document, domain: string) {
   const terms = JSON.parse(doc.terms);
   const entry = doc.totals ? (JSON.parse(doc.totals) as Statement) : undefined;
@@ -100,8 +117,11 @@ function summary(doc: Document, domain: string) {
     end: doc.end,
     calculated: doc.at,
     scheduledPayment: null,
+    pending: Boolean(doc.pending),
+    status: entry ? publicState(entry) : null,
     simulation: entry
       ? {
+          waived: !!entry.waived,
           capture: entry.capture,
           refund: entry.refund,
           credit: entry.credit,
@@ -116,7 +136,17 @@ function summary(doc: Document, domain: string) {
 export function money(c: Context, cents: number) {
   return new Intl.NumberFormat(t(c)('en-US', 'tr-TR'), { currency: 'USD', style: 'currency' }).format(cents / 100);
 }
-function card(c: Context, scope: Access, user: Actor, doc: Document, now: number, draft?: URLSearchParams) {
+function assigned(store: Store, domain: string, doc: Document) {
+  if (!doc.followup || doc.followup <= store.now || !doc.assigned) return false;
+  const p = principal(store, doc.assigned);
+  const current = p && store.person(p.email);
+  return !!(
+    current?.roles.includes('finance') &&
+    current.financeDomains?.includes(domain) &&
+    accountActive(store, doc.assigned)
+  );
+}
+function card(c: Context, scope: Access, user: Actor, doc: Document, store: Store, draft?: URLSearchParams) {
   const tr = t(c),
     domain = scope.row.domain;
   const s = summary(doc, domain);
@@ -132,23 +162,7 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, now: number
     '</h3>' +
     line(tr('Acknowledged', 'Onaylandı'), new Date(doc.accepted).toISOString());
   if (item) {
-    const status = scope.finance
-      ? doc.state
-      : item.held
-        ? 'held'
-        : item.grace
-          ? 'unpaid'
-          : item.cancelled
-            ? 'ending'
-            : item.dispute > item.reversal
-              ? 'disputed'
-              : item.refund
-                ? 'refunded'
-                : item.credit
-                  ? 'credited'
-                  : item.settled && item.difference === 0
-                    ? 'balanced'
-                    : 'unconfirmed';
+    const status = scope.finance ? doc.state : s.status!;
     html +=
       line(
         tr('Simulation', 'Simülasyon'),
@@ -165,18 +179,19 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, now: number
       html +=
         line(tr('Fees', 'Masraflar'), money(c, item.fee)) +
         line(tr('Deposits', 'Aktarılan'), money(c, item.deposit)) +
+        line(tr('Settlement debits', 'Mutabakat kesintileri'), money(c, item.debit ?? 0)) +
         line(tr('Difference', 'Fark'), money(c, item.difference));
   }
   if (doc.pending) html += '<p>' + tr('Awaiting confirmation', 'Doğrulama bekleniyor') + '</p>';
   if (scope.finance && doc.actionable) {
     html += '<p>' + tr('Review required', 'İnceleme gerekiyor') + '</p>';
-    if (doc.followup) {
+    const available = !assigned(store, domain, doc);
+    if (doc.followup && !available) {
       html +=
         line(tr('Assigned to', 'Sorumlu'), doc.assigned!) +
         line(tr('Next check', 'Sonraki kontrol'), new Date(doc.followup).toISOString()) +
         line(tr('Reference', 'Referans'), doc.note!);
     }
-    const available = !doc.followup || doc.followup <= now;
     const blocked = doc.reason === 'inconsistent';
     if (doc.issue)
       html += line(
@@ -260,7 +275,7 @@ export function history(c: Context, store: Store, user: Actor, scope: Access, dr
     (rows.length
       ? rows
           .slice(0, 25)
-          .map((r) => card(c, scope, user, r, store.now, draft))
+          .map((r) => card(c, scope, user, r, store, draft))
           .join('')
       : '<p>' + tr('No matching statements.', 'Eşleşen hesap özeti yok.') + '</p>') +
     (last && rows.length > 25
@@ -298,7 +313,7 @@ export function review(store: Store, actor: Actor, scope: Access, f: URLSearchPa
     store.event(actor.id, 'finance_reviewed', record.issue);
     return;
   }
-  if (record.followup && record.followup > now) {
+  if (assigned(store, scope.row.domain, record)) {
     check(record.assigned === actor.id && record.note === note, 409);
     return;
   }
@@ -311,5 +326,9 @@ export function review(store: Store, actor: Actor, scope: Access, f: URLSearchPa
     now + day,
     note,
   ]);
-  store.event(actor.id, 'finance_assigned', record.id);
+  store.event(
+    actor.id,
+    record.followup && record.followup > now ? 'finance_reassigned' : 'finance_assigned',
+    record.id
+  );
 }

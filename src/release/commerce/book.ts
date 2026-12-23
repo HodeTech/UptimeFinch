@@ -7,6 +7,8 @@ import { transferVersion } from './quotes.ts';
 const kinds = [
   'failed',
   'capture',
+  'waive',
+  'debit',
   'credit',
   'refund',
   'fee',
@@ -63,14 +65,18 @@ function eligible(store: Store, a: Agreement) {
     !store.db.get('SELECT 1 FROM sponsorship WHERE domain=?', [a.domain])
   );
 }
+function periodMatches(store: Store, e: EventRow) {
+  const first = store.db.get<EventRow>('SELECT * FROM finance_event WHERE quote=? AND version=1', [e.quote]);
+  return !first || (first.start === e.start && first.end === e.end);
+}
 function permitted(store: Store, a: Agreement, e: EventRow, prior: Statement) {
-  if (prior.capture && !['failed', 'hold', 'capture'].includes(e.kind)) return true;
+  if ((prior.capture || prior.waived) && !['failed', 'hold', 'capture', 'waive'].includes(e.kind)) return true;
   if (!eligible(store, a)) return false;
-  if (e.kind !== 'capture') return true;
+  if (e.kind !== 'capture' && e.kind !== 'waive') return true;
   return !store.db.get(
     `SELECT 1 FROM commercial_quote q JOIN finance_entry t ON t.quote=q.id
-  JOIN finance_event f ON f.quote=t.quote AND f.version=t.version WHERE q.domain=? AND q.id<>?
-  AND json_extract(t.totals,'$.capture')>0 AND (? > 0 OR (f.start<? AND f.end>?)) LIMIT 1`,
+  JOIN finance_event f ON f.quote=t.quote AND f.version=1 WHERE q.domain=? AND q.id<>?
+  AND (json_extract(t.totals,'$.capture')>0 OR json_extract(t.totals,'$.waived')=1) AND (? > 0 OR (f.start<? AND f.end>?)) LIMIT 1`,
     [a.domain, e.quote, a.discount, e.end, e.start]
   );
 }
@@ -102,9 +108,11 @@ function valid(e: EventRow, a: Agreement) {
     e.amount <= 1_000_000_000 &&
     (e.kind === 'capture' || e.kind === 'failed'
       ? e.amount === a.total && a.total > 0
-      : e.kind === 'cancel' || e.kind === 'hold'
-        ? e.amount === 0
-        : e.amount > 0)
+      : e.kind === 'waive'
+        ? a.total === 0 && a.discount > 0 && e.amount === 0
+        : e.kind === 'cancel' || e.kind === 'hold'
+          ? e.amount === 0
+          : e.amount > 0)
   );
 }
 function same(a: EventRow, b: Fact) {
@@ -156,8 +164,7 @@ export function receive(store: Store, f: Fact) {
       (f.version === state.version + 1 && !apply(state, e))
     )
       return exception(store, f.quote, digest, 'invalid');
-    const prior = db.get<EventRow>('SELECT * FROM finance_event WHERE quote=? LIMIT 1', [f.quote]);
-    if (prior && (prior.start !== f.start || prior.end !== f.end)) return exception(store, f.quote, digest, 'period');
+    if (!periodMatches(store, e)) return exception(store, f.quote, digest, 'period');
     db.run('INSERT INTO finance_event VALUES(?,?,?,?,?,?,?,?,?)', [
       f.id,
       f.movement,
@@ -175,6 +182,8 @@ export function receive(store: Store, f: Fact) {
 }
 function blank() {
   return {
+    waived: undefined as boolean | undefined,
+    debit: undefined as number | undefined,
     version: 0,
     capture: 0,
     credit: 0,
@@ -197,29 +206,39 @@ export function statement(store: Store, quote: string) {
     'SELECT totals FROM finance_entry WHERE quote=? ORDER BY version DESC LIMIT 1',
     [quote]
   );
-  return latest ? (JSON.parse(latest.totals) as Statement) : undefined;
+  return latest ? ({ ...blank(), ...JSON.parse(latest.totals) } as Statement) : undefined;
 }
 function apply(previous: Statement, e: EventRow) {
   const s = { ...previous, version: e.version };
-  if (e.kind === 'cancel') s.cancelled = true;
-  else if (e.kind === 'failed') {
+  if (e.kind === 'cancel') {
+    s.cancelled = true;
+    s.grace = 0;
+    s.held = false;
+  } else if (e.kind === 'failed') {
     if (s.capture || s.cancelled) return;
     s.grace ||= Math.max(e.received, e.start) + 3 * day;
   } else if (e.kind === 'hold') {
     if (!s.grace || s.capture || e.received < s.grace) return;
     s.held = true;
-  } else if (e.kind === 'capture') {
-    if (s.capture || s.cancelled) return;
+  } else if (e.kind === 'capture' || e.kind === 'waive') {
+    if (s.capture || s.cancelled || s.waived) return;
+    if (e.kind === 'waive') {
+      s.waived = true;
+      s.settled = true;
+    }
     s.capture = e.amount;
     s.grace = 0;
     s.held = false;
   } else {
     if (!s.capture) return;
-    s[e.kind] += e.amount;
+    if (e.kind === 'debit') {
+      s.debit = (s.debit ?? 0) + e.amount;
+      if (s.debit > s.deposit) return;
+    } else s[e.kind] += e.amount;
     if (e.kind === 'deposit') s.settled = true;
     if (s.reversal > s.dispute || s.refund + s.credit + s.dispute - s.reversal > s.capture) return;
   }
-  s.difference = s.capture - s.refund - s.credit - s.fee - s.dispute + s.reversal - s.deposit;
+  s.difference = s.capture - s.refund - s.credit - s.fee - s.dispute + s.reversal - s.deposit + (s.debit ?? 0);
   if (s.dispute > s.reversal) s.state = 'disputed';
   else if (s.settled && s.difference !== 0) s.state = 'mismatch';
   else if (s.cancelled) s.state = 'ending';
@@ -242,8 +261,10 @@ export function reconcile(store: Store, quote: string) {
       'SELECT * FROM finance_event WHERE quote=? AND version>? ORDER BY version LIMIT 25',
       [quote, initial]
     )) {
-      if (row.version !== state.version + 1 || row.start > store.now) break;
-      const next = permitted(store, a, row, state) ? apply(state, row) : undefined;
+      if (row.version !== state.version + 1) break;
+      const matches = periodMatches(store, row);
+      if (matches && row.start > store.now) break;
+      const next = matches && permitted(store, a, row, state) ? apply(state, row) : undefined;
       if (!next) {
         exception(store, quote, sha256Hex(JSON.stringify(row)), 'inconsistent');
         break;
@@ -274,9 +295,9 @@ export function dispose(store: Store, quote: string, digest: string, assignment:
   if (issue.reason === 'inconsistent') {
     const state = statement(store, quote) ?? blank();
     const row = db.get<EventRow>('SELECT * FROM finance_event WHERE quote=? AND version=?', [quote, state.version + 1]);
-    check(row && row.start <= now && sha256Hex(JSON.stringify(row)) === digest, 409);
+    check(row && (row.start <= now || !periodMatches(store, row)) && sha256Hex(JSON.stringify(row)) === digest, 409);
     const a = agreement(db.raw, quote);
-    check(a && !(permitted(store, a, row, state) && apply(state, row)), 409);
+    check(a && !(periodMatches(store, row) && permitted(store, a, row, state) && apply(state, row)), 409);
     event = row.id;
     db.run('INSERT INTO finance_entry VALUES(?,?,?,?,?)', [
       quote,
@@ -319,17 +340,32 @@ export function validateBook(db: DatabaseSync, legacy = false) {
       const e = entry as unknown as EventRow;
       start ??= e.start;
       end ??= e.end;
-      check(valid(e, a) && e.start === start && e.end === end && e.received >= a.accepted);
+      check(valid(e, a) && e.received >= a.accepted);
       if (entry.applied === null) continue;
-      const skipped = !legacy && db.prepare('SELECT 1 FROM finance_disposition WHERE event=?').get(e.id);
+      const skipped = !legacy && db.prepare('SELECT digest FROM finance_disposition WHERE event=?').get(e.id);
+      if (skipped)
+        check(
+          skipped.digest === sha256Hex(JSON.stringify(db.prepare('SELECT * FROM finance_event WHERE id=?').get(e.id)))
+        );
+      else check(e.start === start && e.end === end);
       const next = skipped ? { ...state, version: e.version } : apply(state, e);
-      if (!state.capture && next?.capture) {
+      if (!skipped && !state.capture && !state.waived) {
+        check(
+          !db
+            .prepare(
+              `SELECT 1 FROM sponsorship WHERE domain=? AND accepted<?
+          UNION ALL SELECT 1 FROM team_transfer WHERE domain=? AND seq>? AND at<?`
+            )
+            .get(a.domain, entry.applied!, a.domain, a.ownership, entry.applied!)
+        );
+      }
+      if (!state.capture && !state.waived && (next?.capture || next?.waived)) {
         check(
           !db
             .prepare(
               `SELECT 1 FROM commercial_quote q JOIN finance_entry t ON t.quote=q.id
-         JOIN finance_event f ON f.quote=t.quote AND f.version=t.version WHERE q.domain=? AND q.id<>?
-         AND json_extract(t.totals,'$.capture')>0 AND ((?>0 AND json_extract(q.terms,'$.discount')>0) OR (f.start<? AND f.end>?))`
+         JOIN finance_event f ON f.quote=t.quote AND f.version=1 WHERE q.domain=? AND q.id<>?
+         AND (json_extract(t.totals,'$.capture')>0 OR json_extract(t.totals,'$.waived')=1) AND ((?>0 AND json_extract(q.terms,'$.discount')>0) OR (f.start<? AND f.end>?))`
             )
             .get(a.domain, e.quote, a.discount, e.end, e.start)
         );
@@ -338,7 +374,7 @@ export function validateBook(db: DatabaseSync, legacy = false) {
         next &&
           e.version === state.version + 1 &&
           Number(entry.applied) >= Math.max(start, e.received, applied) &&
-          (skipped || state.capture > 0 || Number(entry.applied) <= (a.retired ?? Infinity)) &&
+          (skipped || state.capture > 0 || state.waived || Number(entry.applied) <= (a.retired ?? Infinity)) &&
           entry.state === next.state &&
           entry.totals === JSON.stringify(next)
       );
@@ -357,10 +393,12 @@ function validateFollowup(db: DatabaseSync) {
    WHERE p.portal<>'admin' OR r.at<a.at OR r.followup<>r.at+86400000
    OR length(r.note) NOT BETWEEN 3 AND 64 OR r.note GLOB '*[^a-zA-Z0-9._-]*'
    OR (r.version<>0 AND NOT EXISTS(SELECT 1 FROM finance_entry e WHERE e.quote=r.quote AND e.version=r.version AND e.at<=r.at))
-   OR EXISTS(SELECT 1 FROM finance_assignment prior WHERE prior.quote=r.quote AND prior.version=r.version AND prior.seq<r.seq AND prior.followup>r.at)`,
+   OR EXISTS(SELECT 1 FROM finance_assignment prior WHERE prior.quote=r.quote AND prior.version=r.version AND prior.seq=(SELECT max(seq) FROM finance_assignment old WHERE old.quote=r.quote AND old.version=r.version AND old.seq<r.seq)
+    AND (prior.at>r.at OR (prior.actor=r.actor AND prior.followup>r.at)))`,
     `SELECT 1 FROM finance_disposition d JOIN finance_exception x USING(digest) JOIN finance_assignment a ON a.seq=d.assignment
    LEFT JOIN finance_event f ON f.id=d.event LEFT JOIN finance_entry e ON e.quote=f.quote AND e.version=f.version
    WHERE x.quote IS NOT a.quote OR d.at<x.at OR d.at<a.at OR d.at>=a.followup
+   OR EXISTS(SELECT 1 FROM finance_assignment newer WHERE newer.quote=a.quote AND newer.version=a.version AND newer.seq>a.seq AND newer.at<d.at)
    OR length(d.note) NOT BETWEEN 3 AND 64 OR d.note GLOB '*[^a-zA-Z0-9._-]*'
    OR (x.reason='inconsistent')<>(d.event IS NOT NULL)
    OR (d.event IS NOT NULL AND (f.quote<>x.quote OR f.version<>a.version+1 OR d.at IS NOT e.at))`,

@@ -244,6 +244,13 @@ try {
   rmSync(dir + '/control/initialize-customer-ledger');
   assert.equal((await get('writer/restricted', 'restricted.uptimefinch.com','/page/unknown')).status,403);
   assert.equal((await get('writer/restricted',management,'/page/unknown')).status,404);
+  for (const host of [management, 'admin.uptimefinch.com']) {
+    for (const path of ['/billing?domain=example.com', '/billing/statement?domain=example.com&id=sample']) {
+      const denied = await get(portal, host, path);
+      assert.equal(denied.status, 401);
+      assert.doesNotMatch(denied.text, /estimate|funding|example\.com/i);
+    }
+  }
   const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
   assert.equal(admission.status, 200);
   const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
@@ -269,6 +276,10 @@ try {
       env: { CREDENTIALS_DIRECTORY: dir + '/private', UF_DISPOSABLE: '1' },
       encoding: 'utf8',
     });
+  const commercial = new DatabaseSync(dir + '/private/platform.sqlite', { readOnly: true });
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=17").get().name, 'commercial-followup');
+  assert.equal(commercial.prepare("SELECT count(*) AS n FROM finance_event").get().n, 0);
+  commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);
   const wrong = new DatabaseSync(dir + '/private/continuity.sqlite');

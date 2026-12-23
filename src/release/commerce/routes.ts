@@ -1,5 +1,5 @@
 import { history, receipt } from './statements.ts';
-import { resources } from './resources.ts';
+import { costHistory, resources } from './resources.ts';
 import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
@@ -59,7 +59,15 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     { row, owner, finance } = scope,
     domain = row.domain;
   if (row.retired !== null)
-    return '<h2>' + esc(domain) + ' · ' + tr('Retired', 'Kapatıldı') + '</h2>' + history(c, store, user, scope, draft);
+    return (
+      '<h2>' +
+      esc(domain) +
+      ' · ' +
+      tr('Retired', 'Kapatıldı') +
+      '</h2>' +
+      costHistory(c, store, scope, user) +
+      history(c, store, user, scope, draft)
+    );
   const submit = (fields: string) => form(c, path, hidden('domain', domain) + fields, user);
   const current = active(store, domain);
   let result =

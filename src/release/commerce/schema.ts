@@ -61,6 +61,13 @@ export function validateCommerce(db: DatabaseSync) {
  OR q.expires<>q.issued+86400000 OR q.version<1 OR (q.version>1 AND NOT EXISTS(
  SELECT 1 FROM commercial_quote prior WHERE prior.domain=q.domain AND prior.version=q.version-1))
  OR json_extract(q.scope,'$[0].domain') IS NOT q.domain OR json_extract(q.scope,'$[1].lineage') IS NOT h.lineage
+ OR json_type(q.scope,'$[1].ownership') IS NOT 'integer'
+ OR (json_extract(q.scope,'$[1].ownership')<>0 AND NOT EXISTS(
+  SELECT 1 FROM team_transfer x WHERE x.domain=q.domain AND x.seq=json_extract(q.scope,'$[1].ownership') AND x.at<=q.issued))
+ OR json_extract(q.scope,'$[0].owner') IS NOT coalesce((SELECT nextOwner FROM team_transfer x
+ WHERE x.domain=q.domain AND x.seq=json_extract(q.scope,'$[1].ownership')),t.originalOwner)
+ OR EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=q.domain AND x.at<coalesce(a.at,q.issued)
+ AND x.seq>json_extract(q.scope,'$[1].ownership'))
  OR json_extract(q.scope,'$[0].plan') IS NOT json_extract(q.terms,'$.plan') OR a.at<q.issued OR a.at>=q.expires OR (v.quote IS NOT NULL AND a.quote IS NOT NULL)
  OR json_extract(q.terms,'$.currency') IS NOT 'USD' OR json_extract(q.terms,'$.quoteOnly') IS NOT 0
  OR json_extract(q.terms,'$.total') IS NOT json_extract(q.terms,'$.base')-json_extract(q.terms,'$.discount')`,

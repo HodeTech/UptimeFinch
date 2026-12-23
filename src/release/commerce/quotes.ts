@@ -34,7 +34,7 @@ function basis(store: Store, { row }: Access, issuer: string, amount?: number) {
     `
  SELECT h.lineage,coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=h.domain),0) ownership,coalesce(s.version,0) team,g.promotion,CASE WHEN p.amount IS NOT NULL AND EXISTS(
  SELECT 1 FROM commercial_quote c JOIN finance_entry e ON c.id=e.quote
- WHERE c.domain=h.domain AND json_extract(e.totals,'$.capture')>0) THEN 0 ELSE p.amount END amount FROM trial_history h
+ WHERE c.domain=h.domain AND (json_extract(e.totals,'$.capture')>0 OR json_extract(e.totals,'$.waived')=1)) THEN 0 ELSE p.amount END amount FROM trial_history h
  LEFT JOIN team_scope s USING(domain) LEFT JOIN grants g USING(domain)
  LEFT JOIN promotions p ON p.id=g.promotion AND p.kind='percent' WHERE h.domain=?`,
     [row.domain]

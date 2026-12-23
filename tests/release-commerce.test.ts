@@ -248,7 +248,7 @@ test('finance form and issued code both expire on a change in delegated authorit
   assert.equal((await other.post('/billing', f)).status, 409);
 });
 
-async function agreement(t: TestContext, discount = false) {
+async function agreement(t: TestContext, discount = 0) {
   const env = await setup(t);
   const voter = await env.signIn('management', 'customer@one.test');
   if (discount) {
@@ -258,11 +258,18 @@ async function agreement(t: TestContext, discount = false) {
       owner,
     } = env;
     db.run("UPDATE platforms SET plan='team' WHERE domain=?", [a]);
-    db.run("INSERT INTO promotions VALUES('promo','op','hash','test','percent',25,'team',NULL,?,?,1,1,1,NULL,NULL)", [
+    db.run("INSERT INTO promotions VALUES('promo','op','hash','test','percent',?,'team',NULL,?,?,1,1,1,NULL,NULL)", [
+      discount,
       now,
       now + day,
     ]);
-    db.run("INSERT INTO grants VALUES(?,'promo',?,?,4425,?)", [a, owner.principal, now, end]);
+    db.run("INSERT INTO grants VALUES(?,'promo',?,?,?,?)", [
+      a,
+      owner.principal,
+      now,
+      estimate('team', discount).total,
+      end,
+    ]);
   }
   const { store, finance, owner, other, route } = env;
   const { db, now } = store;
@@ -298,7 +305,7 @@ async function agreement(t: TestContext, discount = false) {
     id: 'event1',
     movement: 'movement1',
     kind: 'capture',
-    amount: discount ? 4425 : 5900,
+    amount: estimate('team', discount).total,
   };
   const fact = (version: number, kind: Fact['kind'], amount: number) => ({
     ...event,
@@ -371,7 +378,7 @@ function command(html: string, action: string) {
   return { domain: a, action, stamp: hidden(tag, 'stamp'), request: hidden(tag, 'request') };
 }
 test('costs separate accepted and pending messages, are immutable and never reach management', async (t) => {
-  const { store, finance, owner, route, issue, preview } = await setup(t);
+  const { store, finance, owner, route, issue, preview, advance, signIn } = await setup(t);
   const { db, now } = store;
   assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
   for (const [id, at] of [
@@ -402,6 +409,15 @@ test('costs separate accepted and pending messages, are immutable and never reac
   validateCosts(db.raw);
   assert.match(await (await finance.get(route(a))).text(), /42\.15/);
   assert.doesNotMatch(await (await owner.get(route(a))).text(), /42\.15|supplier/i);
+  advance(15 * day);
+  for (let i = 0; i < 99; i++)
+    db.run("INSERT INTO usage_entry VALUES(?,?,'2026-12',?,?,?)", ['late' + i, a, now, now, 'late' + i]);
+  db.run('UPDATE platform_term SET retired=? WHERE domain=?', [store.now, a]);
+  const staff = await signIn('admin', 'alice@one.test');
+  const html = await (await staff.get(route(a))).text();
+  assert.match(html, /42\.16/);
+  assert.doesNotMatch(html, /Record estimate/);
+  validateCosts(db.raw);
 });
 test('change requests preserve service, record last usable date and reject stale state', async (t) => {
   const { store, other, route, end } = await agreement(t);
@@ -464,7 +480,7 @@ test('future periods, disabled source and retirement never create additional ser
 });
 
 test('first month applies once across estimates and overlapping simulated captures cannot stack', async (t) => {
-  const { store, finance, other, event, route } = await agreement(t, true);
+  const { store, finance, other, event, route } = await agreement(t, 25);
   async function accept(version: number) {
     const html = await (await finance.get(route(a))).text();
     assert.equal(
@@ -614,4 +630,100 @@ test('pooled private reservation blocks a downgrade until it expires', async (t)
   advance(minute);
   assert.doesNotMatch(await (await other.get(route(a))).text(), /Review before reducing · Private pages/);
   assert.equal((await other.post('/billing', request)).status, 409);
+});
+
+test('zero total is confirmed once without recording a simulated capture', async (t) => {
+  const { store, finance, event, route } = await agreement(t, 100);
+  assert.equal(receive(store, event), 'review');
+  assert.equal(receive(store, { ...event, kind: 'waive' }), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.waived, true);
+  const page = await (await finance.get(route(a))).text();
+  assert.equal(
+    (
+      await finance.post('/billing', {
+        domain: a,
+        action: 'quote',
+        operation: hidden(page, 'operation'),
+        authority: hidden(page, 'authority'),
+        version: '1',
+      })
+    ).status,
+    303
+  );
+  assert.equal(
+    store.db.get<{ n: number }>("SELECT json_extract(terms,'$.total') n FROM commercial_quote WHERE version=2")!.n,
+    5900
+  );
+  validateBook(store.db.raw);
+  validateCommerce(store.db.raw);
+});
+test('late refund and settlement return have independent queue status', async (t) => {
+  const { store, finance, event, fact, route } = await agreement(t);
+  for (const item of [event, fact(2, 'deposit', 5900), fact(3, 'refund', 1000), fact(4, 'dispute', 100)]) {
+    assert.equal(receive(store, item), 'pending');
+    assert.equal(reconcile(store, event.quote), 1);
+  }
+  for (const status of ['refunded', 'disputed', 'mismatch']) {
+    assert.match(await (await finance.get(route(a) + '&filter=' + status)).text(), /Review required/);
+  }
+  assert.equal(receive(store, fact(5, 'debit', 5901)), 'review');
+  assert.equal(receive(store, fact(5, 'debit', 1100)), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.difference, 0);
+  validateBook(store.db.raw);
+});
+test('pre-capture cancellation clears grace, queue and hold eligibility', async (t) => {
+  const { store, other, event, fact, route } = await agreement(t);
+  receive(store, fact(1, 'failed', 5900));
+  receive(store, fact(2, 'cancel', 0));
+  assert.equal(reconcile(store, event.quote), 2);
+  const doc = (await (await other.get('/billing/statement?domain=' + a + '&id=' + event.quote)).json()) as {
+    status: string;
+    simulation: { grace: number };
+  };
+  assert.equal(doc.status, 'ending');
+  assert.equal(doc.simulation.grace, 0);
+  assert.match(await (await other.get(route(a))).text(), /Ends at expiry/);
+  assert.equal(receive(store, fact(3, 'hold', 0)), 'review');
+  validateBook(store.db.raw);
+});
+test('a late first ordinal defines the period, and a newly scoped reviewer can dispose the conflicting row', async (t) => {
+  const { store, event, fact, route, finance, staff, signIn, advance } = await agreement(t);
+  const late = { ...fact(2, 'fee', 500), start: event.end, end: event.end + 30 * day };
+  assert.equal(receive(store, late), 'pending');
+  assert.equal(receive(store, event), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  const issue = hidden(await (await finance.get(route(a))).text(), 'issue');
+  const claim = {
+    domain: a,
+    action: 'review',
+    quote: event.quote,
+    version: '1',
+    assignment: '0',
+    issue,
+    note: 'case01',
+  };
+  assert.equal((await finance.post('/billing', claim)).status, 303);
+  staff[0]!.financeDomains = [];
+  staff[1]!.financeDomains = [a];
+  staff[1]!.roles.push('finance');
+  advance(minute);
+  const rep = await signIn('admin', 'bo@two.test');
+  const take = async () => hidden(await (await rep.get(route(a))).text(), 'assignment');
+  assert.equal((await rep.post('/billing', { ...claim, assignment: await take() })).status, 303);
+  assert.equal((await rep.post('/billing', { ...claim, assignment: await take(), action: 'resolve' })).status, 303);
+  assert.equal(statement(store, event.quote)?.fee, 0);
+  assert.equal(statement(store, event.quote)?.version, 2);
+  validateBook(store.db.raw);
+});
+test('acceptance and sponsor history remain restorable after temporary command receipts expire', async (t) => {
+  const { store, advance, owner, preview, issue } = await agreement(t);
+  assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
+  advance(91 * day);
+  store.cleanup();
+  for (const validate of [validateTeam, validateTerms, validateCommerce, validateBook]) validate(store.db.raw);
+  store.db.run(`INSERT INTO commercial_quote SELECT 'bad',domain,2,issuer,issued,expires,terms,
+ json_set(scope,'$[1].ownership',42),'bad-operation' FROM commercial_quote WHERE version=1`);
+  assert.throws(() => validateCommerce(store.db.raw));
 });

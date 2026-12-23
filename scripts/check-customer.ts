@@ -88,7 +88,11 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         const target = new URL(res.headers.get('location')!, u);
         assert.equal(target.origin, u.origin);
         res = await env.apps[surface].request(target.href, {
-          headers: { cookie: app.user.token, origin: u.origin, 'x-real-ip': '192.0.2.1' },
+          headers: {
+            cookie: surface === 'admin' ? first.token : app.user.token,
+            origin: u.origin,
+            'x-real-ip': '192.0.2.1',
+          },
         });
       }
       if (res.status !== 200 && !(u.pathname === '/billing' && res.status === 201))
@@ -140,6 +144,16 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     await check('/billing', true);
     await check(plan, true);
     if (!scripts) {
+      const cost = page
+        .locator('details')
+        .filter({ has: page.locator('input[name=hosting]') })
+        .first();
+      await cost.locator('summary').first().click();
+      await cost.locator('input[name=hosting]').fill('4215');
+      await cost.locator('form summary').click();
+      await cost.locator('button[value=cost]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /42,15/);
       await page.locator('input[name=funding]').fill('Synthetic funding');
       await page.locator('button[value=issue]').click();
       await check('');
