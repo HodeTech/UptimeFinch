@@ -1,4 +1,4 @@
-import { catalogSnapshot as catalog } from '../src/domain/plans.ts';
+import { catalogSnapshot as catalog } from '../src/domain/catalog.mjs';
 export { catalog };
 
 export const languages = catalog.languages;

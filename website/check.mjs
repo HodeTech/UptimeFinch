@@ -97,8 +97,13 @@ test('One 15-day offer per platform across every plan and locale', () => {
   }
 });
 
+// Keep the standalone builds usable on Node 22 before TypeScript stripping was enabled by default.
+function buildSite(mode) {
+  execFileSync(process.execPath, ['--no-experimental-strip-types', 'build.mjs', mode], { cwd: new URL('.', import.meta.url) });
+}
+
 test('Only the local journey offers sign-in and carries plan and language to signup', () => {
-  execFileSync(process.execPath, ['build.mjs', '--journey'], { cwd: new URL('.', import.meta.url) });
+  buildSite('--journey');
   const local = name => readFileSync(new URL(`../artifacts/journey-site/${name}.html`, import.meta.url), 'utf8');
   for (const pair of pairs) {
     pair.forEach((file, lang) => {
@@ -161,7 +166,7 @@ function checkReleasePage(name, file, lang) {
 }
 
 test('Release build contains six real destinations per locale with a same-origin text form', () => {
-  execFileSync(process.execPath, ['build.mjs', '--release'], { cwd: new URL('.', import.meta.url) });
+  buildSite('--release');
   const live = pairs.filter(([name]) => !name.startsWith('setup-'));
   assert.equal(live.length, 6);
   for (const [english, turkish] of live) {
