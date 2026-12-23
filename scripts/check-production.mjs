@@ -1,3 +1,4 @@
+import { encryptText, generateTotpSecret } from '../src/lib/crypto.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -187,7 +188,10 @@ try {
   const seed = new DatabaseSync(dir + '/state/platform.sqlite');
   const now = Date.now(),
     until = now + 15 * 86400000;
-  seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test','unused',0)").run();
+  const fixtureSecret = JSON.parse(readFileSync(dir + '/private/production.json', 'utf8')).secret;
+  seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test',?,0)").run(
+    encryptText(fixtureSecret,'factor/fixture',generateTotpSecret())
+  );
   seed.prepare("INSERT INTO trial_history VALUES('packaged','example.com',?)").run(now);
   seed.prepare("INSERT INTO platforms VALUES('example.com','fixture','team',?,?)").run(until, until);
   seed
