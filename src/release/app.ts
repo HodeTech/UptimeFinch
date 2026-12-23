@@ -27,6 +27,7 @@ import { receive, inbox } from './contact.ts';
 import { account, cookie, portalRoutes, page, protect, t, url, type Store, type Actor } from './core.ts';
 import { setup } from './setup.ts';
 import { overview, workspaces } from './workspaces.ts';
+import { billingRoutes } from './commerce/routes.ts';
 import { promotions } from './promotions.ts';
 import { diagnostics } from './diagnostics.ts';
 import type { Telemetry } from './telemetry.ts';
@@ -44,6 +45,7 @@ function operations(c: Context, user: Actor, store: Store) {
   const tr = t(c);
   const routes = portalRoutes(c, user).slice(1);
   const descriptions = {
+    '/billing': tr('Free access codes and statements', 'Ücretsiz kullanım kodları ve hesap özeti'),
     '/portfolio': tr('Dates, usage and reviewed trial changes', 'Tarihler, kullanım ve deneme değişiklikleri'),
     '/retirement': tr('Review closure and withdrawal', 'Kapanışı ve erişim sonunu inceleyin'),
     '/support': tr('Assigned customer cases and response times', 'Atanan müşteri talepleri ve yanıt süreleri'),
@@ -102,6 +104,7 @@ export function portals(store: Store, metrics?: Telemetry) {
     admissionRoutes(management, admin, store);
     teamRoutes(management, admin, store);
     openingRoutes(management, store);
+    billingRoutes(management, admin, store);
     portfolioRoutes(management, admin, store);
     retirementRoutes(management, admin, store);
     supportRoutes(management, admin, store);

@@ -1,3 +1,4 @@
+import { policy } from '../../domain/plans.ts';
 import { accountActive, currentSession } from '../accounts/sessions.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
 import type { Plan } from '../../domain/plans.ts';
@@ -57,7 +58,11 @@ export function transcriptRange(total: number, after: number) {
 // Synthetic calendar v1. Keep each edition with the case even if the plan changes.
 // Business hours are weekdays 09:00–17:00 UTC with no holiday exceptions.
 export function target(at: number, calendar: Calendar, priority: Priority) {
-  const hours = { 'launch-v1': 8, 'team-v1': 4, 'scale-v1': 2 };
+  const hours = {
+    'launch-v1': policy.launch.responseHours,
+    'team-v1': policy.team.responseHours,
+    'scale-v1': policy.scale.responseHours,
+  };
   let remaining = (hours[calendar] * 60 * minute) / (priority === 'normal' ? 1 : 2);
   let cursor = at;
   while (remaining > 0) {

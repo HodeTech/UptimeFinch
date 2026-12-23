@@ -23,11 +23,16 @@ export function registerPool(store: Store, domain: string, organization: string)
 }
 
 export function validateTerms(db: DatabaseSync) {
+  const sponsored = db.prepare("SELECT 1 FROM sqlite_master WHERE name='sponsorship' AND type='table'").get();
+  const deadline = (alias: string, base: string) =>
+    sponsored
+      ? `coalesce((SELECT deadline FROM sponsorship s WHERE s.domain=${alias}.domain ORDER BY version DESC LIMIT 1),${base})`
+      : base;
   for (const sql of [
     'SELECT 1 FROM grant_attribution b LEFT JOIN grants g USING(domain) WHERE g.domain IS NULL',
     `SELECT 1 FROM platforms p LEFT JOIN platform_term t USING(domain) LEFT JOIN trial_history h USING(domain)
       LEFT JOIN grants g USING(domain) LEFT JOIN admission_workspace w USING(domain)
-      WHERE t.originT IS NOT h.started OR t.hardEnd IS NOT p.trialEnd OR p.until IS NOT coalesce(g.until,t.effectiveEnd)
+      WHERE t.originT IS NOT h.started OR t.hardEnd IS NOT p.trialEnd OR p.until IS NOT ${deadline('p', 'coalesce(g.until,t.effectiveEnd)')}
       OR t.pool='' OR (w.id IS NULL AND t.pool<>'domain/'||p.domain)
       OR (w.id IS NOT NULL AND (t.pool NOT LIKE 'org/%' OR w.owner<>p.owner OR w.lineage<>h.lineage))
       OR p.owner IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=p.domain ORDER BY seq DESC LIMIT 1),t.originalOwner)`,
@@ -40,7 +45,7 @@ export function validateTerms(db: DatabaseSync) {
         AND coalesce((SELECT max(seq) FROM team_transfer x WHERE x.domain=a.domain AND x.at<=g.at),0)
       OR (b.ownership<>0 AND NOT EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=a.domain AND x.seq=b.ownership))
       OR g.principal IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=a.domain AND x.seq=b.ownership),t.originalOwner)
-      OR a.until<>g.until OR p.id IS NULL OR p.kind NOT IN ('percent','days')
+      OR a.until<>${deadline('a', 'g.until')} OR p.id IS NULL OR p.kind NOT IN ('percent','days')
       OR g.at<p.starts OR g.at>=p.ends OR (p.plan IS NOT NULL AND p.plan<>a.plan)
       OR p.amount NOT BETWEEN 1 AND CASE p.kind WHEN 'days' THEN 365 ELSE 100 END
       OR g.until<>CASE p.kind WHEN 'days' THEN MAX(b.basis,g.at)+p.amount*86400000 ELSE b.basis END`,

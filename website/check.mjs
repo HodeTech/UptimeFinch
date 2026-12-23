@@ -169,3 +169,15 @@ test('Release build contains six real destinations per locale with a same-origin
     checkReleasePage(english, turkish, 'tr');
   }
 });
+
+test('website offers match every application limit and quote policy', async () => {
+  const {default: catalog} = await import('../src/domain/catalog.json', {with:{type:'json'}});
+  assert.equal(plans.length, Object.keys(catalog.plans).length);
+  for(const p of plans){
+    const expected=catalog.plans[p.id];
+    assert.deepEqual([p.name, p.price*100, p.pages, p.hosts, p.components, p.seats, p.targets, p.series, p.subscribers, p.emails],
+      [expected.name, expected.monthlyCents, expected.pages, expected.hostnames, expected.components, expected.staff, expected.checks, expected.series, expected.subscribers, expected.email]);
+    assert.equal(p.archive,catalog.policy[p.id].archive);
+    assert.equal(Boolean(p.startingAt),catalog.policy[p.id].quoteOnly);
+  }
+});

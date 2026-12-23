@@ -12,7 +12,7 @@ export function release(t: TestContext, operations = false) {
       name: 'Bo',
       email: 'bo@two.test',
       factor: generateTotpSecret(),
-      roles: ['support', 'integrations', 'promotions', 'review', 'operations'],
+      roles: ['support', 'integrations', 'promotions', 'revokePromotions', 'review', 'operations'],
     },
   ];
   const store = new Store(

@@ -1,3 +1,4 @@
+import { commercialSchema } from './commerce/schema.ts';
 import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
@@ -60,6 +61,7 @@ export const duties = [
   'custody',
   'terms',
   'finance',
+  'revokePromotions',
 ] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
@@ -81,6 +83,7 @@ export interface Staff {
   factor: string;
   roles: Duty[];
   monitorDomains?: string[];
+  financeDomains?: string[];
   supportDomains?: string[];
   reviewDomains?: string[];
   privacyDomains?: string[];
@@ -264,6 +267,7 @@ export const migrationsForRelease = [
     name: 'customer-lifecycle',
     sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema + enterpriseSchema,
   },
+  { version: 15, name: 'commercial-agreements', sql: commercialSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -329,6 +333,10 @@ export class Store {
             (Array.isArray(s.reviewDomains) &&
               s.reviewDomains.length <= 500 &&
               s.reviewDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
+          (s.financeDomains === undefined ||
+            (Array.isArray(s.financeDomains) &&
+              s.financeDomains.length <= 500 &&
+              s.financeDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
           (s.supportDomains === undefined ||
             (Array.isArray(s.supportDomains) &&
               s.supportDomains.length <= 500 &&
@@ -390,8 +398,11 @@ export class Store {
       withdrawBinding(this, id);
       return 1;
     });
-    this.db.raw.function('support_assignment_id', { directOnly: true }, (id, domain, category) =>
-      supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
+    this.db.raw.function(
+      'support_assignment_id',
+      { directOnly: true },
+      (id, domain, category) =>
+        supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
     );
     this.db.raw.function('writer_ms', () => this.now);
     this.db.exec(`
@@ -651,6 +662,7 @@ const portalPages = {
     '/applications',
     '/team',
     '/portfolio',
+    '/billing',
     '/support',
     '/migration',
     '/restricted',
@@ -675,6 +687,7 @@ const portalPages = {
     '/applications/workspace',
     '/team',
     '/portfolio',
+    '/billing',
     '/support',
     '/migration',
     '/restricted',

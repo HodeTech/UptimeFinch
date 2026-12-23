@@ -45,6 +45,7 @@ const path = '/portfolio';
 function summary(c: Context, row: Term, now: number, zone: string) {
   const tr = t(c);
   let state = tr('Trial', 'Deneme');
+  if (row.benefit === 'sponsor') state = tr('Sponsored', 'Sponsorlu');
   if (row.benefit === 'days') state = tr('Campaign days', 'Kampanya günleri');
   if (row.retired !== null) state = tr('Closed', 'Kapalı');
   else if (row.until <= now) state = tr('Expired', 'Süresi doldu');
@@ -228,15 +229,20 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
     ' · ' +
     (row.benefit === 'percent'
       ? tr('Discount quote', 'İndirim teklifi')
-      : row.benefit
-        ? tr('Extra service days', 'Ek hizmet günleri')
-        : '—') +
+      : row.benefit === 'sponsor'
+        ? tr('Sponsored', 'Sponsorlu')
+        : row.benefit
+          ? tr('Extra service days', 'Ek hizmet günleri')
+          : '—') +
     '</p>' +
     '<p>' +
-    tr(
-      'No paid or sponsored agreement is recorded. Payment exceptions are unavailable until billing is connected.',
-      'Kayıtlı ücretli veya sponsorlu sözleşme yok. Ödeme istisnaları faturalama bağlantısından sonra görülebilir.'
-    ) +
+    (row.retired === null && user.portal === 'management'
+      ? link(
+          c,
+          '/billing?domain=' + row.domain,
+          tr('Plans and free access codes', 'Paketler ve ücretsiz kullanım kodları')
+        )
+      : tr('No payment scheduled.', 'Planlanmış ödeme yok.')) +
     '</p></section>';
   if (audit && (manager || user.portal === 'management'))
     html +=

@@ -425,13 +425,16 @@ test('role, recipient, limits, revocation, freshness, quote and grant constraint
   assert.equal((await operator.post('/promotions', offer)).status, 401);
 });
 test('one winner for competing grants and retries, separate service credit from trial', async (t) => {
-  const { activate, confirm, issue, db, id, store } = await campaigns(t);
+  const { activate, confirm, preview, issue, db, id, store } = await campaigns(t);
   const second = await activate('status.example.org');
   const code = await issue();
-  const a = await confirm(code),
-    b = await confirm(code, second);
-  const results = await Promise.all([a(), a(), b()]);
-  assert.equal(results.filter((r) => r.status === 303).length, 1);
+  const a = await confirm(code);
+  assert.equal((await preview(code, second)).status, 422);
+  const results = await Promise.all([a(), a()]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    [303, 303]
+  );
   assert.equal(db.all('SELECT * FROM grants').length, 1);
   const winner = db.get<{ domain: string }>('SELECT domain FROM grants')!.domain;
   for (const key of [id, second]) {

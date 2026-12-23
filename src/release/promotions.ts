@@ -1,7 +1,7 @@
 import { AppError } from '../lib/errors.ts';
 import type { Hono, Context } from 'hono';
 import { randomToken, safeEqualText } from '../lib/crypto.ts';
-import { PLANS, type Plan } from '../domain/plans.ts';
+import { estimate, PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import {
   translateDraft,
@@ -74,6 +74,7 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
       'SELECT g.*,p.kind,p.amount FROM grants g JOIN promotions p ON g.promotion=p.id WHERE domain=?',
       [r.domain]
     );
+  if (store.db.get('SELECT 1 FROM sponsorship WHERE domain=?', [r.domain])) return '';
   const content = applied
     ? `<p>${date(applied.at)} · ${summary(c, applied, JSON.parse(r.settings).plan)}</p>`
     : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` +
@@ -96,6 +97,7 @@ function campaignStatus(c: Context, store: Store, p: Campaign, user: Actor) {
   const tr = t(c);
   if (p.revoked !== null) return tr('Revoked', 'İptal edildi');
   if (p.ends <= store.now) return tr('Expired', 'Süresi doldu');
+  if (!user.roles.includes('revokePromotions')) return '';
   return `<details><summary>${tr('Stop new redemptions', 'Yeni kullanımları durdur')}</summary>${form(c, '/promotions', hidden('id', p.id) + button(tr('Revoke permanently', 'Kalıcı olarak iptal et'), 'revoke', true), user)}</details>`;
 }
 function correctPromotion(c: Context, store: Store, user: Actor, f: URLSearchParams) {
@@ -182,9 +184,9 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
   admin.get('/promotions', (c) => {
     const user = account(c, store, 'admin'),
       tr = t(c);
-    check(user.roles.includes('promotions'), 403);
+    check(user.roles.includes('promotions') || user.roles.includes('revokePromotions'), 403);
     const cursor = c.req.query('after') ?? '';
-    const create = campaignForm(c, store, user);
+    const create = user.roles.includes('promotions') ? campaignForm(c, store, user) : '';
     const campaigns = db.all<Campaign & { uses: number; people: number }>(
       'SELECT p.*,count(g.domain) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN grants g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
       [cursor]
@@ -215,7 +217,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
       user = account(c, store, 'admin', f),
       action = field(f, 'action'),
       tr = t(c);
-    check(user.roles.includes('promotions'), 403);
+    check(user.roles.includes(action === 'revoke' ? 'revokePromotions' : 'promotions'), 403);
     fresh(user, store);
     store.limit('issue', user.id, 30);
     if (action === 'translate') return correctPromotion(c, store, user, f);
@@ -230,6 +232,8 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           ]).changes,
           409
         );
+        db.run('DELETE FROM promotion_hold WHERE promotion=?', [id]);
+        db.run('UPDATE continuity_anchor SET revision=revision+1');
         store.event(user.id, 'revoke', id);
       });
       return c.redirect(url(c, '/promotions'), 303);
@@ -319,8 +323,18 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     store.limit('redeem-ip', ip(c), 40);
     let verified = false;
     if (action === 'apply') {
-      const { r, role, contract } = getPage(store, id, user, field(f, 'version'));
+      const { r, role, contract } = getPage(store, id, user);
       check(role === 'owner' && contract, 403);
+      check(!store.onHold() && !store.continuity?.paused, 503);
+      if (
+        db.get(
+          `SELECT 1 FROM promotion_receipt q JOIN grants g USING(domain) WHERE q.domain=? AND q.page=?
+       AND q.version=? AND q.stamp=? AND q.preview=? AND g.principal=? AND g.promotion=?`,
+          [r.domain, id, field(f, 'version'), field(f, 'stamp'), field(f, 'at'), user.id, field(f, 'promotion')]
+        )
+      )
+        return c.redirect(url(c, '/page?id=' + id + '&tab=term'), 303);
+      check(String(r.version) === field(f, 'version'), 409);
       if (!authorized(store, r) || contract.until <= store.now) {
         verified = await verifyDomain(store, r);
         check(verified && store.config.hosts?.includes(r.host), 409);
@@ -333,6 +347,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         check(!store.onHold(), 503);
         const { role, r, contract } = getPage(store, id, user, field(f, 'version'));
         check(role === 'owner' && contract && !store.person(user.email), 403);
+        check(!db.get('SELECT 1 FROM sponsorship WHERE domain=?', [r.domain]), 409);
         const preview = action === 'preview';
         check(preview || action === 'apply');
         const p = preview
@@ -340,15 +355,28 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           : db.get<Campaign>('SELECT * FROM promotions WHERE id=?', [field(f, 'promotion')]);
         check(p);
         const at = preview ? store.now : Number(field(f, 'at'));
+        const terms = estimate(contract.plan, p.kind === 'percent' ? p.amount : 0);
         const grant: Grant = {
           at,
           kind: p.kind,
           amount: p.amount,
           until: p.kind === 'days' ? Math.max(contract.until, at) + p.amount * day : contract.until,
-          quoteCents:
-            p.kind === 'percent' ? Math.round((PLANS[contract.plan].monthlyCents * (100 - p.amount)) / 100) : null,
+          quoteCents: p.kind === 'percent' ? terms.total : null,
         };
-        const stamp = store.hash('apply', JSON.stringify([user.id, user.csrf, r.id, r.domain, p.id, grant]));
+        const stamp = store.hash(
+          'apply',
+          JSON.stringify([
+            user.id,
+            user.csrf,
+            r.id,
+            r.domain,
+            r.version,
+            contract.until,
+            { ...p, revoked: null },
+            terms,
+            grant,
+          ])
+        );
         if (!preview) {
           check(
             Number.isSafeInteger(at) &&
@@ -367,11 +395,27 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         );
         check(!db.get('SELECT 1 FROM grants WHERE domain=?', [r.domain]), 409);
         const totals = db.get<{ uses: number; people: number; mine: number }>(
-          'SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine FROM grants WHERE promotion=?',
-          [user.id, p.id]
+          `SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine
+          FROM (SELECT principal FROM grants WHERE promotion=? UNION ALL SELECT principal FROM promotion_hold
+          WHERE promotion=? AND expires>? AND domain<>?)`,
+          [user.id, p.id, p.id, store.now, r.domain]
         )!;
         check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
-        if (preview) return { r, p, grant, stamp, contract };
+        if (preview) {
+          db.run('INSERT OR REPLACE INTO promotion_hold VALUES(?,?,?,?,?)', [
+            r.domain,
+            p.id,
+            user.id,
+            stamp,
+            Math.min(at + 5 * minute, p.ends, user.issued + 10 * minute),
+          ]);
+          return { r, p, grant, stamp, contract };
+        }
+        check(
+          db.run('DELETE FROM promotion_hold WHERE domain=? AND stamp=? AND expires>?', [r.domain, stamp, store.now])
+            .changes,
+          409
+        );
         grant.at = store.now;
         if (p.kind === 'days') grant.until = Math.max(contract.until, grant.at) + p.amount * day;
         db.run('INSERT INTO grants VALUES(?,?,?,?,?,?)', [
@@ -381,6 +425,14 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           grant.at,
           grant.quoteCents,
           grant.until,
+        ]);
+        db.run('INSERT INTO promotion_receipt VALUES(?,?,?,?,?,?)', [
+          r.domain,
+          stamp,
+          id,
+          field(f, 'version'),
+          at,
+          JSON.stringify(terms),
         ]);
         // A discount records a quote only. Its ownership check cannot renew
         // proof or reopen a page during the public reading grace period.
