@@ -1,6 +1,22 @@
 # Phase 04 · Customer and support operations
 
-**22 December 2026 UTC · 23 December in Istanbul · Local engineering on `development`.** [Eight outcomes](../roadmap/phase04-customer-and-support-operations.md) were exercised with synthetic records. [PR 6](pr-6-remediation.md) is in review. Hosted acceptance is pending. Master remains at `31ce2da` for this comparison. The recorded private installation is `87787ee`. There was no change to a running service.
+**23 December 2026 UTC · Complete and merged into Master at `e1bb87d`.** [Eight engineering outcomes](../roadmap/phase04-customer-and-support-operations.md) · [ADR-18](../decisions/18-customer-operations.md) · [Next phase](../roadmap/phase05-billing-and-commercial-operations.md). Synthetic data and isolated services only.
+
+## Merge and verification
+
+[PR 6](https://github.com/HodeTech/UptimeFinch/pull/6) merged `development` at `d6776c3` into [Master at `e1bb87d`](https://github.com/HodeTech/UptimeFinch/commit/e1bb87d9387fba872472815326f886d6407e9514) at 11:05:44 UTC on 23 December 2026 (14:05:44 in Istanbul). Both commits have Git tree `971edeb480489d6421473c51ab9bbf5bc51cdda9`. All 14 review threads were resolved. This closes F04-01 through F04-08.
+
+| Revision and check | Observed result |
+| --- | --- |
+| `d6776c3` · [PR validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51302126798) | Validation and packaging passed. The [LCOV artifact](https://github.com/HodeTech/UptimeFinch/actions/runs/51302126798/artifacts/17648523153) matched its recorded digest. The full suite covered 52,361 of 54,886 mapped lines (95.40%) across 239 files. |
+| `d6776c3` · [PR analysis](https://github.com/HodeTech/UptimeFinch/runs/158480998481) | The SonarCloud quality gate passed with 135 new issues and zero security hotspots. The optional LCOV import was skipped. SonarCloud reported 0% coverage on new code. |
+| `e1bb87d` · [Master validation](https://github.com/HodeTech/UptimeFinch/actions/runs/51316670713) | All 713 tests, 18 static pages and 125 automated accessibility scans passed. The [release archive](https://github.com/HodeTech/UptimeFinch/actions/runs/51316670713/artifacts/17655968153) matched its recorded digest. Its 14,336,000-byte `production.tar` identified the merge revision and matched the [platform v14 and journal v4 fingerprints](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison). Deployment was skipped. |
+| `e1bb87d` · [Master analysis](https://github.com/HodeTech/UptimeFinch/runs/158532251667) | GitHub marked this check cancelled. SonarCloud reported a failed analysis. |
+| Local verification | Type checking, lint and coverage passed on the PR head with 713 tests and none skipped. On the merge, `npm run check:release` and `npm run check:customer` passed, including narrow screens, keyboard submission and forms without JavaScript. |
+
+After the [review follow-up](pr-6-remediation.md), `9882683` isolated rollback repairs, preserved private content on failed holds, quarantined withdrawn bindings, applied assignment eligibility before queue pagination and respected the publication pause. `d6776c3` documented the [verified upgrade path for older stores](../runbooks/cx33-production.md#existing-stores-before-helper-installation) before installing the snapshot helper.
+
+[P1-UAT](../roadmap/current.md#acceptance-register) remains blocked pending successful Master analysis, verified PR coverage import, triage of the reported issues and owner UAT. The last recorded private installation remains `87787ee`. Keep activation on hold until the release owner verifies the [required evidence](verification.md) and approves the [upgrade and recovery plan](../runbooks/cx33-production.md#customer-operations-rehearsal).
 
 ## Scope and reviews
 
@@ -51,6 +67,6 @@ The [PR 6 follow-up](pr-6-remediation.md) records subsequent corrections and che
 
 ## Unverified and reversal
 
-Keep [the owner’s mail hold](../integrations/hodemail.md), pilot invitations and existing account mail settings. No external issuer, provider, live DNS, live observation, real person, sibling project, receipt of funds or deployment was used. [PR 6 CI](https://github.com/HodeTech/UptimeFinch/actions/runs/51191750034) and SonarCloud passed at `5a4b6c8`. Check the current PR revision separately before merging. Synthetic cases cannot close hosted J01–J12 or J14. A named identity administrator, two authorized enterprise participants and Privacy must still review the use case, metadata, certificate lifecycle, independent access and revocation for R15. Global IdP logout, real staff devices, accessibility participants, staffing, holidays and commercial response terms remain unverified.
+Keep [the owner’s mail hold](../integrations/hodemail.md), pilot invitations and existing account mail settings. No external issuer, provider, live DNS, live observation, real person, sibling project, receipt of funds or deployment was used. Synthetic cases cannot close hosted J01–J12 or J14. A named identity administrator, two authorized enterprise participants and Privacy must still review the use case, metadata, certificate lifecycle, independent access and revocation for R15. Global IdP logout, real staff devices, accessibility participants, staffing, holidays and commercial response terms remain unverified.
 
 Follow [the storage rehearsal](../runbooks/cx33-production.md#customer-operations-rehearsal) for a compatible checkpoint. Preserve withdrawal, suppression, trial and retirement evidence. Hold a failed integration, revoke its authority and check an unaffected tenant and the retired host before resumption. The [next engineering item](../roadmap/phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) is catalog versioning. No payment, sponsor or public-opening decision follows from these tests.

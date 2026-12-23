@@ -4,6 +4,8 @@
 
 **Outcome.** A customer can understand what is covered, explicitly accept a price and track charges and changes. Finance can reconcile money, access and support without altering service health. Sponsored platforms remain zero-charge.
 
+**Planned · 0/5 · 23 December 2026 UTC.** [Phase 04 merged](../evidence/phase04-operations.md#merge-and-verification) at `e1bb87d`. Start with [F05-01](#f05-01--approve-and-version-the-catalog). Compare the site, application limits and quote inputs against one versioned catalog. Preserve the original trial clock and existing agreements. Pricing approval and payment collection remain separate decisions.
+
 The [release promotion flow](../../src/release/promotions.ts) grants service days or records a first-month quote. The [commercial fixtures](../../src/services/commercial.ts) and [billing simulator](../../src/journey/billing.ts) exercise scenarios separately. Integrate the following capabilities behind an adapter in the packaged application. Use [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) accepted usage and [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once)/[F04-06](phase04-customer-and-support-operations.md#f04-06--operate-the-customer-portfolio) for platform identity and original term.
 
 **Dependency split.** Start seller and provider discovery in phase 01. This phase closes on provider-independent behavior and a disabled collection path. Continue through the two sponsored pilots without a live processor. Complete external finance and sandbox acceptance at [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) after J15. No automatic conversion follows a trial, simulator result or checkout redirect.
@@ -21,7 +23,9 @@ Apply the [shared conventions](current.md#technical-conventions). Keep customer 
 | Financial ledger | Invoice, attempts, original money movement, adjustments and settlement references | Append immutable line items in original currency. Link every correction to its origin. |
 | Entitlement and meter | Scope, agreement, interval and source operation. Distinct accepted usage reference per unit. | Apply once with an outbox event. Reconcile separately from payment attempts. |
 
-**Transition.** [Restore validation](../../src/release/validate.ts) currently requires `trialEnd = started + 1,296,000,000` and `until` to match a grant or trial. Preserve that rule for legacy records. Extend the F04-03/F04-06 versioned validation for campaigns, sponsored and paid intervals with monotonic versions. Verify that a current owner and a historical beneficiary may differ after an approved transfer. Keep the original grant recipient and historical plan. Do not recalculate a past discount against the latest catalog. Update backup, restore and migration fixtures together before changing any entitlement writes.
+**Transition.** Preserve [v12 restore validation](../../src/release/validate.ts) for legacy records. It requires `trialEnd = started + 1,296,000,000` and `until` to match a grant or trial. For v13 and v14, [term validation](../../src/release/operations/terms.ts) separates the original trial ceiling from the effective deadline. Without a grant, an approved reduction to 14 days must restore with `until` at day 14. Reject a restored `until` at day 15 for that corrected term.
+
+Extend these checks for campaigns, sponsored and paid intervals with monotonic versions. Verify that a current owner and a historical beneficiary may differ after an approved transfer. Keep the original grant recipient and historical plan. Do not recalculate a past discount against the latest catalog. Update backup, restore and migration fixtures together before changing any entitlement writes.
 
 ### Commercial state transitions
 

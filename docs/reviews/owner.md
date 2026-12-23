@@ -86,7 +86,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 
 ## Phase 04 engineering delegation
 
-**23 December 2026, Istanbul · Cemil ILIK.** The Phase 04 request delegated implementation choices and synthetic review on `development`. [ADR-18](../decisions/18-customer-operations.md) records the engineering disposition under that delegation, dated 22 December UTC. The [local checks](../evidence/phase04-operations.md#observed-checks) and [PR 6 follow-up](../evidence/pr-6-remediation.md) support that limited disposition. Separate owner sign-off on the PR, commercial terms, hosted identity, deployment and opening remains outstanding. The [email hold](#email-delivery--22-december-2026) continues.
+**23 December 2026, Istanbul · Cemil ILIK.** The Phase 04 request delegated implementation choices and synthetic review on `development`. [ADR-18](../decisions/18-customer-operations.md) records the engineering disposition under that delegation, dated 22 December UTC. The [local checks](../evidence/phase04-operations.md#observed-checks) and [PR 6 follow-up](../evidence/pr-6-remediation.md) support that limited disposition. The owner merged [PR 6](../evidence/phase04-operations.md#merge-and-verification) on 23 December 2026. Commercial terms, hosted identity, deployment and public opening still require separate approval. The [email hold](#email-delivery--22-december-2026) continues.
 
 ## Production architecture planning
 

@@ -2,18 +2,18 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 22 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 23 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
-## Phase 04 · 22 December 2026
+## Phase 04 · 23 December 2026
 
-**Local engineering complete · F04-01 through F04-08 · PR 6 in review.** [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). Isolated exercises used synthetic issuers, customers and staff. The pilot and Master remain unchanged.
+**Complete and merged · F04-01 through F04-08.** [PR 6](../evidence/phase04-operations.md#merge-and-verification) merged `d6776c3` into Master at `e1bb87d`. [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). The checks used synthetic issuers, customers and staff. The last recorded private pilot revision is `87787ee`.
 
 | Tasks | Verified outcome | Implementation and two review fixes |
 | --- | --- | --- |
 | F04-01–04 | Realm-bound accounts, assisted and self-service applications, private placement, team grants and ownership transfer | `4fd60d8` → `6f64599` → `877999f` |
 | F04-05–08 | Separate Scale staff and reader SAML, deadlines, cases, history, exports and fenced retirement | `f968613` → `2208c50` → `f8a3b24` |
 
-[PR 6 follow-up](../evidence/pr-6-remediation.md) covers the current local test and package results. The initial package at `f8a3b24` passed 696 tests, `5a4b6c8` passed 698 and the follow-up passed 711. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) is the next engineering task. Keep provider work paused and R15 open.
+All 14 review threads closed. The [review fixes](../evidence/pr-6-remediation.md) and final [merge checks](../evidence/phase04-operations.md#merge-and-verification) cover interrupted activation, withdrawal, scoped queues and the legacy upgrade path. All 713 tests passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) was the next planned task at handoff. R15 and hosted acceptance remain open. The [email hold](../integrations/hodemail.md) continues.
 
 ## Phase 03 · 22 December 2026
 

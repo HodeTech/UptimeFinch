@@ -6,7 +6,11 @@
 
 ## Current review
 
-On 22 December 2026 UTC, [PR 3](pr-3-remediation.md#merge-and-verification) merged S5, S6 and Phase 01 at `d42c9f1`. [PR 4](pr-4-remediation.md#merge-and-verification) merged Phase 02 at `3352ff8`. [PR 5](phase03-publishing.md#merge-and-verification) merged Phase 03 at `31ce2da` with all 10 review threads closed. The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
+On 22 December 2026 UTC, [PR 3](pr-3-remediation.md#merge-and-verification) merged S5, S6 and Phase 01 at `d42c9f1`. [PR 4](pr-4-remediation.md#merge-and-verification) merged Phase 02 at `3352ff8`. [PR 5](phase03-publishing.md#merge-and-verification) merged Phase 03 at `31ce2da` with all 10 review threads closed.
+
+On 23 December 2026 UTC, [PR 6](phase04-operations.md#merge-and-verification) merged Phase 04 at `e1bb87d` with all 14 review threads resolved. Validation and packaging passed. The separate Master SonarCloud analysis was cancelled and deployment was skipped.
+
+The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure
 

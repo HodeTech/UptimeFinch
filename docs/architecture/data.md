@@ -108,7 +108,7 @@ The writer stores at most 80 front-page items in the 4 MiB root. It streams hist
 
 ## Release store · Phase 04
 
-**22 December 2026 UTC · [ADR-18](../decisions/18-customer-operations.md) · [Evidence](../evidence/phase04-operations.md).** The development writer appends two migrations. Earlier SQL and subscriber journal v4 remain fixed. [Offline validation](../../src/release/validate.ts) distinguishes v12, v13 and v14 before applying the matching invariants.
+**23 December 2026 UTC · [ADR-18](../decisions/18-customer-operations.md) · [Merge evidence](../evidence/phase04-operations.md#merge-and-verification).** The writer merged into Master at `e1bb87d` appends platform migrations v13 and v14. Earlier SQL and subscriber journal v4 remain fixed. [Offline validation](../../src/release/validate.ts) distinguishes v12, v13 and v14 before applying the matching invariants.
 
 | Owner and store | Unit and indexes | Retention and replay |
 | --- | --- | --- |
