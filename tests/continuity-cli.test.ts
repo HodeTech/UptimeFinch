@@ -3,7 +3,7 @@ import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { build } from 'esbuild';
@@ -57,7 +57,6 @@ test('standalone emergency bundle runs without accounts or network and exposes a
       await end;
     }
   });
-  for (let n = 0; n < 100 && !existsSync(socketPath); n++) await wait(30);
   function read(host: string, method = 'GET') {
     return new Promise<{ status: number | undefined; body: string; cache: string | undefined }>((resolve, reject) => {
       const req = request({ method, path: '/tr', socketPath, headers: { host }, agent: false }, (res) => {
@@ -68,11 +67,31 @@ test('standalone emergency bundle runs without accounts or network and exposes a
         });
         res.on('end', () => resolve({ body, status: res.statusCode, cache: res.headers['cache-control'] }));
       });
+      req.setTimeout(3000, () => req.destroy(new Error('Emergency reader timeout')));
       req.on('error', reject);
       req.end();
     });
   }
-  const result = await read(scope.host);
+  // bind creates the path before listen accepts connections. Wait for an HTTP response on both launches.
+  async function firstResponse() {
+    const deadline = performance.now() + 5000;
+    for (;;) {
+      try {
+        return await read(scope.host);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (
+          server.exitCode !== null ||
+          server.signalCode !== null ||
+          performance.now() >= deadline ||
+          (code !== 'ENOENT' && code !== 'ECONNREFUSED')
+        )
+          throw error;
+        await wait(25);
+      }
+    }
+  }
+  const result = await firstResponse();
   assert.equal(result.status, 200);
   assert.match(result.cache!, /no-store/);
   assert.match(result.body, /Gecikme/);
@@ -84,8 +103,7 @@ test('standalone emergency bundle runs without accounts or network and exposes a
   // Only the supervisor removes the previous socket, after confirming exit.
   rmSync(socketPath, { force: true });
   server = launch();
-  for (let n = 0; n < 100 && !existsSync(socketPath); n++) await wait(30);
-  assert.equal((await read(scope.host)).status, 200);
+  assert.equal((await firstResponse()).status, 200);
   rmSync(cfg + '.witness');
   assert.equal((await read(scope.host)).status, 503);
 });

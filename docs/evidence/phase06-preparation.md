@@ -28,6 +28,8 @@ Clean local engineering revision `adc4c42478ab71218553b7ee8d5ffb7fdf53e750`, Nod
 - `npm run build:emergency` and the [isolated CLI test](../../tests/continuity-cli.test.ts) covered two signatures, origin denial, read-only socket, restart and missing receipts. [Lifecycle tests](../../tests/continuity-bulletin.test.ts) covered exact replacement, rejection, expiry, withdrawal, return, stale copies and recovery across multiple revisions.
 - Local qualification, paired onboarding and education rehearsals passed. The two-sponsor fixture returned 22 stored receipts, 22 duplicates and zero sends. Two synthetic observer lanes each overlapped 20 starts and all 40 observations drained. The generated templates have 12 readback rows and 95 acceptance observations. Empty acceptance input gave exit 2 with 19 held decisions. R14–R16 remain separate.
 
+A post-documentation run at `475bee5` exposed one test startup race. The socket path appeared before the emergency reader accepted connections. The CLI test now waits for a real HTTP response on both launches and fails immediately on unexpected errors. Ten consecutive focused runs passed. Production code was unchanged. An additional isolated Prometheus exercise distinguished a deliberate shared hold from an unexpected pilot pause and checked the backup and verification alarm boundaries.
+
 ### Workload
 
 Six probes in two regions plus ten streams give 22 observations per minute, 31,680 per day and 950,400 per 30 days. [Matched workload](../../scripts/comparison/workload.ts) SHA-256 `cb4cb6f45b50b03f04726d6c270c15bf36e15a59ff59e7df270446fcda744a16`. One local run of `npm run compare:local` under concurrent local validation. Values in milliseconds, nearest rank. All three recovered 161 editions.
