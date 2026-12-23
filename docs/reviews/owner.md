@@ -86,7 +86,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 
 ## Phase 04 engineering delegation
 
-**23 December 2026, Istanbul · Cemil ILIK.** The Phase 04 request delegated implementation choices and synthetic review on `development`. [ADR-18](../decisions/18-customer-operations.md) records the engineering disposition under that delegation, dated 22 December UTC. The [local checks](../evidence/phase04-operations.md#observed-checks) and [PR 6 follow-up](../evidence/pr-6-remediation.md) support that limited disposition. Separate owner sign-off on the PR, commercial terms, hosted identity, deployment and opening remains outstanding. The [email hold](#email-delivery--22-december-2026) continues.
+**23 December 2026, Istanbul · Cemil ILIK.** The Phase 04 request delegated implementation choices and synthetic review on `development`. [ADR-18](../decisions/18-customer-operations.md) records the engineering disposition under that delegation, dated 22 December UTC. The [local checks](../evidence/phase04-operations.md#observed-checks) and [PR 6 follow-up](../evidence/pr-6-remediation.md) support that limited disposition. The owner merged [PR 6](../evidence/phase04-operations.md#merge-and-verification) on 23 December 2026. Commercial terms, hosted identity, deployment and public opening still require separate approval. The [email hold](#email-delivery--22-december-2026) continues.
 
 ## Production architecture planning
 
@@ -97,3 +97,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 ## Production engineering implementation
 
 **Owner direction · 2026-12-21.** The follow-up request authorizes A1–A5 implementation on `development` with delegated engineering choices and two fresh review rounds per step. The owner asked whether the existing CX33 can cover test workloads. The [staging plan](../runbooks/shared-journey.md) makes reuse conditional on host eligibility, measured headroom and co-tenant impact. No additional machine was purchased. No change to hosted services, provider selection, production data, live sends, charging or public release follows from the [local results](../evidence/production-evidence.md).
+
+## Phase 05 without payment
+
+**23 December 2026 · Cemil ILIK.** Implement [Phase 05](../roadmap/phase05-billing-and-commercial-operations.md) on `development` without taking payment or connecting a payment provider. HodeTech products including Relavium and LearnStack can enter a private coupon for free service. [ADR-19](../decisions/19-zero-charge-agreements.md) records the local implementation boundary. Live grants, rollout and email delivery remain separate.

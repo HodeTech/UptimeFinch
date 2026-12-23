@@ -7,7 +7,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import type { Context, Hono } from 'hono';
 import qrcode from 'qrcode-generator';
 import { randomToken, sha256Hex, generateTotpSecret, totpStep, safeEqualText } from '../lib/crypto.ts';
-import { PLANS, type Plan } from '../domain/plans.ts';
+import { trialDays,PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml } from '../web/html.ts';
 import {
   account,
@@ -88,7 +88,7 @@ export function chooser(c: Context) {
       );
   return `<p class="lead">${capacity}</p>
   <div class="plan-picker"><div class="offers">${options.join('')}</div>
-  <aside class="plan-note"><strong>${tr('15 days free', '15 gün ücretsiz')}</strong>
+  <aside class="plan-note"><strong>${tr(`${trialDays} days free`, `${trialDays} gün ücretsiz`)}</strong>
   <p>${c.get('qualifyingAccounts') ? tr('Your trial starts when your private workspace is ready.', 'Denemeniz özel çalışma alanınız hazır olduğunda başlar.') : tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
   <hr><p>${c.get('qualifyingAccounts') ? tr('Use a test email for this exercise.', 'Bu çalışma için bir test adresi kullanın.') : tr('Use your invited work email to register.', 'Kayıtta davet aldığınız iş adresini kullanın.')}</p>
   </aside></div>`;

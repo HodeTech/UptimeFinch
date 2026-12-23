@@ -30,6 +30,7 @@ async function setup(t: TestContext) {
   const { store, staff, signIn } = env;
   const { db, now } = store;
   staff[0]!.roles.push('support', 'finance');
+  staff[0]!.financeDomains=[domain];
   for (const s of staff) s.supportDomains = [domain];
   const customer = await signIn('management', inquiry.email);
   const other = await signIn('management', 'other@one.test');
@@ -501,4 +502,23 @@ test('Support closure and transcript stay available after commercial expiry but 
   db.run('UPDATE platform_term SET retired=? WHERE domain=?', [store.now, domain]);
   assert.equal(db.get('SELECT 1 FROM support_export'), undefined);
   assert.equal((await author.get('/support?id=' + id)).status, 403);
+});
+
+test('billing cases need both support and finance scope before filtering and readback', async (t) => {
+  const { open, db, staff, signIn, advance, send } = await setup(t);
+  const id = await open();
+  const email = staff[0]!.email;
+  staff[0]!.financeDomains = ['second.example.org'];
+  advance(minute);
+  const limited = await signIn('admin', email);
+  assert.match(await (await limited.get('/support')).text(), new RegExp(id, 'u'));
+  db.run("UPDATE support_case SET category='billing' WHERE id=?", [id]);
+  assert.ok(!(await (await limited.get('/support')).text()).includes(id));
+  assert.equal((await limited.get('/support?id=' + id)).status, 403);
+  staff[0]!.financeDomains = [domain];
+  advance(minute);
+  const authorized = await signIn('admin', email);
+  assert.ok((await (await authorized.get('/support')).text()).includes(id));
+  assert.equal((await send(authorized, 'claim', { id, version: '1', purpose: 'billing' })).status, 303);
+  assert.equal((await authorized.get('/support?id=' + id)).status, 200);
 });

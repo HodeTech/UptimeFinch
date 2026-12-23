@@ -233,7 +233,6 @@ export function evaluateOne(store: Store): string {
       );
       if (!cursor) return 'idle';
       const { page, binding } = cursor;
-      const gap = renewalGap(store, page);
       let project = false;
       let observed = false;
       let sleep = false;
@@ -243,7 +242,8 @@ export function evaluateOne(store: Store): string {
         if (!due && !late) break;
         const slot: number = due && (!late || count % 2 === 0) ? cursor.nextSlot : late!.slot;
         if (slot === cursor.nextSlot) {
-          const inactive = gap && slot >= gap.start && slot < gap.end;
+          const gap = renewalGap(store, page, slot);
+          const inactive = !!gap;
           const active = inactive ? [] : registrations(store, page, binding, slot, true);
           project = advance(store, cursor, { page, binding, slot }, active) || project;
           observed = true;

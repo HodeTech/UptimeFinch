@@ -97,8 +97,13 @@ test('One 15-day offer per platform across every plan and locale', () => {
   }
 });
 
+// Keep the standalone builds usable on Node 22 before TypeScript stripping was enabled by default.
+function buildSite(mode) {
+  execFileSync(process.execPath, ['--no-experimental-strip-types', 'build.mjs', mode], { cwd: new URL('.', import.meta.url) });
+}
+
 test('Only the local journey offers sign-in and carries plan and language to signup', () => {
-  execFileSync(process.execPath, ['build.mjs', '--journey'], { cwd: new URL('.', import.meta.url) });
+  buildSite('--journey');
   const local = name => readFileSync(new URL(`../artifacts/journey-site/${name}.html`, import.meta.url), 'utf8');
   for (const pair of pairs) {
     pair.forEach((file, lang) => {
@@ -161,11 +166,30 @@ function checkReleasePage(name, file, lang) {
 }
 
 test('Release build contains six real destinations per locale with a same-origin text form', () => {
-  execFileSync(process.execPath, ['build.mjs', '--release'], { cwd: new URL('.', import.meta.url) });
+  buildSite('--release');
   const live = pairs.filter(([name]) => !name.startsWith('setup-'));
   assert.equal(live.length, 6);
   for (const [english, turkish] of live) {
     checkReleasePage(english, english, 'en');
     checkReleasePage(english, turkish, 'tr');
+  }
+});
+
+test('website offers match every application limit and quote policy', async () => {
+  const {default: catalog} = await import('../src/domain/catalog.json', {with:{type:'json'}});
+  const site=await import('./offers.mjs');
+  assert.deepEqual(site.languages,catalog.languages);
+  assert.equal(trialDays,catalog.trialDays);
+  assert.equal(site.catalog.revision,catalog.revision);
+  assert.equal(site.catalog.currency,'USD');
+  assert.equal(site.catalog.precision,2);
+  assert.equal(plans.length, Object.keys(catalog.plans).length);
+  for(const p of plans){
+    const expected=catalog.plans[p.id];
+    assert.deepEqual([p.name, p.price*100, p.pages, p.hosts, p.components, p.seats, p.targets, p.series, p.subscribers, p.emails],
+      [expected.name, expected.monthlyCents, expected.pages, expected.hostnames, expected.components, expected.staff, expected.checks, expected.series, expected.subscribers, expected.email]);
+    assert.equal(site.catalog.policy[p.id].responseHours,catalog.policy[p.id].responseHours);
+    assert.equal(p.archive,catalog.policy[p.id].archive);
+    assert.equal(Boolean(p.startingAt),catalog.policy[p.id].quoteOnly);
   }
 });

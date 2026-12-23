@@ -1,3 +1,4 @@
+import { policy } from '../../domain/plans.ts';
 import { accountActive, currentSession } from '../accounts/sessions.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
 import type { Plan } from '../../domain/plans.ts';
@@ -57,7 +58,11 @@ export function transcriptRange(total: number, after: number) {
 // Synthetic calendar v1. Keep each edition with the case even if the plan changes.
 // Business hours are weekdays 09:00–17:00 UTC with no holiday exceptions.
 export function target(at: number, calendar: Calendar, priority: Priority) {
-  const hours = { 'launch-v1': 8, 'team-v1': 4, 'scale-v1': 2 };
+  const hours = {
+    'launch-v1': policy.launch.responseHours,
+    'team-v1': policy.team.responseHours,
+    'scale-v1': policy.scale.responseHours,
+  };
   let remaining = (hours[calendar] * 60 * minute) / (priority === 'normal' ? 1 : 2);
   let cursor = at;
   while (remaining > 0) {
@@ -100,7 +105,7 @@ export function staffAccess(store: Store, email: string, domain: string, categor
   return (
     !!s?.roles.includes('support') &&
     !!s.supportDomains?.includes(domain) &&
-    (category !== 'billing' || s.roles.includes('finance')) &&
+    (category !== 'billing' || (s.roles.includes('finance') && !!s.financeDomains?.includes(domain))) &&
     (category !== 'privacy' || (s.roles.includes('privacy') && !!s.privacyDomains?.includes(domain)))
   );
 }
@@ -191,15 +196,15 @@ export function list(store: Store, user: Actor, f: Filter) {
   check(!f.reference || /^[\w-]{1,24}$/u.test(f.reference));
   check(!f.state || f.state === 'overdue' || (staff && f.state === 'escalated') || states.includes(f.state as State));
   const filter = staff
-    ? `c.domain IN (SELECT value FROM json_each(?)) AND (c.category<>'billing' OR ?)
+    ? `c.domain IN (SELECT value FROM json_each(?)) AND (c.category<>'billing' OR c.domain IN (SELECT value FROM json_each(?)))
    AND (c.category<>'privacy' OR c.domain IN (SELECT value FROM json_each(?)))`
     : `c.customer=? AND ((c.category NOT IN('privacy','billing') AND p.owner=c.customer)
    OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=c.domain AND g.principal=c.customer
     AND (g.page='' OR g.page=c.page) AND (c.category NOT IN('privacy','billing') OR g.role=c.category)))`;
-  const params = staff
+  const params: (string|number)[] = staff
     ? [
         JSON.stringify(person?.supportDomains ?? []),
-        Number(!!person?.roles.includes('finance')),
+        JSON.stringify(person?.roles.includes('finance') ? (person.financeDomains ?? []) : []),
         JSON.stringify(person?.roles.includes('privacy') ? (person.privacyDomains ?? []) : []),
       ]
     : [user.id];

@@ -38,7 +38,9 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity")]
+    if mapping and len(migrations) >= 12:
+        raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
@@ -67,6 +69,14 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 18:
+        required.update({"finance_authority", "commercial_restore", "commercial_baseline"})
+    if len(migrations) >= 17:
+        required.update({"finance_alias", "finance_assignment", "finance_disposition", "request_basis", "cost_revision"})
+    if len(migrations) >= 16:
+        required.update({"finance_event", "finance_entry", "finance_exception", "finance_review", "term_request", "cost_record"})
+    if len(migrations) >= 15:
+        required.update({"commercial_quote", "quote_acceptance", "quote_void", "sponsor_offer", "sponsorship", "sponsor_stop", "promotion_hold", "promotion_receipt"})
     if len(migrations) >= 14:
         required.update({"account_saml", "term_proposal", "term_decision", "term_notice", "term_reminder", "exit_request",
                          "exit_receipt", "continuity_anchor", "restricted_binding", "restricted_grant",
@@ -91,6 +101,7 @@ def verify_schema(dest):
 def snapshot_custody(file):
     if file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o077:
         raise ValueError("Missing or unsafe independent store")
+    pathlib.Path(file.name).touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(file.as_uri() + "?mode=rw", uri=True)) as db, \
             closing(sqlite3.connect(file.name)) as dest:
         db.execute('PRAGMA query_only=ON')

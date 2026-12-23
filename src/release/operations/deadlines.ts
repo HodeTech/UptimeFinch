@@ -16,9 +16,9 @@ export interface Term {
   version: number;
   retired: number | null;
   pool: string;
-  benefit: 'days' | 'percent' | null;
+  benefit: 'sponsor' | 'days' | 'percent' | null;
 }
-export const selection = `SELECT t.*,p.owner,p.plan,p.until,b.kind benefit FROM platforms p JOIN platform_term t USING(domain)
+export const selection = `SELECT t.*,p.owner,p.plan,p.until,CASE WHEN EXISTS(SELECT 1 FROM sponsorship sp WHERE sp.domain=p.domain) THEN 'sponsor' ELSE b.kind END benefit FROM platforms p JOIN platform_term t USING(domain)
   LEFT JOIN grants g USING(domain) LEFT JOIN promotions b ON b.id=g.promotion`;
 export function term(store: Store, domain: string) {
   const item = store.db.get<Term>(selection + ' WHERE p.domain=?', [domain]);
@@ -144,7 +144,8 @@ export function reminders(store: Store, domain: string) {
   const { db } = store;
   const row = term(store, domain);
   db.run('DELETE FROM term_reminder WHERE domain=?', [domain]);
-  if (row.benefit === 'days' || row.retired !== null || row.effectiveEnd <= store.now) return;
+  if (row.benefit === 'days' || row.benefit === 'sponsor' || row.retired !== null || row.effectiveEnd <= store.now)
+    return;
   for (const days of [7, 3, 1]) {
     const due = row.effectiveEnd - days * day;
     db.run(
@@ -174,6 +175,7 @@ export function reminderWork(store: Store) {
     if (
       row.retired !== null ||
       row.benefit === 'days' ||
+      row.benefit === 'sponsor' ||
       row.version !== job.version ||
       left <= previous * day ||
       left > job.milestone * day ||

@@ -98,6 +98,25 @@ export class Continuity {
       check(local ? local.stamp === this.stamp : initialize && row.revision === 0, 503);
       if (!local) store.db.run('INSERT INTO continuity_anchor(id,stamp) VALUES(1,?)', [this.stamp]);
       this.recoverRollback();
+      // An offline approval cannot write the live ledger. Consume the reviewed
+      // digest once under the normal commit fence, before serving any request.
+      const approval = store.db.get<{ entity: string }>(
+        `SELECT entity FROM events WHERE action='restore-approved' AND actor='operator' ORDER BY seq DESC LIMIT 1`
+      );
+      if (approval && !store.db.get('SELECT 1 FROM commercial_restore WHERE digest=?', [approval.entity])) {
+        check(/^[a-f0-9]{64}$/u.test(approval.entity), 503);
+        store.db.beforeCommit = () => this.checkpoint();
+        try {
+          store.db.transaction(() =>
+            store.db.run('INSERT INTO commercial_restore SELECT ?,coalesce(max(seq),0),? FROM finance_assignment', [
+              approval.entity,
+              store.now,
+            ])
+          );
+        } finally {
+          store.db.beforeCommit = undefined;
+        }
+      }
       this.reconcile();
       this.db.transaction(() => {
         for (const staff of store.config.staff) {

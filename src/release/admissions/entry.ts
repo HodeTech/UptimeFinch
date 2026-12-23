@@ -1,11 +1,16 @@
 import { staffDomain } from '../accounts/enterprise.ts';
 import { randomBytes } from 'node:crypto';
-import { PLANS, type Plan } from '../../domain/plans.ts';
+import { catalogSnapshot, type Plan } from '../../domain/plans.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { check, day, email, minute, type Store, type Actor } from '../core.ts';
 import { template } from './proposal.ts';
 
-export const offerRevision = sha256Hex(JSON.stringify(PLANS));
+export const offerRevision = sha256Hex(JSON.stringify(catalogSnapshot));
+// Only the original revision may recheck a pilot submission using the old projection.
+export const pilotOffer =
+  offerRevision === 'd158b88b7e7c2253eed686452e306b43a0cf652606fe673fb5eecdaae4ed21a9'
+    ? '74848b50fb831359cbedcc755d4dbd349fffe5f9574007ba6318d8713f71a95f'
+    : undefined;
 export const termsRevision = 'pilot-2026-12';
 export type Locale = 'en' | 'tr';
 export interface Application {

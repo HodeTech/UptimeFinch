@@ -1,6 +1,6 @@
 # Phase 04 review follow-up
 
-**23 December 2026, Istanbul · [PR 6](https://github.com/HodeTech/UptimeFinch/pull/6).** The two reviews used different numbering. The first uses P1 and P2, the second uses H and M. The comparison starts at `5a4b6c8` and covers local code through `02d50ec` on `development`. See [initial results](phase04-operations.md), [decision scope](../decisions/18-customer-operations.md) and the [recovery procedure](../runbooks/cx33-production.md#customer-checkpoint-and-reconciliation).
+**23 December 2026, Istanbul · [PR 6](https://github.com/HodeTech/UptimeFinch/pull/6).** The two reviews used different numbering. The first uses P1 and P2, the second uses H and M. The comparison starts at `5a4b6c8` and covers local code through `02d50ec` on `development`. The [merge record](phase04-operations.md#merge-and-verification) covers the subsequent corrections and final 713-test run. See [initial results](phase04-operations.md), [decision scope](../decisions/18-customer-operations.md) and the [recovery procedure](../runbooks/cx33-production.md#customer-checkpoint-and-reconciliation).
 
 ## Decisions and regression evidence
 

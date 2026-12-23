@@ -1,3 +1,6 @@
+import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
+import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
+import { commercialSchema } from './commerce/schema.ts';
 import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
@@ -60,6 +63,7 @@ export const duties = [
   'custody',
   'terms',
   'finance',
+  'revokePromotions',
 ] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
@@ -81,6 +85,7 @@ export interface Staff {
   factor: string;
   roles: Duty[];
   monitorDomains?: string[];
+  financeDomains?: string[];
   supportDomains?: string[];
   reviewDomains?: string[];
   privacyDomains?: string[];
@@ -264,6 +269,10 @@ export const migrationsForRelease = [
     name: 'customer-lifecycle',
     sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema + enterpriseSchema,
   },
+  { version: 15, name: 'commercial-agreements', sql: commercialSchema },
+  { version: 16, name: 'commercial-statements', sql: financeSchema },
+  { version: 17, name: 'commercial-followup', sql: followupSchema },
+  { version: 18, name: 'commercial-integrity', sql: integritySchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -329,6 +338,18 @@ export class Store {
             (Array.isArray(s.reviewDomains) &&
               s.reviewDomains.length <= 500 &&
               s.reviewDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
+          (s.roles.includes('finance')
+            ? Array.isArray(s.financeDomains) &&
+              s.financeDomains.length > 0 &&
+              s.financeDomains.length <= 500 &&
+              new Set(s.financeDomains).size === s.financeDomains.length &&
+              s.financeDomains.every(
+                (x) =>
+                  typeof x === 'string' &&
+                  x.length <= 238 &&
+                  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(x)
+              )
+            : s.financeDomains === undefined) &&
           (s.supportDomains === undefined ||
             (Array.isArray(s.supportDomains) &&
               s.supportDomains.length <= 500 &&
@@ -362,6 +383,13 @@ export class Store {
           503
         );
         checkSchema(db, expected.slice(0, existing.length));
+        validateIdentifiers(db.raw, existing.length);
+        if (existing.length >= 16)
+          check(
+            !db.get(`SELECT 1 FROM finance_entry WHERE NOT json_valid(totals) OR json_extract(totals,'$.state') IS NOT state
+         OR json_extract(totals,'$.version') IS NOT version OR state NOT IN('pending','disputed','mismatch','ending','held','unpaid','refunded','credited','balanced','unconfirmed') LIMIT 1`),
+            503
+          );
         if (existing.length < 4) {
           const { ambiguous, unmatched } = auditLegacy(db);
           check(!ambiguous && !unmatched, 503);
@@ -390,8 +418,11 @@ export class Store {
       withdrawBinding(this, id);
       return 1;
     });
-    this.db.raw.function('support_assignment_id', { directOnly: true }, (id, domain, category) =>
-      supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
+    this.db.raw.function(
+      'support_assignment_id',
+      { directOnly: true },
+      (id, domain, category) =>
+        supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
     );
     this.db.raw.function('writer_ms', () => this.now);
     this.db.exec(`
@@ -504,9 +535,12 @@ export class Store {
         db.run('DELETE FROM ' + name + ' WHERE rowid IN (SELECT rowid FROM ' + name + ' WHERE created<=? LIMIT 200)', [
           now - 90 * day,
         ]);
-      db.run('DELETE FROM team_receipt WHERE rowid IN (SELECT rowid FROM team_receipt WHERE at<=? LIMIT 200)', [
-        now - 90 * day,
-      ]);
+      db.run(
+        `DELETE FROM team_receipt WHERE rowid IN (SELECT x.rowid FROM team_receipt x JOIN team_request r ON r.id=x.request
+       WHERE x.at<=? AND NOT (r.state='accepted' AND ((r.purpose='remove' AND x.action='approve')
+         OR (x.action='accept' AND x.actor=r.target))) LIMIT 200)`,
+        [now - 90 * day]
+      );
     });
   }
   cleanup() {
@@ -522,6 +556,10 @@ export class Store {
     this.db.run('DELETE FROM template_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM brand_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run('DELETE FROM locale_receipt WHERE at<?', [this.now - 90 * day]);
+    this.db.run(
+      'DELETE FROM promotion_hold WHERE rowid IN (SELECT rowid FROM promotion_hold WHERE expires<=? LIMIT 200)',
+      [this.now]
+    );
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
@@ -651,6 +689,7 @@ const portalPages = {
     '/applications',
     '/team',
     '/portfolio',
+    '/billing',
     '/support',
     '/migration',
     '/restricted',
@@ -675,6 +714,7 @@ const portalPages = {
     '/applications/workspace',
     '/team',
     '/portfolio',
+    '/billing',
     '/support',
     '/migration',
     '/restricted',
@@ -820,6 +860,7 @@ export function protect(app: Hono, surface: Surface, federation = false) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
+    if (code === 429 && c.req.path === '/billing') c.header('Retry-After', '900');
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {

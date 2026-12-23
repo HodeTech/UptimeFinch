@@ -4,6 +4,9 @@ import { validateDecisions } from './operations/deadlines.ts';
 import { validateSupport } from './support/schema.ts';
 import { validateRestricted } from './restricted/schema.ts';
 import { validateMigration } from './migration/schema.ts';
+import { validateCosts } from './commerce/resources.ts';
+import { validateBook } from './commerce/book.ts';
+import { validateCommerce } from './commerce/schema.ts';
 import { validateTerms } from './operations/terms.ts';
 import { validateTeam } from './team/schema.ts';
 import { validateAccounts } from './accounts/schema.ts';
@@ -105,13 +108,20 @@ try {
   const revision = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version;
   const legacy = revision === 12;
   const older = legacy || revision === 13;
-  const migrations = older ? migrationsForRelease.slice(0, Number(revision)) : migrationsForRelease;
+  check(typeof revision === 'number' && revision >= 12 && revision <= migrationsForRelease.length);
+  const prefix = revision < migrationsForRelease.length;
+  const migrations = prefix ? migrationsForRelease.slice(0, Number(revision)) : migrationsForRelease;
   verifyMigrations(db, migrations, true);
-  const reference = older ? new Database(':memory:', migrations, Date.now) : key.db;
+  const reference = prefix ? new Database(':memory:', migrations, Date.now) : key.db;
   try {
     check(JSON.stringify(db.prepare(releaseSchema).all()) === JSON.stringify(reference.all(releaseSchema)));
   } finally {
-    if (older) reference.close();
+    if (prefix) reference.close();
+  }
+  if (revision >= 15) validateCommerce(db);
+  if (revision >= 16) {
+    validateBook(db, revision === 16);
+    validateCosts(db);
   }
   if (!older) {
     validateCustody(db);

@@ -29,7 +29,7 @@ export function setupPreview(t, urls, plan) {
       <p>${t(`${pages} status page${pages === 1 ? '' : 's'} · ${components} services per page · ${seats} seats`,
         `${pages} durum sayfası · Sayfa başına ${components} hizmet · ${seats} ekip üyesi`)}</p>
       <strong>${t(`${trialDays} days free`, `${trialDays} gün ücretsiz deneme`)}</strong>
-      <p>${t('Once per customer and platform, starting when the approved workspace is ready. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanı hazır olduğunda başlar. Otomatik ödeme alınmaz.')}</p>
+      <p>${urls.signup ? t('Once per customer and platform, starting when the approved workspace is ready. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, onaylanan çalışma alanı hazır olduğunda başlar. Otomatik ödeme alınmaz.') : t('One pilot trial per platform, starting at approval. No automatic charge.', 'Pilot denemesi her platform için bir kez, onay anında başlar. Otomatik ödeme alınmaz.')}</p>
       <a class="button" href="${urls.signup ? urls.signup(id) : urls.contact + '?plan=' + id}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : icon('mail') + t('Ask about a pilot', 'Pilot kullanım için yazın')}</a>
       <a class="more" href="${urls.pricing}#${id}">${t('Compare plans', 'Paketleri karşılaştır')}</a>
     </aside>

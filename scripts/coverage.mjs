@@ -25,21 +25,22 @@ try {
     .filter((n) => n.endsWith('.json'))
     .map((name) => {
       const data = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
-      const result = data.result.filter((s) => s.url.startsWith(prefix) && s.url.endsWith('.ts'));
+      const result = data.result.filter((s) => s.url.startsWith(prefix) && /\.(?:ts|mjs)$/u.test(s.url));
       for (const s of result) if (data['source-map-cache']?.[s.url]) maps.set(s.url, data['source-map-cache'][s.url]);
       return { result };
     });
   const records = [];
   for (const { url, functions } of mergeProcessCovs(runs).result) {
     const map = maps.get(url);
-    if (!map?.data) throw new Error('Missing source map for ' + url);
     const file = fileURLToPath(url);
-    const source = map.lineLengths.map((n) => 'x'.repeat(n)).join('\n');
-    const converter = convert(file, 0, {
-      source,
-      sourceMap: { sourcemap: map.data },
-      originalSource: fs.readFileSync(file, 'utf8'),
-    });
+    if (file.endsWith('.ts') && !map?.data) throw new Error('Missing source map for ' + url);
+    const converter = map?.data
+      ? convert(file, 0, {
+          source: map.lineLengths.map((n) => 'x'.repeat(n)).join('\n'),
+          sourceMap: { sourcemap: map.data },
+          originalSource: fs.readFileSync(file, 'utf8'),
+        })
+      : convert(file, 0);
     await converter.load();
     converter.applyCoverage(functions);
     for (const result of Object.values(converter.toIstanbul())) {

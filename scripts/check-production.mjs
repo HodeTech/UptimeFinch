@@ -244,6 +244,19 @@ try {
   rmSync(dir + '/control/initialize-customer-ledger');
   assert.equal((await get('writer/restricted', 'restricted.uptimefinch.com','/page/unknown')).status,403);
   assert.equal((await get('writer/restricted',management,'/page/unknown')).status,404);
+  for (const host of [management, 'admin.uptimefinch.com']) {
+    for (const path of ['/billing?domain=example.com', '/billing/statement?domain=example.com&id=sample']) {
+      const denied = await get(portal, host, path);
+      assert.equal(denied.status, 401);
+      // Only the language switch may echo the caller's selected domain.
+      assert.doesNotMatch(denied.text, /estimate|funding|Packaged writer|owner@example|USD|statement history/i);
+      const unknown = await get(portal, host, path.replace('example.com', 'unknown.invalid'));
+      assert.equal(unknown.status, denied.status);
+      const withoutRequestId = text => text.replace(/<code>[a-f0-9-]{36}<\/code>/u, '<code></code>');
+      assert.equal(withoutRequestId(denied.text.replaceAll('example.com', 'unknown.invalid')), withoutRequestId(unknown.text));
+    }
+  }
+  assert.doesNotMatch(logs, /example\.test|private@|message=|[?](?:email|domain)=|Set-Cookie|UF-S-/i);
   const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
   assert.equal(admission.status, 200);
   const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
@@ -269,8 +282,27 @@ try {
       env: { CREDENTIALS_DIRECTORY: dir + '/private', UF_DISPOSABLE: '1' },
       encoding: 'utf8',
     });
+  const commercial = new DatabaseSync(dir + '/private/platform.sqlite', { readOnly: true });
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=17").get().name, 'commercial-followup');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=18").get().name, 'commercial-integrity');
+  commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);
+  // Exercise a populated campaign on the isolated copy. A malformed proof must stop the packaged validator.
+  const campaigns = new DatabaseSync(dir + '/private/platform.sqlite');
+  campaigns.prepare("INSERT INTO promotions VALUES('op','op','digest','Pilot','days',1,'team',NULL,?,?,1,1,1,NULL,NULL)").run(now,until);
+  campaigns.prepare("INSERT INTO promotion_hold VALUES('example.com','op','fixture',?,?)").run('a'.repeat(64),now+300000);
+  campaigns.close();
+  const populated = validate();
+  assert.equal(populated.status,0,populated.stderr);
+  const invalid = new DatabaseSync(dir + '/private/platform.sqlite');
+  invalid.exec("UPDATE promotion_hold SET stamp='invalid'");
+  invalid.close();
+  assert.notEqual(validate().status,0);
+  const repair = new DatabaseSync(dir + '/private/platform.sqlite');
+  repair.exec('DELETE FROM promotion_hold');
+  repair.close();
+  assert.equal(validate().status,0);
   const wrong = new DatabaseSync(dir + '/private/continuity.sqlite');
   wrong.exec('UPDATE anchor SET revision=revision+1');
   wrong.close();

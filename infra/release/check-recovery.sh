@@ -62,6 +62,9 @@ with db:
     page, owner, binding, key = db.execute("""SELECT p.id,p.owner,i.binding,s.publicKey
         FROM pages p JOIN page_identity i ON i.page=p.id JOIN service s ON s.page=p.id
         WHERE p.id='public1' AND s.retiredAt IS NULL ORDER BY s.publicKey LIMIT 1""").fetchone()
+    db.execute("""INSERT INTO promotion_hold SELECT domain,'expired',owner,?,2 FROM pages WHERE id=?""",
+               ("a" * 64, page))
+    assert db.execute("SELECT count(*) FROM promotion_hold").fetchone() == (1,)
     scope = (page, binding)
     service = (*scope, key)
     slot = (int(time.time())//60 - 1)*60000
@@ -212,6 +215,7 @@ assert output.execute("SELECT count(*) FROM challenges").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM contacts").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM letters WHERE state='queued' OR payload IS NOT NULL").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM promotions WHERE revoked>0").fetchone() == (1,)
+assert output.execute("SELECT count(*) FROM promotion_hold").fetchone() == (0,)
 assert output.execute("SELECT count(*) FROM recovery_hold").fetchone() == (1,)
 assert output.execute("SELECT count(*) FROM events WHERE action='restore'").fetchone() == (1,)
 assert output.execute("SELECT suspended FROM source_registration WHERE revision='restore-test'").fetchone() == (1,)

@@ -16,6 +16,7 @@ const paths = {
   '/reviews': 'M9 4H5v17h14V4h-4 M9 2h6v4H9z M8 13l3 3 5-6',
   '/customers': 'M2 21h20M5 21V3h10v18M15 9h4v12M9 8h2M9 12h2M9 16h2',
   '/inbox': 'M3 5h18v14H3zM3 6l9 7 9-7',
+  '/billing': 'M5 3h14v18l-4-2-3 2-3-2-4 2z M8 8h8 M8 12h8 M8 16h4',
   '/promotions': 'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M9 15l6-6 M9 9h.1 M15 15h.1',
   '/sources': 'M3 5h18v14H3z M6 12h3l2-4 3 8 2-4h2',
   '/cases': 'M4 4h16v16H4z M8 9h8 M8 14h5',
@@ -35,6 +36,8 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
       routes.push({ path: '/team', label: tr('Team access', 'Ekip erişimi') });
     if (customer || user.roles.includes('operations') || user.roles.includes('terms'))
       routes.push({ path: '/portfolio', label: tr('Portfolio', 'Portföy') });
+    if (customer || user.roles.includes('finance'))
+      routes.push({ path: '/billing', label: tr('Plans and billing', 'Paket ve faturalama') });
     if (customer || user.roles.includes('support')) routes.push({ path: '/support', label: tr('Support', 'Destek') });
     if (customer || user.roles.includes('review'))
       routes.push({ path: '/restricted', label: tr('Private pages', 'Özel sayfalar') });
@@ -55,7 +58,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   if (has('sales') || has('support') || has('integrations'))
     routes.push({ path: '/inbox', label: tr('Inquiries', 'İletişim kutusu') });
   if (!user.operations && has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });
-  if (has('promotions')) routes.push({ path: '/promotions', label: tr('Promotions', 'Kampanyalar') });
+  if (has('promotions') || has('revokePromotions')) routes.push({ path: '/promotions', label: tr('Promotions', 'Kampanyalar') });
   if (user.monitored && has('review')) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
   if (user.monitored && has('operations')) routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
   if (has('operations') && diagnostics)

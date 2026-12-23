@@ -22,5 +22,6 @@
 | [ADR-16](16-monitoring-and-reader.md) | Scoped monitoring, responder ownership and independent public revisions |
 | [ADR-17](17-branding-and-editorial.md) | Versioned page appearance, reviewed editorial revisions and scheduled maintenance |
 | [ADR-18](18-customer-operations.md) | Customer identity, private activation, support and retirement |
+| [ADR-19](19-zero-charge-agreements.md) | Private sponsorship codes and agreements without collection |
 
 Use a successor for changed accepted decisions. Follow the [implementation workflow](../roadmap/current.md#implementation-and-review) and link validation evidence from the [completion record](../roadmap/completed-works.md).

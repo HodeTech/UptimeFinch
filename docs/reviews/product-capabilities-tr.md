@@ -1,10 +1,19 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**23 Aralık 2026 · İstanbul · Master `31ce2da` · [PR #5 ve doğrulama sonuçları](../evidence/phase03-publishing.md#merge-and-verification).** İlk üç fazdaki 16 iş Master dalında. Faz 04 ile birlikte 40 işin 24’ü yerelde uygulandı. Kalan 16 iş [Faz 05 ve 06’da](../roadmap/current.md#delivery-phases). Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+**23 Aralık 2026 · İstanbul · Master `e1bb87d` · [PR #6 ve doğrulama sonuçları](../evidence/phase04-operations.md#merge-and-verification).** İlk dört fazdaki 24 iş Master dalına alındı. Faz 05’in ödeme alınmayan kapsamıyla birlikte `development` dalında 40 işin 29’u tamamlandı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) 11 iş planlı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
-## Faz 04 · development dalında PR incelemesine hazır
+## Faz 05 · Geliştirme dalında ücretsiz kullanım ve ticari işlemler
 
-[İki adım ve dört inceleme turunda](../evidence/phase04-operations.md) sekiz işin yerel doğrulaması yapıldı.
+[İki adım ve dört inceleme turu](../evidence/phase05-commerce.md) ayrı bir ortamda, sentetik verilerle tamamlandı. Gerçek müşterilere kupon verilmedi.
+
+- Finans yetkilisi Admin Portalı’nda **Paket ve faturalama** bölümünden onaylı Scale platformunu seçer. Bütçe referansını ve süreyi girerek tek kullanımlık bir kod oluşturur. Relavium ve LearnStack için ayrı kodlar, kullanım kayıtları ve bitiş tarihleri gerekir.
+- Platform sahibi Yönetim Paneli’nde **Paket ve faturalama → Ücretsiz Scale erişimi** bölümünü açar. Kodu girer, alan adını, sıfır tutarı ve bitiş tarihini kontrol ederek onaylar. Sayfanın daha önce herkese açılmış olması gerekmez. Deneme başlangıcı değişmez. Ödeme planlanmaz ve süre kendiliğinden uzamaz.
+- Kod yedi gün içinde kullanılmalı. Önizleme ve son giriş için üst sınır beş dakikadır. Finans yetkilisi kaybolan kodu iptal edip yenisini çıkarabilir. Mevcut hakkı uzatmak için yeni bir bütçe onayı ve kupon gerekir. Normal kampanyalardaki %100 indirim yalnızca ilk ayı kapsar.
+- Faturalama yetkisi ayrıca verilen ekip üyesi fiyat tahminini onaylayabilir, hesap özetini indirebilir ve dönem sonu talebi iletebilir. Paket değişikliği yeni bir anlaşma gerektirir. İç maliyetler ve mutabakat kuyruğu yetkili finans ekibine özeldir. Mali hareketler simülasyonda denenir.
+
+## Faz 04 · Master paketinde müşteri ve destek işlemleri
+
+[Sekiz iş iki adımda ve dört inceleme turunda tamamlandı](../evidence/phase04-operations.md#scope-and-reviews). PR #6’daki 14 inceleme başlığı kapatıldı. 713 test geçti. Aşağıdaki akışlar yalnızca ayrı bir deneme ortamında sentetik verilerle doğrulandı. Master paketi doğrulandı, dağıtım atlandı. Özel kurulumda davet şartı sürüyor. PR’ın SonarCloud kalite kapısı geçti. Master analizi iptal edildi. [P1-UAT](../roadmap/current.md#acceptance-register) için başarılı analiz, kapsam aktarımı, 135 bulgunun değerlendirilmesi ve kullanıcı kabul testi gerekiyor.
 
 - Müşteri kendi başvurusunu oluşturabilir veya ekip yardımıyla başlayabilir. Onay ve özel çalışma alanına erişim tamamlandığında 360 saatlik deneme başlar. Herkese açık yayın ayrıca onaylanır.
 - Ekip davetleri ve roller ayrı yönetilir. Scale ekip girişi ve özel sayfa okuyucusu farklı SAML akışları kullanır. Canlı kimlik sağlayıcısı ve kurumsal katılımcı kabulü bekliyor.
@@ -42,7 +51,7 @@
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Bir kesintiyi otomatik tespit etme, ilgili abonelere bildirme ve sonrasında ölçülmüş hizmet geçmişi gösterme zinciri henüz tamamlanmadı. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
-Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3, #4 ve #5 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
+Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3, #4, #5 ve #6 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
 
 ## Master · Fiyat ekranında bugün gösterilebilecekler
 
@@ -54,9 +63,9 @@ Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../
 | Sayfa başına hizmet | 15 | 35 | 50 |
 | Sahip dahil toplam ekip üyesi | 3 | 10 | 25 |
 | Seçilebilir ziyaretçi dili | 5 | 5 | 5 |
-| İlk sayfanın iki onayı tamamlanınca başlayan deneme | 15 gün | 15 gün | 15 gün |
+| Deneme süresi | 15 gün | 15 gün | 15 gün |
 
-Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi paylaşır. Yeni sayfa açmak denemeyi yenilemez. Adres işletmeci tarafından kabul edilmeli ve DNS doğrulamasını geçmelidir. Örneğin iki ayrı adres için iki sayfa gerekir. Sahibi dahil dört kişilik bir ekip tek sayfa için bile en az Team paketine ihtiyaç duyar.
+Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 başvurularında 360 saatlik deneme, onaylanan özel çalışma alanına erişim doğrulanınca başlar. Aynı platform alan adındaki sayfalar paketi ve süreyi paylaşır. Yeni başvurularda [ekip sınırı](../decisions/18-customer-operations.md) doğrulanmış kuruluşun ortak üye havuzuna uygulanır. Yeni sayfa açmak denemeyi yenilemez. Adres işletmeci tarafından kabul edilmeli ve DNS doğrulamasını geçmelidir. Örneğin iki ayrı adres için iki sayfa gerekir. Sahibi dahil dört kişilik bir ekip tek sayfa için bile en az Team paketine ihtiyaç duyar.
 
 **Hangi paket?** hesaplayıcısı sayfa sayısı, toplam ekip ve tek sayfadaki en yüksek hizmet sayısıyla en küçük uygun paketi bulur. Scale sınırı aşılırsa özel teklife yönlendirir. **Paketleri karşılaştır** tablosu aynı değerleri ve ortak özellikleri yan yana gösterir. Davet talebi iletişim formunu açar. Davetli kullanıcı seçtiği paketle giriş yapabilir. Fiyatlar teklif niteliğindedir.
 
@@ -76,8 +85,8 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 | Olay arşivi | 90 gün | 365 güne kadar | 365 güne kadar | Varsayılan süre 90 gün. Arşivde en fazla 512 kayıt yer alır. Team ve Scale için 365 güne uzatma, onaylı saklama kuralıyla yerel provada sınandı. |
 | Markalama | Logo ve renk | Ortak tema ve rozeti kaldırma | Sayfaya özel marka | [Faz 03](../evidence/phase03-publishing.md) ile logo yükleme, erişilebilir ad, hizmet sırası, önizleme ve eski görünüme dönüş eklendi. |
 | Olay yayını | Önizleme ve doğrudan yayın | Şablon ve onay | Şablon ve onay | Team ve Scale’de onay ve yayın için yazardan farklı bir yayıncı gerekir. Kurulum onayı yayın yetkisi vermez. |
-| Kurulum desteği | Kendi kurulumu | Rehberli kurulum | Taşıma desteği | Sihirbaz, JSON ve rehber var. İnsan destekli geçiş hizmeti tanımlı değil. |
-| Destek seviyesi | Mesai saatleri | Öncelikli | Sözleşmeli | Talepler işlenebilir. Pakete bağlı yanıt süresi ve destek taahhüdü yok. |
+| Kurulum desteği | Kendi kurulumu | Rehberli kurulum | Taşıma desteği | Başvuru sihirbazı, JSON aktarımı ve ekip yardımıyla başvuru sınandı. Canlı taşıma hizmeti onay bekliyor. |
+| Destek seviyesi | Mesai saatleri | Öncelikli | Sözleşmeli | [Destek takviminde](../reference/contracts.md#customer-operations) normal öncelikli talepler için sırasıyla 8, 4 ve 2 iş saati hedefleniyor. Müşteriye taahhüt edilen süreler henüz onaylanmadı. |
 
 [İki müşterili provada](../evidence/phase01-subscriptions.md) yalnızca Web hizmetine abone olan ziyaretçiye, sadece API’yi etkileyen duyuru gönderilmedi. [Planlı bakım](../evidence/phase03-publishing.md#what-changed-for-operators-and-visitors) pakette sınandı. Gerçek alıcılara bildirim gönderimi ve bağımsız yedek duyuru sayfası henüz devrede değil. Müşteri özel sayfası, kurumsal tek oturum açma ve denetim kaydı dışa aktarımı sözleşmeyle satılabilir durumda değil.
 
@@ -86,20 +95,20 @@ Aynı platform alan adındaki tüm sayfalar paketi, ekip sınırını ve süreyi
 | Alan | Bugün yapılabilenler | Gereken ek işler |
 | --- | --- | --- |
 | [Site ve iletişim](../../src/release/contact.ts) | Türkçe ve İngilizce tanıtım, örnek durum akışı, fiyatlar, aranabilir SSS, marka kiti ve dosyasız form. Gönderim sınırları ve konuya göre satış, entegrasyon veya desteğe yönlendirme var. | Gerçek alıcı ve e-posta sağlayıcısıyla teslimat kanıtı. Formu göndermek hesap açmaz. |
-| [Müşteri girişi](../../src/release/access.ts) | Davetli hesap, e-posta kodu, ilk kayıtta doğrulayıcı QR kodu ve sonraki girişlerde tek kullanımlık kod. Seçilen paket kurulum yolculuğunda korunur. | Müşterinin ve platformun önceden işletmeci tarafından tanımlanması gerekiyor. Açık kayıt yok. Yönetici tek başına panelden yeni bir müşteri tanımlayamıyor. |
+| [Müşteri girişi](../reference/access.md#customer-operations) | Davetli kullanıcılar ilk kayıtta QR kodunu tarayarak doğrulayıcıyı kurar. Girişte e-posta kodu ve doğrulayıcı kodu gerekir. Seçilen paket kurulum boyunca korunur. Faz 04’te müşteri kendi başvurusunu başlatabilir veya çalışan davetiyle ilerleyebilir. | Canlı kayıt kapalı. Gerçek kimlik sağlayıcısı ve hesap kurtarma provası bekliyor. |
 | [Kurulum ve inceleme](../../src/release/setup.ts) | Adım adım kurulum veya doğrulanan JSON, önizleme, düzeltme, yeniden başvuru, TXT ve CNAME kontrolü, on dakika içinde iki farklı yetkilinin aynı sürümü onaylaması. | Gerçek alan adı, HTTPS ve yayın iznini işletmeci hazırlamalı. JSON sayfa ayarlarını taşır. Uygulama telemetrisini bağlamaz. |
-| [Yönetim Paneli](../../src/release/workspaces.ts) | Sayfa ve ekip yönetimi, kayıtlı hesaba rol atama, çok dilli taslaklar ve yayın onayı. Planlı bakım başlar ve süre bitince doğrulama bekler. | Otomatik davet, ayrıntılı rol yönetimi ve gerçek ekiplerle işletim provası bekliyor. |
+| [Yönetim Paneli](../../src/release/workspaces.ts) | Ekip daveti, sayfa ve alan adı bazında rol atama, sahiplik devri, çok dilli taslaklar ve yayın onayı. Planlı bakım başlar ve süre bitince doğrulama bekler. | Canlı davet teslimi ve gerçek ekiplerle işletim provası bekliyor. |
 | [Ölçüm ve inceleme](../evidence/phase02-monitoring.md) | Kaynak önizleme, bağımsız onay, ölçüm geçmişi ve görevli ekibe özel inceleme kayıtları. Süre uzatıldığında bekleyen geçerli ölçümler işlenir. Sözleşme dışındaki dakikalar için alarm üretilmez. | Canlı gözlem noktaları, dış veri kaynağı doğrulaması ve gerçek görevli ekiple prova bekliyor. |
 | [Ziyaretçi sayfası](../../src/release/public.ts) | EN, TR, DE, FR, ES arasından müşteri seçim yapar. Varsayılan dil seçilenlerden biridir. Yeni yayında tüm seçili dillerin metni gerekir. Eşzamanlı olaylar, diğer etkilenen hizmetler, tarih ve duyuru bağlantıları JavaScript olmadan okunur. | Çeviriyi müşteri sağlar. Son yayın tarihiyle biten 30 günlük şeritte boş bir gün ölçüm veya kesintisiz çalışma kanıtı sayılmaz. Abonelik ve tercih yönetimi yerel pakette doğrulandı. Canlı abone gönderimi kapalı. JSON güncelleme akışı için dış istemciyle doğrulama bekliyor. |
-| [Admin Portalı](../../src/release/navigation.ts) | Yetkiye göre başvurular, platformlar, kalan deneme süresi, bitiş ve DNS durumu, kampanyalar, sistem sağlığı. İletişim kutusunda sorumlu, geçen süre, işlem geçmişi, bekletme, kapatma ve yeniden açma. | Çalışan için ayrı cihaz sertifikası ve ön kayıtlı doğrulayıcı gerekir. Normal girişte QR üretilmez. Tam müşteri hesabı yaşam döngüsü, finans ve müşteriyle karşılıklı destek yazışması eksik. |
-| [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Serbest deneme düzenleme, otomatik tahsilat, yenileme, fatura, iade, başarısız ödeme takibi ve kalıcı ücretsiz Scale hakkı yok. |
+| [Admin Portalı](../../src/release/navigation.ts) | Yetkiye göre başvurular, deneme süresi, DNS, kampanyalar ve sistem sağlığı izlenir. Doğrulanmış destek taleplerinde atama, karşılıklı yazışma, iç not ve kapatma sınandı. | Çalışanın ayrı cihaz sertifikası ve ön kayıtlı doğrulayıcısı olmalı. Gerçek destek ekibiyle kabul ve finans işlemleri bekliyor. |
+| [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Deneme süresini değiştirmek için iki yetkilinin onayı gerekir. Master paketinde gerçek ödeme ve otomatik yenileme yok. Süreli ücretsiz Scale erişimi ve simülasyonlar Faz 05’te geliştirme dalına eklendi. |
 | [İşletim](../runbooks/cx33-production.md) | Platform veritabanı için tek SQLite yazıcısı, ayrı okuma süreci, bağımsız abonelikten çıkış ve silme hizmeti, yayın kopyaları, günlükler, metrikler, tanılama, yedekleme ve geri dönüş araçları var. | Tek sunucu kaybına karşı bağımsız hizmet sürekliliği, dış izleme ve gerçek ortamda yedekten dönüş kanıtı gerekiyor. |
 
 ## Ürün kararı ve öncelikler
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-**Sıradaki geliştirme [F05-01 · Teklif kataloğunu onaylama ve sürümleme](../roadmap/phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog).** Fiyat, haklar ve geçerlilik tarihleri sürüme bağlanacak. Gerçek tahsilat ve e-posta gönderimi kapalı.
+**Sıradaki geliştirme [F06-01 · Ölçümlere göre çalışma ortamını seçme](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Aday ortamların gecikme, kaynak tüketimi, yedekten dönüş ve işletim maliyetleri karşılaştırılacak. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. E-posta çalışmaları HodeMail kararı gereği bekliyor.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
 2. **Ölçüm, arşiv ve süreklilik.** Faz 02 paketinde 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, bakım takviminin sunucuda doğrulanması ve bağımsız yedek yayın için kabul koşulları sürüyor.

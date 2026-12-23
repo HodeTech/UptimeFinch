@@ -4,7 +4,7 @@
 
 **Outcome.** Customers can read and operators can communicate during an outage. A lost writer, credential or provider can be recovered safely. Each audience and offer has its own evidence, accountable owner and reversal decision.
 
-Start runtime comparison, issuer evaluation, custody, capacity sampling and independent bulletin design alongside phase 01. Email work is on hold under the [22 December decision](../reviews/owner.md#email-delivery--22-december-2026). Use phase 01–05 outputs for the integrated candidate. Follow the [evidence register](../../src/journey/qualification.ts) in order. It checks submitted evidence and cannot authorize release. The [verification matrix](../evidence/verification.md) defines R, H and J cases. Record separate decisions for the private candidate, each sponsor, provider, paid pilot and general availability.
+**Planned · 0/11.** Begin with F06-01 after review of the [Phase 05 no-payment package](../evidence/phase05-commerce.md). Compare deployment and recovery costs with the sponsored baseline. Keep F06-09 and paid conversion gated on a separate owner decision to start payment work. Email work is on hold under the [22 December decision](../reviews/owner.md#email-delivery--22-december-2026). Use phase 01–05 outputs for the integrated candidate. Follow the [evidence register](../../src/journey/qualification.ts) in order. It checks submitted evidence and cannot authorize release. The [verification matrix](../evidence/verification.md) defines R, H and J cases. Record separate decisions for the private candidate, each sponsor, provider, paid pilot and general availability.
 
 ## Engineering contract
 

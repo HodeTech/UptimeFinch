@@ -7,7 +7,7 @@ import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, field, plan, type Store } from '../core.ts';
 import { colors } from '../public.ts';
 import { oneLine, validate } from '../publication.ts';
-import { offerRevision, termsRevision, type Application, type Locale } from './entry.ts';
+import { pilotOffer, offerRevision, termsRevision, type Application, type Locale } from './entry.ts';
 
 export type Candidate = {
   company: string;
@@ -174,7 +174,7 @@ export function checkProbeHost(store: Store, page: string, host: string) {
   );
   check(!conflict, 409);
 }
-export function validateProposal(store: Store, a: Application, data: Candidate) {
+export function validateProposal(store: Store, a: Application, data: Candidate, revision = offerRevision) {
   const d = normalize(a.id, data);
   const { productName, titles } = d.manifest.page;
   valid(text(productName, 'page.productName', 240) === productName, 'page.productName');
@@ -218,14 +218,14 @@ export function validateProposal(store: Store, a: Application, data: Candidate) 
   const candidate = JSON.stringify(d);
   const digest = store.hash(
     'admission-candidate',
-    JSON.stringify([a.id, a.owner, offerRevision, termsRevision, a.locale, candidate])
+    JSON.stringify([a.id, a.owner, revision, termsRevision, a.locale, candidate])
   );
   return { d, candidate, digest };
 }
 export function recheck(store: Store, a: Application) {
-  const current = validateProposal(store, a, JSON.parse(a.candidate));
+  const current = validateProposal(store, a, JSON.parse(a.candidate), a.offer);
   check(
-    a.offer === offerRevision &&
+    (a.offer === offerRevision || a.offer === pilotOffer) &&
       a.terms === termsRevision &&
       a.accepted &&
       current.digest === a.digest &&

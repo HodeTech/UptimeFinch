@@ -3,16 +3,27 @@ import { chromium } from 'playwright-core';
 import axe from 'axe-core';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { origins } from '../src/release/core.ts';
+import { Continuity } from '../src/release/operations/continuity.ts';
+import { day, origins } from '../src/release/core.ts';
 import { fixture, reviewers } from '../tests/support/admissions.ts';
 import { release } from '../tests/support/release.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
   const env = release(t, true);
-  env.staff[0]!.roles.push('terms', 'support', 'custody');
+  env.staff[0]!.roles.push('terms', 'support', 'custody', 'finance');
+  env.staff[0]!.financeDomains = ['free.example', 'alpha.example.com'];
   env.store.config.staff[0]!.reviewDomains = ['alpha.example.com'];
   env.staff[0]!.supportDomains = ['alpha.example.com'];
   const app = await fixture(env, 'person@example.test', 'scale');
+  const now = env.store.now;
+  env.store.db.run("INSERT INTO trial_history VALUES('internal','free.example',?)", [now]);
+  env.store.db.run("INSERT INTO platforms VALUES('free.example',?,'scale',?,?)", [
+    app.user.principal,
+    now + 15 * day,
+    now + 15 * day,
+  ]);
+  const ledger = new Continuity(env.store, ':memory:', true);
+  t.after(() => ledger.db.close());
   const certificate = execFileSync(
     '/usr/bin/openssl',
     [
@@ -64,7 +75,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         u = new URL(req.url());
       const surface = u.origin === origins.management ? 'management' : 'admin';
       if (u.origin !== origins[surface]) return route.abort();
-      const res = await env.apps[surface].request(u.href, {
+      let res = await env.apps[surface].request(u.href, {
         method: req.method(),
         headers: {
           ...(await req.allHeaders()),
@@ -73,7 +84,19 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         },
         body: req.postDataBuffer() ?? undefined,
       });
-      if (res.status !== 200) errors.push(u.pathname + ' ' + res.status);
+      if (u.pathname === '/billing' && res.status === 303) {
+        const target = new URL(res.headers.get('location')!, u);
+        assert.equal(target.origin, u.origin);
+        res = await env.apps[surface].request(target.href, {
+          headers: {
+            cookie: surface === 'admin' ? first.token : app.user.token,
+            origin: u.origin,
+            'x-real-ip': '192.0.2.1',
+          },
+        });
+      }
+      if (res.status !== 200 && !(u.pathname === '/billing' && res.status === 201))
+        errors.push(u.pathname + ' ' + res.status);
       if (res.status === 303) return route.abort();
       return route.fulfill({
         status: res.status,
@@ -117,6 +140,33 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     };
     for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
     for (const path of ['/', '/applications', '/account', '/team']) await check(path, true);
+    const plan = '/billing?domain=free.example';
+    await check('/billing', true);
+    await check(plan, true);
+    if (!scripts) {
+      const cost = page
+        .locator('details')
+        .filter({ has: page.locator('input[name=hosting]') })
+        .first();
+      await cost.locator('summary').first().click();
+      await cost.locator('input[name=hosting]').fill('4215');
+      await cost.locator('form summary').click();
+      await cost.locator('button[value=cost]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /42,15/);
+      await page.locator('input[name=funding]').fill('Synthetic funding');
+      await page.locator('button[value=issue]').press('Enter');
+      await check('');
+      const code = await page.locator('main code').textContent();
+      assert.ok(code?.startsWith('UF-S-'));
+      await check(plan);
+      await page.locator('input[name=code]').fill(code!);
+      await page.locator('input[name=code]').press('Enter');
+      await check('');
+      await page.locator('button[value=accept]').press('Enter');
+    }
+    await check(plan);
+    assert.equal(await page.locator('button[value=stop]').count(), 1);
     await check('/account', true);
     const target = page.locator('form[action^="/account/custody"] input[name=target]');
     await target.fill('sample');
