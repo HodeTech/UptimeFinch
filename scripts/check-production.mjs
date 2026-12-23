@@ -248,7 +248,12 @@ try {
     for (const path of ['/billing?domain=example.com', '/billing/statement?domain=example.com&id=sample']) {
       const denied = await get(portal, host, path);
       assert.equal(denied.status, 401);
-      assert.doesNotMatch(denied.text, /estimate|funding|example\.com/i);
+      // Only the language switch may echo the caller's selected domain.
+      assert.doesNotMatch(denied.text, /estimate|funding|Packaged writer|owner@example|USD|statement history/i);
+      const unknown = await get(portal, host, path.replace('example.com', 'unknown.invalid'));
+      assert.equal(unknown.status, denied.status);
+      const withoutRequestId = text => text.replace(/<code>[a-f0-9-]{36}<\/code>/u, '<code></code>');
+      assert.equal(withoutRequestId(denied.text.replaceAll('example.com', 'unknown.invalid')), withoutRequestId(unknown.text));
     }
   }
   const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
