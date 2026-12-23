@@ -86,7 +86,7 @@ async function start(name, disposable = false) {
     ['--enable-source-maps', '--import', dir + '/provider.mjs', root + '/' + name + '.mjs'],
     {
       env: {
-        ...(disposable ? { UF_DISPOSABLE: '1', UF_CUSTOMER_LEDGER: dir + '/ledger' } : {}),
+        ...(disposable ? { UF_DISPOSABLE: '1', UF_JOURNAL: dir + '/journal', UF_CUSTOMER_LEDGER: dir + '/ledger' } : {}),
         RUNTIME_DIRECTORY: dir + '/' + name,
         CREDENTIALS_DIRECTORY: dir + (name === 'writer' ? '/private' : ''),
         UF_PUBLIC: dir + '/public',
@@ -228,6 +228,7 @@ try {
   assert.ok(logs.slice(before).includes('management_help_read'));
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
   await stop(children.at(-1));
+  mkdirSync(dir + '/journal', { mode: 0o700 });
   const settingsPath = dir + '/private/production.json';
   const pilot = readFileSync(settingsPath, 'utf8');
   writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(pilot), operations: true }));
