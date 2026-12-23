@@ -26,3 +26,18 @@ CREATE INDEX quote_history ON commercial_quote(domain,issued,id);
 CREATE INDEX platform_support ON support_case(domain,opened);
 ${['finance_event', 'finance_entry', 'finance_exception', 'finance_review', 'term_request', 'cost_record'].map(protect).join('')}
 `;
+
+export const followupSchema = `
+CREATE TABLE finance_alias(id TEXT PRIMARY KEY,event TEXT NOT NULL REFERENCES finance_event,at INTEGER NOT NULL);
+CREATE TABLE finance_assignment(seq INTEGER PRIMARY KEY,quote TEXT NOT NULL REFERENCES quote_acceptance,
+ version INTEGER NOT NULL,actor TEXT NOT NULL REFERENCES principals,at INTEGER NOT NULL, followup INTEGER NOT NULL,note TEXT NOT NULL);
+CREATE INDEX assignment_queue ON finance_assignment(quote,version,seq);
+INSERT INTO finance_assignment(quote,version,actor,at,followup,note) SELECT * FROM finance_review;
+CREATE TABLE finance_disposition(digest TEXT PRIMARY KEY REFERENCES finance_exception,
+ assignment INTEGER NOT NULL REFERENCES finance_assignment,event TEXT UNIQUE REFERENCES finance_event,at INTEGER NOT NULL,note TEXT NOT NULL);
+CREATE TABLE request_basis(request TEXT PRIMARY KEY REFERENCES term_request,term INTEGER NOT NULL,plan TEXT NOT NULL,benefit TEXT);
+CREATE TABLE cost_revision(seq INTEGER PRIMARY KEY,domain TEXT NOT NULL REFERENCES platforms,id TEXT UNIQUE NOT NULL REFERENCES cost_record);
+CREATE INDEX latest_cost ON cost_revision(domain,seq);
+INSERT INTO cost_revision(domain,id) SELECT domain,id FROM cost_record ORDER BY at,rowid;
+${['finance_alias', 'finance_assignment', 'finance_disposition', 'request_basis', 'cost_revision'].map(protect).join('')}
+`;

@@ -108,7 +108,7 @@ try {
   const revision = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version;
   const legacy = revision === 12;
   const older = legacy || revision === 13;
-  const prefix = older || revision === 14 || revision === 15;
+  const prefix = older || revision === 14 || revision === 15 || revision === 16;
   const migrations = prefix ? migrationsForRelease.slice(0, Number(revision)) : migrationsForRelease;
   verifyMigrations(db, migrations, true);
   const reference = prefix ? new Database(':memory:', migrations, Date.now) : key.db;
@@ -118,8 +118,8 @@ try {
     if (prefix) reference.close();
   }
   if (!older && revision !== 14) validateCommerce(db);
-  if (!prefix) {
-    validateBook(db);
+  if (!prefix || revision === 16) {
+    validateBook(db, revision === 16);
     validateCosts(db);
   }
   if (!older) {

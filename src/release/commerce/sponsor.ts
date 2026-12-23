@@ -21,7 +21,7 @@ export function access(store: Store, actor: Actor, domain: string) {
   const owner = actor.portal === 'management' && row.owner === actor.id;
   const billing = actor.portal === 'management' && teamRole(store, domain, actor.id, 'billing');
   const finance = financeDomains(store, actor).includes(domain);
-  check((owner || billing || finance) && row.retired === null, 403);
+  check(finance || ((owner || billing) && row.retired === null), 403);
   return { row, owner, billing, finance };
 }
 export type Access = ReturnType<typeof access>;
@@ -198,9 +198,10 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
     const scope = access(store, actor, domain);
     freshActor(store, actor);
     check(store.continuity && !store.continuity.paused && !store.onHold(), 503);
+    if (action === 'review' || action === 'resolve') return review(store, actor, scope, f);
+    check(scope.row.retired === null, 403);
     if (action === 'issue' || action === 'quote')
       check(safeEqualText(authorityStamp(store, actor, scope.row), field(f, 'authority')), 409);
-    if (action === 'review') return review(store, actor, scope, f);
     if (action === 'cost' || action === 'request') return resourceCommand(store, actor, scope, f);
     if (action === 'quote' || action === 'agree') return quote(store, actor, scope, f);
     check(scope.row.plan === 'scale', 409);

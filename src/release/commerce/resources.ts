@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { check, confirmAction, field, form, hidden, input, t, type Actor, type Store } from '../core.ts';
+import { check, confirmAction, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
 import { period, usage } from '../subscribers/ledger.ts';
 import { seats } from '../team/authority.ts';
 import { transferVersion } from './quotes.ts';
@@ -25,16 +25,27 @@ function inventory(store: Store, scope: Access) {
  WITH live AS MATERIALIZED (SELECT p.id,i.binding,p.domain,json_array_length(p.settings,'$.services') components
  FROM pages p JOIN page_identity i ON i.page=p.id JOIN platform_term t USING(domain)
  WHERE t.pool=? AND t.retired IS NULL AND p.state='active'),
+ reserved AS MATERIALIZED (
+ SELECT w.id,w.domain,w.manifest FROM admission_workspace w JOIN platform_term t USING(domain)
+ WHERE t.pool=? AND t.retired IS NULL AND NOT EXISTS(SELECT 1 FROM live WHERE id=w.id)
+ UNION ALL SELECT a.id,a.domain,json_extract(a.candidate,'$.manifest') FROM admission_task r
+ JOIN admission_application a ON a.id=r.application AND a.version=r.version
+ WHERE r.state='preparing' AND r.organization=(SELECT organization FROM admission_workspace WHERE domain=?)
+ AND NOT EXISTS(SELECT 1 FROM live WHERE id=a.id) AND NOT EXISTS(SELECT 1 FROM admission_workspace WHERE id=a.id)),
+ private AS (SELECT EXISTS(SELECT 1 FROM restricted_binding WHERE pool=? AND
+  (state='active' OR (state='pending' AND expires>?))) slots),
  sources AS MATERIALIZED (SELECT p.domain,json_extract(r.source,'$.kind') kind FROM live p
  JOIN source_registration r ON r.page=p.id AND r.binding=p.binding
- JOIN service s ON s.page=r.page AND r.key=s.publicKey WHERE s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?))
- SELECT (SELECT count(*) FROM live) pages,(SELECT coalesce(max(components),0) FROM live) components,
+ JOIN service s ON s.page=r.page AND r.key=s.publicKey WHERE s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)
+ UNION ALL SELECT r.domain,json_extract(j.value,'$.source.kind') FROM reserved r,json_each(r.manifest,'$.components') j)
+ SELECT (SELECT count(*) FROM live)+(SELECT count(*) FROM reserved)+(SELECT slots FROM private) pages,
+ max((SELECT coalesce(max(components),0) FROM live),(SELECT coalesce(max(json_array_length(manifest,'$.components')),0) FROM reserved)) components,
  (SELECT count(*) FROM sources WHERE kind='probe') checks,(SELECT count(*) FROM sources WHERE kind='traffic') series,
  (SELECT count(*) FROM sources WHERE kind='probe' AND domain=?) localTargets,
  (SELECT count(*) FROM enrollment e JOIN live l ON e.page=l.id AND e.binding=l.binding WHERE l.domain=? AND e.withdrawn IS NULL) subscribers,
  (SELECT coalesce(sum(length(small)+length(large)),0) FROM brand_asset WHERE domain=?) assets,
- (SELECT count(*) FROM restricted_binding WHERE domain=? AND state='active') privatePages`,
-    [pool, now, now, domain, domain, domain, domain]
+ (SELECT slots FROM private) privatePages`,
+    [pool, pool, domain, pool, now, now, now, domain, domain, domain]
   )!;
   const people = seats(store, domain),
     mail = usage(store, domain, plan);
@@ -52,7 +63,7 @@ const dimensions = ['pages', 'components', 'staff', 'checks', 'series', 'subscri
 function labels(c: Context) {
   const tr = t(c);
   return {
-    pages: tr('Shared pages', 'Ortak sayfalar'),
+    pages: tr('Shared pages including reservations', 'Ayrılanlar dahil ortak sayfalar'),
     components: tr('Most services on one page', 'Bir sayfadaki en fazla hizmet'),
     staff: tr('Shared seats including reservations', 'Ayrılanlar dahil ortak koltuklar'),
     checks: tr('Shared targets', 'Ortak hedefler'),
@@ -92,10 +103,12 @@ export function calculate(count: Counts, r: Rates) {
   check(Number.isSafeInteger(total));
   return { lines, total };
 }
-function previous(store: Store, domain: string) {
+function previous(store: Store, row: Access['row']) {
   return store.db.get<{ version: number; requested: string; deadline: number; at: number }>(
-    'SELECT * FROM term_request WHERE domain=? AND ownership=? ORDER BY version DESC LIMIT 1',
-    [domain, transferVersion(store, domain)]
+    `SELECT r.* FROM term_request r JOIN request_basis b ON b.request=r.id
+    WHERE r.domain=? AND r.ownership=? AND r.deadline=? AND b.term=? AND b.plan=? AND b.benefit IS ?
+    AND r.version=(SELECT max(version) FROM term_request WHERE domain=r.domain)`,
+    [row.domain, transferVersion(store, row.domain), row.until, row.version, row.plan, row.benefit]
   );
 }
 function signature(store: Store, user: Actor, scope: Access, count: Counts) {
@@ -106,7 +119,10 @@ function signature(store: Store, user: Actor, scope: Access, count: Counts) {
       transferVersion(store, scope.row.domain),
       count,
       user.csrf,
-      previous(store, scope.row.domain),
+      previous(store, scope.row),
+      store.db.get('SELECT version FROM team_scope WHERE domain=?', [scope.row.domain]),
+      scope.finance &&
+        store.db.get('SELECT seq FROM cost_revision WHERE domain=? ORDER BY seq DESC LIMIT 1', [scope.row.domain]),
     ])
   );
 }
@@ -142,6 +158,7 @@ export function resourceCommand(store: Store, user: Actor, scope: Access, f: URL
       count.month,
       JSON.stringify(report),
     ]);
+    db.run('INSERT INTO cost_revision(domain,id) VALUES(?,?)', [domain, key]);
   } else {
     check(row.until > now && row.benefit !== 'sponsor', 409);
     if (requested !== 'end') {
@@ -152,6 +169,7 @@ export function resourceCommand(store: Store, user: Actor, scope: Access, f: URL
       `INSERT INTO term_request SELECT ?,?,?,?,coalesce(max(version),0)+1,?,?,? FROM term_request WHERE domain=?`,
       [key, domain, transferVersion(store, domain), user.id, requested, row.until, now, domain]
     );
+    db.run('INSERT INTO request_basis VALUES(?,?,?,?)', [key, row.version, row.plan, row.benefit]);
   }
   store.event(user.id, cost ? 'cost_recorded' : 'term_requested', key);
 }
@@ -196,7 +214,7 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
     ' · ' +
     count.reserved +
     '</p></section>';
-  const current = previous(store, domain);
+  const current = previous(store, row);
   if (finance && current)
     html +=
       '<section><h2>' +
@@ -261,20 +279,31 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
       ) + '</section>';
   }
   if (!finance) return html;
-  const report = store.db.get<{ report: string; at: number }>(
-    'SELECT report,at FROM cost_record WHERE domain=? ORDER BY at DESC,id DESC LIMIT 1',
-    [domain]
+  const before = c.req.query('costBefore') ?? '9007199254740991';
+  check(/^\d{1,16}$/u.test(before) && Number.isSafeInteger(Number(before)));
+  const reports = store.db.all<{ report: string; at: number; seq: number }>(
+    'SELECT report,at,seq FROM cost_revision r JOIN cost_record c USING(id) WHERE r.domain=? AND seq<? ORDER BY seq DESC LIMIT 11',
+    [domain, Number(before)]
   );
   const titles = rates(c);
   html += '<section><h2>' + tr('Operating cost estimate', 'İşletim maliyeti tahmini') + '</h2>';
-  if (report) {
+  const totals = {
+    ...titles,
+    staff: tr('Staff cost', 'Personel maliyeti'),
+    support: tr('Support cost', 'Destek maliyeti'),
+    target: tr('Target cost', 'Hedef maliyeti'),
+    storage: tr('Storage cost', 'Depolama maliyeti'),
+  };
+  for (const [i, report] of reports.slice(0, 10).entries()) {
     const { total, lines, count: meter } = JSON.parse(report.report);
     html +=
-      '<p>' +
+      '<details' +
+      (i === 0 ? ' open' : '') +
+      '><summary>' +
       new Date(report.at).toISOString() +
       ' · ' +
       money(c, total) +
-      '</p><p>' +
+      '</summary><p>' +
       tr('Accepted', 'Kabul edilen') +
       ' ' +
       meter.accepted +
@@ -289,7 +318,7 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
         .map(
           (k) =>
             '<p>' +
-            titles[k] +
+            totals[k] +
             ' · ' +
             money(c, k === 'target' ? lines.targets : k === 'storage' ? lines.assets : lines[k]) +
             '</p>'
@@ -299,11 +328,17 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
       tr('Messages', 'İletiler') +
       ' · ' +
       money(c, lines.email) +
-      '</p>';
+      '</p></details>';
   }
+  if (reports.length > 10)
+    html += link(
+      c,
+      '/billing?domain=' + domain + '&costBefore=' + reports[9]!.seq,
+      tr('Earlier estimates', 'Önceki tahminler')
+    );
   return (
     html +
-    '<details><summary>' +
+    (draft?.get('action') === 'cost' ? '<details open><summary>' : '<details><summary>') +
     tr('Estimate this month', 'Bu ayı hesapla') +
     '</summary><p>' +
     tr(
@@ -332,7 +367,14 @@ export function validateCosts(db: import('node:sqlite').DatabaseSync) {
     check(
       report.count.month === r.month &&
         period(Number(r.at)) === r.month &&
-        costFields.every((k) => Number.isSafeInteger(report.values[k]) && report.values[k] >= 0)
+        costFields.every(
+          (k) => Number.isSafeInteger(report.values[k]) && report.values[k] >= 0 && report.values[k] <= 9999999
+        ) &&
+        [...dimensions, 'assets', 'localTargets', 'privatePages', 'accepted', 'reserved'].every(
+          (k) => Number.isSafeInteger(report.count[k]) && report.count[k] >= 0
+        ) &&
+        report.count.email === report.count.accepted + report.count.reserved &&
+        report.count.localTargets <= report.count.checks
     );
     const { lines, total } = calculate(report.count, report.values);
     check(total === report.total && JSON.stringify(lines) === JSON.stringify(report.lines));

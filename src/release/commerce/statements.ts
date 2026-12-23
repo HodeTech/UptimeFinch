@@ -4,7 +4,7 @@ import { check, confirmAction, day, field, form, hidden, input, link, t, type Ac
 import { oneLine } from '../publication.ts';
 import { transferVersion } from './quotes.ts';
 import { type Access } from './sponsor.ts';
-import type { Statement } from './book.ts';
+import { dispose, type Statement } from './book.ts';
 
 interface Document {
   id: string;
@@ -20,7 +20,11 @@ interface Document {
   assigned: string | null;
   followup: number | null;
   pending: number;
-  exceptions: number;
+  issue: string | null;
+  reason: string | null;
+  sequence: number | null;
+  actionable: number;
+  note: string | null;
 }
 const filters = {
   all: ['All records', 'Tüm kayıtlar'],
@@ -36,6 +40,9 @@ const filters = {
   ending: ['Ends at expiry', 'Süre sonunda biter'],
   review: ['Review', 'İnceleme'],
 } as const;
+const waiting = 'EXISTS(SELECT 1 FROM finance_event n WHERE n.quote=q.id AND n.version>coalesce(e.version,0))';
+const attention = `(x.digest IS NOT NULL OR ${waiting} OR coalesce(json_extract(e.totals,'$.difference'),0)<>0
+ OR coalesce(json_extract(e.totals,'$.grace'),0)>0 OR e.state='disputed')`;
 function records(store: Store, scope: Access, filter: string, cursor: string, id = '') {
   check(scope.billing || scope.finance, 403);
   check(Object.hasOwn(filters, filter) && /^\d{1,15}\/[\w-]{0,32}$/u.test(cursor));
@@ -52,7 +59,8 @@ function records(store: Store, scope: Access, filter: string, cursor: string, id
     conditions.push('q.id=?');
     params.push(id);
   }
-  if (filter === 'review') conditions.push('EXISTS(SELECT 1 FROM finance_exception x WHERE x.quote=q.id)');
+  if (filter === 'review') conditions.push(attention);
+  else if (filter === 'pending') conditions.push(waiting);
   else if (filter !== 'all') {
     conditions.push("coalesce(e.state,'pending')=?");
     params.push(filter);
@@ -60,12 +68,13 @@ function records(store: Store, scope: Access, filter: string, cursor: string, id
   return store.db.all<Document>(
     `SELECT q.id,q.version,q.issued,a.at accepted,q.terms,coalesce(e.state,'pending') state,e.totals,
  v.start,v.end,e.at,r.actor assigned,r.followup,
- EXISTS(SELECT 1 FROM finance_event n WHERE n.quote=q.id AND n.version>coalesce(e.version,0)) pending,
- EXISTS(SELECT 1 FROM finance_exception x WHERE x.quote=q.id) exceptions
+ ${waiting} pending,x.digest issue,x.reason,r.seq sequence,r.note,${attention} actionable
  FROM commercial_quote q JOIN quote_acceptance a ON a.quote=q.id
  LEFT JOIN finance_entry e ON e.quote=q.id AND e.version=(SELECT max(version) FROM finance_entry l WHERE l.quote=q.id)
  LEFT JOIN finance_event v ON v.quote=e.quote AND v.version=e.version
- LEFT JOIN finance_review r ON r.quote=q.id AND r.version=coalesce(e.version,0)
+ LEFT JOIN finance_assignment r ON r.seq=(SELECT max(seq) FROM finance_assignment j WHERE j.quote=q.id AND j.version=coalesce(e.version,0))
+ LEFT JOIN finance_exception x ON x.digest=(SELECT i.digest FROM finance_exception i WHERE i.quote=q.id
+ AND NOT EXISTS(SELECT 1 FROM finance_disposition z WHERE z.digest=i.digest) ORDER BY i.at,i.digest LIMIT 1)
  WHERE q.domain=? AND (q.issued,q.id)<(?,?) ${conditions.map((x) => 'AND ' + x).join(' ')}
  ORDER BY q.issued DESC,q.id DESC LIMIT 26`,
     params
@@ -107,7 +116,7 @@ function summary(doc: Document, domain: string) {
 export function money(c: Context, cents: number) {
   return new Intl.NumberFormat(t(c)('en-US', 'tr-TR'), { currency: 'USD', style: 'currency' }).format(cents / 100);
 }
-function card(c: Context, scope: Access, user: Actor, doc: Document) {
+function card(c: Context, scope: Access, user: Actor, doc: Document, now: number, draft?: URLSearchParams) {
   const tr = t(c),
     domain = scope.row.domain;
   const s = summary(doc, domain);
@@ -137,7 +146,9 @@ function card(c: Context, scope: Access, user: Actor, doc: Document) {
                 ? 'refunded'
                 : item.credit
                   ? 'credited'
-                  : 'balanced';
+                  : item.settled && item.difference === 0
+                    ? 'balanced'
+                    : 'unconfirmed';
     html +=
       line(
         tr('Simulation', 'Simülasyon'),
@@ -157,26 +168,52 @@ function card(c: Context, scope: Access, user: Actor, doc: Document) {
         line(tr('Difference', 'Fark'), money(c, item.difference));
   }
   if (doc.pending) html += '<p>' + tr('Awaiting confirmation', 'Doğrulama bekleniyor') + '</p>';
-  if (scope.finance && (doc.exceptions || doc.pending || item?.difference || item?.grace)) {
+  if (scope.finance && doc.actionable) {
     html += '<p>' + tr('Review required', 'İnceleme gerekiyor') + '</p>';
-    if (doc.followup)
-      html += line(tr('Assigned · next check', 'Atandı · sonraki kontrol'), new Date(doc.followup).toISOString());
-    else
+    if (doc.followup) {
+      html +=
+        line(tr('Assigned to', 'Sorumlu'), doc.assigned!) +
+        line(tr('Next check', 'Sonraki kontrol'), new Date(doc.followup).toISOString()) +
+        line(tr('Reference', 'Referans'), doc.note!);
+    }
+    const available = !doc.followup || doc.followup <= now;
+    const blocked = doc.reason === 'inconsistent';
+    if (doc.issue)
+      html += line(
+        tr('Exception', 'İstisna'),
+        doc.issue.slice(0, 12) +
+          ' · ' +
+          (blocked
+            ? tr('Invalid movement blocks processing', 'Geçersiz hareket işlemeyi engelliyor')
+            : tr('Rejected evidence', 'Reddedilen kayıt'))
+      );
+    if (available || (doc.issue && doc.assigned === user.id)) {
+      const label = available
+        ? tr('Take review for 24 hours', 'İncelemeyi 24 saatliğine üstlen')
+        : blocked
+          ? tr('Exclude invalid movement without changing amounts', 'Tutarları değiştirmeden geçersiz hareketi dışla')
+          : tr('Acknowledge rejected evidence', 'Reddedilen kaydın incelemesini tamamla');
       html += form(
         c,
         '/billing',
         hidden('domain', domain) +
           hidden('quote', doc.id) +
           hidden('version', item?.version ?? 0) +
+          hidden('assignment', doc.sequence ?? 0) +
+          hidden('issue', doc.issue ?? '') +
           input(
             'note',
-            tr('Internal reconciliation reference', 'Dahili mutabakat referansı'),
-            '',
-            'maxlength="64" required'
+            tr(
+              'Internal reference · 3–64 letters A–Z, a–z, digits, dot, underscore or hyphen',
+              'Dahili referans · 3–64 karakter, A–Z, a–z, rakam, nokta, alt çizgi veya tire'
+            ),
+            draft?.get('quote') === doc.id ? draft.get('note')?.slice(0, 64) : '',
+            'minlength="3" maxlength="64" required'
           ) +
-          confirmAction(c, tr('Take review for 24 hours', 'İncelemeyi 24 saatliğine üstlen'), 'review'),
+          confirmAction(c, label, available ? 'review' : 'resolve'),
         user
       );
+    }
   }
   return (
     html +
@@ -188,11 +225,17 @@ function card(c: Context, scope: Access, user: Actor, doc: Document) {
     '</article>'
   );
 }
-export function history(c: Context, store: Store, user: Actor, scope: Access) {
+export function history(c: Context, store: Store, user: Actor, scope: Access, draft?: URLSearchParams) {
   if (!scope.billing && !scope.finance) return '';
   const filter = c.req.query('filter') ?? 'all',
     tr = t(c);
-  const rows = records(store, scope, filter, c.req.query('before') ?? first);
+  const rows = records(
+    store,
+    scope,
+    filter,
+    c.req.query('before') ?? first,
+    draft?.get('action') === 'review' || draft?.get('action') === 'resolve' ? (draft.get('quote') ?? '') : ''
+  );
   const path = '/billing?domain=' + scope.row.domain + '&filter=';
   const menu = scope.finance
     ? '<details><summary>' +
@@ -217,13 +260,15 @@ export function history(c: Context, store: Store, user: Actor, scope: Access) {
     (rows.length
       ? rows
           .slice(0, 25)
-          .map((r) => card(c, scope, user, r))
+          .map((r) => card(c, scope, user, r, store.now, draft))
           .join('')
       : '<p>' + tr('No matching statements.', 'Eşleşen hesap özeti yok.') + '</p>') +
     (last && rows.length > 25
       ? link(c, path + filter + '&before=' + last.issued + '/' + last.id, tr('Earlier', 'Daha eski'))
       : '') +
-    link(c, '/support', tr('Contact support', 'Destek alın')) +
+    (user.portal === 'management' || user.roles.includes('support')
+      ? link(c, '/support', tr('Contact support', 'Destek alın'))
+      : '') +
     '</section>'
   );
 }
@@ -236,14 +281,35 @@ export function review(store: Store, actor: Actor, scope: Access, f: URLSearchPa
   const note = oneLine(field(f, 'note'), 64);
   check(/^[a-zA-Z0-9._-]{3,64}$/u.test(note));
   const { db, now } = store;
-  const existing = db.get<{ actor: string; note: string }>(
-    'SELECT actor,note FROM finance_review WHERE quote=? AND version=?',
-    [record.id, version]
-  );
-  if (existing) {
-    check(existing.actor === actor.id && existing.note === note, 409);
+  check(record.actionable, 409);
+  const sequence = field(f, 'assignment');
+  check(field(f, 'issue') === (record.issue ?? ''), 409);
+  if (field(f, 'action') === 'resolve') {
+    check(
+      record.issue &&
+        record.assigned === actor.id &&
+        record.followup &&
+        record.followup > now &&
+        record.sequence &&
+        String(record.sequence) === sequence,
+      409
+    );
+    dispose(store, record.id, record.issue, record.sequence, note);
+    store.event(actor.id, 'finance_reviewed', record.issue);
     return;
   }
-  db.run('INSERT INTO finance_review VALUES(?,?,?,?,?,?)', [record.id, version, actor.id, now, now + day, note]);
+  if (record.followup && record.followup > now) {
+    check(record.assigned === actor.id && record.note === note, 409);
+    return;
+  }
+  check(sequence === String(record.sequence ?? 0), 409);
+  db.run('INSERT INTO finance_assignment(quote,version,actor,at,followup,note) VALUES(?,?,?,?,?,?)', [
+    record.id,
+    version,
+    actor.id,
+    now,
+    now + day,
+    note,
+  ]);
   store.event(actor.id, 'finance_assigned', record.id);
 }

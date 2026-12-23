@@ -43,7 +43,7 @@ function list(c: Context, store: Store, user: Actor) {
         : "SELECT domain FROM platforms WHERE owner=? UNION SELECT domain FROM team_grant WHERE principal=? AND role='billing' AND page=''"
     })
  SELECT domain FROM scope s WHERE domain>? AND EXISTS(SELECT 1 FROM platform_term t
- WHERE t.domain=s.domain AND t.retired IS NULL) ORDER BY domain LIMIT 26`,
+ WHERE t.domain=s.domain ${admin ? '' : 'AND t.retired IS NULL'}) ORDER BY domain LIMIT 26`,
     admin ? [JSON.stringify(financeDomains(store, user)), after] : [user.id, user.id, after]
   );
   if (!rows.length) return '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
@@ -58,6 +58,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
   const tr = t(c),
     { row, owner, finance } = scope,
     domain = row.domain;
+  if (row.retired !== null)
+    return '<h2>' + esc(domain) + ' · ' + tr('Retired', 'Kapatıldı') + '</h2>' + history(c, store, user, scope, draft);
   const submit = (fields: string) => form(c, path, hidden('domain', domain) + fields, user);
   const current = active(store, domain);
   let result =
@@ -92,9 +94,11 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
   }
   result += '</section>';
   const stamp = finance ? authorityStamp(store, user, row) : '';
-  result += quoteView(c, store, user, scope, stamp, draft);
-  result += resources(c, store, user, scope, draft) + history(c, store, user, scope);
-  if (row.plan !== 'scale' || (!owner && !finance)) return result;
+  const details =
+    quoteView(c, store, user, scope, stamp, draft) +
+    resources(c, store, user, scope, draft) +
+    history(c, store, user, scope, draft);
+  if (row.plan !== 'scale' || (!owner && !finance)) return result + details;
   result +=
     '<section><h2>' +
     tr('Free Scale access', 'Ücretsiz Scale erişimi') +
@@ -154,7 +158,7 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
             button(tr('Issue one coupon', 'Tek kullanımlık kupon oluştur'), 'issue')
         );
   }
-  return result + '</section>';
+  return result + '</section>' + details;
 }
 const fields: Record<string, string[]> = {
   quote: ['authority', 'operation', 'version', 'cents'],
@@ -164,7 +168,8 @@ const fields: Record<string, string[]> = {
   accept: ['offer', 'at', 'stamp'],
   revoke: ['offer'],
   stop: ['offer'],
-  review: ['quote', 'version', 'note'],
+  review: ['quote', 'version', 'note', 'assignment', 'issue'],
+  resolve: ['quote', 'version', 'note', 'assignment', 'issue'],
   cost: ['stamp', 'request', 'hosting', 'supplier', 'target', 'storage', 'staff', 'support'],
   request: ['stamp', 'request', 'requested'],
 };
@@ -270,15 +275,24 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       } catch (e) {
         if (!(e instanceof AppError) || (e.status !== 422 && e.status !== 409)) throw e;
         const reason =
-          e.status === 409
-            ? tr(
-                'The offer has changed or expired. Review your plan before retrying.',
-                'Teklif değişti veya süresi doldu. Yeniden denemeden önce paketi inceleyin.'
-              )
-            : tr(
-                'Check the coupon, platform or funding details.',
-                'Kuponu, platformu veya bütçe bilgilerini kontrol edin.'
-              );
+          action === 'review' || action === 'resolve'
+            ? e.status === 409
+              ? tr('This review has changed. Check the current record.', 'İnceleme değişti. Güncel kaydı kontrol edin.')
+              : tr('Check the internal reference format.', 'Dahili referans biçimini kontrol edin.')
+            : action === 'cost'
+              ? tr(
+                  'Check the amounts and the latest estimate before submitting again.',
+                  'Yeniden göndermeden önce tutarları ve son tahmini kontrol edin.'
+                )
+              : e.status === 409
+                ? tr(
+                    'The offer has changed or expired. Review your plan before retrying.',
+                    'Teklif değişti veya süresi doldu. Yeniden denemeden önce paketi inceleyin.'
+                  )
+                : tr(
+                    'Check the coupon, platform or funding details.',
+                    'Kuponu, platformu veya bütçe bilgilerini kontrol edin.'
+                  );
         return c.html(
           page(
             c,

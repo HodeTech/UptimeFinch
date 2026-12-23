@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { PLANS, estimate } from '../src/domain/plans.ts';
 import { offerRevision } from '../src/release/admissions/entry.ts';
 import { validateCosts } from '../src/release/commerce/resources.ts';
+import { validateTeam } from '../src/release/team/schema.ts';
 import { day, minute, Store } from '../src/release/core.ts';
 import { renewalGap } from '../src/release/monitoring/sources-policy.ts';
 import { Continuity } from '../src/release/operations/continuity.ts';
@@ -247,8 +248,22 @@ test('finance form and issued code both expire on a change in delegated authorit
   assert.equal((await other.post('/billing', f)).status, 409);
 });
 
-async function agreement(t: TestContext) {
+async function agreement(t: TestContext, discount = false) {
   const env = await setup(t);
+  const voter = await env.signIn('management', 'customer@one.test');
+  if (discount) {
+    const {
+      store: { db, now },
+      end,
+      owner,
+    } = env;
+    db.run("UPDATE platforms SET plan='team' WHERE domain=?", [a]);
+    db.run("INSERT INTO promotions VALUES('promo','op','hash','test','percent',25,'team',NULL,?,?,1,1,1,NULL,NULL)", [
+      now,
+      now + day,
+    ]);
+    db.run("INSERT INTO grants VALUES(?,'promo',?,?,4425,?)", [a, owner.principal, now, end]);
+  }
   const { store, finance, owner, other, route } = env;
   const { db, now } = store;
   db.run(
@@ -256,6 +271,9 @@ async function agreement(t: TestContext) {
     [a, owner.principal, other.principal, now + day, now]
   );
   db.run("INSERT INTO team_grant VALUES(?,'',?,'billing',1,'billing')", [a, other.principal]);
+  db.run("INSERT INTO team_vote VALUES('billing',1,?,'session','customer',?)", [voter.principal, now]);
+  db.run("INSERT INTO team_receipt VALUES(?,'accept','digest','billing','accept',?)", [other.principal, now]);
+  validateTeam(db.raw);
   const markup = await (await finance.get(route(a))).text();
   const offer = {
     domain: a,
@@ -263,7 +281,7 @@ async function agreement(t: TestContext) {
     authority: hidden(markup, 'authority'),
     action: 'quote',
     version: '0',
-    cents: '5900',
+    cents: discount ? '' : '5900',
   };
   assert.equal((await finance.post('/billing', offer)).status, 303);
   const quote = hidden(await (await other.get(route(a))).text(), 'quote');
@@ -280,7 +298,7 @@ async function agreement(t: TestContext) {
     id: 'event1',
     movement: 'movement1',
     kind: 'capture',
-    amount: 5900,
+    amount: discount ? 4425 : 5900,
   };
   const fact = (version: number, kind: Fact['kind'], amount: number) => ({
     ...event,
@@ -339,7 +357,7 @@ test('grace, recovery, bounded correction and denial without service side effect
     assert.equal(receive(store, fact(version, kind, amount)), 'pending');
     assert.equal(reconcile(store, event.quote), 1);
   }
-  assert.equal(receive(store, fact(7, 'refund', 6000)), 'pending');
+  assert.equal(receive(store, fact(7, 'refund', 6000)), 'review');
   assert.equal(reconcile(store, event.quote), 0);
   assert.equal(statement(store, event.quote)!.capture, 5900);
   assert.equal(statement(store, event.quote)!.refund, 0);
@@ -374,6 +392,7 @@ test('costs separate accepted and pending messages, are immutable and never reac
   assert.equal((await owner.post('/billing', f)).status, 403);
   assert.equal((await finance.post('/billing', f)).status, 303);
   assert.equal((await finance.post('/billing', f)).status, 303);
+  assert.equal((await finance.post('/billing', { ...f, hosting: '3311' })).status, 409);
   const reports = db.all<{ report: string }>('SELECT report FROM cost_record');
   assert.equal(reports.length, 1);
   const report = JSON.parse(reports[0]!.report);
@@ -403,7 +422,15 @@ test('isolated checkpoint reconciles a missing deposit, replays without duplicat
   store.db.run('VACUUM INTO ?', [earlier]);
   for (const f of [event, fact(2, 'refund', 1000), fact(3, 'fee', 200), fact(4, 'deposit', 4600)]) receive(store, f);
   assert.equal(reconcile(store, event.quote), 4);
-  const audit = { domain: a, quote: event.quote, action: 'review', version: '4', note: 'case-123' };
+  const audit = {
+    domain: a,
+    quote: event.quote,
+    action: 'review',
+    version: '4',
+    note: 'case-123',
+    assignment: '0',
+    issue: '',
+  };
   assert.equal((await finance.post('/billing', audit)).status, 303);
   store.db.run('VACUUM INTO ?', [snapshot]);
   const stale = new Store(earlier, store.config, store.clock);
@@ -421,7 +448,8 @@ test('isolated checkpoint reconciles a missing deposit, replays without duplicat
   assert.equal(statement(recovered, event.quote)?.difference, 0);
   assert.equal(reconcile(recovered, event.quote), 0);
   assert.equal(recovered.db.all('SELECT * FROM finance_entry').length, 5);
-  validateBook(recovered.db.raw);
+  for (const validate of [validateTeam, validateCommerce, validateTerms, validateCosts, validateBook])
+    validate(recovered.db.raw);
 });
 test('future periods, disabled source and retirement never create additional service', async (t) => {
   const { store, event, advance } = await agreement(t);
@@ -433,4 +461,157 @@ test('future periods, disabled source and retirement never create additional ser
   assert.equal(reconcile(store, event.quote), 0);
   assert.equal(statement(store, event.quote), undefined);
   assert.equal(store.db.all('SELECT * FROM sponsorship').length, 0);
+});
+
+test('first month applies once across estimates and overlapping simulated captures cannot stack', async (t) => {
+  const { store, finance, other, event, route } = await agreement(t, true);
+  async function accept(version: number) {
+    const html = await (await finance.get(route(a))).text();
+    assert.equal(
+      (
+        await finance.post('/billing', {
+          domain: a,
+          action: 'quote',
+          authority: hidden(html, 'authority'),
+          operation: hidden(html, 'operation'),
+          version: String(version),
+        })
+      ).status,
+      303
+    );
+    const quote = store.db.get<{ id: string }>('SELECT id FROM commercial_quote WHERE version=?', [version + 1])!.id;
+    assert.equal((await other.post('/billing', { domain: a, action: 'agree', quote })).status, 303);
+    return quote;
+  }
+  const parallel = await accept(1);
+  assert.equal(receive(store, event), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  const next = { ...event, id: 'next', movement: 'second', start: event.end, end: event.end + 30 * day };
+  assert.equal(receive(store, { ...next, quote: parallel }), 'review');
+  const quote = await accept(2);
+  assert.equal(receive(store, { ...next, quote, amount: 5900, start: event.start }), 'review');
+  assert.equal(receive(store, { ...next, quote, amount: 5900 }), 'pending');
+  validateBook(store.db.raw);
+  validateCommerce(store.db.raw);
+});
+test('aliases, review filters, gaps and an audited zero-effect disposition', async (t) => {
+  const { store, finance, other, event, fact, route } = await agreement(t);
+  const send = {
+    domain: a,
+    quote: event.quote,
+    action: 'review',
+    version: '0',
+    assignment: '0',
+    issue: '',
+    note: 'case123',
+  };
+  assert.equal((await finance.post('/billing', send)).status, 409);
+  receive(store, event);
+  assert.equal(receive(store, { ...event, id: 'alias' }), 'duplicate');
+  assert.equal(receive(store, { ...fact(2, 'refund', 200), id: 'alias' }), 'review');
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(receive(store, fact(3, 'credit', 500)), 'pending');
+  for (const filter of ['review', 'pending']) {
+    const page = await (await finance.get(route(a) + '&filter=' + filter)).text();
+    assert.match(page, /Review required/);
+    assert.doesNotMatch(page, /Contact support/);
+  }
+  assert.match(await (await other.get(route(a))).text(), /Unconfirmed/);
+  receive(store, fact(2, 'refund', 5500));
+  receive(store, fact(4, 'deposit', 400));
+  assert.equal(reconcile(store, event.quote), 1);
+  const current = async () => {
+    const html = await (await finance.get(route(a))).text();
+    return { ...send, version: '2', assignment: hidden(html, 'assignment'), issue: hidden(html, 'issue') };
+  };
+  const claim = await current();
+  const invalid = await finance.post('/billing', { ...claim, note: 'two words' });
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /two words/);
+  assert.equal((await finance.post('/billing', claim)).status, 303);
+  for (let i = 0; i < 2; i++) {
+    const item = await current();
+    assert.equal((await finance.post('/billing', { ...item, action: 'resolve' })).status, 303);
+    if (statement(store, event.quote)!.version === 3 && !i) {
+      const markup = await (await finance.get(route(a))).text();
+      assert.equal(
+        (await finance.post('/billing', { ...send, version: '3', issue: hidden(markup, 'issue') })).status,
+        303
+      );
+      assert.equal(
+        (await finance.post('/billing', { ...(await current()), version: '3', action: 'resolve' })).status,
+        303
+      );
+      break;
+    }
+  }
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.difference, 0);
+  assert.equal(statement(store, event.quote)?.credit, 0);
+  assert.match(await (await finance.get(route(a) + '&filter=review')).text(), /No matching statements/);
+  validateBook(store.db.raw);
+});
+test('review expires, grace starts no earlier than period, ended platforms retain finance history only', async (t) => {
+  const { store, advance, signIn, finance, event, fact, route, other } = await agreement(t);
+  const start = event.start + 5 * day;
+  receive(store, { ...fact(1, 'failed', 5900), start });
+  const claim = {
+    domain: a,
+    quote: event.quote,
+    action: 'review',
+    version: '0',
+    assignment: '0',
+    issue: '',
+    note: 'case123',
+  };
+  assert.equal((await finance.post('/billing', claim)).status, 303);
+  advance(5 * day);
+  const staff = await signIn('admin', 'alice@one.test');
+  const html = await (await staff.get(route(a))).text();
+  assert.equal(
+    (await staff.post('/billing', { ...claim, assignment: hidden(html, 'assignment'), note: 'late' })).status,
+    303
+  );
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.grace, start + 3 * day);
+  receive(store, { ...fact(2, 'capture', 5900), start });
+  assert.equal(reconcile(store, event.quote), 1);
+  advance(1);
+  store.db.run('UPDATE platform_term SET retired=? WHERE domain=?', [store.now, a]);
+  assert.equal(receive(store, { ...fact(3, 'deposit', 5900), start }), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  const after = await (await staff.get(route(a))).text();
+  assert.match(after, /Retired/);
+  assert.doesNotMatch(after, /Issue one coupon/);
+  assert.notEqual((await other.get(route(a))).status, 200);
+  validateBook(store.db.raw);
+});
+test('sponsorship supersedes requests while previous settlements can still reconcile', async (t) => {
+  const { store, owner, other, event, fact, finance, route, issue, preview } = await agreement(t);
+  receive(store, event);
+  reconcile(store, event.quote);
+  const form = command(await (await other.get(route(a))).text(), 'request');
+  assert.equal((await other.post('/billing', { ...form, requested: 'end' })).status, 303);
+  assert.match(await (await finance.get(route(a))).text(), /Requested at term end/);
+  assert.equal((await owner.post('/billing', await preview(await issue()))).status, 303);
+  assert.doesNotMatch(await (await finance.get(route(a))).text(), /Requested at term end/);
+  assert.equal(receive(store, fact(2, 'deposit', 5900)), 'pending');
+  assert.equal(reconcile(store, event.quote), 1);
+  assert.equal(statement(store, event.quote)?.difference, 0);
+  validateBook(store.db.raw);
+});
+
+test('pooled private reservation blocks a downgrade until it expires', async (t) => {
+  const { store, owner, other, route, advance } = await agreement(t);
+  store.db.run(
+    `INSERT INTO restricted_binding VALUES('one',?,'domain/one.example',?,'session',NULL,'issuer','link','cert','ref','asset','proof','hash',?,?,NULL,NULL,1,'pending')`,
+    [a, owner.principal, store.now, store.now + minute]
+  );
+  const before = await (await other.get(route(a))).text();
+  assert.match(before, /Review before reducing · Private pages/);
+  const request = { ...command(before, 'request'), requested: 'launch' };
+  assert.equal((await other.post('/billing', request)).status, 409);
+  advance(minute);
+  assert.doesNotMatch(await (await other.get(route(a))).text(), /Review before reducing · Private pages/);
+  assert.equal((await other.post('/billing', request)).status, 409);
 });
