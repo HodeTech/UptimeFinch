@@ -123,7 +123,7 @@ The [customer ledger](../../src/release/operations/continuity.ts) is distinct fr
 
 ## Commercial records
 
-**23 December 2026 UTC · [ADR-19](../decisions/19-zero-charge-agreements.md).** The sole writer commits commercial facts alongside the platform agreement. Independent ledger continuity fences recovery. Keep the withdrawal journal and restricted content outside platform restores. [Fingerprints](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Read and write contract](../reference/contracts.md#commercial-operations-v1).
+**23 December 2026 UTC · [ADR-19](../decisions/19-zero-charge-agreements.md) · [Merge evidence](../evidence/phase05-commerce.md#merge-and-verification).** Master `f2869b2` adds platform v15 through v18 and retains independent journal v4. The sole writer commits commercial facts alongside the platform agreement. Independent ledger continuity fences recovery. Keep the withdrawal journal and restricted content outside platform restores. [Fingerprints](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Read and write contract](../reference/contracts.md#commercial-operations-v1).
 
 | Owner and migration | Durable authority | Recovery and retention |
 | --- | --- | --- |

@@ -1,8 +1,8 @@
 # Management and admin workspaces
 
-**Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. The [installed pilot](../reviews/helsinki-uat-2026-12-20.md) predates these capabilities. The development scope below identifies the implemented subset.
+**Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. The [installed pilot](../reviews/helsinki-uat-2026-12-20.md) predates these capabilities. The package summary below identifies the implemented subset.
 
-**Development · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md) for implemented controls. Plans and billing includes private Scale codes, acknowledged estimates, term requests, authorized statements and internal costs. Invoice, provider and payment controls below remain future scope.
+**Master `f2869b2` · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md#merge-and-verification) for implemented controls. Plans and billing covers private Scale codes, acknowledged estimates, term requests and authorized statements. Only authorized finance staff can see internal costs. Invoice, provider and payment controls below remain future scope.
 
 ## Shared interaction design
 

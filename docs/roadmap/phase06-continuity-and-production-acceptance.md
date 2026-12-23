@@ -4,7 +4,7 @@
 
 **Outcome.** Customers can read and operators can communicate during an outage. A lost writer, credential or provider can be recovered safely. Each audience and offer has its own evidence, accountable owner and reversal decision.
 
-**Planned · 0/11.** Begin with F06-01 after review of the [Phase 05 no-payment package](../evidence/phase05-commerce.md). Compare deployment and recovery costs with the sponsored baseline. Keep F06-09 and paid conversion gated on a separate owner decision to start payment work. Email work is on hold under the [22 December decision](../reviews/owner.md#email-delivery--22-december-2026). Use phase 01–05 outputs for the integrated candidate. Follow the [evidence register](../../src/journey/qualification.ts) in order. It checks submitted evidence and cannot authorize release. The [verification matrix](../evidence/verification.md) defines R, H and J cases. Record separate decisions for the private candidate, each sponsor, provider, paid pilot and general availability.
+**Planned · 0/11.** Begin with [F06-01](#f06-01--choose-the-runtime-from-measurements) using the [Phase 05 package merged at `f2869b2`](../evidence/phase05-commerce.md#merge-and-verification). Pin the workload and compare deployment and recovery costs with the sponsored baseline. Keep F06-09 and paid conversion gated on a separate owner decision to start payment work. Email work is on hold under the [22 December decision](../reviews/owner.md#email-delivery--22-december-2026). Use phase 01–05 outputs for the integrated candidate. Follow the [evidence register](../../src/journey/qualification.ts) in order. It checks submitted evidence and cannot authorize release. The [verification matrix](../evidence/verification.md) defines R, H and J cases. Record separate decisions for the private candidate, each sponsor, provider, paid pilot and general availability.
 
 ## Engineering contract
 
@@ -24,7 +24,7 @@ Use the [shared conventions](current.md#technical-conventions) and [release proc
 
 - [ ] The runtime decision cites comparable hosted evidence, residual risk, budget and custody.
 
-**Integration inputs** Pilot baseline · **Regression starting point** [staging-capacity](../../tests/staging-capacity.test.ts) · [placement](../../tests/placement.test.ts)
+**Integration inputs** [Private pilot](../evidence/master-release.md#current-review) · [Platform v18 and journal v4](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Sponsored cost assumptions](../evidence/phase05-commerce.md#planning-amounts) · **Regression starting point** [staging-capacity](../../tests/staging-capacity.test.ts) · [placement](../../tests/placement.test.ts)
 
 Use [the comparison protocol](../runbooks/production-comparison.md) and [workload assumptions](../architecture/operations.md#comparison-method). Record fixture hashes, traffic shape, write and read operation counts, attempted and successful samples, p50/p95/p99, queue age, missing slots, locks, RSS, I/O, region, recovery and per-tenant monthly outlay. Use matching regions and repetition counts, and disclose unavoidable differences. Compare cold and warm paths separately.
 

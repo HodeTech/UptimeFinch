@@ -100,4 +100,4 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 
 ## Phase 05 without payment
 
-**23 December 2026 · Cemil ILIK.** Implement [Phase 05](../roadmap/phase05-billing-and-commercial-operations.md) on `development` without taking payment or connecting a payment provider. HodeTech products including Relavium and LearnStack can enter a private coupon for free service. [ADR-19](../decisions/19-zero-charge-agreements.md) records the local implementation boundary. Live grants, rollout and email delivery remain separate.
+**23 December 2026 · Cemil ILIK.** Implement [Phase 05](../roadmap/phase05-billing-and-commercial-operations.md) on `development` without taking payment or connecting a payment provider. HodeTech products including Relavium and LearnStack can enter a private coupon for free service. [ADR-19](../decisions/19-zero-charge-agreements.md) records the local implementation boundary. The owner merged [PR 7](../evidence/phase05-commerce.md#merge-and-verification) on 23 December 2026. Live grants, rollout and email delivery remain separate.

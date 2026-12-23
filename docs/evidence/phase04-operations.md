@@ -16,7 +16,7 @@
 
 After the [review follow-up](pr-6-remediation.md), `9882683` isolated rollback repairs, preserved private content on failed holds, quarantined withdrawn bindings, applied assignment eligibility before queue pagination and respected the publication pause. `d6776c3` documented the [verified upgrade path for older stores](../runbooks/cx33-production.md#existing-stores-before-helper-installation) before installing the snapshot helper.
 
-[P1-UAT](../roadmap/current.md#acceptance-register) remains blocked pending successful Master analysis, verified PR coverage import, triage of the reported issues and owner UAT. The last recorded private installation remains `87787ee`. Keep activation on hold until the release owner verifies the [required evidence](verification.md) and approves the [upgrade and recovery plan](../runbooks/cx33-production.md#customer-operations-rehearsal).
+At the Phase 04 merge, [P1-UAT](../roadmap/current.md#acceptance-register) remained blocked pending successful Master analysis, verified PR coverage import, triage of the reported issues and owner UAT. See [PR 7 checks](phase05-commerce.md#merge-and-verification) for the next revision. The last recorded private installation remains `87787ee`. Keep activation on hold until the release owner verifies the [required evidence](verification.md) and approves the [upgrade and recovery plan](../runbooks/cx33-production.md#customer-operations-rehearsal).
 
 ## Scope and reviews
 

@@ -8,7 +8,7 @@
 
 **Email delivery.** [HodeMail decision](reviews/owner.md#email-delivery--22-december-2026) · [Paused migration and contract comparison](integrations/hodemail.md)
 
-**Commercial operations without collection.** [Local evidence](evidence/phase05-commerce.md) · [ADR-19](decisions/19-zero-charge-agreements.md) · [Internal contract](reference/contracts.md#commercial-operations-v1) · [Permissions](reference/access.md#commercial-access) · [Coupon and recovery rehearsal](runbooks/cx33-production.md#commercial-rehearsal)
+**Commercial operations without collection.** [PR 7 merge and checks](evidence/phase05-commerce.md#merge-and-verification) · [Scope and reviews](evidence/phase05-commerce.md#scope-and-reviews) · [PR 7 corrections](evidence/pr-7-remediation.md) · [ADR-19](decisions/19-zero-charge-agreements.md) · [Internal contract](reference/contracts.md#commercial-operations-v1) · [Permissions](reference/access.md#commercial-access) · [Coupon and recovery rehearsal](runbooks/cx33-production.md#commercial-rehearsal)
 
 **Customer and support operations.** [PR 6 merge and checks](evidence/phase04-operations.md#merge-and-verification) · [Scope and reviews](evidence/phase04-operations.md#scope-and-reviews) · [PR 6 corrections](evidence/pr-6-remediation.md) · [ADR-18](decisions/18-customer-operations.md) · [Account and SSO limits](reference/access.md#customer-operations) · [Application import](reference/onboarding-manifest.md#customer-import-contract) · [Recovery rehearsal](runbooks/cx33-production.md#customer-operations-rehearsal)
 

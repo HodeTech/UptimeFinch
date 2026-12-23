@@ -10,6 +10,8 @@ On 22 December 2026 UTC, [PR 3](pr-3-remediation.md#merge-and-verification) merg
 
 On 23 December 2026 UTC, [PR 6](phase04-operations.md#merge-and-verification) merged Phase 04 at `e1bb87d` with all 14 review threads resolved. Validation and packaging passed. The separate Master SonarCloud analysis was cancelled and deployment was skipped.
 
+Later on 23 December 2026 UTC, [PR 7](phase05-commerce.md#merge-and-verification) merged Phase 05 at `f2869b2` under the [no-payment decision](../decisions/19-zero-charge-agreements.md). The PR quality gate passed. Master validation and packaging passed. The separate Master SonarCloud analysis failed and deployment was skipped.
+
 The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure
@@ -33,7 +35,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Keep the private installation on its existing revision until the release owner approves a qualified build. Rehearse the [platform and journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) with uninterrupted removal. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) separately. The entries below preserve the evidence recorded at each step.
+Keep the private installation on its existing revision until the release owner approves a qualified build. Rehearse the [existing store upgrade](../runbooks/cx33-production.md#existing-stores-before-helper-installation), [independent journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) and [commercial recovery](../runbooks/cx33-production.md#commercial-rehearsal) with uninterrupted removal. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) separately. The entries below preserve the evidence recorded at each step.
 
 ## S1 working record
 
