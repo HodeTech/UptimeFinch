@@ -18,7 +18,7 @@ The [v1 regression](../../tests/release-editorial.test.ts) accepted padded, deco
 
 **[P1-UAT](../roadmap/current.md#acceptance-register) remains blocked.** The SonarCloud administrator should inspect the failed task, verify a successful Master analysis and confirm [coverage import](../runbooks/journey.md#quality-and-release-evidence) on an eligible PR. Product still needs findings triage and owner UAT.
 
-**Disposition.** Keep the private CX33 installation at its last recorded revision `87787ee`. The release owner must qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) and authorize any activation. [F04-01](../roadmap/phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) is the next planned engineering item.
+**Disposition.** Keep the private CX33 installation at its last recorded revision `87787ee`. The release owner must qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) and authorize any activation. [F04-01](../roadmap/phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) was the next planned engineering item at that point. [Phase 04 local results](phase04-operations.md) are recorded separately.
 
 ## Baseline and scope
 

@@ -6,14 +6,14 @@
 
 ## Phase 04 · 22 December 2026
 
-**Local engineering complete · F04-01 through F04-08 · PR pending.** [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). Isolated exercises used synthetic issuers, customers and staff. The pilot and Master remain unchanged.
+**Local engineering complete · F04-01 through F04-08 · PR 6 in review.** [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). Isolated exercises used synthetic issuers, customers and staff. The pilot and Master remain unchanged.
 
 | Tasks | Verified outcome | Implementation and two review fixes |
 | --- | --- | --- |
 | F04-01–04 | Realm-bound accounts, assisted and self-service applications, private placement, team grants and ownership transfer | `4fd60d8` → `6f64599` → `877999f` |
 | F04-05–08 | Separate Scale staff and reader SAML, deadlines, cases, history, exports and fenced retirement | `f968613` → `2208c50` → `f8a3b24` |
 
-696 tests and the local package rehearsal passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) is the next engineering task. Keep provider work paused and R15 open.
+[PR 6 follow-up](../evidence/pr-6-remediation.md) covers the current local test and package results. The initial package at `f8a3b24` passed 696 tests, `5a4b6c8` passed 698 and the follow-up passed 711. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) is the next engineering task. Keep provider work paused and R15 open.
 
 ## Phase 03 · 22 December 2026
 

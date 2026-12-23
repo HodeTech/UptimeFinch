@@ -69,6 +69,8 @@ The current service list shows the service key and draft version. A sample templ
 
 ## Customer import contract
 
+For a Phase 04 application, `page.productName` and `page.titles` describe the reviewed import. The separate public title is shared across languages. Opening maps each component key to a persistent service key. Publication and report forms display approved service labels in the requested language, falling back to the primary language. Change visitor-facing names under **Languages and service names**. Replacing a shared identifier can retire an audience. Use single-line NFC text without padding, repeated whitespace, replacement characters or isolated surrogates. Preview sorts dependency keys within each service and preserves service order. Existing witnessed candidates retain their original order.
+
 **Locally verified · 22 December 2026 UTC.** The [wizard](../product/customer-journey.md#setup-wizard) and [application preview](../../src/release/admissions/proposal.ts) share the [v1 parser](../../src/integrations/manifest.ts), [duplicate-key check](../../src/lib/strict-json.ts) and graph validation with the CLI. Use the assigned staging template on `/applications`. The [multipart reader](../../src/release/admissions/upload.ts) accepts one 65,536-byte manifest inside a 170,000-byte request. A successful preview grants no rights. Labels and stable component keys survive opening. Keep manual numeric version 1 settings separate. The [qualification](../evidence/phase04-operations.md) does not approve hosted proof or issuer integration.
 
 | Gate | Rule and failure handling |

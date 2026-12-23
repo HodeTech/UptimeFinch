@@ -1,6 +1,6 @@
 # Phase 04 · Customer and support operations
 
-**22 December 2026 UTC · 23 December in Istanbul · Local engineering on `development`.** [Eight outcomes](../roadmap/phase04-customer-and-support-operations.md) were exercised with synthetic records. PR review and hosted acceptance are pending. Master remains at `31ce2da` for this comparison. The recorded private installation is `87787ee`. There was no change to a running service.
+**22 December 2026 UTC · 23 December in Istanbul · Local engineering on `development`.** [Eight outcomes](../roadmap/phase04-customer-and-support-operations.md) were exercised with synthetic records. [PR 6](pr-6-remediation.md) is in review. Hosted acceptance is pending. Master remains at `31ce2da` for this comparison. The recorded private installation is `87787ee`. There was no change to a running service.
 
 ## Scope and reviews
 
@@ -30,7 +30,7 @@ Identity, Product, Operations and Privacy share this change. The starting tree w
 
 ## Observed checks
 
-The following were observed on the final implementation `f8a3b24` using Node 22.23.1 and local synthetic fixtures.
+The [PR 6 follow-up](pr-6-remediation.md) records subsequent corrections and checks. The following results were observed on the pre-PR implementation `f8a3b24` using Node 22.23.1 and local synthetic fixtures.
 
 - `npm run check` passed type checking, lint and 696 tests. `npm run coverage` passed all 696 again with 51,602 of 54,106 mapped lines (95.37%) and 239 LCOV files. This is whole-project local coverage. PR analysis measures new code separately.
 - `npm run check:ui`, website build and 15 website tests, `npm run check:release` and `npm run check:customer` passed. The release run included 18 static pages and 125 accessibility scans. Customer checks included 320px layouts at 100% and 200% text, keyboard submission, English automated accessibility checks and Turkish script-free use.
@@ -51,6 +51,6 @@ The following were observed on the final implementation `f8a3b24` using Node 22.
 
 ## Unverified and reversal
 
-Keep [the owner’s mail hold](../integrations/hodemail.md), pilot invitations and existing account mail settings. No external issuer, provider, live DNS, live observation, real person, sibling project, receipt of funds or deployment was used. Hosted CI and the PR quality gate are pending. Synthetic cases cannot close hosted J01–J12 or J14. A named identity administrator, two authorized enterprise participants and Privacy must still review the use case, metadata, certificate lifecycle, independent access and revocation for R15. Global IdP logout, real staff devices, accessibility participants, staffing, holidays and commercial response terms remain unverified.
+Keep [the owner’s mail hold](../integrations/hodemail.md), pilot invitations and existing account mail settings. No external issuer, provider, live DNS, live observation, real person, sibling project, receipt of funds or deployment was used. [PR 6 CI](https://github.com/HodeTech/UptimeFinch/actions/runs/51191750034) and SonarCloud passed at `5a4b6c8`. Check the current PR revision separately before merging. Synthetic cases cannot close hosted J01–J12 or J14. A named identity administrator, two authorized enterprise participants and Privacy must still review the use case, metadata, certificate lifecycle, independent access and revocation for R15. Global IdP logout, real staff devices, accessibility participants, staffing, holidays and commercial response terms remain unverified.
 
 Follow [the storage rehearsal](../runbooks/cx33-production.md#customer-operations-rehearsal) for a compatible checkpoint. Preserve withdrawal, suppression, trial and retirement evidence. Hold a failed integration, revoke its authority and check an unaffected tenant and the retired host before resumption. The [next engineering item](../roadmap/phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) is catalog versioning. No payment, sponsor or public-opening decision follows from these tests.

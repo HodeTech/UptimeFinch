@@ -8,7 +8,7 @@
 
 **Email delivery.** [HodeMail decision](reviews/owner.md#email-delivery--22-december-2026) · [Paused migration and contract comparison](integrations/hodemail.md)
 
-**Customer and support operations.** [Local evidence and decisions](evidence/phase04-operations.md) · [ADR-18](decisions/18-customer-operations.md) · [Account and SSO limits](reference/access.md#customer-operations) · [Application import](reference/onboarding-manifest.md#customer-import-contract) · [Recovery rehearsal](runbooks/cx33-production.md#customer-operations-rehearsal)
+**Customer and support operations.** [Local evidence and decisions](evidence/phase04-operations.md) · [PR 6 corrections](evidence/pr-6-remediation.md) · [ADR-18](decisions/18-customer-operations.md) · [Account and SSO limits](reference/access.md#customer-operations) · [Application import](reference/onboarding-manifest.md#customer-import-contract) · [Recovery rehearsal](runbooks/cx33-production.md#customer-operations-rehearsal)
 
 **Branding and publishing.** [PR 5 merge and checks](evidence/phase03-publishing.md#merge-and-verification) · [Scope and reviews](evidence/phase03-publishing.md) · [Decision and limits](decisions/17-branding-and-editorial.md) · [Publish and recover](runbooks/incident.md#reviewed-publishing-in-the-local-package) · [Editorial command](reference/contracts.md#editorial-command) · [Storage compatibility](runbooks/cx33-production.md#appearance-and-publishing-compatibility)
 

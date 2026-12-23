@@ -8,7 +8,7 @@
 
 **Phase 03 · Complete and merged.** [Two deliveries and four reviews](../evidence/phase03-publishing.md) cover branding, language changes, report timelines, approval and scheduled maintenance. All 10 PR threads closed. The PR passed validation and its quality gate. Qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) before considering a hosted rollout.
 
-**Phase 04 · Ready for PR review · 22 December 2026 UTC · Identity and Operations.** [F04-01–08](../evidence/phase04-operations.md) went through two deliveries and four review rounds on `development`, starting at `0abb8dd`. Review the [local decisions](../decisions/18-customer-operations.md) and [recovery limits](../runbooks/cx33-production.md#customer-operations-rehearsal). The next engineering item is [F05-01 · Approve and version the catalog](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog). Hosted issuers, customer participants and commercial approval are still open.
+**Phase 04 · PR 6 in review · 23 December 2026, Istanbul · Identity and Operations.** [F04-01–08](../evidence/phase04-operations.md) went through two deliveries and four review rounds on `development`, starting at `0abb8dd`. Review the [local decisions](../decisions/18-customer-operations.md) and [recovery limits](../runbooks/cx33-production.md#customer-operations-rehearsal). The next engineering item is [F05-01 · Approve and version the catalog](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog). Hosted issuers, customer participants and commercial approval are still open.
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
 | Master | PR head `fdf1a3f` and merge `31ce2da` have identical trees. [Master validation](../evidence/phase03-publishing.md#merge-and-verification) produced `release-51169300009-1`. Deployment was skipped. | Investigate the cancelled Master SonarCloud analysis. Qualify journal v4 before activation. |
-| Development | [Customer operations](../evidence/phase04-operations.md) through `f8a3b24`. Opt-in qualification with isolated synthetic data. | Review the PR and validate the merge. Payment scenarios still use the reference implementation. |
+| Development | [Customer operations](../evidence/phase04-operations.md) including the [PR 6 corrections](../evidence/pr-6-remediation.md) through `02d50ec`. Opt-in qualification with isolated synthetic data. | Review the PR and validate the merge. Payment scenarios still use the reference implementation. |
 | Commercial acceptance | 19 outstanding decisions across six evidence stages. 16 open and 3 blocked. | P1-UAT needs Master analysis, verified PR coverage import, triage and owner UAT. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
 ## Delivery phases
