@@ -197,7 +197,6 @@ export function localeView(
     <form id="language-editor" method="post" action="${esc(url(c, '/languages'))}">
     ${hidden('csrf', user.csrf)}${controls(state)}
     ${status === 409 ? '<fieldset disabled>' : ''}
-    <button hidden type="submit" name="action" value="draft">${tr('Save draft', 'Taslağı kaydet')}</button>
     ${languageEditor(c, state, draft, new Set(names.map((n) => n.field)))}
     ${status === 409 ? '</fieldset>' : ''}
     </form></section>`;
@@ -205,7 +204,8 @@ export function localeView(
   const toggle =
     status === 409
       ? `<a href="${path(r.id)}&amp;lang=${alternate}">${languages[alternate]}</a>`
-      : `<button class="secondary" form="language-editor" name="action" value="options" formnovalidate formaction="/languages?lang=${alternate}">${languages[alternate]}</button>`;
+      : '<input type="submit" hidden form="language-editor" name="action" value="draft">' +
+        `<button class="secondary" form="language-editor" name="action" value="options" formnovalidate formaction="/languages?lang=${alternate}">${languages[alternate]}</button>`;
   const preview =
     state.saved && !input && status !== 409 ? review(c, store, state, user, sources, issues.length > 0) : '';
   const restore = !input && status === 200 ? restoreForm(c, state, user) : '';
