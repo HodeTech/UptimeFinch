@@ -1,5 +1,7 @@
 # Billing, licenses and payment provider handoff
 
+**23 December 2026 · [No-payment release](../decisions/19-zero-charge-agreements.md).** Private coupon redemption creates a zero-charge agreement. Payment operations below describe future integrations. Financial event exercises use only isolated synthetic records.
+
 **Product contract · 2026-12-20.** The owner will select the provider. The [implemented simulator](../runbooks/journey.md#run-customer-and-workforce-operations) exercises the handoff locally. Implement the domain, views, simulator and reconciliation tests before selection. Block real collection until seller, provider, terms, hosted controls and paid pilot authority are recorded. The existing [local agreement service](../../src/services/commercial.ts) covers a sponsor or paid fixture and calendar-month periods. It does not record real payments, trials, invoices or provider events. [Offer](commercialization.md) · [Trial authority](../decisions/11-customer-applications-and-trials.md) · [Roadmap](../roadmap/current.md#delivery-phases)
 
 ## What customers see

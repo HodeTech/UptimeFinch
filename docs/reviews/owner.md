@@ -97,3 +97,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 ## Production engineering implementation
 
 **Owner direction · 2026-12-21.** The follow-up request authorizes A1–A5 implementation on `development` with delegated engineering choices and two fresh review rounds per step. The owner asked whether the existing CX33 can cover test workloads. The [staging plan](../runbooks/shared-journey.md) makes reuse conditional on host eligibility, measured headroom and co-tenant impact. No additional machine was purchased. No change to hosted services, provider selection, production data, live sends, charging or public release follows from the [local results](../evidence/production-evidence.md).
+
+## Phase 05 without payment
+
+**23 December 2026 · Cemil ILIK.** Implement [Phase 05](../roadmap/phase05-billing-and-commercial-operations.md) on `development` without taking payment or connecting a payment provider. HodeTech products including Relavium and LearnStack can enter a private coupon for free service. [ADR-19](../decisions/19-zero-charge-agreements.md) records the local implementation boundary. Live grants, rollout and email delivery remain separate.

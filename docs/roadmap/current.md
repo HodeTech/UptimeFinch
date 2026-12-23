@@ -10,7 +10,9 @@
 
 **Phase 04 · Complete and merged.** [Two deliveries and four review rounds](../evidence/phase04-operations.md#scope-and-reviews) covered F04-01 through F04-08. All 14 PR threads closed. [Identity and support](../decisions/18-customer-operations.md) were exercised with synthetic participants. Hosted identity, R15, participant acceptance and the [recovery rehearsal](../runbooks/cx33-production.md#customer-operations-rehearsal) on the intended installation remain open.
 
-**Next · [F05-01 · Approve and version the catalog](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog).** Align [site offers](../../website/offers.mjs), [application limits](../../src/domain/plans.ts) and quotes under one versioned catalog. Preserve existing agreements and the original 360-hour trial clock. Keep Scale quote-only until an exact price is approved. Collection stays disabled.
+**In progress · 23 December 2026 · Finance and Product · `a78d2f4`.** [ADR-19](../decisions/19-zero-charge-agreements.md) covers F05-01–02 catalog and separate sponsored access followed by F05-03–05 synthetic reconciliation, finance screens and recovery. Verify free redemption on two platforms first. Seller input and provider connection are outside this scope.
+
+**[F05-01 · Approve and version the catalog](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog).** Align [site offers](../../website/offers.mjs), [application limits](../../src/domain/plans.ts) and quotes under one versioned catalog. Preserve existing agreements and the original 360-hour trial clock. Keep Scale quote-only until an exact price is approved. Collection stays disabled.
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
