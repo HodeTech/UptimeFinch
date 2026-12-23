@@ -31,8 +31,9 @@ verifier=$PWD/infra/release/archive.py
 # Keep the parent private and expose only the validated, read-only bundle.
 chmod 0755 "$tmp/bundle"
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
-  -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/verify.mjs:ro" \
-  node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /verify.mjs
+  -v "$PWD/src/lib/crypto.ts:/src/lib/crypto.ts:ro" \
+  -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/scripts/check-production.mjs:ro" \
+  node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /scripts/check-production.mjs
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$PWD/src/lib/crypto.ts:/src/lib/crypto.ts:ro" \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/fixtures/onboarding:/fixtures:ro" -v "$PWD/scripts/check-monitoring.mjs:/scripts/monitoring.mjs:ro" \

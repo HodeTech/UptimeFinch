@@ -1,7 +1,9 @@
 import { check, type Actor, type Store } from '../core.ts';
 import { subscriberBrand } from '../branding/model.ts';
 import { identity, services } from '../identity.ts';
-import { authorized, getPage, type PageRecord } from '../publication.ts';
+import { currentSession } from '../accounts/sessions.ts';
+import { teamRole } from '../team/authority.ts';
+import { authorized, getPage, mayPublish, type PageRecord } from '../publication.ts';
 import { requireArchiveReady } from '../reader-data/archive-restrictions.ts';
 import type { Report, Entry } from './types.ts';
 import { rowFor, type RecordRow } from './engine-store.ts';
@@ -22,6 +24,10 @@ export function grant(store: Store, r: PageRecord, id: string, publish = true) {
       ((role.role === 'owner' && id === r.owner) || role.role === 'editor' || (!publish && role.role === 'responder')),
     403
   );
+  if (!mayPublish(store, r, id)) {
+    check(!publish && teamRole(store, r.domain, id, 'responder', r.id), 403);
+    return { ...role, role: 'responder' };
+  }
   return role;
 }
 function environment(store: Store, page: string) {
@@ -55,6 +61,7 @@ function environment(store: Store, page: string) {
 }
 export function scope(store: Store, page: string, actor: Actor) {
   check(actor.portal === 'management' && actor.issued <= store.now && actor.expires > store.now, 403);
+  if (store.config.operations) check(currentSession(store, actor.id, actor.sessionId), 403);
   const info = environment(store, page);
   const { role, generation } = grant(store, info.r, actor.id, false);
   requireArchiveReady(store);

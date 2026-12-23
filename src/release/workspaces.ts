@@ -1,3 +1,4 @@
+import { mayPublish } from './publication.ts';
 import { deliveryState } from './editorial/bridge.ts';
 import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
@@ -7,6 +8,7 @@ import { translationIssues } from './branding/locale-view.ts';
 import { requireArchiveReady, withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
+import { displayServices } from './branding/locale-data.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -50,6 +52,7 @@ import {
 } from './publication.ts';
 import { date, details, dns, editor, revision, select, setupDraft, setupProblem } from './setup.ts';
 import { benefit } from './promotions.ts';
+import { renewalFields } from './operations/opening.ts';
 
 function stateName(c: Context, r: PageRecord) {
   const tr = t(c);
@@ -61,13 +64,27 @@ export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
   const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'>>(
-    'SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?) ORDER BY p.updated DESC',
-    [user.id, user.id]
+    "SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
+    [user.id, user.id, Number(!!user.operations), user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
   if (!rows.length) {
+    if (user.operations)
+      return (
+        '<section class="welcome"><div><h2>' +
+        tr('Applications and invitations', 'Başvurular ve davetler') +
+        '</h2><p>' +
+        tr(
+          'Start or resume your application, or accept an invitation from your team.',
+          'Başlatmak veya devam etmek için başvurularınıza gidin ya da ekibinizin davetini kabul edin.'
+        ) +
+        '</p><div class="row">' +
+        link(c, '/applications', tr('My applications', 'Başvurularım'), true) +
+        link(c, '/team', tr('Team invitations', 'Ekip davetleri')) +
+        '</div></div></section>'
+      );
     if (!ownerScope)
       return `<section><h2>${tr('Awaiting access', 'Erişim bekleniyor')}</h2><p>${tr('Ask the page owner to add your verified address under Team.', 'Sayfa sahibinden Ekip sekmesinde doğrulanmış adresinizi eklemesini isteyin.')}</p>${guide}</section>`;
     return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}${user.plan ? ' · ' + PLANS[user.plan].name : ''}</span>
@@ -89,6 +106,13 @@ export function overview(c: Context, store: Store, user: Actor) {
   );
 }
 function terms(c: Context, store: Store, term: Contract) {
+  if (store.config.operations)
+    return link(
+      c,
+      '/portfolio?domain=' + encodeURIComponent(term.domain),
+      t(c)('Usage, deadlines and renewal', 'Kullanım, bitiş ve yenileme'),
+      true
+    );
   const tr = t(c),
     remaining = Math.max(0, Math.ceil((term.trialEnd - store.now) / day));
   return `<div class="metrics"><div>${tr('Plan', 'Paket')}<strong>${PLANS[term.plan].name}</strong></div><div>${tr('Trial days left', 'Kalan deneme günü')}<strong>${remaining}</strong></div><div>${tr('Service until', 'Hizmet bitişi')}<strong>${date(term.until)}</strong></div></div>`;
@@ -168,6 +192,7 @@ function updateForm(
   user: Actor,
   r: PageRecord,
   s: Setup,
+  labels: Map<string, string>,
   claim: string,
   enabled: boolean,
   { n, draft, archiveOnly = false }: { n?: Notice; draft?: Draft; archiveOnly?: boolean } = {}
@@ -185,13 +210,13 @@ function updateForm(
         (draft?.stale ? missing.map((x) => hidden('affected', x)).join('') : '');
     fields +=
       '<div class="pair">' +
-      servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, k])), draft) +
+      servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, labels.get(k) ?? k])), draft) +
       select('kind', tr('Update type', 'Duyuru türü'), updateNames(c), f?.get('kind') ?? '', invalid(draft, 'kind')) +
       '</div>';
     if (s.services.length > 1) {
       const choices = s.services.map(
         (label) =>
-          `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(label)}</label>`
+          `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(labels.get(label) ?? label)}</label>`
       );
       fields += `<details${affected.length ? ' open' : ''}><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${choices.join('')}</details>`;
     }
@@ -224,8 +249,18 @@ interface Workspace {
   enabled: boolean;
   role: string;
 }
-function timeline(c: Context, store: Store, workspace: Workspace, items: ReturnType<typeof editorialPage>['items'], recent: Set<number>) {
+function serviceNames(c: Context, store: Store, r: PageRecord, s: Setup) {
+  return new Map(displayServices(store, r.id, s.primary, lang(c)).map((x) => [x.value, x.label]));
+}
+function timeline(
+  c: Context,
+  store: Store,
+  workspace: Workspace,
+  items: ReturnType<typeof editorialPage>['items'],
+  recent: Set<number>
+) {
   const { r, s, user, live, publisher, enabled } = workspace;
+  const labels = serviceNames(c, store, r, s);
   const write = live && publisher;
   const claim = identity(store, r.id).alias;
   const tr = t(c),
@@ -234,7 +269,7 @@ function timeline(c: Context, store: Store, workspace: Workspace, items: ReturnT
     ? ''
     : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`;
   const compose = write
-    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, claim, enabled)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, labels, claim, enabled)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
@@ -253,15 +288,22 @@ function timeline(c: Context, store: Store, workspace: Workspace, items: ReturnT
             .map((k) => k.toUpperCase())
             .join(
               ' · '
-            )}</summary>${updateForm(c, user, r, s, claim, enabled, { n, archiveOnly: !recent.has(n.id) })}</details>`;
+            )}</summary>${updateForm(c, user, r, s, labels, claim, enabled, { n, archiveOnly: !recent.has(n.id) })}</details>`;
         const remove = publisher && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : '';
-        return `<section><small>${date(n.at)}</small><h3>${esc(n.affected?.join(' · ') ?? n.service)} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${edit}${remove}</section>`;
+        return `<section><small>${date(n.at)}</small><h3>${esc((n.affected ?? [n.service]).map((k) => labels.get(k) ?? k).join(' · '))} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${edit}${remove}</section>`;
       })
       .join('') +
     '</div></div>'
   );
 }
 function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: Contract, draft?: Draft) {
+  if (store.config.operations)
+    return link(
+      c,
+      '/team?domain=' + encodeURIComponent(r.domain),
+      t(c)('Manage duties and invitations', 'Görevleri ve davetleri yönet'),
+      true
+    );
   const tr = t(c),
     labels: Record<string, string> = {
       viewer: tr('Read only', 'Okuyucu'),
@@ -280,7 +322,14 @@ function renameForm(c: Context, store: Store, user: Actor, r: PageRecord, draft?
     c,
     '/manage',
     command(r, identity(store, r.id).alias, draft) +
-      servicePicker(c, 'key', Object.fromEntries(services(store, r.id).map((x) => [x.publicKey, x.label])), draft) +
+      servicePicker(
+        c,
+        'key',
+        Object.fromEntries(
+          displayServices(store, r.id, JSON.parse(r.settings).primary, lang(c)).map((x) => [x.publicKey, x.label])
+        ),
+        draft
+      ) +
       input(
         'label',
         tr('New name', 'Yeni ad'),
@@ -336,6 +385,13 @@ function snapshotStatus(
   p: Pick<PageRecord, 'host' | 'verified' | 'dirty'>
 ) {
   const tr = t(c);
+  if (
+    store.config.operations &&
+    contract.until <= store.now &&
+    contract.until + day > store.now &&
+    authorized(store, p)
+  )
+    return tr('Expired · temporary public access', 'Süre doldu · geçici açık yayın');
   if (contract.until <= store.now) return tr('Expired', 'Süresi doldu');
   if (!authorized(store, p)) return tr('Suspended', 'Askıda');
   return p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi');
@@ -730,6 +786,7 @@ interface DraftContext {
 function draftAccess(store: Store, f: URLSearchParams, user: Actor, action: string) {
   const { r, role, contract, settings } = getPage(store, field(f, 'id'), user);
   const update = action === 'correct' || action === 'publish' || action === 'withdraw';
+  if (update) check(mayPublish(store, r, user.id), 403);
   check(contract && (role === 'owner' || (update && role === 'editor')), 403);
   check(action === 'remove' || action === 'withdraw' || (contract.until > store.now && authorized(store, r)), 403);
   return { r, update, contract, settings };
@@ -784,7 +841,11 @@ function updateDraft(c: Context, store: Store, context: DraftContext) {
         messageFields(c, settings, undefined, draft),
       user
     );
-  } else content = updateForm(c, user, original, settings, claim, available(store), { n: prior, draft });
+  } else
+    content = updateForm(c, user, original, settings, serviceNames(c, store, r, settings), claim, available(store), {
+      n: prior,
+      draft,
+    });
   return { current, content };
 }
 
@@ -1015,7 +1076,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
-    const publisher = owner || role === 'editor';
+    const publisher = (owner || role === 'editor') && mayPublish(store, r, user.id);
     const enabled = publisher && available(store);
     if (publisher)
       tabs.delivery = enabled
@@ -1051,6 +1112,30 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       default:
         content = updatesTab(c, store, { r, s, user, contract, live, publisher, enabled, role });
     }
+    if (owner && user.operations && !r.verified && contract.until > store.now) {
+      content =
+        '<section><h2>' +
+        tr('Confirm this address', 'Adresi doğrula') +
+        '</h2><p>' +
+        tr(
+          'Review your page settings, staff all duties, then verify the following ownership proof to resume publication.',
+          'Sayfa ayarlarını inceleyin, tüm görevleri atayın ve yayına devam etmek için aşağıdaki sahiplik kanıtını doğrulayın.'
+        ) +
+        '</p><code>' +
+        esc(r.proof) +
+        '</code>' +
+        form(
+          c,
+          '/opening/renew',
+          hidden('id', r.id) +
+            hidden('version', r.version) +
+            renewalFields(c, store, r, s) +
+            button(tr('Verify and reopen', 'Doğrula ve yeniden aç')),
+          user
+        ) +
+        '</section>' +
+        content;
+    }
     const status = publicationStatus(c, store, r, contract, live);
     const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
     return c.html(page(c, 'management', s.title, header + nav + content, user));
@@ -1070,6 +1155,9 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         const current = getPage(store, id, user);
         const { r, role, contract } = current;
         check(contract && (role === 'owner' || role === 'editor'), 403);
+        if (['publish', 'correct', 'withdraw'].includes(action)) check(mayPublish(store, r, user.id), 403);
+        if (store.config.operations)
+          check(['publish', 'correct', 'withdraw', 'rename', 'settings'].includes(action), 403);
         check(
           (contract.until > store.now && authorized(store, r)) || action === 'remove' || action === 'withdraw',
           403
@@ -1109,6 +1197,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       );
     }
   });
+  if (store.config.operations) return;
   admin.get('/customers', (c) => {
     const user = account(c, store, 'admin'),
       tr = t(c);

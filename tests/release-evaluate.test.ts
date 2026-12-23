@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { day, minute } from '../src/release/core.ts';
+import { currentTarget } from '../src/release/monitoring/sources-policy.ts';
 import { synchronize } from '../src/release/identity.ts';
 import {
   startMonitoring,
@@ -191,6 +192,20 @@ test('revoked scope becomes unknown and the final retirement stops scheduling wi
   advance(393 * day);
   cleanHistory(store);
   assert.equal(db.get('SELECT 1 FROM m1_day'), undefined);
+});
+
+test('Grace preserves the last measured display without admitting any new measurements', async (t) => {
+  const { store, start, db, register, current, run } = await arrangement(t);
+  const source = register(traffic());
+  load(store, [bucket(source, start, 20)]);
+  run(start + 120001);
+  assert.equal(current().items[0]?.state, 'operational');
+  store.config.operations = true;
+  db.run('UPDATE platforms SET until=?', [store.now]);
+  assert.equal(currentTarget(store, source), false);
+  assert.equal(current().items[0]?.state, 'operational');
+  db.run('UPDATE platforms SET until=?', [store.now - day]);
+  assert.equal(current().items[0]?.state, 'unknown');
 });
 
 test('expired grants and suspended targets hide a previous healthy observation', async (t) => {

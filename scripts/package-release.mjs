@@ -23,6 +23,7 @@ const { schemaFingerprint } = await import('../src/release/core.ts');
 writeFileSync(root + '/SCHEMA', schemaFingerprint + '\n');
 const { portalFiles } = await import('../src/web/portal-assets.ts');
 writeFileSync(root + '/portal-assets.json', JSON.stringify(portalFiles()));
+const bundled = new Set();
 for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']) {
   const source = name === 'logo-worker' ? 'branding/logo-worker' : name;
   const built = await build({
@@ -39,6 +40,10 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
     define: { 'import.meta.packagedPortal': 'true' },
     banner: { js: "import {createRequire as load} from 'node:module';const require=load(import.meta.url);" },
   });
+  for (const input of Object.keys(built.metafile.inputs)) {
+    const dir = /^.*node_modules\/(?:@[^/]+\/)?[^/]+/u.exec(input)?.[0];
+    if (dir) bundled.add(dir);
+  }
   if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
     throw new Error('Non-production dependencies');
   if (Object.keys(built.metafile.inputs).some((p) => p.startsWith('node_modules/@cf-wasm/')) !== (name === 'logo-worker'))
@@ -46,6 +51,7 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
 }
 for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core', '@cf-wasm/photon', '@cf-wasm/internals']) {
   const dir = 'node_modules/' + name;
+  bundled.delete(dir);
   const license = readdirSync(dir).find((f) => /^licen[sc]e(?:\..*)?$/iu.test(f));
   if (!license && name === 'qrcode-generator') {
     const mit = readFileSync('node_modules/hono/LICENSE', 'utf8');
@@ -62,6 +68,14 @@ for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 't
   if (!license) throw new Error('Missing license for ' + name);
   cpSync(join(dir, license), root + '/LICENSE-' + name.replace(/[@/]/gu, '-'));
 }
+const { compareIdentifiers } = await import('../src/domain/identifiers.ts');
+const notices = [...bundled].sort(compareIdentifiers).map((dir) => {
+  const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const files = readdirSync(dir).filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p)).sort(compareIdentifiers);
+  if (!files.some((p) => /^licen/iu.test(p))) throw new Error('Missing license for ' + name);
+  return [name + ' ' + version, ...files.map((p) => readFileSync(join(dir, p), 'utf8'))].join('\n');
+});
+if (notices.length) writeFileSync(root + '/LICENSE-identity', notices.join('\n\n'));
 const files = readdirSync(root, { recursive: true, withFileTypes: true });
 const manifest = [];
 for (const f of files) {

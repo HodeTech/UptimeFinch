@@ -1,4 +1,16 @@
+import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
+import { accountSchema, type AccountSettings } from './accounts/schema.ts';
+import { admissionSchema } from './admissions/schema.ts';
+import { teamSchema } from './team/schema.ts';
+import { migrationSchema } from './migration/schema.ts';
+import { withdrawBinding } from './restricted/storage.ts';
+import { restrictedSchema } from './restricted/schema.ts';
+import { agent as supportAgent, type Category } from './support/model.ts';
+import { supportSchema, cleanupSupport } from './support/schema.ts';
+import { portfolioSchema } from './operations/portfolio-schema.ts';
+import { termSchema } from './operations/schema.ts';
 import { preferredLanguage } from '../lib/language.ts';
+import { localAllowed, sessionState } from './accounts/sessions.ts';
 import { bridgeSchema } from './editorial/bridge-schema.ts';
 import { retirementSchema } from './editorial/retirement-schema.ts';
 import { calendarSchema } from './editorial/calendar-schema.ts';
@@ -45,6 +57,9 @@ export const duties = [
   'operations',
   'privacy',
   'suppression',
+  'custody',
+  'terms',
+  'finance',
 ] as const;
 export type Duty = (typeof duties)[number];
 export function mailbox(address: string) {
@@ -66,9 +81,21 @@ export interface Staff {
   factor: string;
   roles: Duty[];
   monitorDomains?: string[];
+  supportDomains?: string[];
+  reviewDomains?: string[];
   privacyDomains?: string[];
 }
+export function reviewDomains(store: Store, email: string) {
+  const person = store.person(email);
+  return person?.roles.includes('review') ? (person.reviewDomains ?? []) : [];
+}
 export function productionSettings(settings: Settings & { mailKey: string }) {
+  if (settings.enterprise !== undefined) {
+    check(settings.operations === true);
+    validateEnterprise(settings.enterprise);
+  }
+  if (settings.operations !== undefined || settings.accounts !== undefined)
+    check(settings.operations === true && process.env.UF_DISPOSABLE === '1' && !settings.accounts);
   if (settings.retention !== undefined)
     check(
       process.env.UF_DISPOSABLE === '1' &&
@@ -128,6 +155,9 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
+  operations?: boolean;
+  accounts?: AccountSettings;
+  enterprise?: Enterprise[];
   secret: string;
   staff: readonly Staff[];
   from: string;
@@ -139,6 +169,10 @@ export interface Settings {
   prove?: (domain: string, host: string, proof: string) => Promise<boolean>;
 }
 export interface Actor {
+  operations?: boolean;
+  sessionId?: string;
+  grantVersion?: number;
+  assuredAt?: number;
   scope?: string;
   monitored?: boolean;
   id: string;
@@ -224,6 +258,12 @@ export const migrationsForRelease = [
   { version: 10, name: 'page-appearance', sql: brandSchema + localeSchema },
   { version: 11, name: 'reviewed-publications', sql: bridgeSchema + engineSchema + calendarSchema },
   { version: 12, name: 'publication-recovery', sql: localeRollbackSchema + retirementSchema },
+  { version: 13, name: 'customer-operations', sql: accountSchema + termSchema + admissionSchema + teamSchema },
+  {
+    version: 14,
+    name: 'customer-lifecycle',
+    sql: portfolioSchema + supportSchema + restrictedSchema + migrationSchema + enterpriseSchema,
+  },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -259,6 +299,7 @@ export function checkSchema(db: Database, migrations: Migration[]) {
 }
 export class Store {
   readonly db: Database;
+  continuity?: import('./operations/continuity.ts').Continuity;
   invalidateProjection?: (host: string) => void;
   registry?: import('./subscribers/journal.ts').Journal;
   onHold = () => false;
@@ -284,6 +325,14 @@ export class Store {
           Array.isArray(s.roles) &&
           s.roles.length &&
           s.roles.every((r) => duties.includes(r)) &&
+          (s.reviewDomains === undefined ||
+            (Array.isArray(s.reviewDomains) &&
+              s.reviewDomains.length <= 500 &&
+              s.reviewDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
+          (s.supportDomains === undefined ||
+            (Array.isArray(s.supportDomains) &&
+              s.supportDomains.length <= 500 &&
+              s.supportDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
           (s.monitorDomains === undefined ||
             (Array.isArray(s.monitorDomains) &&
               s.monitorDomains.length <= 500 &&
@@ -329,10 +378,36 @@ export class Store {
     // builds a separate quarantined copy without these filesystem callbacks.
     this.db.raw.function('withdraw_projection', (host) => {
       check(typeof host === 'string', 503);
+      // Files are outside SQLite. Requeue surviving claims only after the outer write rolls back.
+      this.db.afterRollback(() => {
+        this.db.run("UPDATE pages SET dirty=1,retry=0 WHERE host=? AND state='active'", [host]);
+      });
       this.invalidateProjection?.(host);
       return 1;
     });
+    this.db.raw.function('withdraw_private', (id) => {
+      check(typeof id === 'string', 503);
+      withdrawBinding(this, id);
+      return 1;
+    });
+    this.db.raw.function('support_assignment_id', { directOnly: true }, (id, domain, category) =>
+      supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
+    );
+    this.db.raw.function('writer_ms', () => this.now);
     this.db.exec(`
+      CREATE TEMP TRIGGER private_hold BEFORE UPDATE OF state ON main.restricted_binding
+      WHEN NEW.state='held' AND OLD.state<>'held' BEGIN
+        SELECT withdraw_private(OLD.id);
+        UPDATE restricted_grant SET revoked=writer_ms(),generation=generation+1 WHERE binding=OLD.id AND revoked IS NULL;
+      END;
+      CREATE TEMP TRIGGER support_clock BEFORE UPDATE OF status,generation ON main.account_state
+      WHEN NEW.status<>OLD.status OR NEW.generation<>OLD.generation BEGIN
+        UPDATE support_assignment SET ended=writer_ms() WHERE agent=OLD.principal AND ended IS NULL;
+      END;
+      CREATE TEMP TRIGGER support_archive_clock BEFORE UPDATE OF binding ON main.page_identity
+      WHEN NEW.binding<>OLD.binding BEGIN
+        UPDATE support_case SET archived=writer_ms() WHERE page=OLD.page AND binding=OLD.binding AND archived IS NULL;
+      END;
       CREATE TEMP TRIGGER restrict_plan BEFORE UPDATE OF plan,until ON main.platforms
       WHEN NEW.plan<>OLD.plan OR NEW.until<OLD.until BEGIN
         SELECT withdraw_projection(host) FROM pages WHERE domain=OLD.domain AND state='active';
@@ -401,7 +476,44 @@ export class Store {
       expires,
     ]);
   }
+  expireCustomerData() {
+    if (!this.config.operations) return;
+    const { db, now } = this;
+    db.transaction(() => {
+      db.run(
+        "UPDATE migration_batch SET state='expired' WHERE rowid IN (SELECT rowid FROM migration_batch WHERE state='staged' AND expires<=? LIMIT 200)",
+        [now]
+      );
+      for (const name of ['restricted_session', 'restricted_request', 'restricted_export', 'account_challenge'])
+        db.run('DELETE FROM ' + name + ' WHERE rowid IN (SELECT rowid FROM ' + name + ' WHERE expires<=? LIMIT 200)', [
+          now,
+        ]);
+      db.run(
+        "UPDATE restricted_binding SET state='held' WHERE rowid IN (SELECT rowid FROM restricted_binding WHERE state='pending' AND expires<=? LIMIT 50)",
+        [now]
+      );
+      db.run(
+        'DELETE FROM account_decision WHERE rowid IN (SELECT rowid FROM account_decision WHERE confirmedBy IS NULL AND requestedAt<=? LIMIT 200)',
+        [now - 5 * minute]
+      );
+      db.run(
+        'DELETE FROM admission_owner WHERE rowid IN (SELECT rowid FROM admission_owner WHERE expires<=? LIMIT 200)',
+        [now]
+      );
+      for (const name of ['admission_command', 'admission_notice', 'restricted_receipt', 'migration_export'])
+        db.run('DELETE FROM ' + name + ' WHERE rowid IN (SELECT rowid FROM ' + name + ' WHERE created<=? LIMIT 200)', [
+          now - 90 * day,
+        ]);
+      db.run('DELETE FROM team_receipt WHERE rowid IN (SELECT rowid FROM team_receipt WHERE at<=? LIMIT 200)', [
+        now - 90 * day,
+      ]);
+    });
+  }
   cleanup() {
+    if (this.config.operations) {
+      cleanupSupport(this);
+      this.expireCustomerData();
+    }
     for (const table of ['sessions', 'budget', 'challenges'])
       this.db.run('DELETE FROM ' + table + ' WHERE expires<=?', [this.now]);
     this.db.run("UPDATE letters SET state='expired',payload=NULL WHERE expires<=? AND state='queued'", [this.now]);
@@ -416,17 +528,25 @@ export class Store {
 }
 export const cookie = '__Host-uf-session';
 export function account(c: Context, store: Store, portal: Surface, form?: URLSearchParams): Actor {
+  const digest = sha256Hex(getCookie(c, cookie) ?? '');
   const row = store.db.get<Omit<Actor, 'roles'> & { factor: string }>(
     `SELECT p.id,p.email,p.portal,p.factor,s.csrf,s.issued,s.expires,s.plan FROM principals p JOIN sessions s ON p.id=s.principal WHERE s.digest=? AND p.portal=? AND s.expires>?`,
-    [sha256Hex(getCookie(c, cookie) ?? ''), portal, store.now]
+    [digest, portal, store.now]
   );
   check(row, 401);
   const { factor, ...actor } = row;
   const person = portal === 'admin' ? store.person(row.email) : undefined;
   if (portal === 'admin') check(person && device(c, person) && safeEqualText(factor, store.credential(person)), 403);
   if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
+  const session = store.config.operations ? sessionState(store, actor.id, digest, true) : undefined;
+  if (store.config.operations) check(session, 401);
+  else
+    check(
+      localAllowed(store, actor.id) && !store.db.get('SELECT 1 FROM account_session WHERE digest=?', [digest]),
+      401
+    );
   const scope =
-    portal === 'management'
+    portal === 'management' && !session
       ? store.config.customers?.find((x) => x.access === 'owner' && x.email === actor.email)?.domain
       : undefined;
   const contract = scope
@@ -434,6 +554,10 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
     : undefined;
   return {
     ...actor,
+    operations: store.config.operations,
+    sessionId: session ? digest : undefined,
+    grantVersion: session?.generation,
+    assuredAt: session?.issued ?? actor.issued,
     plan: contract?.plan ?? actor.plan,
     scope,
     monitored: !!store.config.monitoring && (portal === 'management' || !!person?.monitorDomains?.length),
@@ -466,7 +590,7 @@ export function ip(c: Context) {
   return networkKey(address);
 }
 export const lang = (c: Context) => {
-  const explicit = c.req.query('lang');
+  const explicit = c.get('ufLoginLocale') ?? c.req.query('lang');
   if (explicit !== undefined) return explicit === 'tr' ? 'tr' : 'en';
   return preferredLanguage(c.req.header('accept-language'), ['en', 'tr'] as const, 'en');
 };
@@ -482,6 +606,16 @@ export const form = (c: Context, path: string, content: string, user?: Actor) =>
   `<form method="post" action="${esc(url(c, path))}">${user ? hidden('csrf', user.csrf) : ''}${content}</form>`;
 export const button = (text: string, action = '', secondary = false) =>
   `<button class="${secondary ? 'secondary' : ''}" name="action" value="${action}">${esc(text)}</button>`;
+// A disabled first submitter prevents implicit Enter from confirming a destructive action.
+export function confirmAction(c: Context, label: string, action: string, secondary = false) {
+  return (
+    '<button type="submit" disabled hidden></button><details><summary>' +
+    esc(label) +
+    '</summary>' +
+    button(t(c)('Confirm · ', 'Onayla · ') + label, action, secondary) +
+    '</details>'
+  );
+}
 export const input = (key: string, label: string, value = '', attrs = 'required') =>
   `<label>${esc(label)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
 export function translateDraft(
@@ -510,6 +644,17 @@ const portalPages = {
     '/',
     '/signin',
     '/verify',
+    '/account',
+    '/recover',
+    '/identity/complete',
+    '/identity/retry',
+    '/applications',
+    '/team',
+    '/portfolio',
+    '/support',
+    '/migration',
+    '/restricted',
+    '/retirement',
     '/inbox',
     '/reviews',
     '/customers',
@@ -519,8 +664,22 @@ const portalPages = {
     '/cases',
   ],
   management: [
+    '/sso/start',
     '/',
     '/signin',
+    '/account',
+    '/recover',
+    '/identity/complete',
+    '/identity/retry',
+    '/applications',
+    '/applications/workspace',
+    '/team',
+    '/portfolio',
+    '/support',
+    '/migration',
+    '/restricted',
+    '/retirement',
+    '/opening',
     '/signup',
     '/verify',
     '/setup',
@@ -536,6 +695,7 @@ const portalPages = {
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
   const alternate = t(c)('tr', 'en');
+  if (c.req.path.startsWith('/account/')) return '/account?lang=' + alternate;
   if (c.req.method !== 'GET') {
     const target = ['/access', '/verify'].includes(c.req.path)
       ? '/verify'
@@ -544,6 +704,11 @@ function languageLink(c: Context, surface: Surface) {
   }
   const path = portalPages[surface].find((route) => route === c.req.path) ?? '/';
   const params = new URL(c.req.url).searchParams;
+  if (path.startsWith('/identity/') || path === '/sso/start' || path !== c.req.path) {
+    const allowed =
+      path === '/sso/start' ? ['domain', 'confirm'] : path.startsWith('/identity/') ? ['plan', 'resume'] : [];
+    for (const key of Array.from(params.keys())) if (!allowed.includes(key)) params.delete(key);
+  }
   params.set('lang', alternate);
   return path + '?' + params;
 }
@@ -579,7 +744,21 @@ export function page(
 }
 function errorMessage(c: Context, code: number) {
   const tr = t(c);
+  if (
+    c.req.path === '/applications' &&
+    [400, 413, 415].includes(code) &&
+    c.req.header('content-type')?.startsWith('multipart/')
+  )
+    return tr(
+      'Check the upload. Choose one UTF-8 JSON manifest of up to 65,536 bytes and preview it again. The saved draft is unchanged.',
+      'Yüklemeyi kontrol edin. En fazla 65.536 baytlık tek bir UTF-8 JSON dosyası seçip yeniden önizleyin. Kayıtlı taslak değişmedi.'
+    );
   switch (code) {
+    case 404:
+      return tr(
+        'This record is unavailable. Return to the list and check your access.',
+        'Bu kayda ulaşılamıyor. Listeye dönüp erişiminizi kontrol edin.'
+      );
     case 429:
       return tr(
         'Too many requests. Please wait before trying again.',
@@ -605,7 +784,15 @@ function errorMessage(c: Context, code: number) {
 }
 function returnPath(c: Context, surface: Surface, signIn: boolean) {
   if (surface === 'site') return t(c)('/contact.html', '/iletisim.html');
-  if (!signIn) return '/';
+  if (!signIn) {
+    if (c.req.path.startsWith('/account/')) return '/account';
+    if (
+      c.req.method === 'POST' &&
+      ['/support', '/applications', '/restricted', '/team', '/migration', '/portfolio', '/account'].includes(c.req.path)
+    )
+      return c.req.path;
+    return '/';
+  }
   const ticket = c.req.query('id') ?? '';
   const intent = c.req.query('plan') ?? '';
   if (surface === 'admin' && ['/inbox', '/verify'].includes(c.req.path) && /^[\w-]{24}$/u.test(ticket))
@@ -627,7 +814,7 @@ export function apiErrorCode(code: number, fallback: AppError['code'] = 'invalid
   } as const;
   return codes[code as keyof typeof codes] ?? fallback;
 }
-export function protect(app: Hono, surface: Surface) {
+export function protect(app: Hono, surface: Surface, federation = false) {
   const host = new URL(origins[surface]).host;
   app.onError((e, c) => {
     failure(e);
@@ -667,7 +854,9 @@ export function protect(app: Hono, surface: Surface) {
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === host, 403);
     check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);
-    if (c.req.method === 'POST') check(c.req.header('origin') === origins[surface], 403);
+    // Only the signed, correlated enterprise POST accepts an external origin.
+    const callback = federation && surface === 'management' && c.req.path === '/sso/acs';
+    if (c.req.method === 'POST' && !callback) check(c.req.header('origin') === origins[surface], 403);
     await next();
   });
   mountPortalAssets(app);

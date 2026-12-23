@@ -44,3 +44,14 @@ The [package script](../../scripts/package-release.mjs) isolates the codec in a 
 The [writer](../../src/release/branding/codec.ts) permits eight concurrent body reads for up to ten seconds each, with at most two per actor. The management routes limit each actor to 20 uploads per minute and 120 brand actions per 15 minutes. Failed actions count after session and CSRF validation. Only management `POST /brand/upload` allows a 1 MiB file and 32 KiB of additional multipart data. One decoder at a time runs with a five-second deadline, 64 MiB V8 old-space limit and 128 MiB WebAssembly linear memory limit. One other actor can wait for the decoder. These are separate limits within the writer service budget. The packaged worker receives bytes over local IPC with an empty environment and Node read permission for its executable. [Container validation](../../src/release/branding/logo-raster.ts) bounds both sides at 2048 pixels and rejects animation. The [worker](../../src/release/branding/logo-worker.ts) verifies decoded dimensions before re-encoding 64 and 192 pixel PNG variants capped at 160 KiB each.
 
 On a decoder failure, leave the applied theme intact. Disable imports and restore a compatible package if necessary. The reader only needs previously approved PNGs. [Focused tests](../../tests/release-logo.test.ts) exercise malformed files, exact limits and concurrency. The [edge rehearsal](../../infra/release/check-edge.sh) checks the installed worker and route scope. Hosted capacity remains unverified.
+
+## Customer identity adapters
+
+**22 December 2026 UTC · [ADR-18](../decisions/18-customer-operations.md).** The opt-in writer reuses `openid-client` 6.9.1 with separate injected offline transports. Two new direct runtime dependencies are pinned in the [lockfile](../../package-lock.json).
+
+| Package | Version | License | Boundary |
+| --- | --- | --- | --- |
+| [SimpleWebAuthn server](https://www.npmjs.com/package/@simplewebauthn/server) | 14.2.1 | MIT | Verify WebAuthn registration and challenge responses against the active origin, user verification and stored credential counter. No hosted service. |
+| [Node SAML](https://www.npmjs.com/package/@node-saml/node-saml) | 5.2.0 | MIT | Validate signed responses and assertions. The [adapter](../../src/release/restricted/federation.ts) separately checks the exact response destination, subject confirmation, issuer and assertion timing. Management requires its own audience and MFA context. |
+
+Keep signature verification inside the maintained libraries. Review parser API compatibility, bundled licenses and the signed two-tenant fixtures on every change. The qualification profile uses only pinned synthetic issuers. Neither dependency supplies hosted identity, enterprise acceptance or a processor agreement. Re-run the [release package and recovery checks](../evidence/phase04-operations.md#observed-checks) before approving a change.

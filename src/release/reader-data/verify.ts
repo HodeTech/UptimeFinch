@@ -39,7 +39,7 @@ function displaySettings(s: Snapshot, keys: Set<string>) {
       ([key, values]) =>
         keys.has(key) &&
         dictionary(values) &&
-        Object.entries(values).every(([l, name]) => enabled.includes(l) && line(name, 64))
+        Object.entries(values).every(([l, name]) => enabled.includes(l) && line(name, 240))
     ) &&
     s.languages.every((lang) => unique(s.data!.components.map((c) => serviceLabel(s, c, lang).toLowerCase())))
   );

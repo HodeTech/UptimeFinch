@@ -231,6 +231,9 @@ reviewed = Path("prepared/platform.sqlite")
 # Even the correct review digest cannot release any restored authority.
 quarantined = reviewed.read_bytes()
 for mutation in [
+    "INSERT INTO support_link(contact,proof,expires) VALUES('check','blocked',1)",
+    "INSERT INTO admission_owner SELECT 'old','check',id,'launch','en',1,NULL FROM principals LIMIT 1",
+    "INSERT INTO exit_request SELECT 'check',domain,owner,'session',1,'scope',1 FROM platforms LIMIT 1",
     "UPDATE source_registration SET suspended=0",
     "UPDATE m1_cursor SET due=1",
     "UPDATE source_draft SET state='approved'",

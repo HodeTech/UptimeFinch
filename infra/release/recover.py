@@ -47,6 +47,29 @@ def quarantine(db):
     db.execute("UPDATE delivery_intent SET state='uncertain',reason='reconcile' WHERE state='submitting'")
     db.execute("UPDATE delivery_intent SET state='withheld',reason='restore' WHERE state IN ('leased','pending','held')")
     db.execute("UPDATE fanout SET finished=unixepoch()*1000 WHERE finished IS NULL")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=14").fetchone():
+        db.execute("DELETE FROM term_reminder")
+        db.execute("DELETE FROM exit_request")
+        db.execute("UPDATE restricted_binding SET state='held' WHERE state IN ('active','pending')")
+        db.execute("DELETE FROM restricted_session")
+        db.execute("DELETE FROM restricted_export")
+        db.execute("DELETE FROM restricted_request")
+        db.execute("DELETE FROM support_export")
+        db.execute("UPDATE support_assignment SET ended=unixepoch()*1000 WHERE ended IS NULL")
+        db.execute("DELETE FROM support_link WHERE consumed IS NULL")
+        db.execute("UPDATE migration_export SET revoked=1 WHERE redeemed IS NULL")
+        db.execute("UPDATE migration_batch SET state='expired' WHERE state='staged'")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=13").fetchone():
+        db.execute("DELETE FROM account_challenge")
+        # Preserve the witnessed old staff factors, never the recovery permission.
+        db.execute("DELETE FROM account_recovery WHERE principal NOT IN "
+                   "(SELECT id FROM principals JOIN account_state ON id=principal "
+                   "WHERE portal='admin' AND status='recovery')")
+        db.execute("UPDATE account_recovery SET expires=0,proof=''")
+        db.execute("DELETE FROM account_decision WHERE confirmedBy IS NULL")
+        db.execute("UPDATE team_request SET state='cancelled' WHERE state IN ('review','pending')")
+        db.execute("UPDATE admission_task SET state='held' WHERE state IN ('queued','open','preparing')")
+        db.execute("UPDATE admission_owner SET expires=0 WHERE accepted IS NULL")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
@@ -75,6 +98,25 @@ def approve(db, digest):
             OR EXISTS(SELECT 1 FROM promotions WHERE revoked IS NULL)
             OR EXISTS(SELECT 1 FROM pages WHERE verified!=0 OR checked!=0)""").fetchone() != (0,):
         raise ValueError("Restored authority still active")
+    # Recheck every new capability on the reviewed copy. An operator may have
+    # edited it during reconciliation, so a matching file digest alone is insufficient.
+    checks = {
+        13: ("account_challenge", "account_decision WHERE confirmedBy IS NULL",
+             "account_recovery WHERE expires<>0 OR proof<>''",
+             "team_request WHERE state IN ('review','pending')",
+             "admission_task WHERE state IN ('queued','open','preparing')",
+             "admission_owner WHERE accepted IS NULL AND expires<>0"),
+        14: ("term_reminder", "exit_request", "restricted_binding WHERE state<>'held'",
+             "restricted_session", "restricted_request", "restricted_export",
+             "restricted_grant WHERE revoked IS NULL", "support_export",
+             "support_assignment WHERE ended IS NULL", "support_link WHERE consumed IS NULL",
+             "migration_export WHERE revoked=0 AND redeemed IS NULL",
+             "migration_batch WHERE state='staged' OR body IS NOT NULL"),
+    }
+    version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
+    for since, tables in checks.items():
+        if version >= since and any(db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone() for table in tables):
+            raise ValueError("Restored authority still active")
     db.execute("DROP TABLE recovery_hold")
     db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore-approved',?,unixepoch()*1000)",
                (digest,))

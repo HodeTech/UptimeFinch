@@ -20,7 +20,7 @@ import {
   type Actor,
   type Store,
 } from '../core.ts';
-import { actions, activeCaseSource, caseQuery, recovered, respond, type Detail } from './cases.ts';
+import { actions, activeCaseSource, caseQuery, pendingReviewer, recovered, respond, type Detail } from './cases.ts';
 import { monthHistory } from './history.ts';
 
 const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
@@ -171,14 +171,12 @@ function reviewPanel(
   f?: URLSearchParams
 ) {
   const tr = t(c);
-  const pending = r.requested !== null && r.requested <= store.now && r.requested + 1800000 >= store.now;
-  const person = pending && store.db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.reviewer]);
-  const name = person && store.person(person.email)?.name;
+  const pending = pendingReviewer(store, r);
   const note = pending
     ? '<p>' +
       tr('Pending second review', 'İkinci inceleme bekleniyor') +
       ' · ' +
-      esc(name || '—') +
+      esc(pending.name || '—') +
       ' · ' +
       esc(r.reference!) +
       ' · ' +

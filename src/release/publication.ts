@@ -1,3 +1,4 @@
+import { teamRole } from './team/authority.ts';
 import { projection, windowDays } from './reader-data/projection.ts';
 import { finishEmptyFanout } from './editorial/bridge.ts';
 import { metadata, projectThreads, verifyThreads } from './editorial/project.ts';
@@ -138,8 +139,22 @@ export function fromFields(f: URLSearchParams) {
     color: field(f, 'color'),
   });
 }
+export function mayPublish(store: Store, r: PageRecord, id: string) {
+  return (
+    !store.config.operations ||
+    teamRole(store, r.domain, id, 'publisher', r.id) ||
+    teamRole(store, r.domain, id, 'backup', r.id)
+  );
+}
 function pageRole(store: Store, r: PageRecord, user?: Actor) {
   if (!user) return 'reviewer';
+  if (store.config.operations) {
+    if (r.owner === user.id && teamRole(store, r.domain, user.id, 'admin', r.id)) return 'owner';
+    if (mayPublish(store, r, user.id)) return 'editor';
+    if (teamRole(store, r.domain, user.id, 'responder', r.id)) return 'responder';
+    if (teamRole(store, r.domain, user.id, 'viewer', r.id)) return 'viewer';
+    return;
+  }
   if (user.id === r.owner) return 'owner';
   return store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])?.role;
 }
@@ -174,7 +189,7 @@ export function messages(store: Store, id: string): Notice[] {
       `WITH latest AS MATERIALIZED (SELECT a.publicKey,s.notice
        FROM service a JOIN page_identity i USING(page) JOIN archive_state s USING(page,binding,publicKey)
        WHERE a.page=? AND a.retiredAt IS NULL),
-      chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30)
+      chosen(id) AS (SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? ORDER BY published DESC,notice DESC LIMIT 30)
        UNION SELECT notice FROM latest
        UNION SELECT notice FROM editorial_event JOIN page_identity USING(page,binding) WHERE page=? AND head=1 AND active=1
        UNION SELECT notice FROM (SELECT notice FROM editorial_event JOIN page_identity USING(page,binding) WHERE page=? AND head=1 ORDER BY seq DESC LIMIT 30))
@@ -220,6 +235,7 @@ export function touch(store: Store, id: string, actor: Actor, action: string) {
 export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
 export function publishOne(store: Store, dir: string, interrupted?: () => void) {
+  if (store.continuity?.paused) return false;
   const row = store.db.get<PageRecord>(
     "SELECT * FROM pages WHERE dirty=1 AND state='active' AND retry<=? ORDER BY updated,id LIMIT 1",
     [store.now]
@@ -262,6 +278,12 @@ function recoverVisibility(store: Store, row: PageRecord, dir: string, pending: 
    SELECT t.page,t.seq,? FROM archive_report a JOIN editorial_event t USING(page,binding,notice)
    WHERE a.page=? AND a.binding=? AND a.report=? AND t.revision=? AND t.candidate IS NOT NULL`);
   for (const [report, revision] of editions) remember.run(pending.started, row.id, pending.binding, report, revision);
+}
+// The synthetic continuity window preserves an already verified publication.
+// Commercial actions still use the original half-open term, including renewal.
+export function readUntil(store: Store, contract: Contract, row: PageRecord) {
+  const until = contract.until + (store.config.operations ? day : 0);
+  return Math.min(until, row.verified + day);
 }
 function prepare(store: Store, row: PageRecord, contract: Contract, dir: string) {
   requireArchiveReady(store);
@@ -310,7 +332,7 @@ function prepare(store: Store, row: PageRecord, contract: Contract, dir: string)
     page: id.alias,
     binding: id.binding,
     items,
-    expires: Math.min(contract.until, row.verified + day),
+    expires: readUntil(store, contract, row),
     version: row.version,
   };
   const sequences = db
@@ -353,7 +375,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
   const contract = db.get<Contract>('SELECT * FROM platforms WHERE owner=? AND domain=?', [row.owner, row.domain]);
   const path = dir + '/' + row.host + '.json',
     temp = path + '.tmp';
-  if (!authorized(store, row) || !contract || contract.until <= store.now) {
+  if (!authorized(store, row) || !contract || readUntil(store, contract, row) <= store.now) {
     invalidate(dir, row.host);
     db.transaction(() => {
       db.run('DELETE FROM projection_switch WHERE page=?', [row.id]);
@@ -435,7 +457,7 @@ function project(store: Store, dir: string, row: PageRecord, interrupted?: () =>
       if (
         snapshot.data?.measurement === current &&
         !!snapshot.subscribe === available(store) &&
-        snapshot.expires === Math.min(contract.until, row.verified + day)
+        snapshot.expires === readUntil(store, contract, row)
       )
         db.run('UPDATE pages SET dirty=0,retry=0 WHERE id=? AND version=? AND verified=?', [
           row.id,
@@ -462,6 +484,7 @@ export async function verifyDomain(store: Store, r: PageRecord) {
 async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
   if (!store.config.hosts?.includes(r.host)) return false;
   if (store.config.prove) return store.config.prove(r.domain, r.host, r.proof);
+  if (store.config.operations) return null;
   const resolver = new Resolver({ timeout: 2000, tries: 2 });
   try {
     const [tokens, edges] = await Promise.all([
@@ -477,32 +500,46 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
     return ['ENOTFOUND', 'ENODATA'].includes((e as NodeJS.ErrnoException).code ?? '') ? false : null;
   }
 }
-export async function refreshOne(store: Store) {
+export async function refreshOne(store: Store, recovery = () => false) {
+  // During grace a check may only renew a proof that is still valid when it finishes.
+  const eligible = `EXISTS (SELECT 1 FROM platforms a JOIN platform_term t USING(domain)
+    WHERE a.domain=p.domain AND a.owner=p.owner AND t.retired IS NULL
+      AND (a.until>? OR (? AND a.until>? AND p.verified>0 AND p.verified>?)))`;
+  const window = (at: number) => [at, Number(!!store.config.operations), at - day, at - day];
+  const started = store.now;
   const r = store.db.get<PageRecord>(
-    "SELECT p.* FROM pages p JOIN platforms a ON p.domain=a.domain WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?)) AND a.until>? AND verified<=? AND checked<=? ORDER BY checked LIMIT 1",
-    [JSON.stringify(store.config.hosts ?? []), store.now, store.now - 10 * 60000, store.now - 5 * 60000]
+    `SELECT p.* FROM pages p WHERE p.state='active' AND p.host IN (SELECT value FROM json_each(?))
+      AND ${eligible} AND p.verified<=? AND p.checked<=?
+      AND (p.verified>0 OR NOT EXISTS (SELECT 1 FROM team_transfer x WHERE x.domain=p.domain))
+      ORDER BY p.checked LIMIT 1`,
+    [JSON.stringify(store.config.hosts ?? []), ...window(started), started - 10 * 60000, started - 5 * 60000]
   );
   if (!r) return 'idle';
   const valid = await probe(store, r);
   const allowed = !!store.config.hosts?.includes(r.host);
   // Editorial revisions do not change DNS identity. A newer ownership decision must still win.
   const now = store.now;
-  const result = store.db.run(
-    `UPDATE pages SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
-      WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?`,
-    [
-      now,
-      Number(valid === true && allowed),
-      now,
-      Number(valid === null && allowed),
-      r.id,
-      r.owner,
-      r.host,
-      r.domain,
-      r.proof,
-      r.checked,
-      r.verified,
-    ]
+  if (store.continuity?.paused || (store.onHold() && !recovery())) return 'idle';
+  const result = store.db.transaction(() =>
+    store.db.run(
+      `UPDATE pages AS p SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
+      WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?
+      AND ${eligible}`,
+      [
+        now,
+        Number(valid === true && allowed),
+        now,
+        Number(valid === null && allowed),
+        r.id,
+        r.owner,
+        r.host,
+        r.domain,
+        r.proof,
+        r.checked,
+        r.verified,
+        ...window(now),
+      ]
+    )
   );
   if (!result.changes) return 'idle';
   return valid && allowed ? 'verified' : 'unconfirmed';

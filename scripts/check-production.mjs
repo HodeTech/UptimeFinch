@@ -1,5 +1,6 @@
+import { encryptText, generateTotpSecret } from '../src/lib/crypto.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,8 @@ const staff = {
 };
 const children = [];
 let logs = '';
-for (const name of ['control', 'state', 'public', 'writer', 'reader', 'private']) mkdirSync(dir + '/' + name);
+for (const name of ['control', 'state', 'public', 'writer', 'reader', 'ledger', 'private'])
+  mkdirSync(dir + '/' + name, { mode: 0o700 });
 writeFileSync(
   dir + '/private/production.json',
   JSON.stringify({
@@ -79,12 +81,13 @@ writeFileSync(
   `import {writeFileSync} from 'node:fs';
 globalThis.fetch=async()=>{writeFileSync(process.env.STATE_DIRECTORY+'/sending','');await new Promise(r=>setTimeout(r,650));return Response.json({id:'local'})};`
 );
-async function start(name) {
+async function start(name, disposable = false) {
   const proc = spawn(
     process.execPath,
     ['--enable-source-maps', '--import', dir + '/provider.mjs', root + '/' + name + '.mjs'],
     {
       env: {
+        ...(disposable ? { UF_DISPOSABLE: '1', UF_JOURNAL: dir + '/journal', UF_CUSTOMER_LEDGER: dir + '/ledger' } : {}),
         RUNTIME_DIRECTORY: dir + '/' + name,
         CREDENTIALS_DIRECTORY: dir + (name === 'writer' ? '/private' : ''),
         UF_PUBLIC: dir + '/public',
@@ -154,7 +157,8 @@ try {
     dir + '/public/status.example.com.json',
     JSON.stringify({
       host: 'status.example.com',
-      title: 'Independent',version:1,
+      title: 'Independent',
+      version: 1,
       color: 'forest',
       primary: 'de',
       languages: ['de'],
@@ -183,8 +187,12 @@ try {
   db.close();
   const seed = new DatabaseSync(dir + '/state/platform.sqlite');
   const now = Date.now(),
-    until = now + 3600000;
-  seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test','unused',0)").run();
+    until = now + 15 * 86400000;
+  const fixtureSecret = JSON.parse(readFileSync(dir + '/private/production.json', 'utf8')).secret;
+  seed.prepare("INSERT INTO principals VALUES ('fixture','management','owner@example.test',?,0)").run(
+    encryptText(fixtureSecret,'factor/fixture',generateTotpSecret())
+  );
+  seed.prepare("INSERT INTO trial_history VALUES('packaged','example.com',?)").run(now);
   seed.prepare("INSERT INTO platforms VALUES('example.com','fixture','team',?,?)").run(until, until);
   seed
     .prepare(
@@ -224,6 +232,54 @@ try {
   assert.ok(logs.slice(before).includes('management_help_read'));
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?]email=|Set-Cookie/i);
   await stop(children.at(-1));
+  mkdirSync(dir + '/journal', { mode: 0o700 });
+  const settingsPath = dir + '/private/production.json';
+  const pilot = readFileSync(settingsPath, 'utf8');
+  writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(pilot), operations: true }));
+  rmSync(dir + '/state/sending');
+  await assert.rejects(() => start('writer', true));
+  assert.ok(!existsSync(dir + '/ledger/continuity.sqlite'));
+  writeFileSync(dir + '/control/initialize-customer-ledger', '');
+  await start('writer', true);
+  rmSync(dir + '/control/initialize-customer-ledger');
+  assert.equal((await get('writer/restricted', 'restricted.uptimefinch.com','/page/unknown')).status,403);
+  assert.equal((await get('writer/restricted',management,'/page/unknown')).status,404);
+  const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
+  assert.equal(admission.status, 200);
+  const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
+  const access = fixture.prepare('SELECT code FROM inbox WHERE recipient=? AND expires>?');
+  for (let n = 0; n < 100 && !access.get('applicant@example.test', Date.now()); n++) await wait(30);
+  assert.ok(/^\d{8}$/u.test(access.get('applicant@example.test', Date.now())?.code));
+  fixture.close();
+  assert.ok(!existsSync(dir + '/state/sending'));
+  await stop(children.at(-1));
+  assert.ok(!existsSync(dir + '/writer/qualification.sqlite'));
+  for (const [folder, name] of [
+    ['ledger', 'continuity'],
+    ['state', 'restricted'],
+    ['state', 'platform'],
+  ]) {
+    const copy = new DatabaseSync(dir + '/' + folder + '/' + name + '.sqlite');
+    copy.prepare('VACUUM INTO ?').run(dir + '/private/' + name + '.sqlite');
+    copy.close();
+  }
+  const validate = () =>
+    spawnSync(process.execPath, [root + '/validate.mjs'], {
+      cwd: dir + '/private',
+      env: { CREDENTIALS_DIRECTORY: dir + '/private', UF_DISPOSABLE: '1' },
+      encoding: 'utf8',
+    });
+  const result = validate();
+  assert.equal(result.status, 0, result.stderr);
+  const wrong = new DatabaseSync(dir + '/private/continuity.sqlite');
+  wrong.exec('UPDATE anchor SET revision=revision+1');
+  wrong.close();
+  assert.notEqual(validate().status, 0);
+  rmSync(dir + '/private/continuity.sqlite');
+  rmSync(dir + '/private/restricted.sqlite');
+  await start('writer', true);
+  await stop(children.at(-1));
+  writeFileSync(settingsPath, pilot);
   const future = new DatabaseSync(dir + '/state/platform.sqlite');
   future.exec("INSERT INTO schema_migrations VALUES (999,'next-version','2030-01-01','invalid')");
   future.close();

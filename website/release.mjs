@@ -115,7 +115,7 @@ function pricing(t, urls) {
     const badge = id === 'team' ? `<small>${t('For teams','Ekipler için')}</small>` : '';
     return `<article class="tier tier-${id}" id="${id}" data-plan-name="${name}"><h2>${name}${badge}</h2><p>${audience(t)[id]}</p>
     <div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
-    <ul>${list}</ul><a href="${urls.invite(id)}" class="button outline">${t('Request an invite', 'Davet iste')} · ${name}</a>
+    <ul>${list}</ul><a href="${urls.signup ? urls.signup(id) : urls.invite(id)}" class="button outline">${urls.signup ? t('Apply for a trial', 'Denemeye başvur') : t('Request an invite', 'Davet iste')} · ${name}</a>
     <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a></article>`;
   });
   const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`;

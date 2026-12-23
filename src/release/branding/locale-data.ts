@@ -20,6 +20,21 @@ interface State {
   labels: string;
 }
 
+export function displayServices(
+  store: Store,
+  page: string,
+  primary: Language,
+  locale: Language,
+  catalog = services(store, page)
+) {
+  const labels = publicLabels(store, page, identity(store, page).binding);
+  return catalog.map((item) => ({
+    ...item,
+    label: labels?.[item.publicKey]?.[locale] ?? labels?.[item.publicKey]?.[primary] ?? item.label,
+    value: item.label,
+  }));
+}
+
 export function publicLabels(store: Store, page: string, binding: number): Labels | undefined {
   const row = store.db.get<{ labels: string }>(
     'SELECT labels FROM page_locale JOIN page_identity USING(page,binding) WHERE page=? AND binding=?',
@@ -106,7 +121,7 @@ export function localeDependencies(store: Store, page: string, binding: number, 
     `WITH chosen AS (
       SELECT notice FROM (SELECT notice FROM current_archive WHERE page=? AND published>=?
         ORDER BY published DESC,report DESC LIMIT ?)
-      UNION SELECT notice FROM (SELECT notice,published FROM current_archive WHERE page=? ORDER BY notice DESC LIMIT 30) WHERE published>=?
+      UNION SELECT notice FROM (SELECT notice,published FROM current_archive WHERE page=? ORDER BY published DESC,notice DESC LIMIT 30) WHERE published>=?
       UNION SELECT st.notice FROM archive_state st JOIN notices n ON n.page=st.page AND n.id=st.notice
         WHERE st.page=? AND st.binding=? AND (n.at>=? OR n.kind IN ('incident','maintenance'))
       UNION SELECT notice FROM editorial_event WHERE page=? AND binding=? AND head=1 AND (active=1 OR at>=?)
@@ -159,7 +174,7 @@ export function previewId(store: Store, state: LocalePage, sources: LocaleDepend
 function labelProblem(value: string, names: Set<string>): 'missing' | 'invalid' | 'duplicate' | undefined {
   if (!value.trim()) return 'missing';
   try {
-    const label = oneLine(value).toLowerCase();
+    const label = oneLine(value, 240).toLowerCase();
     if (names.has(label)) return 'duplicate';
     names.add(label);
   } catch (error) {
@@ -277,7 +292,7 @@ function validateLabels(labels: Labels, enabled: Language[], active: Service[], 
     if (draft) check(enabled.every((l) => Object.hasOwn(values, l)));
     for (const [l, label] of Object.entries(values)) {
       check(Object.hasOwn(languages, l) && enabled.includes(l as Language));
-      check(typeof label === 'string' && ((draft && !label) || oneLine(label) === label));
+      check(typeof label === 'string' && ((draft && !label) || oneLine(label, 240) === label));
     }
   }
 }

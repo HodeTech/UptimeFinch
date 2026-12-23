@@ -1,10 +1,172 @@
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import { account, lang, link, page, t, url, type Store } from './core.ts';
+type Chapter = readonly [string, string, string, string];
+function operationsGuide(c: Context, store: Store, id: string, legacy: readonly Chapter[]) {
+  const tr = t(c);
+  const chapters: Chapter[] = [];
+  const links = new Map<string, string>();
+  function add(key: string, path: string, title: string, steps: string, recovery: string) {
+    chapters.push([key, title, steps, recovery]);
+    links.set(key, path);
+  }
+  const duties = store.db
+    .all<{ role: string }>(
+      `SELECT DISTINCT g.role FROM team_grant g JOIN platform_term t USING(domain)
+ WHERE g.principal=? AND t.retired IS NULL`,
+      [id]
+    )
+    .map((r) => r.role);
+  const owner = store.db.get<{ domain: string }>(
+    `SELECT domain FROM platforms JOIN platform_term USING(domain)
+ WHERE owner=? AND retired IS NULL ORDER BY domain LIMIT 1`,
+    [id]
+  );
+  const scale = store.db.get(
+    `SELECT 1 FROM platforms JOIN platform_term USING(domain)
+ WHERE owner=? AND retired IS NULL AND plan='scale' AND until>?`,
+    [id, store.now]
+  );
+  const member = !!owner || duties.length > 0;
+  add(
+    'access',
+    '/account',
+    tr('Account and access', 'Hesap ve giriş'),
+    tr(
+      'Check your verified address and sign-in method before accepting an invitation. Use your own authenticator on the same device throughout sign-in.',
+      'Daveti kabul etmeden önce doğrulanmış adresinizi ve giriş yönteminizi kontrol edin. Giriş boyunca aynı cihazı ve kendi doğrulayıcınızı kullanın.'
+    ),
+    tr(
+      'If a sensitive action asks for verification, sign in again and review the latest record. Never share a code with support.',
+      'Hassas bir işlem için doğrulama istenirse yeniden giriş yapın ve güncel kaydı inceleyin. Destekle asla kod paylaşmayın.'
+    )
+  );
+  add(
+    'apply',
+    '/applications',
+    tr('Apply and correct a draft', 'Başvuru ve taslağı düzeltme'),
+    tr(
+      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Compare the preview before submitting and keep the receipt.',
+      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Göndermeden önce önizlemeyi karşılaştırın ve alındı belgesini saklayın.'
+    ),
+    tr(
+      'For a returned application, read the reason in Applications, correct the draft and resubmit. A private workspace still needs a separate public opening.',
+      'İade edilen başvurunun nedenini Başvurular bölümünde okuyun, taslağı düzeltip tekrar gönderin. Özel çalışma alanının yayına açılması ayrıca gerekir.'
+    )
+  );
+  if (owner || duties.includes('admin'))
+    add(
+      'people',
+      '/team',
+      tr('Staff your team', 'Ekibinizi oluşturun'),
+      tr(
+        'Check active and reserved seats. Invite a second administrator and recovery custodian. Choose different people for primary and backup publication.',
+        'Kullanılan ve ayrılan koltukları kontrol edin. İkinci yönetici ve kurtarma sorumlusu davet edin. Asıl ve yedek yayıncı olarak ayrı kişiler seçin.'
+      ),
+      tr(
+        'When a seat is unavailable, review outstanding invitations and release expired reservations before retrying.',
+        'Boş yer yoksa bekleyen davetleri inceleyin ve süresi dolmuş ayırmaları kaldırıp tekrar deneyin.'
+      )
+    );
+  else
+    add(
+      'invitation',
+      '/team',
+      tr('Review invitations', 'Davetleri inceleyin'),
+      tr(
+        'Check the platform, pages and duties before accepting the invitation with the intended account.',
+        'Daveti belirtilen hesapla kabul etmeden önce platformu, sayfaları ve görevleri inceleyin.'
+      ),
+      tr(
+        'Ask the administrator for a new invitation if the scope is wrong or the invitation has expired.',
+        'Kapsam yanlışsa veya davetin süresi dolduysa yöneticiden yeni bir davet isteyin.'
+      )
+    );
+  if (member)
+    add(
+      'support',
+      '/support',
+      tr('Track a support case', 'Destek talebini izleme'),
+      tr(
+        'Select a platform, service and impact. For example, describe a delayed update with its UTC time and request reference. Remove personal details and secrets. Keep the case number to filter replies.',
+        'Platformu, hizmeti ve etkiyi seçin. Örneğin geciken duyuruyu UTC saati ve istek numarasıyla açıklayın. Kişisel ve gizli bilgileri çıkarın. Yanıtları süzmek için talep numarasını saklayın.'
+      ),
+      tr(
+        'Link a previous inquiry only with the original code and the same verified address. If the issue returns, reopen the case with new details.',
+        'Önceki iletiyi sadece ilk kod ve aynı doğrulanmış adresle bağlayın. Sorun tekrarlanırsa talebi yeni bilgilerle tekrar açın.'
+      )
+    );
+  if (owner || duties.includes('billing'))
+    add(
+      'billing',
+      '/portfolio',
+      tr('Plan and deadlines', 'Paket ve süreler'),
+      tr(
+        'Open the platform in Portfolio. Compare the trial dates and effective end before scheduling changes.',
+        'Portföyde platformu açın. Değişiklik planlamadan önce deneme tarihlerini ve geçerli bitişi karşılaştırın.'
+      ),
+      tr(
+        'If a date looks wrong, keep the reference and contact support. Expiry alone does not close the platform.',
+        'Tarih yanlış görünüyorsa referansı saklayın ve desteğe ulaşın. Sürenin dolması platformu tek başına kapatmaz.'
+      )
+    );
+  if (scale)
+    add(
+      'restricted',
+      '/restricted',
+      tr('Private pages', 'Özel sayfalar'),
+      tr(
+        'On Scale, review the separate audience and expiration before requesting a private page. Use a dedicated address and check the approved readers.',
+        'Scale paketinde özel sayfa istemeden önce ayrı okuyucu listesini ve süreyi inceleyin. Ayrı bir adres kullanın ve onaylı okuyucuları kontrol edin.'
+      ),
+      tr(
+        'If a reader loses access, check the grant and the current address. Keep private content out of public updates.',
+        'Okuyucu erişimi kesilirse yetkiyi ve güncel adresi kontrol edin. Özel içeriği herkese açık duyurulara eklemeyin.'
+      )
+    );
+  const transfer = store.db.get(
+    `SELECT 1 FROM pages p JOIN platform_term t USING(domain) WHERE p.state='active'
+ AND t.retired IS NULL AND (p.owner=? OR EXISTS(SELECT 1 FROM team_grant g WHERE g.domain=p.domain
+ AND g.page IN ('',p.id) AND g.principal=? AND g.role IN ('privacy','publisher','backup')))`,
+    [id, id]
+  );
+  if (transfer)
+    add(
+      'migration',
+      '/migration',
+      tr('Import and export', 'Veri aktarımı'),
+      tr(
+        'Choose an approved page. Check dates, service keys and translations before a history import. Exports require an independent privacy review.',
+        'Onaylı bir sayfa seçin. Geçmişi aktarmadan önce tarihleri, hizmet anahtarlarını ve çevirileri kontrol edin. Dışa aktarmak için bağımsız gizlilik incelemesi gerekir.'
+      ),
+      tr(
+        'If approval expires, start a new request against the current version. Keep downloaded files private.',
+        'Onayın süresi dolarsa güncel sürümle yeni bir istek başlatın. İndirilen dosyaları gizli tutun.'
+      )
+    );
+  if (owner)
+    add(
+      'retirement',
+      '/portfolio',
+      tr('Before closure', 'Kapanış öncesi'),
+      tr(
+        'Export the records you need first. In Portfolio select the platform and review closure. Approval permanently ends access to the platform and its pages.',
+        'Önce gereken kayıtları dışa aktarın. Portföyde platformu seçin ve kapanışı inceleyin. Onay, platforma ve sayfalarına erişimi kalıcı olarak sonlandırır.'
+      ),
+      tr(
+        'If the scope changes during review, check every affected page again before requesting closure.',
+        'İnceleme sırasında kapsam değişirse kapanış istemeden önce etkilenen tüm sayfaları yeniden kontrol edin.'
+      )
+    );
+  if (owner || duties.some((role) => ['publisher', 'backup'].includes(role)))
+    chapters.push(...legacy.filter(([key]) => ['services', 'language', 'updates', 'translations'].includes(key)));
+  return { chapters, links };
+}
+
 export function help(c: Context, store: Store) {
   const user = account(c, store, 'management'),
     tr = t(c);
-  const chapters = [
+  const legacy = [
     [
       'access',
       tr('Account and access', 'Hesap ve giriş'),
@@ -126,6 +288,8 @@ export function help(c: Context, store: Store) {
       ),
     ],
   ] as const;
+  const guide = user.operations ? operationsGuide(c, store, user.id, legacy) : undefined;
+  const chapters = guide?.chapters ?? legacy;
   const q = (c.req.query('q') ?? '').trim().slice(0, 80);
   const normalize = (value: string) =>
     value.toLocaleLowerCase(lang(c)).normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
@@ -149,10 +313,11 @@ export function help(c: Context, store: Store) {
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
+  const destination = article && guide?.links.get(article[0]);
   const steps = article
     ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
     <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
-    <div class="doc-links">${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
+    <div class="doc-links">${destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');

@@ -15,5 +15,13 @@ cd /var/lib/uf-checkpoint
 scratch=$(mktemp -d .pending.XXXXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 (cd "$scratch" && python3 -I /usr/local/lib/uptimefinch/snapshot.py)
-chmod 0640 "$scratch/platform.sqlite"
-mv -Tf "$scratch/platform.sqlite" platform.sqlite
+chmod 0640 "$scratch"/*.sqlite
+exec 8<.
+flock -x 8
+# An interrupted exchange cannot be mistaken for a complete set.
+if [[ -e platform.sqlite ]]; then mv -T platform.sqlite "$scratch/previous"; fi
+for file in continuity.sqlite restricted.sqlite; do
+  if [[ -e $file ]]; then mv -T "$file" "$scratch/previous-$file"; fi
+  if [[ -e $scratch/$file ]]; then mv -T "$scratch/$file" "$file"; fi
+done
+mv -T "$scratch/platform.sqlite" platform.sqlite

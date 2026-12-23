@@ -9,7 +9,7 @@ import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, type Actor, type Store } from '../core.ts';
 import { identity } from '../identity.ts';
-import { authorized, getPage } from '../publication.ts';
+import { authorized, getPage, readUntil } from '../publication.ts';
 import type { MonitoringSettings, Registration, TargetPolicy } from './types.ts';
 
 export function valid(value: unknown, path: string, status = 422): asserts value {
@@ -144,8 +144,10 @@ export function validateTargets(settings: MonitoringSettings, hosts: readonly st
   }
 }
 
-export function sourceScope(store: Store, page: string, user?: Actor) {
+export function sourceScope(store: Store, page: string, user?: Actor, readback = false) {
   const { r, contract } = getPage(store, page);
+  if (store.config.operations)
+    check(store.db.get('SELECT 1 FROM platform_term WHERE domain=? AND retired IS NULL', [r.domain]), 403);
   if (user) {
     if (user.portal === 'management') check(user.id === r.owner, 403);
     else
@@ -159,7 +161,7 @@ export function sourceScope(store: Store, page: string, user?: Actor) {
   check(
     store.config.monitoring &&
       contract &&
-      contract.until > store.now &&
+      (readback ? readUntil(store, contract, r) : contract.until) > store.now &&
       authorized(store, r) &&
       r.host.endsWith('.' + r.domain) &&
       r.verified <= store.now,
@@ -171,8 +173,19 @@ export function sourceScope(store: Store, page: string, user?: Actor) {
   const customer = store.config.customers?.find(
     (x) => x.access === 'owner' && x.email === owner?.email && x.domain === r.domain
   );
-  check(customer, 403);
-  const lineage = store.hash('trial-lineage', JSON.stringify([customer.customer, customer.platform]));
+  const managed =
+    store.config.operations &&
+    store.db.get<{ lineage: string }>(
+      `SELECT h.lineage FROM trial_history h JOIN platform_term t USING(domain)
+     WHERE h.domain=? AND t.retired IS NULL AND
+       (EXISTS(SELECT 1 FROM admission_workspace w WHERE w.domain=h.domain AND w.owner=? AND w.lineage=h.lineage)
+        OR EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=h.domain AND x.nextOwner=?))`,
+      [r.domain, r.owner, r.owner]
+    );
+  check(managed || customer, 403);
+  const lineage = managed
+    ? managed.lineage
+    : store.hash('trial-lineage', JSON.stringify([customer!.customer, customer!.platform]));
   check(store.db.get('SELECT 1 FROM trial_history WHERE lineage=? AND domain=?', [lineage, r.domain]), 403);
   const { binding } = identity(store, page);
   return { r, contract, binding, lineage };
@@ -266,9 +279,9 @@ export function registrations(
 // authorize slots that started between expiry and confirmation.
 export function renewalGap(store: Store, page: string) {
   return store.db.get<{ start: number; end: number }>(
-    `SELECT a.trialEnd AS start,g.at AS end FROM pages p
+    `SELECT x.basis AS start,g.at AS end FROM pages p
      JOIN platforms a ON a.domain=p.domain AND a.owner=p.owner
-     JOIN grants g ON g.domain=a.domain WHERE p.id=? AND g.at>a.trialEnd`,
+     JOIN grants g ON g.domain=a.domain JOIN grant_attribution x ON x.domain=g.domain WHERE p.id=? AND g.at>x.basis`,
     [page]
   );
 }
@@ -283,7 +296,7 @@ function allowedRows(
   revision?: string
 ): StoredRegistration[] {
   try {
-    if (store.onHold() || sourceScope(store, page).binding !== binding) return [];
+    if (store.onHold() || sourceScope(store, page, undefined, revision === undefined).binding !== binding) return [];
     const gap = at < store.now ? renewalGap(store, page) : undefined;
     if (gap && at >= gap.start && at < gap.end) return [];
     const rows = store.db.all<StoredRegistration>(

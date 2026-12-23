@@ -2,6 +2,10 @@
 
 **Proposed · 2026-12-20 · Sales, customer onboarding and platform operators.** Use one tracked onboarding record for trial, paid and sponsored workspaces. For the technical controls see [product onboarding](../integrations/onboarding.md), [commercial operations](../product/commercial-operations.md) and [deployment](../architecture/commercial-deployment.md). The current manifest command exercises synthetic environments. Real domain, sender and activation operations require the documented authority.
 
+## Isolated rehearsal
+
+The [Phase 04 evidence](../evidence/phase04-operations.md) covers application, approval, private readiness and exit using synthetic records. Use the [disposable writer](cx33-production.md#customer-operations-rehearsal) and [private commands](../reference/contracts.md#customer-operations). The public intake and commercial targets below still need approval. Keep invitations on the installed pilot.
+
 ## Intake and qualification
 
 Use the [management application](../product/customer-journey.md) as the standard intake. Gather the following progressively. A sales-assisted quote can collect additional context with the same reference and privacy policy.

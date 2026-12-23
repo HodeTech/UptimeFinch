@@ -4,7 +4,9 @@
 
 **Outcome.** A new customer can apply from the website, correct an application, verify ownership, create an approved workspace and run it by role. An operator can resolve a request without inheriting customer access.
 
-The release uses [preconfigured accounts](../../src/release/access.ts), [setup review](../../src/release/setup.ts), [roles](../../src/release/navigation.ts) and a [contact inbox](../../src/release/contact.ts). Port tested behavior from the [journey candidate](../evidence/journey-evidence.md) into production workflows. Reuse [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers, [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) verification and [F03-04](phase03-branding-and-publishing.md#f03-04--add-templates-and-publication-approval) publication duties. Start identity and proof design in parallel with phase 01. Keep invitation-only entry available until public signup is qualified.
+**Locally verified · 8/8 · 23 December 2026, Istanbul · [PR 6 review](../evidence/pr-6-remediation.md).** [Results, reviews and unverified acceptance](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). The checks below cover engineering on `development`. Continue to use invitations in the installed pilot. Public signup, hosted identity, R15, participant exercises and provider acceptance are separate decisions. The [email hold](../integrations/hodemail.md) remains in force.
+
+The installed pilot uses [preconfigured accounts](../../src/release/access.ts), [setup review](../../src/release/setup.ts), [roles](../../src/release/navigation.ts) and a [contact inbox](../../src/release/contact.ts). The [journey candidate](../evidence/journey-evidence.md) remains a separate reference. Reuse [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) identifiers, [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) verification and [F03-04](phase03-branding-and-publishing.md#f03-04--add-templates-and-publication-approval) publication duties.
 
 ## Engineering contract
 
@@ -42,7 +44,7 @@ Use the [access proposal](../reference/access.md) as the initial acceptance fixt
 
 The current [manual settings validator](../../src/release/publication.ts) accepts numeric `version: 1`, eight keys, single-line service labels up to 64 and a separate 32,768-byte JSON path with depth five. The [integration manifest](../reference/onboarding-manifest.md) uses string `version: "1.0"`, scoped IDs, labels up to 240, dependencies, sources and owners. Both must remain distinguishable.
 
-1. Retain the manual import unchanged. Add an explicit manifest action using the pure parser from [onboarding](../../src/integrations/onboarding.ts). Extract it from fixture and filesystem code first. Accept one strict UTF-8 manifest up to 65,536 bytes and depth 16. Stream the raw JSON with appropriate request authentication or use a bounded multipart form for no-script access. Avoid multiplying bytes through URL encoding. Check proxy and decoded limits independently.
+1. Retain the manual import unchanged. Add an explicit manifest action using the [pure parser](../../src/integrations/manifest.ts) shared with the onboarding CLI. Accept one strict UTF-8 manifest up to 65,536 bytes and depth 16. Stream the raw JSON with appropriate request authentication or use a bounded multipart form for no-script access. Avoid multiplying bytes through URL encoding. Check proxy and decoded limits independently.
 2. Normalize wizard and **equivalent** manifest into one application revision. Keep plan, copy for the enabled visitor languages, primary locale and theme in separately validated settings. The v1 EN/TR manifest is an integration input, never a substitute for reviewed visitor translations. Keep immutable IDs through import. For manual-only legacy pages require a reviewed mapping before converting. Never guess keys from labels or shorten customer text to fit.
 3. Validate the application’s assigned staging identifiers, proof, organization, host reservation, independent fallback, component limit and graphed dependencies. Return bounded errors by field path with no raw document. Preview is read-only. Save by current version and compare the entire digest again on submit, approval and apply.
 
@@ -50,7 +52,7 @@ The current [manual settings validator](../../src/release/publication.ts) accept
 
 ### F04-01 · Separate customer and workforce identity
 
-- [ ] Each identity can be enrolled, suspended and recovered without inheriting an unrelated grant.
+- [x] Each identity can be enrolled, suspended and recovered without inheriting an unrelated grant.
 
 **Integration inputs** Pilot baseline · **Regression starting point** [staff-identity](../../tests/staff-identity.test.ts) · [portal-federation](../../tests/portal-federation.test.ts)
 
@@ -64,11 +66,11 @@ Qualify device issuance, loss, termination, emergency custody and staff recovery
 
 ### F04-02 · Enable self-registration and admin-assisted onboarding
 
-- [ ] Both entry paths create one editable application with the selected plan and language.
+- [x] Both entry paths create one editable application with the selected plan and language.
 
 **Integration inputs** [F04-01](#f04-01--separate-customer-and-workforce-identity), [F02-01](phase02-monitoring-history-and-api.md#f02-01--register-and-approve-sources) · **Regression starting point** [journey](../../tests/journey.test.ts) · [release-experience](../../tests/release-experience.test.ts) · [onboarding](../../tests/onboarding.test.ts)
 
-Separate `application(id, applicant, offerRevision, state, revision)`, immutable candidate inputs and reviewed ownership references from `pages`. Capture terms version, locale and accepted instant. Proposed states are draft, submitted, changes requested, declined, approved, preparing and ready. A corrected submission appends a revision, invalidates prior authority and records a task replacement in the same transaction. The consumer applies the replacement once and rejects older revisions. Admin-assisted creation uses the same owner verification. Before public launch, keep the site invite action available behind the existing admissions policy.
+Separate `application(id, applicant, offerRevision, state, revision)`, immutable candidate inputs and reviewed ownership references from `pages`. Capture terms version, locale and accepted instant. The stored states are `draft`, `submitted`, `changes`, `declined`, `preparing` and `ready`. Approval records the approver and reservation on the task and moves the application to `preparing`. A corrected submission appends a revision, invalidates prior authority and records a task replacement in the same transaction. The consumer applies the replacement once and rejects older revisions. Admin-assisted creation uses the same owner verification. Before public launch, keep the site invite action available behind the existing admissions policy.
 
 Connect all three offer cards and the finder to a fixed signup destination once enabled. Preserve plan and language across account creation, sign-in, MFA, browser back and resume. Request confirmation for changed or unavailable offers. Collect only required customer, product, contact and terms-version data. Allow authorized staff to create a pending customer and send a bounded owner invitation through the admin UI without editing server configuration. Record origin and prevent duplicate customer records.
 
@@ -78,7 +80,7 @@ Use the same [application contract](../reference/onboarding-manifest.md#customer
 
 ### F04-03 · Review, prove ownership and activate exactly once
 
-- [ ] A verified owner receives one usable workspace and one original trial origin after approval.
+- [x] A verified owner receives one usable workspace and one original trial origin after approval.
 
 **Integration inputs** [F04-02](#f04-02--enable-self-registration-and-admin-assisted-onboarding), [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) · **Regression starting point** [placement](../../tests/placement.test.ts) · [journey-safeguards](../../tests/journey-safeguards.test.ts) · [release-workspace](../../tests/release-workspace.test.ts)
 
@@ -90,7 +92,7 @@ Bind two distinct authorized reviewers to the same immutable application, owners
 
 Before a new grant, owner transfer or term correction, extend [restore validation](../../src/release/validate.ts) and the schema. Backfill canonical platform IDs, legacy owner and promotion attribution, original T, cap and consumed-trial claims. Preserve original beneficiaries on transfer even where the current owner changes. Compare counts across merges and reject ambiguous aliases. Restore one legacy grant before and after transfer with the new validator. Retain legacy checks for older archives. Test that both verified identities resolve to the same consumed lineage without leaking either account.
 
-Today the first approved page starts the clock. Implement the [target start at usable private readiness](../decisions/11-customer-applications-and-trials.md) before automated admissions. Fix the original T and cap at T + 360 hours. Failed preparation and review time consume nothing. Never restart existing terms during migration. Exercise concurrent reviewers, exhausted capacity, a lost receipt, two workers, partial restoration and an unavailable neighbor. Compare J04–J07 with distinct applicant and reviewer participants.
+The installed pilot starts at the first approved page. New applications use [usable private readiness](../decisions/11-customer-applications-and-trials.md). Fix the original T and cap at T + 360 hours. Failed preparation and review time consume nothing. Never restart existing terms during migration. Exercise concurrent reviewers, exhausted capacity, a lost receipt, two workers, partial restoration and an unavailable neighbor. Compare J04–J07 with distinct applicant and reviewer participants.
 
 **Verification case.** On 2027-01-10 at 09:00 UTC private access becomes usable after five days under review. Hard end is 2027-01-25 at 09:00 UTC. Replaying the approval or changing the email cannot change either instant. Verify no public host and no consumed term after an interrupted private preview.
 
@@ -98,7 +100,7 @@ Today the first approved page starts the clock. Implement the [target start at u
 
 ### F04-04 · Manage invitations and roles
 
-- [ ] Concurrent invitations respect the seat limit and revocation is effective on queued work.
+- [x] Concurrent invitations respect the seat limit and revocation is effective on queued work.
 
 **Integration inputs** [F04-03](#f04-03--review-prove-ownership-and-activate-exactly-once) · **Regression starting point** [journey-operations](../../tests/journey-operations.test.ts) · [release-workspace](../../tests/release-workspace.test.ts)
 
@@ -112,7 +114,7 @@ Bootstrap Launch within three seats. Allow private preview while duties are empt
 
 ### F04-05 · Implement enterprise SSO and private status pages
 
-- [ ] A revoked private viewer loses every read path while public pages remain usable.
+- [x] A revoked private viewer loses every read path while public pages remain usable.
 
 **Integration inputs** [F04-04](#f04-04--manage-invitations-and-roles), [F03-04](phase03-branding-and-publishing.md#f03-04--add-templates-and-publication-approval) · **Regression starting point** [portal-federation](../../tests/portal-federation.test.ts) · [commercial-portals](../../tests/commercial-portals.test.ts)
 
@@ -128,7 +130,7 @@ Plan one restricted page within the Scale allowance, subject to offer approval. 
 
 ### F04-06 · Operate the customer portfolio
 
-- [ ] Portfolio data, deadlines and bounded term corrections match the permission matrix.
+- [x] Portfolio data, deadlines and bounded term corrections match the permission matrix.
 
 **Integration inputs** [F04-03](#f04-03--review-prove-ownership-and-activate-exactly-once), [F04-04](#f04-04--manage-invitations-and-roles) · **Regression starting point** [journey-operations](../../tests/journey-operations.test.ts) · [release-workspace](../../tests/release-workspace.test.ts)
 
@@ -140,7 +142,7 @@ Give owners and authorized staff paged views of trial time, commercial term, spo
 
 ### F04-07 · Resolve support cases across both portals
 
-- [ ] The customer and support operator can resolve a case without exposing internal notes.
+- [x] The customer and support operator can resolve a case without exposing internal notes.
 
 **Integration inputs** [F04-04](#f04-04--manage-invitations-and-roles) · **Regression starting point** [release-contact](../../tests/release-contact.test.ts) · [journey-operations](../../tests/journey-operations.test.ts)
 
@@ -154,7 +156,7 @@ Agree business hours, Team priority, Scale agreements, escalation and backup sta
 
 ### F04-08 · Migrate, export and leave safely
 
-- [ ] A customer can reverse an import and leave without restoring stale access or consent.
+- [x] A customer can reverse an import and leave without restoring stale access or consent.
 
 **Integration inputs** [F04-05](#f04-05--implement-enterprise-sso-and-private-status-pages), [F04-06](#f04-06--operate-the-customer-portfolio), [F04-07](#f04-07--resolve-support-cases-across-both-portals), [F03-05](phase03-branding-and-publishing.md#f03-05--schedule-maintenance), [F01-03](phase01-subscriptions-and-notifications.md#f01-03--preferences-unsubscribe-and-deletion) · **Regression starting point** [journey-operations](../../tests/journey-operations.test.ts) · [commercial-agreements](../../tests/commercial-agreements.test.ts)
 

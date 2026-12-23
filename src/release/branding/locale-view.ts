@@ -40,12 +40,7 @@ function languageEditor(c: Context, state: LocalePage, draft: Draft, invalid: Se
     const fields = state.catalog.map(({ publicKey, label }) => {
       const field = publicKey + '_' + l;
       const bad = invalid.has(field) ? ' aria-invalid="true" aria-describedby="language-errors"' : '';
-      return input(
-        field,
-        label,
-        draft.labels[publicKey]?.[l] ?? '',
-        `id="${field}" lang="${l}" maxlength="64"${bad}`
-      );
+      return input(field, label, draft.labels[publicKey]?.[l] ?? '', `id="${field}" lang="${l}" maxlength="240"${bad}`);
     });
     return `<fieldset><legend>${languageName(l)}</legend>${fields.join('')}
     <label><input type="checkbox" name="share_${l}"> ${tr('Use the shared names for blank fields in this language.', 'Bu dilde boş alanlar için ortak adları kullan.')}</label></fieldset>`;
@@ -56,8 +51,8 @@ function languageEditor(c: Context, state: LocalePage, draft: Draft, invalid: Se
       ${unavailable ? `<option value="" selected>${tr('Choose a language', 'Dil seçin')}</option>` : ''}${options}</select></label>
     <h3>${tr('Service names', 'Hizmet adları')}</h3>
     <p>${tr(
-      'Enter a unique name for each service, up to 64 characters. You can save incomplete translations privately.',
-      'Her hizmet için en fazla 64 karakterlik farklı bir ad girin. Eksik çevirileri özel taslak olarak kaydedebilirsiniz.'
+      'Enter a unique name for each service, up to 240 characters. You can save incomplete translations privately.',
+      'Her hizmet için en fazla 240 karakterlik farklı bir ad girin. Eksik çevirileri özel taslak olarak kaydedebilirsiniz.'
     )}</p>
     ${groups.join('')}${button(tr('Save draft and preview', 'Taslağı kaydet ve önizle'), 'draft')}`;
 }
@@ -74,9 +69,7 @@ function review(
   const { draft } = state;
   const brand = subscriberBrand(store, state.r.id);
   const sections = draft.languages.map((l) => {
-    const names = state.catalog
-      .map(({ publicKey }) => `<li>${esc(draft.labels[publicKey]?.[l] || '—')}</li>`)
-      .join('');
+    const names = state.catalog.map(({ publicKey }) => `<li>${esc(draft.labels[publicKey]?.[l] || '—')}</li>`).join('');
     const examples = sources
       .slice(0, 3)
       .map((m) =>
@@ -160,7 +153,7 @@ export function localeView(
   const missing = localeBlockers(draft.languages, sources);
   const problem = {
     missing: tr('Enter a name', 'Ad girin'),
-    invalid: tr('Enter a plain name of up to 64 characters', 'En fazla 64 karakterlik düz metin girin'),
+    invalid: tr('Enter a plain name of up to 240 characters', 'En fazla 240 karakterlik düz metin girin'),
     duplicate: tr('Choose a unique name', 'Farklı bir ad seçin'),
   };
   const issues = [
@@ -211,7 +204,8 @@ export function localeView(
   const toggle =
     status === 409
       ? `<a href="${path(r.id)}&amp;lang=${alternate}">${languages[alternate]}</a>`
-      : `<button class="secondary" form="language-editor" name="action" value="options" formnovalidate formaction="/languages?lang=${alternate}">${languages[alternate]}</button>`;
+      : '<input type="submit" hidden form="language-editor" name="action" value="draft">' +
+        `<button class="secondary" form="language-editor" name="action" value="options" formnovalidate formaction="/languages?lang=${alternate}">${languages[alternate]}</button>`;
   const preview =
     state.saved && !input && status !== 409 ? review(c, store, state, user, sources, issues.length > 0) : '';
   const restore = !input && status === 200 ? restoreForm(c, state, user) : '';

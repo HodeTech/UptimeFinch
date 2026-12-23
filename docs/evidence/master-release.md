@@ -6,7 +6,7 @@
 
 ## Current review
 
-On 22 December 2026 UTC, [PR 3](pr-3-remediation.md#merge-and-verification) merged S5, S6 and Phase 01 at `d42c9f1`. [PR 4](pr-4-remediation.md#merge-and-verification) merged Phase 02 at `3352ff8`. The PR and local merge checks passed. The Master build passed on its second attempt. The separate SonarCloud analysis was cancelled. The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
+On 22 December 2026 UTC, [PR 3](pr-3-remediation.md#merge-and-verification) merged S5, S6 and Phase 01 at `d42c9f1`. [PR 4](pr-4-remediation.md#merge-and-verification) merged Phase 02 at `3352ff8`. [PR 5](phase03-publishing.md#merge-and-verification) merged Phase 03 at `31ce2da` with all 10 review threads closed. The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure
 
@@ -29,7 +29,7 @@ Inspected Relavium `838ec59e4` site documentation and portal `0da3c9a` read-only
 
 ## Next checkpoint
 
-Keep the private installation on its existing revision until the release owner approves a qualified build. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) independently of the [Phase 02 merge](pr-4-remediation.md#merge-and-verification) and [locally completed Phase 03](phase03-publishing.md). The entries below preserve the evidence recorded at each step.
+Keep the private installation on its existing revision until the release owner approves a qualified build. Rehearse the [platform and journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) with uninterrupted removal. Track [P1-UAT and the sender holds](../roadmap/current.md#acceptance-register) separately. The entries below preserve the evidence recorded at each step.
 
 ## S1 working record
 

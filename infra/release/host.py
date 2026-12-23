@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Capture or verify a versioned host inventory. Never execute restored files."""
+import fcntl
 import hashlib
 import json
 import os
@@ -31,6 +32,7 @@ host = Path("host")
 database = Path("platform.sqlite")
 manifest = host / "inventory.json"
 inventory_version = 3
+custody = ("continuity.sqlite", "restricted.sqlite")
 
 
 def digest(path):
@@ -70,7 +72,16 @@ if sys.argv[1:] == ["capture"]:
     os.umask(0o077)
     credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
     host.mkdir(mode=0o700)
-    # The writer controls this single input. Open it once and refuse links and devices.
+    checkpoint = Path("/var/lib/uf-checkpoint")
+    lock = os.open(checkpoint, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    fcntl.flock(lock, fcntl.LOCK_SH)
+    for name in custody:
+        if os.path.lexists(checkpoint / name):
+            with os.fdopen(os.open(checkpoint / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+                if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+                    raise ValueError("Invalid custody checkpoint")
+                with (host / name).open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
     with os.fdopen(os.open("/var/lib/uf-checkpoint/platform.sqlite",
                            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
         if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
@@ -78,6 +89,7 @@ if sys.argv[1:] == ["capture"]:
         with database.open("xb") as dst:
             shutil.copyfileobj(src, dst)
             captured = os.fstat(src.fileno()).st_mtime_ns
+    os.close(lock)
     Path("capture-time").touch(exist_ok=False)
     os.utime("capture-time", ns=(captured, captured))
     for name, path in files.items():
@@ -101,6 +113,8 @@ if sys.argv[1] == "verify":
         raise SystemExit("Unsupported host inventory version")
 contents = {name: digest(host / name) for name in (*files, *private)}
 contents[database.name] = digest(database)
+if any(os.path.lexists(host / name) for name in custody):
+    contents.update({name: digest(host / name) for name in custody})
 inventory = {"version": inventory_version, "sha256": contents}
 if sys.argv[1] == "capture":
     manifest.write_text(json.dumps(inventory, sort_keys=True))

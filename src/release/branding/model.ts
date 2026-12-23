@@ -102,7 +102,7 @@ function validateVisibleBrands(db: DatabaseSync) {
       for (const [key, values] of Object.entries((labels ?? {}) as Record<string, Record<string, string>>)) {
         check(catalog.has(key), 503);
         for (const [code, text] of Object.entries(values))
-          check(Object.hasOwn(languages, code) && oneLine(text) === text, 503);
+          check(Object.hasOwn(languages, code) && oneLine(text, 240) === text, 503);
       }
     }
   }

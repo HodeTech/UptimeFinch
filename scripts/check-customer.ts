@@ -1,0 +1,163 @@
+import { execFileSync } from 'node:child_process';
+import { chromium } from 'playwright-core';
+import axe from 'axe-core';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { origins } from '../src/release/core.ts';
+import { fixture, reviewers } from '../tests/support/admissions.ts';
+import { release } from '../tests/support/release.ts';
+
+test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
+  const env = release(t, true);
+  env.staff[0]!.roles.push('terms', 'support', 'custody');
+  env.store.config.staff[0]!.reviewDomains = ['alpha.example.com'];
+  env.staff[0]!.supportDomains = ['alpha.example.com'];
+  const app = await fixture(env, 'person@example.test', 'scale');
+  const certificate = execFileSync(
+    '/usr/bin/openssl',
+    [
+      'req',
+      '-new',
+      '-x509',
+      '-nodes',
+      '-sha256',
+      '-newkey',
+      'rsa:2048',
+      '-keyout',
+      '/dev/null',
+      '-days',
+      '2',
+      '-subj',
+      '/CN=staff.invalid',
+    ],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+  );
+  env.store.config.enterprise = [
+    {
+      domain: 'example.com',
+      issuer: 'https://staff.invalid/idp',
+      entry: 'https://staff.invalid/start',
+      certificate,
+      revision: 1,
+      evidence: 'a'.repeat(64),
+    },
+  ];
+  const browser = await chromium.launch({
+    executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
+  });
+  t.after(() => browser.close());
+  const errors: string[] = [];
+  const { first, second, verify } = await reviewers(env, app);
+  for (const [locale, scripts, width] of [
+    ['tr', false, 320],
+    ['tr', true, 1280],
+    ['en', true, 320],
+  ] as const) {
+    const context = await browser.newContext({
+      locale,
+      viewport: { width, height: 880 },
+      javaScriptEnabled: scripts,
+      reducedMotion: 'reduce',
+    });
+    await context.route('**/*', async (route) => {
+      const req = route.request(),
+        u = new URL(req.url());
+      const surface = u.origin === origins.management ? 'management' : 'admin';
+      if (u.origin !== origins[surface]) return route.abort();
+      const res = await env.apps[surface].request(u.href, {
+        method: req.method(),
+        headers: {
+          ...(await req.allHeaders()),
+          'x-real-ip': '192.0.2.1',
+          cookie: surface === 'admin' ? first.token : app.user.token,
+        },
+        body: req.postDataBuffer() ?? undefined,
+      });
+      if (res.status !== 200) errors.push(u.pathname + ' ' + res.status);
+      if (res.status === 303) return route.abort();
+      return route.fulfill({
+        status: res.status,
+        headers: Object.fromEntries(res.headers),
+        body: Buffer.from(await res.arrayBuffer()),
+      });
+    });
+    const page = await context.newPage();
+    const check = async (path: string, staff = false) => {
+      if (path)
+        await page.goto(
+          (staff ? origins.admin : origins.management) + path + (path.includes('?') ? '&' : '?') + 'lang=' + locale
+        );
+      await page.evaluate('document.fonts.ready');
+      assert.equal(await page.locator('html').getAttribute('lang'), locale, path);
+      if (scripts) {
+        await page.evaluate(axe.source);
+        const violations = await page.evaluate(async () => {
+          const api = (globalThis as unknown as { axe: typeof axe }).axe;
+          const result = await api.run({
+            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+          });
+          return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)]);
+        });
+        if (violations.length) errors.push(path + JSON.stringify(violations));
+      }
+      for (const size of ['100%', '200%']) {
+        await page.evaluate("document.documentElement.style.fontSize='" + size + "'");
+        if (!(await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')))
+          errors.push(
+            path +
+              ' ' +
+              size +
+              ' ' +
+              (await page.evaluate(
+                "JSON.stringify([...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,4).map(e=>[e.tagName,e.id,e.className]))"
+              ))
+          );
+      }
+      await page.evaluate("document.documentElement.style.fontSize=''");
+    };
+    for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
+    for (const path of ['/', '/applications', '/account', '/team']) await check(path, true);
+    await check('/account', true);
+    const target = page.locator('form[action^="/account/custody"] input[name=target]');
+    await target.fill('sample');
+    await target.press('Enter');
+    assert.equal(await target.inputValue(), 'sample');
+    await check('/applications?id=' + app.id);
+    for (const key of ['title', 'domain', 'host', 'company'] as const)
+      await page.locator('input[name="' + key + '"]').fill(app.fields[key]);
+    await page.locator('input[name="company"]').press('Enter');
+    await page.waitForLoadState('load');
+    if (!(await page.locator('input[name="terms"]').count())) errors.push('Keyboard preview ' + locale);
+    await check('');
+    if (locale === 'en') {
+      await app.apply();
+      await check('/applications?id=' + app.id);
+      await check('/applications', true);
+      const vote = await verify();
+      await check('/applications?id=' + app.id, true);
+      assert.equal((await second.post('/applications', vote)).status, 303);
+      await check('/applications/workspace?id=' + app.id);
+      await check('/opening?id=' + app.id);
+      await check('/team?domain=' + app.fields.domain);
+      for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
+        await check(path);
+        await check(path, true);
+      }
+      await check('/migration');
+      await check('/retirement?domain=' + app.fields.domain);
+      await check('/retirement', true);
+    }
+    // Real GET form navigation must stay on-origin under form-action 'self'.
+    const elapsed = Date.now() - env.store.now;
+    env.advance(elapsed);
+    await check('/sso/start');
+    await page.locator('input[name=domain]').fill('example.com');
+    await page.locator('input[name=domain]').press('Enter');
+    await check('');
+    const start = page.getByRole('link', { name: /staff\.invalid/u });
+    assert.match((await start.getAttribute('href'))!, /^\/sso\/start\?domain=example\.com&lang=(en|tr)$/u);
+    env.advance(-elapsed);
+    await context.close();
+  }
+  assert.deepEqual(errors, []);
+});

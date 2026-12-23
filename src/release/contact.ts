@@ -100,6 +100,7 @@ export function receive(site: Hono, store: Store) {
       store.limit('contact-mail', to, 4, 60 * minute);
       store.limit('contact-all', '', 120, 60 * minute);
       const fingerprint = store.hash('inquiry', JSON.stringify([to, topic, offer, message]));
+      let proof = '';
       const id = store.db.transaction(() => {
         const active = store.db.get<{ id: string }>('SELECT id FROM contacts WHERE fingerprint=? AND closed IS NULL', [
           fingerprint,
@@ -112,16 +113,32 @@ export function receive(site: Hono, store: Store) {
           [id, fingerprint, topic, role, offer, payload, store.now, store.now]
         );
         store.event('visitor', 'contact', id);
+        if (store.config.operations) {
+          // Only the original response carries this proof. Duplicate submissions
+          // return the same reference without a means to claim it.
+          proof = randomToken(24);
+          store.db.run('INSERT INTO support_link(contact,proof,expires) VALUES(?,?,?)', [
+            id,
+            store.hash('support-link/' + id, proof),
+            store.now + 30 * minute,
+          ]);
+        }
         notifyStaff(store, id);
         return id;
       });
       const tr = t(c);
+      const handoff = proof
+        ? `<p>${tr(
+            'To link this inquiry, sign in with the same address. In Support, enter the reference and this single-use code within 30 minutes.',
+            'Bu iletiyi bağlamak için aynı adresle giriş yapın. Destek ekranında 30 dakika içinde referansı ve bu tek kullanımlık kodu girin.'
+          )} <code>${esc(proof)}</code></p>`
+        : '';
       return c.html(
         page(
           c,
           'site',
           tr('Message received', 'Mesajınız alındı'),
-          `<section>${tr('Our team will reply by email. Your reference', 'Ekibimiz e-postayla yanıt verecek. Takip numaranız')} <code>${esc(id)}</code></section>${link(c, lang(c) === 'tr' ? '/tr.html' : '/', tr('Home', 'Ana sayfa'), true)}`
+          `<section>${store.config.operations ? tr('Your reference', 'Takip numaranız') : tr('Our team will reply by email. Your reference', 'Ekibimiz e-postayla yanıt verecek. Takip numaranız')} <code>${esc(id)}</code>${handoff}</section>${link(c, lang(c) === 'tr' ? '/tr.html' : '/', tr('Home', 'Ana sayfa'), true)}`
         ),
         201
       );

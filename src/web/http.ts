@@ -113,7 +113,7 @@ export async function readText(c: Context, maxBytes: number): Promise<string> {
   }
   const reader = c.req.raw.body?.getReader();
   if (!reader) throw new AppError(400, 'invalid', 'request body required');
-  const bytes = Buffer.alloc(maxBytes);
+  let bytes = Buffer.alloc(0);
   let size = 0;
   try {
     while (true) {
@@ -122,6 +122,12 @@ export async function readText(c: Context, maxBytes: number): Promise<string> {
       if (size + value.value.length > maxBytes) {
         await reader.cancel();
         throw new AppError(413, 'size', 'request body exceeds limit');
+      }
+      const required = size + value.value.length;
+      if (required > bytes.length) {
+        const next = Buffer.alloc(Math.min(maxBytes, Math.max(required, 1024, bytes.length * 2)));
+        bytes.copy(next);
+        bytes = next;
       }
       bytes.set(value.value, size);
       size += value.value.length;

@@ -25,6 +25,18 @@ export class Database {
   readonly path: string;
   readonly raw: DatabaseSync;
   private closed = false;
+  // Optional independent durability check for the outermost transaction.
+  // A successful check may provide a fail-closed handler for a lost commit.
+  beforeCommit?: () => ((rolledBack: boolean) => void) | undefined;
+  private readonly committed: Array<() => void> = [];
+  afterCommit(publish: () => void) {
+    if (this.transactionDepth) this.committed.push(publish);
+    else publish();
+  }
+  private readonly recovery = new Set<() => void>();
+  afterRollback(rebuild: () => void) {
+    if (this.transactionDepth) this.recovery.add(rebuild);
+  }
   private transactionDepth = 0;
   private savepointCounter = 0;
 
@@ -112,12 +124,14 @@ export class Database {
     if (this.transactionDepth > 0) {
       const savepoint = `sp_${++this.savepointCounter}`;
       this.raw.exec(`SAVEPOINT ${savepoint}`);
+      const prior = this.committed.length;
       this.transactionDepth += 1;
       try {
         const result = execute();
         this.raw.exec(`RELEASE ${savepoint}`);
         return result;
       } catch (error) {
+        this.committed.length = prior;
         this.raw.exec(`ROLLBACK TO ${savepoint}`);
         this.raw.exec(`RELEASE ${savepoint}`);
         throw error;
@@ -132,20 +146,43 @@ export class Database {
       if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;');
     }
     this.transactionDepth = 1;
+    let interrupted: ((rolledBack: boolean) => void) | undefined;
+    let result: T;
     try {
-      const result = execute();
+      result = execute();
+      interrupted = this.beforeCommit?.();
       this.raw.exec('COMMIT');
-      return result;
     } catch (error) {
+      this.committed.length = 0;
+      let rolledBack = false;
       try {
         this.raw.exec('ROLLBACK');
+        rolledBack = true;
       } catch {
         // Preserve the original failure.
       }
+      try {
+        interrupted?.(rolledBack);
+      } catch {
+        // A failed witness write must not mask the transaction error or prevent repairs.
+      }
+      if (rolledBack) {
+        for (const rebuild of this.recovery) {
+          try {
+            rebuild();
+          } catch {
+            // Repairs are independent. Continue and report the original transaction error.
+          }
+        }
+      }
       throw error;
     } finally {
+      this.recovery.clear();
       this.transactionDepth = 0;
     }
+    // Once committed, a response error must never trigger a rollback or invalidate a durable fence.
+    if (this.committed.length) for (const publish of this.committed.splice(0)) publish();
+    return result;
   }
 
   close(): void {

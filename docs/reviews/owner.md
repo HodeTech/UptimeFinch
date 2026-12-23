@@ -84,6 +84,10 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 
 **Implementation delegation · 2026-12-20.** The owner requested execution of P1–P7 and other open roadmap work on `development`, delegated engineering decisions and requested two independent review rounds per delivery before PR review. [ADR-12](../decisions/12-journey-candidate.md) records the isolated implementation. [Evidence and outstanding gates](../evidence/journey-evidence.md) distinguish the implemented candidate from deployed services and externally witnessed approvals. No seller, hosted opening, charge, provider, actual personal-data processing or owner UAT outcome is inferred.
 
+## Phase 04 engineering delegation
+
+**23 December 2026, Istanbul · Cemil ILIK.** The Phase 04 request delegated implementation choices and synthetic review on `development`. [ADR-18](../decisions/18-customer-operations.md) records the engineering disposition under that delegation, dated 22 December UTC. The [local checks](../evidence/phase04-operations.md#observed-checks) and [PR 6 follow-up](../evidence/pr-6-remediation.md) support that limited disposition. Separate owner sign-off on the PR, commercial terms, hosted identity, deployment and opening remains outstanding. The [email hold](#email-delivery--22-december-2026) continues.
+
 ## Production architecture planning
 
 **Owner direction · 2026-12-21.** Prioritize performance, security, maintainability and efficient use of infrastructure. Justify each new dependency against UptimeFinch’s workload, recovery needs and operating cost. Document the analysis and organize the work into development phases. This request is limited to documentation.

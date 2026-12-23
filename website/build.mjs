@@ -14,11 +14,12 @@ import { faq, faqPage } from './questions.mjs';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const journey = process.argv.includes('--journey');
 const release = process.argv.includes('--release');
+const applications = release && process.argv.includes('--applications');
 if (release && journey) throw new Error('Choose one destination');
 const accounts = journey || release;
 const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
 const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
-const destination = release ? '../artifacts/release-site' : previewDestination;
+const destination = applications ? '../artifacts/applications-site' : release ? '../artifacts/release-site' : previewDestination;
 rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
 const approvedAssets=[
@@ -187,7 +188,7 @@ function render(tr, page,selected) {
     urls.signin = id => `${management}/signin?plan=${id}&amp;lang=${lang}`;
   }
   urls.invite = id=>destinationFor(tr,'contact',id);
-  if (journey) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
+  if (journey || applications) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
     t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),

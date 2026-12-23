@@ -330,6 +330,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     }
     try {
       const result = db.transaction(() => {
+        check(!store.onHold(), 503);
         const { role, r, contract } = getPage(store, id, user, field(f, 'version'));
         check(role === 'owner' && contract && !store.person(user.email), 403);
         const preview = action === 'preview';
@@ -371,7 +372,6 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         )!;
         check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
         if (preview) return { r, p, grant, stamp, contract };
-        if (verified) db.run('UPDATE pages SET verified=? WHERE id=?', [store.now, id]);
         grant.at = store.now;
         if (p.kind === 'days') grant.until = Math.max(contract.until, grant.at) + p.amount * day;
         db.run('INSERT INTO grants VALUES(?,?,?,?,?,?)', [
@@ -382,12 +382,21 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           grant.quoteCents,
           grant.until,
         ]);
-        db.run('UPDATE platforms SET until=? WHERE domain=?', [grant.until, r.domain]);
-        if (contract.until <= grant.at && grant.until > grant.at) resumeMonitoring(store, r.domain, user.id, grant.at);
-        db.run("UPDATE pages SET version=version+1,dirty=1,updated=? WHERE domain=? AND state='active'", [
-          store.now,
-          r.domain,
-        ]);
+        // A discount records a quote only. Its ownership check cannot renew
+        // proof or reopen a page during the public reading grace period.
+        if (p.kind === 'days') {
+          if (verified) {
+            // Transferred pages still require explicit renewal by the new team.
+            const transferred = db.get('SELECT 1 FROM team_transfer WHERE domain=?', [r.domain]);
+            db.run('UPDATE pages SET verified=? WHERE id=?', [transferred ? 0 : grant.at, id]);
+          }
+          db.run('UPDATE platforms SET until=? WHERE domain=?', [grant.until, r.domain]);
+          if (contract.until <= grant.at) resumeMonitoring(store, r.domain, user.id, grant.at);
+          db.run("UPDATE pages SET version=version+1,dirty=1,updated=? WHERE domain=? AND state='active'", [
+            grant.at,
+            r.domain,
+          ]);
+        }
         store.event(user.id, 'redeem', p.id);
         return null;
       });

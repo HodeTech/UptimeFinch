@@ -1,3 +1,4 @@
+import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { validateSourceMap, readSource } from '../../integrations/onboarding.ts';
 import { minuteStartOf, parseUtc } from '../../domain/time.ts';
 import { PLANS } from '../../domain/plans.ts';
@@ -83,7 +84,8 @@ export function usage(store: Store, scope: Scope, at: number) {
     `SELECT count(*) FILTER (WHERE json_extract(r.source,'$.kind')='probe') checks,
  count(*) FILTER (WHERE json_extract(r.source,'$.kind')='traffic') series FROM pages p JOIN page_identity i ON i.page=p.id
  JOIN source_registration r ON r.page=i.page AND r.binding=i.binding JOIN service s ON s.page=r.page AND s.publicKey=r.key
- WHERE p.domain=? AND p.state='active' AND s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)`,
+ JOIN platform_term t ON t.domain=p.domain
+ WHERE t.pool=(SELECT pool FROM platform_term WHERE domain=?) AND t.retired IS NULL AND p.state='active' AND s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)`,
     [scope.r.domain, at, at]
   )!;
   const { checks, series } = PLANS[scope.contract.plan];
@@ -359,7 +361,7 @@ export function approveSource(store: Store, user: Actor, page: string, id: strin
       currentReview(store, scope, job);
       store.db.run("UPDATE source_draft SET state='approved',reviewer=?,credential=?,reviewed=? WHERE id=?", [
         user.id,
-        store.credential(store.person(user.email)!),
+        endorse(store,user),
         store.now,
         id,
       ]);
@@ -402,7 +404,7 @@ function activate(store: Store, job: SourceJob, d: Draft) {
   check(
     person?.roles.includes('review') &&
       person.monitorDomains?.includes(domain) &&
-      store.credential(person) === job.credential,
+      endorsedBy(store,job.reviewer!,person,job.credential),
     403
   );
   check(

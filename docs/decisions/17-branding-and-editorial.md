@@ -21,7 +21,7 @@ Use a current-host lookup for each logo request. Keep originals out of storage a
 
 ## Decisions after local review
 
-The [two local deliveries](../evidence/phase03-publishing.md) finished on `development` at `adb5fab`. The decision remains proposed for PR review. Release authority stays with the owner.
+The [two local deliveries](../evidence/phase03-publishing.md) finished on `development` at `adb5fab`. [PR 5](../evidence/phase03-publishing.md#merge-and-verification) merged the reviewed implementation into Master at `31ce2da`. The decision remains Proposed pending owner disposition. Release authority stays with the owner.
 
 - Review expires 15 minutes after submission. Each substantive edit needs a fresh revision. A change to the displayed identity or catalog invalidates the preview. The approval freezes the resolved notification choice even when the author chose stage defaults.
 - The reviewed recipient set is an upper bound at allocation. Enforce continuity of consent until handoff. Keep the earlier visibility rule for the existing simple publisher. A scheduled start inherits the approved window's cutoff. Only corrections and closure may inherit an earlier direct match.

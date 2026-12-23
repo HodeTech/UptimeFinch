@@ -1,3 +1,10 @@
+import { sep } from 'node:path';
+import { restrictedReader } from './restricted/reader.ts';
+import { origin as privateOrigin } from './restricted/federation.ts';
+import { closeRestricted, reconcileRestricted } from './restricted/storage.ts';
+import { Continuity } from './operations/continuity.ts';
+import { reminderWork } from './operations/deadlines.ts';
+import { qualification } from './operations/qualification.ts';
 import { runCalendar } from './editorial/calendar.ts';
 import { editorialCleanup } from './editorial/engine-store.ts';
 import { cleanBrands } from './branding/model.ts';
@@ -14,8 +21,17 @@ import { gateway } from './subscribers/gateway.ts';
 import { fanout, runDelivery } from './subscribers/worker.ts';
 import { cleanSubscriptions } from './subscribers/ledger.ts';
 import { origin } from './subscribers/routes.ts';
-import { rmSync, writeFileSync, utimesSync, accessSync, constants, lstatSync, readdirSync } from 'node:fs';
-import { bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
+import {
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  utimesSync,
+  accessSync,
+  constants,
+  lstatSync,
+  readdirSync,
+} from 'node:fs';
+import { runDir, bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
 import { invalidate } from './reader-data/blocks-writer.ts';
@@ -37,10 +53,14 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
+const offline = settings.operations ? qualification(runDir) : undefined;
 const store = new Store(database, {
   staff,
   monitoring,
   retention: settings.retention,
+  operations: settings.operations,
+  enterprise: settings.enterprise,
+  prove: offline?.prove,
   secret,
   from,
   hosts,
@@ -49,12 +69,31 @@ const store = new Store(database, {
 });
 const db = store.db;
 validateDutyRoster(db.raw, settings);
-store.onHold = held;
+store.onHold = () => held() || !!store.continuity?.paused;
 store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
+const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER;
+let continuity: Continuity | undefined;
+if (settings.operations) {
+  check(
+    ledgerDirectory &&
+      ledgerDirectory.startsWith('/') &&
+      lstatSync(ledgerDirectory, { throwIfNoEntry: false })?.isDirectory(),
+    503
+  );
+  const root = realpathSync(ledgerDirectory) + sep;
+  const data = realpathSync(state!) + sep;
+  check(!root.startsWith(data) && !data.startsWith(root) && (lstatSync(ledgerDirectory).mode & 0o077) === 0, 503);
+  continuity = new Continuity(
+    store,
+    ledgerDirectory + '/continuity.sqlite',
+    controls.includes('initialize-customer-ledger') && !db.get('SELECT 1 FROM continuity_anchor')
+  );
+  reconcileRestricted(store);
+} else check(!db.get('SELECT 1 FROM continuity_anchor'), 503);
 const apps = portals(store, metrics),
-  send = resend(mailKey);
+  send = offline?.send ?? resend(mailKey);
 let journal: Journal | undefined;
 let visitor: ReturnType<typeof subscriptions> | undefined;
 const journalDir = process.env.UF_JOURNAL;
@@ -115,25 +154,31 @@ if (monitoring) {
   );
 }
 const routes = new Map(Object.entries(origins).map(([key, value]) => [new URL(value).host, key as Surface]));
+if (settings.operations) {
+  const restricted = restrictedReader(store);
+  await bind('restricted', (req) => {
+    if (req.headers.get('host') !== new URL(privateOrigin).host) return new Response(null, { status: 404 });
+    const uri = new URL(req.url);
+    const local = new Request(privateOrigin + uri.pathname + uri.search, req);
+    return metrics.route('restricted', restricted, local);
+  });
+}
 await bind('portals', (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
   if (!surface) return new Response(null, { status: 404 });
-  if (req.method === 'POST' && held())
-    return metrics.observe(
-      surface + '_paused_write',
-      () => {
-        const url = new URL(req.url);
-        const headers = { 'Retry-After': '60', 'Cache-Control': 'no-store' };
-        if (surface === 'management' && url.pathname.startsWith('/v1/pages/'))
-          return Response.json({ error: 'unavailable', reference: 'ref-' + randomUUID() }, { status: 503, headers });
-        return new Response(
-          url.searchParams.get('lang') === 'tr'
-            ? 'UptimeFinch bakımda. Lütfen bir dakika sonra tekrar deneyin.'
-            : 'UptimeFinch maintenance. Try again in one minute.',
-          { status: 503, headers }
-        );
-      }
-    );
+  if (req.method === 'POST' && store.onHold())
+    return metrics.observe(surface + '_paused_write', () => {
+      const url = new URL(req.url);
+      const headers = { 'Retry-After': '60', 'Cache-Control': 'no-store' };
+      if (surface === 'management' && url.pathname.startsWith('/v1/pages/'))
+        return Response.json({ error: 'unavailable', reference: 'ref-' + randomUUID() }, { status: 503, headers });
+      return new Response(
+        url.searchParams.get('lang') === 'tr'
+          ? 'UptimeFinch bakımda. Lütfen bir dakika sonra tekrar deneyin.'
+          : 'UptimeFinch maintenance. Try again in one minute.',
+        { status: 503, headers }
+      );
+    });
   return metrics.route(surface, apps[surface], req);
 });
 let failures = 0,
@@ -144,8 +189,9 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
     if (stopping) return;
     if (
       name === 'retention' ||
+      name === 'customer_retention' ||
       name === 'revocations' ||
-      !held() ||
+      (!held() && (!store.continuity?.paused || name === 'exit_retry')) ||
       ((name === 'publish' || name === 'dns') && recovering())
     ) {
       const pending = metrics.task(name, fn);
@@ -193,9 +239,21 @@ schedule('maintenance', 1000, () => (runCalendar(store) ? 'advanced' : 'idle'));
 schedule('evaluation', 500, () => evaluateOne(store));
 schedule('staff_signal', 500, () => alertWork(store));
 let turn = 0;
+if (store.continuity) schedule('exit_retry', 1000, () => store.continuity!.retry());
+if (continuity)
+  schedule('customer_retention', 60000, () => {
+    if (store.onHold()) store.expireCustomerData();
+    return 'idle';
+  });
+if (offline) schedule('terms', 1000, () => reminderWork(store));
+if (offline)
+  schedule('offline', 60000, () => {
+    offline.purge();
+    return 'idle';
+  });
 schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
-schedule('dns', 5000, () => refreshOne(store));
+schedule('dns', 5000, () => refreshOne(store, recovering));
 schedule('monitor_retention', 5000, () => {
   cleanHistory(store);
   cleanIntake(store);
@@ -215,7 +273,7 @@ const sample = () =>
     ...gauges(store),
     worker_failures_total: failures,
     subscriber_registry_hold: Number(!registryHealthy() || (!!subscribers && !available(store))),
-    writes_paused: Number(held()),
+    writes_paused: Number(store.onHold()),
   });
 sample();
 setInterval(sample, 15000).unref();
@@ -228,6 +286,9 @@ await monitor(
 );
 shutdown(
   () => {
+    closeRestricted(store);
+    continuity?.db.close();
+    offline?.close();
     journal?.db.close();
     db.close();
   },

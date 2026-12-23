@@ -119,7 +119,7 @@ function checkDraft(c: Context, store: Store, user: Actor, state: LocalePage, in
     );
   }
   for (const names of Object.values(input.labels))
-    for (const l of input.languages) if (names[l]) names[l] = oneLine(names[l]!);
+    for (const l of input.languages) if (names[l]) names[l] = oneLine(names[l]!, 240);
 }
 
 function checkPreview(
@@ -249,8 +249,8 @@ export function localeRoutes(management: Hono, store: Store) {
   });
   management.post('/languages', async (c) => {
     account(c, store, 'management');
-    // At most 50 services × 5 languages × 64 characters plus encoded form keys.
-    const f = await body(c, 160000);
+    // At most 50 services × 5 languages × 240 characters (up to 9 encoded bytes per code unit) plus encoded form keys.
+    const f = await body(c, 573440);
     const user = account(c, store, 'management', f);
     store.limit('locales', user.id, 120);
     return store.db.transaction(() => handle(c, store, user, f));

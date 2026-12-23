@@ -1,3 +1,14 @@
+import { ledgerSchema } from './operations/continuity.ts';
+import { privateSchema, withdrawalStamp } from './restricted/storage.ts';
+import { validateDecisions } from './operations/deadlines.ts';
+import { validateSupport } from './support/schema.ts';
+import { validateRestricted } from './restricted/schema.ts';
+import { validateMigration } from './migration/schema.ts';
+import { validateTerms } from './operations/terms.ts';
+import { validateTeam } from './team/schema.ts';
+import { validateAccounts } from './accounts/schema.ts';
+import { validateAdmissions } from './admissions/validate.ts';
+import { Database, verifyMigrations } from '../db/database.ts';
 import { validateCalendar } from './editorial/templates.ts';
 import { validateEditorial } from './editorial/engine-store.ts';
 import { validateBridge } from './editorial/bridge.ts';
@@ -11,10 +22,17 @@ import { validateIntake } from './monitoring/intake.ts';
 import { validateEvaluation } from './monitoring/evaluate.ts';
 import { readFileSync, lstatSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { verifyMigrations } from '../db/database.ts';
 import { sha256Hex } from '../lib/crypto.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
-import { check, compareEntries, productionSettings, releaseSchema, Store, migrationsForRelease, type Settings } from './core.ts';
+import {
+  check,
+  compareEntries,
+  productionSettings,
+  releaseSchema,
+  Store,
+  migrationsForRelease,
+  type Settings,
+} from './core.ts';
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
@@ -22,18 +40,94 @@ const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 1
   mailKey: string;
 };
 productionSettings(config);
-if(config.monitoring) validateMonitoringSettings(config, parseStrictJson(readFileSync(dir+'/hosts.json','utf8'),131072,10) as string[]);
+if (config.monitoring)
+  validateMonitoringSettings(
+    config,
+    parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[]
+  );
 const key = new Store(':memory:', config);
+function companion(name: string, schema: typeof ledgerSchema, inspect: (copy: DatabaseSync) => void) {
+  const path = dir + '/' + name + '.sqlite';
+  check(lstatSync(path).isFile());
+  for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(path + suffix, { throwIfNoEntry: false }));
+  const copy = new DatabaseSync(path, { readOnly: true });
+  const expected = new Database(':memory:', schema, Date.now);
+  try {
+    copy.exec('PRAGMA trusted_schema=OFF');
+    verifyMigrations(copy, schema, true);
+    check(JSON.stringify(copy.prepare(releaseSchema).all()) === JSON.stringify(expected.all(releaseSchema)));
+    check(
+      copy.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
+        !copy.prepare('PRAGMA foreign_key_check').get()
+    );
+    inspect(copy);
+  } finally {
+    expected.close();
+    copy.close();
+  }
+}
+function validateCustody(platform: DatabaseSync) {
+  const anchor = platform.prepare('SELECT stamp,revision FROM continuity_anchor WHERE id=1').get();
+  if (!anchor) {
+    check(!config.operations && !platform.prepare('SELECT 1 FROM restricted_binding LIMIT 1').get());
+    return;
+  }
+  check(config.operations);
+  companion('continuity', ledgerSchema, (ledger) => {
+    const row = ledger.prepare('SELECT nonce,revision FROM anchor WHERE id=1').get();
+    check(row && anchor.stamp === key.hash('exit-ledger', String(row.nonce)) && anchor.revision === row.revision);
+    const claim = ledger.prepare('SELECT 1 FROM consumed WHERE domain=? AND lineage=? AND started=?');
+    for (const item of platform.prepare('SELECT domain,lineage,started FROM trial_history').iterate())
+      check(claim.get(item.domain!, item.lineage!, item.started!));
+    const retired = ledger.prepare('SELECT 1 FROM retirement WHERE domain=? AND digest=?');
+    for (const item of platform.prepare('SELECT domain,digest FROM exit_receipt').iterate())
+      check(retired.get(item.domain!, item.digest!));
+    companion('restricted', privateSchema, (assets) => {
+      check(assets.prepare('SELECT 1 FROM guard WHERE stamp=?').get(key.hash('restricted-store', 'v1')));
+      const floor = ledger.prepare('SELECT * FROM private_floor').get();
+      if (floor) {
+        const item = assets.prepare('SELECT kind,ref FROM withdrawn WHERE rowid=?').get(floor.seq!);
+        check(item && floor.stamp === withdrawalStamp(key, Number(floor.seq), String(item.kind), String(item.ref)));
+      }
+      const available = assets.prepare(
+        "SELECT 1 FROM asset WHERE binding=? AND NOT EXISTS(SELECT 1 FROM withdrawn WHERE kind='binding' AND ref=asset.binding)"
+      );
+      for (const item of platform.prepare("SELECT id FROM restricted_binding WHERE state<>'held'").iterate())
+        check(available.get(item.id!));
+    });
+  });
+}
 const file = 'platform.sqlite';
 check(lstatSync(file).isFile());
 for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(file + suffix, { throwIfNoEntry: false }));
 const db = new DatabaseSync(file, { readOnly: true });
 try {
-  verifyMigrations(db, migrationsForRelease, true);
-  const schema = releaseSchema;
-  check(JSON.stringify(db.prepare(schema).all()) === JSON.stringify(key.db.all(schema)));
-  validateDutyRoster(db,config);
-  validateSources(db,config.secret);
+  const revision = db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version;
+  const legacy = revision === 12;
+  const older = legacy || revision === 13;
+  const migrations = older ? migrationsForRelease.slice(0, Number(revision)) : migrationsForRelease;
+  verifyMigrations(db, migrations, true);
+  const reference = older ? new Database(':memory:', migrations, Date.now) : key.db;
+  try {
+    check(JSON.stringify(db.prepare(releaseSchema).all()) === JSON.stringify(reference.all(releaseSchema)));
+  } finally {
+    if (older) reference.close();
+  }
+  if (!older) {
+    validateCustody(db);
+    validateDecisions(db);
+    validateSupport(db, config.secret);
+    validateRestricted(db);
+    validateMigration(db);
+  }
+  if (!legacy) {
+    validateAccounts(db);
+    validateAdmissions(db, config.secret);
+    validateTeam(db);
+    validateTerms(db);
+  }
+  validateDutyRoster(db, config);
+  validateSources(db, config.secret);
   validateIntake(db);
   validateEvaluation(db);
   validateCases(db);
@@ -55,24 +149,26 @@ try {
       )
       .get()
   );
-  check(
-    !db
-      .prepare(
-        'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain LEFT JOIN grants g ON g.domain=a.domain WHERE a.until<>COALESCE(g.until,a.trialEnd) OR t.started IS NULL OR a.trialEnd<>t.started+1296000000'
-      )
-      .get()
-  );
-  check(
-    !db
-      .prepare(
-        `SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain LEFT JOIN promotions p ON g.promotion=p.id
+  if (legacy)
+    check(
+      !db
+        .prepare(
+          'SELECT 1 FROM platforms a LEFT JOIN trial_history t ON t.domain=a.domain LEFT JOIN grants g ON g.domain=a.domain WHERE a.until<>COALESCE(g.until,a.trialEnd) OR t.started IS NULL OR a.trialEnd<>t.started+1296000000'
+        )
+        .get()
+    );
+  if (legacy)
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM grants g JOIN platforms a ON a.domain=g.domain LEFT JOIN promotions p ON g.promotion=p.id
          WHERE a.owner IS NOT g.principal OR a.until<>g.until OR p.id IS NULL OR p.kind NOT IN ('percent','days')
             OR g.at<p.starts OR g.at>=p.ends OR (p.plan IS NOT NULL AND p.plan<>a.plan)
             OR p.amount NOT BETWEEN 1 AND CASE p.kind WHEN 'days' THEN 365 ELSE 100 END
             OR g.until<>CASE p.kind WHEN 'days' THEN MAX(a.trialEnd,g.at)+p.amount*86400000 ELSE a.trialEnd END`
-      )
-      .get()
-  );
+        )
+        .get()
+    );
   check(db.prepare('SELECT 1 FROM sender_control WHERE id=1 AND length(anchor)=64').get());
   for (const invalid of [
     `SELECT 1 FROM sender_control WHERE accounting NOT IN (0,1) OR cursor IS NULL OR cursor<0 OR anchor GLOB '*[^a-f0-9]*' OR

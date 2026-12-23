@@ -584,7 +584,12 @@ try {
           await submit('/languages','options');
           assert.equal(await page.locator('select[name=primary] option').count(), 5);
           for (const language of ['en', 'fr', 'es']) await page.check('[name=share_' + language + ']');
-          await submit('/languages','draft');
+          // Exercise implicit submission independently of the explicit language refresh control.
+          await Promise.all([
+            page.waitForNavigation(),
+            page.locator('#language-editor input[lang="en"]').first().press('Enter'),
+          ]);
+          await submitted();
           for (const language of ['en','tr','de','fr','es']) await page.check('[name=review_' + language + ']');
           await submit('/languages','apply');
           await page.goto(design);
