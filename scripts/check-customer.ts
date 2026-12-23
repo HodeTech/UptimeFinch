@@ -9,12 +9,12 @@ import { release } from '../tests/support/release.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
   const env = release(t, true);
-  env.staff[0]!.roles.push('terms', 'support','custody');
-  env.store.config.staff[0]!.reviewDomains=['alpha.example.com'];
+  env.staff[0]!.roles.push('terms', 'support', 'custody');
+  env.store.config.staff[0]!.reviewDomains = ['alpha.example.com'];
   env.staff[0]!.supportDomains = ['alpha.example.com'];
   const app = await fixture(env, 'person@example.test', 'scale');
   const certificate = execFileSync(
-    'openssl',
+    '/usr/bin/openssl',
     [
       'req',
       '-new',
@@ -48,7 +48,11 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
   t.after(() => browser.close());
   const errors: string[] = [];
   const { first, second, verify } = await reviewers(env, app);
-  for (const [locale,scripts,width] of [['tr',false,320],['tr',true,1280],['en',true,320]] as const) {
+  for (const [locale, scripts, width] of [
+    ['tr', false, 320],
+    ['tr', true, 1280],
+    ['en', true, 320],
+  ] as const) {
     const context = await browser.newContext({
       locale,
       viewport: { width, height: 880 },
@@ -84,7 +88,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
           (staff ? origins.admin : origins.management) + path + (path.includes('?') ? '&' : '?') + 'lang=' + locale
         );
       await page.evaluate('document.fonts.ready');
-      assert.equal(await page.locator('html').getAttribute('lang'),locale,path);
+      assert.equal(await page.locator('html').getAttribute('lang'), locale, path);
       if (scripts) {
         await page.evaluate(axe.source);
         const violations = await page.evaluate(async () => {
@@ -114,10 +118,10 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
     for (const path of ['/', '/applications', '/account', '/team']) await check(path, true);
     await check('/account', true);
-    const target=page.locator('form[action^="/account/custody"] input[name=target]');
+    const target = page.locator('form[action^="/account/custody"] input[name=target]');
     await target.fill('sample');
     await target.press('Enter');
-    assert.equal(await target.inputValue(),'sample');
+    assert.equal(await target.inputValue(), 'sample');
     await check('/applications?id=' + app.id);
     for (const key of ['title', 'domain', 'host', 'company'] as const)
       await page.locator('input[name="' + key + '"]').fill(app.fields[key]);
