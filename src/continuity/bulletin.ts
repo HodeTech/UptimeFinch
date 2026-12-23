@@ -105,19 +105,22 @@ function connect(file: string, readOnly: boolean) {
   return db;
 }
 // One origin, one generation, one current message. Audit metadata survives retirement.
-export function initialize(file: string, policy: Authority) {
+export function initialize(file: string, policy: Authority, rebuild = false) {
+  if (rebuild) witness(policy);
   closeSync(openSync(file, 'wx', 0o640));
   const db = connect(file, false);
   try {
-    closeSync(openSync(policy.witness, 'wx', 0o640));
-    const record = connect(policy.witness, false);
-    try {
-      record.exec(
-        'PRAGMA journal_mode=DELETE; CREATE TABLE receipt(stamp TEXT PRIMARY KEY, revision INTEGER, digest TEXT)'
-      );
-      record.prepare('INSERT INTO receipt VALUES(?,0,?)').run(policy.stamp, '0'.repeat(64));
-    } finally {
-      record.close();
+    if (!rebuild) {
+      closeSync(openSync(policy.witness, 'wx', 0o640));
+      const record = connect(policy.witness, false);
+      try {
+        record.exec(
+          'PRAGMA journal_mode=DELETE; CREATE TABLE receipt(stamp TEXT, revision INTEGER PRIMARY KEY, digest TEXT UNIQUE, applied INTEGER)'
+        );
+        record.prepare('INSERT INTO receipt VALUES(?,0,?,0)').run(policy.stamp, '0'.repeat(64));
+      } finally {
+        record.close();
+      }
     }
     db.exec(`PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE;
     CREATE TABLE origin(stamp TEXT PRIMARY KEY);
@@ -129,10 +132,17 @@ export function initialize(file: string, policy: Authority) {
     db.close();
   }
 }
-function witness(policy: Authority) {
+function witness(policy: Authority, revision?: number) {
   const receipt = connect(policy.witness, true);
   try {
-    const record = receipt.prepare('SELECT revision,digest FROM receipt WHERE stamp=?').get(policy.stamp);
+    const record =
+      revision === undefined
+        ? receipt
+            .prepare('SELECT revision,digest,applied FROM receipt WHERE stamp=? ORDER BY revision DESC LIMIT 1')
+            .get(policy.stamp)
+        : receipt
+            .prepare('SELECT revision,digest,applied FROM receipt WHERE stamp=? AND revision=?')
+            .get(policy.stamp, revision);
     requireValid(record);
     return record;
   } finally {
@@ -141,13 +151,16 @@ function witness(policy: Authority) {
 }
 // Commit the independent floor first. A crash can only withhold visibility.
 // CAS prevents concurrent copies of the same origin from advancing incompatible heads.
-function advance(policy: Authority, row: Update, hash: string) {
+function advance(policy: Authority, row: Update, hash: string, now: number) {
   const db = connect(policy.witness, false);
   try {
     db.exec('PRAGMA synchronous=FULL');
     const updated = db
-      .prepare('UPDATE receipt SET revision=?,digest=? WHERE stamp=? AND revision=? AND digest=?')
-      .run(row.revision, hash, policy.stamp, row.revision - 1, row.previous);
+      .prepare(
+        `INSERT INTO receipt SELECT stamp,?,?,? FROM receipt WHERE stamp=? AND revision=? AND digest=?
+        AND revision=(SELECT max(revision) FROM receipt)`
+      )
+      .run(row.revision, hash, now, policy.stamp, row.revision - 1, row.previous);
     requireValid(updated.changes === 1);
   } finally {
     db.close();
@@ -166,7 +179,7 @@ function head(db: DatabaseSync, policy: Authority) {
   requireValid(row.revision === last.revision && row.updated === last.updated && row.action === last.action);
   return { row, hash: digest(copy.raw) };
 }
-export function apply(file: string, policy: Authority, copy: Signed, clock = Date.now) {
+export function apply(file: string, policy: Authority, copy: Signed, clock = Date.now, replay = false) {
   const row = verified(policy, copy),
     hash = digest(copy.raw);
   const db = connect(file, false);
@@ -175,7 +188,9 @@ export function apply(file: string, policy: Authority, copy: Signed, clock = Dat
     const prior = head(db, policy);
     const now = clock();
     const floor = witness(policy);
-    const committed = floor.revision === row.revision && floor.digest === hash;
+    const record = replay ? witness(policy, row.revision) : floor;
+    const committed = record.revision === row.revision && record.digest === hash;
+    if (replay) requireValid(committed);
     if (prior?.hash === hash) {
       requireValid(committed);
       return { revision: row.revision, hash, repeated: true };
@@ -183,14 +198,20 @@ export function apply(file: string, policy: Authority, copy: Signed, clock = Dat
     requireValid(row.previous === (prior?.hash ?? '0'.repeat(64)) && row.revision === (prior?.row.revision ?? 0) + 1);
     requireValid(row.updated >= (prior?.row.updated ?? 0) && row.updated <= now && (committed || now < row.next));
     const active = prior && (prior.row.action === 'publish' || prior.row.action === 'correct');
-    if (row.action === 'publish') requireValid(!active);
+    if (row.action === 'publish') requireValid(!active || prior.row.expires <= row.updated);
     else if (row.action === 'withdraw') requireValid(prior && prior.row.action !== 'withdraw');
     else requireValid(active);
-    db.prepare('INSERT INTO audit VALUES(?,?,?,?,?)').run(row.revision, hash, row.action, row.updated, now);
+    db.prepare('INSERT INTO audit VALUES(?,?,?,?,?)').run(
+      row.revision,
+      hash,
+      row.action,
+      row.updated,
+      committed ? record.applied! : now
+    );
     db.prepare('INSERT OR REPLACE INTO current VALUES(1,?,?,?)').run(copy.raw, copy.publisher, copy.reviewer);
-    if (!committed) advance(policy, row, hash);
+    if (!committed) advance(policy, row, hash, now);
     db.exec('COMMIT');
-    return { revision: row.revision, hash, repeated: false };
+    return { revision: row.revision, hash, repeated: false, caughtUp: !replay || row.revision === floor.revision };
   } finally {
     db.close();
   }

@@ -121,3 +121,28 @@ test('Independent bulletin accepts only exact public bilingual scope and bounded
     assert.throws(() => inspect(policy, JSON.stringify({ ...initial, ...change })));
   assert.throws(() => inspect(policy, JSON.stringify(initial).replace('{', '{"en":"again",')));
 });
+
+test('restore replays the exact approved chain without lowering the independent receipt', (t) => {
+  const dir = mkdtempSync(tmpdir() + '/uf-restore-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const policy = authority(JSON.stringify(config), dir + '/witness');
+  const file = dir + '/live',
+    fresh = dir + '/staged';
+  initialize(file, policy);
+  const first = apply(file, policy, approve(initial), () => 1100);
+  const next = { ...initial, revision: 2, previous: first.hash, updated: 4000, next: 5000, expires: 6000 };
+  const second = apply(file, policy, approve(next), () => 4000);
+  const last = { ...next, revision: 3, previous: second.hash, action: 'withdraw', en: '', tr: '' };
+  apply(file, policy, approve(last), () => 4100);
+  initialize(fresh, policy, true);
+  const replay = (data: object) => apply(fresh, policy, approve(data), () => 4200, true);
+  assert.throws(() => replay(next));
+  assert.throws(() => replay({ ...initial, tr: 'başka' }));
+  replay(initial);
+  replay(next);
+  assert.equal(render(policy, fresh, scope.host, '/tr', () => 4250).status, 503);
+  assert.throws(() => replay({ ...last, updated: 4100 }));
+  replay(last);
+  assert.equal(render(policy, fresh, scope.host, '/tr', () => 4250).status, 410);
+  assert.equal(render(policy, file, scope.host, '/tr', () => 4250).status, 410);
+});

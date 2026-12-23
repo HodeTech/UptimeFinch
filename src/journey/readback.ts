@@ -62,7 +62,8 @@ function validate(row: Readback, revision: string, now: number) {
       Object.keys(expected).every((k) => Object.hasOwn(row, k))
   );
   requireValid(phases.includes(row.phase) && row.revision === revision && canonicalizeHostname(row.host) === row.host);
-  requireValid([row.network, row.credential, row.reference, row.page, row.proof].every(isContractId));
+  requireValid([row.network, row.credential, row.reference, row.proof].every(isContractId));
+  requireValid(typeof row.page === 'string' && /^[\w-]{1,128}$/u.test(row.page));
   requireValid(typeof row.snapshot === 'string' && /^[a-f0-9]{64}$/u.test(row.snapshot));
   requireValid(
     [row.generation, row.verified, row.nextVerification, row.tlsExpires, row.validUntil, row.observed].every(
@@ -84,7 +85,9 @@ function validate(row: Readback, revision: string, now: number) {
   if (row.phase === 'current' || row.phase === 'reassigned') requireValid(row.observed < row.nextVerification);
   requireValid(row.phase === 'withdrawn' ? isContractId(row.purge) : row.purge === '');
   for (const status of [row.html, row.api, row.feed])
-    requireValid(denied.has(row.phase) ? [404, 410, 503].includes(status) : status === 200);
+    requireValid(
+      row.phase === 'withdrawn' ? [404, 410, 503].includes(status) : status === (denied.has(row.phase) ? 503 : 200)
+    );
 }
 const binding = (r: Readback) =>
   JSON.stringify([
