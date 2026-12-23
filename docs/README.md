@@ -4,6 +4,8 @@
 
 **Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deferred-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
 
+**Shared CX33 preparation.** [ADR-20](decisions/20-shared-cx33-preparation.md) · [Two deliveries, four reviews and local evidence](evidence/phase06-preparation.md) · [Clean held placement and recovery](runbooks/shared-cx33.md) · [Independent bulletin and readback](runbooks/independent-bulletin.md)
+
 **Packaged pilot.** [Feature inventory in Turkish](reviews/product-capabilities-tr.md) · [Delivery and review history](evidence/master-release.md) · [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) · [Capacity and budget](research/cx33-production.md)
 
 **Email delivery.** [HodeMail decision](reviews/owner.md#email-delivery--22-december-2026) · [Paused migration and contract comparison](integrations/hodemail.md)

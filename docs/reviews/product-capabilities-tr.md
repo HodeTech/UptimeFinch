@@ -1,6 +1,6 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**23 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) 11 iş planlı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+**24 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
 ## Faz 05 · Master paketinde ücretsiz kullanım ve ticari işlemler
 
@@ -110,7 +110,7 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-**Sıradaki geliştirme [F06-01 · Ölçümlere göre çalışma ortamını seçme](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Aday ortamların gecikme, kaynak tüketimi, yedekten dönüş ve işletim maliyetleri karşılaştırılacak. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. E-posta çalışmaları HodeMail kararı gereği bekliyor.
+**Paylaşımlı CX33 için hazırlık.** [Yerel paket](../evidence/phase06-preparation.md) boş veritabanlarıyla ve bakım kilidiyle başlar. Site ve portallar örnek veri sunmaz. Giriş, başvuru ve gerçek gönderim kapalıdır. Bağımsız duyuru, yedek ve kurtarma araçları yerel olarak doğrulandı. Sırada mevcut kurulumun, kaynakların ve bağımsız yedek alanının ek maliyet oluşturmadan yeterli olup olmadığını doğrulamak var. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. E-posta çalışmaları HodeMail kararı gereği bekliyor.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
 2. **Ölçüm, arşiv ve süreklilik.** Faz 02 paketinde 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, bakım takviminin sunucuda doğrulanması ve bağımsız yedek yayın için kabul koşulları sürüyor.

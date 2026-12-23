@@ -1,6 +1,6 @@
 # UptimeFinch · Current work
 
-**23 December 2026 UTC · Master `f2869b2`.** [PR 7](../evidence/phase05-commerce.md#merge-and-verification) completed the fifth engineering phase. The package adds private Scale coupons and commercial operations without payment collection to [customer and support operations](../evidence/phase04-operations.md#merge-and-verification), [branding and publishing](../evidence/phase03-publishing.md#merge-and-verification), [monitoring, history and the API](../evidence/pr-4-remediation.md#merge-and-verification) and [subscriptions](../evidence/pr-3-remediation.md#merge-and-verification).
+**24 December 2026, Istanbul · Master `f2869b2`.** [PR 7](../evidence/phase05-commerce.md#merge-and-verification) completed the fifth engineering phase. The package adds private Scale coupons and commercial operations without payment collection to [customer and support operations](../evidence/phase04-operations.md#merge-and-verification), [branding and publishing](../evidence/phase03-publishing.md#merge-and-verification), [monitoring, history and the API](../evidence/pr-4-remediation.md#merge-and-verification) and [subscriptions](../evidence/pr-3-remediation.md#merge-and-verification).
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
@@ -12,7 +12,23 @@
 
 **Phase 05 · Complete and merged.** [Two deliveries and four reviews](../evidence/phase05-commerce.md#scope-and-reviews) covered F05-01 through F05-05 under the [no-payment decision](../decisions/19-zero-charge-agreements.md). Each separately funded Scale platform needs its own private code. Settlement used synthetic records. [PR corrections](../evidence/pr-7-remediation.md) covered commercial recovery, financial history and website compatibility. Real grants for Relavium and LearnStack remain at F06-07 and F06-08.
 
-**Next engineering item · [F06-01 · Choose the runtime from measurements](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Freeze the common workload and cost assumptions. [Compare](../runbooks/production-comparison.md) managed edge/D1 and Node/PostgreSQL against the SQLite baseline for latency, recovery, tenant isolation and operating cost. Runtime selection requires comparable hosted results. Hosted pilots, paid services and provider qualification require separate approval.
+**Phase 06 · Local work ready for PR review.** [Two deliveries and four independent reviews](../evidence/phase06-preparation.md) prepared the [held shared CX33 profile](../runbooks/shared-cx33.md), independent publication and acceptance checks under [ADR-20](../decisions/20-shared-cx33-preparation.md). The next decision is [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements). Verify the real existing installation, headroom, independently restorable storage, duty coverage and comparison costs before approving a change. No incremental spending. Do not initialize over the private pilot.
+
+**Work in progress · 24 December 2026, Istanbul · from `fdedd86`.** [Evidence and dispositions](../evidence/phase06-preparation.md#remaining-decisions)
+
+| Task | Owner | State | Next verification |
+| --- | --- | --- | --- |
+| F06-01 | Platform | In progress | Compare hosted runtimes, region and measured allocation. |
+| F06-02 | Release | In progress | Verify existing state and isolated rollback, then two 72-hour host windows. Mail migration paused. |
+| F06-03 | Reliability | In progress | Obtain [two-network evidence](../runbooks/independent-bulletin.md#binding-worksheet). |
+| F06-04 | Incident lead | In progress | Prove independent custody, correction and return in a timed drill. |
+| F06-05 | Operations | In progress | Verify alerts, off-site restore, saturation and neighbor impact. |
+| F06-06 | Release and privacy | Blocked | Resolve CI, sender holds, security, privacy and participant evidence. |
+| F06-07 | Relavium sponsor | Planned | Obtain paired revisions, sponsorship and opening approval. |
+| F06-08 | LearnStack sponsor | Planned | Confirm first sponsor period and school scope. |
+| F06-09 | Finance | Blocked | Payment provider work awaits owner authority. |
+| F06-10 | Finance | Blocked | Require separate paid pilot approval after settlement evidence. |
+| F06-11 | Product | Planned | Preserve per-offer holds and verify scope before any extension. |
 
 **22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
 
@@ -22,12 +38,12 @@
 | --- | --- | --- |
 | Private CX33 | Master `87787ee` after PR 2. Invitation-only pilot with manual updates. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
 | Master | PR head `c815ffb` and merge `f2869b2` have identical trees. [Master validation](../evidence/phase05-commerce.md#merge-and-verification) passed and produced `release-51435453811-1`. Deployment was skipped. | Investigate the failed Master SonarCloud analysis. Qualify the [platform v18 and journal v4 transition](../runbooks/cx33-production.md#existing-stores-before-helper-installation) before activation. |
-| Development | [Phase 05](../evidence/phase05-commerce.md) merged. Phase 06 remains planned. | Prepare the F06-01 comparison with the [sponsored cost model](../evidence/phase05-commerce.md#planning-amounts). Preserve the payment and email holds. |
-| Commercial acceptance | 19 outstanding decisions. 16 open and 3 blocked. | P1-UAT needs Master analysis, verified PR coverage import, triage and owner UAT. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
+| Development | [Phase 05](../evidence/phase05-commerce.md) merged. Phase 06 local preparation reviewed. | Verify the hosted F06-01 comparison, existing pilot state and custody. Preserve the payment and email holds. |
+| Commercial acceptance | 19 outstanding decisions. 14 open, 2 in progress and 3 blocked. | P1-UAT needs Master analysis, verified PR coverage import, triage and owner UAT. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
 ## Delivery phases
 
-**29 of 40 engineering items merged into Master (72.5%).** Phase 06 has 11 planned items. Track commercial acceptance separately in the [register](#acceptance-register) below.
+**29 of 40 engineering items merged into Master (72.5%).** Phase 06 has 11 outstanding outcomes. Its local preparation is on development. Track commercial acceptance separately in the [register](#acceptance-register) below.
 
 | Phase | Priority | Lead | Done | Status and next result |
 | --- | --- | --- | ---: | --- |
@@ -36,7 +52,7 @@
 | [03 · Branding and publishing](phase03-branding-and-publishing.md) | High | Product | 5/5 | [Complete and merged](../evidence/phase03-publishing.md#merge-and-verification). Hosted migration and participant testing remain open. |
 | [04 · Customer and support operations](phase04-customer-and-support-operations.md) | High | Identity and operations | 8/8 | [Complete and merged](../evidence/phase04-operations.md#merge-and-verification). Public entry, hosted identity, R15 and live operations remain held. |
 | [05 · Billing and commercial operations](phase05-billing-and-commercial-operations.md) | Critical | Finance | 5/5 | [Complete and merged](../evidence/phase05-commerce.md#merge-and-verification). F05-03 covers simulation only. Checkout, collection, provider integration and hosted grants are outside the delivery. |
-| [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | Planned. Start comparisons early. External acceptance held pending evidence and authority. |
+| [06 · Continuity and production acceptance](phase06-continuity-and-production-acceptance.md) | Critical | Release owner | 0/11 | [Local preparation reviewed](../evidence/phase06-preparation.md). External acceptance held pending evidence and authority. |
 
 **Parallel work.** [Local discovery and dependencies](../evidence/phase01-subscriptions.md#parallel-discovery) cover [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) issuer and recovery analysis, [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) offer decisions, early provider questions for [F05-03](phase05-billing-and-commercial-operations.md#f05-03--reconcile-synthetic-events) and [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements)–[F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) infrastructure preparation. Follow stable contracts for independent work. Preserve the approved pilot while runtime selection is open. Re-estimate after comparison and UAT. [Older effort estimates](../evidence/pilot-register.md#original-pilot-estimates) describe a smaller scope.
 
@@ -93,8 +109,8 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 | P5-OPS | Open | Authorized portfolios, support and provider-independent J11–J13 | [F04-07](phase04-customer-and-support-operations.md#f04-07--resolve-support-cases-across-both-portals) with [F05-04](phase05-billing-and-commercial-operations.md#f05-04--deliver-customer-and-finance-screens) · Operations |
 | P5-FINANCE | Open | External invoice documents, settlement and reconciliation | [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) · Finance |
 | P5-EXIT | Open | Assisted migration, ownership recovery, consent transfer and exit J14 | [F04-08](phase04-customer-and-support-operations.md#f04-08--migrate-export-and-leave-safely) · Privacy |
-| P6-RUNTIME | Open | Staging impact, reversal, assurance, isolation, cost and R02/R11/R12 | [F06-02](phase06-continuity-and-production-acceptance.md#f06-02--integrate-the-chosen-store-deployment-and-recovery-boundaries) with [F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) · Platform |
-| P6-CONTINUITY | Open | Independent reader, bulletin, duty coverage and R01/R03–R07/R09/R10 | [F06-04](phase06-continuity-and-production-acceptance.md#f06-04--publish-an-independent-backup-status-page) with [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) · Reliability |
+| P6-RUNTIME | In progress | Staging impact, reversal, assurance, isolation, cost and R02/R11/R12 | [F06-02](phase06-continuity-and-production-acceptance.md#f06-02--integrate-the-chosen-store-deployment-and-recovery-boundaries) with [F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) · Platform |
+| P6-CONTINUITY | In progress | Independent reader, bulletin, duty coverage and R01/R03–R07/R09/R10 | [F06-04](phase06-continuity-and-production-acceptance.md#f06-04--publish-an-independent-backup-status-page) with [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) · Reliability |
 | P6-PRIVACY | Blocked | [HodeMail sender evidence](../integrations/hodemail.md#qualification-and-reversal) pending. Review processor approval, both senders and R08. | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Privacy |
 | P6-RELAVIUM | Open | Funded Scale, actual paired revisions, H1–H7, opening and first period | [F06-07](phase06-continuity-and-production-acceptance.md#f06-07--relavium-first) · Relavium owner |
 | P6-LEARNSTACK | Open | Separate funding, approved cohort, R13, opening, first period and J15 | [F06-08](phase06-continuity-and-production-acceptance.md#f06-08--learnstack-second) · LearnStack owner |

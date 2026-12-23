@@ -17,6 +17,8 @@ The incremental spending ceiling is zero. No new VM, backup subscription, DNS se
 
 ## Verification and reversal
 
+[Review disposition and measurements](../evidence/phase06-preparation.md) · [Placement procedure](../runbooks/shared-cx33.md) · [Independent custody and witness](../runbooks/independent-bulletin.md). Preserve the accepted revision and digest outside bulletin restores. Use the signed archive to catch up under the same generation.
+
 Check clean starts, mismatched modes, denied effects, both languages, narrow screens, unrelated tenants, publication loss, expired content, missing backup evidence, overload and ordered evidence. Keep fixtures in isolated tests. The [release owner](../runbooks/release.md) needs the exact candidate, independent reviewer, scope, cost, operator coverage, backup custody and a rollback plan before authorizing a hosted trial. Independently verify readback after activation before lifting holds or completing R12. An unavailable external path holds the corresponding gate.
 
 On mismatch keep writes and dispatch held, retain the previous release and independent records, withdraw invalid content, verify the neighbouring site and reconcile newer receipts in quarantine. Restore only compatible bundles and inventories. A failed fallback, missing owner approval or host budget breach stops promotion. No live change follows this decision.
