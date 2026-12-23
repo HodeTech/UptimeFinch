@@ -119,6 +119,7 @@ export function ticket(store: Store, user: Actor, id: string) {
     check(user.id === r.customer, 403);
     customerScope(store, user, r.domain, r.category, r.page ?? '');
   }
+  if (r.state === 'assigned' && !agent(store, r)) r.state = 'open';
   return r;
 }
 export function agent(store: Store, r: Pick<Ticket, 'id' | 'domain' | 'category'>) {
@@ -185,6 +186,7 @@ export function list(store: Store, user: Actor, f: Filter) {
   const person = staff ? store.person(user.email) : undefined;
   const [due, key] = f.after ? f.after.split('.') : ['0', ''];
   check(!f.after || /^\d{1,16}\.[\w-]{24}$/u.test(f.after));
+  check(Number.isSafeInteger(Number(due)));
   check(!f.reference || /^[\w-]{1,24}$/u.test(f.reference));
   check(!f.state || f.state === 'overdue' || (staff && f.state === 'escalated') || states.includes(f.state as State));
   const filter = staff
@@ -204,27 +206,31 @@ export function list(store: Store, user: Actor, f: Filter) {
   if (f.reference) params.push(f.reference, f.reference);
   if (f.state && f.state !== 'escalated') params.push(f.state === 'overdue' ? store.now : f.state);
   params.push(Number(due), key!);
+  const status = "CASE WHEN c.state='assigned' AND a.agent IS NULL THEN 'open' ELSE c.state END";
   const rows = store.db.all<Summary>(
-    `SELECT c.id,c.domain,c.opened,c.due,c.state,c.category,c.locale,c.priority,
+    `SELECT c.id,c.domain,c.opened,c.due,${status} state,c.category,c.locale,c.priority,
   c.publicVersion,c.resolved,c.closed,${staff ? 'c.version' : 'c.publicVersion'} version,
   ${staff ? 'a.agent' : 'NULL'} assignee, ${staff ? 'c.escalated' : 'NULL'} escalated,
   ${staff ? 'NULL' : '(SELECT n.at FROM support_notice n WHERE n.ticket=c.id AND n.recipient=c.customer ORDER BY n.ordinal DESC LIMIT 1)'} notice
  FROM support_case c JOIN platforms p USING(domain) JOIN platform_term t USING(domain)
- ${staff ? 'LEFT JOIN support_assignment a ON a.ticket=c.id AND a.ended IS NULL AND a.expires>?' : ''}
+ LEFT JOIN support_assignment a ON a.ticket=c.id AND a.ended IS NULL AND a.expires>?
  WHERE c.archived IS NULL AND t.retired IS NULL AND ${filter}
   AND (c.page IS NULL OR EXISTS(SELECT 1 FROM page_identity i JOIN pages q ON q.id=i.page
     WHERE i.page=c.page AND i.binding=c.binding AND q.domain=c.domain AND q.state='active'))
   ${f.domain ? 'AND c.domain=?' : ''}
   ${f.reference ? 'AND substr(c.id,1,length(?))=?' : ''}
-  ${f.state === 'overdue' ? 'AND c.due<=?' : f.state === 'escalated' ? 'AND c.escalated IS NOT NULL' : f.state ? 'AND c.state=?' : ''}
+  ${f.state === 'overdue' ? 'AND c.due<=?' : f.state === 'escalated' ? 'AND c.escalated IS NOT NULL' : f.state ? 'AND ' + status + '=?' : ''}
   AND (c.due,c.id)>(?,?) ORDER BY c.due,c.id LIMIT 26`,
-    staff ? [store.now, ...params] : params
+    [store.now, ...params]
   );
   // Directory changes can revoke an assignee between sweeps. Allow a
   // replacement to claim access immediately without showing the old thread.
   if (staff)
     for (const row of rows) {
-      if (row.assignee && !agent(store, row)) row.assignee = null;
+      if (row.assignee && !agent(store, row)) {
+        row.assignee = null;
+        if (row.state === 'assigned') row.state = 'open';
+      }
     }
   return rows;
 }

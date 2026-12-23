@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { body, check, field, ip, lang, link, minute, origins, page, t, type Store } from '../core.ts';
-import { assertion, federation, newChallenge } from '../restricted/federation.ts';
+import { capacity, assertion, federation, newChallenge } from '../restricted/federation.ts';
 import { metadata, staffLink, staffTrust } from './enterprise.ts';
 import { issue, linked, locked } from './sessions.ts';
 
@@ -11,6 +11,7 @@ const flags = { ...locked, sameSite: 'None' } as const;
 const callback = () => origins.management + '/sso/acs';
 const audience = (domain: string) => origins.management + '/sso/sp/' + domain;
 type Attempt = {
+  scope: string;
   domain: string;
   pin: string;
   relay: string;
@@ -61,6 +62,8 @@ export function sso(app: Hono, store: Store) {
           )
         )
       );
+    pending.delete(sha256Hex(getCookie(c, cookie) ?? ''));
+    capacity(pending, domain, store.now);
     const relay = randomToken(),
       browser = randomToken(),
       challenge = newChallenge();
@@ -68,10 +71,11 @@ export function sso(app: Hono, store: Store) {
     const seq = store.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM events')!.seq;
     const expires = store.now + 5 * minute;
     const location = await client.getAuthorizeUrlAsync(relay, {});
-    for (const [key, row] of pending) if (row.expires <= store.now) pending.delete(key);
-    check(pending.size < 512 && expires > store.now, 429);
+    capacity(pending, domain, store.now);
+    check(!store.onHold() && expires > store.now && metadata(store, domain)?.stamp === trust.stamp, 403);
     pending.set(sha256Hex(browser), {
       client,
+      scope: domain,
       domain,
       challenge,
       relay,

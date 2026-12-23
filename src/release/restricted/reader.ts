@@ -1,11 +1,11 @@
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
-import { randomToken, sha256Hex } from '../../lib/crypto.ts';
+import { randomToken, safeEqualText, sha256Hex } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { body, button, check, field, form, hidden, ip, lang, link, minute, t, url, type Store } from '../core.ts';
 import { approvalWindow, binding, hold, member, reviewAuthority, subjectKey, type Download } from './policy.ts';
 import { available, readContent, withdraw } from './storage.ts';
-import { assertion, federation, newChallenge, origin } from './federation.ts';
+import { capacity, assertion, federation, newChallenge, origin } from './federation.ts';
 
 const cookie = '__Host-uf-private';
 const start = '__Host-uf-federation';
@@ -29,7 +29,7 @@ function access(c: Context, store: Store, f?: URLSearchParams) {
   const s = store.db.get<Session>('SELECT * FROM restricted_session WHERE digest=?', [digest]);
   check(s && s.lastSeen <= store.now && s.lastSeen + 15 * minute > store.now && s.expires > store.now, 403);
   available(store, 'session', digest);
-  if (f) check(c.req.header('origin') === origin && field(f, 'csrf') === s.csrf, 403);
+  if (f) check(c.req.header('origin') === origin && safeEqualText(field(f, 'csrf'), s.csrf), 403);
   const b = binding(store, c.req.param('id')!);
   const g = member(store, b, s.member);
   check(s.generation === g.generation, 403);
@@ -66,7 +66,10 @@ function denied(c: Context) {
 }
 export function restrictedReader(store: Store) {
   const app = new Hono();
-  const pending = new Map<string, { saml: ReturnType<typeof federation>; roster: number; expires: number }>();
+  const pending = new Map<
+    string,
+    { scope: string; browser: string; saml: ReturnType<typeof federation>; roster: number; expires: number }
+  >();
   app.onError((_, c) => denied(c));
   app.notFound(denied);
   app.use('*', async (c, next) => {
@@ -85,8 +88,13 @@ export function restrictedReader(store: Store) {
   app.get('/signin/:id', async (c) => {
     store.limit('private-signin', ip(c), 30, minute);
     const now = store.now;
-    for (const [key, request] of pending) if (request.expires <= now) pending.delete(key);
-    check(pending.size < 512, 429);
+    const prior = sha256Hex(getCookie(c, start) ?? '');
+    for (const [key, row] of pending)
+      if (row.browser === prior) {
+        pending.delete(key);
+        store.db.run('DELETE FROM restricted_request WHERE relay=?', [key]);
+      }
+    capacity(pending, c.req.param('id'), now);
     store.db.run('DELETE FROM restricted_request WHERE expires<=?', [now]);
     store.db.run('DELETE FROM restricted_session WHERE expires<=? OR lastSeen<=?', [now, now - 15 * minute]);
     const b = binding(store, c.req.param('id'));
@@ -96,7 +104,8 @@ export function restrictedReader(store: Store) {
     const saml = federation(b, challenge);
     const location = await saml.getAuthorizeUrlAsync(relay, {});
     check(binding(store, b.id).roster === b.roster, 403);
-    check(pending.size < 512 && store.now < now + approvalWindow, 403);
+    capacity(pending, b.id, store.now);
+    check(store.now < now + approvalWindow, 403);
     const key = sha256Hex(relay);
     store.db.run('INSERT INTO restricted_request VALUES(?,?,?,?,?)', [
       key,
@@ -105,7 +114,13 @@ export function restrictedReader(store: Store) {
       sha256Hex(browser),
       now + approvalWindow,
     ]);
-    pending.set(key, { saml, roster: b.roster, expires: now + approvalWindow });
+    pending.set(key, {
+      scope: b.id,
+      browser: sha256Hex(browser),
+      saml,
+      roster: b.roster,
+      expires: now + approvalWindow,
+    });
     setCookie(c, start, browser, { ...flags, sameSite: 'None', maxAge: 300 });
     return c.redirect(location, 303);
   });
@@ -201,7 +216,10 @@ export function restrictedReader(store: Store) {
       reviewAuthority(store, e, b, g);
       const data = readContent(store, b);
       withdraw(store, 'export', e.id);
-      store.db.run('UPDATE restricted_export SET used=? WHERE id=?', [store.now, e.id]);
+      check(
+        store.db.run('UPDATE restricted_export SET used=? WHERE id=? AND used IS NULL', [store.now, e.id]).changes,
+        409
+      );
       store.event(g.id, 'restricted-export', e.id);
       return data;
     });

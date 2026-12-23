@@ -6,6 +6,8 @@ import {
   account,
   body,
   button,
+  confirmAction,
+  reviewDomains,
   check,
   form,
   hidden,
@@ -33,7 +35,9 @@ function screen(c: Context, store: Store, a: Actor) {
       hidden('operation', randomToken(18)) +
         (row ? hidden('id', row.id) + hidden('digest', row.digest) : '') +
         content +
-        button(label, action),
+        (['revoke', 'hold', 'allow', 'approve'].includes(action)
+          ? confirmAction(c, label, action)
+          : button(label, action)),
       a
     );
   }
@@ -74,9 +78,18 @@ function screen(c: Context, store: Store, a: Actor) {
   const [state, at, key] = cursor?.split('/') ?? ['pending', '999999999999999', ''];
   const rows = store.db.all<Binding>(
     `SELECT b.* FROM restricted_binding b JOIN platforms p USING(domain,owner) JOIN platform_term t USING(domain,pool)
- WHERE (state='active' OR (state='pending' AND b.expires>?)) AND retired IS NULL AND until>? AND (?=1 OR b.owner=?)
+ WHERE (state='active' OR (state='pending' AND b.expires>?)) AND retired IS NULL AND until>? AND ((?=1 AND b.domain IN (SELECT value FROM json_each(?))) OR b.owner=?)
     AND (b.state,b.proposed,b.id)<(?,?,?) ORDER BY b.state DESC,b.proposed DESC,b.id DESC LIMIT 11`,
-    [store.now, store.now, Number(admin), a.id, state!, Number(at), key!]
+    [
+      store.now,
+      store.now,
+      Number(admin),
+      JSON.stringify(admin ? reviewDomains(store, a.email) : []),
+      a.id,
+      state!,
+      Number(at),
+      key!,
+    ]
   );
   for (const b of rows.slice(0, 10)) {
     const pending = b.state === 'pending';

@@ -184,7 +184,10 @@ test('Launch reservations serialize by pool, expire, decline and accept once und
   const a = proposal('spare', ['viewer']);
   const b = { ...proposal('extra', ['responder']), domain: 'shared.example', version: '1' };
   const results = await Promise.all([post('owner', a), post('owner', b)]);
-  assert.deepEqual(results.map((x) => x.status).sort((a, b) => a - b), [303, 409]);
+  assert.deepEqual(
+    results.map((x) => x.status).sort((a, b) => a - b),
+    [303, 409]
+  );
   assert.deepEqual(seats(store, domain), { used: 2, reserved: 1, limit: 3 });
   const pending = db.get<{ id: string; domain: string }>("SELECT id,domain FROM team_request WHERE state='review'")!;
   await accepted('owner', { ...change(pending.id, 'cancel'), domain: pending.domain });
@@ -223,6 +226,26 @@ test('Launch bootstrap assigns overlapping duties with no implied publisher, and
   assert.equal(staffed(store, domain), true);
   validateTeam(db.raw);
 });
+
+for (const purpose of ['transfer', 'custody'])
+  test('Full Launch pool permits a net zero ' + purpose, async (t) => {
+    const { store, db, authorize, accepted, proposal, approve, change } = fixture(t);
+    await authorize('owner', 'deputy', ['admin', 'publisher', 'custodian']);
+    await authorize('deputy', 'spare', ['custodian'], 'owner');
+    assert.equal(seats(store, domain).used, 3);
+    const fields =
+      purpose === 'custody'
+        ? { ...proposal('extra', ['custodian'], purpose), replaces: 'spare' }
+        : proposal('extra', [], purpose);
+    const id = await accepted('owner', fields);
+    assert.equal(seats(store, domain).reserved, 0);
+    await approve(id);
+    await accepted('extra', change(id, 'accept'));
+    assert.equal(seats(store, domain).used, purpose === 'transfer' ? 1 : 3);
+    if (purpose === 'custody') assert.ok(teamRole(store, domain, 'extra', 'custodian'));
+    else assert.equal(platform(store, domain).owner, 'extra');
+    validateTeam(db.raw);
+  });
 
 test('Revocation fences scheduled work, old votes and direct page rights without affecting the neighbor', async (t) => {
   const { store, db, authorize, accepted, proposal, post, change, approve, page, http, request, login } = fixture(t);

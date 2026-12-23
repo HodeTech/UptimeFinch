@@ -38,10 +38,7 @@ function configuration(store: Store, realm: Realm, trust: AccountIssuer) {
   const issuer = endpoint(trust.server.issuer);
   for (const url of [trust.server.authorization_endpoint, trust.server.token_endpoint, trust.server.jwks_uri])
     check(endpoint(url) === issuer, 503);
-  check(
-    trust.clientId && trust.secret && typeof trust.transport === 'function' && /^\S+$/u.test(trust.assurance),
-    503
-  );
+  check(trust.clientId && trust.secret && typeof trust.transport === 'function' && /^\S+$/u.test(trust.assurance), 503);
   const client = new oidc.Configuration(
     trust.server,
     trust.clientId,
@@ -63,6 +60,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
   app.get('/identity/start', async (c) => {
     const trust = store.config.accounts?.[realm];
     check(store.config.operations && trust, 404);
+    check(!store.onHold(), 503);
     const client = configuration(store, realm, trust);
     store.limit('account-login-' + realm, ip(c), 30);
     const query = c.req.queries('plan');
@@ -99,6 +97,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
     return c.redirect(destination.toString(), 303);
   });
   app.get('/identity/callback', async (c) => {
+    check(!store.onHold(), 503);
     const key = sha256Hex(getCookie(c, binding) ?? '');
     const attempt = attempts.get(key);
     attempts.delete(key);
@@ -106,9 +105,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
     const language = attempt?.lang ?? 'en';
     try {
       const trust = store.config.accounts?.[realm];
-      check(
-        store.config.operations && trust && attempt && attempt.until > store.now && attempt.stamp === stamp(trust)
-      );
+      check(store.config.operations && trust && attempt && attempt.until > store.now && attempt.stamp === stamp(trust));
       const url = new URL(callback);
       url.search = new URL(c.req.url).search;
       check(url.search.length <= 4096);
@@ -133,6 +130,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
       );
       const subject = store.hash('issuer-subject', claims.sub);
       const destination = store.db.transaction(() => {
+        check(!store.onHold(), 503);
         const row = store.db.get<{ principal: string }>(
           'SELECT principal FROM account_link WHERE realm=? AND issuer=? AND subject=? LIMIT 1',
           [realm, claims.iss, subject]
@@ -144,7 +142,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
           p &&
             p.portal === realm &&
             authority &&
-            !staffLink(store,p.id,authority.revision) &&
+            !staffLink(store, p.id, authority.revision) &&
             authority.subject === subject &&
             authority.issuer === claims.iss &&
             !store.db.get(

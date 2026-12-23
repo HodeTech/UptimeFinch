@@ -1,7 +1,7 @@
 import { X509Certificate } from 'node:crypto';
-import { check, type Store, minute } from '../core.ts';
+import { reviewDomains, check, type Store, minute } from '../core.ts';
 import { accountActive, currentSession, principal } from '../accounts/sessions.ts';
-import { available, withdraw } from './storage.ts';
+import { available } from './storage.ts';
 
 export interface Binding {
   id: string;
@@ -71,6 +71,16 @@ export function contract(store: Store, domain: string, owner: string) {
   check(row && store.config.operations === true && !store.onHold() && accountActive(store, owner), 403);
   return row;
 }
+export function separateTrust(store: Store, issuer: string, pem: string) {
+  const cert = certificate(store, pem);
+  check(
+    !store.config.enterprise?.some(
+      (row) => row.issuer === issuer || new X509Certificate(row.certificate).fingerprint256 === cert.fingerprint256
+    ),
+    403
+  );
+  return cert;
+}
 export function binding(store: Store, id: string, state: 'active' | 'pending' = 'active') {
   const b = store.db.get<Binding>('SELECT * FROM restricted_binding WHERE id=? AND state=?', [id, state]);
   check(b && contract(store, b.domain, b.owner).pool === b.pool, 403);
@@ -92,7 +102,7 @@ export function binding(store: Store, id: string, state: 'active' | 'pending' = 
   );
   check(expected === b.digest, 403);
   available(store, 'binding', b.id);
-  certificate(store, b.certificate);
+  separateTrust(store, b.issuer, b.certificate);
   return b;
 }
 export function subjectKey(store: Store, b: Binding, value: string) {
@@ -109,16 +119,12 @@ export function member(store: Store, b: Binding, id: string) {
   return g;
 }
 export function hold(store: Store, id: string) {
-  withdraw(store, 'binding', id);
   store.db.run("UPDATE restricted_binding SET state='held' WHERE id=? AND state<>'held'", [id]);
 }
 export function reviewAuthority(store: Store, e: Download, b: Binding, g: Member) {
   check(
     e.digest ===
-      store.hash(
-        'restricted-export',
-        JSON.stringify([e.id, b.digest, g.id, g.generation, e.purpose, e.expires])
-      ) &&
+      store.hash('restricted-export', JSON.stringify([e.id, b.digest, g.id, g.generation, e.purpose, e.expires])) &&
       g.role === 'viewer' &&
       g.generation === e.generation &&
       e.expires > store.now &&
@@ -131,7 +137,7 @@ export function reviewAuthority(store: Store, e: Download, b: Binding, g: Member
     const p = principal(store, e.reviewer);
     check(
       p?.portal === 'admin' &&
-        store.person(p.email)?.roles.includes('review') &&
+        reviewDomains(store, p.email).includes(b.domain) &&
         currentSession(store, e.reviewer, e.reviewerSession, true),
       403
     );

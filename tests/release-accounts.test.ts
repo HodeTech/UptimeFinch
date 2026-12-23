@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { currentSession, principal } from '../src/release/accounts/sessions.ts';
+import { Continuity } from '../src/release/operations/continuity.ts';
 import { canRecover } from '../src/release/accounts/recovery.ts';
 import { validateAccounts, type Realm } from '../src/release/accounts/schema.ts';
 import { minute } from '../src/release/core.ts';
@@ -118,7 +119,16 @@ test('Applicant recovery consumes one code, rotates the authenticator and revoke
   const key = /<code>([A-Z2-7]+)<\/code>/u.exec(await reset.text())![1]!;
   assert.notEqual(key, user.key);
   assert.equal((await before.get('/account')).status, 401);
-  const confirm = await j.request('management', '/verify', { code: totpCode(key, j.store.now) }, token(reset));
+  j.advance(minute);
+  const next = await mail(j, address, { recover: '1' });
+  const retry = await j.request('management', '/verify', { code: next.code, recovery }, next.bound);
+  const replacement = /<code>([A-Z2-7]+)<\/code>/u.exec(await retry.text())![1]!;
+  assert.notEqual(replacement, key);
+  assert.equal(
+    (await j.request('management', '/verify', { code: totpCode(key, j.store.now) }, token(reset))).status,
+    401
+  );
+  const confirm = await j.request('management', '/verify', { code: totpCode(replacement, j.store.now) }, token(retry));
   assert.equal(confirm.status, 303);
   assert.equal(j.store.db.get('SELECT 1 FROM account_recovery'), undefined);
   assert.equal((await j.request('management', '/verify', { code, recovery }, bound)).status, 401);
@@ -151,62 +161,66 @@ test('Suspension and assisted recovery require live custodians. Ending the first
   assert.equal((await user.get('/account')).status, 401);
   validateAccounts(j.store.db.raw);
 });
-test('Staff recovery verifies a replacement certificate and separate authenticator without showing a setup key', async (t) => {
-  const j = release(t, true);
-  const { a, b } = await custodians(j);
-  const person = {
-    email: 'staff@two.test',
-    name: 'Sam',
-    factor: generateTotpSecret(),
-    roles: ['review'] as ['review'],
-    identity: 'sam',
-    certificate: 'a'.repeat(64),
-  };
-  j.staff.push(person);
-  const sign = async (recover: boolean) => {
-    const headers = { 'x-uf-client': person.certificate };
-    const { bound, code } = await mail(j, person.email, recover ? { recover: '1' } : {}, 'admin', headers);
-    const challenge = await j.request('admin', '/verify', { code }, bound, headers);
-    assert.doesNotMatch(await challenge.text(), /<svg|<code>[A-Z2-7]{32}/u);
-    const result = await j.request(
-      'admin',
-      '/verify',
-      { code: totpCode(person.factor, j.store.now) },
-      token(challenge),
-      headers
+for (const rotated of [false, true])
+  test('Staff recovery requires both replacements, device rotated before custody = ' + rotated, async (t) => {
+    const j = release(t, true);
+    const { a, b } = await custodians(j);
+    const person = {
+      email: 'staff@two.test',
+      name: 'Sam',
+      factor: generateTotpSecret(),
+      roles: ['review'] as ['review'],
+      identity: 'sam',
+      certificate: 'a'.repeat(64),
+    };
+    j.staff.push(person);
+    const sign = async (recover: boolean) => {
+      const headers = { 'x-uf-client': person.certificate };
+      const { bound, code } = await mail(j, person.email, recover ? { recover: '1' } : {}, 'admin', headers);
+      const challenge = await j.request('admin', '/verify', { code }, bound, headers);
+      assert.doesNotMatch(await challenge.text(), /<svg|<code>[A-Z2-7]{32}/u);
+      const result = await j.request(
+        'admin',
+        '/verify',
+        { code: totpCode(person.factor, j.store.now) },
+        token(challenge),
+        headers
+      );
+      assert.equal(result.status, 303);
+      return token(result, '__Host-uf-session');
+    };
+    const ledger = new Continuity(j.store, ':memory:', true);
+    t.after(() => ledger.db.close());
+    const original = await sign(false);
+    if (rotated) person.certificate = 'b'.repeat(64);
+    const target = j.store.db.get<{ id: string }>('SELECT id FROM principals WHERE email=?', [person.email])!.id;
+    for (const staff of [a, b])
+      assert.equal((await staff.post('/account/custody', { target, action: 'recover', evidence })).status, 303);
+    j.advance(minute);
+    person.certificate = 'b'.repeat(64);
+    const pending = await j.request('admin', '/access', { email: person.email, recover: '1' }, '', {
+      'x-uf-client': person.certificate,
+    });
+    assert.equal(
+      j.store.db.get('SELECT 1 FROM letters WHERE reference=?', [sha256Hex(token(pending).split('=')[1]!)]),
+      undefined
     );
-    assert.equal(result.status, 303);
-    return token(result, '__Host-uf-session');
-  };
-  const original = await sign(false);
-  const target = j.store.db.get<{ id: string }>('SELECT id FROM principals WHERE email=?', [person.email])!.id;
-  for (const staff of [a, b])
-    assert.equal((await staff.post('/account/custody', { target, action: 'recover', evidence })).status, 303);
-  j.advance(minute);
-  person.certificate = 'b'.repeat(64);
-  const pending = await j.request('admin', '/access', { email: person.email, recover: '1' }, '', {
-    'x-uf-client': person.certificate,
+    person.factor = generateTotpSecret();
+    const cookie = await sign(true);
+    assert.equal(
+      (await j.request('admin', '/account', undefined, original, { 'x-uf-client': person.certificate })).status,
+      401
+    );
+    assert.equal(
+      (await j.request('admin', '/account', undefined, cookie, { 'x-uf-client': 'a'.repeat(64) })).status,
+      403
+    );
+    assert.equal(
+      (await j.request('admin', '/account', undefined, cookie, { 'x-uf-client': person.certificate })).status,
+      200
+    );
+    validateAccounts(j.store.db.raw);
   });
-  assert.equal(
-    j.store.db.get('SELECT 1 FROM letters WHERE reference=?', [sha256Hex(token(pending).split('=')[1]!)]),
-    undefined
-  );
-  person.factor = generateTotpSecret();
-  const cookie = await sign(true);
-  assert.equal(
-    (await j.request('admin', '/account', undefined, original, { 'x-uf-client': person.certificate })).status,
-    401
-  );
-  assert.equal(
-    (await j.request('admin', '/account', undefined, cookie, { 'x-uf-client': 'a'.repeat(64) })).status,
-    403
-  );
-  assert.equal(
-    (await j.request('admin', '/account', undefined, cookie, { 'x-uf-client': person.certificate })).status,
-    200
-  );
-  validateAccounts(j.store.db.raw);
-});
 test('Staff can restart an expired or quarantined replacement only after two fresh approvals', async (t) => {
   for (const restored of [false, true]) {
     const j = release(t, true);

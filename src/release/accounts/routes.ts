@@ -6,6 +6,7 @@ import {
   account,
   body,
   button,
+  confirmAction,
   check,
   cookie,
   field,
@@ -88,11 +89,11 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                     'maxlength="238"'
                   )
                 : '') +
-              button(tr('Terminate sessions', 'Oturumları kapat'), 'terminate') +
-              button(tr('Suspend', 'Askıya al'), 'suspend') +
-              button(tr('Recover factors', 'Doğrulayıcıları kurtar'), 'recover') +
-              button(tr('Reinstate', 'Yeniden etkinleştir'), 'reinstate') +
-              button(tr('Link issuer', 'Sağlayıcıyı bağla'), 'migrate'),
+              confirmAction(c, tr('Terminate sessions', 'Oturumları kapat'), 'terminate') +
+              confirmAction(c, tr('Suspend', 'Askıya al'), 'suspend') +
+              confirmAction(c, tr('Recover factors', 'Doğrulayıcıları kurtar'), 'recover') +
+              confirmAction(c, tr('Reinstate', 'Yeniden etkinleştir'), 'reinstate') +
+              confirmAction(c, tr('Link issuer', 'Sağlayıcıyı bağla'), 'migrate'),
             actor
           )
         : '';
@@ -140,7 +141,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
             form(
               c,
               '/account',
-              button(tr('Terminate all sessions', 'Tüm oturumları kapat'), 'terminate', true),
+              confirmAction(c, tr('Terminate all sessions', 'Tüm oturumları kapat'), 'terminate', true),
               actor
             ) +
             '<h2>' +
@@ -164,7 +165,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                   '/account',
                   hidden('key', key.id) +
                     new Date(key.created).toISOString() +
-                    button(tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
+                    confirmAction(c, tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
                   actor
                 )
               )

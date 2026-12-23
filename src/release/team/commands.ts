@@ -254,7 +254,7 @@ function transfer(store: Store, r: Request) {
   db.run('UPDATE admission_workspace SET owner=?,proof=? WHERE domain=? AND owner=?', [target, proof, domain, issuer]);
   db.run(
     `UPDATE pages SET owner=?,verified=0,checked=0,proof=?,retry=0,updated=?
-      WHERE domain=? AND owner=? AND state='active'`,
+      WHERE domain=? AND owner=? AND state IN ('active','submitted','changes')`,
     [target, proof, now, domain, issuer]
   );
 }
@@ -266,7 +266,10 @@ function apply(store: Store, r: Request) {
       .changes,
     409
   );
-  if (r.purpose === 'transfer') return transfer(store, r);
+  if (r.purpose === 'transfer') {
+    transfer(store, r);
+    return checkCapacity(store, r.domain);
+  }
   const before = roster(store, r.domain);
   const duties = JSON.parse(r.roles) as Role[];
   if (r.purpose === 'remove') revoke(store, r.domain, r.target, r.page, duties);
@@ -289,7 +292,7 @@ function apply(store: Store, r: Request) {
   const after = roster(store, r.domain);
   check(
     (before.admins.size < 2 || after.admins.size >= 2) &&
-      (before.custodians.size < 2 || after.custodians.size >= 2) &&
+      after.custodians.size >= Math.min(2, before.custodians.size) &&
       (!before.publishers || after.publishers),
     409
   );
@@ -382,7 +385,16 @@ export function teamAction(store: Store, user: Actor, c: Command) {
     else manager(store, c.domain, user.id);
     const digest = store.hash(
       'team-command',
-      JSON.stringify([c.action, c.domain, c.version, c.request, c.target, c.page, c.roles?.toSorted(compareIdentifiers), c.replaces])
+      JSON.stringify([
+        c.action,
+        c.domain,
+        c.version,
+        c.request,
+        c.target,
+        c.page,
+        c.roles?.toSorted(compareIdentifiers),
+        c.replaces,
+      ])
     );
     const prior = db.get<{ request: string; digest: string }>(
       'SELECT * FROM team_receipt WHERE actor=? AND operation=?',

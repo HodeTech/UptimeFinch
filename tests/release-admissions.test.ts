@@ -145,7 +145,13 @@ test('A stale wizard cannot reapply indexed edits to services replaced by anothe
   assert.match(html, /name="en0" value="Saved label"/);
   assert.doesNotMatch(html, /Stale label|name="remove0" checked/);
   assert.equal(hidden(html, 'version'), String(saved.version));
-  const invalid = await app.raw({ ...app.data(), ...app.wizard, en0: 'Correctable label', host: '', action: 'preview' });
+  const invalid = await app.raw({
+    ...app.data(),
+    ...app.wizard,
+    en0: 'Correctable label',
+    host: '',
+    action: 'preview',
+  });
   assert.equal(invalid.status, 422);
   assert.match(await invalid.text(), /name="en0" value="Correctable label"/);
   assert.deepEqual(app.get(), saved);
@@ -162,7 +168,10 @@ test('An applicant and assigned reviewer can compare product, services, sources 
       key: 'gateway',
       labels: { en: 'Gateway', tr: 'Ağ geçidi' },
       source: {
-        kind: 'probe', series: 'health', targetRevision: 'v2', url: 'https://alpha.example.com/ready',
+        kind: 'probe',
+        series: 'health',
+        targetRevision: 'v2',
+        url: 'https://alpha.example.com/ready',
         producers: { a: 'runner-west', b: 'runner-east' },
       },
       dependsOn: [],
@@ -274,48 +283,61 @@ test('A failed independent trial write leaves the placement private and retryabl
   validateTerms(store.db.raw);
 });
 
-test('Only the witnessed placement can resume after the final writer commit is interrupted', async (t) => {
-  const env = release(t, true);
-  const { store } = env;
-  const ledger = new Continuity(store, ':memory:', true);
-  t.after(() => ledger.db.close());
-  const app = await fixture(env);
-  await app.apply();
-  const { second, verify } = await reviewers(env, app);
-  const approve = await verify();
-  const write = ledger.consume.bind(ledger);
-  const start = store.now;
-  const fault = t.mock.method(ledger, 'consume', (...args: Parameters<typeof write>) => {
-    write(...args);
-    throw new Error('Lost writer commit');
+for (const rotated of [false, true])
+  test('Witnessed placement after interrupted commit, replaced reviewer credentials = ' + rotated, async (t) => {
+    const env = release(t, true);
+    const { store } = env;
+    const ledger = new Continuity(store, ':memory:', true);
+    t.after(() => ledger.db.close());
+    const app = await fixture(env);
+    await app.apply();
+    const { second, verify } = await reviewers(env, app);
+    const approve = await verify();
+    const write = ledger.consume.bind(ledger);
+    const start = store.now;
+    const fault = t.mock.method(ledger, 'consume', (...args: Parameters<typeof write>) => {
+      write(...args);
+      throw new Error('Lost writer commit');
+    });
+    assert.equal((await second.post(path, approve)).status, 503);
+    fault.mock.restore();
+    assert.equal(app.get().state, 'preparing');
+    assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
+    assert.equal(ledger.db.get<{ started: number }>('SELECT started FROM consumed')!.started, start);
+    const { lineage, domain } = ledger.db.get<{ lineage: string; domain: string }>('SELECT * FROM consumed')!;
+    assert.throws(() => ledger.resume(domain, lineage, 'first', 'different-placement'));
+    store.db.exec("DELETE FROM admission_placement; UPDATE admission_task SET state='held'");
+    env.advance(day + minute);
+    const next = await reviewers(env, app);
+    const { reservation } = store.db.get<{ reservation: string }>('SELECT reservation FROM admission_task')!;
+    if (rotated) {
+      store.db.run("UPDATE account_state SET status='suspended',generation=generation+1 WHERE principal=?", [
+        next.first.principal,
+      ]);
+      store.db.run("UPDATE account_state SET status='active',generation=generation+1 WHERE principal=?", [
+        next.first.principal,
+      ]);
+      assert.equal((await next.act(next.second, 'retry', { reservation })).status, 403);
+      assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
+      return;
+    }
+    const review = await (await next.second.get(path + '?id=' + app.id)).text();
+    assert.match(review, /value="retry"/u);
+    assert.doesNotMatch(review, /value="reopen"/u);
+    assert.equal((await next.act(next.first, 'reopen')).status, 409);
+    assert.equal((await next.act(next.first, 'retry', { reservation })).status, 403);
+    store.config.prove = async () => false;
+    assert.equal((await next.act(next.second, 'retry', { reservation })).status, 409);
+    store.config.prove = async () => true;
+    assert.equal((await next.act(next.second, 'retry', { reservation })).status, 303);
+    assert.equal(app.get().state, 'ready');
+    assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
+    assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+    assert.equal(store.db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
+    ledger.reconcile();
+    validateAdmissions(store.db.raw, store.config.secret);
+    validateTerms(store.db.raw);
   });
-  assert.equal((await second.post(path, approve)).status, 503);
-  fault.mock.restore();
-  assert.equal(app.get().state, 'preparing');
-  assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
-  assert.equal(ledger.db.get<{ started: number }>('SELECT started FROM consumed')!.started, start);
-  const { lineage, domain } = ledger.db.get<{ lineage: string; domain: string }>('SELECT * FROM consumed')!;
-  assert.throws(() => ledger.resume(domain, lineage, 'first', 'different-placement'));
-  env.advance(day + minute);
-  const next = await reviewers(env, app);
-  const { reservation } = store.db.get<{ reservation: string }>('SELECT reservation FROM admission_task')!;
-  const review = await (await next.second.get(path + '?id=' + app.id)).text();
-  assert.match(review, /value="retry"/u);
-  assert.doesNotMatch(review, /value="reopen"/u);
-  assert.equal((await next.act(next.first, 'reopen')).status, 409);
-  assert.equal((await next.act(next.first, 'retry', { reservation })).status, 403);
-  store.config.prove = async () => false;
-  assert.equal((await next.act(next.second, 'retry', { reservation })).status, 409);
-  store.config.prove = async () => true;
-  assert.equal((await next.act(next.second, 'retry', { reservation })).status, 303);
-  assert.equal(app.get().state, 'ready');
-  assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
-  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
-  assert.equal(store.db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
-  ledger.reconcile();
-  validateAdmissions(store.db.raw, store.config.secret);
-  validateTerms(store.db.raw);
-});
 
 test('A pre-approval checkpoint cannot restart a witnessed trial under a new reservation or product alias', async (t) => {
   const env = release(t, true);
@@ -382,7 +404,10 @@ test('Proof checks respect receipts, cooldown and current ownership before appro
     return true;
   };
   const concurrent = await Promise.all([first.post(path, request), first.post(path, request)]);
-  assert.deepEqual(concurrent.map((response) => response.status), [303, 303]);
+  assert.deepEqual(
+    concurrent.map((response) => response.status),
+    [303, 303]
+  );
   assert.equal((await first.post(path, request)).status, 303);
   assert.equal((await first.post(path, { ...request, product: 'other' })).status, 409);
   assert.equal((await first.post(path, { ...request, operation: nonce() })).status, 429);

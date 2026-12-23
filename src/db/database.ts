@@ -27,7 +27,11 @@ export class Database {
   private closed = false;
   // Optional independent durability check for the outermost transaction.
   // A successful check may provide a fail-closed handler for a lost commit.
-  beforeCommit?: () => (() => void) | undefined;
+  beforeCommit?: () => ((rolledBack: boolean) => void) | undefined;
+  private readonly recovery = new Set<() => void>();
+  afterRollback(rebuild: () => void) {
+    if (this.transactionDepth) this.recovery.add(rebuild);
+  }
   private transactionDepth = 0;
   private savepointCounter = 0;
 
@@ -135,21 +139,25 @@ export class Database {
       if (!waitForWriter) this.raw.exec('PRAGMA busy_timeout = 5000;');
     }
     this.transactionDepth = 1;
-    let interrupted: (() => void) | undefined;
+    let interrupted: ((rolledBack: boolean) => void) | undefined;
     try {
       const result = execute();
       interrupted = this.beforeCommit?.();
       this.raw.exec('COMMIT');
       return result;
     } catch (error) {
+      let rolledBack = false;
       try {
         this.raw.exec('ROLLBACK');
+        rolledBack = true;
       } catch {
         // Preserve the original failure.
       }
-      interrupted?.();
+      interrupted?.(rolledBack);
+      if (rolledBack) for (const rebuild of this.recovery) rebuild();
       throw error;
     } finally {
+      this.recovery.clear();
       this.transactionDepth = 0;
     }
   }

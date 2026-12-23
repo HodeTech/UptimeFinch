@@ -135,7 +135,7 @@ export function renewalFields(c: Context, store: Store, r: PageRecord, settings:
     settings.languages.map((l) =>
       input(
         publicKey + '_' + l,
-        label + ' · ' + languages[l],
+        ((component && labels[component]?.[l]) || label) + ' · ' + languages[l],
         (component && labels[component]?.[l]) || '',
         'required maxlength="240"'
       )
@@ -192,9 +192,11 @@ async function open(store: Store, user: Actor, id: string, receipt: string) {
 
 export function openingRoutes(management: Hono, store: Store) {
   management.post('/opening/renew', async (c) => {
+    const current = account(c, store, 'management');
+    store.limit('reprove', current.id, 20);
     const f = await body(c, 573440);
     const actor = account(c, store, 'management', f);
-    store.limit('reprove', actor.id, 20);
+    check(actor.id === current.id, 403);
     const id = field(f, 'id');
     function authorizedOwner() {
       freshActor(store, actor);

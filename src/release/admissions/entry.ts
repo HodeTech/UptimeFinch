@@ -59,7 +59,7 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
     'SELECT * FROM admission_owner WHERE recipient=?',
     [key]
   );
-  if (old && (old.accepted || old.expires > store.now)) {
+  if (old && !old.accepted && old.expires > store.now) {
     check(old.plan === plan && old.locale === locale, 409);
     return old.id;
   }
@@ -86,19 +86,20 @@ export function acceptOwner(store: Store, principal: string, address: string, se
       db.get("SELECT 1 FROM principals WHERE id=? AND email=? AND portal='management'", [principal, email(address)]),
       403
     );
-    const invitation = db.get<{ id: string; plan: Plan; locale: Locale }>(
-      'UPDATE admission_owner SET accepted=? WHERE recipient=? AND accepted IS NULL AND expires>? RETURNING id,plan,locale',
-      [principal, recipient(store, address), store.now]
-    );
-    const plan = invitation?.plan ?? selected;
     if (
-      !plan ||
+      staffDomain(store, principal) ||
       db.get(
         "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','changes','preparing')",
         [principal]
       )
     )
       return;
+    const invitation = db.get<{ id: string; plan: Plan; locale: Locale }>(
+      'UPDATE admission_owner SET accepted=? WHERE recipient=? AND accepted IS NULL AND expires>? RETURNING id,plan,locale',
+      [principal, recipient(store, address), store.now]
+    );
+    const plan = invitation?.plan ?? selected;
+    if (!plan) return;
     if (!invitation && db.get('SELECT 1 FROM admission_application WHERE owner=?', [principal])) return;
     startApplication(store, principal, plan, invitation?.locale ?? locale, invitation?.id);
   });

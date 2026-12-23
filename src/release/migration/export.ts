@@ -85,6 +85,8 @@ function render(store: Store, a: Access, afterReport: string | null) {
 }
 
 export interface Grant {
+  page: string;
+  binding: number;
   id: string;
   owner: string;
   session: string;
@@ -116,7 +118,12 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
     const prior = db.get<Grant>('SELECT * FROM migration_export WHERE id=?', [id]);
     if (prior) {
       check(
-        prior.owner === actor.id &&
+        prior.page === page &&
+          prior.binding === binding &&
+          !prior.revoked &&
+          prior.expires > now &&
+          prior.redeemed === null &&
+          prior.owner === actor.id &&
           prior.session === actor.sessionId &&
           prior.context === a.context &&
           prior.afterReport === afterReport &&

@@ -330,6 +330,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     }
     try {
       const result = db.transaction(() => {
+        check(!store.onHold(), 503);
         const { role, r, contract } = getPage(store, id, user, field(f, 'version'));
         check(role === 'owner' && contract && !store.person(user.email), 403);
         const preview = action === 'preview';

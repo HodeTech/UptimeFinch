@@ -164,6 +164,12 @@ test('History preview, independent publication and selective reversal use the li
   assert.equal((await post(owner, 'apply', command)).status, 403);
   assert.equal((await post(author, 'apply', command)).status, 403);
   assert.equal((await post(reviewer, 'apply', { ...command, digest: '0'.repeat(64) })).status, 404);
+  const unavailable = t.mock.method(journal, 'current', () => {
+    throw new Error('journal unavailable');
+  });
+  assert.equal((await post(reviewer, 'apply', command)).status, 503);
+  assert.equal(db.get('SELECT 1 FROM publication_event'), undefined);
+  unavailable.mock.restore();
   assert.equal((await post(reviewer, 'apply', command)).status, 303);
   assert.equal((await post(author, 'stage', input)).headers.get('location'), url);
   const reordered = JSON.stringify(JSON.parse(input.history), [
@@ -377,7 +383,10 @@ test('Request and independent approval bind one download to current public text,
   assert.equal((await post(reviewer, 'download', command)).status, 403);
   assert.equal((await post(owner, 'download', { ...command, digest: '0'.repeat(64) })).status, 409);
   const results = await Promise.all([post(owner, 'download', command), post(owner, 'download', command)]);
-  assert.deepEqual(results.map((r) => r.status).sort((a, b) => a - b), [200, 409]);
+  assert.deepEqual(
+    results.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409]
+  );
   const response = results.find((r) => r.status === 200)!;
   assert.match(response.headers.get('content-disposition')!, /attachment/u);
   assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -643,7 +652,7 @@ test('Legacy release mode has no migration routes', async (t) => {
 });
 
 test('Review lists use a page-bound cursor for older batches and suppress expired preview text', async (t) => {
-  const { author, reviewer, advance, stage, row, location, post } = await setup(t);
+  const { author, reviewer, advance, stage, row, location, post, store } = await setup(t);
   const first = await stage();
   for (let i = 0; i < 25; i++)
     assert.equal(
@@ -666,4 +675,7 @@ test('Review lists use a page-bound cursor for older batches and suppress expire
   const expired = await (await reviewer.get(first.url)).text();
   assert.match(expired, /Expired/u);
   assert.doesNotMatch(expired, /Recovered 1/u);
+  store.onHold = () => true;
+  store.expireCustomerData();
+  assert.equal(store.db.get('SELECT 1 FROM migration_batch WHERE body IS NOT NULL'), undefined);
 });

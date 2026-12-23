@@ -5,6 +5,7 @@ import { check, clean, field, minute, type Actor, type Store } from '../core.ts'
 import { approvePublication } from '../identity.ts';
 import { mayPublish, touch } from '../publication.ts';
 import { archiveLimit } from '../reader-data/archive.ts';
+import { continuity } from '../subscribers/journal.ts';
 import { withdrawReport } from '../reader-data/archive-restrictions.ts';
 import { reference, type Access } from './access.ts';
 
@@ -190,11 +191,8 @@ function apply(store: Store, a: Access, actor: Actor, b: Batch) {
   );
   check(currentSession(store, b.author, b.session), 403);
   // A historical insertion must always have an independent reversal path.
-  check(
-    store.registry &&
-      db.get('SELECT 1 FROM sender_control WHERE anchor=?', [store.hash('subscriber-journal', store.registry.anchor)]),
-    503
-  );
+  check(store.registry, 503);
+  continuity(store, store.registry);
   check(!db.get('SELECT 1 FROM awaiting_publication WHERE page=?', [a.page]), 409);
   const data = JSON.parse(b.body);
   check(data.source === b.source && data.evidence === b.evidence && data.rows.length === b.rows, 409);

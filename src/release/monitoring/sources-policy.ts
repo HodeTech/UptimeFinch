@@ -9,7 +9,7 @@ import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, type Actor, type Store } from '../core.ts';
 import { identity } from '../identity.ts';
-import { authorized, getPage } from '../publication.ts';
+import { authorized, getPage, readUntil } from '../publication.ts';
 import type { MonitoringSettings, Registration, TargetPolicy } from './types.ts';
 
 export function valid(value: unknown, path: string, status = 422): asserts value {
@@ -144,7 +144,7 @@ export function validateTargets(settings: MonitoringSettings, hosts: readonly st
   }
 }
 
-export function sourceScope(store: Store, page: string, user?: Actor) {
+export function sourceScope(store: Store, page: string, user?: Actor, readback = false) {
   const { r, contract } = getPage(store, page);
   if (store.config.operations)
     check(store.db.get('SELECT 1 FROM platform_term WHERE domain=? AND retired IS NULL', [r.domain]), 403);
@@ -161,7 +161,7 @@ export function sourceScope(store: Store, page: string, user?: Actor) {
   check(
     store.config.monitoring &&
       contract &&
-      contract.until > store.now &&
+      (readback ? readUntil(store, contract, r) : contract.until) > store.now &&
       authorized(store, r) &&
       r.host.endsWith('.' + r.domain) &&
       r.verified <= store.now,
@@ -296,7 +296,7 @@ function allowedRows(
   revision?: string
 ): StoredRegistration[] {
   try {
-    if (store.onHold() || sourceScope(store, page).binding !== binding) return [];
+    if (store.onHold() || sourceScope(store, page, undefined, revision === undefined).binding !== binding) return [];
     const gap = at < store.now ? renewalGap(store, page) : undefined;
     if (gap && at >= gap.start && at < gap.end) return [];
     const rows = store.db.all<StoredRegistration>(

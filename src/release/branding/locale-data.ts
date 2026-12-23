@@ -20,6 +20,21 @@ interface State {
   labels: string;
 }
 
+export function displayServices(
+  store: Store,
+  page: string,
+  primary: Language,
+  locale: Language,
+  catalog = services(store, page)
+) {
+  const labels = publicLabels(store, page, identity(store, page).binding);
+  return catalog.map((item) => ({
+    ...item,
+    label: labels?.[item.publicKey]?.[locale] ?? labels?.[item.publicKey]?.[primary] ?? item.label,
+    value: item.label,
+  }));
+}
+
 export function publicLabels(store: Store, page: string, binding: number): Labels | undefined {
   const row = store.db.get<{ labels: string }>(
     'SELECT labels FROM page_locale JOIN page_identity USING(page,binding) WHERE page=? AND binding=?',

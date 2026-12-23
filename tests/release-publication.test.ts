@@ -76,7 +76,8 @@ test('preflight blocks ambiguous and missing legacy matches atomically, maps onc
     '/var/lib/uf-writer/platform.sqlite',
     file
   );
-  execFileSync('python3', ['-I', '-c', helper], { cwd: dir });
+  assert.throws(() => execFileSync('python3', ['-I', '-c', helper], { cwd: dir, stdio: 'pipe' }), /Unsupported checkpoint version/u);
+  execFileSync('python3', ['-I', '-c', helper, '--legacy-mapping'], { cwd: dir });
   new Database(dir + '/platform.sqlite', v3, store.clock).close();
   const upgraded = new Store(file, store.config);
   const keys = services(upgraded, 'p');

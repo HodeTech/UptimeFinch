@@ -66,6 +66,7 @@ function stamp(store: Store, p: Principal, revision: number) {
       staff?.roles,
       staff?.monitorDomains,
       staff?.supportDomains,
+      staff?.reviewDomains,
       staff?.privacyDomains,
       trust?.server,
       trust?.clientId,
@@ -147,6 +148,7 @@ export function issue(
   check((link?.revision ?? 0) === revision, 403);
   const expires = Math.min(started + 480 * minute, link?.expires ?? Infinity, validUntil);
   check(expires > now, 401);
+  if (p.portal === 'admin') store.continuity?.rememberStaff(p.id, p.email, p.factor);
   const token = randomToken();
   const digest = sha256Hex(token);
   store.db.run('DELETE FROM sessions WHERE principal=?', [id]);

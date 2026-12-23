@@ -98,6 +98,25 @@ def approve(db, digest):
             OR EXISTS(SELECT 1 FROM promotions WHERE revoked IS NULL)
             OR EXISTS(SELECT 1 FROM pages WHERE verified!=0 OR checked!=0)""").fetchone() != (0,):
         raise ValueError("Restored authority still active")
+    # Recheck every new capability on the reviewed copy. An operator may have
+    # edited it during reconciliation, so a matching file digest alone is insufficient.
+    checks = {
+        13: ("account_challenge", "account_decision WHERE confirmedBy IS NULL",
+             "account_recovery WHERE expires<>0 OR proof<>''",
+             "team_request WHERE state IN ('review','pending')",
+             "admission_task WHERE state IN ('queued','open','preparing')",
+             "admission_owner WHERE accepted IS NULL AND expires<>0"),
+        14: ("term_reminder", "exit_request", "restricted_binding WHERE state<>'held'",
+             "restricted_session", "restricted_request", "restricted_export",
+             "restricted_grant WHERE revoked IS NULL", "support_export",
+             "support_assignment WHERE ended IS NULL", "support_link WHERE consumed IS NULL",
+             "migration_export WHERE revoked=0 AND redeemed IS NULL",
+             "migration_batch WHERE state='staged' OR body IS NOT NULL"),
+    }
+    version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
+    for since, tables in checks.items():
+        if version >= since and any(db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone() for table in tables):
+            raise ValueError("Restored authority still active")
     db.execute("DROP TABLE recovery_hold")
     db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore-approved',?,unixepoch()*1000)",
                (digest,))

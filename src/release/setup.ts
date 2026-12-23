@@ -84,7 +84,7 @@ function serviceFields(c: Context, s: Setup, invalid: string, separate: boolean)
   ];
   const limits = Object.fromEntries(Object.entries(PLANS).map(([key, p]) => [key, p.components]));
   return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
-    <label>${tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
+    <label>${separate ? tr('Shared identifiers, one per line. Edit visitor names under Languages and service names.', 'Ortak tanımlayıcılar, her satıra bir tane. Ziyaretçi adlarını Diller ve hizmet adları bölümünden değiştirin.') : tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
       <textarea name="services"${invalid} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
     <div id="service-limit"><small>${
       separate
@@ -130,7 +130,9 @@ export function editor(
     : `<details class="domain-tip"><summary>${tr('Which address can I use?', 'Hangi adresi kullanabilirim?')}</summary><p>${tr('Pick an unused address such as', 'Kullanılmayan bir alt alan adı seçin. Örnek')} <b>${esc(host)}</b>. ${tr('You will get two DNS records after submitting. Leave your main website unchanged.', 'Başvuru sonrası iki DNS kaydı alacaksınız. Ana sitenizin kayıtlarını değiştirmeyin.')}</p></details>`;
   const planChoice = active ? '' : select('plan', tr('Plan', 'Paket'), offers, s.plan);
   const identity = branded
-    ? address + hidden('title', s.title) + hidden('color', s.color) +
+    ? address +
+      hidden('title', s.title) +
+      hidden('color', s.color) +
       `<p><strong>${esc(s.title)}</strong></p><p>${tr(
         'Use Branding to edit the title, accent color or service order. Add or remove services below.',
         'Başlık, vurgu rengi veya hizmet sırası için Marka görünümü bölümünü kullanın. Aşağıda hizmet ekleyebilir veya kaldırabilirsiniz.'

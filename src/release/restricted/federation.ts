@@ -33,6 +33,26 @@ export function federation(b: Metadata, challenge: string, callbackUrl = acs, au
     generateUniqueId: () => challenge,
   });
 }
+export function capacity(pending: Map<string, { scope: string; expires: number }>, scope: string, now: number) {
+  let count = 0;
+  for (const [key, row] of pending) {
+    if (row.expires <= now) pending.delete(key);
+    else if (row.scope === scope) count++;
+  }
+  check(count < 32 && pending.size < 512, 429);
+}
+function requireSignaturePolicy(doc: Awaited<ReturnType<typeof parseDomFromString>>) {
+  const path = "/*/*[local-name()='Signature']/*[local-name()='SignedInfo']";
+  const methods = xpath.selectElements(doc, path + "/*[local-name()='SignatureMethod']");
+  const digests = xpath.selectElements(doc, path + "/*[local-name()='Reference']/*[local-name()='DigestMethod']");
+  check(
+    methods.length === 1 &&
+      methods[0]!.getAttribute('Algorithm') === 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256' &&
+      digests.length === 1 &&
+      digests[0]!.getAttribute('Algorithm') === 'http://www.w3.org/2001/04/xmlenc#sha256',
+    403
+  );
+}
 export function newChallenge() {
   return '_' + randomToken();
 }
@@ -42,6 +62,9 @@ export async function assertion(saml: SAML, b: Metadata, challenge: string, resp
     !loggedOut &&
       profile &&
       profile.issuer === b.issuer &&
+      profile.nameID &&
+      profile.nameID.length <= 256 &&
+      profile.nameID.trim() === profile.nameID &&
       profile.nameIDFormat === identifier &&
       profile.inResponseTo === challenge &&
       profile.getAssertionXml,
@@ -50,6 +73,7 @@ export async function assertion(saml: SAML, b: Metadata, challenge: string, resp
   // The adapter's destination and bearer recipient checks are warnings in 5.x.
   // Require exact matches as well as the authenticated assertion and response.
   const message = await parseDomFromString(Buffer.from(response, 'base64').toString('utf8'));
+  requireSignaturePolicy(message);
   const root = message.documentElement;
   const issuers = xpath.selectElements(message, "/*[local-name()='Response']/*[local-name()='Issuer']");
   check(
@@ -60,6 +84,7 @@ export async function assertion(saml: SAML, b: Metadata, challenge: string, resp
     403
   );
   const doc = await parseDomFromString(profile.getAssertionXml());
+  requireSignaturePolicy(doc);
   const confirmations = xpath.selectElements(
     doc,
     "/*[local-name()='Assertion']/*[local-name()='Subject']/*[local-name()='SubjectConfirmation']"

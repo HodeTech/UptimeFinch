@@ -40,12 +40,7 @@ function languageEditor(c: Context, state: LocalePage, draft: Draft, invalid: Se
     const fields = state.catalog.map(({ publicKey, label }) => {
       const field = publicKey + '_' + l;
       const bad = invalid.has(field) ? ' aria-invalid="true" aria-describedby="language-errors"' : '';
-      return input(
-        field,
-        label,
-        draft.labels[publicKey]?.[l] ?? '',
-        `id="${field}" lang="${l}" maxlength="240"${bad}`
-      );
+      return input(field, label, draft.labels[publicKey]?.[l] ?? '', `id="${field}" lang="${l}" maxlength="240"${bad}`);
     });
     return `<fieldset><legend>${languageName(l)}</legend>${fields.join('')}
     <label><input type="checkbox" name="share_${l}"> ${tr('Use the shared names for blank fields in this language.', 'Bu dilde boş alanlar için ortak adları kullan.')}</label></fieldset>`;
@@ -74,9 +69,7 @@ function review(
   const { draft } = state;
   const brand = subscriberBrand(store, state.r.id);
   const sections = draft.languages.map((l) => {
-    const names = state.catalog
-      .map(({ publicKey }) => `<li>${esc(draft.labels[publicKey]?.[l] || '—')}</li>`)
-      .join('');
+    const names = state.catalog.map(({ publicKey }) => `<li>${esc(draft.labels[publicKey]?.[l] || '—')}</li>`).join('');
     const examples = sources
       .slice(0, 3)
       .map((m) =>
@@ -204,6 +197,7 @@ export function localeView(
     <form id="language-editor" method="post" action="${esc(url(c, '/languages'))}">
     ${hidden('csrf', user.csrf)}${controls(state)}
     ${status === 409 ? '<fieldset disabled>' : ''}
+    <button hidden type="submit" name="action" value="draft">${tr('Save draft', 'Taslağı kaydet')}</button>
     ${languageEditor(c, state, draft, new Set(names.map((n) => n.field)))}
     ${status === 409 ? '</fieldset>' : ''}
     </form></section>`;

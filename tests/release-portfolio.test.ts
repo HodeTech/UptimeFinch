@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeRestricted, reconcileRestricted, withdraw } from '../src/release/restricted/storage.ts';
+import { copyFileSync, mkdirSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -16,8 +18,11 @@ const domain = 'example.com',
 const path = '/portfolio?domain=' + domain;
 async function fixture(t: TestContext) {
   const env = release(t, true);
-  const { store, signIn, staff } = env;
-  for (const member of staff) member.roles.push('terms');
+  const { store, signIn } = env;
+  for (const member of store.config.staff) {
+    member.roles.push('terms');
+    member.reviewDomains = [domain];
+  }
   const owner = await signIn('management', 'owner@one.test');
   const other = await signIn('management', 'other@one.test');
   const first = await signIn('admin', 'alice@one.test');
@@ -218,6 +223,19 @@ test('Grace is bounded by the latest proof, never creates new host authority and
   assert.equal(publishOne(store, dir), true);
   assert.equal(existsSync(file), false);
 });
+test('A hold arriving during DNS proof blocks writeback', async (t) => {
+  const { store, db, advance } = await fixture(t);
+  advance(11 * minute);
+  const previous = db.get('SELECT verified,checked FROM pages');
+  store.config.prove = async () => {
+    store.onHold = () => true;
+    return true;
+  };
+  assert.equal(await refreshOne(store), 'idle');
+  assert.equal(store.onHold(), true);
+  assert.deepEqual(db.get('SELECT verified,checked FROM pages'), previous);
+});
+
 test('A pending DNS check cannot create authority at expiry or renew a lapsed proof during grace', async (t) => {
   const { db, store, dir, advance, cap } = await fixture(t);
   advance(15 * day - 1);
@@ -310,8 +328,42 @@ test('A missing independent write rolls back term and custody decisions before a
   assert.equal((await first.get(path)).status, 200);
 });
 
+test('Checkpoint captures a consistent platform and both witnesses, and refuses stale withdrawals', async (t) => {
+  const { store, dir } = await fixture(t);
+  const source = join(dir, 'writer'),
+    output = join(dir, 'checkpoint'),
+    custody = join(dir, 'ledger');
+  for (const path of [source, output, custody]) mkdirSync(path, { mode: 0o700 });
+  const path = join(source, 'platform.sqlite'),
+    ledgerFile = join(custody, 'continuity.sqlite');
+  const local = new Store(path, store.config, store.clock);
+  const ledger = new Continuity(local, ledgerFile, true);
+  reconcileRestricted(local);
+  const helper = readFileSync('infra/release/snapshot.py', 'utf8')
+    .replaceAll('/var/lib/uf-writer/platform.sqlite', path)
+    .replaceAll('/var/lib/uf-customer-ledger', custody);
+  try {
+    execFileSync('python3', ['-I', '-c', helper], { cwd: output, timeout: 10000 });
+    for (const file of ['platform', 'restricted', 'continuity']) assert.ok(existsSync(join(output, file + '.sqlite')));
+    withdraw(local, 'binding', 'removed');
+  } finally {
+    closeRestricted(local);
+    ledger.db.close();
+    local.db.close();
+  }
+  copyFileSync(join(output, 'restricted.sqlite'), join(source, 'restricted.sqlite'));
+  const restored = new Store(path, store.config, store.clock);
+  const current = new Continuity(restored, ledgerFile);
+  try {
+    assert.throws(() => reconcileRestricted(restored));
+  } finally {
+    current.db.close();
+    restored.db.close();
+  }
+});
+
 test('A lost local commit after the independent fence holds the writer for reconciliation', async (t) => {
-  const { store, db, ledger } = await fixture(t);
+  const { store, db, ledger, ledgerPath, dir } = await fixture(t);
   assert.throws(
     () =>
       db.transaction(() => {
@@ -324,6 +376,21 @@ test('A lost local commit after the independent fence holds the writer for recon
   assert.equal(ledger.paused, true);
   assert.throws(() => db.transaction(() => db.run('UPDATE account_state SET generation=generation+1')));
   assert.equal(term(store, domain).version, 1);
+  const file = join(dir, 'rolled-back.sqlite');
+  db.run('VACUUM INTO ?', [file]);
+  const reopened = new Store(file, store.config, store.clock);
+  const resumed = new Continuity(reopened, ledgerPath);
+  try {
+    assert.equal(resumed.paused, false);
+    reopened.db.transaction(() => reopened.db.run('UPDATE account_state SET generation=generation+1'));
+    assert.equal(
+      reopened.db.get<{ revision: number }>('SELECT revision FROM continuity_anchor')?.revision,
+      resumed.db.get<{ revision: number }>('SELECT revision FROM anchor')?.revision
+    );
+  } finally {
+    resumed.db.close();
+    reopened.db.close();
+  }
 });
 
 test('Retirement leaves a shared owner signed into their other platform and preserves a closure receipt', async (t) => {

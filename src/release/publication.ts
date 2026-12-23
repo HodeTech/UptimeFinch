@@ -499,7 +499,7 @@ async function probe(store: Store, r: PageRecord): Promise<boolean | null> {
     return ['ENOTFOUND', 'ENODATA'].includes((e as NodeJS.ErrnoException).code ?? '') ? false : null;
   }
 }
-export async function refreshOne(store: Store) {
+export async function refreshOne(store: Store, recovery = () => false) {
   // During grace a check may only renew a proof that is still valid when it finishes.
   const eligible = `EXISTS (SELECT 1 FROM platforms a JOIN platform_term t USING(domain)
     WHERE a.domain=p.domain AND a.owner=p.owner AND t.retired IS NULL
@@ -518,24 +518,27 @@ export async function refreshOne(store: Store) {
   const allowed = !!store.config.hosts?.includes(r.host);
   // Editorial revisions do not change DNS identity. A newer ownership decision must still win.
   const now = store.now;
-  const result = store.db.run(
-    `UPDATE pages AS p SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
+  if (store.continuity?.paused || (store.onHold() && !recovery())) return 'idle';
+  const result = store.db.transaction(() =>
+    store.db.run(
+      `UPDATE pages AS p SET checked=?,verified=CASE WHEN ? THEN ? WHEN ? THEN verified ELSE 0 END,dirty=1,retry=0
       WHERE id=? AND state='active' AND owner=? AND host=? AND domain=? AND proof=? AND checked=? AND verified=?
       AND ${eligible}`,
-    [
-      now,
-      Number(valid === true && allowed),
-      now,
-      Number(valid === null && allowed),
-      r.id,
-      r.owner,
-      r.host,
-      r.domain,
-      r.proof,
-      r.checked,
-      r.verified,
-      ...window(now),
-    ]
+      [
+        now,
+        Number(valid === true && allowed),
+        now,
+        Number(valid === null && allowed),
+        r.id,
+        r.owner,
+        r.host,
+        r.domain,
+        r.proof,
+        r.checked,
+        r.verified,
+        ...window(now),
+      ]
+    )
   );
   if (!result.changes) return 'idle';
   return valid && allowed ? 'verified' : 'unconfirmed';

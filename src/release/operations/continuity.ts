@@ -1,9 +1,10 @@
 import { Database } from '../../db/database.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { check, day, type Store } from '../core.ts';
+import { staffFactors } from '../accounts/recovery.ts';
 import { reminders } from './deadlines.ts';
 
-const ledger = [
+export const ledgerSchema = [
   {
     version: 1,
     name: 'independent-customer-exit',
@@ -26,9 +27,20 @@ const ledger = [
  CREATE TRIGGER preserve_activation BEFORE DELETE ON activation BEGIN SELECT RAISE(ABORT,'Activated'); END;
 `,
   },
+  {
+    version: 3,
+    name: 'confirmed-rollbacks-and-approval-epochs',
+    sql: `
+ CREATE TABLE staff_baseline(principal TEXT NOT NULL,credential TEXT NOT NULL,previous TEXT NOT NULL,stamp TEXT NOT NULL,PRIMARY KEY(principal,credential));
+ CREATE TABLE aborted(revision INTEGER PRIMARY KEY,prior INTEGER NOT NULL CHECK(prior<revision),proof TEXT NOT NULL);
+ CREATE TABLE approval(receipt TEXT PRIMARY KEY,authority TEXT NOT NULL);
+ CREATE TABLE exit_actor(reference TEXT PRIMARY KEY,actor TEXT NOT NULL);
+ CREATE TABLE private_floor(id INTEGER PRIMARY KEY CHECK(id=1),seq INTEGER NOT NULL,stamp TEXT NOT NULL);
+`,
+  },
 ];
 type Claim = { domain: string; lineage: string; started: number };
-type Placement = { product: string; receipt: string };
+type Placement = { product: string; receipt: string; authority?: string };
 type Fence = { domain: string; reference: string; hosts: string; at: number; digest: string };
 function anchor(store: Store) {
   return store.db.get<{ stamp: string; revision: number }>('SELECT * FROM continuity_anchor WHERE id=1');
@@ -74,7 +86,7 @@ export class Continuity {
   ) {
     check(store.config.operations && !store.continuity, 503);
     const local = anchor(store);
-    this.db = new Database(file, ledger, store.clock, undefined, (db) => {
+    this.db = new Database(file, ledgerSchema, store.clock, undefined, (db) => {
       check(!local && initialize, 503);
       db.run('INSERT INTO anchor VALUES(1,?,0)', [randomToken()]);
     });
@@ -85,13 +97,68 @@ export class Continuity {
       this.stamp = store.hash('exit-ledger', row.nonce);
       check(local ? local.stamp === this.stamp : initialize && row.revision === 0, 503);
       if (!local) store.db.run('INSERT INTO continuity_anchor(id,stamp) VALUES(1,?)', [this.stamp]);
+      this.recoverRollback();
       this.reconcile();
+      this.db.transaction(() => {
+        for (const staff of store.config.staff) {
+          const p = store.db.get<{ id: string; factor: string }>(
+            "SELECT id,factor FROM principals WHERE email=? AND portal='admin'",
+            [staff.email]
+          );
+          if (p) this.rememberStaff(p.id, staff.email, p.factor);
+        }
+      });
       store.continuity = this;
       store.db.beforeCommit = () => this.checkpoint();
     } catch (error) {
       this.db.close();
       throw error;
     }
+  }
+  // Record only the factors already bound to this principal. Configuration changes
+  // cannot create a baseline for a previously unseen credential.
+  rememberStaff(id: string, email: string, credential: string) {
+    const person = this.store.person(email);
+    const factors = staffFactors(this.store, { email });
+    if (!person || !factors || this.store.credential(person) !== credential) return;
+    const previous = JSON.stringify(factors);
+    const stamp = this.store.hash('staff-baseline', JSON.stringify([id, credential, previous]));
+    this.db.run('INSERT OR IGNORE INTO staff_baseline VALUES(?,?,?,?)', [id, credential, previous, stamp]);
+  }
+  staffBaseline(id: string, credential: string) {
+    const row = this.db.get<{ previous: string; stamp: string }>(
+      'SELECT previous,stamp FROM staff_baseline WHERE principal=? AND credential=?',
+      [id, credential]
+    );
+    if (row && row.stamp === this.store.hash('staff-baseline', JSON.stringify([id, credential, row.previous])))
+      return row.previous;
+  }
+  // Only a positively acknowledged SQLite rollback can close a skipped revision.
+  // A crash with an unknown COMMIT outcome still requires a matching checkpoint.
+  private recoverRollback() {
+    const local = anchor(this.store)!;
+    const { revision } = this.db.get<{ revision: number }>('SELECT revision FROM anchor WHERE id=1')!;
+    check(revision >= local.revision, 503);
+    if (revision === local.revision) return;
+    const proof = this.rollbackProof(local.revision, revision);
+    check(
+      this.db.get('SELECT 1 FROM aborted WHERE revision=? AND prior=? AND proof=?', [revision, local.revision, proof]),
+      503
+    );
+    this.store.db.transaction(() => {
+      check(
+        this.store.db.run('UPDATE continuity_anchor SET revision=? WHERE id=1 AND stamp=? AND revision=?', [
+          revision,
+          this.stamp,
+          local.revision,
+        ]).changes === 1,
+        503
+      );
+      this.store.event('writer', 'rollback_reconciled', String(revision));
+    });
+  }
+  private rollbackProof(prior: number, revision: number) {
+    return this.store.hash('confirmed-rollback', JSON.stringify([this.stamp, prior, revision]));
   }
   blocked(domain: string, lineage: string, product?: string) {
     return !!(
@@ -101,7 +168,7 @@ export class Continuity {
   }
   // The signed placement binds the exact reservation, candidate, owner, lineage and reviewers.
   // Only that placement can finish an interrupted commit, using its original trial clock.
-  resume(domain: string, lineage: string, product: string, receipt: string) {
+  resume(domain: string, lineage: string, product: string, receipt: string, authority?: string) {
     if (!this.blocked(domain, lineage, product)) return;
     const prior = this.db.get<{ started: number }>(
       `SELECT c.started FROM consumed c JOIN activation a USING(lineage)
@@ -110,6 +177,8 @@ export class Continuity {
       [domain, lineage, this.store.hash('trial-product', product), receipt]
     );
     check(prior && prior.started <= this.store.now, 409);
+    if (authority !== undefined)
+      check(this.db.get('SELECT 1 FROM approval WHERE receipt=? AND authority=?', [receipt, authority]), 403);
     return prior.started;
   }
   consume(claim: Claim, placement?: Placement) {
@@ -124,6 +193,16 @@ export class Continuity {
         503
       );
       if (!placement) return;
+      if (placement.authority) {
+        this.db.run('INSERT OR IGNORE INTO approval VALUES(?,?)', [placement.receipt, placement.authority]);
+        check(
+          this.db.get('SELECT 1 FROM approval WHERE receipt=? AND authority=?', [
+            placement.receipt,
+            placement.authority,
+          ]),
+          503
+        );
+      }
       const values = [claim.lineage, this.store.hash('trial-product', placement.product), placement.receipt];
       this.db.run('INSERT OR IGNORE INTO activation VALUES(?,?,?)', values);
       check(this.db.get('SELECT 1 FROM activation WHERE lineage=? AND product=? AND receipt=?', values), 503);
@@ -143,29 +222,40 @@ export class Continuity {
         .changes === 1,
       503
     );
-    return () => {
+    return (rolledBack: boolean) => {
       this.uncertain = true;
+      if (rolledBack)
+        this.db.run('INSERT INTO aborted VALUES(?,?,?)', [
+          local.revision,
+          record.revision,
+          this.rollbackProof(record.revision, local.revision),
+        ]);
     };
   }
   reconcile() {
     const { store } = this;
     for (const item of this.db.raw.prepare('SELECT * FROM retirement').iterate()) this.apply(item as unknown as Fence);
     this.checkpoint();
-    for (const claim of store.db.raw.prepare('SELECT * FROM trial_history').iterate()) {
-      const domain = String(claim.domain);
-      const placement = store.db.get<Placement>(
-        `SELECT t.product,w.receipt FROM admission_workspace w JOIN admission_task t
+    store.db.transaction(() =>
+      this.db.transaction(() => {
+        for (const claim of store.db.raw.prepare('SELECT * FROM trial_history').iterate()) {
+          const domain = String(claim.domain);
+          const placement = store.db.get<Placement>(
+            `SELECT t.product,w.receipt FROM admission_workspace w JOIN admission_task t
          ON t.application=w.application AND t.state='ready' WHERE w.domain=?`,
-        [domain]
-      );
-      this.consume(claim as unknown as Claim, placement);
-      const receipt = store.db.get<{ digest: string }>('SELECT digest FROM exit_receipt WHERE domain=?', [domain]);
-      if (receipt)
-        check(this.db.get('SELECT 1 FROM retirement WHERE domain=? AND digest=?', [domain, receipt.digest]), 503);
-      if (!receipt && store.db.get('SELECT 1 FROM platform_term WHERE domain=?', [domain])) reminders(store, domain);
-    }
+            [domain]
+          );
+          this.consume(claim as unknown as Claim, placement);
+          const receipt = store.db.get<{ digest: string }>('SELECT digest FROM exit_receipt WHERE domain=?', [domain]);
+          if (receipt)
+            check(this.db.get('SELECT 1 FROM retirement WHERE domain=? AND digest=?', [domain, receipt.digest]), 503);
+          if (!receipt && store.db.get('SELECT 1 FROM platform_term WHERE domain=?', [domain]))
+            reminders(store, domain);
+        }
+      })
+    );
   }
-  retire(domain: string, reference: string) {
+  retire(domain: string, reference: string, actor: string) {
     const { store } = this;
     const claim = store.db.get<Claim>('SELECT * FROM trial_history WHERE domain=?', [domain]);
     check(claim, 409);
@@ -177,7 +267,11 @@ export class Continuity {
     );
     const at = store.now;
     const digest = store.hash('retirement', JSON.stringify([domain, reference, hosts, at]));
-    this.db.run('INSERT OR IGNORE INTO retirement VALUES(?,?,?,?,?)', [domain, reference, at, hosts, digest]);
+    this.db.transaction(() => {
+      this.db.run('INSERT OR IGNORE INTO retirement VALUES(?,?,?,?,?)', [domain, reference, at, hosts, digest]);
+      check(this.db.get('SELECT 1 FROM retirement WHERE domain=? AND reference=?', [domain, reference]), 409);
+      this.db.run('INSERT OR IGNORE INTO exit_actor VALUES(?,?)', [reference, actor]);
+    });
     const record = this.db.get<Fence>('SELECT * FROM retirement WHERE domain=?', [domain])!;
     check(record.reference === reference, 409);
     this.pending.add(domain);
@@ -203,6 +297,8 @@ export class Continuity {
       check(db.run('UPDATE platform_term SET retired=? WHERE domain=? AND retired IS NULL', [at, domain]).changes, 409);
       withdraw(store, domain, at);
       db.run('INSERT INTO exit_receipt VALUES(?,?,?,?,?)', [domain, reference, at, at + 30 * day, digest]);
+      const reviewer = this.db.get<{ actor: string }>('SELECT actor FROM exit_actor WHERE reference=?', [reference]);
+      if (reviewer) store.event(reviewer.actor, 'approve_retirement', reference);
       store.event('writer', 'exit_reconciled', reference);
     });
   }
@@ -216,8 +312,9 @@ function withdraw(store: Store, domain: string, at: number) {
    UNION SELECT principal FROM members WHERE page IN (${pages}) UNION SELECT owner FROM platforms WHERE domain=?)
    AND principal NOT IN (
      SELECT p.owner FROM platforms p JOIN platform_term t USING(domain) WHERE p.domain<>? AND t.retired IS NULL
-     UNION SELECT principal FROM team_grant WHERE domain<>?
-     UNION SELECT m.principal FROM members m JOIN pages p ON p.id=m.page WHERE p.domain<>?)`,
+     UNION SELECT principal FROM team_grant JOIN platform_term t USING(domain) WHERE domain<>? AND t.retired IS NULL
+     UNION SELECT m.principal FROM members m JOIN pages p ON p.id=m.page JOIN platform_term t USING(domain)
+       WHERE p.domain<>? AND t.retired IS NULL)`,
     [domain, domain, domain, domain, domain, domain]
   );
   db.run("UPDATE team_request SET state='cancelled' WHERE domain=? AND state IN ('review','pending')", [domain]);

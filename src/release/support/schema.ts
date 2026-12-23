@@ -84,9 +84,10 @@ export function cleanupSupport(store: Store) {
     db.run('DELETE FROM support_export WHERE rowid IN (SELECT rowid FROM support_export WHERE expires<=? LIMIT 200)', [
       now,
     ]);
-    db.run('DELETE FROM support_link WHERE rowid IN (SELECT rowid FROM support_link WHERE expires<=? LIMIT 200)', [
-      now - 90 * 86400000,
-    ]);
+    db.run(
+      'DELETE FROM support_link WHERE rowid IN (SELECT rowid FROM support_link WHERE expires<=? AND NOT EXISTS(SELECT 1 FROM support_case c WHERE c.id=support_link.ticket AND c.archived IS NULL AND c.closed IS NULL) LIMIT 200)',
+      [now - 90 * 86400000]
+    );
     db.run('DELETE FROM support_command WHERE rowid IN (SELECT rowid FROM support_command WHERE at<=? LIMIT 200)', [
       now - 90 * 86400000,
     ]);

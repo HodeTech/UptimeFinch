@@ -3,6 +3,7 @@ import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
 import { migrationSchema } from './migration/schema.ts';
+import { withdraw as withdrawPrivate } from './restricted/storage.ts';
 import { restrictedSchema } from './restricted/schema.ts';
 import { supportSchema, cleanupSupport } from './support/schema.ts';
 import { portfolioSchema } from './operations/portfolio-schema.ts';
@@ -80,7 +81,12 @@ export interface Staff {
   roles: Duty[];
   monitorDomains?: string[];
   supportDomains?: string[];
+  reviewDomains?: string[];
   privacyDomains?: string[];
+}
+export function reviewDomains(store: Store, email: string) {
+  const person = store.person(email);
+  return person?.roles.includes('review') ? (person.reviewDomains ?? []) : [];
 }
 export function productionSettings(settings: Settings & { mailKey: string }) {
   if (settings.enterprise !== undefined) {
@@ -318,6 +324,10 @@ export class Store {
           Array.isArray(s.roles) &&
           s.roles.length &&
           s.roles.every((r) => duties.includes(r)) &&
+          (s.reviewDomains === undefined ||
+            (Array.isArray(s.reviewDomains) &&
+              s.reviewDomains.length <= 500 &&
+              s.reviewDomains.every((x) => typeof x === 'string' && /^[a-z0-9.-]{3,238}$/u.test(x)))) &&
           (s.supportDomains === undefined ||
             (Array.isArray(s.supportDomains) &&
               s.supportDomains.length <= 500 &&
@@ -367,10 +377,33 @@ export class Store {
     // builds a separate quarantined copy without these filesystem callbacks.
     this.db.raw.function('withdraw_projection', (host) => {
       check(typeof host === 'string', 503);
+      // Files are outside SQLite. Requeue surviving claims only after the outer write rolls back.
+      this.db.afterRollback(() => {
+        this.db.run("UPDATE pages SET dirty=1,retry=0 WHERE host=? AND state='active'", [host]);
+      });
       this.invalidateProjection?.(host);
       return 1;
     });
+    this.db.raw.function('withdraw_private', (id) => {
+      check(typeof id === 'string', 503);
+      withdrawPrivate(this, 'binding', id);
+      return 1;
+    });
+    this.db.raw.function('writer_ms', () => this.now);
     this.db.exec(`
+      CREATE TEMP TRIGGER private_hold BEFORE UPDATE OF state ON main.restricted_binding
+      WHEN NEW.state='held' AND OLD.state<>'held' BEGIN
+        SELECT withdraw_private(OLD.id);
+        UPDATE restricted_grant SET revoked=writer_ms(),generation=generation+1 WHERE binding=OLD.id AND revoked IS NULL;
+      END;
+      CREATE TEMP TRIGGER support_clock BEFORE UPDATE OF status,generation ON main.account_state
+      WHEN NEW.status<>OLD.status OR NEW.generation<>OLD.generation BEGIN
+        UPDATE support_assignment SET ended=writer_ms() WHERE agent=OLD.principal AND ended IS NULL;
+      END;
+      CREATE TEMP TRIGGER support_archive_clock BEFORE UPDATE OF binding ON main.page_identity
+      WHEN NEW.binding<>OLD.binding BEGIN
+        UPDATE support_case SET archived=writer_ms() WHERE page=OLD.page AND binding=OLD.binding AND archived IS NULL;
+      END;
       CREATE TEMP TRIGGER restrict_plan BEFORE UPDATE OF plan,until ON main.platforms
       WHEN NEW.plan<>OLD.plan OR NEW.until<OLD.until BEGIN
         SELECT withdraw_projection(host) FROM pages WHERE domain=OLD.domain AND state='active';
@@ -439,10 +472,43 @@ export class Store {
       expires,
     ]);
   }
+  expireCustomerData() {
+    if (!this.config.operations) return;
+    const { db, now } = this;
+    db.transaction(() => {
+      db.run(
+        "UPDATE migration_batch SET state='expired' WHERE rowid IN (SELECT rowid FROM migration_batch WHERE state='staged' AND expires<=? LIMIT 200)",
+        [now]
+      );
+      for (const name of ['restricted_session', 'restricted_request', 'restricted_export', 'account_challenge'])
+        db.run('DELETE FROM ' + name + ' WHERE rowid IN (SELECT rowid FROM ' + name + ' WHERE expires<=? LIMIT 200)', [
+          now,
+        ]);
+      db.run(
+        "UPDATE restricted_binding SET state='held' WHERE rowid IN (SELECT rowid FROM restricted_binding WHERE state='pending' AND expires<=? LIMIT 50)",
+        [now]
+      );
+      db.run(
+        'DELETE FROM account_decision WHERE rowid IN (SELECT rowid FROM account_decision WHERE confirmedBy IS NULL AND requestedAt<=? LIMIT 200)',
+        [now - 5 * minute]
+      );
+      db.run(
+        'DELETE FROM admission_owner WHERE rowid IN (SELECT rowid FROM admission_owner WHERE expires<=? LIMIT 200)',
+        [now]
+      );
+      for (const name of ['admission_command', 'admission_notice', 'restricted_receipt', 'migration_export'])
+        db.run('DELETE FROM ' + name + ' WHERE rowid IN (SELECT rowid FROM ' + name + ' WHERE created<=? LIMIT 200)', [
+          now - 90 * day,
+        ]);
+      db.run('DELETE FROM team_receipt WHERE rowid IN (SELECT rowid FROM team_receipt WHERE at<=? LIMIT 200)', [
+        now - 90 * day,
+      ]);
+    });
+  }
   cleanup() {
     if (this.config.operations) {
       cleanupSupport(this);
-      this.db.run("UPDATE migration_batch SET state='expired' WHERE state='staged' AND expires<=?", [this.now]);
+      this.expireCustomerData();
     }
     for (const table of ['sessions', 'budget', 'challenges'])
       this.db.run('DELETE FROM ' + table + ' WHERE expires<=?', [this.now]);
@@ -536,6 +602,16 @@ export const form = (c: Context, path: string, content: string, user?: Actor) =>
   `<form method="post" action="${esc(url(c, path))}">${user ? hidden('csrf', user.csrf) : ''}${content}</form>`;
 export const button = (text: string, action = '', secondary = false) =>
   `<button class="${secondary ? 'secondary' : ''}" name="action" value="${action}">${esc(text)}</button>`;
+// A disabled first submitter prevents implicit Enter from confirming a destructive action.
+export function confirmAction(c: Context, label: string, action: string, secondary = false) {
+  return (
+    '<button type="submit" disabled hidden></button><details><summary>' +
+    esc(label) +
+    '</summary>' +
+    button(t(c)('Confirm · ', 'Onayla · ') + label, action, secondary) +
+    '</details>'
+  );
+}
 export const input = (key: string, label: string, value = '', attrs = 'required') =>
   `<label>${esc(label)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
 export function translateDraft(
@@ -566,6 +642,8 @@ const portalPages = {
     '/verify',
     '/account',
     '/recover',
+    '/identity/complete',
+    '/identity/retry',
     '/applications',
     '/team',
     '/portfolio',
@@ -582,10 +660,13 @@ const portalPages = {
     '/cases',
   ],
   management: [
+    '/sso/start',
     '/',
     '/signin',
     '/account',
     '/recover',
+    '/identity/complete',
+    '/identity/retry',
     '/applications',
     '/applications/workspace',
     '/team',
@@ -610,6 +691,7 @@ const portalPages = {
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
   const alternate = t(c)('tr', 'en');
+  if (c.req.path.startsWith('/account/')) return '/account?lang=' + alternate;
   if (c.req.method !== 'GET') {
     const target = ['/access', '/verify'].includes(c.req.path)
       ? '/verify'
@@ -618,6 +700,11 @@ function languageLink(c: Context, surface: Surface) {
   }
   const path = portalPages[surface].find((route) => route === c.req.path) ?? '/';
   const params = new URL(c.req.url).searchParams;
+  if (path.startsWith('/identity/') || path === '/sso/start' || path !== c.req.path) {
+    const allowed =
+      path === '/sso/start' ? ['domain', 'confirm'] : path.startsWith('/identity/') ? ['plan', 'resume'] : [];
+    for (const key of Array.from(params.keys())) if (!allowed.includes(key)) params.delete(key);
+  }
   params.set('lang', alternate);
   return path + '?' + params;
 }
@@ -654,6 +741,11 @@ export function page(
 function errorMessage(c: Context, code: number) {
   const tr = t(c);
   switch (code) {
+    case 404:
+      return tr(
+        'This record is unavailable. Return to the list and check your access.',
+        'Bu kayda ulaşılamıyor. Listeye dönüp erişiminizi kontrol edin.'
+      );
     case 429:
       return tr(
         'Too many requests. Please wait before trying again.',
@@ -679,7 +771,15 @@ function errorMessage(c: Context, code: number) {
 }
 function returnPath(c: Context, surface: Surface, signIn: boolean) {
   if (surface === 'site') return t(c)('/contact.html', '/iletisim.html');
-  if (!signIn) return '/';
+  if (!signIn) {
+    if (c.req.path.startsWith('/account/')) return '/account';
+    if (
+      c.req.method === 'POST' &&
+      ['/support', '/applications', '/restricted', '/team', '/migration', '/portfolio', '/account'].includes(c.req.path)
+    )
+      return c.req.path;
+    return '/';
+  }
   const ticket = c.req.query('id') ?? '';
   const intent = c.req.query('plan') ?? '';
   if (surface === 'admin' && ['/inbox', '/verify'].includes(c.req.path) && /^[\w-]{24}$/u.test(ticket))

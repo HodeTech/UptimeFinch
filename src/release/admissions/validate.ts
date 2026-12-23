@@ -8,7 +8,12 @@ export function validateAdmissions(db: DatabaseSync, secret: string) {
     `SELECT 1 FROM admission_application a LEFT JOIN admission_task t ON t.application=a.id AND t.version=a.version
  LEFT JOIN admission_workspace w ON w.application=a.id LEFT JOIN principals p ON p.id=a.owner
  WHERE p.portal IS NOT 'management' OR (a.state='ready')<>(w.id IS NOT NULL) OR (a.state='ready' AND t.state IS NOT 'ready')
- OR (a.state IN ('submitted','preparing') AND coalesce(t.state,'') NOT IN ('queued','held','open','preparing'))`,
+ OR (a.state='submitted' AND coalesce(t.state,'') NOT IN ('queued','held','open'))
+ OR (a.state='preparing' AND (coalesce(t.state,'') NOT IN ('held','preparing') OR t.reservation IS NULL))
+ OR (t.state='preparing' AND a.state<>'preparing')`,
+    `SELECT 1 FROM admission_placement m LEFT JOIN admission_task t USING(reservation)
+     LEFT JOIN admission_application a ON a.id=t.application AND a.version=t.version
+     WHERE a.id IS NULL OR t.state NOT IN ('preparing','held','ready') OR m.staged<t.approved`,
     `SELECT 1 FROM admission_task t JOIN admission_submission s USING(application,version)
  JOIN admission_application a ON a.id=s.application LEFT JOIN admission_workspace w ON w.application=a.id
  WHERE (a.version=t.version AND (s.digest<>a.digest OR s.candidate<>a.candidate OR s.terms<>a.terms OR s.accepted<>a.accepted))

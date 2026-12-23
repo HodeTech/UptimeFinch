@@ -13,6 +13,7 @@ import { validateTeam } from '../src/release/team/schema.ts';
 import { registerPool, validateTerms } from '../src/release/operations/terms.ts';
 import { validateLocales } from '../src/release/branding/locale-data.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
+import { validateBrand } from '../src/release/branding/model.ts';
 import { publishOne, refreshOne } from '../src/release/publication.ts';
 
 test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', () => {
@@ -135,8 +136,16 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   const dir = mkdtempSync(join(tmpdir(), 'uf-opening-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(publishOne(store, dir), true);
+  validateBrand(db.raw);
   assert.equal((await user.get('/page?id=' + id)).status, 200);
   assert.equal((await user.get('/updates?id=' + id)).status, 403);
+  env.advance(60000);
+  const publisher = await signIn('management', 'deputy@example.test', '', deputy.key);
+  for (const url of ['/page?id=' + id, '/updates?new=incident&id=' + id]) {
+    const response = await publisher.get(url + '&lang=tr');
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes(app.wizard.tr0));
+  }
   for (const action of ['member', 'publish', 'withdraw']) {
     assert.equal((await user.post('/manage', { id, action, version: '1' })).status, 403);
   }

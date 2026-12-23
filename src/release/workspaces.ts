@@ -8,6 +8,7 @@ import { translationIssues } from './branding/locale-view.ts';
 import { requireArchiveReady, withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
+import { displayServices } from './branding/locale-data.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -191,6 +192,7 @@ function updateForm(
   user: Actor,
   r: PageRecord,
   s: Setup,
+  labels: Map<string, string>,
   claim: string,
   enabled: boolean,
   { n, draft, archiveOnly = false }: { n?: Notice; draft?: Draft; archiveOnly?: boolean } = {}
@@ -208,13 +210,13 @@ function updateForm(
         (draft?.stale ? missing.map((x) => hidden('affected', x)).join('') : '');
     fields +=
       '<div class="pair">' +
-      servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, k])), draft) +
+      servicePicker(c, 'service', Object.fromEntries(s.services.map((k) => [k, labels.get(k) ?? k])), draft) +
       select('kind', tr('Update type', 'Duyuru türü'), updateNames(c), f?.get('kind') ?? '', invalid(draft, 'kind')) +
       '</div>';
     if (s.services.length > 1) {
       const choices = s.services.map(
         (label) =>
-          `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(label)}</label>`
+          `<label><input type="checkbox" name="affected" value="${esc(label)}"${affected.includes(label) ? ' checked' : ''}> ${esc(labels.get(label) ?? label)}</label>`
       );
       fields += `<details${affected.length ? ' open' : ''}><summary>${tr('Additional affected services', 'Etkilenen diğer hizmetler')}</summary>${choices.join('')}</details>`;
     }
@@ -247,6 +249,9 @@ interface Workspace {
   enabled: boolean;
   role: string;
 }
+function serviceNames(c: Context, store: Store, r: PageRecord, s: Setup) {
+  return new Map(displayServices(store, r.id, s.primary, lang(c)).map((x) => [x.value, x.label]));
+}
 function timeline(
   c: Context,
   store: Store,
@@ -255,6 +260,7 @@ function timeline(
   recent: Set<number>
 ) {
   const { r, s, user, live, publisher, enabled } = workspace;
+  const labels = serviceNames(c, store, r, s);
   const write = live && publisher;
   const claim = identity(store, r.id).alias;
   const tr = t(c),
@@ -263,7 +269,7 @@ function timeline(
     ? ''
     : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`;
   const compose = write
-    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, claim, enabled)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, labels, claim, enabled)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
@@ -282,9 +288,9 @@ function timeline(
             .map((k) => k.toUpperCase())
             .join(
               ' · '
-            )}</summary>${updateForm(c, user, r, s, claim, enabled, { n, archiveOnly: !recent.has(n.id) })}</details>`;
+            )}</summary>${updateForm(c, user, r, s, labels, claim, enabled, { n, archiveOnly: !recent.has(n.id) })}</details>`;
         const remove = publisher && (!n.workflow || !write) ? withdrawalForm(c, user, r, claim, n) : '';
-        return `<section><small>${date(n.at)}</small><h3>${esc(n.affected?.join(' · ') ?? n.service)} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${edit}${remove}</section>`;
+        return `<section><small>${date(n.at)}</small><h3>${esc((n.affected ?? [n.service]).map((k) => labels.get(k) ?? k).join(' · '))} · ${names[n.kind]}</h3><p class="verbatim">${esc(n.translations[s.primary]!)}</p>${edit}${remove}</section>`;
       })
       .join('') +
     '</div></div>'
@@ -316,7 +322,14 @@ function renameForm(c: Context, store: Store, user: Actor, r: PageRecord, draft?
     c,
     '/manage',
     command(r, identity(store, r.id).alias, draft) +
-      servicePicker(c, 'key', Object.fromEntries(services(store, r.id).map((x) => [x.publicKey, x.label])), draft) +
+      servicePicker(
+        c,
+        'key',
+        Object.fromEntries(
+          displayServices(store, r.id, JSON.parse(r.settings).primary, lang(c)).map((x) => [x.publicKey, x.label])
+        ),
+        draft
+      ) +
       input(
         'label',
         tr('New name', 'Yeni ad'),
@@ -828,7 +841,11 @@ function updateDraft(c: Context, store: Store, context: DraftContext) {
         messageFields(c, settings, undefined, draft),
       user
     );
-  } else content = updateForm(c, user, original, settings, claim, available(store), { n: prior, draft });
+  } else
+    content = updateForm(c, user, original, settings, serviceNames(c, store, r, settings), claim, available(store), {
+      n: prior,
+      draft,
+    });
   return { current, content };
 }
 

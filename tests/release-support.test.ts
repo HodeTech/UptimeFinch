@@ -187,7 +187,10 @@ test('Assistance, export and admission checks expire independently of case reten
   assert.equal((await send(customer, 'export', { id, version: '1' })).status, 303);
   const detail = await (await customer.get(path)).text();
   const grant = value(detail, 'grant');
-  assert.equal(db.get<{ expires: number }>('SELECT expires FROM support_export WHERE id=?', [grant])!.expires, deadline);
+  assert.equal(
+    db.get<{ expires: number }>('SELECT expires FROM support_export WHERE id=?', [grant])!.expires,
+    deadline
+  );
   assert.ok(detail.includes(new Date(deadline).toISOString()));
   advance(minute);
   assert.ok(!(await (await customer.get(path)).text()).includes(grant));
@@ -382,7 +385,13 @@ test('Long transcripts retain every public message in separately redeemable file
   db.transaction(() => {
     for (let ordinal = 2; ordinal <= 500; ordinal++) {
       const text = store.seal('support/message/' + id + '/' + ordinal, 'Shared ' + ordinal);
-      db.run("INSERT INTO support_message VALUES(?,?,?,'reply',?,?)", [id, ordinal, customer.principal, text, store.now]);
+      db.run("INSERT INTO support_message VALUES(?,?,?,'reply',?,?)", [
+        id,
+        ordinal,
+        customer.principal,
+        text,
+        store.now,
+      ]);
     }
     db.run('UPDATE support_case SET publicVersion=500,version=501 WHERE id=?', [id]);
   });
@@ -408,6 +417,8 @@ test('Long transcripts retain every public message in separately redeemable file
   assert.ok(next.includes('exportAfter=500'));
   const lastFile = await (await customer.get(next)).text();
   assert.match(lastFile, /501–501.*501/u);
+  assert.match(lastFile, /Last public reply/u);
+  assert.doesNotMatch(lastFile, /Shared 2</u);
   assert.doesNotMatch(lastFile, /Next file/u);
   const lastGrant = value(lastFile, 'grant');
   assert.notEqual(lastGrant, grant);
@@ -429,7 +440,10 @@ test('Long transcripts retain every public message in separately redeemable file
     ordinals.push(...file.messages.map((m: { ordinal: number }) => m.ordinal));
     assert.equal((await download(token, String(after))).status, 403);
   }
-  assert.deepEqual(ordinals, Array.from({ length: 501 }, (_, i) => i + 1));
+  assert.deepEqual(
+    ordinals,
+    Array.from({ length: 501 }, (_, i) => i + 1)
+  );
   validateSupport(db.raw, store.config.secret);
 });
 test('Support closure and transcript stay available after commercial expiry but not retirement', async (t) => {

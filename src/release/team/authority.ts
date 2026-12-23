@@ -44,9 +44,23 @@ export function seats(store: Store, domain: string) {
       SELECT owner FROM platforms JOIN scope USING(domain)
       UNION SELECT principal FROM members m JOIN pages p ON p.id=m.page JOIN scope USING(domain)
       UNION SELECT principal FROM team_grant JOIN scope USING(domain)),
+    -- An outgoing seat can back just one swap. Count every other active role across the pool.
+    requests AS (
+      SELECT r.*, CASE purpose WHEN 'transfer' THEN issuer WHEN 'custody' THEN replaces END outgoing
+      FROM team_request r JOIN scope USING(domain) WHERE state IN('review','pending')
+      AND purpose<>'remove' AND expires>? AND target NOT IN (SELECT id FROM active)),
+    swaps AS (
+      SELECT r.id, row_number() OVER(PARTITION BY outgoing ORDER BY issued,id) position
+      FROM requests r WHERE outgoing IN (SELECT id FROM active)
+      AND NOT EXISTS (SELECT 1 FROM platforms p JOIN scope USING(domain)
+        WHERE owner=r.outgoing AND (p.domain<>r.domain OR r.purpose<>'transfer'))
+      AND NOT EXISTS (SELECT 1 FROM members m JOIN pages p ON p.id=m.page JOIN scope USING(domain)
+        WHERE principal=r.outgoing AND (p.domain<>r.domain OR r.purpose<>'transfer'))
+      AND NOT EXISTS (SELECT 1 FROM team_grant g JOIN scope USING(domain)
+        WHERE principal=r.outgoing AND (g.domain<>r.domain OR
+          (r.purpose='custody' AND (g.page<>'' OR g.role<>'custodian'))))),
     pending(id) AS (
-      SELECT target FROM team_request JOIN scope USING(domain) WHERE state IN('review','pending')
-       AND purpose<>'remove' AND expires>? EXCEPT SELECT id FROM active)
+      SELECT DISTINCT target FROM requests WHERE id NOT IN (SELECT id FROM swaps WHERE position=1))
     SELECT (SELECT count(*) FROM active) used,(SELECT count(*) FROM pending) reserved`,
     [pool, store.now]
   )!;

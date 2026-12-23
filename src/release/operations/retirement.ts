@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import {
+  reviewDomains,
   account,
   body,
   button,
@@ -34,7 +35,10 @@ interface Request {
 }
 function eligible(store: Store, user: Actor, domain: string) {
   const current = term(store, domain);
-  check(user.portal === 'management' ? current.owner === user.id : user.roles.includes('review'), 403);
+  check(
+    user.portal === 'management' ? current.owner === user.id : reviewDomains(store, user.email).includes(domain),
+    403
+  );
   return current;
 }
 function active(store: Store, domain: string) {
@@ -77,8 +81,7 @@ export function retirement(store: Store, user: Actor, domain: string, scope: str
   );
   check(prior.owner !== user.id, 403);
   const receipt = store.hash('exit-decision', JSON.stringify([prior.id, prior.scope, user.id]));
-  store.event(user.id, 'approve_retirement', prior.id);
-  store.continuity.retire(domain, receipt);
+  store.continuity.retire(domain, receipt, user.id);
   return receipt;
 }
 function screen(c: Context, store: Store, user: Actor, domain: string) {
@@ -87,15 +90,30 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
     check(user.portal === 'admin' && user.roles.includes('review'), 403);
     const after = c.req.query('after') ?? '';
     check(/^[a-z0-9.-]{0,238}$/u.test(after));
-    const rows = store.db.all<{ domain: string }>(
-      `SELECT DISTINCT r.domain FROM exit_request r JOIN platform_term x USING(domain)
-    WHERE x.retired IS NULL AND r.at>? AND r.domain>? ORDER BY r.domain LIMIT 26`,
-      [store.now - 5 * minute, after]
+    const rows = store.db.all<{ domain: string; reviewAt: number | null }>(
+      `SELECT x.domain,e.reviewAt FROM platform_term x LEFT JOIN exit_receipt e USING(domain)
+       WHERE x.domain IN (SELECT value FROM json_each(?)) AND x.domain>? AND (e.reviewAt IS NOT NULL OR
+       (x.retired IS NULL AND EXISTS(SELECT 1 FROM exit_request r WHERE r.domain=x.domain AND r.at>?)))
+       ORDER BY x.domain LIMIT 26`,
+      [JSON.stringify(reviewDomains(store, user.email)), after, store.now - 5 * minute]
     );
     return (
       rows
         .slice(0, 25)
-        .map((x) => '<p>' + link(c, path + '?domain=' + x.domain, x.domain) + '</p>')
+        .map(
+          (x) =>
+            '<p>' +
+            link(c, path + '?domain=' + x.domain, x.domain) +
+            (x.reviewAt === null
+              ? ''
+              : ' · ' +
+                (x.reviewAt <= store.now
+                  ? tr('Retention review due', 'Saklama incelemesi gerekli')
+                  : tr('Retention review', 'Saklama incelemesi')) +
+                ' · ' +
+                new Date(x.reviewAt).toISOString()) +
+            '</p>'
+        )
         .join('') + (rows.length > 25 ? link(c, path + '?after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '') ||
       '<p>' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>'
     );

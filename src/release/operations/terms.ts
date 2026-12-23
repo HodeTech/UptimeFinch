@@ -24,6 +24,7 @@ export function registerPool(store: Store, domain: string, organization: string)
 
 export function validateTerms(db: DatabaseSync) {
   for (const sql of [
+    'SELECT 1 FROM grant_attribution b LEFT JOIN grants g USING(domain) WHERE g.domain IS NULL',
     `SELECT 1 FROM platforms p LEFT JOIN platform_term t USING(domain) LEFT JOIN trial_history h USING(domain)
       LEFT JOIN grants g USING(domain) LEFT JOIN admission_workspace w USING(domain)
       WHERE t.originT IS NOT h.started OR t.hardEnd IS NOT p.trialEnd OR p.until IS NOT coalesce(g.until,t.effectiveEnd)

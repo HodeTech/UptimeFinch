@@ -15,7 +15,16 @@ import {
   termsRevision,
   type Application,
 } from './entry.ts';
-import { exact, guided, parseManifest, readCandidate, recheck, validateProposal, type Candidate } from './proposal.ts';
+import {
+  exact,
+  guided,
+  normalize,
+  parseManifest,
+  readCandidate,
+  recheck,
+  validateProposal,
+  type Candidate,
+} from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
 import { multipart } from './upload.ts';
 import { confirm, customer, decision, path, queue, target, workspace } from './views.ts';
@@ -167,6 +176,14 @@ async function applicant(c: Context, store: Store) {
         409
       );
     }
+    let reviewed: Candidate | undefined;
+    if (action === 'save' && a.state === 'draft' && String(a.version) === f.get('version')) {
+      try {
+        reviewed = normalize(a.id, readCandidate(field(f, 'candidate')));
+      } catch (failure) {
+        if (!(failure instanceof AppError)) throw failure;
+      }
+    }
     const message =
       error.status === 409
         ? tr(
@@ -193,7 +210,8 @@ async function applicant(c: Context, store: Store) {
         id,
         action === 'preview' ? f : undefined,
         `<p id="application-error" role="alert" tabindex="-1" autofocus>${repair} · ${message}</p>`,
-        mapped
+        mapped,
+        reviewed
       ),
       error.status as 422
     );
@@ -249,6 +267,7 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
     else if (action === 'approve' && !prior) checkApproval(store, user, a, row, field(f, 'evidence'));
     else placement(store, id, user, prior ?? field(f, 'reservation'));
     check(await prove(store, pending, request.digest, a, action), 409);
+    check(!store.onHold(), 503);
     freshActor(store, account(c, store, 'admin', f));
   }
   const result = request.commit(() => {

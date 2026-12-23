@@ -15,7 +15,8 @@ LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
 LoadCredential=production.json:/etc/uptimefinch/production.json
 StateDirectory=uf-writer
 StateDirectoryMode=0700
-ReadWritePaths=/var/lib/uf-public /var/lib/uf-journal
+ReadWritePaths=/var/lib/uf-public /var/lib/uf-journal -/var/lib/uf-customer-ledger
+Environment=UF_CUSTOMER_LEDGER=/var/lib/uf-customer-ledger
 Environment=UF_JOURNAL=/var/lib/uf-journal
 Environment=UF_CONTROL=/etc/uptimefinch/control
 Environment=UF_PUBLIC=/var/lib/uf-public

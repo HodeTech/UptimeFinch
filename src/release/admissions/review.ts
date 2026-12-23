@@ -33,6 +33,8 @@ export interface Task {
 export function task(store: Store, a: Application) {
   const row = store.db.get<Task>('SELECT * FROM admission_task WHERE application=? AND version=?', [a.id, a.version]);
   check(row, 409);
+  if (row.state === 'held' && a.state === 'preparing' && row.reservation && witnessedPlacement(store, a, row))
+    row.state = 'preparing';
   return row;
 }
 export function sync(store: Store) {
@@ -192,7 +194,10 @@ export function assign(store: Store, user: Actor, a: Application, row: Task) {
           !currentSession(store, row.reviewer, row.reviewerSession))),
     409
   );
-  if (row.reservation) store.db.run('DELETE FROM admission_placement WHERE reservation=?', [row.reservation]);
+  if (row.reservation) {
+    check(!witnessedPlacement(store, a, row), 409);
+    store.db.run('DELETE FROM admission_placement WHERE reservation=?', [row.reservation]);
+  }
   store.db.run(
     `UPDATE admission_task SET state='open', reviewer=?,reviewerSession=?,claimed=?,organization=NULL,product=NULL,lineage=NULL,evidence=NULL,
  checked=NULL,expires=NULL,recommended=NULL,approver=NULL,approverSession=NULL,approved=NULL,reservation=NULL WHERE application=? AND version=?`,
@@ -239,14 +244,15 @@ export function checkApproval(store: Store, user: Actor, a: Application, row: Ta
 }
 // The independent receipt survives a lost writer commit. Reopening would discard its reservation.
 export function witnessedPlacement(store: Store, a: Application, r: Task) {
-  if (!store.continuity) return;
+  if (!store.continuity?.blocked(a.domain, r.lineage, r.product)) return;
   const placed = store.db.get<{ receipt: string }>('SELECT receipt FROM admission_placement WHERE reservation=?', [
     r.reservation,
   ]);
-  const started = store.continuity.resume(a.domain, r.lineage, r.product, placed?.receipt ?? '');
+  const { receipt } = placementProof(store, a, r);
+  const started = store.continuity.resume(a.domain, r.lineage, r.product, receipt, approvalAuthority(store, a, r));
   if (started === undefined) return;
-  check(placed, 409);
-  return { started, receipt: placed.receipt };
+  check(!placed || placed.receipt === receipt, 409);
+  return { started, receipt };
 }
 export function review(
   store: Store,
@@ -337,8 +343,24 @@ export function placement(store: Store, id: string, actor: Actor, reservation: s
     403
   );
   const d = approvedEvidence(store, a, r, started);
+  const { payload, receipt } = placementProof(store, a, r);
+  return { a, r, d, payload, receipt, started };
+}
+function approvalAuthority(store: Store, a: Application, r: Task) {
+  const epochs = [a.owner, r.reviewer, r.approver].map((id) => {
+    const state = store.db.get<{ generation: number }>(
+      "SELECT generation FROM account_state WHERE principal=? AND status='active'",
+      [id]
+    );
+    check(state, 403);
+    return [id, state.generation];
+  });
+  return store.hash('placement-authority', JSON.stringify([r.reservation, epochs]));
+}
+function placementProof(store: Store, a: Application, r: Task) {
+  const d = JSON.parse(a.candidate) as Candidate;
   const payload = JSON.stringify([
-    reservation,
+    r.reservation,
     a.id,
     a.owner,
     d.manifest.scope,
@@ -351,16 +373,20 @@ export function placement(store: Store, id: string, actor: Actor, reservation: s
     a.candidate,
   ]);
   const receipt = store.hash('private-placement', payload);
-  if (witnessed) check(witnessed.receipt === receipt, 409);
-  return { a, r, d, payload, receipt, started };
+  return { payload, receipt };
 }
 // The local placement adapter and private readback are separate commits.
 // Nothing below creates a public page, authorizes intake, or dispatches a notice.
 export function activate(store: Store, id: string, actor: Actor, reservation: string) {
   const { db } = store;
   db.transaction(() => {
-    const { payload, receipt } = placement(store, id, actor, reservation);
-    db.run('INSERT OR IGNORE INTO admission_placement VALUES(?,?,?,?)', [reservation, payload, receipt, store.now]);
+    const { payload, receipt, started } = placement(store, id, actor, reservation);
+    db.run('INSERT OR IGNORE INTO admission_placement VALUES(?,?,?,?)', [
+      reservation,
+      payload,
+      receipt,
+      started ?? store.now,
+    ]);
   });
   db.transaction(() => {
     const { a, r, d, payload, receipt, started } = placement(store, id, actor, reservation);
@@ -401,7 +427,7 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     // Last step before writer commit. If the witness fails no workspace becomes usable.
     store.continuity?.consume(
       { domain: a.domain, lineage: r.lineage, started: ready },
-      { product: r.product, receipt }
+      { product: r.product, receipt, authority: approvalAuthority(store, a, r) }
     );
   });
 }

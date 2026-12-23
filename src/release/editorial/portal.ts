@@ -4,7 +4,8 @@ import { isContractId } from '../../domain/contracts.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { account, body, check, field, link, page, t, url, type Store, type Actor } from '../core.ts';
+import { displayServices } from '../branding/locale-data.ts';
+import { lang, account, body, check, field, link, page, t, url, type Store, type Actor } from '../core.ts';
 import { date } from '../setup.ts';
 import { locales } from '../public.ts';
 import { execute, getReport, listReports, scope } from './engine.ts';
@@ -261,6 +262,7 @@ export function editorialRoutes(management: Hono, store: Store) {
     const user = account(c, store, 'management');
     const id = c.req.query('id') ?? '';
     const state = scope(store, id, user);
+    state.catalog = displayServices(store, id, state.s.primary, lang(c), state.catalog);
     const report = c.req.query('report'),
       kind = c.req.query('new');
     if (!report && !kind) return indexView(c, store, user, state);
@@ -281,6 +283,7 @@ export function editorialRoutes(management: Hono, store: Store) {
     const id = field(f, 'id'),
       report = field(f, 'report');
     const state = scope(store, id, user);
+    state.catalog = displayServices(store, id, state.s.primary, lang(c), state.catalog);
     check(field(f, 'binding') === String(state.binding), 403);
     check(isContractId(report), 400);
     const apply = field(f, 'action') === 'apply';

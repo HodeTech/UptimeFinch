@@ -107,7 +107,7 @@ function importer(c: Context, store: Store, user: Actor, a: Access) {
     invalid: tr('Correct errors and resubmit the whole batch', 'Hataları düzeltip paketin tamamını yeniden gönderin'),
     expired: tr('Expired', 'Süresi doldu'),
     applied: tr('Approved for publication', 'Yayın için onaylandı'),
-    reversed: tr('Reversal complete', 'Geri alma tamamlandı'),
+    reversed: tr('Reversal recorded · check held rows', 'Geri alma kaydedildi · bekleyen satırları kontrol edin'),
   };
   const selected = c.req.query('batch');
   const before = c.req.query('before');

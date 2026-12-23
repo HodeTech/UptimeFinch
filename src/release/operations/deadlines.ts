@@ -88,8 +88,7 @@ export function propose(store: Store, actor: Actor, domain: string, version: num
 
 export function confirmTerm(store: Store, actor: Actor, domain: string, id: string) {
   const { db } = store;
-  let withdrawing = false;
-  function applyCorrection() {
+  db.transaction(() => {
     const row = term(store, domain);
     const p = db.get<Proposal>('SELECT * FROM term_proposal WHERE domain=? AND id=?', [domain, id]);
     check(
@@ -120,7 +119,6 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
       ]).changes,
       409
     );
-    withdrawing = p.deadline < p.previous;
     check(
       db.run('UPDATE platforms SET until=? WHERE domain=? AND until=? AND owner=?', [
         p.deadline,
@@ -137,14 +135,7 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
     db.run('INSERT INTO term_notice VALUES(?,?,?,?,?)', [domain, id, row.owner, version, store.now]);
     reminders(store, domain);
     store.event(actor.id, 'term_corrected', id);
-  }
-  try {
-    db.transaction(applyCorrection);
-  } catch (error) {
-    // The restrict_plan trigger removes files before commit. A rollback only restores SQLite.
-    if (withdrawing) db.run("UPDATE pages SET dirty=1,retry=0 WHERE domain=? AND state='active'", [domain]);
-    throw error;
-  }
+  });
 }
 
 // Only the local qualification outbox consumes these notices. A later revision
@@ -168,7 +159,7 @@ export function reminderWork(store: Store) {
   const { db } = store;
   return db.transaction(() => {
     const job = db.get<{ domain: string; version: number; milestone: number; due: number }>(
-      'SELECT * FROM term_reminder WHERE due<=? ORDER BY due,domain LIMIT 1',
+      `SELECT r.* FROM term_reminder r JOIN platforms p USING(domain) JOIN account_state s ON s.principal=p.owner WHERE r.due<=? AND s.status='active' ORDER BY r.due,r.domain LIMIT 1`,
       [store.now]
     );
     if (!job) return 'idle';
@@ -189,8 +180,6 @@ export function reminderWork(store: Store) {
       job.due !== row.effectiveEnd - job.milestone * day
     )
       return 'obsolete';
-    const eligible = db.get("SELECT 1 FROM account_state WHERE principal=? AND status='active'", [row.owner]);
-    if (!eligible) return 'withheld';
     const reference = 'days/' + job.milestone;
     if (
       !db.run('INSERT OR IGNORE INTO term_notice VALUES(?,?,?,?,?)', [
@@ -221,7 +210,7 @@ export function validateDecisions(db: DatabaseSync) {
    JOIN term_proposal p ON p.id=d.proposal WHERE d.domain=t.domain ORDER BY d.version DESC LIMIT 1),t.hardEnd)
    OR t.version<>(1+(SELECT count(*) FROM term_decision d WHERE d.domain=t.domain))`,
     `SELECT 1 FROM platform_term t LEFT JOIN exit_receipt r USING(domain)
-    WHERE t.retired IS NOT r.at OR (t.retired IS NOT NULL AND EXISTS(SELECT 1 FROM pages p WHERE p.domain=t.domain AND p.verified<>0))`,
+    WHERE r.reviewAt<>r.at+2592000000 OR t.retired IS NOT r.at OR (t.retired IS NOT NULL AND EXISTS(SELECT 1 FROM pages p WHERE p.domain=t.domain AND p.verified<>0))`,
   ])
     check(!db.prepare(query).get());
 }

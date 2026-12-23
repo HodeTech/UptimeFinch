@@ -14,7 +14,7 @@ import { registerPool } from '../src/release/operations/terms.ts';
 import { restrictedReader } from '../src/release/restricted/routes.ts';
 import { acs, origin, entity } from '../src/release/restricted/federation.ts';
 import type { Binding, Download, Member } from '../src/release/restricted/policy.ts';
-import { closeRestricted, saveContent } from '../src/release/restricted/storage.ts';
+import { available, readContent, closeRestricted, saveContent } from '../src/release/restricted/storage.ts';
 import { validateRestricted } from '../src/release/restricted/schema.ts';
 
 function keys() {
@@ -125,6 +125,7 @@ async function setup(t: TestContext) {
   const reader = restrictedReader(store);
   const owner = await j.signIn('management', 'owner@one.test', 'scale');
   const other = await j.signIn('management', 'other@one.test', 'scale');
+  for (const staff of store.config.staff) staff.reviewDomains = ['example.com', 'example.org'];
   const reviewer = await j.signIn('admin', 'alice@one.test');
   for (const [domain, id] of [
     ['example.com', owner.principal],
@@ -496,6 +497,23 @@ test('term, grant and session expiry, retirement, owner transfer and recovery cl
     validateRestricted(j.db.raw);
   }
 });
+test('An automatic ownership hold withdraws the private asset even if the writer transaction rolls back', async (t) => {
+  const j = await setup(t);
+  const b = await j.approve(await j.propose());
+  assert.ok(readContent(j.store, b));
+  assert.throws(
+    () =>
+      j.db.transaction(() => {
+        j.db.run("UPDATE account_state SET status='suspended' WHERE principal=?", [j.owner.principal]);
+        throw new Error('rollback');
+      }),
+    /rollback/u
+  );
+  assert.ok(j.db.get("SELECT 1 FROM restricted_binding WHERE state='active'"));
+  assert.throws(() => readContent(j.store, b));
+  assert.throws(() => available(j.store, 'binding', b.id));
+});
+
 test('a stale writer snapshot cannot resurrect a redeemed export or revoked audience', async (t) => {
   const j = await setup(t);
   const b = await j.approve(await j.propose());
@@ -681,7 +699,10 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
   });
   assert.equal(confirmation.status, 200);
   assert.equal(confirmation.headers.get('location'), null);
-  assert.match(await confirmation.text(), /href="\/sso\/start\?domain=example\.com&amp;lang=tr">Devam et · one\.invalid/u);
+  assert.match(
+    await confirmation.text(),
+    /href="\/sso\/start\?domain=example\.com&amp;lang=tr">Devam et · one\.invalid/u
+  );
   async function start(options: Options = {}) {
     const res = await management.request(base + '/sso/start?domain=' + domain, {
       headers: { 'x-real-ip': '192.0.2.3' },

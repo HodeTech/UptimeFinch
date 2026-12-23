@@ -7,6 +7,7 @@ import {
   account,
   body,
   button,
+  confirmAction,
   check,
   field,
   form,
@@ -59,7 +60,13 @@ function command(c: Context, u: Actor, domain: string, version: number, actions:
       hidden('version', version) +
       hidden('operation', randomToken(18)) +
       fields +
-      actions.map((action, i) => button(names[action], action, i > 0)).join(''),
+      actions
+        .map((action, i) =>
+          ['remove', 'transfer', 'custody'].includes(action)
+            ? confirmAction(c, names[action], action, i > 0)
+            : button(names[action], action, i > 0)
+        )
+        .join(''),
     u
   );
 }

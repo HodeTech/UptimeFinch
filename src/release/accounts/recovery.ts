@@ -1,4 +1,4 @@
-import { staffTrust } from './enterprise.ts';
+import { staffDomain, staffTrust } from './enterprise.ts';
 import { randomToken, safeEqualText } from '../../lib/crypto.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
 import { currentSession, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
@@ -35,7 +35,7 @@ function pending(store: Store, p: Principal) {
     [p.id, p.generation, store.now]
   );
 }
-function staffFactors(store: Store, person: Principal) {
+export function staffFactors(store: Store, person: Pick<Principal, 'email'>) {
   const staff = store.person(person.email);
   if (!staff?.identity || !staff.certificate) return;
   return {
@@ -65,19 +65,19 @@ export function canRecover(store: Store, id: string, completing = false) {
   // The staff factor is handed over independently. The old configuration
   // cannot complete recovery or display any staff setup secret.
   if (p.portal === 'admin') return replacedStaffFactors(store, p, r.previous);
-  return r.previous !== 'self' || (completing && individual(store, p));
+  return r.previous !== 'self' || (individual(store, p) && (completing || !!r.proof));
 }
 export function recoveryProof(store: Store, id: string, code: string) {
   check(canRecover(store, id), 401);
   const p = principal(store, id)!;
-  if (p.status === 'active') {
-    check(safeEqualText(pending(store, p)!.proof, store.hash('recovery/' + id, code)), 401);
+  const recovery = pending(store, p)!;
+  if (p.status === 'active' || recovery.previous === 'self') {
+    // An interrupted enrollment can repeat the mailbox and backup proofs, never extend their expiry.
+    check(safeEqualText(recovery.proof, store.hash('recovery/' + id, code)), 401);
+    store.db.run('DELETE FROM challenges WHERE portal=? AND email=? AND enrollment IS NOT NULL', [p.portal, p.email]);
     store.db.run('DELETE FROM sessions WHERE principal=?', [id]);
     store.db.run("UPDATE account_state SET status='recovery',generation=generation+1 WHERE principal=?", [id]);
-    store.db.run(
-      "UPDATE account_recovery SET previous='self',proof='',generation=generation+1,expires=? WHERE principal=?",
-      [store.now + 10 * minute, id]
-    );
+    store.db.run("UPDATE account_recovery SET previous='self',generation=generation+1 WHERE principal=?", [id]);
     store.event(id, 'recovery_started', id);
   }
 }
@@ -147,6 +147,8 @@ export function custody(
   }
   check(/^[a-f0-9]{64}$/u.test(evidence));
   const migration = action === 'migrate';
+  const scope = migration && staffDomain(store, target);
+  if (scope) check(scope === organization, 403);
   const enterprise =
     organization && migration && p.portal === 'management' ? staffTrust(store, organization, p.id) : undefined;
   if (organization && migration) check(enterprise, 403);
@@ -170,8 +172,13 @@ export function custody(
     } else {
       const staff = store.person(p.email);
       const factors = staffFactors(store, p);
-      check(factors && staff && p.factor === store.credential(staff), 409);
-      previous = JSON.stringify(factors);
+      check(factors && staff, 409);
+      if (p.factor === store.credential(staff)) previous = JSON.stringify(factors);
+      else {
+        const trusted = store.continuity?.staffBaseline(p.id, p.factor);
+        check(trusted && JSON.parse(trusted).identity === factors.identity, 409);
+        previous = trusted;
+      }
     }
   }
   if (migration) {
@@ -215,6 +222,8 @@ export function custody(
   if (first) {
     const reviewer = principal(store, first.requestedBy);
     check(first.requestedBy !== actor.id && reviewer && store.person(reviewer.email)?.roles.includes('custody'), 403);
+    const peer = store.person(reviewer.email)!;
+    check((peer.identity ?? peer.email) !== (store.person(actor.email)?.identity ?? actor.email), 403);
     check(currentSession(store, first.requestedBy, first.session, true), 409);
     check(
       db.run('UPDATE account_decision SET confirmedBy=?,confirmedAt=? WHERE id=? AND confirmedBy IS NULL', [

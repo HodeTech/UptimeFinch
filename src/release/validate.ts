@@ -1,3 +1,5 @@
+import { ledgerSchema } from './operations/continuity.ts';
+import { privateSchema, withdrawalStamp } from './restricted/storage.ts';
 import { validateDecisions } from './operations/deadlines.ts';
 import { validateSupport } from './support/schema.ts';
 import { validateRestricted } from './restricted/schema.ts';
@@ -44,6 +46,57 @@ if (config.monitoring)
     parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[]
   );
 const key = new Store(':memory:', config);
+function companion(name: string, schema: typeof ledgerSchema, inspect: (copy: DatabaseSync) => void) {
+  const path = dir + '/' + name + '.sqlite';
+  check(lstatSync(path).isFile());
+  for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(path + suffix, { throwIfNoEntry: false }));
+  const copy = new DatabaseSync(path, { readOnly: true });
+  const expected = new Database(':memory:', schema, Date.now);
+  try {
+    copy.exec('PRAGMA trusted_schema=OFF');
+    verifyMigrations(copy, schema, true);
+    check(JSON.stringify(copy.prepare(releaseSchema).all()) === JSON.stringify(expected.all(releaseSchema)));
+    check(
+      copy.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
+        !copy.prepare('PRAGMA foreign_key_check').get()
+    );
+    inspect(copy);
+  } finally {
+    expected.close();
+    copy.close();
+  }
+}
+function validateCustody(platform: DatabaseSync) {
+  const anchor = platform.prepare('SELECT stamp,revision FROM continuity_anchor WHERE id=1').get();
+  if (!anchor) {
+    check(!config.operations && !platform.prepare('SELECT 1 FROM restricted_binding LIMIT 1').get());
+    return;
+  }
+  check(config.operations);
+  companion('continuity', ledgerSchema, (ledger) => {
+    const row = ledger.prepare('SELECT nonce,revision FROM anchor WHERE id=1').get();
+    check(row && anchor.stamp === key.hash('exit-ledger', String(row.nonce)) && anchor.revision === row.revision);
+    const claim = ledger.prepare('SELECT 1 FROM consumed WHERE domain=? AND lineage=? AND started=?');
+    for (const item of platform.prepare('SELECT domain,lineage,started FROM trial_history').iterate())
+      check(claim.get(item.domain!, item.lineage!, item.started!));
+    const retired = ledger.prepare('SELECT 1 FROM retirement WHERE domain=? AND digest=?');
+    for (const item of platform.prepare('SELECT domain,digest FROM exit_receipt').iterate())
+      check(retired.get(item.domain!, item.digest!));
+    companion('restricted', privateSchema, (assets) => {
+      check(assets.prepare('SELECT 1 FROM guard WHERE stamp=?').get(key.hash('restricted-store', 'v1')));
+      const floor = ledger.prepare('SELECT * FROM private_floor').get();
+      if (floor) {
+        const item = assets.prepare('SELECT kind,ref FROM withdrawn WHERE rowid=?').get(floor.seq!);
+        check(item && floor.stamp === withdrawalStamp(key, Number(floor.seq), String(item.kind), String(item.ref)));
+      }
+      const available = assets.prepare(
+        "SELECT 1 FROM asset WHERE binding=? AND NOT EXISTS(SELECT 1 FROM withdrawn WHERE kind='binding' AND ref=asset.binding)"
+      );
+      for (const item of platform.prepare("SELECT id FROM restricted_binding WHERE state<>'held'").iterate())
+        check(available.get(item.id!));
+    });
+  });
+}
 const file = 'platform.sqlite';
 check(lstatSync(file).isFile());
 for (const suffix of ['-wal', '-shm', '-journal']) check(!lstatSync(file + suffix, { throwIfNoEntry: false }));
@@ -61,6 +114,7 @@ try {
     if (older) reference.close();
   }
   if (!older) {
+    validateCustody(db);
     validateDecisions(db);
     validateSupport(db, config.secret);
     validateRestricted(db);

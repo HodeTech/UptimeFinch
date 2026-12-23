@@ -89,6 +89,7 @@ function servicePreview(c: Context, item: Candidate['manifest']['components'][nu
 export function preview(c: Context, d: Candidate) {
   const tr = t(c);
   return `<section class="page-preview" data-color="${d.color}"><h2>${esc(d.title)}</h2><p>${esc(d.company)} · ${esc(d.domain)} → ${esc(d.host)} · ${PLANS[d.plan].name}</p>
+ <p>${tr('Product and localized titles are for onboarding. The public page uses the public title above.', 'Ürün ve yerel başlıklar başvuru içindir. Yayımlanan sayfada yukarıdaki yayın başlığı kullanılır.')}</p>
  <p>${tr('Product name', 'Ürün adı')} · ${esc(d.manifest.page.productName)}</p>
  <p>${esc(d.manifest.page.titles.en)} / ${esc(d.manifest.page.titles.tr)} · ${d.primary.toUpperCase()}</p>
  <ol>${d.manifest.components.map((item) => servicePreview(c, item)).join('')}</ol></section>`;
@@ -207,7 +208,8 @@ export function customer(
   id: string,
   fields?: URLSearchParams,
   error = '',
-  invalid = ''
+  invalid = '',
+  reviewed?: Candidate
 ) {
   const tr = t(c);
   if (staffDomain(store, user.id))
@@ -271,7 +273,7 @@ export function customer(
           revision(a) + hidden('digest', a.digest) + button(tr('Submit for review', 'İncelemeye gönder'), 'submit'),
           user
         );
-    actions += editor(c, user, a, fields, invalid);
+    actions += editor(c, user, reviewed ? { ...a, candidate: JSON.stringify(reviewed) } : a, fields, invalid);
   }
   if (a.state === 'submitted' || a.state === 'changes')
     actions =

@@ -1,7 +1,7 @@
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { currentSession, freshActor, freshUntil } from '../accounts/sessions.ts';
-import { check, clean, day, field, minute, type Store, type Actor } from '../core.ts';
+import { reviewDomains, check, clean, day, field, minute, type Store, type Actor } from '../core.ts';
 import {
   binding,
   hold,
@@ -9,7 +9,7 @@ import {
   reviewAuthority,
   contract,
   subjectKey,
-  certificate,
+  separateTrust,
   approvalWindow,
   type Download,
   type Binding,
@@ -65,7 +65,7 @@ function proposal(store: Store, a: Actor, f: URLSearchParams) {
   }
   const issuer = endpoint(field(f, 'issuer')),
     entry = endpoint(field(f, 'entry'));
-  const cert = certificate(store, field(f, 'certificate')).toString();
+  const cert = separateTrust(store, issuer, field(f, 'certificate')).toString();
   const evidence = field(f, 'evidence');
   check(/^[a-f0-9]{64}$/u.test(evidence));
   const id = randomToken(18);
@@ -151,6 +151,17 @@ function revoke(store: Store, id: string) {
   store.db.run('DELETE FROM restricted_session WHERE member=?', [id]);
   store.db.run('DELETE FROM restricted_export WHERE member=?', [id]);
 }
+function checkReview(store: Store, a: Actor, f: URLSearchParams) {
+  if (a.portal !== 'admin') return;
+  const id = field(f, 'id');
+  const row = store.db.get<{ domain: string }>(
+    field(f, 'action') === 'allow'
+      ? 'SELECT b.domain FROM restricted_export e JOIN restricted_grant g ON e.member=g.id JOIN restricted_binding b ON b.id=g.binding WHERE e.id=?'
+      : 'SELECT domain FROM restricted_binding WHERE id=?',
+    [id]
+  );
+  check(row && reviewDomains(store, a.email).includes(row.domain), 403);
+}
 function change(store: Store, a: Actor, f: URLSearchParams) {
   const id = field(f, 'id'),
     action = field(f, 'action'),
@@ -224,6 +235,7 @@ export async function command(store: Store, a: Actor, f: URLSearchParams) {
     if (row) check(digest === row.digest, 409);
     return !!row;
   }
+  checkReview(store, a, f);
   if (repeated()) return;
   if (a.portal === 'admin' && field(f, 'action') === 'approve') {
     const b = reviewable(store, field(f, 'id'), field(f, 'digest'));
@@ -233,6 +245,7 @@ export async function command(store: Store, a: Actor, f: URLSearchParams) {
     freshActor(store, a);
     check(!store.onHold(), 503);
     if (repeated()) return;
+    checkReview(store, a, f);
     change(store, a, f);
     store.db.run('INSERT INTO restricted_receipt VALUES(?,?,?,?)', [a.id, operation, digest, store.now]);
   });

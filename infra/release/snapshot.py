@@ -8,8 +8,9 @@ import sys
 
 # Caller creates a private directory. Neither the database nor its filename is configurable.
 directory = os.stat(".")
-if len(sys.argv) != 1 or directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
-    raise SystemExit("Expected a private owner-only working directory and no arguments")
+mapping = sys.argv[1:] == ['--legacy-mapping']
+if (len(sys.argv) != 1 and not mapping) or directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
+    raise SystemExit("Expected a private owner-only working directory")
 if os.path.lexists("platform.sqlite"):
     raise FileExistsError("Destination already exists")
 
@@ -38,7 +39,7 @@ def verify_schema(dest):
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
                 (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle")]
-    if len(migrations) < 3 or migrations != expected[:len(migrations)]:
+    if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
         raise ValueError("Unsupported checkpoint version")
     if len(migrations) >= 4:
         required.update({"host_claim", "page_identity", "service", "legacy_service", "notice_scope",
@@ -87,6 +88,20 @@ def verify_schema(dest):
         raise ValueError("Missing production tables")
 
 
+def snapshot_custody(file):
+    if file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o077:
+        raise ValueError("Missing or unsafe independent store")
+    with closing(sqlite3.connect(file.as_uri() + "?mode=rw", uri=True)) as db, \
+            closing(sqlite3.connect(file.name)) as dest:
+        db.execute('PRAGMA query_only=ON')
+        db.backup(dest, pages=512, sleep=0.1)
+        dest.execute("PRAGMA trusted_schema=OFF")
+        if dest.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+            raise ValueError("Independent snapshot requires a journal")
+        if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or dest.execute("PRAGMA foreign_key_check").fetchone():
+            raise ValueError("Corrupt independent store")
+
+
 # Publish only after closing the validated copy. A failed or interrupted attempt
 # must never appear under the name used by restic and recovery.
 source = pathlib.Path("/var/lib/uf-writer/platform.sqlite")
@@ -97,7 +112,20 @@ partial.touch(mode=0o600, exist_ok=False)
 try:
     with closing(sqlite3.connect("file:/var/lib/uf-writer/platform.sqlite?mode=ro", uri=True, timeout=5)) as original, \
             closing(sqlite3.connect(partial)) as output:
-        copy_and_verify(original, output)
+        anchored = original.execute("SELECT 1 FROM schema_migrations WHERE version=14").fetchone() and \
+            original.execute("SELECT 1 FROM continuity_anchor").fetchone()
+        if anchored:
+            ledger = pathlib.Path("/var/lib/uf-customer-ledger")
+            if ledger.is_symlink() or ledger.stat().st_mode & 0o077 or ledger.stat().st_uid != os.geteuid():
+                raise ValueError("Unsafe customer ledger directory")
+            # The sole writer always takes the platform lock first. Copy committed data via separate readers.
+            with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True, timeout=5)) as lock:
+                lock.execute("BEGIN IMMEDIATE")
+                copy_and_verify(original, output)
+                snapshot_custody(ledger / "continuity.sqlite")
+                snapshot_custody(source.with_name("restricted.sqlite"))
+        else:
+            copy_and_verify(original, output)
     os.link(partial, "platform.sqlite")
 finally:
     partial.unlink()

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -246,6 +246,31 @@ try {
   assert.ok(!existsSync(dir + '/state/sending'));
   await stop(children.at(-1));
   assert.ok(!existsSync(dir + '/writer/qualification.sqlite'));
+  for (const [folder, name] of [
+    ['ledger', 'continuity'],
+    ['state', 'restricted'],
+    ['state', 'platform'],
+  ]) {
+    const copy = new DatabaseSync(dir + '/' + folder + '/' + name + '.sqlite');
+    copy.prepare('VACUUM INTO ?').run(dir + '/private/' + name + '.sqlite');
+    copy.close();
+  }
+  const validate = () =>
+    spawnSync(process.execPath, [root + '/validate.mjs'], {
+      cwd: dir + '/private',
+      env: { CREDENTIALS_DIRECTORY: dir + '/private', UF_DISPOSABLE: '1' },
+      encoding: 'utf8',
+    });
+  const result = validate();
+  assert.equal(result.status, 0, result.stderr);
+  const wrong = new DatabaseSync(dir + '/private/continuity.sqlite');
+  wrong.exec('UPDATE anchor SET revision=revision+1');
+  wrong.close();
+  assert.notEqual(validate().status, 0);
+  rmSync(dir + '/private/continuity.sqlite');
+  rmSync(dir + '/private/restricted.sqlite');
+  await start('writer', true);
+  await stop(children.at(-1));
   writeFileSync(settingsPath, pilot);
   const future = new DatabaseSync(dir + '/state/platform.sqlite');
   future.exec("INSERT INTO schema_migrations VALUES (999,'next-version','2030-01-01','invalid')");

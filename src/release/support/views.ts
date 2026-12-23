@@ -33,7 +33,7 @@ function names(c: Context) {
     open: tr('Open', 'Açık'),
     assigned: tr('Assigned', 'Atandı'),
     waiting: tr('Waiting for customer', 'Müşteri yanıtı bekleniyor'),
-    investigating: tr('Waiting for platform', 'Platform yanıtı bekleniyor'),
+    investigating: tr('Investigating', 'İnceleniyor'),
     resolved: tr('Resolved', 'Çözüldü'),
     closed: tr('Closed', 'Kapalı'),
     overdue: tr('Overdue', 'Gecikmiş'),
@@ -324,14 +324,23 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
   if (staff) assigned(store, r, user);
   const tr = t(c),
     labels = names(c);
-  const after = !staff && draft?.get('action') === 'reply'
-    ? Math.max(0, r.publicVersion - 25)
-    : Number(c.req.query('after') ?? 0);
+  const after =
+    !staff && draft?.get('action') === 'reply'
+      ? Math.max(0, r.publicVersion - 25)
+      : Number(c.req.query('after') ?? (staff ? 0 : (c.req.query('exportAfter') ?? 0)));
   check(Number.isSafeInteger(after) && after >= 0);
   const rows = transcript(store, r, user, after);
   const next =
     rows.length > 25
-      ? link(c, '/support?id=' + id + '&after=' + rows[24]!.ordinal, tr('More messages', 'Diğer mesajlar'))
+      ? link(
+          c,
+          '/support?id=' +
+            id +
+            '&after=' +
+            rows[24]!.ordinal +
+            (staff ? '' : '&exportAfter=' + Math.floor(rows[24]!.ordinal / transcriptLimit) * transcriptLimit),
+          tr('More messages', 'Diğer mesajlar')
+        )
       : '';
   const finished = r.state === 'closed' || r.state === 'resolved';
   const guidance = {
