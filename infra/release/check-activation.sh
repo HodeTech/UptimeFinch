@@ -52,7 +52,7 @@ with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", retu
         runpy.run_path("/fixture/provision.py")
         config = json.loads(target.read_text())
         assert config["profile"] == "shared-cx33" and config["operations"] and "mailKey" not in config
-        target.unlink()
+        target.rename(target.with_name("shared.json"))
     runpy.run_path("/fixture/provision.py")
     assert target.stat().st_mode & 0o777 == 0o600
     assert len(json.loads(target.read_text())["staff"][0]["factor"]) == 32
@@ -129,6 +129,29 @@ chown 1201:1301 /var/lib/uf-journal
 chmod 0750 /var/lib/uf-journal
 reject_directory
 chmod 0700 /var/lib/uf-journal
+if [[ ${1:-} == shared ]]; then
+  # Mixed profiles must fail before pinning a package at this revision.
+  if send; then exit 1; fi
+  [[ ! -e /opt/uptimefinch/releases/$sha && ! -e /tmp/services ]]
+  mv /etc/uptimefinch/{shared,production}.json
+  install -d -m 0700 -o 1201 -g 1301 /var/lib/uf-customer-ledger
+  if send; then exit 1; fi
+  touch "$control/initialize-customer-ledger"
+  mkdir /var/lib/uf-public
+  touch /var/lib/uf-public/unrelated
+  if send; then exit 1; fi
+  [[ ! -e /tmp/services && -f /var/lib/uf-public/unrelated ]]
+  rm /var/lib/uf-public/unrelated
+  send
+  [[ -f $control/hold && -s $control/deploying && -f /opt/uptimefinch/current/PROFILE ]]
+  echo 'Held profile selection and empty shared startup passed.'
+  exit 0
+fi
+mv /etc/uptimefinch/{production,pilot}.json
+mv /etc/uptimefinch/{shared,production}.json
+if send; then exit 1; fi
+[[ ! -e /opt/uptimefinch/releases/$sha && ! -e /tmp/services ]]
+mv /etc/uptimefinch/{pilot,production}.json
 touch /tmp/fail
 if send; then echo 'First failure accepted' >&2; exit 1; fi
 [[ -f $control/hold && -f $control/initialize && ! -e $control/enrolled && ! -L /opt/uptimefinch/current ]]

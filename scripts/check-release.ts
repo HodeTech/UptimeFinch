@@ -216,6 +216,11 @@ try {
     await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
     for (const file of files) {
       await page.goto(origins.site + '/' + file);
+      if (width === 320) {
+        await page.locator('.menu-toggle').click();
+        assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'), 'true');
+        await page.locator('.menu-toggle').click();
+      }
       if (file === 'index.html' || file === 'tr.html') {
         const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
         const downloads = await page.evaluate<string[]>(

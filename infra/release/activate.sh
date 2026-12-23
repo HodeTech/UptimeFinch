@@ -23,7 +23,6 @@ control=/etc/uptimefinch/control
   echo 'Missing or unsafe withdrawal journal directory. Check ownership and mode before activation.' >&2
   exit 1
 }
-if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
   [[ -s /var/lib/uf-writer/platform.sqlite ]]
@@ -39,15 +38,24 @@ trap 'rm -rf "$scratch"' EXIT
 timeout 90 head -c 16777217 > "$scratch/archive.tar"
 [[ $(stat -c %s "$scratch/archive.tar") -le 16777216 ]]
 (cd "$scratch" && python3 -I "$root/archive.py" "$rev" "$digest")
-if [[ -e $dest ]]; then
-  cmp "$dest/SHA256SUMS" "$scratch/bundle/SHA256SUMS"
-  (cd "$dest" && sha256sum --check --quiet SHA256SUMS)
-else
-  chmod 755 "$scratch/bundle"
-  mv -T "$scratch/bundle" "$dest"
-fi
+for item in production.json hosts.json; do
+  [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
+done
+python3 -I - "$scratch/bundle" <<'PROFILE'
+import json, pathlib, sys
+root = pathlib.Path("/etc/uptimefinch")
+shared = (pathlib.Path(sys.argv[1]) / "PROFILE").is_file()
+settings = json.loads((root/"production.json").read_text())
+if shared:
+    if (json.loads((root/"hosts.json").read_text()) != [] or settings.get("profile") != "shared-cx33"
+            or set(settings) != {"profile", "operations", "staff", "from", "secret"} or settings["operations"] is not True):
+        raise SystemExit("Expected held shared configuration without customer routes")
+elif "profile" in settings:
+    raise SystemExit("Unexpected profile for pilot release")
+PROFILE
+if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
 # A shared installation may never import the private pilot or an old public directory.
-if [[ -f $dest/PROFILE ]]; then
+if [[ -f $scratch/bundle/PROFILE ]]; then
   [[ -f $hold && ( -z $prior || -f $prior/PROFILE ) ]]
   [[ -d /var/lib/uf-customer-ledger && ! -L /var/lib/uf-customer-ledger &&
     $(stat -c '%U:%G:%a' /var/lib/uf-customer-ledger) == uf-writer:uf-gateway:700 ]]
@@ -61,12 +69,12 @@ if [[ -f $dest/PROFILE ]]; then
         -s /var/lib/uf-journal/revocations.sqlite ]]
     else
       for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do
-      [[ ! -L $dir ]]
-      if [[ -e $dir ]]; then
-        [[ -d $dir ]]
-        first=$(find "$dir" -mindepth 1 -print -quit)
-        [[ -z $first ]] || { echo 'Shared initialization requires empty state. Preserve and reconcile existing records.' >&2; exit 1; }
-      fi
+        [[ ! -L $dir ]]
+        if [[ -e $dir ]]; then
+          [[ -d $dir ]]
+          first=$(find "$dir" -mindepth 1 -print -quit)
+          [[ -z $first ]] || { echo 'Shared initialization requires empty state. Preserve and reconcile existing records.' >&2; exit 1; }
+        fi
       done
     fi
   fi
@@ -76,22 +84,20 @@ elif [[ -n $prior && -f $prior/PROFILE ]]; then
 fi
 # Never start an irreversible journal upgrade with an incompatible fallback.
 # Initial adoption from a reader/writer-only release has no previous journal.
-if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$dest/JOURNAL"; then
+if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$scratch/bundle/JOURNAL"; then
   echo 'Incompatible withdrawal journal. Keep the prior service running and prepare a compatible transition.' >&2
   exit 1
-fi
-for item in production.json hosts.json; do
-  [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
-done
-if [[ -f $dest/PROFILE ]]; then
-  python3 -I -c 'import json, pathlib
-root = pathlib.Path("/etc/uptimefinch")
-if json.loads((root/"hosts.json").read_text()) != [] or json.loads((root/"production.json").read_text()).get("profile") != "shared-cx33":
-    raise SystemExit("Expected held shared configuration without customer routes")'
 fi
 python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
 cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
 caddy adapt --config /etc/caddy/Caddyfile --validate | python3 -I "$root/check-admin.py"
+if [[ -e $dest ]]; then
+  cmp "$dest/SHA256SUMS" "$scratch/bundle/SHA256SUMS"
+  (cd "$dest" && sha256sum --check --quiet SHA256SUMS)
+else
+  chmod 755 "$scratch/bundle"
+  mv -T "$scratch/bundle" "$dest"
+fi
 switch_release() {
   local release=$1
   ln -sfn "$release" "$scratch/link"

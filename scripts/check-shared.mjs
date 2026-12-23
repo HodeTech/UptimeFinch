@@ -120,6 +120,7 @@ try {
       const response = await get(portal, host, '/signin?lang=' + lang);
       assert.equal(response.status, 200);
       assert.match(response.text, message);
+      assert.match(response.text, /data-access="held"/u);
       assert.doesNotMatch(response.text, /<input|<form|example\.test/iu);
       assert.match(response.headers['content-security-policy'], /default-src/u);
     }
@@ -129,10 +130,17 @@ try {
   assert.equal((await get(portal, 'uptimefinch.com', '/contact', true)).status, 503);
   assert.equal((await get(portal, 'management.uptimefinch.com', '/v1/pages/unknown')).status, 503);
   assert.match((await get('writer/monitor', 'localhost', '/metrics')).text, /uptimefinch_writes_paused 1/u);
+  const metrics = (await get('writer/monitor', 'localhost', '/metrics')).text;
+  assert.match(metrics, /uptimefinch_last_error_seconds 0\n/u);
+  assert.match(metrics, /uptimefinch_shared_hold 1/u);
+  assert.match(metrics, /_duration_seconds_bucket\{operation="[^"]+",le="0.2"\}/u);
   assert.equal(existsSync(dir + '/writer/qualification.sqlite'), false);
   await stop(writer);
   assert.equal((await get('reader/public', 'status.example.com', '/')).status, 404);
   assert.equal((await get('withdrawal/monitor', 'localhost', '/ready')).status, 200);
+  // Validate an isolated checkpoint. Opening a WAL database for inspection can create sidecars.
+  mkdirSync(dir + '/copy', { mode: 0o700 });
+  copyFileSync(dir + '/state/platform.sqlite', dir + '/copy/platform.sqlite');
   const db = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
   for (const table of ['principals', 'challenges', 'contacts', 'letters', 'pages', 'finance_entry'])
     assert.equal(db.prepare('SELECT count(*) AS n FROM ' + table).get().n, 0, table);
@@ -141,10 +149,16 @@ try {
     copyFileSync(dir + '/' + file, dir + '/private/' + file.split('/')[1]);
   const result = spawnSync(process.execPath, ['/bundle/validate.mjs'], {
     env: env('writer'),
-    cwd: dir + '/state',
+    cwd: dir + '/copy',
     stdio: 'inherit',
   });
   assert.equal(result.status, 0);
+  writeFileSync(dir + '/private/hosts.json', '["status.example.com"]');
+  assert.equal(
+    spawnSync(process.execPath, ['/bundle/validate.mjs'], { env: env('writer'), cwd: dir + '/copy' }).status,
+    1
+  );
+  writeFileSync(dir + '/private/hosts.json', '[]');
   rmSync(dir + '/control/hold');
   rejectStartup();
   writeFileSync(dir + '/control/hold', '');

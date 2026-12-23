@@ -284,6 +284,9 @@ const sample = () =>
     worker_failures_total: failures,
     subscriber_registry_hold: Number(!registryHealthy() || (!!subscribers && !available(store))),
     writes_paused: Number(store.onHold()),
+    shared_hold: Number(
+      maintenance && lstatSync(process.env.UF_CONTROL + '/hold', { throwIfNoEntry: false })?.isFile()
+    ),
   });
 sample();
 setInterval(sample, 15000).unref();

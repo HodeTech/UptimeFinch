@@ -42,7 +42,7 @@ import { overview, workspaces } from './workspaces.ts';
 import { billingRoutes } from './commerce/routes.ts';
 import { promotions } from './promotions.ts';
 import { diagnostics } from './diagnostics.ts';
-import type { Telemetry } from './telemetry.ts';
+import { effect, type Telemetry } from './telemetry.ts';
 import { help } from './help.ts';
 
 declare module 'hono' {
@@ -105,6 +105,7 @@ function accessHold(app: Hono, surface: Surface) {
     const entry =
       c.req.method !== 'POST' && surface !== 'site' && ['/', '/signin', '/signup', '/recover'].includes(c.req.path);
     if (!entry) {
+      effect('access_held');
       c.header('Retry-After', '3600');
       if (c.req.path.startsWith('/v1/'))
         return c.json({ error: 'unavailable', reference: 'ref-' + crypto.randomUUID() }, 503);
@@ -116,7 +117,7 @@ function accessHold(app: Hono, surface: Surface) {
           ? tr('Workspace access', 'Çalışma alanı erişimi')
           : tr('Contact requests', 'İletişim talepleri');
     const content =
-      '<p>' +
+      '<p data-access="held">' +
       tr(
         'Sign-in and new requests are paused. No information has been saved. For urgent help, use your agreed support channel.',
         'Giriş ve yeni talepler duraklatıldı. Bilgileriniz kaydedilmedi. Acil yardım için kuruluşunuzun destek kanalını kullanın.'

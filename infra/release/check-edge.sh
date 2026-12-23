@@ -87,7 +87,7 @@ grep -qxF 'ProtectProc=invisible' "$unit"
 grep -qxF 'RestrictAddressFamilies=AF_UNIX' "$unit"
 grep -qxF 'ReadWritePaths=/var/lib/uf-journal' "$unit"
 [[ $(grep '^LoadCredential=' "$unit") == LoadCredential=hosts.json:/etc/uptimefinch/hosts.json ]]
-for path in /var/lib/uf-{writer,public,checkpoint,backup} /run/uf-{writer,subscriber} /var/backups/uptimefinch; do
+for path in /var/lib/uf-{writer,public,checkpoint,backup,customer-ledger} /run/uf-{writer,subscriber} /var/backups/uptimefinch; do
   grep -Eq "^InaccessiblePaths=.*-$path( |$)" "$unit"
 done
 sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --permission
@@ -97,7 +97,7 @@ sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 for (const f of ['/run/uf-test-credentials/production.json','/var/lib/uf-writer/platform.sqlite',
-                 '/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
+                 '/var/lib/uf-customer-ledger/continuity.sqlite','/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
   assert.throws(() => readFileSync(f), {code:'ERR_ACCESS_DENIED'});
 }
 DENIED

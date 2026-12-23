@@ -7,6 +7,10 @@ on:
         description: Full 40-character SHA of the reviewed development merge on Master
         required: true
         type: string
+      shared_cx33:
+        description: Select the empty, held shared CX33 profile
+        type: boolean
+        default: false
   pull_request:
     branches: [Master]
   push:
@@ -92,12 +96,19 @@ jobs:
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
       - name: Build, verify and seal the production archive
         id: bundle
+        env:
+          SHARED: ${{ inputs.shared_cx33 }}
         run: |
           set -euo pipefail
           npm run check:shared
           npm run build:production
           bash infra/release/verify.sh
-          echo "name=release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          profile=pilot
+          if [[ "$SHARED" == true ]]; then
+            profile=shared-cx33
+            cp artifacts/shared.tar artifacts/production.tar
+          fi
+          echo "name=release-$profile-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "digest=$(sha256sum artifacts/production.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/Master'
@@ -146,6 +157,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/Master" --jq .object.sha)" == "$GITHUB_SHA" ]]
       - name: Send approved package using pinned server identity
         env:
+          SHARED: ${{ inputs.shared_cx33 }}
           DEPLOY_HOST: ${{ vars.PRODUCTION_DEPLOY_HOST }}
           DEPLOY_PORT: ${{ vars.PRODUCTION_DEPLOY_PORT }}
           KNOWN_HOSTS: ${{ vars.PRODUCTION_KNOWN_HOSTS }}
@@ -174,6 +186,9 @@ jobs:
               grep -Eiq "^X-UptimeFinch-Revision: ${GITHUB_SHA}[[:space:]]*$" "$dir/headers"
               if [[ $path == subscribe.* ]]; then
                 grep -q 'fieldset' "$dir/page"
+              elif [[ "$SHARED" == true ]]; then
+                grep -Fq 'data-access="held"' "$dir/page"
+                if grep -q '<form' "$dir/page"; then exit 1; fi
               else
                 grep -q '/access?' "$dir/page"
               fi

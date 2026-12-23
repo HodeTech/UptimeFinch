@@ -94,7 +94,7 @@ function header(t, tr, page,selected) {
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
       ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
-      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${t('Get in touch','İletişim')}</a>
+      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${shared ? t('Support','Destek') : t('Get in touch','İletişim')}</a>
     </nav>
     <div class="actions">
       <details class="language">
@@ -103,7 +103,7 @@ function header(t, tr, page,selected) {
           ${[false, true].map((turkish) => `<a hreflang="${turkish?'tr':'en'}" lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
-      ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
+      ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${shared ? t('Access','Erişim') : t('Sign in','Giriş yap')}</a>` :
         `<a class="button compact" href="${urls.contact}"${contactCurrent}>${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
@@ -204,7 +204,7 @@ function render(tr, page,selected) {
       t('Compare plans for your services and team.', 'Hizmetlerinize ve ekibinize uygun paketi bulun.')],
     faq: [t('Frequently asked questions','Sık sorulan sorular'),
       t('Find answers about setup, service status, notifications and pricing.', 'Kurulum, hizmet durumu, bildirimler ve fiyatlarla ilgili yanıtları bulun.')],
-    contact: [t('Contact','İletişim'),
+    contact: shared ? [t('Access and support','Erişim ve destek'), t('Applications and contact requests are paused.', 'Başvuru ve iletişim talepleri duraklatıldı.')] : [t('Contact','İletişim'),
       t('Contact HodeTech about UptimeFinch plans, pilots and migration.', 'UptimeFinch paketleri, pilot kullanım ve geçiş için HodeTech ekibine ulaşın.')],
     brand: [t('Brand kit','Marka kiti'),
       t('Download the UptimeFinch logo and explore the visual identity.', 'UptimeFinch logosunu indirin ve görsel kimliği inceleyin.')],
@@ -244,7 +244,7 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
       <a href="${urls.why}">${t('Why UptimeFinch?', 'Neden UptimeFinch?')}</a>
       <a href="${urls.pricing}">${t('Pricing', 'Fiyatlar')}</a>
       <a href="${urls.faq}">${t('FAQ', 'SSS')}</a>
-      <a href="${urls.contact}">${t('Contact','İletişim')}</a>
+      <a href="${urls.contact}">${shared ? t('Support','Destek') : t('Contact','İletişim')}</a>
       <a href="${urls.brand}">${t('Brand kit','Marka kiti')}</a>
     </nav>
   </div></footer>

@@ -56,11 +56,11 @@ docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /va
   -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
   -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
   -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /check.sh
+fi
 docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
   --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
-  -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
-  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh
-fi
+  -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/$package.tar:/package.tar:ro" \
+  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh "$package"
 final=$(shasum -a 256 "artifacts/$package.tar" | cut -d' ' -f1)
 state=$(git status --porcelain --untracked-files=all)
 [[ "$final" == "$digest" && "$revision" == "$(git rev-parse HEAD)" && -z "$state" ]]

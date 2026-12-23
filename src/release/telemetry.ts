@@ -80,7 +80,7 @@ function routeLabel(path: string) {
   if (paths.has(path)) return path.slice(1).replace('/', '_') || 'home';
   return path.startsWith('/ui/') ? 'asset' : 'other';
 }
-const buckets = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, Infinity];
+const buckets = [0.01, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, Infinity];
 type Row = { count: number; total: number; hits: number[]; errors: number; rejections: number };
 export class Telemetry {
   private readonly rows = new Map<string, Row>();
@@ -125,7 +125,12 @@ export class Telemetry {
     });
     const error =
       typeof status === 'number'
-        ? status >= 500 && !name.endsWith('_paused_write')
+        ? status >= 500 &&
+          !(
+            status === 503 &&
+            !trace.failure &&
+            (name.endsWith('_paused_write') || trace.effects.includes('access_held'))
+          )
         : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
     if (error) {
       row.errors++;

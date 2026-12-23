@@ -74,7 +74,7 @@ export function faq(t, urls) {
 export function faqPage(t, urls, sections = questions(t, urls.local, urls.release)) {
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
-      urls.release ? t('Invite-only access · Find answers about setup, publishing and plans.', 'Davetle katılım · Kurulum, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore the demo and the proposed plans for monitoring and notifications.', 'Demoyu ve izleme ile bildirimler için önerilen özellikleri inceleyin.'))}
+      urls.shared ? t('Applications are paused. Find answers about setup, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, yayın ve paketlerle ilgili sorularınızı arayın.') : urls.release ? t('Invite-only access · Find answers about setup, publishing and plans.', 'Davetle katılım · Kurulum, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore the demo and the proposed plans for monitoring and notifications.', 'Demoyu ve izleme ile bildirimler için önerilen özellikleri inceleyin.'))}
     <div class="wrap inset answers">
       <div class="lookup js">
         <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>

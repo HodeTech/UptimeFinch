@@ -112,4 +112,3 @@ if (demo) {
     enablePreview(demo);
   }
 }
-root.classList.add('ready');

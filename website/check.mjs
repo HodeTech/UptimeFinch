@@ -198,7 +198,7 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
     const page = new URL(file + '.html', root);
     const html = readFileSync(page,'utf8');
     assert.match(html, /noindex/);
-    assert.doesNotMatch(html, /#demo|data-kind=|\/signup|<form|\.example\.|mailto:|preview\.js/i);
+    assert.doesNotMatch(html, /10:40 UTC|Invite-only access|Davetle katılım|#demo|data-kind=|\/signup|<form|\.example\.|mailto:|preview\.js/i);
     for (const [,path] of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
       const target = new URL(path, page);
       if (target.origin === 'https://management.uptimefinch.com' && target.pathname === '/signin') continue;

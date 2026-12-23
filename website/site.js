@@ -63,3 +63,4 @@ document.querySelectorAll('[data-copy]').forEach(button => {
     timeout = setTimeout(() => { message.textContent = ''; }, 4000);
   });
 });
+root.classList.add('ready');

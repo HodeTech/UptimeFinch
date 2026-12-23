@@ -785,7 +785,7 @@ export function page(
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
   const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
-  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
+  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${import.meta.sharedCX33 ? translate('Privacy', 'Gizlilik') : translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
   const mainContent = `<main id="main" tabindex="-1">${contentHtml}</main>`;
   return head + (nav ? `<div class="desk">${nav}${mainContent}</div>` : mainContent) + policy + '</body></html>';

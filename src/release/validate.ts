@@ -43,6 +43,10 @@ const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 1
   mailKey: string;
 };
 productionSettings(config);
+if (config.profile === 'shared-cx33') {
+  const approved = parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10);
+  check(Array.isArray(approved) && approved.length === 0);
+}
 if (config.monitoring)
   validateMonitoringSettings(
     config,
@@ -147,7 +151,9 @@ try {
   validateEditorial(db);
   validateCalendar(db);
   validateLocales(db);
-  check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', config.profile ?? 'release')));
+  check(
+    db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', config.profile ?? 'release'))
+  );
   check(
     db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get()
