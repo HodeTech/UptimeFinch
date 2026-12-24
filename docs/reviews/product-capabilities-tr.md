@@ -6,7 +6,9 @@
 
 [Yerel doğrulama](../evidence/service-monitoring.md) · [İşletim rehberi](../runbooks/service-monitoring.md)
 
-- Yönetim Paneli → İzleme altında hizmeti, onaylı HTTP veya HTTPS hedefini ya da trafik kaynağını seçin. İki bölgeden erişim, son başarılı kontrollerin yanıt süreleri ve HTTPS sertifikasının bitiş tarihi özel panelde görünür. Bitişe 14 gün kaldığında yenileme uyarısı çıkar.
+- Hesap doğrulamasından sonra hizmet başvurusunda veya davetli kurulumun son adımında her hizmet için yöntem seçebilirsiniz. Elle başlayabilir, sağlık kontrolü adresi ve beklenen yanıtı girebilir ya da trafik serisini ve bölgesini belirtebilirsiniz. Gerçek trafik sayıları için ürünün dakika bazında toplu veri göndermesi gerekir.
+- Yönetim Paneli → İzleme → Bağlantılar üzerinden talebi düzenleyebilir veya geri çekebilirsiniz. Yetkili inceleyici düzeltme isteyebilir. Adres girmek kontrol başlatmaz. Hedefin doğrulanması, test ve bağımsız onay gerekir. Mevcut bağlantı yeni ayarlar etkinleşene kadar çalışmaya devam eder.
+- Veri gelişiyle hizmet sağlığı ayrı gösterilir. Başarısız bir kontrol de veri sağlar. İki bölgeden erişim, son başarılı kontrollerin yanıt süreleri ve HTTPS sertifikasının bitiş tarihi özel panelde görünür. Bitişe 14 gün kaldığında yenileme uyarısı çıkar.
 - Bugün, 7, 30 ve 90 günlük görünümler erişilebilirlik, veri kapsamı, kesinti, kısmi aksama ve ölçülemeyen süreyi ayırır. Trafik kaynağında başarılı ve hatalı istekler ile veri bütünlüğünü görebilirsiniz. Bir üründe hem giriş noktasını hem işlemleri takip etmek için iki ayrı hizmet tanımlayın.
 - İlk başarısız dakikada kısmi aksama, art arda iki kesintide kesinti, ardından üç sağlıklı dakikada iyileşme gösterilir. Ölçüm yapılamayan süre bilinmiyor olarak görünür. Editoryal duyuru ve müşteri bildirimi kendiliğinden gönderilmez.
 - Ziyaretçiler hizmet durumunu ve geçmişi görür. Günlük yüzdeler, ayrıca onaylanmış hizmetlerde yeterli veri varsa görünür. Ham trafik sayıları ve sertifika ayrıntıları özeldir.

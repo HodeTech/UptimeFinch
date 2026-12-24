@@ -62,6 +62,7 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   target.page = 'another';
   target.expires = store.now;
   app.wizard.tr0 = 'ğ'.repeat(240);
+  Object.assign(app.wizard, { kind0: 'check', url0: 'https://api.alpha.example.com/ready', marker0: 'ok' });
   await app.apply();
   const { verify, first, second } = await reviewers(env, app);
   assert.equal((await second.post('/applications', await verify())).status, 303);
@@ -128,6 +129,10 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   assert.equal(db.all('SELECT 1 FROM host_claim').length, 1);
   assert.equal(db.get<{ component: string }>('SELECT component FROM opening_service')!.component, 'main');
   assert.equal(db.get('SELECT 1 FROM source_registration'), undefined);
+  const connections = await (await user.get('/sources?id=' + id + '&lang=tr')).text();
+  assert.ok(connections.includes(app.wizard.tr0));
+  assert.ok(connections.includes(app.wizard.url0));
+  assert.match(connections, /Operasyon ekibinin doğrulaması bekleniyor/u);
   assert.ok(db.get<{ labels: string }>('SELECT labels FROM page_locale')!.labels.includes(app.wizard.tr0));
   validateLocales(db.raw);
   validateTeam(db.raw);
@@ -141,6 +146,7 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   assert.equal((await user.get('/updates?id=' + id)).status, 403);
   env.advance(60000);
   const publisher = await signIn('management', 'deputy@example.test', '', deputy.key);
+  assert.equal((await publisher.get('/sources?id=' + id)).status, 403);
   for (const url of ['/page?id=' + id, '/updates?new=incident&id=' + id]) {
     const response = await publisher.get(url + '&lang=tr');
     assert.equal(response.status, 200);

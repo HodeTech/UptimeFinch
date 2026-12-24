@@ -38,7 +38,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests")]
     if mapping and len(migrations) >= 12:
         raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
@@ -69,6 +69,8 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 19:
+        required.add("monitor_request")
     if len(migrations) >= 18:
         required.update({"finance_authority", "commercial_restore", "commercial_baseline"})
     if len(migrations) >= 17:

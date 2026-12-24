@@ -583,3 +583,44 @@ test('A renamed application cannot claim a consumed product lineage, shared host
   assert.equal((await other.user.get(path + '/workspace?id=' + firstApp.id)).status, 403);
   assert.equal(store.db.all('SELECT 1 FROM admission_workspace').length, 1);
 });
+
+test('Guided HTTP and traffic requests follow service keys through review, editing and save', async (t) => {
+  const env = release(t, true);
+  const { raw, data, wizard, save, get, id, user } = await fixture(env);
+  const url0 = 'http://api.alpha.example.com/health';
+  const preview = {
+    ...data(),
+    ...wizard,
+    action: 'preview',
+    kind0: 'check',
+    url0,
+    marker0: 'ok',
+    en1: 'Web',
+    tr1: 'Site',
+    kind1: 'counter',
+    series1: 'frontend',
+    region1: 'a',
+  };
+  const invalid = await raw({ ...preview, url0: url0 + '?secret=never-echo' });
+  assert.equal(invalid.status, 422);
+  assert.doesNotMatch(await invalid.text(), /never-echo/u);
+  const response = await raw(preview);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const candidate = hidden(html, 'candidate'),
+    digest = hidden(html, 'digest');
+  const review = await raw({ ...data(), action: 'revise', candidate, digest });
+  assert.equal(review.status, 200);
+  const edit = await review.text();
+  assert.ok(edit.includes(url0));
+  assert.match(edit, /value="frontend"/u);
+  await save(html);
+  const saved = JSON.parse(get().candidate) as Candidate;
+  assert.deepEqual(saved.requests, [
+    { key: 'main', preference: { kind: 'probe', url: url0, marker: 'ok' } },
+    { key: 'service-2', preference: { kind: 'traffic', series: 'frontend', region: 'a' } },
+  ]);
+  assert.ok(saved.manifest.components.every((c) => c.source.kind === 'manual'));
+  assert.ok((await (await user.get('/applications?id=' + id)).text()).includes(url0));
+  validateAdmissions(env.store.db.raw, env.store.config.secret);
+});

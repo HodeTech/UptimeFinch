@@ -25,6 +25,28 @@ async function deliver(channel: Channel, body: { id: string }, until?: number) {
   return receipt.state;
 }
 
+// During a recheck the same sample can serve two independent purposes.
+// A stale job must never swallow an active receipt, or make an exporter
+// retry an already acknowledged bucket.
+async function report(
+  channel: Channel,
+  diagnostic: object | undefined,
+  observation?: { id: string },
+  until?: number
+) {
+  const verify = async () => {
+    if (!diagnostic) return 'inactive';
+    const reply = await channel.submit('/v1/checks', diagnostic);
+    if (reply.received !== true) throw new Error('Unacknowledged diagnostic');
+    return 'diagnostic';
+  };
+  if (!observation) return verify();
+  if (!diagnostic) return deliver(channel, observation, until);
+  const [receipt] = await Promise.allSettled([deliver(channel, observation, until), verify()]);
+  if (receipt.status === 'rejected') throw receipt.reason;
+  return receipt.value;
+}
+
 export async function collect(
   target: TargetPolicy,
   region: Region,
@@ -56,15 +78,11 @@ export async function collect(
   )
     return 'missed';
   const sample = await check(target, address);
-  if (typeof auth.job === 'string') {
-    await channel.submit('/v1/checks', {
-      ...scope,
-      job: auth.job,
-      passed: sample.result === 'pass',
-      duration: sample.durationMs,
-    });
-  }
-  if (auth.enabled !== true) return 'diagnostic';
+  const diagnostic =
+    typeof auth.job === 'string'
+      ? { ...scope, job: auth.job, passed: sample.result === 'pass', duration: sample.durationMs }
+      : undefined;
+  if (auth.enabled !== true) return report(channel, diagnostic);
   const event = new LocalRunner({
     producer: channel.producer,
     region,
@@ -79,7 +97,7 @@ export async function collect(
     durationMs: sample.durationMs,
   });
   if (!event) return 'missed';
-  return deliver(channel, event, sample.until);
+  return report(channel, diagnostic, event, sample.until);
 }
 
 // One application-owned counter per series and UTC minute. Count each terminal
@@ -150,8 +168,9 @@ export async function exportTraffic(target: TargetPolicy, body: unknown, channel
     throw new Error('Invalid export scope or time');
   const scope = { target: fingerprint(target), region: e.region };
   const auth = await channel.submit('/v1/checks', scope);
-  if (typeof auth.job === 'string' && e.complete && now - e.observedAt <= 60000)
-    await channel.submit('/v1/checks', { ...scope, job: auth.job, passed: true, duration: 0 });
-  if (auth.enabled !== true) return typeof auth.job === 'string' ? 'diagnostic' : 'inactive';
-  return deliver(channel, body as { id: string });
+  const diagnostic =
+    typeof auth.job === 'string' && e.complete && now - e.observedAt <= 60000
+      ? { ...scope, job: auth.job, passed: true, duration: 0 }
+      : undefined;
+  return report(channel, diagnostic, auth.enabled === true ? (body as { id: string }) : undefined);
 }

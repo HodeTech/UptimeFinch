@@ -482,8 +482,17 @@ try {
       await page.locator('#contents:valid').waitFor();
       assert.deepEqual(JSON.parse(await page.inputValue('#contents')), JSON.parse(json));
       await submit('/setup', 'import');
+      await page.locator('#setup-review details summary').click();
+      await page.selectOption('#setup-review [name=kind0]', 'check');
+      const endpoint = 'https://api.example.com/health';
+      await page.fill('#setup-review [name=url0]', endpoint);
       for (const target of ['en', 'tr']) {
-        await submit('/setup?lang=' + target, 'import');
+        await Promise.all([
+          page.waitForNavigation(),
+          page.locator('button[form="setup-review"][formaction="/setup?lang=' + target + '"]').click(),
+        ]);
+        await submitted();
+        assert.equal(await page.inputValue('main [name=url0]'), endpoint);
         assert.equal(await page.getAttribute('html', 'lang'), target);
         assert.deepEqual(JSON.parse(await page.locator('main [name=document]').inputValue()), JSON.parse(json));
       }

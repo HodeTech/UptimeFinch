@@ -65,7 +65,9 @@ test('Field checks need a matching assignment and keep TLS metadata private', as
   assert.match(screen, /TLS sertifikası bitişi/u);
   assert.match(screen, /Yenilemeyi kontrol edin/u);
   assert.match(screen, /p95 185 ms/u);
-  assert.doesNotMatch(screen, /gateway\.example\.com/u);
+  assert.match(screen, /Veri alınıyor/u);
+  assert.ok(screen.includes(ready.url));
+  assert.ok(!JSON.stringify(projection(store, p.page, p.binding, ['en', 'tr'], 'team')).includes(ready.url));
   assert.ok(!JSON.stringify(projection(store, p.page, p.binding, ['en', 'tr'], 'team')).includes('certificate'));
   advance(minute);
   await assert.rejects(
@@ -337,4 +339,70 @@ test('Two regions move from failed checks through a missing minute to a verified
   assert.match(screen, /83\.333%/u);
   assert.equal(count('notices'), 0);
   assert.equal(count('delivery_intent'), 0);
+});
+
+test('A rejected diagnostic does not discard an active probe or a closed traffic bucket', async (t) => {
+  const { store, settings, west, count } = await intakeFixture(t);
+  settings.mode = 'external';
+  const actual = local(store, west);
+  const channel: Channel = {
+    producer: actual.producer,
+    async submit(path, body, until) {
+      if ('job' in body) throw new Error('Expired job');
+      const result = await actual.submit(path, body, until);
+      return path === '/v1/checks' ? { ...result, job: 'expired' } : result;
+    },
+  };
+  assert.equal(
+    await collect(
+      settings.targets[0]!,
+      'a',
+      pin,
+      channel,
+      async () => ({ result: 'pass', durationMs: 18 }),
+      store.clock
+    ),
+    'stored'
+  );
+  assert.equal(count('observation'), 1);
+  const f = await arrangement(t);
+  f.register(traffic());
+  const target = f.store.config.monitoring!.targets[0]!;
+  const event = new TrafficMinute(target, f.start).close(true, f.start + minute);
+  const failed: Channel = {
+    producer: 'exporter',
+    async submit(path, body) {
+      if ('job' in body) throw new Error('Expired job');
+      if (path === '/v1/checks') return { job: 'expired', enabled: true };
+      return { id: event.id, state: 'stored' };
+    },
+  };
+  assert.equal(await exportTraffic(target, event, failed, f.start + minute), 'stored');
+  assert.equal(
+    await exportTraffic(
+      target,
+      { ...event, complete: false },
+      {
+        producer: 'exporter',
+        async submit() {
+          return { job: 'expired', enabled: false };
+        },
+      },
+      f.start + minute
+    ),
+    'inactive'
+  );
+});
+
+test('A missing region, a silent collector and an expired grant are different from a failed service check', async (t) => {
+  const { user, advance, send } = await intakeFixture(t);
+  const read = async () => (await user.get('/sources?id=p')).text();
+  assert.match(await read(), /Waiting for data/u);
+  advance(4000);
+  assert.equal((await send()).status, 202);
+  assert.match(await read(), /One region missing/u);
+  advance(4 * minute);
+  assert.match(await read(), /No recent data/u);
+  advance(11 * minute);
+  assert.match(await read(), /Authorization required/u);
 });

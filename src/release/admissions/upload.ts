@@ -33,7 +33,7 @@ function multipartReader(delimiter: string) {
       check(data.length - header <= headerLimit + 3, 400);
       return false;
     }
-    check(end > header && end - header <= headerLimit && parts.length < 274, 400);
+    check(end > header && end - header <= headerLimit && parts.length < 424, 400);
     cap = /; *name="manifest"/iu.test(data.toString('latin1', header, end)) ? MAX_MANIFEST_BYTES : limit;
     start = offset = end + 4;
     return true;

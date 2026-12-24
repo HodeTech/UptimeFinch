@@ -20,6 +20,7 @@ import { validateLocales } from './branding/locale-data.ts';
 import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
 import { validateArchive } from './reader-data/archive.ts';
 import { validateCases } from './monitoring/cases.ts';
+import { validateRequestStore } from './monitoring/requests.ts';
 import { validateSources } from './monitoring/sources.ts';
 import { validateIntake } from './monitoring/intake.ts';
 import { validateEvaluation } from './monitoring/evaluate.ts';
@@ -122,6 +123,7 @@ try {
   } finally {
     if (prefix) reference.close();
   }
+  if (revision >= 19) validateRequestStore(db);
   if (revision >= 15) validateCommerce(db);
   if (revision >= 16) {
     validateBook(db, revision === 16);

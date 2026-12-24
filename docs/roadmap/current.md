@@ -6,7 +6,7 @@
 
 **Phase 02 · Complete and merged.** The [monitoring and history package](../evidence/phase02-monitoring.md#scope-and-reviews) still needs live observation, named consumer acceptance and separate approval for public uptime percentages.
 
-**Service monitoring follow-up · 25 December 2026, Istanbul · local development.** [Regional collectors and the per-service dashboard](../evidence/service-monitoring.md) extend Phase 02. No live targets, sibling emitters, real customer data or public disclosure were activated. [Shared CX33](../decisions/20-shared-cx33-preparation.md) remains held. Independent networks, verified product instrumentation and operator acceptance remain open.
+**Service monitoring follow-up · 25 December 2026, Istanbul · local development.** [Regional collectors and the per-service dashboard](../evidence/service-monitoring.md) extend Phase 02. The [portal follow-up](../evidence/service-monitoring.md#portal-follow-up) connects private setup requests with owner edits, operator review and data arrival status on schema v19. No live targets, sibling emitters, real customer data or public disclosure were activated. [Shared CX33](../decisions/20-shared-cx33-preparation.md) remains held. Independent networks, verified product instrumentation and operator acceptance remain open.
 
 **Phase 03 · Complete and merged.** [Two deliveries and four reviews](../evidence/phase03-publishing.md) cover branding, language changes, report timelines, approval and scheduled maintenance. All 10 PR threads closed. The PR passed validation and its quality gate. Qualify the [journal transition](../runbooks/cx33-production.md#appearance-and-publishing-compatibility) before considering a hosted rollout.
 

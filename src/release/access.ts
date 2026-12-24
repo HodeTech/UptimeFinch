@@ -181,7 +181,7 @@ function start(
         );
   const choice = offer ?? intent;
   const selected = offer
-    ? `<p><span class="tag">${PLANS[offer].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
+    ? `<p>${tr('After verification, add services and choose manual updates, health checks or traffic monitoring.', 'Doğrulamadan sonra hizmetlerinizi ekleyip elle güncelleme, sağlık kontrolü veya trafik izleme seçebilirsiniz.')}</p><p><span class="tag">${PLANS[offer].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
     : '';
   const ticket = staff ? (retry?.fields.get('ticket') ?? c.req.query('ticket') ?? '') : '';
   const fields =

@@ -60,7 +60,8 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   if (!user.operations && has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });
   if (has('promotions') || has('revokePromotions')) routes.push({ path: '/promotions', label: tr('Promotions', 'Kampanyalar') });
   if (user.monitored && has('review')) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
-  if (user.monitored && has('operations')) routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
+  if (user.investigations && has('operations'))
+    routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
   if (has('operations') && diagnostics)
     routes.push({ path: '/diagnostics', label: tr('Service health', 'Sistem sağlığı') });
   return routes;

@@ -1,3 +1,4 @@
+import { preference, saveRequest } from './requests.ts';
 import { diagnosticResult } from './field.ts';
 import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { validateSourceMap, readSource } from '../../integrations/onboarding.ts';
@@ -171,7 +172,7 @@ export function sourceVersions(store: Store, scope: Scope) {
   );
 }
 
-function invalidateSchedule(store: Store, page: string) {
+export function invalidateSchedule(store: Store, page: string) {
   const row = store.db.get<{ host: string }>("SELECT host FROM pages WHERE id=? AND state='active'", [page]);
   if (!row) return;
   store.db.run('DELETE FROM projection_switch WHERE page=?', [page]);
@@ -249,6 +250,10 @@ function inspect(store: Store, scope: Scope, d: Draft, applying = false) {
   );
   const owner = policy?.owner ?? 'manual',
     marker = policy?.marker ?? 'manual';
+  const request = store.db.get<{ version: number }>(
+    'SELECT version FROM monitor_request WHERE page=? AND binding=? AND key=?',
+    [d.pageId, d.binding, d.serviceId]
+  );
   const stamp = store.hash(
     'source-review',
     JSON.stringify([
@@ -260,6 +265,7 @@ function inspect(store: Store, scope: Scope, d: Draft, applying = false) {
       owner,
       marker,
       policy?.expires,
+      ...(request ? [request.version] : []),
     ])
   );
   return { stamp, effective, owner, marker, counts, checks, series, previous };
@@ -436,6 +442,14 @@ function activate(store: Store, job: SourceJob, d: Draft) {
       from: effective,
       to: null,
     });
+  if (d.source.kind !== 'manual') {
+    const request = store.db.get<{ owner: string; payload: string }>(
+      'SELECT owner,payload FROM monitor_request WHERE page=? AND binding=? AND key=?',
+      [page, binding, key]
+    );
+    if (request?.payload === JSON.stringify(preference(d.source, marker)))
+      saveRequest(store, page, binding, request.owner, key);
+  }
   store.db.run("UPDATE source_draft SET state='active' WHERE id=?", [job.id]);
   store.db.run('UPDATE pages SET dirty=1,retry=0 WHERE id=?', [page]);
   store.event(job.reviewer!, 'source_activated', job.id);

@@ -15,7 +15,13 @@ Cemil ILIK requested service-level HTTP and HTTPS checks, certificate and respon
 | Public HTML | State, evidence and manual notices | Without an audited decision the same qualitative output remains. Two scoped reviewers with separate fresh codes can enable a UTC service-day policy. Replay, self-confirmation, a changed page version and expiry do not grant permission. Withdrawal invalidates the projection. |
 | Public JSON | v1 state and updates | No new fields. No change to stored M1 history or the publication command. A malformed rate fails snapshot validation. |
 
-Install compatible readers before writers. A legacy reader binary was not paired with these artifacts. Do not depend on legacy rendering of the new optional HTML data. No schema change. Preserve the current release for any store retaining an HTTP registration. [Rollback and withdrawal](../runbooks/service-monitoring.md#public-percentages-and-removal) require closing the gateway and reconciling newer decisions before recovery.
+Install compatible readers before writers. A legacy reader binary was not paired with these artifacts. Do not depend on legacy rendering of the new optional HTML data. The original collector commit required no schema change. The [portal follow-up](#portal-follow-up) requires v19. Preserve the current release for any store retaining an HTTP registration. [Rollback and withdrawal](../runbooks/service-monitoring.md#public-percentages-and-removal) require closing the gateway and reconciling newer decisions before recovery.
+
+## Portal follow-up
+
+Review of `437e51b` found that signing up and opening a page could lose the service preference, the owner could only select operator-defined targets, and reporting a failed diagnostic could suppress an active receipt. The guided application and invitation flows now keep private requests separate from dispatch and public settings. The management view uses localized labels and distinguishes data arrival from M1 state. Requests are bound to a service and a page claim. A stale edit or activation cannot override a newer request.
+
+[Application](../../tests/release-admissions.test.ts), [opening](../../tests/release-opening.test.ts), [invitation](../../tests/release-workspace.test.ts) and [source](../../tests/release-sources.test.ts) tests cover correction, ownership, role boundaries, stale forms, quotas, cancellation and activation. [Collector tests](../../tests/release-field-monitoring.test.ts) exercise independent acknowledgements, one missing region, silence and expired grants. [Migration rehearsal](../../tests/release-commerce.test.ts) interrupts and retries the populated v18 upgrade. Hosted acceptance remains open.
 
 ## Recalculation
 

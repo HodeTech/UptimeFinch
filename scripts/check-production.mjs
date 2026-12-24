@@ -285,6 +285,7 @@ try {
   const commercial = new DatabaseSync(dir + '/private/platform.sqlite', { readOnly: true });
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=17").get().name, 'commercial-followup');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=18").get().name, 'commercial-integrity');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=19").get().name, 'monitoring-requests');
   commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);

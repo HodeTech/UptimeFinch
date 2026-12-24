@@ -917,7 +917,7 @@ test('billing returns bounded form, role, continuity, session and retry response
   assert.equal(denied.headers.get('retry-after'), '900');
 });
 
-test('populated v14 through v17 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
+test('populated v14 through v18 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
   const { dir, store, issue, event, fact } = await agreement(t, 0, true);
   await issue();
   const failed = { ...fact(1, 'failed', event.amount), start: event.start + day };
@@ -1013,6 +1013,8 @@ test('populated v14 through v17 upgrades roll back, retry and preserve the origi
   upgrade(17);
   validateBook(db.raw);
   upgrade(18);
+  upgrade(19);
+  assert.equal(db.all('SELECT * FROM monitor_request').length, 0);
   for (const validate of [validateCommerce, validateBook, validateTerms, validateCosts]) validate(db.raw);
   assert.equal(db.get<{ totals: string }>('SELECT totals FROM finance_entry')?.totals, JSON.stringify(totals));
   assert.throws(() => db.run("INSERT INTO commercial_baseline VALUES('quote','new')"), /Closed baseline/);

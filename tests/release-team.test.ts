@@ -362,8 +362,8 @@ function privateLaunch(t: TestContext) {
   store.config.hosts = [draft.host];
   store.config.prove = async (_domain, host, proof) => host === draft.host && proof === 'proof';
   db.run(
-    `INSERT INTO admission_application(id,owner,origin,locale,plan,offer,state,version,candidate,updated,proof)
-    VALUES('trial','owner','self','en','launch','pilot','ready',1,?,?,'proof')`,
+    `INSERT INTO admission_application(id,owner,origin,locale,plan,offer,state,version,candidate,updated,proof,digest)
+    VALUES('trial','owner','self','en','launch','pilot','ready',1,?,?,'proof','digest')`,
     [JSON.stringify(draft), store.now]
   );
   db.run(`INSERT INTO admission_workspace VALUES('trial','trial','owner',?,'org',?,?,?,?,?,'receipt',?,'proof')`, [

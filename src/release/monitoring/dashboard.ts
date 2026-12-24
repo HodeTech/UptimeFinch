@@ -8,7 +8,6 @@ import { day, lang, link, minute, t, type Store } from '../core.ts';
 import { copy } from '../reader-data/history-copy.ts';
 import { certificate } from './field.ts';
 import { dailyHistory, dependencyDeadlines, liveDisplay, type Daily } from './history.ts';
-import { registrations } from './sources-policy.ts';
 import type { Registration } from './types.ts';
 
 type Tr = ReturnType<typeof t>;
@@ -21,13 +20,13 @@ function sum(rows: Daily[]) {
   for (const row of rows) for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += row[k];
   return { ...totals, ...computePeriodMetrics(totals) };
 }
-function readings(store: Store, page: string, binding: number, now: number) {
+export function readings(store: Store, page: string, binding: number, now: number) {
   // One bounded, indexed read per page. Select the last correction before
   // calculating latencies. Keep runner failures out of response-time samples.
   const result = new Map<string, ValidatedObservationV1[]>();
   const slot = Math.floor(now / minute) * minute;
   const rows = store.db.all<{ registration: string; body: string }>(
-    `SELECT registration, body, max(revision) FROM observation WHERE page=? AND binding=?
+    `SELECT registration, body, max(revision) FROM observation INDEXED BY observation_slot WHERE page=? AND binding=?
      AND slot BETWEEN ? AND ? GROUP BY series,region,slot ORDER BY slot DESC,region`,
     [page, binding, slot - 59 * minute, slot]
   );
@@ -124,7 +123,8 @@ export function dashboard(
   page: string,
   binding: number,
   labels: Map<string, string>,
-  active: Registration[]
+  active: Registration[],
+  events: ReturnType<typeof readings>
 ) {
   const tr = t(c),
     w = copy(lang(c)),
@@ -134,10 +134,9 @@ export function dashboard(
   const data = dailyHistory(store, page, binding, start, days);
   if (!data.length && !active.length)
     return `<p class="empty-panel">${tr('No measurements yet. History starts when an approved source becomes active.', 'Henüz ölçüm yok. Onaylı bir kaynak etkinleştiğinde hizmet geçmişi oluşmaya başlar.')}</p>`;
-  const events = readings(store, page, binding, now);
   const live = liveDisplay(store, page, binding);
   const evaluated = evaluateSnapshot({ generatedAt: now, now, watermarkAt: live.watermark, evidence: live.items });
-  const deadlines = dependencyDeadlines(registrations(store, page, binding, now), live.items);
+  const deadlines = dependencyDeadlines(active, live.items);
   const cards: string[] = [];
   for (const [key, label] of labels) {
     const r = active.find((x) => x.key === key);
@@ -149,7 +148,8 @@ export function dashboard(
       item?.recoveryChecks && state !== 'unknown' ? ' · ' + w.recovery + ' ' + item.recoveryChecks + '/3' : '';
     cards.push(`<section class="measure-card"><div class="measure-heading"><h3>${esc(label)}</h3>
       <strong>${r ? w[state] : tr('Manual', 'Manuel')}${note}</strong></div>
-      ${r ? samples(store, r, events.get(r.revision) ?? [], tr) : ''}${breakdown(rows, tr)}</section>`);
+      ${r ? samples(store, r, events.get(r.revision) ?? [], tr) : ''}${breakdown(rows, tr)}
+      <a href="#connection-${esc(key)}">${tr('Connection details', 'Bağlantı ayrıntıları')}</a></section>`);
   }
   const tabs = [1, 7, 30, 90].map((n) => {
     const label = n === 1 ? tr('Today', 'Bugün') : n + tr(' days', ' gün');

@@ -1,3 +1,5 @@
+import { connectionFields, describePreference, instructions } from '../monitoring/request-fields.ts';
+import { preference, type Preference } from '../monitoring/requests.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { recordName } from '../publication.ts';
 import type { Context } from 'hono';
@@ -62,9 +64,11 @@ function method(c: Context, kind: string) {
     traffic: t(c)('Aggregate traffic', 'Toplu trafik'),
   }[kind];
 }
-function servicePreview(c: Context, item: Candidate['manifest']['components'][number]) {
+function servicePreview(c: Context, item: Candidate['manifest']['components'][number], requested?: Preference) {
   const tr = t(c);
   const { key, labels, source, dependsOn } = item;
+  if (requested)
+    return `<li>${esc(labels.en)} / ${esc(labels.tr)} · ${tr('Monitoring preference', 'İzleme tercihi')}<br><small>${describePreference(c, requested)}</small></li>`;
   const details = [];
   if (source.kind !== 'manual') {
     details.push(
@@ -92,19 +96,34 @@ export function preview(c: Context, d: Candidate) {
  <p>${tr('Product and localized titles are for onboarding. The public page uses the public title above.', 'Ürün ve yerel başlıklar başvuru içindir. Yayımlanan sayfada yukarıdaki yayın başlığı kullanılır.')}</p>
  <p>${tr('Product name', 'Ürün adı')} · ${esc(d.manifest.page.productName)}</p>
  <p>${esc(d.manifest.page.titles.en)} / ${esc(d.manifest.page.titles.tr)} · ${d.primary.toUpperCase()}</p>
- <ol>${d.manifest.components.map((item) => servicePreview(c, item)).join('')}</ol></section>`;
+ <ol>${d.manifest.components.map((item) => servicePreview(c, item, d.requests?.find((q) => q.key === item.key)?.preference)).join('')}</ol></section>`;
 }
 export function difference(c: Context, d: Candidate, previous: Candidate) {
   const tr = t(c);
-  const changed = Object.keys(d).filter(
+  if (!previous.title) return '';
+  const names: Record<string, string> = {
+    company: tr('Organization', 'Kuruluş'),
+    title: tr('Public title', 'Yayın başlığı'),
+    domain: tr('Domain', 'Alan adı'),
+    host: tr('Status address', 'Durum adresi'),
+    primary: tr('Language', 'Dil'),
+    color: tr('Color', 'Renk'),
+    plan: tr('Plan', 'Paket'),
+    manifest: tr('Page and services', 'Sayfa ve hizmetler'),
+    requests: tr('Monitoring', 'İzleme'),
+  };
+  const changed = Object.keys(names).filter(
     (k) => JSON.stringify(d[k as keyof Candidate]) !== JSON.stringify(previous[k as keyof Candidate])
   );
   const before = previous.manifest.components;
   const delta = d.manifest.components.filter(
-    (x) => !before.some((y) => JSON.stringify(x) === JSON.stringify(y))
+    (x) =>
+      !before.some((y) => JSON.stringify(x) === JSON.stringify(y)) ||
+      JSON.stringify(d.requests?.find((q) => q.key === x.key)) !==
+        JSON.stringify(previous.requests?.find((q) => q.key === x.key))
   ).length;
   const removed = before.filter((x) => !d.manifest.components.some((y) => y.key === x.key)).length;
-  return `<p>${tr('Changed fields', 'Değişen alanlar')} · ${changed.join(', ') || '—'} · ${tr('Added or changed services', 'Eklenen veya değişen hizmet')} ${delta} · ${tr('Removed', 'Kaldırılan')} ${removed}</p><details><summary>${tr('Before', 'Önce')}</summary>${preview(c, previous)}</details>`;
+  return `<p>${tr('Changed fields', 'Değişen alanlar')} · ${changed.map((k) => names[k]).join(', ') || '—'} · ${tr('Added or changed services', 'Eklenen veya değişen hizmet')} ${delta} · ${tr('Removed', 'Kaldırılan')} ${removed}</p><details><summary>${tr('Before', 'Önce')}</summary>${preview(c, previous)}</details>`;
 }
 function multipart(c: Context, user: Actor, a: Application, content: string) {
   return `<form method="post" enctype="multipart/form-data" action="${esc(url(c, path))}">${hidden('csrf', user.csrf) + revision(a) + content}</form>`;
@@ -150,15 +169,16 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
       },
       value('color', d.color)
     );
-  const cap = PLANS[a.plan];
+  const cap = PLANS[d.plan];
   const rows = [...m.components, ...(m.components.length < 50 ? [undefined] : [])]
     .map((x, i) => {
-      const kind = value('kind' + i, x?.source.kind ?? 'manual');
+      const source = x?.source;
+      const legacy = source && source.kind !== 'manual' ? source : undefined;
+      const requested = d.requests?.find((q) => q.key === x?.key)?.preference;
       return `<fieldset><legend>${x ? tr('Service', 'Hizmet') + ' ' + (i + 1) + ' · ' + esc(x.key) : tr('Add a service (optional)', 'Hizmet ekle (isteğe bağlı)')}</legend>
  ${text('en' + i, tr('English name', 'İngilizce ad'), x?.labels.en ?? '', 240, !!x)}
  ${text('tr' + i, tr('Turkish name', 'Türkçe ad'), x?.labels.tr ?? '', 240, !!x)}
- ${select('kind' + i, tr('Coverage', 'Kapsam'), Object.fromEntries(['manual', 'probe', 'traffic'].map((k) => [k, method(c, k)!])), kind)}
- ${text('url' + i, tr('HTTPS target for readiness checks only', 'Yalnızca hazırlık kontrolü için HTTPS hedefi'), x?.source.kind === 'probe' ? x.source.url : '', 1024, false)}
+ ${connectionFields(c, String(i), requested ?? (legacy ? preference(legacy, 'ready') : undefined), fields, invalid, legacy?.kind)}
  ${x ? '<label><input type="checkbox" name="remove' + i + '" ' + (fields?.has('remove' + i) ? 'checked' : '') + '> ' + tr('Remove', 'Kaldır') + '</label>' : ''}</fieldset>`;
     })
     .join('');
@@ -175,8 +195,15 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
    a,
    '<input type="submit" hidden name="action" value="preview">' +
      info +
-     `<h2>${tr('2 · Services', '2 · Hizmetler')}</h2><p>${tr('Start with a service such as Sign-in or API. Use your product domain for HTTPS checks. Aggregate traffic requires an approved source.', 'Oturum açma veya API gibi bir hizmetle başlayın. HTTPS kontrolü için ürün alan adınızı kullanın. Toplu trafik için onaylı bir kaynak gerekir.')}</p><p>${m.components.length}/${cap.components} · HTTPS ${cap.checks} · ${tr('Series', 'Seri')} ${cap.series}</p>
- <details><summary>${tr('Import JSON instead', 'JSON ile aktar')}</summary>${link(c, path + '/template?id=' + a.id, tr('Download my template', 'Şablonumu indir')) + upload + button(tr('Preview file', 'Dosyayı önizle'), 'import', true)}</details>` +
+     `<h2>${tr('2 · Services', '2 · Hizmetler')}</h2><p>${tr('Start with a service such as Sign-in or API. Use the product domain for health checks.', 'Oturum açma veya API gibi bir hizmetle başlayın. Sağlık kontrolü için ürün alan adınızı kullanın.')}</p><p>${m.components.length}/${cap.components} · HTTP(S) ${cap.checks} · ${tr('Series', 'Seri')} ${cap.series}</p>
+ <details><summary>${tr('Import JSON instead', 'JSON ile aktar')}</summary><p>${tr('Import replaces the services and their monitoring requests.', 'İçe aktarırsanız hizmetler ve izleme talepleri dosyadaki bilgilerle değiştirilir.')}</p>${link(c, path + '/template?id=' + a.id, tr('Download my template', 'Şablonumu indir')) + upload + button(tr('Preview file', 'Dosyayı önizle'), 'import', true)}</details>` +
+     instructions(c) +
+     '<small>' +
+     tr(
+       'After opening the page, review the connection in Monitoring and test it before activation.',
+       'Sayfayı açtıktan sonra İzleme bölümünde bağlantıyı gözden geçirin ve etkinleştirmeden önce test edin.'
+     ) +
+     '</small>' +
      guide +
      button(tr('Preview setup', 'Kurulumu önizle'), 'preview')
  )}</section>`;
@@ -196,7 +223,8 @@ export function confirm(c: Context, user: Actor, a: Application, d: Candidate, d
         hidden('candidate', JSON.stringify(d)) +
           hidden('digest', digest) +
           `<label><input type="checkbox" name="terms" value="${termsRevision}" required> ${tr('I accept the selected plan, pilot terms and the EN/TR visitor copy', 'Seçili paketi, pilot koşullarını ve EN/TR ziyaretçi metinlerini onaylıyorum')} · ${termsRevision}</label>` +
-          button(tr('Save draft', 'Taslağı kaydet'), 'save')
+          button(tr('Save draft', 'Taslağı kaydet'), 'save') +
+          `<button class="secondary" name="action" value="revise" formnovalidate>${tr('Edit these details', 'Bilgileri düzenle')}</button>`
       ) +
       link(c, target(a.id), tr('Return without saving', 'Kaydetmeden dön'))
   );
@@ -270,7 +298,7 @@ export function customer(
     d: Candidate = JSON.parse(a.candidate);
   let actions = '';
   if (a.state === 'draft') {
-    if (a.digest)
+    if (a.digest && !fields && !reviewed)
       actions =
         preview(c, d) +
         form(
@@ -320,17 +348,26 @@ export function customer(
 }
 export function workspace(c: Context, store: Store, user: Actor, id: string) {
   const tr = t(c);
-  const row = store.db.get<{ candidate: string; until: number; ready: number; domain: string }>(
-    `SELECT a.candidate,p.until,w.ready,w.domain FROM admission_workspace w JOIN platforms p ON p.domain=w.domain AND w.owner=p.owner JOIN platform_term x ON x.domain=w.domain JOIN admission_application a ON a.id=w.application
+  const row = store.db.get<{ candidate: string; owner: string; until: number; ready: number; domain: string }>(
+    `SELECT a.candidate,a.owner,p.until,w.ready,w.domain FROM admission_workspace w JOIN platforms p ON p.domain=w.domain AND w.owner=p.owner JOIN platform_term x ON x.domain=w.domain JOIN admission_application a ON a.id=w.application
  WHERE w.id=? AND w.owner=? AND x.retired IS NULL AND w.ready<=? AND p.until>?`,
     [id, user.id, store.now, store.now]
   );
   check(row, 403);
+  const draft: Candidate = JSON.parse(row.candidate);
+  if (row.owner !== user.id) delete draft.requests;
+  const opened = store.db.get("SELECT 1 FROM pages WHERE id=? AND owner=? AND state='active'", [id, user.id]);
   return wrap(
     c,
     user,
     tr('Private workspace', 'Özel çalışma alanı'),
-    preview(c, JSON.parse(row.candidate)) +
+    (opened
+      ? '<details><summary>' +
+        tr('Original application', 'İlk başvuru') +
+        '</summary>' +
+        preview(c, draft) +
+        '</details>'
+      : preview(c, draft)) +
       `<p>${tr('Ready', 'Hazır')} · ${date(row.ready)} · ${tr('Access ends', 'Erişim sonu')} · ${date(row.until)}</p>` +
       link(
         c,
@@ -339,7 +376,9 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
           ? tr('Plan and free access codes', 'Paket ve ücretsiz kullanım kodları')
           : tr('Plan and billing', 'Paket ve faturalama')
       ) +
-      link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'))
+      (opened
+        ? link(c, '/sources?id=' + id, tr('Review monitoring connections', 'İzleme bağlantılarını incele'), true)
+        : link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'), true))
   );
 }
 export function queue(c: Context, store: Store, user: Actor) {

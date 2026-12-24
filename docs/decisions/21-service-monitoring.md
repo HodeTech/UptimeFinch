@@ -4,9 +4,15 @@
 
 ## Scope
 
-Use the existing single writer, scoped grants, authenticated observation intake and independent reader. The operator places a collector at each approved vantage point. No outbound HTTP client runs in the writer or accepts a URL from the portal. A time-limited operator policy and the regional collector must agree on the fixed service and destination. Require TLS authentication for machine delivery. HTTP targets require explicit approval for a public, credential-free predicate. Never follow redirects or convert a failed HTTPS check to HTTP.
+Use the existing single writer, scoped grants, authenticated observation intake and independent reader. The operator places a collector at each approved vantage point. The writer never dispatches a check to a portal-supplied URL. Only a separately configured collector can contact a verified target. A time-limited operator policy and the regional collector must agree on the fixed service and destination. Require TLS authentication for machine delivery. HTTP targets require explicit approval for a public, credential-free predicate. Never follow redirects or convert a failed HTTPS check to HTTP.
 
 An activation diagnostic establishes a working source before review. Keep it outside history. Restrict certificate expiry and round-trip samples to the page owner and scoped reviewer. Continue to record errors and recovery through M1. An observer losing authorization, a missing region, a missing exporter and a missing result are gaps. A failing certificate on a timely request is a failed reachability vote. Preserve the public editorial workflow even during a confirmed outage.
+
+## Private connection requests
+
+The service owner can describe a check or traffic source during setup and correct it in Management → Monitoring. Account enrollment remains independent. Manual updates are available without a collector. Keep the requested address and predicate or series and region outside visitor settings and the v1 manifest. A request cannot supply an IP, producer identity, credentials, public measurements or authority to contact a host. An approved policy, scoped grants, an owner preview, independent diagnostics and reviewer approval remain necessary.
+
+[Migration 19](../../src/release/monitoring/request-schema.ts) records the owner, service and binding. An invited page without a claim uses binding zero and the reviewed service name. A customer application keeps the preference in its witnessed candidate until opening. Resolve the mapping once and discard requests on retirement, ownership change or a new binding. Keep an empty versioned record after withdrawal or activation so a stale form cannot recreate an old request. A change supersedes pending work for that service and leaves its active registration in place. A rejected diagnostic must not discard an observation from an existing registration.
 
 ## Disclosure and history
 

@@ -1,3 +1,5 @@
+import { carryRequests, preference } from '../monitoring/requests.ts';
+import type { Candidate } from '../admissions/proposal.ts';
 import type { Context, Hono } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -93,6 +95,27 @@ function bind(store: Store, item: Ready, user: Actor) {
     VALUES(?,?,1,1,?,?)`,
     [id, binding, JSON.stringify(mapped), now]
   );
+  const record = db.get<{ candidate: string; version: number; owner: string }>(
+    'SELECT a.candidate,a.version,a.owner FROM admission_application a JOIN admission_workspace w ON w.application=a.id AND w.digest=a.digest WHERE w.id=?',
+    [id]
+  );
+  check(record, 409);
+  const candidate = JSON.parse(record.candidate) as Candidate;
+  // Use the reviewed label-to-key mapping once. A new host claim starts empty.
+  const pending = [...(candidate.requests ?? [])];
+  for (const { key, source } of components) {
+    if (source.kind === 'manual') continue;
+    const policy = store.config.monitoring?.targets.find(
+      (x) =>
+        x.page === id &&
+        x.binding === record.version &&
+        x.key === key &&
+        x.source.targetRevision === source.targetRevision
+    );
+    if (source.kind === 'probe' && !policy) continue;
+    pending.push({ key, preference: preference(source, policy?.marker ?? '') });
+  }
+  if (record.owner === user.id) carryRequests(store, id, user.id, pending);
   applyPageRoles(store, domain, id);
   store.event(user.id, 'public_opening', id);
 }
@@ -231,7 +254,8 @@ export function openingRoutes(management: Hono, store: Store) {
         ? `<p>TXT · ${esc(recordName(item.domain))} · <code>${esc(item.proof)}</code></p>`
         : '';
     const action = isOpen
-      ? link(c, '/page?id=' + item.id, tr('Manage page', 'Sayfayı yönet'), true)
+      ? link(c, '/page?id=' + item.id, tr('Manage page', 'Sayfayı yönet'), true) +
+        link(c, '/sources?id=' + item.id, tr('Monitoring connections', 'İzleme bağlantıları'))
       : staff && host && term
         ? form(
             c,

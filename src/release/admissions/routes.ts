@@ -1,3 +1,4 @@
+import { connectionProblem } from '../monitoring/request-fields.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context, Hono } from 'hono';
@@ -137,6 +138,13 @@ async function applicant(c: Context, store: Store) {
   }
   const a = application(store, id, user.id);
   try {
+    if (action === 'revise') {
+      exact(f, ['candidate', 'digest', 'terms']);
+      check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
+      const { d, digest } = validateProposal(store, a, readCandidate(field(f, 'candidate')));
+      check(field(f, 'digest') === digest, 409);
+      return c.html(customer(c, store, user, id, undefined, '', '', d));
+    }
     if (action === 'preview' || action === 'import') {
       check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
       let d: Candidate;
@@ -147,7 +155,7 @@ async function applicant(c: Context, store: Store) {
         const current: Candidate = JSON.parse(a.candidate);
         const keys = ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color'];
         const controls = Array.from({ length: current.manifest.components.length + 1 }, (_, i) =>
-          ['en', 'tr', 'kind', 'url', 'remove'].map((k) => k + i)
+          ['en', 'tr', 'kind', 'url', 'marker', 'series', 'region', 'remove'].map((k) => k + i)
         ).flat();
         exact(f, [...keys, 'manifest', 'product', 'en', 'tr', ...controls]);
         d = {
@@ -155,6 +163,7 @@ async function applicant(c: Context, store: Store) {
           ...Object.fromEntries(keys.filter((key) => f.has(key)).map((key) => [key, field(f, key)])),
           manifest,
         };
+        delete d.requests;
       } else d = guided(a, f);
       // Canonicalize sets at preview only. Never reorder an already witnessed candidate.
       for (const service of d.manifest.components) service.dependsOn.sort(compareIdentifiers);
@@ -202,9 +211,10 @@ async function applicant(c: Context, store: Store) {
       .replace(/^page\.productName$/u, 'product')
       .replace(/^page\.titles\./u, '')
       .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1');
-    const repair = /^(?:en|tr|company|title|domain|host|product|(?:en|tr|url)\d+)$/u.test(mapped)
-      ? '<a href="#app-' + mapped + '">' + esc(key) + '</a>'
-      : esc(key);
+    const repair =
+      /^(?:en|tr|company|title|domain|host|product|(?:en|tr|url|marker|series|region|kind)\d+)$/u.test(mapped)
+        ? '<a href="#app-' + mapped + '">' + esc(key) + '</a>'
+        : esc(key);
     return c.html(
       customer(
         c,
@@ -212,7 +222,7 @@ async function applicant(c: Context, store: Store) {
         user,
         id,
         action === 'preview' ? f : undefined,
-        `<p id="application-error" role="alert" tabindex="-1" autofocus>${repair} · ${message}</p>`,
+        `<p id="application-error" role="alert" tabindex="-1" autofocus><span id="connection-error">${connectionProblem(c, mapped) || repair + ' · ' + message}</span></p>`,
         mapped,
         reviewed
       ),

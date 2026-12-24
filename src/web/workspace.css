@@ -369,3 +369,17 @@
  .live .measure-range {gap:.2rem}
  .live .measure-range :is(a,strong) {padding:.65rem .5rem}
 }
+
+.live .connection-fields {display:grid;gap:.6rem;min-width:0;margin-block:.7rem}
+.live .connection-fields > * {min-width:0}
+.live .connection-fields small {display:block;line-height:1.55;margin:.25rem 0 .65rem}
+.live .connection, .live .connection-fields {overflow-wrap:anywhere}
+.live .connection-request {border-left:3px solid var(--primary);background:var(--wash);padding:1rem;border-radius:.35rem;margin:1rem 0}
+.live .connection-request p {margin:.4rem 0}
+.live .connection-request form {margin:.5rem 0 0}
+.live .connection details {margin-bottom:0}
+@supports selector(:has(*)) {
+ .live .connection-fields:not(:has(option:is([value="check"],[value="probe"]):checked)) .connection-probe,
+ .live .connection-fields:not(:has(option[value="check"]:checked)) .connection-marker,
+ .live .connection-fields:not(:has(option[value="counter"]:checked)) .connection-traffic {display:none}
+}

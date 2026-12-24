@@ -175,10 +175,23 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     await check('/applications?id=' + app.id);
     for (const key of ['title', 'domain', 'host', 'company'] as const)
       await page.locator('input[name="' + key + '"]').fill(app.fields[key]);
+    const method = page.locator('select[name="kind0"]');
+    const endpoint = page.locator('input[name="url0"]');
+    const series = page.locator('input[name="series0"]');
+    assert.ok((await endpoint.isHidden()) && (await series.isHidden()));
+    await method.selectOption('counter');
+    assert.ok((await endpoint.isHidden()) && (await series.isVisible()));
+    await method.selectOption('check');
+    assert.ok((await endpoint.isVisible()) && (await series.isHidden()));
+    const address = 'https://api.' + app.fields.domain + '/ready';
+    await endpoint.fill(address);
     await page.locator('input[name="company"]').press('Enter');
     await page.waitForLoadState('load');
     if (!(await page.locator('input[name="terms"]').count())) errors.push('Keyboard preview ' + locale);
     await check('');
+    await page.locator('button[value=revise]').press('Enter');
+    await page.waitForLoadState('load');
+    assert.equal(await endpoint.inputValue(), address);
     if (locale === 'en') {
       await app.apply();
       await check('/applications?id=' + app.id);

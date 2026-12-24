@@ -146,7 +146,7 @@ export function validateTargets(settings: MonitoringSettings, hosts: readonly st
   }
 }
 
-export function sourceScope(store: Store, page: string, user?: Actor, readback = false) {
+export function sourceScope(store: Store, page: string, user?: Actor, readback = false, requestsOnly = false) {
   const { r, contract } = getPage(store, page);
   if (store.config.operations)
     check(store.db.get('SELECT 1 FROM platform_term WHERE domain=? AND retired IS NULL', [r.domain]), 403);
@@ -161,7 +161,7 @@ export function sourceScope(store: Store, page: string, user?: Actor, readback =
       );
   }
   check(
-    store.config.monitoring &&
+    (store.config.monitoring || requestsOnly) &&
       contract &&
       (readback ? readUntil(store, contract, r) : contract.until) > store.now &&
       authorized(store, r) &&

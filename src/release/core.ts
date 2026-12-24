@@ -5,6 +5,7 @@ import { enterpriseSchema, validateEnterprise, type Enterprise } from './account
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
+import { monitoringRequestSchema } from './monitoring/request-schema.ts';
 import { migrationSchema } from './migration/schema.ts';
 import { withdrawBinding } from './restricted/storage.ts';
 import { restrictedSchema } from './restricted/schema.ts';
@@ -195,6 +196,7 @@ export interface Actor {
   assuredAt?: number;
   scope?: string;
   monitored?: boolean;
+  investigations?: boolean;
   id: string;
   email: string;
   portal: Surface;
@@ -288,6 +290,7 @@ export const migrationsForRelease = [
   { version: 16, name: 'commercial-statements', sql: financeSchema },
   { version: 17, name: 'commercial-followup', sql: followupSchema },
   { version: 18, name: 'commercial-integrity', sql: integritySchema },
+  { version: 19, name: 'monitoring-requests', sql: monitoringRequestSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -613,7 +616,11 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
     assuredAt: session?.issued ?? actor.issued,
     plan: contract?.plan ?? actor.plan,
     scope,
-    monitored: !!store.config.monitoring && (portal === 'management' || !!person?.monitorDomains?.length),
+    monitored:
+      portal === 'management'
+        ? !!scope || !!(session && store.db.get('SELECT 1 FROM platforms WHERE owner=? LIMIT 1', [actor.id]))
+        : !!person?.monitorDomains?.length,
+    investigations: !!store.config.monitoring && !!person?.monitorDomains?.length,
     roles: person?.roles ?? [],
   };
 }

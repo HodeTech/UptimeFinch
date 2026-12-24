@@ -1,5 +1,7 @@
 import { mayPublish } from './publication.ts';
 import { deliveryState } from './editorial/bridge.ts';
+import { stagedRequests } from './monitoring/requests.ts';
+import { requestSummary } from './monitoring/request-fields.ts';
 import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
 import { advanceTranslation, editorialNotice, editorialPage } from './reader-data/archive-editor.ts';
@@ -64,7 +66,7 @@ export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
   const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'>>(
-    "SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
+    "SELECT p.id,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
     [user.id, user.id, Number(!!user.operations), user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
@@ -99,7 +101,7 @@ export function overview(c: Context, store: Store, user: Actor) {
     rows
       .map(
         (r) => `<section class="record platform" data-state="${r.state}">
-    <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
+    <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small>${r.owner === user.id && r.state === 'active' && r.until > store.now && authorized(store, r) ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme')) : ''}</div>
     <span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span></section>`
       )
       .join('')
@@ -355,7 +357,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
     editor(c, s, true, undefined, undefined, branded(store, r)) +
     button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
-    `<nav class="row">${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
+    `<nav class="row">${user.id === r.owner ? link(c, '/sources?id=' + r.id, tr('Monitoring and connections', 'İzleme ve bağlantılar')) : ''}${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
     `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${renameForm(c, store, user, r)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
@@ -982,7 +984,7 @@ function updatesTab(c: Context, store: Store, workspace: Workspace) {
   return content;
 }
 
-function applicationStatus(c: Context, user: Actor, r: PageRecord, s: Setup) {
+function applicationStatus(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup) {
   const tr = t(c);
   return c.html(
     page(
@@ -991,10 +993,11 @@ function applicationStatus(c: Context, user: Actor, r: PageRecord, s: Setup) {
       stateName(c, r),
       `<section class="review-state"><div><span class="eyebrow">${esc(r.host)}</span>
         <h2>${r.state === 'changes' ? tr('Review the requested changes', 'İstenen düzeltmeleri inceleyin') : tr('Application received', 'Başvurunuz alındı')}</h2>
-        <p>${r.state === 'changes' ? esc(r.reason) : tr('We will email you when the review is complete. Make sure both DNS records are ready so we can verify your domain.', 'İnceleme sonuçlanınca e-postayla haber vereceğiz. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını hazırlayın.')}</p></div>
+        <p>${r.state === 'changes' ? esc(r.reason) : tr('Follow your application here. Add both DNS records so we can verify your domain.', 'Başvurunuzu buradan takip edin. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını ekleyin.')}</p></div>
         ${link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true)}</section>` +
         dns(c, r) +
-        details(c, s),
+        details(c, s) +
+        (user.id === r.owner ? requestSummary(c, stagedRequests(store, r.id, user.id)) : ''),
       user
     )
   );
@@ -1071,7 +1074,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
     const user = account(c, store, 'management'),
       tr = t(c);
     const { settings: s, r, contract, role } = getPage(store, c.req.query('id') ?? '', user);
-    if (!contract) return applicationStatus(c, user, r, s);
+    if (!contract) return applicationStatus(c, store, user, r, s);
     const live = contract.until > store.now && authorized(store, r),
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
@@ -1094,7 +1097,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         ([k, v]) =>
           `<a href="${esc(url(c, '/page?id=' + r.id + '&tab=' + k))}"${k === tab ? ' aria-current="page"' : ''}>${v}</a>`
       )
-      .join('')}</nav>`;
+      .join('')}${live && owner ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme')) : ''}</nav>`;
     let content: string;
     switch (tab) {
       case 'delivery':

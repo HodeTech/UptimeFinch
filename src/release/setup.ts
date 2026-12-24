@@ -1,3 +1,11 @@
+import {
+  carryRequests,
+  saveRequest,
+  stagedRequests,
+  setupPreferences,
+  type ConnectionRequest,
+} from './monitoring/requests.ts';
+import { setupConnections, requestSummary, connectionProblem } from './monitoring/request-fields.ts';
 import type { Context, Hono } from 'hono';
 import { trialDays, PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
@@ -192,7 +200,13 @@ function start(
   correction?: { current?: Setup; status?: 429 | 409; error?: string; fields: URLSearchParams; key?: string }
 ) {
   const tr = t(c),
-    fields = hidden('id', id) + hidden('version', version);
+    fields =
+      hidden('id', id) +
+      hidden('version', version) +
+      (correction?.fields.has('connections')
+        ? hidden('connections', field(correction.fields, 'connections')) +
+          hidden('connectionStamp', field(correction.fields, 'connectionStamp'))
+        : '');
   const error = correction?.error;
   const { isImport, step, draft, expanded } = resumeSetup(correction?.fields);
   const invited = user.scope;
@@ -266,6 +280,8 @@ function start(
           'step',
           'expanded',
           'retry',
+          'connections',
+          'connectionStamp',
           ...locales.map((k) => 'show_' + k),
         ]) +
         '</div>'
@@ -371,9 +387,10 @@ interface Vote {
   at: number;
 }
 function decisionDigest(store: Store, r: PageRecord, lineage: string) {
+  const requests = stagedRequests(store, r.id, r.owner);
   return store.hash(
     'decision',
-    JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage])
+    JSON.stringify([r.id, r.owner, r.version, r.domain, r.host, r.settings, r.proof, lineage, ...requests])
   );
 }
 function eligibleVote(store: Store, v: Vote) {
@@ -632,10 +649,30 @@ export function setup(management: Hono, admin: Hono, store: Store) {
       const result = validateSubmission(c, store, user, f);
       if ('response' in result) return result.response;
       const { s, domain } = result;
-      if (action === 'edit') return start(c, user, s, id, version);
+      let requested: ConnectionRequest[] = [],
+        problem = '',
+        issue = '';
+      try {
+        requested = setupPreferences(store, f, user.id, s.services, domain, s.host, s.plan);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 422) throw error;
+        issue = String(error.detail?.path ?? '');
+        problem =
+          connectionProblem(c, issue) ||
+          tr('Review the monitoring method and its settings.', 'İzleme yöntemini ve ayarlarını kontrol edin.');
+      }
+      if (action === 'edit' && !problem) {
+        const raw = JSON.stringify(requested);
+        return start(c, user, s, id, version, {
+          fields: new URLSearchParams({
+            connections: raw,
+            connectionStamp: store.hash('setup-connections', JSON.stringify([user.id, id, raw])),
+          }),
+        });
+      }
       const document = JSON.stringify(s),
         stamp = store.hash('preview', JSON.stringify([user.id, id, version, document]));
-      if (action === 'preview' || action === 'import') {
+      if (problem || action === 'preview' || action === 'import') {
         return c.html(
           page(
             c,
@@ -643,21 +680,24 @@ export function setup(management: Hono, admin: Hono, store: Store) {
             tr('Review your application', 'Başvurunuzu inceleyin'),
             `<p class="eyebrow">${tr('Step 4 of 4 · Review', 'Adım 4 / 4 · Önizleme')}</p> <p>${tr('After submission we will show the DNS records. Your page stays private until two reviewers approve it.', 'Başvuruyu gönderdiğinizde DNS kayıtlarını göreceksiniz. İki yetkili onaylayana kadar sayfanız yayımlanmaz.')}</p>` +
               details(c, s) +
-              form(
-                c,
-                '/setup',
-                hidden('id', id) +
-                  hidden('version', version) +
-                  hidden('document', document) +
-                  hidden('stamp', stamp) +
-                  button(tr('Edit', 'Düzenle'), 'edit', true) +
-                  button(tr('Send for review', 'İncelemeye gönder'), 'submit'),
-                user
-              ),
+              (problem
+                ? '<p id="connection-error" role="alert" tabindex="-1" autofocus>' + problem + '</p>'
+                : '') +
+              `<form id="setup-review" method="post" action="${esc(url(c, '/setup'))}">` +
+              hidden('csrf', user.csrf) +
+              hidden('id', id) +
+              hidden('version', version) +
+              hidden('document', document) +
+              hidden('stamp', stamp) +
+              setupConnections(c, s.services, requested, problem && f.has('kind0') ? f : undefined, issue) +
+              button(tr('Edit', 'Düzenle'), 'edit', true) +
+              button(tr('Send for review', 'İncelemeye gönder'), 'submit') +
+              '</form>',
             user,
             false,
-            `<form method="post" action="/setup?lang=${tr('tr', 'en')}">${hidden('csrf', user.csrf)}${hidden('id', id)}${hidden('version', version)}${hidden('document', document)}${button(tr('Türkçe', 'English'), 'import', true)}</form>`
-          )
+            `<button form="setup-review" formaction="/setup?lang=${tr('tr', 'en')}" name="action" class="secondary" value="import" formnovalidate>${tr('Türkçe', 'English')}</button>`
+          ),
+          problem ? 422 : 200
         );
       }
       check(action === 'submit' && stamp === field(f, 'stamp'), 409);
@@ -685,6 +725,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
             [key, user.id, domain, s.host, document, proof, store.now]
           );
         }
+        db.run('DELETE FROM monitor_request WHERE page=? AND binding=0', [key]);
+        for (const request of requested) saveRequest(store, key, 0, user.id, request.key, request.preference);
         store.event(user.id, 'submit', key);
       });
       return c.redirect(url(c, '/page?id=' + key), 303);
@@ -757,6 +799,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         tr('Review application', 'Başvuruyu inceleyin'),
         `<p>${esc(owner.email)} · ${date(r.updated)} · v${r.version}</p>` +
           details(c, settings) +
+          requestSummary(c, stagedRequests(store, id, r.owner)) +
           dns(c, r) +
           (r.state === 'submitted'
             ? `<section class="decision"><h2>${tr('Review decision', 'İnceleme kararı')}</h2>` +
@@ -857,6 +900,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           store.now,
           id,
         ]);
+        carryRequests(store, id, r.owner, stagedRequests(store, id, r.owner));
       }
       store.event(user.id, action, id);
       db.run('UPDATE pages SET decision=version WHERE id=?', [id]);

@@ -1,3 +1,9 @@
+import {
+  validatePreferences,
+  checkDestination,
+  readPreference,
+  type ConnectionRequest,
+} from '../monitoring/requests.ts';
 import { parse } from 'tldts';
 import { canonicalizeHostname } from '../../domain/domains.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
@@ -18,6 +24,8 @@ export type Candidate = {
   primary: Locale;
   color: keyof typeof colors;
   manifest: OnboardingManifest;
+  // Optional private requests have no producer identity or dispatch authority.
+  requests?: ConnectionRequest[];
 };
 export function template(id: string, plan: Plan, locale: Locale): Candidate {
   const manifest: OnboardingManifest = {
@@ -90,7 +98,7 @@ export function normalize(id: string, data: Candidate): Candidate {
   valid(
     data &&
       typeof data === 'object' &&
-      Object.keys(data).length === 8 &&
+      Object.keys(data).length === (Object.hasOwn(data, 'requests') ? 9 : 8) &&
       ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color', 'manifest'].every((k) =>
         Object.hasOwn(data, k)
       ),
@@ -133,8 +141,6 @@ export function normalize(id: string, data: Candidate): Candidate {
   valid(typeof data.color === 'string' && Object.hasOwn(colors, data.color), 'color');
   valid(fixed(manifest) === fixed(template(id, offer, data.primary).manifest), 'scope');
   valid(manifest.components.length <= cap.components, 'components');
-  valid(manifest.components.filter((x) => x.source.kind === 'probe').length <= cap.checks, 'checks');
-  valid(manifest.components.filter((x) => x.source.kind === 'traffic').length <= cap.series, 'series');
   for (const [i, item] of manifest.components.entries()) {
     if (item.source.kind === 'probe') {
       const url = new URL(item.source.url);
@@ -146,6 +152,27 @@ export function normalize(id: string, data: Candidate): Candidate {
       );
     }
   }
+  const requests = validatePreferences(
+    data.requests === undefined ? [] : data.requests,
+    manifest.components.map((c) => c.key),
+    domain,
+    requested,
+    offer
+  );
+  valid(
+    requests.every((q) => manifest.components.some((c) => c.key === q.key && c.source.kind === 'manual')),
+    'components'
+  );
+  for (const kind of ['probe', 'traffic'] as const) {
+    const active = manifest.components.filter((c) => c.source.kind === kind);
+    const pending = requests.filter((q) => q.preference.kind === kind);
+    const limit = kind === 'probe' ? 'checks' : 'series';
+    valid(active.length + pending.length <= cap[limit], limit);
+  }
+  const series = new Set(
+    manifest.components.flatMap((c) => (c.source.kind === 'manual' ? [] : [c.source.series]))
+  );
+  for (const q of requests) if (q.preference.kind === 'traffic') valid(!series.has(q.preference.series), 'series');
   return {
     company: text(data.company, 'company'),
     title,
@@ -155,6 +182,7 @@ export function normalize(id: string, data: Candidate): Candidate {
     primary: data.primary,
     color: data.color,
     manifest,
+    ...(requests.length ? { requests } : {}),
   };
 }
 export function settings(d: Candidate) {
@@ -194,6 +222,10 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
   const probes = d.manifest.components.flatMap((c) =>
     c.source.kind === 'probe' ? [new URL(c.source.url).hostname] : []
   );
+  for (const { key, preference } of d.requests ?? []) {
+    checkDestination(store, preference, String(d.manifest.components.findIndex((c) => c.key === key)));
+    if (preference.kind === 'probe') probes.push(new URL(preference.url).hostname);
+  }
   const names = JSON.stringify([
     d.host,
     d.manifest.page.hostname,
@@ -216,6 +248,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     valid(false, 'components');
   }
   const candidate = JSON.stringify(d);
+  valid(Buffer.byteLength(candidate) <= 90000, 'components');
   const digest = store.hash(
     'admission-candidate',
     JSON.stringify([a.id, a.owner, revision, termsRevision, a.locale, candidate])
@@ -255,6 +288,7 @@ export function guided(a: Application, f: URLSearchParams) {
   const keys = ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color', 'product', 'en', 'tr'];
   m.page.productName = field(f, 'product');
   m.page.titles = { en: field(f, 'en'), tr: field(f, 'tr') };
+  const requests: ConnectionRequest[] = [];
   const result: OnboardingManifest['components'] = [];
   for (let index = 0; index <= count; index++) {
     const old = m.components[index];
@@ -268,12 +302,16 @@ export function guided(a: Application, f: URLSearchParams) {
       kind = read('kind'),
       url = read('url'),
       remove = read('remove');
-    if (remove === 'on' || (!old && !en && !tr && !url)) continue;
+    keys.push('marker' + index, 'series' + index, 'region' + index);
+    if (remove === 'on' || (!old && !en && !tr && (!kind || kind === 'manual'))) continue;
     let key = old?.key ?? 'service-' + (index + 1);
     while (!old && m.components.some((x) => x.key === key)) key += 'a';
     const original = old?.source;
     let source: OnboardingManifest['components'][number]['source'];
-    if (kind === 'manual') source = { kind };
+    if (kind === 'check' || kind === 'counter') {
+      requests.push({ key, preference: readPreference(f, String(index))! });
+      source = { kind: 'manual' };
+    } else if (kind === 'manual') source = { kind };
     else if (kind === 'probe')
       source =
         original?.kind === 'probe'
@@ -286,9 +324,16 @@ export function guided(a: Application, f: URLSearchParams) {
           ? original
           : { kind, series: key, targetRevision: 'v1', producer: 'aggregate', region: 'all' };
     }
-    result.push({ key, labels: { en, tr }, source, dependsOn: kind === 'manual' ? [] : (old?.dependsOn ?? []) });
+    result.push({
+      key,
+      labels: { en, tr },
+      source,
+      dependsOn: source.kind === 'manual' ? [] : (old?.dependsOn ?? []),
+    });
   }
   m.components = result;
+  if (requests.length) next.requests = requests;
+  else delete next.requests;
   exact(f, keys);
   return next;
 }
