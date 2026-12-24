@@ -170,6 +170,7 @@ interface Filter {
 }
 export interface Summary {
   id: string;
+  subject: string | null;
   domain: string;
   opened: number;
   due: number;
@@ -216,6 +217,7 @@ export function list(store: Store, user: Actor, f: Filter) {
   // Apply the same live authority as ticket() before filtering and taking the cursor page.
   const rows = store.db.all<Summary & { assigneeEmail: string | null }>(
     `SELECT c.id,c.domain,c.opened,c.due,${status} state,c.category,c.locale,c.priority,
+  ${staff ? 'NULL' : 'c.subject'} subject,
   c.publicVersion,c.resolved,c.closed,${staff ? 'c.version' : 'c.publicVersion'} version,
   ${staff ? 'a.agent' : 'NULL'} assignee, ${staff ? 'c.escalated' : 'NULL'} escalated,
   ${staff ? '(SELECT email FROM principals WHERE id=a.agent)' : 'NULL'} assigneeEmail,

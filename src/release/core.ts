@@ -780,7 +780,7 @@ export function page(
   const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
   const editing = c.req.path === '/setup' && (c.req.query('id') || c.get('editingPage'));
   const current = editing || ['/page', '/manage', '/redeem'].includes(c.req.path) ? 'workspace' : c.req.path;
-  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path)) : '';
+  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path), translate('Menu', 'Menü')) : '';
   const locale =
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
   const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;

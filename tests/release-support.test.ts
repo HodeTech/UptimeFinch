@@ -93,6 +93,22 @@ test('Only the original inquiry receipt and matching verified author can explici
   assert.equal(db.get<{ ticket: string }>('SELECT ticket FROM support_link WHERE contact=?', [contact])!.ticket, id);
   validateSupport(db.raw, store.config.secret);
 });
+test('Support starts with the form, then lists the author’s subjects and actionable filters without exposing them to staff', async (t) => {
+  const { customer, first, open } = await setup(t);
+  const start = await (await customer.get('/support?lang=tr')).text();
+  assert.match(start, /id="new-case"/u);
+  assert.doesNotMatch(start, /class="case-filters"/u);
+  const id = await open({ subject: 'Service <issue>' });
+  const queue = await (await customer.get('/support?domain=%20EXAMPLE.ORG&reference=' + id.slice(0, 10) + '%20&lang=tr')).text();
+  assert.match(queue, /Service &lt;issue&gt;/u);
+  assert.match(queue, /Filtreleri temizle/u);
+  assert.match(queue, /href="#new-case"/u);
+  assert.ok(queue.includes('/support?id=' + id));
+  assert.match(queue, /Türkçe · 1 mesaj/u);
+  const staff = await (await first.get('/support')).text();
+  assert.ok(staff.includes(id) && !staff.includes('issue') && !staff.includes(opening.message));
+  assert.doesNotMatch(staff, /#new-case/u);
+});
 test('Assistance has separate visibility, stale handoffs fail and customer transcript grants redeem once', async (t) => {
   const { store, db, customer, first, second, open, send, row } = await setup(t);
   const id = await open(),
@@ -126,6 +142,9 @@ test('Assistance has separate visibility, stale handoffs fail and customer trans
   const html = await (await customer.get(path)).text();
   assert.ok(html.includes('Visible response one') && html.includes('Visible response two') && !html.includes(marker));
   assert.match(html, /Shared history · 3/u);
+  const localized = await (await customer.get(path + '&lang=tr')).text();
+  assert.match(localized, /Talep açıldı<\/small>/u);
+  assert.match(localized, /Yanıt<\/small>/u);
   const conflict = await post(customer, 'reply', 1, { message: 'Unsaved <draft>' });
   assert.equal(conflict.status, 409);
   const form = await conflict.text();
@@ -360,6 +379,10 @@ test('Bilingual guide distinguishes applicants, platform owners and private page
   const applicant = await signIn('management', 'customer@one.test');
   const read = async (user: typeof customer, q: string) => (await user.get('/help?' + q)).text();
   const before = await read(applicant, 'lang=en&topic=apply');
+  assert.match(before, /href="\/applications\?lang=en">View applications/u);
+  const guide = await read(customer, 'lang=tr&topic=people');
+  assert.match(guide, /href="\/support\?lang=tr">Destek taleplerini aç/u);
+  assert.doesNotMatch(guide, /iletisim\.html\?topic=general/u);
   assert.ok(
     before.includes('Apply and correct a draft') &&
       !before.includes('Plan and deadlines') &&
@@ -409,6 +432,12 @@ test('Private entries never change public pagination or the scope of a pending t
   assert.ok(one.includes('Shared 25 end') && !one.includes('Shared 26 end'));
   assert.ok(two.includes('Shared 26 end') && !two.includes('Shared 25 end'));
   assert.ok(!(one + two).includes('Never show note'));
+  assert.match(one, /after=25[^"]*#messages">Latest messages/u);
+  assert.match(two, /#messages">Previous messages/u);
+  for (const reader of [customer, first]) {
+    const inbox = await (await reader.get('/support')).text();
+    assert.ok(inbox.includes(path + '&amp;after=25'));
+  }
   const stale = await send(customer, 'reply', { id, version: '25', message: 'Please check again' });
   assert.equal(stale.status, 409);
   const form = await stale.text();
@@ -442,6 +471,8 @@ test('Long transcripts retain every public message in separately redeemable file
   });
   const single = await (await customer.get(path)).text();
   assert.doesNotMatch(single, /Next file/u);
+  assert.match(single, /after=25[^"]*#messages">Next messages/u);
+  assert.match(single, /after=475[^"]*#messages">Latest messages/u);
   assert.equal((await send(first, 'note', { id, version: '501', note: 'Internal detail' })).status, 303);
   assert.equal((await send(customer, 'reply', { id, version: '500', message: 'Last public reply' })).status, 303);
   const version = String(row(id).publicVersion);

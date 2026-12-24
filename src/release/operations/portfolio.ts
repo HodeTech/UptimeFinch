@@ -30,7 +30,7 @@ export function instant(c: Context, at: number, zone: string) {
     timeZone: zone,
   }).format(at);
   const iso = new Date(at).toISOString();
-  return '<time datetime="' + iso + '">' + esc(local) + ' · ' + esc(zone) + '</time><small>' + iso + ' · UTC</small>';
+  return '<time datetime="' + iso + '">' + esc(local) + ' · ' + esc(zone) + '</time> <small class="utc-reference">' + iso + ' · UTC</small>';
 }
 const zones = ['Europe/Istanbul', 'Europe/London', 'America/New_York', 'Asia/Tokyo', 'UTC'];
 function authority(user: Actor) {
@@ -97,7 +97,7 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
   );
   const address = path + '?zone=' + zone + '&filter=';
   const controls =
-    '<form method="get">' +
+    '<form method="get" class="portfolio-controls">' +
     hidden('lang', tr('en', 'tr')) +
     '<label>' +
     tr('Show', 'Göster') +

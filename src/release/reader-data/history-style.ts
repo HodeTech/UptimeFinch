@@ -6,7 +6,8 @@ export const historyCss = `
  .regions,.report-times,.daily li,.history-filters div{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem 1rem}
  .readings small,.manual-services{display:block;margin-top:.32rem}
  .trend,.back-history{display:block;margin-top:.95rem}
- .trend{text-decoration:none}
+ .trend{text-decoration:none;padding-block:.35rem}
+ .trend:hover .range>span:last-child{text-decoration-thickness:2px}
  .bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin-bottom:.32rem}
  .bars i{height:1.38rem;background:var(--tone);border-radius:2px}
  .bars .gap{background-image:repeating-linear-gradient(135deg,transparent 0 3px,#fff9 3px 5px)}
@@ -32,7 +33,8 @@ export const historyCss = `
  @media(max-width:40rem){
    .bars i:nth-last-child(n+31),.wide-date{display:none}
    .short-date{display:inline}
-   .history-filters{grid-template-columns:minmax(0,1fr)}
+   .history-filters{grid-template-columns:minmax(0,1fr);gap:.7rem}
+   .history-filters button{flex:1}
    .report-times a{margin-left:0}
    .daily li>time{width:100%}
  }

@@ -61,24 +61,22 @@ function list(c: Context, store: Store, user: Actor) {
       : [user.id, user.id, after]
   );
   function termLabel(row: (typeof rows)[number]) {
-    if (row.retired !== null) return ' · ' + tr('Retired', 'Kapatıldı');
+    if (row.retired !== null) return tr('Retired', 'Kapatıldı');
     if (row.until > store.now + 14 * day) return '';
-    return ' · ' + tr('Term review', 'Dönem incelemesi') + ' · ' + utc(row.until);
+    return tr('Term review', 'Dönem incelemesi') + ' · ' + utc(row.until);
   }
   if (!rows.length) return menu + '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
   return (
     menu +
+    '<p class="lead">' + tr('Select a platform to review its plan, free access and statements.', 'Paket, ücretsiz kullanım ve hesap özetini incelemek için bir platform seçin.') +
+    '</p><ul class="destinations">' +
     rows
       .slice(0, 25)
-      .map(
-        (r) =>
-          '<p>' +
-          link(c, destination(r.domain), r.domain) +
-          (r.attention ? ' · ' + tr('Review required', 'İnceleme gerekiyor') : '') +
-          termLabel(r) +
-          '</p>'
-      )
-      .join('') +
+      .map((r) => {
+        const info = [r.attention && tr('Review required', 'İnceleme gerekiyor'), termLabel(r)].filter(Boolean).join(' · ');
+        return '<li>' + link(c, destination(r.domain), r.domain) + (info ? '<small>' + info + '</small>' : '') + '</li>';
+      })
+      .join('') + '</ul>' +
     (rows.length > 25 ? link(c, path + '?queue=' + queue + '&after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '')
   );
 }

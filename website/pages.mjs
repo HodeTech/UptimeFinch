@@ -11,8 +11,8 @@ export function intro(title, text, extra = '') {
 
 export function closing(t, urls, showPlans = true) {
   return `<section id="contact" class="contact" aria-labelledby="contact-title">
-    <h2 id="contact-title">${t('Let’s talk <em>status.</em>', '<em>Tanışalım.</em>')}</h2>
-    <p>${urls.shared ? t('New applications are paused.', 'Yeni başvurular duraklatıldı.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
+    <h2 id="contact-title">${urls.shared ? t('Need <em>help?</em>', 'Yardım mı <em>gerekiyor?</em>') : t('Let’s talk <em>status.</em>', '<em>Tanışalım.</em>')}</h2>
+    <p>${urls.shared ? t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
     <div class="address">
       <a class="button" href="${urls.contact}">${urls.shared ? t('Access and support', 'Erişim ve destek') : icon('mail') + t('Get in touch', 'Bize ulaşın')}</a>
       ${showPlans ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}

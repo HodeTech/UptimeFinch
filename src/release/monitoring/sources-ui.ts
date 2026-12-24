@@ -67,7 +67,7 @@ function list(c: Context, store: Store, user: Actor) {
     [JSON.stringify(portfolio ? [] : domains), Number(portfolio), user.id, Number(admin), user.id, after]
   );
   const content = rows.length
-    ? '<ul>' +
+    ? '<p class="lead">' + tr('Select a page to review its services and monitoring sources.', 'Hizmetleri ve ölçüm kaynaklarını incelemek için bir sayfa seçin.') + '</p><ul class="destinations">' +
       rows
         .slice(0, 20)
         .map((r) => '<li>' + link(c, path(r.id), r.host) + '</li>')

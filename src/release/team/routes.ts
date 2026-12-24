@@ -142,7 +142,10 @@ function queue(c: Context, store: Store, user: Actor, domain?: string) {
           t(c)('Next', 'Sonraki')
         )
       : '';
-  return (items || '<p>' + t(c)('No requests here.', 'İstek yok.') + '</p>') + more;
+  const empty = staff || domain
+    ? t(c)('No pending access requests here.', 'Bu görünümde bekleyen erişim talebi yok.')
+    : t(c)('You have no pending invitations.', 'Bekleyen ekip davetiniz yok.');
+  return (items || '<p class="empty-panel">' + empty + '</p>') + more;
 }
 
 function manage(c: Context, store: Store, user: Actor, domain: string, draft?: URLSearchParams) {
@@ -254,10 +257,11 @@ function render(c: Context, store: Store, user: Actor, draft?: URLSearchParams) 
     ' <code>' +
     esc(user.id) +
     '</code></p>' +
-    teams
-      .slice(0, 25)
-      .map((row) => '<p>' + link(c, '/team?domain=' + encodeURIComponent(row.domain), row.domain) + '</p>')
-      .join('') +
+    (teams.length
+      ? '<h2>' + tr('Choose a platform to manage access', 'Erişimi yönetmek için platform seçin') + '</h2><ul class="destinations">' +
+        teams.slice(0, 25).map((row) => '<li>' + link(c, '/team?domain=' + encodeURIComponent(row.domain), row.domain) + '</li>').join('') +
+        '</ul>'
+      : '') +
     (teams.length > 25
       ? link(c, '/team?from=' + encodeURIComponent(teams[24]!.domain), tr('More teams', 'Diğer ekipler'))
       : '') +

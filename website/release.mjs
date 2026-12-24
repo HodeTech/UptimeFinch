@@ -168,9 +168,30 @@ export function publishing(t, urls) {
 }
 
 export function availability(t, urls) {
-  return `<main id="main">${intro(t('Access and <em>support.</em>', 'Erişim ve <em>destek.</em>'),
-    t('Sign-in, applications and contact requests are paused. For help, use your agreed support channel.', 'Giriş, başvuru ve iletişim talepleri duraklatıldı. Yardım için kuruluşunuzun destek kanalını kullanın.'))}
-    <section id="privacy" class="wrap inset"><h2>${t('Privacy', 'Gizlilik')}</h2>
-    <p>${t('This page does not collect applications. Do not share passwords, verification codes or personal information.', 'Bu sayfada başvuru bilgisi toplanmaz. Şifre, doğrulama kodu veya kişisel bilgi paylaşmayın.')}</p>
-    <a class="button" href="${urls.faq}">${t('Read the FAQ', 'Sık sorulan sorular')}</a></section></main>`;
+  const topics = [
+    ['pulse', t('I want to check a service', 'Bir hizmetin durumunu öğrenmek istiyorum'),
+      t('Open the status page shared by the service provider. You can read public updates without signing in. For help with your own account, contact that provider.',
+        'Hizmeti sunan kuruluşun paylaştığı durum sayfasını açın. Herkese açık duyuruları giriş yapmadan okuyabilirsiniz. Hesabınıza özel sorularınız için hizmet sağlayıcınıza ulaşın.')],
+    ['web', t('I manage a status page', 'Durum sayfası yönetiyorum'),
+      t('Sign-in and online requests are paused. Use the support channel agreed with your organization. Include the page address, the affected service and when the issue started.',
+        'Şu anda panele giriş yapılamıyor ve internet üzerinden talep alınmıyor. Kuruluşunuz için belirlenen destek kanalından sayfa adresini, etkilenen hizmeti ve sorunun başladığı saati iletin.')],
+    ['feather', t('I want to set up a page', 'Yeni bir sayfa açmak istiyorum'),
+      t('New applications are paused. You can still check which plan fits your services and team.',
+        'Yeni başvurular geçici olarak kapalı. Hizmet ve ekip üyesi sayınıza uygun paketi inceleyebilirsiniz.'),
+      `<a href="${urls.pricing}#compare">${t('Compare plans', 'Paketleri karşılaştırın')}</a>`],
+  ];
+  return `<main id="main" class="support-guide">${intro(t('Access and <em>support.</em>', 'Erişim ve <em>destek.</em>'),
+    t('Sign-in and new requests are paused. Find the next step for your situation below.',
+      'Giriş ve yeni talepler geçici olarak kapalı. Aşağıdan size uygun adımı seçebilirsiniz.'))}
+    <div class="wrap inset support-body">
+      <div><h2>${t('How can we help?', 'Nasıl yardımcı olabiliriz?')}</h2>
+        <a class="more" href="${urls.faq}">${t('Browse all questions', 'Sık sorulan sorular')}</a></div>
+      <div class="support-topics">${topics.map(([mark, title, text, link]) =>
+        `<details><summary>${icon(mark)}${title}${icon('plus')}</summary><p>${text}</p>${link ?? ''}</details>`
+      ).join('')}</div>
+      <section id="privacy"><h2>${t('Privacy', 'Gizlilik')}</h2>
+        <p>${t('This page does not collect personal data through a form. Never share passwords, verification codes or subscriber lists with support.',
+          'Bu sayfada form aracılığıyla kişisel bilgi toplanmaz. Destek ekibiyle şifrenizi, doğrulama kodlarınızı veya abone listelerinizi paylaşmayın.')}</p>
+      </section>
+    </div></main>`;
 }

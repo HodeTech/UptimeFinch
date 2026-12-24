@@ -345,3 +345,30 @@ form fieldset {min-width:0; margin:0; padding:0; border:none;}
   .interior main select { padding-right: 1.5rem }
   .select .icon { right: .25rem }
 }
+
+/* Shared placement. Keep help available without requiring an account or a form. */
+.support-body {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+  gap:clamp(2rem,4vw,4rem); padding-block:clamp(1rem,2.5vw,3rem) clamp(3rem,7vw,7rem);
+}
+.support-body h2 { font-size:clamp(2rem,3.65vw,3.5rem);text-wrap:balance }
+.support-topics details { border-block-start:1px solid var(--line) }
+.support-topics details:last-child { border-block-end:1px solid var(--line) }
+.support-topics summary { padding:1.28rem 0;gap:.95rem;font-size:1.06rem;font-weight:620;letter-spacing:-.018em }
+.support-topics summary:hover, .support-topics .icon { color:var(--pine) }
+.support-topics .plus { margin-left:auto;width:1rem }
+.support-topics [open] .plus { transform:rotate(45deg) }
+.support-topics details[open] { padding-bottom:1.35rem }
+.support-topics p, .support-topics a { margin-inline:2.2rem 1.25rem }
+.support-topics p, .support-body #privacy p { color:var(--muted);line-height:1.7 }
+.support-topics a { display:inline-block;color:var(--pine);font-weight:600;margin-top:.75rem }
+.support-body #privacy { grid-column:1/-1;display:grid;grid-template-columns:subgrid;border-top:1px solid var(--line);padding-top:1.6rem }
+.support-body #privacy h2 { font:650 1.1rem/1.4 "DM Sans",sans-serif;letter-spacing:-.018em }
+.support-body #privacy p { font-size:.97rem }
+@container (max-width:50em) {
+  .support-body { grid-template-columns:1fr;gap:1.35rem }
+  .support-body .more { margin-top:.35rem }
+  .support-body #privacy { gap:.6rem;border:0;padding-top:.6rem }
+  .support-topics summary { font-size:1rem;gap:.65rem }
+  .support-topics p, .support-topics a { margin-inline:0 }
+}

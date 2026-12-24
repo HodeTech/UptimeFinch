@@ -40,7 +40,7 @@ function list(c: Context, store: Store, user: Actor) {
   );
   const tr = t(c);
   return rows.length
-    ? '<ul>' + rows.map((r) => '<li>' + link(c, target(r.id), r.host) + '</li>').join('') + '</ul>'
+    ? '<p class="lead">' + tr('Select a page to review its import and export options.', 'İçe ve dışa aktarma seçeneklerini görmek için bir sayfa seçin.') + '</p><ul class="destinations">' + rows.map((r) => '<li>' + link(c, target(r.id), r.host) + '</li>').join('') + '</ul>'
     : '<p>' + tr('No eligible pages.', 'Uygun sayfa yok.') + '</p>';
 }
 function importer(c: Context, store: Store, user: Actor, a: Access) {

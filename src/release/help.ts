@@ -88,8 +88,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/support',
       tr('Track a support case', 'Destek talebini izleme'),
       tr(
-        'Select a platform, service and impact. For example, describe a delayed update with its UTC time and request reference. Remove personal details and secrets. Keep the case number to filter replies.',
-        'Platformu, hizmeti ve etkiyi seçin. Örneğin geciken duyuruyu UTC saati ve istek numarasıyla açıklayın. Kişisel ve gizli bilgileri çıkarın. Yanıtları süzmek için talep numarasını saklayın.'
+        'Choose the platform or page and topic. Set the priority and reply language. Describe the issue, its impact and when it started in UTC. Leave out personal details and secrets. Keep the case reference to find replies.',
+        'İlgili platformu veya sayfayı ve konuyu seçin. Önceliği ve yanıt dilini belirleyin. Sorunu, etkisini ve UTC olarak başlangıç saatini yazın. Kişisel ve gizli bilgileri paylaşmayın. Yanıtları bulmak için talep numarasını saklayın.'
       ),
       tr(
         'Link a previous inquiry only with the original code and the same verified address. If the issue returns, reopen the case with new details.',
@@ -299,7 +299,6 @@ export function help(c: Context, store: Store) {
   const requested = c.req.query('topic');
   const current = matches.findIndex(([id]) => id === requested);
   const article = matches[current < 0 ? 0 : current];
-  const support = lang(c) === 'tr' ? 'iletisim' : 'contact';
   const route = (id: string) => esc(url(c, '/help?topic=' + id + (q ? '&q=' + encodeURIComponent(q) : '')));
   const navigation = matches
     .map(([id, name]) => `<a href="${route(id)}"${article?.[0] === id ? ' aria-current="page"' : ''}>${name}</a>`)
@@ -314,10 +313,16 @@ export function help(c: Context, store: Store) {
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
   const destination = article && guide?.links.get(article[0]);
+  const supportPath = guide?.links.get('support');
+  const helpPath = supportPath ?? '/applications';
+  const helpLabel = supportPath ? tr('View support cases', 'Destek taleplerini aç') : tr('View applications', 'Başvuruları aç');
+  const support = guide
+    ? link(c, helpPath, helpLabel, destination === helpPath)
+    : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a>`;
   const steps = article
     ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
     <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
-    <div class="doc-links">${destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
+    <div class="doc-links">${destination === helpPath ? support : destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');
@@ -327,7 +332,7 @@ export function help(c: Context, store: Store) {
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
-      `<div class="manual">${aside}<div>${steps}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></div></div>`,
+      `<div class="manual">${aside}<div>${steps}${destination === helpPath ? '' : '<p>' + support + '</p>'}</div></div>`,
       user,
       false,
       localeLink

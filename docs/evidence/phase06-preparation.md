@@ -55,6 +55,14 @@ The comparison uses different transports, a synchronous SQLite adapter with sepa
 
 First request on a new reader took 16.03 ms. OS caches were uncontrolled. The mixed HTML and JSON run measures scheduled time through in-process body completion. It excludes public TLS and outside TTFB. Peak RSS was 192,320 KiB. Process block I/O counters reported zero, which gives no disk latency evidence. A local checkpoint took 7.45 ms. Restore to a separate directory and verification took 53.36 ms alongside a version change, with an unchanged neighbor digest. This covers a synthetic platform copy only. Off-site core recovery time and multi-store reconciliation remain unverified.
 
+## Support and navigation follow-up
+
+**24 December 2026 UTC · 25 December in Istanbul.** The shared website and held sign-in pages explain how to get help without collecting requests. The independent reader links to the localized support page. In the signed-in customer portal the guide links to cases for members and applications for applicants. First-time authors can start a case directly. Case lists show the subject only to the author. Staff still need an active assignment for the thread. Older and latest message links count only shared entries.
+
+Local verification used disposable accounts. The browser exercise covered opening, claiming, a private note, both sides replying, resolving, reopening, filtering and downloading a one-use transcript. The private note was absent from the customer view and download. [Support tests](../../tests/release-support.test.ts) also cover 26 and 501 shared messages, conflicting drafts and expired authority. The [release browser check](../../scripts/check-release.ts) exercises both languages, keyboard access, mobile navigation and the public help topics. The mobile portal retains plain links without JavaScript.
+
+No schema, permission, delivery or hosting change. For rollback, restore the previous matched application and website package under the same access hold. The artifact hashes above belong to the earlier revision. Hosted usability and opening decisions remain outstanding.
+
 ## Remaining decisions
 
 | Scope | Disposition and next evidence |

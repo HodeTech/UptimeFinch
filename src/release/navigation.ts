@@ -68,7 +68,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
 export const symbol = (path: Route) =>
   `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[path]}"/></svg>`;
 
-export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string) {
+export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string, menu: string) {
   const items = routes.map(({ path, label }) => {
     const state =
       current === path
@@ -78,5 +78,10 @@ export function navigation(routes: Destination[], title: string, current: string
           : '';
     return `<a href="${esc(href(path))}"${state}>${symbol(path)}${label}</a>`;
   });
-  return `<nav class="primary-nav" aria-label="${title}">${items.join('')}</nav>`;
+  const label = routes.find(({ path }) => path === current)?.label;
+  return `<button hidden class="section-menu" type="button" aria-controls="portal-nav" aria-expanded="false">
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.6"><path d="M2 5h16M2 10h16M2 15h16"/></svg>
+    ${menu}${label ? '<span>' + esc(label) + '</span>' : ''}</button>
+    <nav id="portal-nav" class="primary-nav" aria-label="${esc(title)}">${items.join('')}</nav>
+    <script src="/ui/navigation.js" defer></script>`;
 }

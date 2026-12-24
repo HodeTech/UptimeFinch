@@ -127,6 +127,10 @@ function screen(c: Context, store: Store, a: Actor, draft?: URLSearchParams) {
       key!,
     ]
   );
+  if (admin && !rows.length)
+    html += '<p class="empty-panel">' +
+      tr('No active or pending private pages in this view.', 'Bu görünümde etkin veya onay bekleyen özel sayfa yok.') +
+      '</p>';
   for (const b of rows.slice(0, 10)) {
     const pending = b.state === 'pending';
     html +=

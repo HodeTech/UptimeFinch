@@ -217,6 +217,21 @@ try {
     await submitted();
   };
   const originalViewport = page.viewportSize()!;
+  const navigatePortal = async (path: string) => {
+    const menu = page.locator('.section-menu');
+    const nav = page.locator('.primary-nav');
+    if (await menu.isVisible()) {
+      assert.ok(await nav.isHidden());
+      await menu.press('Enter');
+      assert.ok(await nav.isVisible());
+      await nav.locator('a').first().press('Escape');
+      assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+      assert.equal(await page.locator('.section-menu:focus').count(), 1);
+      await menu.click();
+      await layout();
+    }
+    await nav.locator('a[href^="' + path + '"]').click();
+  };
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const file of files.filter((f) => !f.includes('-'))) {
@@ -229,6 +244,16 @@ try {
       if (['faq.html','sss.html'].includes(file)) {
         await page.locator('input[type=search]').fill('UptimeFinch');
         await page.locator('input[type=search]').clear();
+      }
+      if (['contact.html', 'iletisim.html'].includes(file)) {
+        const topics = page.locator('.support-topics details');
+        assert.equal(await topics.count(), 3);
+        assert.equal(await page.locator('form').count(), 0);
+        for (const topic of await topics.all()) {
+          await topic.locator('summary').press('Enter');
+          assert.ok(await topic.locator('p').isVisible());
+        }
+        await layout();
       }
       if (width === 320) await accessibility();
       await page.evaluate("document.documentElement.style.fontSize = '200%'");
@@ -408,7 +433,7 @@ try {
     await capture(admin ? 'operations' : 'overview');
     await layout();
     await accessibility();
-    await page.click(admin ? '.primary-nav a[href^="/inbox"]' : '.primary-nav a[href^="/help"]');
+    await navigatePortal(admin ? '/inbox' : '/help');
     await layout();
     await accessibility();
     if (!admin) {
@@ -424,7 +449,7 @@ try {
       assert.equal(new URL(page.url()).searchParams.get('topic'), 'services');
       assert.equal(await page.inputValue('[type=search]'), '');
       assert.match(await page.innerText('.chapter'), /Choosing services/u);
-      await page.click('.primary-nav a[href^="/?"]');
+      await navigatePortal('/?');
       await page.click('main a[href^="/setup"]');
       assert.equal(await page.inputValue('main select[name=plan]'), 'scale');
       await page.goto(origins.management + '/setup?lang=tr');
@@ -516,13 +541,13 @@ try {
         await capture('assigned');
         await submit('/inbox', 'waiting');
         await submit('/inbox', 'closed');
-        await page.click('.primary-nav a[href^="/inbox"]');
+        await navigatePortal('/inbox');
         await page.click('main a[href^="/inbox?closed=1"]');
         await capture('closed');
         await page.click('.request a');
         await submit('/inbox', 'working');
       }
-      await page.click('.primary-nav a[href^="/reviews"]');
+      await navigatePortal('/reviews');
       await accessibility();
       if (person === staff) await capture('reviews');
       await page.click('a[href^="/reviews?id="]');

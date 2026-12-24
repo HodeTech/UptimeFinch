@@ -3,7 +3,7 @@ import { AppError } from '../../lib/errors.ts';
 import { account, body, field, page, t, url, type Actor, type Store } from '../core.ts';
 import { ticket } from './model.ts';
 import { supportAction } from './commands.ts';
-import { detail, queue } from './views.ts';
+import { detail, queue, threadPath } from './views.ts';
 
 export function supportRoutes(management: Hono, admin: Hono, store: Store) {
   for (const [app, portal] of [
@@ -28,15 +28,10 @@ export function supportRoutes(management: Hono, admin: Hono, store: Store) {
           c.header('Content-Type', 'application/json; charset=utf-8');
           return c.body(data.content);
         }
-        const reply = ['reply', 'reopen'].includes(field(fields, 'action'));
-        const count = reply && id ? ticket(store, user, id).publicVersion : undefined;
-        const part =
-          exportAfter !== undefined
-            ? '&exportAfter=' + exportAfter + '#transcript'
-            : count && count > 25
-              ? '&after=' + (count - 25)
-              : '';
-        return c.redirect(url(c, '/support' + (id ? '?id=' + id : '')) + part, 303);
+        if (exportAfter !== undefined)
+          return c.redirect(url(c, '/support?id=' + id) + '&exportAfter=' + exportAfter + '#transcript', 303);
+        const target = id ? threadPath(ticket(store, user, id), portal === 'admin') : '/support';
+        return c.redirect(url(c, target), 303);
       } catch (error) {
         return failure(c, store, user, fields, error);
       }

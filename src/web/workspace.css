@@ -19,7 +19,7 @@
 .live .entry {grid-template-columns:minmax(0,1fr) minmax(0,.85fr)}
  .live .entry::after {background-image:url(refuge.webp);background-position:6% center;grid-row:1;grid-column:1;border-radius:1.2rem 0 0 1.2rem}
 .live .entry:not(:has([role=img]))>div {align-self:center}
-.live .entry:not(:has([role=img])) {min-height:32rem}
+@media(min-width:52.01rem) { .live .entry:not(:has([role=img])) {min-height:32rem} }
 .live .entry:has([role=img]) svg {background:white}
 .live .entry a,.live .entry summary {font-size:.9rem}
 .live .entry .tag {margin-right:.6rem}
@@ -124,10 +124,10 @@
 .live .desk h1 {font:650 clamp(1.8rem,2.6vw,2.3rem)/1.2 "DM Sans",sans-serif;letter-spacing:-.045em}
 .live .primary-nav {border-right:var(--rule);padding:2.5rem 1.2rem 1.5rem 0}
 .primary-nav a,.operations a {display:flex;align-items:center;gap:.8rem;text-decoration:none;color:var(--muted);font-size:.94rem;font-weight:580;line-height:1.4}
-.primary-nav a {margin-bottom:.4rem;border-radius:.65rem;min-height:2.95rem;padding:.7rem .85rem}
+.primary-nav a {margin-bottom:.2rem;border-radius:.65rem;min-height:2.75rem;padding:.6rem .75rem}
 .primary-nav svg,.operations svg {flex-shrink:0}
 .primary-nav a:hover {background:#eaf0eb}
-.primary-nav [aria-current] {color:#164737;background:var(--mist);font-weight:700}
+.primary-nav [aria-current] {box-shadow:inset 3px 0 var(--primary);color:#164737;background:var(--mist);font-weight:700}
 .live .operations {background:white;border:var(--rule);border-radius:1rem;box-shadow:var(--lift);margin:1.5rem 0}
 .live .operations a {padding:1.35rem 1.55rem;gap:1.1rem;color:var(--ink);font-size:1.1rem;font-weight:660;letter-spacing:-.02em}
 .operations a+a {border-top:var(--rule)}
@@ -178,10 +178,10 @@
 .live .chapter .tip p {font-size:.975rem;margin-bottom:0}
 .doc-links {border-top:var(--rule);padding-top:1.15rem;font-weight:600}
 @media(max-width:68rem) {
- .live .desk {display:block}
- .live .desk main {padding-top:1.7rem}
- .live .primary-nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;padding:.85rem 0;border-right:0;border-bottom:var(--rule)}
- .primary-nav a {justify-content:center;margin:0}
+ .live .desk {display:block;container-type:inline-size}
+ .live .desk main {padding-top:1.4rem}
+ .live .primary-nav {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.25rem;padding:.85rem 0;border-right:0;border-bottom:var(--rule)}
+ .primary-nav a {font-size:.91rem;margin:0}
 }
 @media(max-width:52rem) {
  .live .plan-picker,.live .publishing:has(.composer) {display:block}
@@ -223,8 +223,8 @@
  .live .offer .button {width:100%}
  .live .workspace-tabs {gap:.4rem;margin-top:1rem}
  .dns-line small {display:block;margin-top:.55rem}
- .live .utilities {gap:.75rem}
- .live .portal-bar {padding-block:.8rem}
+ .live .utilities {gap:.6rem}
+ .live .portal-bar {padding-block:.72rem}
  .live .portal-bar:has(form) .signature {gap:.5rem}
  .live .portal-bar:has(form) .signature span {font-size:.8rem;padding:0;border:0;max-width:5.5rem;line-height:1.18}
  .live .portal-bar:has(form) .utilities {gap:.5rem}
@@ -237,12 +237,9 @@
  .live .operations small {font-size:.8rem}
  .live .entry>div:first-child {padding:1.35rem}
  .live .entry h1 {font-size:1.92rem}
- .live .primary-nav a {font-size:.82rem;gap:.35rem;padding:.44rem .3rem;min-height:2.65rem}
+ .live .primary-nav {grid-template-columns:repeat(auto-fit,minmax(min(100%,9.4rem),1fr))}
+ .live .primary-nav a {gap:.5rem;padding-inline:.5rem}
  .live .primary-nav svg {width:1rem;height:1rem}
- .live.management .primary-nav a {flex-direction:column}
- .live.admin .primary-nav {grid-template-columns:repeat(2,minmax(0,1fr))}
- .live.admin .primary-nav a {justify-content:flex-start;padding-inline:.6rem}
- .live .desk main {padding-top:1.2rem}
  .live .portal-bar:has(form) .utilities a {font-size:.83rem}
 }
 
@@ -273,3 +270,80 @@
  .live #draft legend {max-width:100%}
  .live main:has(#new-incident) .workspace-tabs a {flex-basis:100%}
 }
+
+/* Navigation and lists in the signed-in workspace. */
+.live .section-menu {display:none}
+.live .desk main>h1 {margin:0 0 1.25rem;text-wrap:balance}
+.live .desk main>h2 {margin-top:1.65rem}
+.live .desk main>form:not(.portfolio-controls) {max-width:43rem}
+.live .desk main>form+form {border-top:var(--rule);padding-top:1rem}
+.live .destinations {list-style:none;padding:0;margin:1.15rem 0 2rem;background:#fff;border:var(--rule);border-radius:.9rem}
+.live .destinations li {margin:0;padding:0}
+.live .destinations li+li {border-top:var(--rule)}
+.live .destinations a {display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:3.7rem;padding:.95rem 1.2rem;font-size:1rem;text-decoration:none;color:var(--ink);font-weight:630}
+.live .destinations a::after {content:"";flex:none;width:.44rem;height:.44rem;border:solid var(--primary);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.live .destinations a:hover {color:var(--primary);text-decoration:underline}
+.live .destinations small {display:block;margin:-.45rem 1.2rem 1rem}
+.live .portfolio-controls,.case-filters form {display:flex;align-items:end;gap:.85rem;flex-wrap:wrap}
+.live :is(.portfolio-controls,.case-filters) label {flex:1 1 12rem;margin:0}
+.live .utc-reference {display:block;font-size:.82rem;margin-top:.2rem}
+.live .doc-links .button {padding-inline:1rem}
+.live .entry [data-access]~a {margin:.35rem 1rem .35rem 0}
+.live .entry [data-access]~a.button {padding:.72rem 1.05rem}
+@media(min-width:68.01rem) {
+ .live .operations {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:hidden;gap:1px;background:var(--line)}
+ .live .operations a {border:0;border-radius:0;background:#fff;padding:1.2rem;gap:.85rem;font-size:1.02rem}
+ .live .operations a:focus-visible {outline-offset:-4px}
+ .live .operations a:hover {background:var(--wash)}
+ .live .operations a:last-child:nth-child(odd) {grid-column:1/-1}
+ .live .operations svg {height:2.3rem;width:2.3rem;padding:.55rem}
+}
+@media(max-width:68rem) {
+ .live button.section-menu {display:flex;align-items:center;gap:.65rem;width:100%;padding:.68rem 0;font-size:.94rem;background:transparent;color:var(--primary);border:none;border-radius:0;border-bottom:var(--rule)}
+ .live .section-menu svg {flex:none}
+ .live .section-menu span {margin-left:auto;font-size:.9rem;color:var(--muted);font-weight:500}
+ .section-menu::after {content:"";height:.4rem;width:.4rem;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-.2rem .25rem 0 auto;flex:none}
+ .section-menu:has(span)::after {margin-left:0}
+ .section-menu[aria-expanded=true]::after {transform:rotate(225deg);margin-top:.2rem}
+ .live .section-menu:not([hidden])[aria-expanded=false]+.primary-nav {display:none}
+ @container (max-width:15rem) {
+  .live .section-menu span {display:none}
+  .live .section-menu::after {margin-left:auto}
+ }
+}
+@media(max-width:52rem) {
+ .live .entry:has([data-access])::before {display:block;content:"";background:url(in-flight.webp) center 47%/cover;aspect-ratio:2.8;border-radius:1.2rem 1.2rem 0 0}
+ .live.admin .entry:has([data-access])::before {background-image:url(refuge.webp)}
+}
+@media(max-width:38rem) {
+ .live .desk main>h1 {margin-bottom:1rem}
+ .live .desk .welcome::after {height:clamp(5rem,24vw,8rem)}
+ .live .desk .welcome {padding-top:1.35rem}
+ .live .portal-bar .signature {gap:.55rem}
+ .live .portal-bar .signature span {padding-left:.55rem}
+}
+
+/* The queue stays compact. Public replies and staff-only notes use separate forms. */
+.case-tools {display:flex;align-items:baseline;gap:.8rem 1.3rem;flex-wrap:wrap;margin-bottom:1rem}
+.case-tools .case-filters {margin:0}
+.case-tools .case-filters[open] {flex-basis:100%}
+.case-filters form {margin:.85rem 0}
+.case-filters summary {width:fit-content;min-height:2.75rem;padding-block:.6rem}
+.live .empty-panel {padding:1.5rem;background:white;border:var(--rule);border-radius:.9rem;color:var(--muted)}
+.live .case-row {padding:1.1rem 1.35rem;margin-bottom:.65rem}
+.live .case-row h2 {font-size:1.06rem}
+.live .case-row p {margin:.4rem 0;font-size:.945rem}
+.live :is(.case-row,.case-thread)>small {display:block;font-variant-numeric:tabular-nums;margin:.35rem 0}
+.live .case-id {display:inline-block;max-width:100%;font-family:ui-monospace,monospace;user-select:all}
+.live .case-row form {margin-top:.9rem}
+.live #new-case {scroll-margin:1.25rem}
+.live .case-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
+.live .case-options label {margin:0}
+.live #new-case details {padding-block:.45rem;margin-bottom:1rem}
+.live .case-thread {margin-top:1rem}
+.live .case-thread h3 {margin:1.8rem 0 1rem;scroll-margin:1rem}
+.live .case-thread nav {display:flex;gap:.5rem 1rem;flex-wrap:wrap;align-items:center;margin-block:.7rem}
+.live .case-thread nav a {padding-block:.6rem}
+.live .case-thread .verbatim {margin:.35rem 0 0;color:var(--ink);max-width:70ch}
+.live .case-thread form {border-top:var(--rule);padding-top:.5rem}
+.live .case-thread+section form button {margin:.35rem .65rem .35rem 0}

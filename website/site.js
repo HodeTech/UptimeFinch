@@ -20,7 +20,7 @@ menu.addEventListener('click', () => {
 
 document.addEventListener('click', event => {
   if (!language.contains(event.target)) language.open = false;
-  if (!menu.contains(event.target)) closeMenu();
+  if (!menu.contains(event.target) && (!nav.contains(event.target) || event.target.closest('a'))) closeMenu();
 });
 document.addEventListener('focusin', event => {
   if (!language.contains(event.target)) language.open = false;

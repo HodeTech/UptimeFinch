@@ -115,7 +115,7 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
             '</p>'
         )
         .join('') + (rows.length > 25 ? link(c, path + '?after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '') ||
-      '<p>' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>'
+      '<p class="empty-panel">' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>'
     );
   }
   const row = eligible(store, user, domain);
