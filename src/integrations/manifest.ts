@@ -76,7 +76,7 @@ function host(value: unknown, field: string, stage: Stage): string {
   return name;
 }
 
-function endpoint(value: unknown, field: string, stage: Stage): URL {
+function endpoint(value: unknown, field: string, stage: Stage, publicHttp = false): URL {
   if (
     typeof value !== 'string' ||
     value.length > 1024 ||
@@ -96,7 +96,7 @@ function endpoint(value: unknown, field: string, stage: Stage): URL {
     url.password ||
     (stage === 'local'
       ? url.protocol !== 'http:' && url.protocol !== 'https:'
-      : url.protocol !== 'https:' || !!url.port)
+      : (url.protocol !== 'https:' && !(publicHttp && url.protocol === 'http:')) || !!url.port)
   ) {
     invalid(field, 'expected a URL without credentials and with HTTPS on its default port outside local rehearsal');
   }
@@ -104,7 +104,7 @@ function endpoint(value: unknown, field: string, stage: Stage): URL {
   return url;
 }
 
-export function readSource(value: unknown, field: string, stage: Stage): Source {
+export function readSource(value: unknown, field: string, stage: Stage, publicHttp = false): Source {
   const kind = record(value, field).kind;
   if (kind === 'manual') {
     fields(value, field, ['kind']);
@@ -121,7 +121,7 @@ export function readSource(value: unknown, field: string, stage: Stage): Source 
       kind,
       series: id(input.series, `${field}.series`),
       targetRevision: id(input.targetRevision, `${field}.targetRevision`),
-      url: endpoint(input.url, `${field}.url`, stage).href,
+      url: endpoint(input.url, `${field}.url`, stage, publicHttp).href,
       producers: { a, b },
     };
   }

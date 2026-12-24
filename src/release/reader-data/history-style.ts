@@ -5,6 +5,9 @@ export const historyCss = `
  .unknown{--tone:#828f89}
  .regions,.report-times,.daily li,.history-filters div{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem 1rem}
  .readings small,.manual-services{display:block;margin-top:.32rem}
+ .day-rates{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem 1.1rem;color:#425950;font-size:.87rem;margin-top:.8rem;font-variant-numeric:tabular-nums}
+ .day-rates strong{color:#1a392f;margin-inline-start:.2rem}
+ .daily .day-rates{flex-basis:100%;margin-top:.18rem}
  .trend,.back-history{display:block;margin-top:.95rem}
  .trend{text-decoration:none;padding-block:.35rem}
  .trend:hover .range>span:last-child{text-decoration-thickness:2px}

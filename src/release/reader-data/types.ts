@@ -4,6 +4,15 @@ import type { RawState } from '../../domain/m1/index.ts';
 
 export type PublicLive = Omit<LiveItem, 'cleanStreak'> & { until?: number };
 export interface HistoryDay {
+  rates?: {
+    until: number;
+    uptime?: string;
+    coverage?: string;
+    degraded?: number;
+    success?: string;
+    sparse: boolean;
+    incomplete: boolean;
+  };
   partial?: boolean;
   provisional?: boolean;
   key: string;

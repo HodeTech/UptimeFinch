@@ -5,6 +5,17 @@ function text(en: string, tr: string, de: string, fr: string, es: string): Recor
 }
 
 const labels = {
+  uptime: text('Uptime', 'Erişilebilirlik', 'Verfügbarkeit', 'Disponibilité', 'Disponibilidad'),
+  coverage: text('Coverage', 'Ölçüm kapsamı', 'Messabdeckung', 'Couverture', 'Cobertura'),
+  success: text('Successful requests', 'Başarılı istekler', 'Erfolgreiche Anfragen', 'Requêtes réussies', 'Solicitudes correctas'),
+  insufficient: text('Insufficient data', 'Yetersiz veri', 'Zu wenig Daten', 'Données insuffisantes', 'Datos insuficientes'),
+  ratesGuide: text(
+    'Uptime excludes unknown minutes and includes partial disruptions. Coverage shows how much of the monitoring period is known.',
+    'Erişilebilirlik hesabına kısmi aksamalar dahildir. Bilinmeyen dakikalar hariç tutulur. Kapsam, izlenen sürenin ne kadarında sonuç alındığını gösterir.',
+    'Verfügbarkeit zählt Teilstörungen mit und schließt unbekannte Minuten aus. Die Abdeckung zeigt den gemessenen Anteil.',
+    'La disponibilité inclut les perturbations partielles et exclut les minutes inconnues. La couverture indique la part mesurée.',
+    'La disponibilidad incluye interrupciones parciales y excluye los minutos desconocidos. La cobertura indica la proporción medida.'
+  ),
   // Legacy records identify the displayed copy, but do not establish which language was written first.
   original: text(
     'Translation unavailable. Language shown',

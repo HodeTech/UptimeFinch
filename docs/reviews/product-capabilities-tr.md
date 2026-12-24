@@ -2,6 +2,16 @@
 
 **24 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
+## Hizmet izleme · 25 Aralık 2026 · development
+
+[Yerel doğrulama](../evidence/service-monitoring.md) · [İşletim rehberi](../runbooks/service-monitoring.md)
+
+- Yönetim Paneli → İzleme altında hizmeti, onaylı HTTP veya HTTPS hedefini ya da trafik kaynağını seçin. İki bölgeden erişim, son başarılı kontrollerin yanıt süreleri ve HTTPS sertifikasının bitiş tarihi özel panelde görünür. Bitişe 14 gün kaldığında yenileme uyarısı çıkar.
+- Bugün, 7, 30 ve 90 günlük görünümler erişilebilirlik, veri kapsamı, kesinti, kısmi aksama ve ölçülemeyen süreyi ayırır. Trafik kaynağında başarılı ve hatalı istekler ile veri bütünlüğünü görebilirsiniz. Bir üründe hem giriş noktasını hem işlemleri takip etmek için iki ayrı hizmet tanımlayın.
+- İlk başarısız dakikada kısmi aksama, art arda iki kesintide kesinti, ardından üç sağlıklı dakikada iyileşme gösterilir. Ölçüm yapılamayan süre bilinmiyor olarak görünür. Editoryal duyuru ve müşteri bildirimi kendiliğinden gönderilmez.
+- Ziyaretçiler hizmet durumunu ve geçmişi görür. Günlük yüzdeler, ayrıca onaylanmış hizmetlerde yeterli veri varsa görünür. Ham trafik sayıları ve sertifika ayrıntıları özeldir.
+- Paylaşımlı CX33 için canlı izleme açılmadı. Gerçek sonuçlar için iki bağımsız konum ve ilgili ürünün dakika bazında toplu trafik verisi sağlaması gerekir.
+
 ## Faz 05 · Master paketinde ücretsiz kullanım ve ticari işlemler
 
 [Beş iş iki adımda ve dört inceleme turunda tamamlandı](../evidence/phase05-commerce.md#scope-and-reviews). 752 test, 18 statik sayfa kontrolü ve 125 otomatik erişilebilirlik taraması geçti. Master paketi doğrulandı. Dağıtım atlandı. Kupon ve hesap özeti akışları sentetik verilerle doğrulandı. Gerçek müşterilere kupon verilmedi. Ödeme sağlayıcısı bağlanmadı ve tahsilat açılmadı.

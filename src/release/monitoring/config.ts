@@ -2,6 +2,7 @@ import { check, type Settings } from '../core.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { validateTargets } from './sources-policy.ts';
 import { validateGrants } from './intake-grants.ts';
+import { validateDisclosures } from './disclosure.ts';
 import { validateRegions } from './observer.ts';
 
 // Runtime and recovery must reject the same configuration before effects.
@@ -10,6 +11,7 @@ export function validateMonitoringSettings(settings: Settings, hosts: readonly s
   validateTargets(settings.monitoring, hosts);
   validateGrants(settings.monitoring.grants);
   validateRegions(settings.monitoring);
+  validateDisclosures(settings.monitoring.publicDays ?? []);
 }
 
 export function validateDutyRoster(db: DatabaseSync, settings: Pick<Settings, 'monitoring' | 'staff'>) {

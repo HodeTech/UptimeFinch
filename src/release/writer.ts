@@ -1,3 +1,4 @@
+import { rotation } from './monitoring/rotation.ts';
 import { sep } from 'node:path';
 import { restrictedReader } from './restricted/reader.ts';
 import { origin as privateOrigin } from './restricted/federation.ts';
@@ -45,6 +46,9 @@ const settings = config('production.json') as Settings & { mailKey?: string };
 productionSettings(settings);
 const { staff, monitoring, secret, from, mailKey, subscribers, customers = [] } = settings;
 validateMonitoringSettings(settings, hosts);
+const rotate = monitoring?.rotateGrants ? rotation(monitoring) : undefined;
+// A missing rotation file closes monitoring without taking the portals down.
+if (rotate) await metrics.task('grant_rotation', rotate);
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -198,6 +202,7 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
   async function run() {
     if (stopping) return;
     if (
+      name === 'grant_rotation' ||
       name === 'retention' ||
       name === 'customer_retention' ||
       name === 'revocations' ||
@@ -232,6 +237,7 @@ if (journalDir) {
   });
 }
 if (monitoring) {
+  if (rotate) schedule('grant_rotation', 5000, rotate);
   schedule('source', 500, () => {
     let result = sourceWork(store);
     for (let i = 1; i < 16 && result === 'active'; i++) {

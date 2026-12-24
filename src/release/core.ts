@@ -126,8 +126,15 @@ export function productionSettings(settings: Settings & { mailKey?: string }) {
         )
     );
   const { staff, mailKey, from, subscribers: s } = settings;
-  if (settings.monitoring !== undefined)
-    check(process.env.UF_DISPOSABLE === '1' && settings.monitoring && !settings.monitoring.observer);
+  if (settings.monitoring !== undefined) {
+    const m = settings.monitoring;
+    check(m && !m.observer && !shared);
+    if (m.mode === 'external') {
+      check(m.rotateGrants === undefined || m.rotateGrants === true);
+      check(!m.regions && !m.diagnostics && !process.env.UF_DISPOSABLE);
+      check(Object.keys(m).every((k) => ['mode', 'targets', 'grants', 'bulletinHosts', 'publicDays', 'rotateGrants'].includes(k)));
+    } else check(process.env.UF_DISPOSABLE === '1' && m.mode === undefined && m.rotateGrants === undefined);
+  }
   if (s !== undefined) {
     check(
       process.env.UF_DISPOSABLE === '1' &&

@@ -1,3 +1,4 @@
+import { diagnosticResult } from './field.ts';
 import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { validateSourceMap, readSource } from '../../integrations/onboarding.ts';
 import { minuteStartOf, parseUtc } from '../../domain/time.ts';
@@ -68,7 +69,7 @@ export function insertRegistration(store: Store, r: Registration) {
       r.revision,
       r.from,
       r.to,
-      JSON.stringify(readSource(r.source, 'source', 'staging')),
+      JSON.stringify(readSource(r.source, 'source', 'staging', true)),
       r.source.series,
       r.map,
       r.release,
@@ -374,11 +375,13 @@ export function approveSource(store: Store, user: Actor, page: string, id: strin
     });
   });
 }
-// The adapter accepts only pre-recorded synthetic results. It has no network capability.
+// The writer reads authorized diagnostics without making outbound requests.
 function diagnostic(store: Store, job: SourceJob, d: Draft) {
   const { source } = d;
   if (source.kind === 'manual') return 'matched';
-  for (const region of source.kind === 'probe' ? ['a', 'b'] : [source.region]) {
+  const regions = source.kind === 'probe' ? ['a', 'b'] : [source.region];
+  if (store.config.monitoring?.mode === 'external') return diagnosticResult(store, job.id, regions);
+  for (const region of regions) {
     const matches = (store.config.monitoring?.diagnostics ?? []).filter(
       (v) =>
         v.page === job.page &&
@@ -438,14 +441,23 @@ function activate(store: Store, job: SourceJob, d: Draft) {
   store.event(job.reviewer!, 'source_activated', job.id);
 }
 
+function queuedSource(store: Store) {
+  const sql = "SELECT * FROM source_draft WHERE state='queued' ORDER BY submitted,id";
+  if (store.config.monitoring?.mode !== 'external') return store.db.get<SourceJob>(sql + ' LIMIT 1');
+  return store.db.all<SourceJob>(sql + ' LIMIT 64').find((job) =>
+    store.now - job.submitted >= 90000 || job.effective <= store.now ||
+    diagnostic(store, job, parseDraft(job.candidate)) !== 'unavailable'
+  );
+}
+
 export function sourceWork(store: Store): string {
   if (!store.config.monitoring || store.onHold()) return 'idle';
   return store.db.transaction(() => {
-    const job =
-      store.db.get<SourceJob>(
-        "SELECT * FROM source_draft WHERE state='approved' AND effective<=? ORDER BY effective,id LIMIT 1",
-        [store.now]
-      ) ?? store.db.get<SourceJob>("SELECT * FROM source_draft WHERE state='queued' ORDER BY submitted,id LIMIT 1");
+    const due = store.db.get<SourceJob>(
+      "SELECT * FROM source_draft WHERE state='approved' AND effective<=? ORDER BY effective,id LIMIT 1",
+      [store.now]
+    );
+    const job = due ?? queuedSource(store);
     if (!job) return 'idle';
     try {
       return store.db.transaction(() => {

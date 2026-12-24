@@ -4,7 +4,11 @@
 
 **22 December 2026 UTC · Reliability.** The [phase 02 full-month exercise](../evidence/phase02-monitoring.md#full-month) compares original and revised November UTC editions in the release store. The [reader](public-updates.md#current-state) recomputes expiry and rollup without querying the writer. Public numeric approval remains separate.
 
-[Release measurements](../evidence/pr-4-remediation.md) use continuous producer grants from observation time. A gap cannot be healed by a later credential. Stopped or quarantined sources supply no new evidence. A day shows the worst known state with an independent gap indicator and, when available, the count of unknown minutes. A page day can include a service that has since been removed. Its original measurements stay in the aggregate. No availability percentage is published.
+[Release measurements](../evidence/pr-4-remediation.md) use continuous producer grants from observation time. A gap cannot be healed by a later credential. Stopped or quarantined sources supply no new evidence. A day shows the worst known state with an independent gap indicator and, when available, the count of unknown minutes. A page day can include a service that has since been removed. Its original measurements stay in the aggregate. By default the public reader omits percentages. [Service-day approval](../runbooks/service-monitoring.md#public-percentages-and-removal) permits eligible daily rates for one service. The aggregate page state stays qualitative.
+
+**Service collection · 25 December 2026.** The [regional collector](../../src/collector/http.ts) measures round-trip time with a monotonic clock from DNS lookup through the complete response. Verify the original HTTPS name, chain and validity period. Only explicitly approved HTTP-only services may omit TLS. A changed address outside the operator pin is missing evidence. A valid start with a DNS, TLS, connection, timeout or response failure is a failed vote. Diagnostics are outside M1.
+
+The private dashboard pools the latest accepted revisions of successful probes in the current and preceding 59 UTC slots of the current registration. It shows sample count and nearest-rank p50 and p95. A response-time summary never changes the health vote. Calendar selectors sum raw revised service-day counts through the latest finalized minute. Keep low-volume complete buckets in request success, incomplete ones out. See the [measurement vectors](../evidence/service-monitoring.md).
 
 ## What each source can prove
 

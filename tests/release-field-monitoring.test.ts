@@ -1,0 +1,340 @@
+import { rotation } from '../src/release/monitoring/rotation.ts';
+import { mkdtempSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { totpCode } from '../src/lib/crypto.ts';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { collect, exportTraffic, TrafficMinute } from '../src/collector/collect.ts';
+import type { Channel } from '../src/collector/channel.ts';
+import { approvedEndpoint } from '../src/collector/http.ts';
+import { classify } from '../src/collector/sample.ts';
+import { type Store, day, minute } from '../src/release/core.ts';
+import { validateTargets } from '../src/release/monitoring/sources.ts';
+import { observations } from '../src/release/monitoring/intake.ts';
+import { sourceWork } from '../src/release/monitoring/sources.ts';
+import { dailyRates, validateDisclosures } from '../src/release/monitoring/disclosure.ts';
+import { evaluateOne, liveDisplay } from '../src/release/monitoring/evaluate.ts';
+import { projection } from '../src/release/reader-data/projection.ts';
+import { history, measurements } from '../src/release/reader-data/history.ts';
+import { present } from '../src/release/reader-data/presentation.ts';
+import type { Published } from '../src/release/reader-data/types.ts';
+import { screened } from '../src/release/reader-data/verify.ts';
+import { intakeFixture, issue, origin, ready, startAt } from './release-intake-fixture.ts';
+import { arrangement, traffic, bucket, load } from './release-evaluate-fixture.ts';
+import { formatUtc } from '../src/domain/time.ts';
+
+function local(store: Store, who: ReturnType<typeof issue>): Channel {
+  const app = observations(store);
+  return {
+    producer: who.grant.producer,
+    async submit(path, body, until) {
+      const response = await app.request(origin + path, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: {
+          ...who.headers,
+          ...('id' in body ? { 'idempotency-key': String(body.id) } : {}),
+          ...(until ? { 'x-uf-certificate-until': String(until) } : {}),
+        },
+      });
+      if (!response.ok) throw new Error('status ' + response.status);
+      return (await response.json()) as Record<string, unknown>;
+    },
+  };
+}
+const pin = '93.184.216.34'; // offline input to the injected transport only
+
+test('Field checks need a matching assignment and keep TLS metadata private', async (t) => {
+  const f = await intakeFixture(t);
+  const { store, settings, west, east, user, count, advance } = f;
+  settings.mode = 'external';
+  const p = settings.targets[0]!;
+  let calls = 0;
+  const sample = async () => {
+    calls++;
+    return { result: 'pass' as const, durationMs: 185, until: store.now + 5 * day };
+  };
+  const check = (region: 'a' | 'b') =>
+    collect(p, region, pin, local(store, region === 'a' ? west : east), sample, store.clock);
+  assert.equal(await check('a'), 'stored');
+  assert.equal(await check('a'), 'idle');
+  assert.equal(await check('b'), 'stored');
+  assert.equal(calls, 2);
+  assert.equal(count('observation'), 2);
+  const screen = await (await user.get('/sources?id=p&lang=tr&days=7')).text();
+  assert.match(screen, /TLS sertifikası bitişi/u);
+  assert.match(screen, /Yenilemeyi kontrol edin/u);
+  assert.match(screen, /p95 185 ms/u);
+  assert.doesNotMatch(screen, /gateway\.example\.com/u);
+  assert.ok(!JSON.stringify(projection(store, p.page, p.binding, ['en', 'tr'], 'team')).includes('certificate'));
+  advance(minute);
+  await assert.rejects(
+    collect({ ...p, marker: 'other' }, 'a', pin, local(store, west), sample, store.clock),
+    /403/u
+  );
+  await assert.rejects(collect(p, 'b', pin, local(store, west), sample, store.clock), /region/u);
+  store.onHold = () => true;
+  await assert.rejects(check('a'), /503/u);
+  assert.equal(calls, 2);
+});
+
+test('Plain HTTP needs operator opt-in. The original HTTPS contract and protected targets stay strict', async (t) => {
+  const { settings } = await intakeFixture(t);
+  const target = settings.targets[0]!;
+  for (const address of [
+    '127.0.0.1',
+    '169.254.169.254',
+    '::1',
+    '10.0.0.1',
+    '0.0.0.0',
+    '192.168.1.2',
+    '203.0.113.3',
+  ])
+    assert.throws(() => approvedEndpoint(target, address));
+  for (const url of [
+    'https://gateway.example.com/?id=1',
+    'https://gateway.example.com:8443/',
+    'https://uptimefinch.com/',
+  ])
+    assert.throws(() => approvedEndpoint({ ...target, source: { ...ready, url } }, pin));
+  target.source = { ...ready, url: 'http://gateway.example.com/ready' };
+  assert.throws(() => validateTargets(settings));
+  assert.throws(() => approvedEndpoint(target, pin));
+  target.allowHttp = true;
+  validateTargets(settings);
+  assert.equal(approvedEndpoint(target, pin).protocol, 'http:');
+  assert.throws(() => validateTargets(settings, ['gateway.example.com']));
+  for (const [status, body] of [
+    [302, 'ok'],
+    [200, '{"ready":false}'],
+    [200, 'x'.repeat(1024)],
+  ] as const)
+    assert.equal(classify({ status, body, durationMs: 22 }, 'ready'), 'response');
+});
+
+test('External source enrollment requires two matching diagnostic results. Neither vote enters history', async (t) => {
+  const { store, settings, user, west, east, advance, count } = await intakeFixture(t);
+  settings.mode = 'external';
+  const old = settings.targets[0]!;
+  const source = { ...ready, targetRevision: 'target-next', url: 'https://gateway.example.com/new' };
+  const next = { ...old, source, map: 'map-eight' };
+  settings.targets.push(next);
+  const draft = {
+    version: '1.0',
+    pageId: old.page,
+    binding: old.binding,
+    serviceId: old.key,
+    expectedVersion: 0,
+    map: next.map,
+    release: old.release,
+    source,
+    dependsOn: [],
+    effectiveFrom: formatUtc(startAt + 5 * minute),
+  };
+  const preview = await user.post('/sources', { id: old.page, action: 'import', manifest: JSON.stringify(draft) });
+  assert.equal(preview.status, 200);
+  const fields = Object.fromEntries(
+    [...(await preview.text()).matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/gu)].map((m) => [
+      m[1]!,
+      m[2]!.replaceAll('&quot;', '"'),
+    ])
+  );
+  assert.equal((await user.post('/sources', { ...fields, action: 'submit' })).status, 303);
+  assert.equal(sourceWork(store), 'idle');
+  const sample = async () => ({ result: 'pass' as const, durationMs: 83 });
+  advance(minute);
+  assert.equal(await collect(old, 'a', pin, local(store, west), sample, store.clock), 'stored');
+  assert.equal(await collect(next, 'a', pin, local(store, west), sample, store.clock), 'diagnostic');
+  assert.equal(sourceWork(store), 'idle');
+  assert.equal(await collect(next, 'b', pin, local(store, east), sample, store.clock), 'diagnostic');
+  assert.equal(sourceWork(store), 'passed');
+  assert.equal(count('observation'), 1);
+});
+
+test('An exporter counts completed requests once and excludes invalid input from the success denominator', async (t) => {
+  const f = await arrangement(t);
+  const { store, start, owner, page, binding, advance } = f;
+  const r = f.register(traffic());
+  const settings = store.config.monitoring!;
+  settings.mode = 'external';
+  const target = settings.targets[0]!;
+  const token = issue(page, binding, 'exporter', 'route', start);
+  settings.grants = [token.grant];
+  const counter = new TrafficMinute(target, start);
+  for (let i = 0; i < 19; i++) counter.record('ok', start);
+  counter.record('timeout', start + 59_999);
+  counter.record('invalid', start);
+  assert.throws(() => counter.record('ok', start + minute));
+  assert.throws(() => counter.close(true, start));
+  advance(minute);
+  const event = counter.close(true, store.now);
+  assert.throws(() => counter.record('ok', start));
+  assert.throws(() => counter.close(true, store.now));
+  const send = () => exportTraffic(target, event, local(store, token), store.now);
+  assert.equal(await send(), 'stored');
+  assert.equal(await send(), 'duplicate');
+  await assert.rejects(exportTraffic(target, { ...event, map: 'other' }, local(store, token), store.now));
+  f.run(start + 121000);
+  const d = f.totals(r.key);
+  assert.deepEqual([d.G, d.ok, d.attempts], [1, 19, 20]);
+  const html = await (await owner.get('/sources?id=p&days=30')).text();
+  assert.match(html, /95\.000%/u);
+  assert.match(html, /19 \/ 1/u);
+});
+
+test('Service-day approval is scoped, expires at read time and never discloses raw counts', async (t) => {
+  const f = await arrangement(t);
+  const { store, staff, start, page, binding } = f;
+  const r = f.register(traffic());
+  const settings = store.config.monitoring!;
+  const approval = {
+    page,
+    binding,
+    key: r.key,
+    registration: r.revision,
+    version: 1,
+    approvedAt: start,
+    expires: start + day,
+    evidence: 'b'.repeat(64),
+    reviewers: ['alice', 'bob'] as [string, string],
+  };
+  for (const [i, person] of staff.entries()) {
+    person.identity = approval.reviewers[i]!;
+    person.monitorDomains = ['example.com'];
+  }
+  validateDisclosures([approval]);
+  assert.throws(() => validateDisclosures([{ ...approval, reviewers: ['bob', 'bob'] }]));
+  for (let i = 1; i <= 2; i++)
+    settings.grants.push(issue(page, binding, 'exporter', 'route', start + i * 15 * minute).grant);
+  load(
+    store,
+    Array.from({ length: 21 }, (_, i) => bucket(r, start + i * minute, i ? 20 : 0, i ? 0 : 20))
+  );
+  for (let i = 0; i < 21; i++) f.run(start + (i + 2) * minute + 1);
+  const snapshot = (): Published => ({
+    title: 'Example',
+    host: 'status.example.com',
+    page,
+    binding,
+    version: 1,
+    services: ['Web', 'API'],
+    languages: ['en', 'tr'],
+    primary: 'en',
+    color: 'forest',
+    expires: start + 2 * day,
+    items: [],
+    data: projection(store, page, binding, ['en', 'tr'], 'team'),
+  });
+  assert.ok(snapshot().data.days.every((d) => !d.rates));
+  settings.publicDays = [approval];
+  assert.ok(snapshot().data.days.every((d) => !d.rates));
+  const alice = await f.signIn('admin', staff[0]!.email);
+  const bob = await f.signIn('admin', staff[1]!.email);
+  const stamp = async (actor: typeof alice) =>
+    (await (await actor.get('/sources?id=p')).text()).match(/name="decision" value="([^"]+)"/u)?.[1] ?? '';
+  const vote = (actor: typeof alice, decision: string) =>
+    actor.post('/sources', { action: 'daily', id: 'p', decision, code: totpCode(actor.key, store.now) });
+  const first = await stamp(alice);
+  assert.ok(first);
+  assert.equal((await vote(alice, first)).status, 422);
+  f.advance(31000);
+  assert.equal((await vote(alice, first)).status, 303);
+  assert.equal((await vote(bob, first)).status, 409);
+  const second = await stamp(bob);
+  assert.ok(second);
+  assert.equal((await vote(alice, second)).status, 403);
+  assert.ok(snapshot().data.days.every((d) => !d.rates));
+  assert.equal((await vote(bob, second)).status, 303);
+  const movingTime = store.now;
+  let time = movingTime;
+  const ticking = t.mock.method(store, 'clock', () => time++);
+  const s = snapshot();
+  ticking.mock.restore();
+  assert.equal(s.data.days.find((d) => d.key === r.key)?.rates?.until, s.data.generated + 180000);
+  const row = s.data.days.find((d) => d.key === r.key)!;
+  assert.equal(row.rates?.uptime, '95.238%');
+  assert.equal(row.rates?.coverage, '100.000%');
+  assert.equal(row.rates?.success, '95.238%');
+  assert.ok(!JSON.stringify(s.data.days).includes('attempts'));
+  assert.ok(screened(s));
+  const query = new URLSearchParams({ service: r.key, view: 'measured' });
+  assert.match(history(s, 'en', store.now, query).body, /95\.238%/u);
+  assert.match(measurements(s, 'tr', present(s, store.now), store.now), /%95,238/u);
+  assert.doesNotMatch(history(s, 'en', approval.expires, query).body, /95\.238%/u);
+  settings.publicDays = [{ ...approval, version: 2 }];
+  assert.ok(snapshot().data.days.every((d) => !d.rates));
+  settings.publicDays = [approval];
+  let withdrawn = false;
+  store.invalidateProjection = () => {
+    withdrawn = true;
+  };
+  f.advance(31000);
+  assert.equal((await vote(bob, await stamp(bob))).status, 303);
+  assert.ok(snapshot().data.days.some((d) => d.rates));
+  assert.equal((await vote(alice, await stamp(alice))).status, 303);
+  assert.ok(withdrawn);
+  assert.ok(snapshot().data.days.every((d) => !d.rates));
+  row.rates!.success = '101.000%';
+  assert.equal(screened(s), false);
+  const totals = f.totals(r.key);
+  assert.equal(dailyRates({ ...totals, H: 18, attempts: 19, ok: 18 }, { start, until: start + day }), undefined);
+  const gap = dailyRates({ ...totals, H: 0, D: 0, U: 20, attempts: 0, ok: 0 }, { start, until: start + day });
+  assert.equal(gap?.coverage, '0.000%');
+  assert.equal(gap?.uptime, undefined);
+});
+
+test('Credential rotation keeps the roster fixed, accepts overlap and closes on malformed policy or permissions', async (t) => {
+  const { settings, west, scope, store, send } = await intakeFixture(t);
+  settings.mode = 'external';
+  settings.rotateGrants = true;
+  const dir = mkdtempSync(tmpdir() + '/uf-rotation-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = dir + '/grants.json';
+  const save = (data: unknown) => writeFileSync(file, JSON.stringify(data), { mode: 0o600 });
+  const fresh = issue(scope.page, scope.binding);
+  fresh.grant.certificate = west.grant.certificate;
+  save([...settings.grants, fresh.grant]);
+  const rotate = rotation(settings, file);
+  assert.equal(rotate(), 'rotated');
+  assert.equal(rotate(), 'idle');
+  assert.equal(settings.grants.length, 3);
+  assert.equal((await send()).status, 202);
+  assert.equal((await send(undefined, { authorization: 'Bearer ' + fresh.bearer })).status, 200);
+  save([fresh.grant]);
+  rotate();
+  assert.equal((await send()).status, 401);
+  save([{ ...fresh.grant, series: ['unauthorized'] }]);
+  assert.throws(rotate);
+  assert.equal(settings.grants.length, 0);
+  save([fresh.grant]);
+  chmodSync(file, 0o644);
+  assert.throws(rotate);
+  assert.equal(store.config.monitoring!.grants.length, 0);
+  chmodSync(file, 0o600);
+  assert.equal(rotate(), 'rotated');
+});
+
+test('Two regions move from failed checks through a missing minute to a verified recovery without notices', async (t) => {
+  const { store, settings, west, east, count, advance, user } = await intakeFixture(t);
+  settings.mode = 'external';
+  const p = settings.targets[0]!;
+  const expected = ['degraded', 'down', 'unknown', 'degraded', 'degraded', 'operational'];
+  for (let i = 0; i < 8; i++) {
+    advance(startAt + i * minute + 2000 - store.now);
+    if (i < 6) {
+      const sample = async () => ({ result: i < 2 ? ('tls' as const) : ('pass' as const), durationMs: 130 });
+      assert.equal(await collect(p, 'a', pin, local(store, west), sample, store.clock), 'stored');
+      if (i !== 2) assert.equal(await collect(p, 'b', pin, local(store, east), sample, store.clock), 'stored');
+    }
+    if (i < 2) continue;
+    evaluateOne(store);
+    const item = liveDisplay(store, p.page, p.binding).items[0]!;
+    assert.equal(item.state, expected[i - 2]);
+    if (i === 5 || i === 6) assert.equal(item.recoveryChecks, i - 4);
+  }
+  const screen = await (await user.get('/sources?id=p&days=1')).text();
+  assert.match(screen, /60\.000%/u);
+  assert.match(screen, /83\.333%/u);
+  assert.equal(count('notices'), 0);
+  assert.equal(count('delivery_intent'), 0);
+});

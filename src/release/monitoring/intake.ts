@@ -6,6 +6,7 @@ import { safeEqualText, sha256Hex } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { configureMachineHttp, readJson } from '../../web/http.ts';
 import type { Store } from '../core.ts';
+import { certificate, fieldCheck } from './field.ts';
 import { dirtySlot } from './evaluate.ts';
 import { active, audience } from './intake-grants.ts';
 import { compactedSlot, retention } from './intake-events.ts';
@@ -174,7 +175,7 @@ function audit(store: Store, grant: MachineGrant | undefined, action: string, co
 export function observations(store: Store): Hono {
   const app = new Hono();
   configureMachineHttp(app);
-  app.post('/v1/observations', async (c) => {
+  app.on('POST', ['/v1/observations', '/v1/checks'], async (c) => {
     const host = (c.req.header('host') ?? new URL(c.req.url).host).toLowerCase();
     if (host !== audience && host !== audience + ':443') throw new AppError(404, 'missing', 'Invalid receiver');
     let principal: MachineGrant | undefined;
@@ -186,6 +187,12 @@ export function observations(store: Store): Hono {
       )
         denied();
       principal = authenticate(store, c);
+      if (c.req.path === '/v1/checks') {
+        charge(store, principal, false);
+        if (new URL(c.req.url).search || c.req.header('content-encoding')) denied();
+        const input = await readJson(c, 1024);
+        return c.json(fieldCheck(store, authenticate(store, c), input));
+      }
       let event: ValidatedObservationV1;
       try {
         if (
@@ -208,6 +215,15 @@ export function observations(store: Store): Hono {
         audit(store, grant, 'observation_' + result);
         return result;
       });
+      if (state === 'stored' && event.kind === 'probe' && event.result === 'pass') {
+        const until = Number(c.req.header('x-uf-certificate-until'));
+        if (Number.isSafeInteger(until) && until > event.observedAt && until < event.observedAt + 10 * 366 * 86400000) {
+          const row = registrations(store, principal.page, principal.binding, event.startAt)
+            .find((r) => r.source.series === event.series);
+          if (row?.source.kind === 'probe' && row.source.url.startsWith('https:'))
+            certificate(store, row.revision, event.region, event.startAt, until);
+        }
+      }
       return c.json({ id: event.id, state }, state === 'stored' ? 202 : 200);
     } catch (error) {
       const code = error instanceof AppError || error instanceof ContractError ? error.code : 'unavailable';

@@ -47,7 +47,8 @@ function regions(w: Copy, time: Time, votes: NonNullable<Item['regions']>, now: 
   let missing = 0;
   const items = (['a', 'b'] as const).map((key) => {
     const { state, observedAt } = votes[key];
-    const valid = state !== 'missing' && observedAt !== null && observedAt <= now && now < observedAt + EVIDENCE_TTL_MS;
+    const valid =
+      state !== 'missing' && observedAt !== null && observedAt <= now && now < observedAt + EVIDENCE_TTL_MS;
     if (!valid) missing++;
     return `<small>${w.region} ${key.toUpperCase()} · ${valid ? w[state] : w.missing}${observedAt !== null ? ' · ' + time(observedAt) : ''}</small>`;
   });
@@ -70,7 +71,13 @@ function evidence(w: Copy, time: Time, item: Item, now: number) {
   );
 }
 
-function strip(days: Map<number, HistoryDay>, from: number, to: number, date: (ms: number) => string, linkText = '') {
+function strip(
+  days: Map<number, HistoryDay>,
+  from: number,
+  to: number,
+  date: (ms: number) => string,
+  linkText = ''
+) {
   const cells = Array.from({ length: 1 + (to - from) / day }, (_, i) => {
     const reading = days.get(from + i * day);
     return `<i class="${reading?.state ?? 'unknown'}${reading?.gap ? ' gap' : ''}"></i>`;
@@ -90,6 +97,24 @@ function indexDays(readings: HistoryDay[]) {
 }
 
 const priority = { down: 0, degraded: 1, unknown: 2, operational: 3 };
+function rateSummary(l: Language, w: Copy, d: HistoryDay | undefined, now: number, dated = false) {
+  const rates = d?.rates;
+  if (!d || !rates || now >= rates.until) return '';
+  const percent = (value: string) => {
+    const localized = value.replace('.', ',');
+    if (l === 'tr') return '%' + localized.slice(0, -1);
+    return l === 'en' ? value : localized.replace('%', ' %');
+  };
+  const stat = (label: string, value: string) => `<span>${label} <strong>${esc(value)}</strong></span>`;
+  const stamp = dated ? `<span>${isoDateOf(d.day)} UTC${d.provisional ? ' · ' + w.provisional : ''}</span>` : '';
+  return `<div class="day-rates">${stamp}
+    ${stat(w.uptime, rates.uptime ? percent(rates.uptime) : w.insufficient)}
+    ${rates.coverage ? stat(w.coverage, percent(rates.coverage)) : ''}
+    ${rates.degraded ? stat(w.degraded, rates.degraded + ' min') : ''}
+    ${rates.success ? stat(w.success, percent(rates.success)) : rates.sparse ? stat(w.success, w.sparse) : ''}
+    ${rates.incomplete ? '<span>' + w.missing + '</span>' : ''}</div>`;
+}
+
 export function measurements(s: Published, l: Language, display: Presentation, now = s.data.generated): string {
   const w = copy(l),
     time = clock(l),
@@ -122,20 +147,23 @@ export function measurements(s: Published, l: Language, display: Presentation, n
     rows.push({
       group,
       html: `<li><div class="line"><${heading}>${name}</${heading}>${badge(w, item?.state ?? 'unknown')}</div>
-        ${detail}<a class="trend" href="${path(l, { service: c.key, view: 'measured' })}#daily" aria-label="${w.daily} · ${name} · ${date(today - 89 * day)} – ${date(today)} UTC">${bars}</a></li>`,
+        ${detail}${rateSummary(l, w, days.get(c.key)?.get(today), now, true)}<a class="trend" href="${path(l, { service: c.key, view: 'measured' })}#daily" aria-label="${w.daily} · ${name} · ${date(today - 89 * day)} – ${date(today)} UTC">${bars}</a></li>`,
     });
   }
   if (!rows.length) return `<small class="context">${w.manual}</small>`;
-  const manualList = manual.length ? `<small class="manual-services">${w.manual} · ${manual.join(' · ')}</small>` : '';
+  const manualList = manual.length
+    ? `<small class="manual-services">${w.manual} · ${manual.join(' · ')}</small>`
+    : '';
   return `<section id="measurements"><div class="heading"><h2>${w.monitored}</h2>${badge(w, display.state)}</div>
-    <details class="key"><summary>${w.method}</summary><small>${w.explanation} ${w.dayHint}</small>
+    <details class="key"><summary>${w.method}</summary><small>${w.explanation} ${w.dayHint}${s.data.days.some((d) => d.rates && d.rates.until > now) ? ' ' + w.ratesGuide : ''}</small>
     ${legend(w)}</details>
     <div class="sheet readings">${serviceList(rows)}</div>
     ${manualList}</section>`;
 }
 
 function controls(s: Published, l: Language, w: Copy, f: Filters, errors: string[] = []) {
-  const invalid = (key: string) => (errors.includes(key) ? ' aria-invalid="true" aria-describedby="filter-error"' : '');
+  const invalid = (key: string) =>
+    errors.includes(key) ? ' aria-invalid="true" aria-describedby="filter-error"' : '';
   const option = (current: string, key: string, label = key) =>
     `<option value="${esc(key)}"${key === current ? ' selected' : ''}>${esc(label)}</option>`;
   const field = (key: 'from' | 'to') =>
@@ -161,17 +189,22 @@ function unmeasured(w: Copy, since: number, at: number, scheduled: boolean) {
 function gapLabel(l: Language, w: Copy, d: HistoryDay) {
   if (!d.gap) return '';
   return (
-    '<small>' + w.gap + (d.gapCount ? ' · ' + w.unknownMinutes + ' · ' + d.gapCount.toLocaleString(l) : '') + '</small>'
+    '<small>' +
+    w.gap +
+    (d.gapCount ? ' · ' + w.unknownMinutes + ' · ' + d.gapCount.toLocaleString(l) : '') +
+    '</small>'
   );
 }
 
 function measuredDay(l: Language, w: Copy, time: Time, d: HistoryDay, generated: number) {
   const retired = d.includesRetired ? `<small>${w.includesRetired}</small>` : '';
   const provisional = d.provisional || d.day + 2 * day > generated ? `<small>${w.provisional}</small>` : '';
-  return badge(w, d.state) + gapLabel(l, w, d) + retired + provisional + correction(w, time, d.correction, d.revision);
+  return (
+    badge(w, d.state) + gapLabel(l, w, d) + retired + provisional + correction(w, time, d.correction, d.revision)
+  );
 }
 
-function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time) {
+function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time, now: number) {
   const start = Math.max(f.from, f.today - 89 * day);
   const components = s.data.components.filter((c) => !f.service || c.key === f.service);
   const label = f.service ? esc(serviceLabel(s, components[0]!, l)) : w.monitored;
@@ -197,7 +230,7 @@ function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time
         (c.active === undefined && c.monitoringSince !== undefined)
     );
     const content = d
-      ? measuredDay(l, w, time, d, s.data.generated)
+      ? measuredDay(l, w, time, d, s.data.generated) + rateSummary(l, w, d, now)
       : `<span>${unmeasured(w, since, at, scheduled)}</span>`;
     groups.get(period)!.push(`<li><time datetime="${isoDateOf(at)}">${date(at)}</time>${content}</li>`);
   }
@@ -209,6 +242,9 @@ function measuredDays(s: Published, l: Language, w: Copy, f: Filters, time: Time
   const chart = start === f.to ? '' : strip(days, start, f.to, date) + legend(w);
   return (
     title +
+    ([...days.values()].some((d) => d.rates && d.rates.until > now)
+      ? '<p class="context">' + w.ratesGuide + '</p>'
+      : '') +
     `<div class="sheet daily">${chart}<small>${start > f.from ? w.limit + ' ' : ''}${w.dayHint}</small>${lines.join('')}</div>`
   );
 }
@@ -258,7 +294,9 @@ function reportPaging(l: Language, w: Copy, f: Filters, before?: string, after?:
 function timelinePaging(s: Published, l: Language, w: Copy, f: Filters, report: PublicReport, part: number) {
   const uri = (value: number) => path(l, { report: report.id, tz: f.tz, part: String(value) }) + '#timeline';
   const newer = part > 0 ? `<a rel="prev" href="${uri(part - 1)}">← ${w.newer}</a>` : '';
-  const older = s.data.threads?.[report.id]?.[part + 1] ? `<a rel="next" href="${uri(part + 1)}">${w.older} →</a>` : '';
+  const older = s.data.threads?.[report.id]?.[part + 1]
+    ? `<a rel="next" href="${uri(part + 1)}">${w.older} →</a>`
+    : '';
   if (newer || older) return `<nav class="paging" aria-label="${timelineLabel[l]}">${newer}${older}</nav>`;
   return '';
 }
@@ -279,8 +317,10 @@ export function history(
     body += `<div class="summary incident" id="filter-error" role="alert" tabindex="-1" autofocus>${status === 400 ? w.invalid : w.unavailable}</div>`;
     return { status, body: body + controls(s, l, w, f, errors) };
   }
-  body += detail ? `<a class="back-history" href="${path(l, { tz: f.tz })}">← ${w.history}</a>` : controls(s, l, w, f);
-  if (!detail && (f.view === 'both' || f.view === 'measured')) body += measuredDays(s, l, w, f, time);
+  body += detail
+    ? `<a class="back-history" href="${path(l, { tz: f.tz })}">← ${w.history}</a>`
+    : controls(s, l, w, f);
+  if (!detail && (f.view === 'both' || f.view === 'measured')) body += measuredDays(s, l, w, f, time, now);
   const localize = (language: Language) => localizedPage(s, query, f, language, now);
   if (f.view === 'measured') return { status, body, localize };
   const labels = new Map(s.data.components.map((c) => [c.key, serviceLabel(s, c, l)]));

@@ -65,7 +65,10 @@ test('production settings reject invalid subscriber boundaries before opening an
     callback: ['invalid', valid.mailKey, valid.secret, valid.subscribers.key],
   })) {
     for (const value of values)
-      assert.throws(() => productionSettings({ ...valid, subscribers: { ...valid.subscribers, [name]: value } }), name);
+      assert.throws(
+        () => productionSettings({ ...valid, subscribers: { ...valid.subscribers, [name]: value } }),
+        name
+      );
   }
   const missing = settings();
   missing.staff[1]!.roles = ['review'];
@@ -150,4 +153,21 @@ test('private gateway wire contract and definitive versus indeterminate outcomes
   assert.deepEqual(await send(mail), { result: 'unknown' });
   answer = 'timeout';
   assert.deepEqual(await gateway(sender, socket, 60)(mail), { result: 'unknown' });
+});
+
+test('External monitoring stays separate from disposable transports and the held shared deployment', (t) => {
+  const previous = process.env.UF_DISPOSABLE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.UF_DISPOSABLE;
+    else process.env.UF_DISPOSABLE = previous;
+  });
+  delete process.env.UF_DISPOSABLE;
+  const { subscribers: _, ...pilot } = settings();
+  const monitoring = { mode: 'external' as const, targets: [], grants: [] };
+  productionSettings({ ...pilot, monitoring });
+  assert.throws(() => productionSettings({ ...pilot, monitoring: { ...monitoring, regions: {} } }));
+  assert.throws(() => productionSettings({ ...pilot, monitoring: { ...monitoring, diagnostics: [] } }));
+  assert.throws(() => productionSettings({ ...pilot, profile: 'shared-cx33', operations: true, monitoring }));
+  process.env.UF_DISPOSABLE = '1';
+  assert.throws(() => productionSettings({ ...pilot, monitoring }));
 });

@@ -1,3 +1,5 @@
+import { decideDisclosure, disclosureControls } from './disclosure-command.ts';
+import { dashboard as healthDashboard } from './dashboard.ts';
 import { limitMonitoring } from './monitoring-limit.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { Context, Hono } from 'hono';
@@ -50,7 +52,7 @@ const title = (c: Context) => t(c)('Monitoring sources', 'Ölçüm kaynakları')
 const path = (id: string) => '/sources?id=' + encodeURIComponent(id);
 const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 function quota(n: ReturnType<typeof usage>, tr: Translate, checks = 0, series = 0) {
-  return `HTTPS · ${n.checks}/${n.maxChecks} (${signed(checks)}) · ${tr('Aggregate series', 'Toplu veri serileri')} · ${n.series}/${n.maxSeries} (${signed(series)})`;
+  return `HTTP(S) · ${n.checks}/${n.maxChecks} (${signed(checks)}) · ${tr('Aggregate series', 'Toplu veri serileri')} · ${n.series}/${n.maxSeries} (${signed(series)})`;
 }
 function list(c: Context, store: Store, user: Actor) {
   const tr = t(c),
@@ -67,7 +69,12 @@ function list(c: Context, store: Store, user: Actor) {
     [JSON.stringify(portfolio ? [] : domains), Number(portfolio), user.id, Number(admin), user.id, after]
   );
   const content = rows.length
-    ? '<p class="lead">' + tr('Select a page to review its services and monitoring sources.', 'Hizmetleri ve ölçüm kaynaklarını incelemek için bir sayfa seçin.') + '</p><ul class="destinations">' +
+    ? '<p class="lead">' +
+      tr(
+        'Select a page to review its services and monitoring sources.',
+        'Hizmetleri ve ölçüm kaynaklarını incelemek için bir sayfa seçin.'
+      ) +
+      '</p><ul class="destinations">' +
       rows
         .slice(0, 20)
         .map((r) => '<li>' + link(c, path(r.id), r.host) + '</li>')
@@ -80,7 +87,9 @@ function list(c: Context, store: Store, user: Actor) {
       user.portal,
       title(c),
       content +
-        (rows.length > 20 ? link(c, '/sources?after=' + encodeURIComponent(rows[19]!.id), tr('Next', 'Sonraki')) : ''),
+        (rows.length > 20
+          ? link(c, '/sources?after=' + encodeURIComponent(rows[19]!.id), tr('Next', 'Sonraki'))
+          : ''),
       user
     )
   );
@@ -112,7 +121,10 @@ function choices(store: Store, s: Scope) {
 
 function describe(tr: Translate, src: Draft['source']) {
   if (src.kind === 'manual') return tr('Manual', 'Manuel');
-  const regions = src.kind === 'probe' ? 'HTTPS · a + b' : tr('Aggregate', 'Toplu veri') + ' · ' + src.region;
+  const regions =
+    src.kind === 'probe'
+      ? (src.url.startsWith('https:') ? 'HTTPS' : 'HTTP') + ' · a + b'
+      : tr('Aggregate', 'Toplu veri') + ' · ' + src.region;
   return regions + ' · ' + esc(src.series) + ' · ' + esc(src.targetRevision);
 }
 
@@ -156,7 +168,9 @@ function preservedDraft(raw: string, s: Scope, options: ReturnType<typeof choice
     if (
       value.pageId === s.r.id &&
       value.binding === s.binding &&
-      options.some(({ draft }) => draft.serviceId === value.serviceId && isDeepStrictEqual(draft.source, value.source))
+      options.some(
+        ({ draft }) => draft.serviceId === value.serviceId && isDeepStrictEqual(draft.source, value.source)
+      )
     )
       return JSON.stringify(value, null, 2);
   } catch {
@@ -170,10 +184,26 @@ function exampleSource(source: Draft['source']) {
   return { ...source, url: 'https://api.example.com/ready', producers: { a: 'example-a', b: 'example-b' } };
 }
 
-function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboard['active'], f?: URLSearchParams) {
+function editor(
+  c: Context,
+  store: Store,
+  user: Actor,
+  s: Scope,
+  active: Dashboard['active'],
+  f?: URLSearchParams
+) {
   if (user.portal === 'admin') return '';
   const tr = t(c),
     options = choices(store, s);
+  if (!active.length && !options.some((o) => o.draft.source.kind !== 'manual') && !f)
+    return (
+      '<p>' +
+      tr(
+        'Ask your operator to approve a public health endpoint or a traffic exporter for a service. You can keep posting updates manually.',
+        'Bir hizmet için herkese açık sağlık kontrolü adresini veya trafik kaynağını operasyon ekibinize onaylatın. Bu sırada elle duyuru yayımlayabilirsiniz.'
+      ) +
+      '</p>'
+    );
   const current = options.find(({ draft }) =>
     active.some((r) => r.key === draft.serviceId && isDeepStrictEqual(draft.source, r.source))
   );
@@ -216,7 +246,7 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboa
   return (
     `<h2>${tr('Change a source', 'Kaynağı değiştir')}</h2><p>${tr('Choose a minute within the next ten minutes. Only pre-approved targets are listed.', 'Önümüzdeki on dakika içinde bir dakika seçin. Yalnızca önceden onaylanmış hedefler listelenir.')}</p>` +
     form(c, '/sources', ref + guided + button(tr('Preview change', 'Değişikliği önizle'), 'preview'), user) +
-    `<h2>${tr('Import one service', 'Bir hizmeti içe aktar')}</h2>` +
+    `<details${jsonError ? ' open' : ''}><summary>${tr('Advanced · import a service as JSON', 'Gelişmiş · JSON ile hizmeti içe aktar')}</summary>` +
     example +
     form(
       c,
@@ -225,7 +255,8 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboa
         `<label>JSON · v1.0 · 64 KiB<textarea rows="7"${jsonError} name="manifest" required>${esc(preserved)}</textarea></label>` +
         button(tr('Preview JSON', 'JSON önizlemesi'), 'import'),
       user
-    )
+    ) +
+    '</details>'
   );
 }
 interface Dashboard {
@@ -244,7 +275,8 @@ function heldLabel(tr: Translate, reason: string | null) {
   if (reason === 'source.quota') return tr('Capacity reached', 'Kota doldu');
   if (reason === 'authority' || reason === 'source.producer') return tr('Authorization changed', 'Yetki değişti');
   if (reason === 'effectiveFrom') return tr('Activation minute unavailable', 'Etkinleştirme dakikası uygun değil');
-  if (reason === 'source.targetRevision') return tr('Target changed or expired', 'Hedef değişti veya süresi doldu');
+  if (reason === 'source.targetRevision')
+    return tr('Target changed or expired', 'Hedef değişti veya süresi doldu');
   return tr('Review the configuration and submit a new test.', 'Yapılandırmayı kontrol edip yeni test gönderin.');
 }
 function approvalMessage(tr: Translate) {
@@ -315,8 +347,10 @@ function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: U
     .map((x) => {
       const r = active.find((a) => a.key === x.publicKey);
       const held =
-        r && (!allowed.has(r.revision) || !granted(store, r)) ? ' · ' + tr('Authority changed', 'Yetki değişti') : '';
-      return `<li>${esc(x.label)} · <code>${esc(x.publicKey)}</code> · v${versions.get(x.publicKey) ?? 0} · ${describe(tr, r?.source ?? { kind: 'manual' })}${held}</li>`;
+        r && (!allowed.has(r.revision) || !granted(store, r))
+          ? ' · ' + tr('Authority changed', 'Yetki değişti')
+          : '';
+      return `<li>${esc(x.label)} · ${describe(tr, r?.source ?? { kind: 'manual' })}${held}</li>`;
     })
     .join('');
   return page(
@@ -324,13 +358,18 @@ function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: U
     user.portal,
     title(c),
     alert +
-      `<p class="lead">${esc(s.r.host)} · ${esc(s.r.id)} / ${s.binding} · ${quota(counts, tr)}</p>
- <p>${tr('Offline review. Test results do not count towards uptime.', 'Çevrimdışı inceleme. Test sonuçları çalışma süresine dahil edilmez.')}</p>
- <h2>${tr('Current sources', 'Mevcut kaynaklar')}</h2><ul>${live}</ul>` +
+      `<p class="lead">${esc(s.r.host)}</p>` +
+      healthDashboard(c, store, s.r.id, s.binding, dashboard.labels, active) +
+      `<h2>${tr('Current sources', 'Mevcut kaynaklar')}</h2>
+      <ul>${live}</ul>
+      <details><summary>${tr('Limits and service identifiers', 'Limitler ve hizmet kimlikleri')}</summary>
+      <p>${quota(counts, tr)}</p><ul>${labels.map((x) => `<li>${esc(x.label)} · <code>${esc(x.publicKey)}</code> · v${versions.get(x.publicKey) ?? 0}</li>`).join('')}</ul>
+      <small>${esc(s.r.id)} / ${s.binding} · ${tr('Diagnostics are excluded from uptime.', 'Testler erişilebilirlik hesabına dahil edilmez.')}</small></details>` +
       (jobs.length
         ? `<h2>${tr('Diagnostics and approvals', 'Testler ve onaylar')}</h2>` +
           jobs.map((j) => jobCard(c, user, j, dashboard)).join('')
         : '') +
+      disclosureControls(c, store, user, s, dashboard.labels) +
       editor(c, store, user, s, active, f),
     user
   );
@@ -345,7 +384,11 @@ function draft(store: Store, s: Scope, f: URLSearchParams) {
     const option = choices(store, s).find((o) => o.token === field(f, 'option'));
     valid(option, 'source', 409);
     return parseDraft(
-      JSON.stringify({ ...option.draft, effectiveFrom: field(f, 'effectiveFrom'), dependsOn: f.getAll('dependsOn') })
+      JSON.stringify({
+        ...option.draft,
+        effectiveFrom: field(f, 'effectiveFrom'),
+        dependsOn: f.getAll('dependsOn'),
+      })
     );
   }
   fields(f, 'manifest', ...(field(f, 'action') === 'submit' ? ['operation', 'stamp'] : []));
@@ -372,6 +415,13 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
       try {
         const action = field(f, 'action');
         if (surface === 'admin') {
+          if (action === 'daily') {
+            fields(f, 'decision', 'code');
+            if (user.issued <= store.now - 5 * minute)
+              return c.html(view(c, store, user, s, '<p role="alert">' + approvalMessage(tr) + '</p>'), 403);
+            decideDisclosure(store, user, id, f);
+            return c.redirect(url(c, path(id)), 303);
+          }
           check(action === 'approve', 403);
           fields(f, 'job', 'operation', 'stamp');
           if (user.issued <= store.now - 5 * minute)
@@ -394,7 +444,12 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
                 hidden('manifest', JSON.stringify(d)) +
                 hidden('operation', randomToken(18)) +
                 hidden('stamp', stamp) +
-                button(tr('Submit for offline testing', 'Çevrimdışı test için gönder'), 'submit'),
+                button(
+                  store.config.monitoring?.mode === 'external'
+                    ? tr('Send for verification', 'Doğrulamaya gönder')
+                    : tr('Submit for offline testing', 'Çevrimdışı test için gönder'),
+                  'submit'
+                ),
               user
             );
             return c.html(
@@ -414,9 +469,25 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
         return c.redirect(url(c, path(id)), 303);
       } catch (error) {
         if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
+        if (f.get('action') === 'daily') {
+          const hint =
+            error.status === 422
+              ? tr('Use a new code from the authenticator.', 'Doğrulama uygulamasından yeni bir kod kullanın.')
+              : tr(
+                  'The decision changed. Review its current status.',
+                  'Karar değişti. Güncel durumu kontrol edin.'
+                );
+          return c.html(
+            view(c, store, user, s, '<p role="alert" tabindex="-1" autofocus>' + hint + '</p>'),
+            error.status as 400 | 409 | 413 | 422
+          );
+        }
         const msg =
           error.status === 409
-            ? tr('Review the latest version, capacity and proof.', 'Son sürümü, kapasiteyi ve kanıtı kontrol edin.')
+            ? tr(
+                'Review the latest version, capacity and proof.',
+                'Son sürümü, kapasiteyi ve kanıtı kontrol edin.'
+              )
             : tr('Check this field and the approved example.', 'Bu alanı ve onaylı örneği kontrol edin.');
         const size = tr(
           'Use one JSON document up to 64 KiB.',

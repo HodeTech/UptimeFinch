@@ -1,3 +1,4 @@
+import { dailyRates, publicWindows } from '../monitoring/disclosure.ts';
 import { policy, type Plan } from '../../domain/plans.ts';
 import { day, minute, type Store } from '../core.ts';
 import { services } from '../identity.ts';
@@ -114,7 +115,9 @@ export function projection(
   const from = today - 89 * day;
   const archiveDays = windowDays(store, page, binding, plan);
   const { watermark, generation: measurement, items } = liveDisplay(store, page, binding);
-  const activeKeys = new Set(registrations(store, page, binding, now).map((r) => r.key));
+  const active = registrations(store, page, binding, now);
+  const activeKeys = new Set(active.map((r) => r.key));
+  const windows = publicWindows(store, page, binding, active, now);
   const live: PublicLive[] = items
     .filter((item) => activeKeys.has(item.key))
     .map(({ cleanStreak: _internal, ...item }) => item);
@@ -138,7 +141,12 @@ export function projection(
       )
       .map((r) => r.date)
   );
-  const days = dailyHistory(store, page, binding, from, 90).map((row) => summarize(row, pending, now));
+  const days = dailyHistory(store, page, binding, from, 90).map((row) => {
+    const summary = summarize(row, pending, now);
+    const rates = dailyRates(row, windows.get(row.key));
+    if (rates) summary.rates = rates;
+    return summary;
+  });
   // Retain the page rollup without republishing a former service's key or label.
   const former = new Set(
     db

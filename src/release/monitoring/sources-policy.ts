@@ -17,7 +17,7 @@ export function valid(value: unknown, path: string, status = 422): asserts value
 }
 function parseSource(source: unknown) {
   try {
-    const result = readSource(source, 'source', 'staging');
+    const result = readSource(source, 'source', 'staging', true);
     if (result.kind === 'probe') {
       const url = new URL(result.url);
       valid(
@@ -118,6 +118,8 @@ export function validateTargets(settings: MonitoringSettings, hosts: readonly st
   const keys = new Set<string>();
   for (const policy of settings.targets) {
     validatePolicy(policy);
+    if (policy.source.kind === 'probe' && policy.source.url.startsWith('http:'))
+      valid(policy.allowHttp === true, 'source.url');
     valid(policy.source.kind !== 'probe' || !protectedHosts.has(new URL(policy.source.url).hostname), 'source.url');
     const id = JSON.stringify([policy.page, policy.binding, policy.key, policy.source.targetRevision]);
     valid(!keys.has(id), 'targets');
@@ -208,7 +210,8 @@ export function targets(store: Store, page: string, binding: number, at = store.
       p.page === page &&
       p.binding === binding &&
       p.expires > at &&
-      (p.source.kind !== 'probe' || !unsafe.has(new URL(p.source.url).hostname))
+      (p.source.kind !== 'probe' || ((!p.source.url.startsWith('http:') || p.allowHttp === true) &&
+        !unsafe.has(new URL(p.source.url).hostname)))
   );
 }
 export function policyFor(store: Store, draft: Draft) {
