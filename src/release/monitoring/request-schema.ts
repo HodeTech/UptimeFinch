@@ -4,7 +4,7 @@ export const monitoringRequestSchema = `
 CREATE TABLE monitor_request(
  page TEXT NOT NULL REFERENCES pages, binding INTEGER NOT NULL CHECK(binding>=0),
  key TEXT NOT NULL, owner TEXT NOT NULL REFERENCES principals, version INTEGER NOT NULL CHECK(version>0),
- payload TEXT CHECK(payload IS NULL OR (length(payload)<=1024 AND json_valid(payload))), correction TEXT NOT NULL DEFAULT ''
+ payload TEXT CHECK(payload IS NULL OR (typeof(payload)='text' AND length(payload) BETWEEN 1 AND 1024)), correction TEXT NOT NULL DEFAULT ''
  CHECK(correction IN ('','address','predicate','series','scope')),
  updated INTEGER NOT NULL, PRIMARY KEY(page,binding,key), CHECK(payload IS NOT NULL OR correction=''));
 CREATE INDEX monitor_pending ON monitor_request(page,binding) WHERE payload IS NOT NULL;

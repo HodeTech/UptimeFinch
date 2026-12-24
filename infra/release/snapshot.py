@@ -98,6 +98,12 @@ def verify_schema(dest):
         raise ValueError("Database is under recovery hold")
     if not required.issubset(tables):
         raise ValueError("Missing production tables")
+    # Older distribution SQLite builds prohibit JSON functions inside schema
+    # expressions with trusted_schema off. Validate the closed copy directly.
+    if len(migrations) >= 19 and dest.execute(
+        "SELECT 1 FROM monitor_request WHERE payload IS NOT NULL AND NOT json_valid(payload) LIMIT 1"
+    ).fetchone():
+        raise ValueError("Invalid monitoring request")
 
 
 def snapshot_custody(file):
