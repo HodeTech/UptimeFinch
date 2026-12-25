@@ -288,7 +288,7 @@ bash /fixture/check-recovery.sh
 # Exercise the complete bundle check on a private copy. The installed bundle
 # and the checkpoint under test stay read-only.
 python3 -I - <<'TEST_BUNDLE'
-import shutil, subprocess, tempfile
+import hashlib, json, shutil, subprocess, tempfile
 from pathlib import Path
 from subprocess import DEVNULL
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
@@ -299,8 +299,20 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     shutil.copytree('/tmp/host-tools',tools)
     run=tools/'host.py'
     run.write_text(run.read_text().replace('/opt/uptimefinch/current',str(release)))
+    # Bind this isolated fixture to the relocated verifier. Only the helper
+    # path changed. The package manifest and original recovery stay untouched.
+    snapshot=base/'snapshot'
+    snapshot.mkdir()
+    for name in ('platform.sqlite','capture-time'):
+        shutil.copy2(Path('/tmp/restore')/name,snapshot/name)
+    shutil.copytree('/tmp/restore/host',snapshot/'host')
+    shutil.copy2(run,snapshot/'host/host.py')
+    manifest=snapshot/'host/inventory.json'
+    inventory=json.loads(manifest.read_text())
+    inventory['sha256']['host.py']=hashlib.sha256(run.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(inventory))
     def verify():
-        return subprocess.run(['python3','-I',run,'verify'],cwd='/tmp/restore',stderr=DEVNULL).returncode
+        return subprocess.run(['python3','-I',run,'verify'],cwd=snapshot,stderr=DEVNULL).returncode
     assert verify()==0
     for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs','logo-worker.mjs'):
         file=release/name

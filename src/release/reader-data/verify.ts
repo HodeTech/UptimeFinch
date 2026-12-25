@@ -47,6 +47,9 @@ function validRates(row: HistoryDay, generated: number) {
     percent(r.coverage) &&
     percent(r.success) &&
     percent(r.voteCoverage) &&
+    (r.coverage !== undefined || r.success !== undefined) &&
+    (r.coverage !== '100.000%' || r.uptime !== undefined) &&
+    (r.degraded === undefined || r.coverage !== undefined) &&
     (r.uptime === undefined || r.coverage !== '0.000%') &&
     (r.unknown === undefined ||
       (timestamp(r.unknown) &&

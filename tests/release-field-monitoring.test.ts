@@ -280,7 +280,15 @@ test('Service-day approval is scoped, expires at read time and never discloses r
   const partial = structuredClone(s);
   const dayRow = partial.data.days.find((d) => d.key === r.key)!;
   delete dayRow.rates!.uptime;
+  assert.equal(screened(partial), false);
+  dayRow.rates!.coverage = '90.476%';
+  dayRow.rates!.unknown = 2;
   dayRow.rates!.degraded = 7;
+  assert.equal(screened(partial), true);
+  const empty = structuredClone(partial);
+  const emptyRow = empty.data.days.find((d) => d.key === r.key)!;
+  emptyRow.rates = { until: dayRow.rates!.until, incomplete: true, sparse: true };
+  assert.equal(screened(empty), false);
   const translations = {
     en: 'Insufficient data',
     tr: 'Yetersiz veri',
