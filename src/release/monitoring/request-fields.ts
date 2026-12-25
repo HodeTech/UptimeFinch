@@ -71,34 +71,40 @@ export function connectionFields(
   const tr = t(c);
   const choices: Record<string, string> = required ? {} : { manual: tr('Manual updates', 'Elle güncelleme') };
   choices.check = tr('HTTP / HTTPS health check', 'HTTP / HTTPS sağlık kontrolü');
-  choices.counter = tr('Real traffic · request outcomes', 'Gerçek trafik · istek sonuçları');
+  choices.counter = tr('Real traffic · successful and failed requests', 'Gerçek trafik · başarılı ve hatalı istekler');
   if (legacy) choices[legacy] = tr('Keep verified manifest settings', 'Dosyadaki kaynak ayarlarını koru');
   const value = (name: string, initial = '') => fields?.get(name + i) ?? initial;
   const kind = value(
     'kind',
     legacy || (p?.kind === 'traffic' ? 'counter' : p ? 'check' : required ? 'check' : 'manual')
   );
+  const hint = (key:string) => 'hint-' + scope + key + i;
   const attrs = (key: string) =>
     ' id="app-' +
     scope +
     key +
     i +
     '"' +
-    (invalid === key + i ? ' aria-invalid="true" aria-describedby="connection-error"' : '');
+    (invalid === key + i ? ' aria-invalid="true"' : '') +
+    (key !== 'kind' || invalid === key + i
+      ? ' aria-describedby="' + [key === 'kind' ? '' : hint(key === 'region' ? 'series' : key),
+        invalid === key + i ? 'connection-error' : ''].filter(Boolean).join(' ') + '"' : '');
   const url = value('url', p?.kind === 'probe' ? p.url : '');
   const preview = (v: string) => (/^[a-z0-9-]{0,64}$/u.test(v) ? v : '');
   return `<div class="connection-fields">
  ${select('kind' + i, tr('Monitoring method', 'İzleme yöntemi'), choices, kind, attrs('kind'))}
+ ${required ? '' : `<small class="manual-explanation">${tr('Your team posts updates when something changes. No automatic checks run. You can connect a source later.',
+   'Hizmetin durumunu ekibiniz duyuru yayımlayarak günceller. Otomatik kontrol yapılmaz. Daha sonra bağlantı ekleyebilirsiniz.')}</small>`}
  <div class="connection-probe">
- ${input('url' + i, tr('Public health endpoint', 'Herkese açık sağlık kontrolü adresi'), /[@?#\\\s]/u.test(url) ? '' : url.slice(0, 512), 'autocomplete="off" spellcheck="false" inputmode="url" maxlength="512" placeholder="https://api.example.com/health"' + attrs('url'))}
- <small>${tr('Use HTTPS for certificate and expiry checks. HTTP cannot verify the server identity. Redirects are rejected.', 'Sertifika ve süre kontrolü için HTTPS kullanın. HTTP sunucu kimliğini doğrulamaz. Yönlendirmeler kabul edilmez.')}</small>
+ ${input('url' + i, tr('Health check URL', 'Sağlık kontrolü adresi'), /[@?#\\\s]/u.test(url) ? '' : url.slice(0, 512), 'autocomplete="off" spellcheck="false" inputmode="url" maxlength="512" placeholder="https://api.example.com/health"' + attrs('url'))}
+ <small id="${hint('url')}">${tr('Use a public URL on your product domain without credentials, redirects or query parameters. HTTPS also checks the certificate and expiry.', 'Ürünün alan adında, dışarıdan erişilebilen bir adres girin. Parola, yönlendirme veya sorgu parametresi kullanmayın. HTTPS ile sertifika da denetlenir.')}</small>
  <div class="connection-marker">${input('marker' + i, tr('Expected response', 'Beklenen yanıt'), preview(value('marker', p?.kind === 'probe' ? p.marker : 'ready')), 'autocomplete="off" maxlength="64"' + attrs('marker'))}
- <small>${tr('The endpoint must return HTTP 200. For', 'Adres HTTP 200 döndürmeli.')} <code>{"ready":true}</code> ${tr('enter', 'yanıtı için')} <code>ready</code>${tr('. For plain text, enter the exact word, such as ok.', ' yazın. Düz metin için dönen kelimeyi aynen girin. Örneğin ok.')}</small></div>
+ <small id="${hint('marker')}">${tr('The endpoint must return HTTP 200. For', 'Adres HTTP 200 döndürmeli.')} <code>{"ready":true}</code> ${tr('enter', 'yanıtı için')} <code>ready</code>${tr('. For plain text, enter the exact word, such as ok.', ' yazın. Düz metin için dönen kelimeyi aynen girin. Örneğin ok.')}</small></div>
  </div>
  <div class="connection-traffic">
  ${input('series' + i, tr('Traffic series ID', 'Trafik serisi kimliği'), preview(value('series', p?.kind === 'traffic' ? p.series : '')), 'autocomplete="off" spellcheck="false" maxlength="64" placeholder="checkout-api"' + attrs('series'))}
  ${select('region' + i, tr('Traffic scope', 'Trafik kapsamı'), { all: tr('All regions', 'Tüm bölgeler'), a: tr('Region A', 'Bölge A'), b: tr('Region B', 'Bölge B') }, value('region', p?.kind === 'traffic' ? p.region : 'all'), attrs('region'))}
- <small>${tr('Use the ID agreed with your developer. The product must send aggregate request counts every minute. No user records are needed.', 'Geliştiricinizle belirlediğiniz kimliği girin. Ürününüz her dakika toplu istek sayılarını göndermelidir. Kullanıcı kaydı gerekmez.')}</small>
+ <small id="${hint('series')}">${tr('Use the ID agreed with your developer. The product must send aggregate request counts every minute. No user records are needed.', 'Geliştiricinizle belirlediğiniz kimliği girin. Ürününüz her dakika toplu istek sayılarını göndermelidir. Kullanıcı kaydı gerekmez.')}</small>
  </div></div>`;
 }
 

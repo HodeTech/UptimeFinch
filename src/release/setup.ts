@@ -92,13 +92,13 @@ function serviceFields(c: Context, s: Setup, invalid: string, separate: boolean)
   ];
   const limits = Object.fromEntries(Object.entries(PLANS).map(([key, p]) => [key, p.components]));
   return `<p id="service-help">${tr('A service is a part of your product that customers use. If payments slow down, you can post an update for Payments alone.', 'Hizmet, müşterinizin kullandığı bir ürün özelliğidir. Ödemeler yavaşladığında yalnızca “Ödemeler” için duyuru yayımlayabilirsiniz.')}</p>
-    <label>${separate ? tr('Shared identifiers, one per line. Edit visitor names under Languages and service names.', 'Ortak tanımlayıcılar, her satıra bir tane. Ziyaretçi adlarını Diller ve hizmet adları bölümünden değiştirin.') : tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
+    <label>${separate ? tr('Service identifiers · one per line', 'Hizmet kimlikleri · her satıra bir tane') : tr('Public names, one per line', 'Ziyaretçilerin göreceği adlar, her satıra bir tane')}
       <textarea name="services"${invalid} rows="5" maxlength="3300" required placeholder="${examples.slice(0, 3).join('&#10;')}">${esc(s.services.join('\n'))}</textarea></label>
     <div id="service-limit"><small>${
       separate
         ? tr(
-            'Unique shared names, up to 64 characters. Review translations in Languages and service names.',
-            'Ortak adlar farklı ve en fazla 64 karakter olmalı. Çevirileri Diller ve hizmet adları bölümünde kontrol edin.'
+            'Keep existing identifiers. Add each new service on a new line, up to 64 characters. Edit public names under Languages and service names.',
+            'Mevcut kimlikleri koruyun. Her yeni hizmeti ayrı bir satıra, en fazla 64 karakterle ekleyin. Görünen adları Diller ve hizmet adları bölümünde düzenleyin.'
           )
         : tr(
             'Unique names, up to 64 characters each. Use the same names in all languages.',
@@ -167,7 +167,7 @@ export function details(c: Context, s: Setup) {
   <h2>${esc(s.title)}</h2><p>${esc(colorNames(c)[s.color])} · ${s.languages.map((l) => languages[l] + (s.primary === l ? tr(' (default)', ' (varsayılan)') : '')).join(' · ')}</p>
   <ul>${s.services.map((v) => '<li>' + esc(v) + '</li>').join('')}</ul></section>`;
 }
-export function dns(c: Context, r: PageRecord) {
+export function dns(c: Context, r: Pick<PageRecord, 'domain' | 'host' | 'proof'>) {
   const tr = t(c);
   const records = [
     ['TXT', recordName(r.domain), r.proof],

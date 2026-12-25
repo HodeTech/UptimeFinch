@@ -1,3 +1,4 @@
+import { basisStamp } from './editor.ts';
 import { connectionProblem } from '../monitoring/request-fields.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
@@ -18,6 +19,8 @@ import {
 } from './entry.ts';
 import {
   exact,
+  editorKeys,
+  formRows,
   guided,
   normalize,
   parseManifest,
@@ -113,6 +116,52 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
   store.event(user.id, 'application_' + action, id);
   return id;
 }
+function applicationIssue(c: Context, key: string, fileKey: string) {
+  const tr = t(c);
+  if (fileKey) return tr('Check the JSON file at ', 'JSON dosyasında bu alanı kontrol edin · ') + esc(fileKey);
+  const label = /^(en|tr|de|fr|es)(\d+)$/u.exec(key);
+  if (label)
+    return tr(
+      `Service ${Number(label[2]) + 1} · Enter a unique name in ${label[1]!.toUpperCase()} using up to 240 characters.`,
+      `${Number(label[2]) + 1}. hizmet · ${label[1]!.toUpperCase()} için benzersiz, en fazla 240 karakterlik bir ad girin.`
+    );
+  const messages: Record<string, string> = {
+    company: tr(
+      'Enter your organization’s name, up to 64 characters.',
+      'Kuruluş adınızı en fazla 64 karakterle yazın.'
+    ),
+    title: tr(
+      'Enter a public page title, up to 64 characters.',
+      'Durum sayfası başlığını en fazla 64 karakterle yazın.'
+    ),
+    domain: tr(
+      'Use a domain like example.com without a protocol or path.',
+      'Alan adınızı example.com biçiminde, https:// ve sayfa yolu olmadan girin.'
+    ),
+    host: tr(
+      'Use a subdomain of your product domain, such as status.example.com.',
+      'Ürününüzün alan adına bağlı bir adres girin. Örneğin status.example.com.'
+    ),
+    components: tr(
+      'Check that at least one service remains and that the plan limit and dependencies are respected.',
+      'En az bir hizmet bırakın. Paket sınırını ve hizmet bağımlılıklarını kontrol edin.'
+    ),
+    manifest: tr(
+      'To import, select a UTF-8 JSON file and choose Preview file. To enter services manually, clear the file selection.',
+      'Aktarmak için UTF-8 JSON dosyanızı seçip Dosyayı önizle düğmesine basın. Elle devam etmek için dosya seçimini kaldırın.'
+    ),
+  };
+  return (
+    connectionProblem(c, key) ||
+    (Object.hasOwn(messages, key)
+      ? messages[key]!
+      : tr(
+          'Review the page and service settings. Your saved draft has not changed.',
+          'Sayfa ve hizmet bilgilerini kontrol edin. Kayıtlı taslağınız değişmedi.'
+        ))
+  );
+}
+
 async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
   check(!staffDomain(store, actor.id), 403);
@@ -137,34 +186,54 @@ async function applicant(c: Context, store: Store) {
     return c.redirect(url(c, target(created)), 303);
   }
   const a = application(store, id, user.id);
+  let basis: Candidate | undefined;
+  let retainedRows: number[] | undefined;
   try {
-    if (action === 'revise') {
+    if (action === 'revise' || action === 'translateReview') {
       exact(f, ['candidate', 'digest', 'terms']);
       check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
       const { d, digest } = validateProposal(store, a, readCandidate(field(f, 'candidate')));
       check(field(f, 'digest') === digest, 409);
+      if (action === 'translateReview') return c.html(confirm(c, user, a, d, digest));
       return c.html(customer(c, store, user, id, undefined, '', '', d));
     }
-    if (action === 'preview' || action === 'import') {
+    if (['preview', 'import', 'add', 'translate'].includes(action)) {
       check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
+      if (f.has('basis')) {
+        const candidate = field(f, 'basis');
+        check(basisStamp(store, a, candidate) === field(f, 'proofOfBasis'), 409);
+        basis = readCandidate(candidate);
+      }
+      const current: Candidate = basis ?? JSON.parse(a.candidate);
+      const rows = formRows(f, current.manifest.components.length + 1);
+      if (action === 'add' || action === 'translate') {
+        check(f.has('rows'), 400);
+        exact(f, [...editorKeys(rows), 'manifest']);
+        return c.html(customer(c, store, user, id, f, '', '', basis));
+      }
       let d: Candidate;
       if (action === 'import') {
-        check(multi && f.has('manifest'), 415);
+        check(multi, 415);
+        check(f.has('manifest'), 422);
         const manifest = parseManifest(field(f, 'manifest'));
         // Guided inputs are present on the same no-script form. Only settings outside v1 carry over.
-        const current: Candidate = JSON.parse(a.candidate);
         const keys = ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color'];
-        const controls = Array.from({ length: current.manifest.components.length + 1 }, (_, i) =>
-          ['en', 'tr', 'kind', 'url', 'marker', 'series', 'region', 'remove'].map((k) => k + i)
-        ).flat();
-        exact(f, [...keys, 'manifest', 'product', 'en', 'tr', ...controls]);
+        exact(f, [...editorKeys(rows), 'manifest']);
         d = {
           ...current,
           ...Object.fromEntries(keys.filter((key) => f.has(key)).map((key) => [key, field(f, key)])),
           manifest,
         };
         delete d.requests;
-      } else d = guided(a, f);
+        delete d.audience;
+        if (d.primary !== 'en' && d.primary !== 'tr') d.primary = lang(c);
+      } else {
+        if (f.has('manifest')) throw new AppError(422, 'invalid', 'Choose import to preview the selected file');
+        d = guided(basis ? { ...a, candidate: field(f, 'basis') } : a, f);
+        // The proposal validator sees a compact list. The editor still has undoable rows.
+        if (f.has('rows'))
+          retainedRows = Array.from({ length: rows }, (_, i) => i).filter((i) => f.get('remove' + i) !== 'on');
+      }
       // Canonicalize sets at preview only. Never reorder an already witnessed candidate.
       for (const service of d.manifest.components) service.dependsOn.sort(compareIdentifiers);
       const proposal = validateProposal(store, a, d);
@@ -187,7 +256,7 @@ async function applicant(c: Context, store: Store) {
         409
       );
     }
-    let reviewed: Candidate | undefined;
+    let reviewed = basis;
     if (action === 'save' && a.state === 'draft' && String(a.version) === f.get('version')) {
       try {
         reviewed = normalize(a.id, readCandidate(field(f, 'candidate')));
@@ -195,34 +264,46 @@ async function applicant(c: Context, store: Store) {
         if (!(failure instanceof AppError)) throw failure;
       }
     }
+    const key =
+      typeof error.detail?.path === 'string'
+        ? error.detail.path
+        : typeof error.detail?.key === 'string'
+          ? error.detail.key
+          : 'manifest';
+    const fromFile = action === 'import' && f.has('manifest');
+    const mapped = fromFile
+      ? 'manifest'
+      : key
+          .replace(/^components\[(\d+)\]\.labels\.(en|tr)$/u, '$2$1')
+          .replace(/^page\.(productName|titles\..*)$/u, 'title')
+          .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1')
+          .replace(
+            /^(url|series|region|marker|kind|en|tr|fr|de|es)(\d+)$/u,
+            (_, name, index) => name + (retainedRows?.[Number(index)] ?? index)
+          );
     const message =
       error.status === 409
         ? tr(
             'Check the current revision and address, then preview again.',
-            'Güncel sürümü ve adresi kontrol edip yeniden önizleyin.'
+            'Başvurunun güncel sürümünü ve adresi kontrol edip yeniden deneyin.'
           )
-        : tr(
-            'Check the highlighted field or choose the corrected UTF-8 file. The saved draft is unchanged.',
-            'Alanı kontrol edin veya düzeltilmiş UTF-8 dosyasını seçin. Kayıtlı taslak değişmedi.'
-          );
-    const key = typeof error.detail?.path === 'string' ? error.detail.path : 'manifest';
-    const mapped = key
-      .replace(/^components\[(\d+)\]\.labels\.(en|tr)$/u, '$2$1')
-      .replace(/^page\.productName$/u, 'product')
-      .replace(/^page\.titles\./u, '')
-      .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1');
+        : applicationIssue(c, mapped, fromFile ? key : '');
     const repair =
-      /^(?:en|tr|company|title|domain|host|product|(?:en|tr|url|marker|series|region|kind)\d+)$/u.test(mapped)
-        ? '<a href="#app-' + mapped + '">' + esc(key) + '</a>'
-        : esc(key);
+      /^(?:company|title|domain|host|primary|plan|manifest|(?:en|tr|de|fr|es|url|marker|series|region|kind)\d+)$/u.test(
+        mapped
+      )
+        ? '<a href="#app-' + mapped + '">' + message + '</a>'
+        : message;
+    const retain =
+      ['preview', 'import'].includes(action) && (!f.has('rows') || /^[1-9]$|^[1-4]\d$|^50$/u.test(f.get('rows') ?? ''));
     return c.html(
       customer(
         c,
         store,
         user,
         id,
-        action === 'preview' ? f : undefined,
-        `<p id="application-error" role="alert" tabindex="-1" autofocus><span id="connection-error">${connectionProblem(c, mapped) || repair + ' · ' + message}</span></p>`,
+        retain ? f : undefined,
+        `<p id="application-error" role="alert" tabindex="-1" autofocus><span id="connection-error">${repair}</span></p>`,
         mapped,
         reviewed
       ),

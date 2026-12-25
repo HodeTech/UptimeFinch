@@ -672,7 +672,10 @@ try {
           const design=page.url();
           await page.click('a[href^="/languages?id="]');
           for (const language of ['en', 'fr', 'es']) await page.check('[name=show_' + language + ']');
-          await submit('/languages','options');
+          assert.equal(await page.locator('[data-service-language]:visible').count(), 5);
+          await page.uncheck('[name=show_fr]');
+          assert.ok(await page.locator('[data-service-language=fr]').isHidden());
+          await page.check('[name=show_fr]');
           assert.equal(await page.locator('select[name=primary] option').count(), 5);
           for (const language of ['en', 'fr', 'es']) await page.check('[name=share_' + language + ']');
           // Exercise implicit submission independently of the explicit language refresh control.

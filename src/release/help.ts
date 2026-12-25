@@ -46,8 +46,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
     '/applications',
     tr('Apply and correct a draft', 'Başvuru ve taslağı düzeltme'),
     tr(
-      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Compare the preview before submitting and keep the receipt.',
-      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Göndermeden önce önizlemeyi karşılaştırın ve alındı belgesini saklayın.'
+      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Review the service names, save the draft, then submit it for review. Keep the reference number.',
+      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Hizmet adlarını kontrol edip taslağı kaydedin ve incelemeye gönderin. Başvuru numaranızı saklayın.'
     ),
     tr(
       'For a returned application, read the reason in Applications, correct the draft and resubmit. A private workspace still needs a separate public opening.',
@@ -184,8 +184,8 @@ export function help(c: Context, store: Store) {
       'apply',
       tr('Create a status page', 'Durum sayfası oluşturma'),
       tr(
-        'From Overview select Create a page and enter your product name. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
-        'Genel bakışta Sayfa oluştur’a basın ve ürün adını yazın. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
+        'Open Applications to continue your draft, or select Create a page for an invited setup. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
+        'Başvurular bölümünden taslağınıza devam edin. Davetle kurulum yapıyorsanız Sayfa oluştur’u seçin. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
       ),
       tr(
         'For repeatable setup use the JSON example provided in the wizard. Keep the schema version and field names intact. Compare the preview to the intended services before submitting. Never include tokens, addresses of internal systems or customer information.',
@@ -196,12 +196,12 @@ export function help(c: Context, store: Store) {
       'services',
       tr('Choosing services', 'Hizmetleri belirleme'),
       tr(
-        'List the parts of the product your customers recognize. A store might list Sign-in, Product search and Payments. Give each a separate line. Use unique names of up to 64 characters.',
-        'Ürününüzün müşteriler tarafından bilinen bölümlerini yazın. Bir mağaza için Oturum açma, Ürün arama ve Ödemeler ayrı hizmetler olabilir. Her adı ayrı satıra yazın. Her ad farklı ve en fazla 64 karakter olmalı.'
+        'In your application, name each customer-facing function. For example, start with Sign in, select Manual updates and choose Add service for Search or Payments. You can connect monitoring later.',
+        'Başvuruda müşterinizin kullandığı her işleme ayrı bir ad verin. Örneğin ilk hizmete Oturum açma yazın ve Elle güncelleme seçin. Arama veya Ödemeler için Hizmet ekle düğmesini kullanın. İzlemeyi daha sonra bağlayabilirsiniz.'
       ),
       tr(
-        'Service names appear unchanged in every language. If payments are slow, select Payments when publishing. Visitors can then see which part of the store is affected.',
-        'Hizmet adları tüm dillerde aynı görünür. Ödeme işlemleri yavaşladığında duyuru için Ödemeler’i seçin. Ziyaretçiler mağazanın hangi bölümünün etkilendiğini görebilir.'
+        'The main name is required. For each additional language, enter a translated name or leave it blank to use the main name. Check all names before saving the draft, then submit it for review.',
+        'Ana dildeki hizmet adı zorunludur. Ek dil seçtiyseniz çeviriyi girebilir veya aynı adı kullanmak için alanı boş bırakabilirsiniz. Tüm adları kontrol edip taslağı kaydedin, ardından incelemeye gönderin.'
       ),
     ],
     [
@@ -284,8 +284,8 @@ export function help(c: Context, store: Store) {
         'Duyurular sekmesinde görünen her duyurunun Düzelt veya çevir bölümünü açın. Diğer dilleri hazırlayın alanından yeni çeviriyi kaydedin. Sayfa ayarlarında dili seçip yayımlayana kadar çeviri gizli kalır.'
       ),
       tr(
-        'The page includes the latest 30 updates plus the last status of each service. Product and service names are shared across languages. You may append services. Preserve names referenced by past updates.',
-        'Son 30 duyuru ile her hizmetin son durumu gösterilir. Ürün ve hizmet isimleri diller arasında ortaktır. Hizmet ekleyebilirsiniz. Geçmiş duyurularda kullanılan isimleri koruyun.'
+        'The page includes the latest 30 updates plus the last status of each service. Edit translations under Languages and service names. You may append services. Preserve names referenced by past updates.',
+        'Son 30 duyuru ile her hizmetin son durumu gösterilir. Çevirileri Diller ve hizmet adları bölümünden düzenleyin. Hizmet ekleyebilirsiniz. Geçmiş duyurularda kullanılan isimleri koruyun.'
       ),
     ],
     [

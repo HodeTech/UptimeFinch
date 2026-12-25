@@ -36,19 +36,21 @@ function languageEditor(c: Context, state: LocalePage, draft: Draft, invalid: Se
     .map((l) => `<option lang="${l}" value="${l}"${draft.primary === l ? ' selected' : ''}>${languages[l]}</option>`)
     .join('');
   const unavailable = !draft.languages.includes(draft.primary);
-  const groups = draft.languages.map((l) => {
+  const groups = locales.map((l) => {
     const fields = state.catalog.map(({ publicKey, label }) => {
       const field = publicKey + '_' + l;
       const bad = invalid.has(field) ? ' aria-invalid="true" aria-describedby="language-errors"' : '';
-      return input(field, label, draft.labels[publicKey]?.[l] ?? '', `id="${field}" lang="${l}" maxlength="240"${bad}`);
+      const published = state.live.labels[publicKey]?.[state.live.primary] ?? label;
+      return input(field, published, draft.labels[publicKey]?.[l] ?? '', `id="${field}" lang="${l}" maxlength="240"${bad}`);
     });
-    return `<fieldset><legend>${languageName(l)}</legend>${fields.join('')}
-    <label><input type="checkbox" name="share_${l}"> ${tr('Use the shared names for blank fields in this language.', 'Bu dilde boş alanlar için ortak adları kullan.')}</label></fieldset>`;
+    return `<fieldset data-service-language="${l}"${draft.languages.includes(l) ? '' : ' hidden disabled'}><legend>${languageName(l)}</legend>${fields.join('')}
+    <label><input type="checkbox" name="share_${l}"> ${tr('Fill blanks with the published names shown above each field.', 'Boş bıraktığım alanlarda yukarıda gösterilen, yayındaki adları kullan.')}</label></fieldset>`;
   });
   return `<fieldset class="language-set"><legend>${tr('Visitor languages', 'Ziyaretçi dilleri')}</legend><div>${switches}</div></fieldset>
-    ${button(tr('Refresh language choices', 'Dil seçeneklerini yenile'), 'options', true)}
-    <label>${tr('Default language', 'Varsayılan dil')}<select name="primary"${unavailable ? ' aria-invalid="true"' : ''}>
+    ${button(tr('Update fields for selected languages', 'Seçtiğim dillerin alanlarını göster'), 'options', true)}
+    <label>${tr('Default page language', 'Sayfanın ana dili')}<select name="primary"${unavailable ? ' aria-invalid="true"' : ''}>
       ${unavailable ? `<option value="" selected>${tr('Choose a language', 'Dil seçin')}</option>` : ''}${options}</select></label>
+    <small>${tr('Used if the visitor’s browser language is unavailable.', 'Ziyaretçinin tarayıcı dili seçili diller arasında yoksa bu dil kullanılır.')}</small>
     <h3>${tr('Service names', 'Hizmet adları')}</h3>
     <p>${tr(
       'Enter a unique name for each service, up to 240 characters. You can save incomplete translations privately.',
@@ -191,15 +193,15 @@ export function localeView(
     <small>${r.dirty ? tr('Publication queued', 'Yayın sırada') : tr('Published', 'Yayımlandı')}</small></section>`;
   const editor = `<section><h2>${tr('Private draft', 'Özel taslak')} · v${state.revision}</h2>
     <p>${tr(
-      'Select languages and refresh the choices before setting the default. This does not change the live page.',
-      'Varsayılan dili belirlemeden önce dilleri seçip seçenekleri yenileyin. Bu işlem yayındaki sayfayı değiştirmez.'
+      'Choose the languages visitors can switch between. Changes stay private until you approve the preview. Your portal language stays the same.',
+      'Ziyaretçilerin kullanabileceği dilleri seçin. Önizlemeyi onaylayana kadar değişiklikler yayımlanmaz. Panel dili değişmez.'
     )}</p>
     <form id="language-editor" method="post" action="${esc(url(c, '/languages'))}">
     ${hidden('csrf', user.csrf)}${controls(state)}
     ${status === 409 ? '<fieldset disabled>' : ''}
     ${languageEditor(c, state, draft, new Set(names.map((n) => n.field)))}
     ${status === 409 ? '</fieldset>' : ''}
-    </form></section>`;
+    </form>${status === 409 ? '' : '<script src="/ui/languages.js" defer></script>'}</section>`;
   const alternate = tr('tr', 'en') as Language;
   const toggle =
     status === 409

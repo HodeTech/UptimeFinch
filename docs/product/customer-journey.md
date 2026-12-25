@@ -24,7 +24,8 @@ flowchart TD
   D --> F[Import JSON v1]
   E --> G[Validate and preview]
   F --> G
-  G --> H[Submit one immutable revision]
+  G --> R[Confirm and save draft]
+  R --> H[Submit one immutable revision]
   H --> I[Admin review queue]
   I -->|Needs changes| J[Edit own application]
   J --> G
@@ -58,14 +59,15 @@ Use a maintained local QR encoder for an issuer-labeled TOTP enrollment compatib
 
 **Local update · 25 December 2026.** The [connection workflow](../runbooks/service-monitoring.md#owner-workflow) starts after account verification. The owner reviews service preferences before saving and can follow each request in Monitoring after opening. Show data arrival separately from service health. A manual service has no automatic evidence. Requesting changes never interrupts the existing live source.
 
-Start with **Guide me** and **Import JSON**. Show “You can switch methods without starting over”. Save a server-side draft after each validated step and on explicit save. Display saved time or “Unsaved changes · retry”. Retain safe fields, never secrets. Use simple back/continue controls, a numbered step list, a compact phone summary and one persistent, non-obscuring main action. Keyboard users can complete every step without dragging, using a camera or relying on JavaScript.
+**Local release portal · 25 December 2026 UTC.** Open Applications or continue the current draft from Overview. The default path needs one service name and no file. The portal can switch between English and Turkish without changing the visitor languages. The offline prototype and the separate bilingual journey rehearsal retain their earlier four screens.
 
-| Step | What the customer sees | What the service handles |
+| Step | Applicant action | Result |
 | --- | --- | --- |
-| 1 · Platform | Confirm organization, product name, product domain, proposed status subdomain and default page language. Offer a copyable TXT record or a route to the DNS custodian. | Suggest the status name. Check for conflicts privately, issue temporary proof and match the underlying platform. Show missing proof as a task. Do not switch traffic. |
-| 2 · Services | Add the first customer-visible service. Start with **Manual updates**. Offer **HTTP / HTTPS health check** with a fixed product-domain endpoint and expected response, or **Real traffic** with a series ID, region and one closed bucket per minute. Prefer HTTPS for certificate checks. Add, reorder or group later. | Explain the difference between unknown and healthy. Show only relevant fields, usage impact and remaining capacity. No request to an entered URL. No raw telemetry, API key or credentials. |
-| 3 · Page and ownership | Preview mobile and desktop, EN/TR titles, labels, language fallback, supported brand controls, timezone and proposed address. Offer to nominate the second administrator now or later. Explain publisher, backup, domain and privacy responsibilities. | Generate opaque IDs, map and release references, allocate a proposed independent bulletin name and nominate distinct publisher and backup references. Nominations grant nothing. Allow reviewed reuse of names across locales, label missing translations explicitly. |
-| 4 · Review | Show the exact service list, coverage method, domain, unanswered checks, plan and expected start. Link each issue to the relevant field. Offer **Download configuration** and **Submit for review**. | Produce a validated staging v1 manifest plus revisioned application fields outside v1. Show redacted differences from the previous submission. Revalidate at submit. No page, staff account invitation, outgoing check or trial clock created by a preview. |
+| 1 · Page | Enter the organization, public title and product domain. Confirm or replace the suggested status subdomain. Pick the default page language and plan. Expand additional languages or accent color if needed. | The browser can suggest `status.example.com` for `example.com`. The server checks scope and conflicts. Visitors with no matching language see the default. |
+| 2 · Services | Name each independently affected feature once. Leave **Manual updates** selected for editorial updates. For [automatic monitoring](../runbooks/service-monitoring.md#owner-workflow), enter a public health endpoint and expected response, or an aggregate traffic series and region. Add more services as needed. | Only enabled languages need consideration. A blank translation uses the main name. Each language must have distinct names. Removing a row remains reversible until review. Neither review nor saving requests a check. |
+| 3 · Review | Check the public names, address and private monitoring choices. Correct any issue using its field link, or edit the reviewed details. Accept the terms and save the draft. Select **Submit for review** separately. | Saving binds the reviewed revision. Submission rechecks the saved candidate, creates one review task and shows the ownership records. Neither step starts the trial or opens the page. |
+
+Before **Save draft**, edits stay in the form. Using Back within the form, switching the portal language or requesting a preview does not write the candidate. Leaving the form can discard unsaved changes. Without JavaScript, page and service controls appear together and Add service posts the form back for another row. A stale revision opens the current version for comparison. Never carry unsaved rows by position onto a new revision.
 
 One applicant can complete a private trial setup. In the staging draft only, generate distinct opaque roster references for unfilled duties, display them as **Unassigned** and block public activation until each maps to a verified, staffed assignment. A pending reference grants no authority and consumes no seat. Explain seat reservations when an invitation is issued. Start with a single service and safe defaults. Reveal advanced fields only for the chosen source. Keep private staging host and requested public host distinct. Store language preference, theme, commercial intent and public hostname request alongside the v1 staging revision. Never add undocumented keys to v1. Require explicit confirmation of the separate production mapping before cutover. Pending domain control may enter review but cannot pass required ownership checks.
 

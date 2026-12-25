@@ -2,6 +2,12 @@
 
 **24 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
+## Hizmet başvurusu ve dil yönetimi · 25 Aralık 2026 · development
+
+- Başvurular bölümünde sayfa bilgilerini girin. İlk hizmetin adını yazıp **Elle güncelleme** ile başlayabilirsiniz. Her yeni hizmet için izleme yöntemini ayrı seçin. Kurulumu daha sonra İzleme bölümünde değiştirebilirsiniz.
+- Panel dili ile ziyaretçi dilleri ayrıdır. Ziyaretçiler için tek dil yeterlidir. Ek dil seçtiğinizde hizmet adını çevirebilir veya ana dildeki adı kullanabilirsiniz. Duyurular seçtiğiniz tüm dillerde hazırlanır.
+- Önizlemeyi kontrol edip taslağı kaydedin. **İncelemeye gönder** ayrı bir adımdır. Başvuru kaydı, otomatik kontrol veya yayın başlatmaz. [Yerel doğrulama ve kapsam](portal-experience.md#service-applications-and-languages--25-december-2026)
+
 ## Hizmet izleme · 25 Aralık 2026 · development
 
 [Yerel doğrulama](../evidence/service-monitoring.md) · [İşletim rehberi](../runbooks/service-monitoring.md)

@@ -51,7 +51,7 @@ function replyLanguage(locale: string) {
   return locale === 'tr' ? 'Türkçe' : 'English';
 }
 function select(name: string, label: string, options: string[][], value = '') {
-  return `<label>${esc(label)}<select name="${name}"${name === 'topic' ? ' required' : ''}>${options
+  return `<label>${esc(label)}<select name="${name}"${name === 'topic' ? ' required' : ''}${name === 'priority' ? ' aria-describedby="priority-hint"' : ''}>${options
     .map(([id, text]) => `<option value="${esc(id!)}"${value === id ? ' selected' : ''}>${esc(text!)}</option>`)
     .join('')}</select></label>`;
 }
@@ -117,11 +117,14 @@ function compose(c: Context, domains: ReturnType<typeof customerDomains>, user: 
           ],
           draft?.get('locale') ?? lang(c)
         ) +
-        '</div>' + input(
+        '</div><small id="priority-hint">' + tr(
+          'Choose Urgent if visitors cannot reach the page or your team cannot post an active incident.',
+          'Ziyaretçiler sayfaya ulaşamıyorsa veya devam eden kesintiyi duyuramıyorsanız Acil seçin.'
+        ) + '</small>' + input(
           'subject',
           tr('Subject', 'Konu başlığı'),
           draft?.get('subject')?.slice(0, 100),
-          'required maxlength="100"'
+          'required maxlength="100" placeholder="' + tr('e.g. My page is waiting for DNS verification', 'Örn. Sayfam DNS doğrulaması bekliyor') + '"'
         ) +
         message(c, draft) +
         `<details><summary>${tr('Link a previous inquiry (optional)', 'Önceki iletiyi bağla (isteğe bağlı)')}</summary>

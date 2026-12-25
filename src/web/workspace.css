@@ -71,6 +71,9 @@
 .live .editor label:has([name=host], [name=primary]) {margin-bottom:.35rem}
 .live .editor .pair,.live .composer .pair,.live .publishing:has(.composer) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.2rem}
 .live .editor .pair label {margin-bottom:0}
+#language-editor [data-service-language] {display:grid;gap:.85rem 1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+#language-editor [data-service-language] label {margin:0}
+#language-editor [data-service-language] label:last-child {grid-column:1/-1;color:var(--muted);font-size:.94rem;line-height:1.45}
 .live .language-set {padding:0;margin:0 0 1.5rem;border:none}
 .live .language-set legend {padding:0;margin-bottom:.5rem}
 .language-set div,.examples,#service-limit,.workspace-meta,.doc-links {display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}
@@ -408,3 +411,4 @@
  .live .connection-fields:not(:has(option[value="check"]:checked)) .connection-marker,
  .live .connection-fields:not(:has(option[value="counter"]:checked)) .connection-traffic {display:none}
 }
+.live .connection-fields:not(:has(option[value=manual]:checked)) .manual-explanation {display:none}

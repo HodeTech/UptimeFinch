@@ -185,6 +185,27 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     await choice.selectOption(original);
     for (const key of ['title', 'domain', 'host', 'company'] as const)
       await page.locator('input[name="' + key + '"]').fill(app.fields[key]);
+    const goToServices = page.locator('[data-next] button');
+    if (scripts) await goToServices.click();
+    const name = page.locator('input[name=' + locale + '0]');
+    assert.equal(await name.inputValue(), '');
+    await name.fill(locale === 'tr' ? 'Oturum açma' : 'Sign in');
+    if (scripts) {
+      assert.equal(await page.locator('[data-name] input:visible').count(), 1);
+      await page.locator('button[value=add]').click();
+      await page.locator('input[name=' + locale + '1]').fill('Search');
+      const remove = page.locator('.remove-toggle').last();
+      await remove.click();
+      await remove.click();
+      await page.locator('[data-prev]').click();
+      await page.locator('.language-options summary').click();
+      await page.check('[name=show_fr]');
+      await goToServices.click();
+      assert.equal(await page.locator('[data-name] input:visible').count(), 4);
+      assert.equal(await page.locator('input[name=' + locale + '1]').inputValue(), 'Search');
+      await page.fill('[name=fr1]', 'Recherche');
+      await check('');
+    }
     const method = page.locator('select[name="kind0"]');
     const endpoint = page.locator('input[name="url0"]');
     const series = page.locator('input[name="series0"]');
@@ -193,12 +214,29 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     assert.ok((await endpoint.isHidden()) && (await series.isVisible()));
     await method.selectOption('check');
     assert.ok((await endpoint.isVisible()) && (await series.isHidden()));
+    assert.ok(await page.locator('.manual-explanation').first().isHidden());
     const address = 'https://api.' + app.fields.domain + '/ready';
     await endpoint.fill(address);
-    await page.locator('input[name="company"]').press('Enter');
+    if (scripts) {
+      for (const language of [locale === 'en' ? 'tr' : 'en',locale]) {
+        await page.locator('button[value=translate][form=apply]').click();
+        await page.waitForSelector('html[lang=' + language + ']');
+        assert.ok(await endpoint.isVisible());
+        assert.equal(await endpoint.inputValue(), address);
+        assert.equal(await page.locator('[name=fr1]').inputValue(), 'Recherche');
+      }
+    }
+    await endpoint.press('Enter');
     await page.waitForLoadState('load');
     if (!(await page.locator('input[name="terms"]').count())) errors.push('Keyboard preview ' + locale);
     await check('');
+    if (scripts) {
+      await page.locator('button[value=translateReview]').click();
+      await page.waitForSelector('html[lang=' + (locale === 'en' ? 'tr' : 'en') + ']');
+      assert.ok((await page.locator('.application-summary').innerText()).includes('Recherche'));
+      await page.locator('button[value=translateReview]').click();
+      await page.waitForSelector('html[lang=' + locale + ']');
+    }
     await page.locator('button[value=revise]').press('Enter');
     await page.waitForLoadState('load');
     assert.equal(await endpoint.inputValue(), address);

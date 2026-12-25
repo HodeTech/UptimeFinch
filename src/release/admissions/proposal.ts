@@ -11,9 +11,9 @@ import { parseOnboardingManifest, validateSourceMap, type OnboardingManifest } f
 import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, field, plan, type Store } from '../core.ts';
-import { colors } from '../public.ts';
+import { colors, locales, type Language } from '../public.ts';
 import { oneLine, validate } from '../publication.ts';
-import { pilotOffer, offerRevision, termsRevision, type Application, type Locale } from './entry.ts';
+import { pilotOffer, offerRevision, termsRevision, type Application } from './entry.ts';
 
 export type Candidate = {
   company: string;
@@ -21,13 +21,15 @@ export type Candidate = {
   domain: string;
   host: string;
   plan: Plan;
-  primary: Locale;
+  primary: Language;
+  // Absent on original, dual-language candidates. V1 always retains EN and TR.
+  audience?: { languages: Language[]; names: Partial<Record<Language, string[]>> };
   color: keyof typeof colors;
   manifest: OnboardingManifest;
   // Optional private requests have no producer identity or dispatch authority.
   requests?: ConnectionRequest[];
 };
-export function template(id: string, plan: Plan, locale: Locale): Candidate {
+export function template(id: string, plan: Plan, locale: Language): Candidate {
   const manifest: OnboardingManifest = {
     version: '1.0',
     scope: { orgId: 'org-' + id, productId: 'product-' + id, envId: 'env-' + id, stage: 'staging' },
@@ -94,17 +96,59 @@ export function parseManifest(raw: string) {
     valid(false, path ?? 'manifest');
   }
 }
+export function visitorLanguages(d: Candidate): Language[] {
+  return d.audience?.languages ?? ['en', 'tr'];
+}
+
+export function visitorName(d: Candidate, index: number, language: Language) {
+  const item = d.manifest.components[index]!;
+  return language === 'en' || language === 'tr' ? item.labels[language] : (d.audience?.names[language]?.[index] ?? '');
+}
+
+function validatedAudience(data: Candidate, count: number) {
+  if (!Object.hasOwn(data, 'audience')) return undefined;
+  const audience = data.audience;
+  valid(audience && typeof audience === 'object' && Object.keys(audience).length === 2, 'primary');
+  const { languages, names } = audience;
+  valid(
+    Array.isArray(languages) &&
+      languages.length <= locales.length &&
+      languages.every((l) => locales.includes(l)) &&
+      languages.includes(data.primary) &&
+      new Set(languages).size === languages.length,
+    'primary'
+  );
+  const extra = languages.filter((l) => l !== 'en' && l !== 'tr');
+  valid(
+    names && typeof names === 'object' && !Array.isArray(names) && Object.keys(names).length === extra.length,
+    'primary'
+  );
+  for (const l of extra) {
+    const column = names[l];
+    valid(Array.isArray(column) && column.length === count, 'components');
+    const seen = new Set<string>();
+    for (const [i, name] of column.entries()) {
+      const path = l + i;
+      valid(text(name, path, 240) === name && !/[<>]/u.test(name) && !seen.has(name.toLowerCase()), path);
+      seen.add(name.toLowerCase());
+    }
+  }
+  return { languages, names };
+}
+
 export function normalize(id: string, data: Candidate): Candidate {
   valid(
     data &&
       typeof data === 'object' &&
-      Object.keys(data).length === (Object.hasOwn(data, 'requests') ? 9 : 8) &&
+      Object.keys(data).length ===
+        8 + Number(Object.hasOwn(data, 'requests')) + Number(Object.hasOwn(data, 'audience')) &&
       ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color', 'manifest'].every((k) =>
         Object.hasOwn(data, k)
       ),
     'manifest'
   );
   const manifest = parseManifest(JSON.stringify(data.manifest));
+  const audience = validatedAudience(data, manifest.components.length);
   const domain = host(data.domain, 'domain'),
     requested = host(data.host, 'host');
   valid(
@@ -123,7 +167,7 @@ export function normalize(id: string, data: Candidate): Candidate {
     title,
     color: data.color,
     primary: data.primary,
-    languages: ['en', 'tr'],
+    languages: visitorLanguages(data),
     services: manifest.components.map((c) => c.key),
   });
   for (const language of ['en', 'tr'] as const) {
@@ -137,7 +181,7 @@ export function normalize(id: string, data: Candidate): Candidate {
       seen.add(label.toLowerCase());
     }
   }
-  valid(data.primary === 'en' || data.primary === 'tr', 'primary');
+  valid(audience || data.primary === 'en' || data.primary === 'tr', 'primary');
   valid(typeof data.color === 'string' && Object.hasOwn(colors, data.color), 'color');
   valid(fixed(manifest) === fixed(template(id, offer, data.primary).manifest), 'scope');
   valid(manifest.components.length <= cap.components, 'components');
@@ -169,9 +213,7 @@ export function normalize(id: string, data: Candidate): Candidate {
     const limit = kind === 'probe' ? 'checks' : 'series';
     valid(active.length + pending.length <= cap[limit], limit);
   }
-  const series = new Set(
-    manifest.components.flatMap((c) => (c.source.kind === 'manual' ? [] : [c.source.series]))
-  );
+  const series = new Set(manifest.components.flatMap((c) => (c.source.kind === 'manual' ? [] : [c.source.series])));
   for (const q of requests) if (q.preference.kind === 'traffic') valid(!series.has(q.preference.series), 'series');
   return {
     company: text(data.company, 'company'),
@@ -183,16 +225,22 @@ export function normalize(id: string, data: Candidate): Candidate {
     color: data.color,
     manifest,
     ...(requests.length ? { requests } : {}),
+    ...(audience ? { audience } : {}),
   };
 }
 export function settings(d: Candidate) {
   return JSON.stringify({
     title: d.title,
     primary: d.primary,
-    languages: ['en', 'tr'],
+    languages: visitorLanguages(d),
     color: d.color,
     plan: d.plan,
-    labels: Object.fromEntries(d.manifest.components.map((c) => [c.key, c.labels])),
+    labels: Object.fromEntries(
+      d.manifest.components.map((c, i) => [
+        c.key,
+        Object.fromEntries(visitorLanguages(d).map((l) => [l, visitorName(d, i, l)])),
+      ])
+    ),
   });
 }
 export function checkProbeHost(store: Store, page: string, host: string) {
@@ -270,71 +318,123 @@ export function recheck(store: Store, a: Application) {
   );
   return current.d;
 }
+export const maxRows = 50;
+
+export function formRows(f: URLSearchParams, fallback: number) {
+  if (!f.has('rows')) return fallback;
+  const rows = Number(field(f, 'rows'));
+  check(Number.isInteger(rows) && rows >= 1 && rows <= maxRows, 400);
+  return rows;
+}
+
+export function editorKeys(rows: number) {
+  const columns = [...locales, 'kind', 'url', 'marker', 'series', 'region', 'remove'];
+  return [
+    'company',
+    'title',
+    'domain',
+    'host',
+    'plan',
+    'primary',
+    'color',
+    'product',
+    'en',
+    'tr',
+    'rows',
+    'basis',
+    'proofOfBasis',
+    'panel',
+    ...locales.map((l) => 'show_' + l),
+    ...Array.from({ length: rows }, (_, i) => columns.map((k) => k + i)).flat(),
+  ];
+}
+
 export function guided(a: Application, f: URLSearchParams) {
-  const d: Candidate = JSON.parse(a.candidate),
-    m = d.manifest;
-  const count = m.components.length;
-  const selected = plan(field(f, 'plan'));
-  const next = {
+  const d: Candidate = JSON.parse(a.candidate);
+  const m = d.manifest;
+  const modern = f.has('rows');
+  const rows = formRows(f, m.components.length + 1);
+  exact(f, editorKeys(rows));
+  if (modern) check(rows >= m.components.length, 400);
+  const primary = field(f, 'primary') as Language;
+  valid(locales.includes(primary), 'primary');
+  const enabled = locales.filter((l) => l === primary || field(f, 'show_' + l) === 'on');
+  const names: NonNullable<Candidate['audience']>['names'] = {};
+  const title = field(f, 'title').trim().normalize('NFC');
+  const next: Candidate = {
     ...d,
-    company: field(f, 'company'),
-    title: field(f, 'title'),
-    domain: field(f, 'domain'),
-    host: field(f, 'host'),
-    plan: selected,
-    primary: field(f, 'primary') as Locale,
+    company: field(f, 'company').trim().normalize('NFC'),
+    title,
+    domain: field(f, 'domain').trim(),
+    host: field(f, 'host').trim(),
+    plan: plan(field(f, 'plan')),
+    primary,
     color: field(f, 'color') as Candidate['color'],
   };
-  const keys = ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color', 'product', 'en', 'tr'];
-  m.page.productName = field(f, 'product');
-  m.page.titles = { en: field(f, 'en'), tr: field(f, 'tr') };
+  if (modern) {
+    // Guided applications use the public title. Preserve distinct imported metadata.
+    for (const k of ['company', 'title'] as const) next[k] = text(next[k], k);
+    if (!d.title || m.page.productName === d.title) m.page.productName = next.title;
+    for (const l of ['en', 'tr'] as const) if (!d.title || m.page.titles[l] === d.title) m.page.titles[l] = next.title;
+    next.audience = { languages: enabled, names };
+  } else {
+    m.page.productName = field(f, 'product');
+    m.page.titles = { en: field(f, 'en'), tr: field(f, 'tr') };
+    delete next.audience;
+  }
   const requests: ConnectionRequest[] = [];
   const result: OnboardingManifest['components'] = [];
-  for (let index = 0; index <= count; index++) {
-    const old = m.components[index];
-    const read = (name: string) => {
-      const key = name + index;
-      keys.push(key);
-      return field(f, key);
-    };
-    const en = read('en'),
-      tr = read('tr'),
-      kind = read('kind'),
-      url = read('url'),
-      remove = read('remove');
-    keys.push('marker' + index, 'series' + index, 'region' + index);
-    if (remove === 'on' || (!old && !en && !tr && (!kind || kind === 'manual'))) continue;
-    let key = old?.key ?? 'service-' + (index + 1);
-    while (!old && m.components.some((x) => x.key === key)) key += 'a';
+  const reserved = new Set(m.components.map((item) => item.key));
+  const seen = new Set<string>();
+  for (let i = 0; i < rows; i++) {
+    const old = m.components[i];
+    const kind = field(f, 'kind' + i);
+    const en = field(f, 'en' + i),
+      tr = field(f, 'tr' + i);
+    if (field(f, 'remove' + i) === 'on' || (!modern && !old && !en && !tr && (!kind || kind === 'manual'))) continue;
+    let key = old?.key ?? 'service-' + (i + 1);
+    while (!old && reserved.has(key)) key += 'a';
+    reserved.add(key);
+    let labels = { en, tr };
+    if (modern) {
+      valid(result.length < PLANS[next.plan].components, 'components');
+      const main = text(field(f, primary + i), primary + i, 240);
+      labels = { en: main, tr: main };
+      for (const l of enabled) {
+        const label = text(field(f, l + i).trim() || main, l + i, 240);
+        const unique = l + '/' + label.toLowerCase();
+        valid(!/[<>]/u.test(label) && !seen.has(unique), l + i);
+        seen.add(unique);
+        if (l === 'en' || l === 'tr') labels[l] = label;
+        else (names[l] ??= []).push(label);
+      }
+    }
     const original = old?.source;
     let source: OnboardingManifest['components'][number]['source'];
     if (kind === 'check' || kind === 'counter') {
-      requests.push({ key, preference: readPreference(f, String(index))! });
+      requests.push({ key, preference: readPreference(f, String(i))! });
       source = { kind: 'manual' };
     } else if (kind === 'manual') source = { kind };
-    else if (kind === 'probe')
+    else if (kind === 'probe') {
+      const url = field(f, 'url' + i);
+      valid(!modern || original?.kind === kind, 'kind' + i);
       source =
         original?.kind === 'probe'
           ? { ...original, url }
           : { kind, url, targetRevision: 'v1', series: key, producers: { a: 'west', b: 'east' } };
-    else {
-      valid(kind === 'traffic', 'components[' + index + '].source.kind');
+    } else {
+      valid(kind === 'traffic' && (!modern || original?.kind === kind), 'kind' + i);
       source =
         original?.kind === 'traffic'
           ? original
           : { kind, series: key, targetRevision: 'v1', producer: 'aggregate', region: 'all' };
     }
-    result.push({
-      key,
-      labels: { en, tr },
-      source,
-      dependsOn: source.kind === 'manual' ? [] : (old?.dependsOn ?? []),
-    });
+    result.push({ key, labels, source, dependsOn: source.kind === 'manual' ? [] : (old?.dependsOn ?? []) });
   }
+  valid(result.length, 'components');
   m.components = result;
   if (requests.length) next.requests = requests;
   else delete next.requests;
-  exact(f, keys);
   return next;
 }
 export function exact(f: URLSearchParams, keys: string[]) {

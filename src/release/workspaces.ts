@@ -73,20 +73,26 @@ export function overview(c: Context, store: Store, user: Actor) {
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
   if (!rows.length) {
-    if (user.operations)
+    if (user.operations) {
+      const draft = store.db.get<{ id: string; host: string }>(
+        "SELECT id,host FROM admission_application WHERE owner=? AND state='draft' ORDER BY updated DESC LIMIT 1",
+        [user.id]
+      );
       return (
         '<section class="welcome"><div><h2>' +
-        tr('Applications and invitations', 'Başvurular ve davetler') +
+        (draft ? esc(draft.host || tr('Set up your status page', 'Durum sayfanızı hazırlayın')) : tr('Applications and invitations', 'Başvurular ve davetler')) +
         '</h2><p>' +
         tr(
           'Choose a plan, add your services and select a monitoring method. You can resume a draft or join an existing team.',
           'Paketinizi seçin, hizmetleri ekleyin ve izleme yöntemini belirleyin. Taslağınıza dönebilir veya mevcut bir ekibe katılabilirsiniz.'
         ) +
         '</p><div class="row">' +
-        link(c, '/applications', tr('My applications', 'Başvurularım'), true) +
+        (draft ? link(c, '/applications?id=' + encodeURIComponent(draft.id), tr('Continue application', 'Başvuruya devam et'), true)
+          : link(c, '/applications', tr('My applications', 'Başvurularım'), true)) +
         link(c, '/team', tr('Team invitations', 'Ekip davetleri')) +
         '</div></div></section>'
       );
+    }
     if (!ownerScope)
       return `<section><h2>${tr('Awaiting access', 'Erişim bekleniyor')}</h2><p>${tr('Ask the page owner to add your verified address under Team.', 'Sayfa sahibinden Ekip sekmesinde doğrulanmış adresinizi eklemesini isteyin.')}</p>${guide}</section>`;
     return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}${user.plan ? ' · ' + PLANS[user.plan].name : ''}</span>
@@ -142,12 +148,12 @@ function messageFields(c: Context, s: Setup, n?: Notice, draft?: Draft) {
   const tr = t(c);
   const expanded = draft ? ' open' : '';
   const block = (l: keyof typeof languages, required: boolean) =>
-    `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
+    `<label>${tr('Public message', 'Ziyaretçi mesajı')} · <span lang="${l}">${languages[l]}</span><textarea name="text_${l}" lang="${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
     (n && (n.stale?.includes(l) || (required && l !== s.primary))
       ? `<label><input type="checkbox" name="confirm_${l}"${checked(draft, 'confirm_' + l)}${invalid(draft, 'confirm_' + l)}> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
       : '');
   return (
-    s.languages.map((l) => block(l, true)).join('') +
+    [s.primary, ...s.languages.filter(l => l !== s.primary)].map((l) => block(l, true)).join('') +
     (s.languages.length < 5
       ? `<details${expanded}><summary>${tr('Prepare additional languages', 'Diğer dilleri hazırlayın')}</summary>${locales
           .filter((l) => !s.languages.includes(l))
@@ -274,7 +280,7 @@ function timeline(
     ? ''
     : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`;
   const compose = write
-    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, labels, claim, enabled)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Select the affected service. In each language, explain what visitors can do and when you will update them. Check publication status after saving.', 'Etkilenen hizmeti seçin. Her dilde, ziyaretçilerin hangi işlemleri yapabildiğini ve bir sonraki duyurunun zamanını yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, labels, claim, enabled)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>

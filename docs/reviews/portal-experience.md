@@ -4,6 +4,32 @@
 
 Reviewed the website, customer portal and workforce portal from `81a9c78` through `2010ec3`. The separate [Helsinki release record](helsinki-uat-2026-12-20.md) describes the deployed experience.
 
+## Service applications and languages · 25 December 2026
+
+**Local change record · UTC.** On `development` after `d60822b`, the [customer application](../roadmap/phase04-customer-and-support-operations.md#f04-02--enable-self-registration-and-admin-assisted-onboarding) uses three steps and an explicit save. The [journey](../product/customer-journey.md#setup-wizard) describes the keyboard and no-script paths. Applicant-facing changes follow [ADR 18](../decisions/18-customer-operations.md) under the same decision owner and private review boundary. No change to the independent reader, monitoring thresholds, producer contract, external costs or delivery permissions.
+
+| Check | Local observation |
+| --- | --- |
+| First service | One blank name replaces a prefilled API and two required names. Field hints explain the address, method and optional translation. Switching portal language preserved typed values on both edit and review screens. |
+| Revisions | A reviewed edit is bound to owner, application, version and exact candidate. Removing a preceding row preserved the intended source and linked errors to the remaining row. A modified or stale edit basis was rejected. |
+| Publication | [Application tests](../../tests/release-application-editor.test.ts) cover one and five languages, fallback collisions and 50 services. [Opening tests](../../tests/release-opening.test.ts) verified French as primary, Turkish as an additional language and no implied English selection. |
+| Other screens | Audited 223 synthetic route and language combinations with axe at desktop width and layout checks at 1360, 375 and 320 px including 200% text at 320 px. No violations from those checks. Reviewed 12 monitoring views and 84 generated website pages at 12 widths. Verified menu, support, connection corrections and withdrawal with and without scripts in Chromium. |
+
+**Compatibility comparison.** Ran the candidate normalizer from `d60822b` and the current normalizer with the same synthetic page and dependencies. Both use the same staging map and release references. The change affects the private candidate, with no change to v1 units, measurement attribution or command idempotency.
+
+| Fixture | Previous normalizer | Current normalizer |
+| --- | --- | --- |
+| Original bilingual service without `audience` | Accepted | Identical candidate and settings bytes |
+| Missing v1 English label, duplicate names or unknown primary | Rejected | Rejected |
+| Valid Turkish-only selection | Rejected | Only Turkish labels in opening settings |
+| Repeated visitor language | Rejected | Rejected |
+
+The current suite also covered withdrawal on a previous host binding and the subscriber hold after removing and restoring a language. No real tenant was added or transferred. Production operations must check the candidate format before any package reversal.
+
+**Compatibility and recovery.** The [private format](../reference/onboarding-manifest.md#customer-import-contract) extends the candidate covered by the existing review receipt. No table migration or rewrite of historic records. Upgrade admission, review, opening and restore validation together before accepting new writes. Before any new-format save, a coordinated rollback to the previous package remains possible. Once extended candidates exist, retain compatible validation and roll back presentation changes separately or roll forward under the existing hold. An older validator rejects these records. Never erase language choices, bypass validation or replay an approval against a modified candidate.
+
+Hosted operation, physical devices, other browser engines, live checks, email delivery and public opening remain unverified by this review.
+
 ## Monitoring and access · 25 December 2026
 
 Reviewed the local development build after `314c500`. The [website](../../website/README.md) explains the same [monitoring rules](../runbooks/service-monitoring.md) in Turkish and English across the preview, local journey, invitation, application and shared profiles. Availability follows the selected profile. On shared CX33, live checks, sign-in, applications and message collection stay closed.

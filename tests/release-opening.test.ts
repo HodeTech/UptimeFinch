@@ -63,7 +63,13 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   target.expires = store.now;
   app.wizard.tr0 = 'ğ'.repeat(240);
   Object.assign(app.wizard, { kind0: 'check', url0: 'https://api.alpha.example.com/ready', marker0: 'ok' });
-  await app.apply();
+  const guided = await app.raw({
+    ...app.data(), ...app.fields, action: 'preview', rows: '1', primary: 'fr', show_tr: 'on',
+    tr0: app.wizard.tr0, fr0: 'Connexion', kind0: 'check', url0: app.wizard.url0, marker0: 'ok',
+  });
+  assert.equal(guided.status, 200);
+  await app.save(await guided.text());
+  await app.submit();
   const { verify, first, second } = await reviewers(env, app);
   assert.equal((await second.post('/applications', await verify())).status, 303);
   const { domain, host } = app.fields;
@@ -133,7 +139,11 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   assert.ok(connections.includes(app.wizard.tr0));
   assert.ok(connections.includes(app.wizard.url0));
   assert.match(connections, /Operasyon ekibinin doğrulaması bekleniyor/u);
-  assert.ok(db.get<{ labels: string }>('SELECT labels FROM page_locale')!.labels.includes(app.wizard.tr0));
+  const labels = JSON.parse(db.get<{ labels: string }>('SELECT labels FROM page_locale')!.labels);
+  assert.deepEqual(Object.values(labels), [{ tr: app.wizard.tr0, fr: 'Connexion' }]);
+  const live = JSON.parse(db.get<{ settings: string }>('SELECT settings FROM pages')!.settings);
+  assert.equal(live.primary, 'fr');
+  assert.deepEqual(live.languages, ['tr', 'fr']);
   validateLocales(db.raw);
   validateTeam(db.raw);
   validateAdmissions(db.raw, store.config.secret);

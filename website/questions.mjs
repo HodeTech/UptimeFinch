@@ -11,6 +11,9 @@ function accessAnswer(t, local, release) {
 
 export function publishingQuestions(t) {
   return [
+    ['manual', t('Can I add services without connecting monitoring?', 'İzleme bağlantısı olmadan hizmet ekleyebilir miyim?'),
+      t('Yes. Enter a name for the first service and choose Manual updates. Use Add service for the next one. Your team posts updates until monitoring is connected. Choose additional languages only if you can provide updates in them.',
+        'Evet. İlk hizmetin adını yazıp Elle güncelleme seçin. Diğerleri için Hizmet ekle düğmesini kullanın. İzleme bağlanana kadar duyuruları ekibiniz yayımlar. Yalnızca duyuru hazırlayabileceğiniz dilleri ekleyin.')],
     ['approval', t('Who approves an incident or maintenance notice?', 'Olay veya bakım duyurusunu kim onaylar?'),
       t('On Launch, authors with publishing access can publish their own submissions. Team and Scale provide templates and require independent review. A team member other than the author publishes the approved version.',
         'Launch paketinde yayın yetkisi olan yazar kendi gönderisini yayımlayabilir. Team ve Scale paketlerinde şablon kullanabilirsiniz. Bağımsız onay gerekir ve onaylanan sürümü yazardan başka biri yayımlar.')],
