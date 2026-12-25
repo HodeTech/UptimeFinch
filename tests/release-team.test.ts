@@ -201,6 +201,14 @@ test('Launch reservations serialize by pool, expire, decline and accept once und
   await login('owner');
   await accepted('owner', change(expiring, 'expire'));
   assert.equal(request(expiring).state, 'expired');
+  advance(91 * day);
+  store.expireCustomerData();
+  assert.equal(request(expiring), undefined);
+  assert.equal(request(next), undefined);
+  assert.equal(request(pending.id), undefined);
+  assert.equal(request(id).state, 'accepted');
+  assert.equal(db.get('SELECT 1 FROM team_vote WHERE request=?', [next]), undefined);
+  assert.ok(db.get('SELECT 1 FROM team_vote WHERE request=?', [id]));
   assert.equal(db.get('SELECT 1 FROM letters'), undefined);
   validateTeam(db.raw);
 });

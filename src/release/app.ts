@@ -103,7 +103,7 @@ function operations(c: Context, user: Actor, store: Store) {
 
 // The shared placement has no sender. Never collect unserviceable requests.
 function accessHold(app: Hono, surface: Surface) {
-  app.use('*', async (c) => {
+  app.all('*', (c) => {
     c.set('heldProfile', true);
     const tr = t(c);
     const entry =

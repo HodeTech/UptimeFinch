@@ -20,7 +20,7 @@ function validRates(row: HistoryDay, generated: number) {
   if (r === undefined) return true;
   const percent = (value?: string) =>
     value === undefined ||
-    (typeof value === 'string' && /^(?:100\.000|(?:0|[1-9][0-9]?)\.[0-9]{3})%$/u.test(value));
+    (typeof value === 'string' && /^(?:100\.000|(?:0|[1-9]\d?)\.\d{3})%$/u.test(value));
   return (
     row.key !== 'page' &&
     dictionary(r) &&

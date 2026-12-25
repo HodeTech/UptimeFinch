@@ -444,6 +444,7 @@ function draft(store: Store, s: Scope, f: URLSearchParams) {
   return parseDraft(field(f, 'manifest'));
 }
 
+type FormStatus = 400 | 409 | 413 | 422;
 export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
   for (const surface of ['management', 'admin'] as const) {
     const app = surface === 'management' ? management : admin;
@@ -529,7 +530,7 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
       } catch (error) {
         if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
         if (requesting) {
-          const issue = String(error.detail?.path ?? '');
+          const issue = typeof error.detail?.path === 'string' ? error.detail.path : '';
           const hint =
             connectionProblem(c, issue) ||
             tr('Review the latest connection and try again.', 'Güncel bağlantıyı kontrol edip tekrar deneyin.');
@@ -543,7 +544,7 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
               error.status === 422 ? f : undefined,
               issue
             ),
-            error.status as 400 | 409 | 413 | 422
+            error.status as FormStatus
           );
         }
         if (f.get('action') === 'daily') {
@@ -553,7 +554,7 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
               : tr('The decision changed. Review its current status.', 'Karar değişti. Güncel durumu kontrol edin.');
           return c.html(
             view(c, store, user, s, '<p role="alert" tabindex="-1" autofocus>' + hint + '</p>'),
-            error.status as 400 | 409 | 413 | 422
+            error.status as FormStatus
           );
         }
         const msg =

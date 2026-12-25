@@ -124,7 +124,7 @@ function screen(c: Context, store: Store, a: Actor, draft?: URLSearchParams) {
     ${control(content, tr('Submit for review', 'İncelemeye gönder'), 'propose')}</details>`;
   };
   const cursor = c.req.query('after');
-  check(!cursor || /^(pending|active)\/[0-9]{1,15}\/[a-zA-Z0-9_-]{24}$/u.test(cursor));
+  check(!cursor || /^(pending|active)\/\d{1,15}\/[a-zA-Z0-9_-]{24}$/u.test(cursor));
   const [state, at, key] = cursor?.split('/') ?? ['pending', '999999999999999', ''];
   const rows = store.db.all<Binding>(
     `SELECT b.* FROM restricted_binding b JOIN platforms p USING(domain,owner) JOIN platform_term t USING(domain,pool)

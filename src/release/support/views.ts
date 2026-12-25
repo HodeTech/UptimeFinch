@@ -195,7 +195,7 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
       'reference',
       tr('Reference starts with', 'Talep numarasının başlangıcı'),
       f.reference,
-      'maxlength="24" autocapitalize="none" pattern="[a-zA-Z0-9_\\-]*"'
+      String.raw`maxlength="24" autocapitalize="none" pattern="[a-zA-Z0-9_\-]*"`
     ) +
     select(
       'state',

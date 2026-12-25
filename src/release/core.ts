@@ -559,6 +559,21 @@ export class Store {
          OR (x.action='accept' AND x.actor=r.target))) LIMIT 200)`,
         [now - 90 * day]
       );
+      // Accepted requests are durable authority for grants, removals and ownership.
+      // Other requests may be pruned only after the last replay receipt expires.
+      const stale = db.all<{ id: string }>(
+        `SELECT id FROM team_request WHERE expires<=? AND state<>'accepted'
+          AND id NOT IN (SELECT request FROM team_receipt)
+          AND id NOT IN (SELECT request FROM team_grant)
+          AND id NOT IN (SELECT request FROM team_transfer)
+          LIMIT 200`,
+        [now - 90 * day]
+      );
+      if (stale.length) {
+        const ids = JSON.stringify(stale.map((row) => row.id));
+        db.run('DELETE FROM team_vote WHERE request IN (SELECT value FROM json_each(?))', [ids]);
+        db.run('DELETE FROM team_request WHERE id IN (SELECT value FROM json_each(?))', [ids]);
+      }
     });
   }
   cleanup() {

@@ -278,7 +278,7 @@ async function flush(store: Store, page: string, binding: number, region: Region
   const app = observations(store);
   return flushObservations(store, page, binding, region, async ({ body, idempotencyKey, signal }) => {
     const { producer, series, observed } = body as { producer: string; series: string; observed: string };
-    const send = async (credential: NonNullable<ReturnType<typeof authorize>>) =>
+    const send = (credential: NonNullable<ReturnType<typeof authorize>>) =>
       app.request('https://' + audience + '/v1/observations', {
         method: 'POST',
         signal,

@@ -38,7 +38,7 @@ export function invite(
     names = labels(c),
     help = roleHelp(c);
   const { p } = team;
-  check(!member || member.id !== user.id, 403);
+  check(member?.id !== user.id, 403);
   const add = member ? tr('Add roles', 'Rol ekle') : tr('Invite a teammate', 'Üye davet et');
   const colleagues = [...team.people.values()].filter((person) => person.id !== user.id && person.active);
   const choose =
@@ -133,7 +133,7 @@ export function memberView(
         })
         .join('');
       const remove = removable.length
-        ? `<details class="role-removal"${draft && draft.get('page') === id ? ' open' : ''}><summary>${tr('Remove roles', 'Rol kaldır')}</summary>
+        ? `<details class="role-removal"${draft?.get('page') === id ? ' open' : ''}><summary>${tr('Remove roles', 'Rol kaldır')}</summary>
    ${command(
      c,
      user,

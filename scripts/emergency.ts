@@ -17,7 +17,7 @@ function text(file: string) {
 }
 try {
   const [action, config, file, extra, publisher, reviewer, ...rest] = process.argv.slice(2);
-  if (!config || !file || rest.length || process.argv.slice(2).some((arg) => arg.length === 0)) throw new Error();
+  if (!config || !file || rest.length || process.argv.slice(2).some((arg) => arg.length === 0)) throw new Error('Invalid argument count or empty input');
   const policy = authority(text(config), config + '.witness');
   if (action === 'init' && !extra) initialize(file, policy);
   else if (action === 'rebuild' && !extra) initialize(file, policy, true);
@@ -73,7 +73,7 @@ try {
     });
     process.once('SIGTERM', stop);
     process.once('SIGINT', stop);
-  } else throw new Error();
+  } else throw new Error('Unexpected bulletin command');
 } catch {
   console.error('Emergency operation refused. Check authority, origin, revision, expiry and both approvals.');
   process.exitCode = 1;

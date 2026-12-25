@@ -13,7 +13,7 @@ interface Job extends Identity {
 }
 async function main() {
   const [command, file] = process.argv.slice(2);
-  if (!file || !file.startsWith('/')) throw new Error('Expected an absolute settings path');
+  if (!file?.startsWith('/')) throw new Error('Expected an absolute settings path');
   const settings = parseStrictJson(readFileSync(file, 'utf8'), 131072, 10);
   if (command === 'gateway') {
     const s = settings as Identity & { listen: string; socket: string };

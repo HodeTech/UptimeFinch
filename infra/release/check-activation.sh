@@ -183,8 +183,9 @@ if [[ ${1:-} == shared ]]; then
   now=$(date +%s)
   touch -d "@$now" /var/lib/uf-backup/last-success
   expect_metric() {
+    local expected=$1
     TEXTFILE_DIRECTORY=/tmp/export bash /fixture/metrics.sh 2>/dev/null
-    grep -qxF "uptimefinch_verified_checkpoint_seconds $1" /tmp/export/uptimefinch.prom
+    grep -qxF "uptimefinch_verified_checkpoint_seconds $expected" /tmp/export/uptimefinch.prom
   }
   expect_metric 0
   printf '%s %s\n' "$sha" "$now" >/tmp/receipt

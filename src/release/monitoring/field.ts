@@ -110,7 +110,7 @@ export function fieldCheck(store: Store, grant: MachineGrant, input: unknown) {
   const cache = state(store);
   if (body.job !== undefined) {
     requireScope(
-      pending && pending.id === body.job && Object.keys(body).length === (body.result === undefined ? 5 : 6)
+      pending?.id === body.job && Object.keys(body).length === (body.result === undefined ? 5 : 6)
     );
     if (source.kind === 'probe') requireScope(cache.claims.get(body.target + '/' + region)?.job === pending.id);
     const duration = body.duration;

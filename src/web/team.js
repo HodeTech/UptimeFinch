@@ -38,16 +38,16 @@
     const form = scope.form;
     const sync = () => {
       form.querySelector('[data-review-scope]').textContent = scope.selectedOptions[0].textContent;
-      const assigned = scope.selectedOptions[0].dataset.held.split(' ');
-      const inherited = scope.options[0].dataset.held.split(' ');
+      const assigned = new Set(scope.selectedOptions[0].dataset.held.split(' '));
+      const inherited = new Set(scope.options[0].dataset.held.split(' '));
       const platform = form.querySelector('[data-platform-only]');
       platform.hidden = !!scope.value;
       for (const box of form.querySelectorAll('.role-set input')) {
         const note = box.closest('label').querySelector('[data-role-state]');
-        const held = assigned.includes(box.value);
+        const held = assigned.has(box.value);
         box.disabled = held || (platform.hidden && platform.contains(box));
         if (box.disabled) box.checked = false;
-        note.hidden = !held && !(scope.value && inherited.includes(box.value));
+        note.hidden = !held && !(scope.value && inherited.has(box.value));
         note.textContent = held
           ? text('Already assigned', 'Zaten atanmış')
           : text('Also assigned on the platform', 'Platformda da atanmış');

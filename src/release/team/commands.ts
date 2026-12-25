@@ -393,7 +393,7 @@ export function teamAction(store: Store, user: Actor, c: Command) {
     if (c.action === 'approve') {
       check(r, 403);
       voteIdentity(store, r, user.id);
-    } else if (c.action === 'accept' || c.action === 'decline') check(r && user.id === r.target, 403);
+    } else if (c.action === 'accept' || c.action === 'decline') check(user.id === r?.target, 403);
     else manager(store, c.domain, user.id);
     const digest = store.hash(
       'team-command',

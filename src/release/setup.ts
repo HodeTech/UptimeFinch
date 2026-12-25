@@ -656,7 +656,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         requested = setupPreferences(store, f, user.id, s.services, domain, s.host, s.plan);
       } catch (error) {
         if (!(error instanceof AppError) || error.status !== 422) throw error;
-        issue = String(error.detail?.path ?? '');
+        issue = typeof error.detail?.path === 'string' ? error.detail.path : '';
         problem =
           connectionProblem(c, issue) ||
           tr('Review the monitoring method and its settings.', 'İzleme yöntemini ve ayarlarını kontrol edin.');

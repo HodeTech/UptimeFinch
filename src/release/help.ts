@@ -311,7 +311,7 @@ export function help(c: Context, store: Store) {
   if (query) matches.sort((a, b) => Number(normalize(b[1]).includes(query)) - Number(normalize(a[1]).includes(query)));
   const requested = c.req.query('topic');
   const current = matches.findIndex(([id]) => id === requested);
-  const article = matches[current < 0 ? 0 : current];
+  const article = matches[Math.max(0,current)];
   const route = (id: string) => esc(url(c, '/help?topic=' + id + (q ? '&q=' + encodeURIComponent(q) : '')));
   const navigation = matches
     .map(([id, name]) => `<a href="${route(id)}"${article?.[0] === id ? ' aria-current="page"' : ''}>${name}</a>`)

@@ -129,7 +129,7 @@ export function compareCapacity(before: string, during: string, now: number, pro
     baseline.cores !== shared.cores
   )
     throw new Error('windows must be sequential on the same machine');
-  if (production && shared.first - baseline.last > 24 * 3600_000) baseline.holds.push('baseline-gap');
+  if (production && shared.first - baseline.last > 24 * 3_600_000) baseline.holds.push('baseline-gap');
   return {
     baseline,
     shared,

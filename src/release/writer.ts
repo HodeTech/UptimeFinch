@@ -87,13 +87,11 @@ store.onHold = () => maintenance || held() || !!store.continuity?.paused;
 store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
-const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER;
+const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER ?? '';
 let continuity: Continuity | undefined;
 if (settings.operations) {
   check(
-    ledgerDirectory &&
-      ledgerDirectory.startsWith('/') &&
-      lstatSync(ledgerDirectory, { throwIfNoEntry: false })?.isDirectory(),
+    ledgerDirectory.startsWith('/') && lstatSync(ledgerDirectory, { throwIfNoEntry: false })?.isDirectory(),
     503
   );
   const root = realpathSync(ledgerDirectory) + sep;

@@ -26,7 +26,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
   const ledger = new Continuity(env.store, ':memory:', true);
   t.after(() => ledger.db.close());
   const certificate = execFileSync(
-    'openssl',
+    '/usr/bin/openssl',
     [
       'req',
       '-new',

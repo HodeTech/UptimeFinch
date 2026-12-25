@@ -92,7 +92,7 @@ function people(c: Context, user: Actor, team: Directory, scope: string) {
   const domain = team.p.domain;
   const list = [...team.people.values()].flatMap((person) => {
     const assigned = effective(person, scope, team.p.owner);
-    if ((scope && person.id !== team.p.owner && !assigned.length) || (filter && !assigned.some((x) => x === filter)))
+    if ((scope && person.id !== team.p.owner && !assigned.length) || (filter && !assigned.includes(filter as Role)))
       return [];
     const local = person.grants.get(scope) ?? [];
     const wide = person.grants.get('') ?? [];

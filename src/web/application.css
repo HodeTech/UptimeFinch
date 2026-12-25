@@ -42,7 +42,7 @@
 #apply .apply-agreement small {margin-top:.15rem}
 #apply .add-line {margin:0 0 .7rem}
 #apply .add-line small {margin:0;font-variant-numeric:tabular-nums}
-#apply .service-entry {position:relative;padding:1rem 1.2rem .6rem;margin:1.2rem 0;border-color:#cad9d0}
+#apply .service-entry {container-type:inline-size;position:relative;padding:1rem 1.2rem .6rem;margin:1.2rem 0;border-color:#cad9d0}
 #apply .service-entry legend {color:var(--primary);font-weight:680}
 #apply .main-name {order:-1;grid-column:1/-1}
 #apply .service-names label span {color:var(--muted);font-weight:450}
@@ -96,7 +96,6 @@
   .apply-progress li::after {display:none}
   #apply .service-entry {padding-inline:.5rem}
 }
-#apply .service-entry {container-type:inline-size}
 @container (min-width:40rem) {
   #apply .service-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:1rem 1.5rem}
   #apply .service-body .connection-fields {margin-top:0}

@@ -80,7 +80,7 @@ function referenceInput(c: Context, key: string, label: string, example: string,
     key,
     label,
     '',
-    `${required ? 'required ' : ''}pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,63}" maxlength="64" placeholder="${t(c)('e.g. ', 'Örn. ')}${example}"`
+    String.raw`${required ? 'required ' : ''}pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}" maxlength="64" placeholder="${t(c)('e.g. ', 'Örn. ')}${example}"`
   );
 }
 function importer(c: Context, store: Store, user: Actor, a: Access) {

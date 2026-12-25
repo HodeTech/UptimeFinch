@@ -68,7 +68,7 @@ function samples(store: Store, r: Registration, events: ValidatedObservationV1[]
   const regions = ['a', 'b'].map((region) => {
     const event = recent.find((e) => e.kind === 'probe' && e.region === region);
     const name = tr('Region', 'Bölge') + ' ' + region.toUpperCase();
-    if (!event || event.kind !== 'probe') return `<li>${name} · ${labels.runner}</li>`;
+    if (event?.kind !== 'probe') return `<li>${name} · ${labels.runner}</li>`;
     const when = event.result === 'runner' ? '' : ' · ' + event.durationMs + ' ms';
     const until = secure && event.result === 'pass' && certificate(store, r.revision, region, event.startAt);
     const expiration = until

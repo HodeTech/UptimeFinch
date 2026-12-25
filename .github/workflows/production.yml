@@ -99,6 +99,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/units"
           for unit in infra/release/*.slice infra/release/*.service infra/release/*.timer infra/monitor/*.service infra/monitor/*.timer infra/hetzner/uptimefinch-journey*.service; do
             sed -e "s|^ExecStart=/opt/uptimefinch/node |ExecStart=$(command -v node) |" \
+                -e "s|^ExecStart=/usr/bin/node |ExecStart=$(command -v node) |" \
                 -e "s|^ExecStart=/opt/relavium-previews/[^ ]* |ExecStart=$(command -v node) |" \
                 -e 's|^ExecStart=/usr/local/lib/uptimefinch/.*.sh|ExecStart=/bin/true|' "$unit" > "$RUNNER_TEMP/units/$(basename "$unit")"
           done

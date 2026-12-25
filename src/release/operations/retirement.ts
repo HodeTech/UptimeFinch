@@ -46,7 +46,7 @@ function active(store: Store, domain: string) {
     'SELECT * FROM exit_request WHERE domain=? AND at>? ORDER BY at DESC,rowid DESC LIMIT 1',
     [domain, store.now - 5 * minute]
   );
-  if (row && row.scope === exitScope(store, domain) && currentSession(store, row.owner, row.session, true)) return row;
+  if (row?.scope === exitScope(store, domain) && currentSession(store, row.owner, row.session, true)) return row;
 }
 export function retirement(store: Store, user: Actor, domain: string, scope: string, reference: string) {
   freshActor(store, user);
@@ -72,8 +72,7 @@ export function retirement(store: Store, user: Actor, domain: string, scope: str
     return id;
   }
   check(
-    prior &&
-      prior.owner === row.owner &&
+    prior?.owner === row.owner &&
       prior.id === reference &&
       row.version === prior.version &&
       prior.at <= store.now,

@@ -407,7 +407,10 @@ export function guided(a: Application, f: URLSearchParams) {
         valid(!/[<>]/u.test(label) && !seen.has(unique), l + i);
         seen.add(unique);
         if (l === 'en' || l === 'tr') labels[l] = label;
-        else (names[l] ??= []).push(label);
+        else {
+          names[l] ??= [];
+          names[l].push(label);
+        }
       }
     }
     const original = old?.source;
