@@ -17,20 +17,24 @@ export function instructions(c: Context) {
 
 export function describePreference(c: Context, p: Preference) {
   const tr = t(c);
-  return p.kind === 'probe'
-    ? esc(p.url) +
-        ' · ' +
-        tr('Expected response', 'Beklenen yanıt') +
-        ' <code>' +
-        esc(p.marker === 'ready' ? '{"ready":true}' : p.marker) +
-        '</code>'
-    : tr('Traffic', 'Trafik') +
-        ' · ' +
-        esc(p.series) +
-        ' · ' +
-        (p.region === 'all'
-          ? tr('All regions', 'Tüm bölgeler')
-          : tr('Region', 'Bölge') + ' ' + esc(p.region.toUpperCase()));
+  if (p.kind === 'probe')
+    return (
+      esc(p.url) +
+      ' · ' +
+      tr('Expected response', 'Beklenen yanıt') +
+      ' <code>' +
+      esc(p.marker === 'ready' ? '{"ready":true}' : p.marker) +
+      '</code>'
+    );
+  return (
+    tr('Traffic', 'Trafik') +
+    ' · ' +
+    esc(p.series) +
+    ' · ' +
+    (p.region === 'all'
+      ? tr('All regions', 'Tüm bölgeler')
+      : tr('Region', 'Bölge') + ' ' + esc(p.region.toUpperCase()))
+  );
 }
 
 export function connectionProblem(c: Context, key: string) {
@@ -74,10 +78,9 @@ export function connectionFields(
   choices.counter = tr('Real traffic · successful and failed requests', 'Gerçek trafik · başarılı ve hatalı istekler');
   if (legacy) choices[legacy] = tr('Keep verified manifest settings', 'Dosyadaki kaynak ayarlarını koru');
   const value = (name: string, initial = '') => fields?.get(name + i) ?? initial;
-  const kind = value(
-    'kind',
-    legacy || (p?.kind === 'traffic' ? 'counter' : p ? 'check' : required ? 'check' : 'manual')
-  );
+  const fallback = p || required ? 'check' : 'manual';
+  const selected = p?.kind === 'traffic' ? 'counter' : fallback;
+  const kind = value('kind', legacy || selected);
   const hint = (key:string) => 'hint-' + scope + key + i;
   const attrs = (key: string) =>
     ' id="app-' +

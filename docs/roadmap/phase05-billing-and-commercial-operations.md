@@ -12,6 +12,8 @@ The [release promotion flow](../../src/release/promotions.ts) grants service day
 
 **Handoff.** [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) compares runtime candidates using this package. The two sponsored pilots can proceed without a payment processor once separately authorized. External finance and sandbox acceptance belong to [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) after J15 and owner approval. No automatic conversion follows a trial, simulator result or checkout redirect.
 
+The merged scope below is historical. [ADR-22](../decisions/22-application-transfers.md) adds first-month application orders and bank confirmation in PR 8.
+
 ## Engineering contract
 
 Apply the [shared conventions](current.md#technical-conventions). Keep customer access and invoicing separate. The [agreement module](../../src/release/commerce/sponsor.ts) runs beside [workspaces](../../src/release/workspaces.ts) and [promotions](../../src/release/promotions.ts). The original [schema](../../src/release/schema.ts) keys platforms and grants by domain. Resolve each existing domain to a verified durable platform before linking money. Do not merge agreements by hostname or email.

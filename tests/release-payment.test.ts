@@ -149,6 +149,8 @@ test('Scoped coupons are reserved, rechecked, removable and cannot silently fall
   assert.equal((await use()).status, 422);
   const preview = await app.payment();
   env.advance(5 * minute);
+  store.cleanup();
+  assert.equal(store.db.get('SELECT 1 FROM admission_discount WHERE application=?', [app.id]), undefined);
   assert.equal((await app.user.post(path, preview)).status, 409);
   assert.equal(order(store, app.id), undefined);
   assert.equal((await use()).status, 303);

@@ -155,7 +155,9 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
       '</p><code>' +
       esc(done.reference) +
       '</code><p>' +
-      tr('Retention review due', 'Saklama incelemesi tarihi') +
+      (done.reviewAt <= store.now
+        ? tr('Retention review due', 'Saklama incelemesi gerekli')
+        : tr('Retention review', 'Saklama incelemesi tarihi')) +
       ' · ' +
       new Date(done.reviewAt).toISOString() +
       '</p></section>'

@@ -17,46 +17,46 @@ async function main() {
   const [command, file] = process.argv.slice(2);
   if (!file?.startsWith('/')) throw new Error('Expected an absolute settings path');
   const settings = parseStrictJson(readFileSync(file, 'utf8'), 131072, 10);
-  if (command === 'gateway') {
-    const s = settings as Identity & { listen: string; socket: string };
-    const networks = new BlockList();
-    networks.addSubnet('10.0.0.0', 8);
-    networks.addSubnet('127.0.0.0', 8);
-    networks.addSubnet('192.168.0.0', 16);
-    networks.addSubnet('172.16.0.0', 12);
-    if (
-      !isIPv4(s.listen) ||
-      !networks.check(s.listen) ||
-      !s.socket.startsWith('/') ||
-      !s.socket.endsWith('/observations.sock')
-    )
-      throw new Error('Invalid gateway configuration');
-    const server = gateway(s, s.socket);
-    server.on('error', fail);
-    server.listen(443, s.listen);
-    return;
-  }
-  if (command === 'traffic') {
-    const s = settings as Job;
-    if (s.target.source.kind !== 'traffic') throw new Error('Expected a traffic source');
-    let input = '';
-    process.stdin.setEncoding('utf8');
-    for await (const chunk of process.stdin) {
-      input += chunk;
-      if (input.length > 8192) throw new Error('Excessive traffic payload');
-    }
-    const result = await exportTraffic(s.target, parseStrictJson(input, 8192, 8), channel(s, s.target.source.producer));
-    console.log(result);
-    if (result !== 'stored' && result !== 'duplicate') process.exitCode = 2;
-    return;
-  }
+  if (command === 'gateway') return startGateway(settings as Identity & { listen: string; socket: string });
+  if (command === 'traffic') return sendTraffic(settings as Job);
+  if (command !== 'check' && command !== 'retry') throw new Error('Invalid command');
+  return runJobs(command, settings);
+}
+function startGateway(s: Identity & { listen: string; socket: string }) {
+  const networks = new BlockList();
+  networks.addSubnet('10.0.0.0', 8);
+  networks.addSubnet('127.0.0.0', 8);
+  networks.addSubnet('192.168.0.0', 16);
+  networks.addSubnet('172.16.0.0', 12);
   if (
-    (command !== 'check' && command !== 'retry') ||
-    !Array.isArray(settings) ||
-    !settings.length ||
-    settings.length > 20
+    !isIPv4(s.listen) ||
+    !networks.check(s.listen) ||
+    !s.socket.startsWith('/') ||
+    !s.socket.endsWith('/observations.sock')
   )
-    throw new Error('Invalid job list');
+    throw new Error('Invalid gateway configuration');
+  const server = gateway(s, s.socket);
+  server.on('error', fail);
+  server.listen(443, s.listen);
+}
+async function sendTraffic(s: Job) {
+  if (s.target.source.kind !== 'traffic') throw new Error('Expected a traffic source');
+  let input = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    if (input.length > 8192) throw new Error('Excessive traffic payload');
+  }
+  const result = await exportTraffic(
+    s.target,
+    parseStrictJson(input, 8192, 8),
+    channel(s, s.target.source.producer)
+  );
+  console.log(result);
+  if (result !== 'stored' && result !== 'duplicate') process.exitCode = 2;
+}
+function prepareJobs(settings: unknown) {
+  if (!Array.isArray(settings) || !settings.length || settings.length > 20) throw new Error('Invalid job list');
   const jobs = settings as Job[];
   if (new Set(jobs.map((j) => j.region)).size !== 1) throw new Error('Mixed regions');
   const jobsPerProducer = new Map<string, number>();
@@ -77,6 +77,10 @@ async function main() {
     })
   );
   if (peers.size !== jobs.length) throw new Error('Duplicate job');
+  return { jobs, peers, scope };
+}
+async function runJobs(command: 'check' | 'retry', settings: unknown) {
+  const { jobs, peers, scope } = prepareJobs(settings);
   process.umask(0o077);
   const queue = new ProbeOutbox(process.env.STATE_DIRECTORY ?? '/var/lib/uf-check');
   try {
@@ -90,8 +94,6 @@ async function main() {
     }
     const results = await Promise.allSettled(
       jobs.map(async (j) => {
-        const s = j.target.source;
-        if (s.kind !== 'probe' || !['a', 'b'].includes(j.region)) throw new Error('Invalid probe');
         return collect(
           j.target,
           j.region,

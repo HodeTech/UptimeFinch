@@ -43,8 +43,9 @@ function samples(store: Store, r: Registration, events: ValidatedObservationV1[]
     const bucket = recent.find((e) => e.kind === 'traffic');
     if (!bucket) return '';
     const p = bucket.complete && bucket.performance?.finishMs;
-    return `<small>${tr('Last bucket', 'Son veri aralığı')} · ${instant(bucket.observedAt)}
-      ${!bucket.complete ? tr('Incomplete', 'Eksik') : p ? ` · ${tr('Completion', 'Tamamlanma')} p50 ${p.p50} ms · p95 ${p.p95} ms · n=${p.n}` : ''}</small>`;
+    let detail = bucket.complete ? '' : tr('Incomplete', 'Eksik');
+    if (p) detail = ` · ${tr('Completion', 'Tamamlanma')} p50 ${p.p50} ms · p95 ${p.p95} ms · n=${p.n}`;
+    return `<small>${tr('Last bucket', 'Son veri aralığı')} · ${instant(bucket.observedAt)} ${detail}</small>`;
   }
   const times = events
     .filter((e) => e.observedAt <= store.now)
