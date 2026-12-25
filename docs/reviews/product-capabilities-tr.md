@@ -2,7 +2,7 @@
 
 **25 Aralık 2026 · İstanbul · Master `abb25c7` · [PR #8 ve doğrulama sonuçları](../evidence/pr-8-remediation.md#merge-and-verification).** İlk beş faz ve Faz 06’nın yerel hazırlıkları Master’a alındı. [Yol haritasındaki](../roadmap/current.md#delivery-phases) 40 sonucun 29’u tamamlandı (%72,5). Kalan 11 madde gerçek ortam kanıtı ve sorumlu onayı gerektiriyor. PR #8 sunucuya dağıtılmadı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
-**Sıradaki iş · [F06-01](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Mevcut paylaşımlı CX33’ün kapasitesini diğer altyapı seçenekleriyle karşılaştıracağız. Ek maliyet oluşturmadan pilotun yalıtımını, bağımsız yedekten geri dönüş imkânını ve nöbet düzenini doğrulamak gerekiyor. Paylaşımlı pakette müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
+**Devam eden iş · [F06-01](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** 26 Aralık’ta doğrulanan sunucuya salt okunur bağlantı zaman aşımına uğradı. 72 saatlik kapasite ölçümü henüz başlamadı. Ek maliyet oluşturmadan pilotun yalıtımını, bağımsız yedekten geri dönüş imkânını ve nöbet düzenini doğrulamak gerekiyor. Paylaşımlı pakette müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
 **[Kalite ve kabul](../roadmap/current.md#acceptance-register).** Birleştirilen sürümde 806 uygulama testi ve 18 site testi geçti. PR #8 ve Master için SonarCloud kalite koşulları sağlandı. PR’ın LCOV raporunda ölçülen satırların %95,58’i çalıştırıldı. Kapsam raporunun SonarCloud’a aktarımını doğrulamak, açık bulguları değerlendirmek ve kullanıcı kabul testini tamamlamak gerekiyor.
 
@@ -157,6 +157,8 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 ## Ürün kararı ve öncelikler
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
+
+**26 Aralık · [Yerel doğrulama](../evidence/phase06-execution.md).** `development` dalında kapasite ölçümü, izleme alarmları ve yönetici tanılama ekranı güncellendi. Başvuruya kapatılan paketler site ve portal seçeneklerinden birlikte kaldırılabiliyor. Tüm paketler kapandığında kullanıcı, kaydedemediği bilgileri klavyeyle seçip kopyalayabiliyor. Önceden gönderilmiş siparişler ve yetkili havale incelemesi korunuyor. Bu sürümde başvuru paketlerinden hiçbiri ayrıca kapatılmadı. Paylaşımlı kurulum paketi bakım kilidiyle çalışıyor. Sunucudaki güncel durum doğrulanamadı.
 
 **Paylaşımlı CX33 için hazırlık.** [Yerel paket](../evidence/phase06-preparation.md) boş veritabanlarıyla ve bakım kilidiyle başlar. Site ve portallar örnek veri sunmaz. Giriş, başvuru ve gerçek gönderim kapalıdır. Bağımsız duyuru, yedek ve kurtarma araçları yerel olarak doğrulandı. Sırada mevcut kurulumun, kaynakların ve bağımsız yedek alanının ek maliyet oluşturmadan yeterli olup olmadığını doğrulamak var. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. E-posta çalışmaları HodeMail kararı gereği bekliyor.
 

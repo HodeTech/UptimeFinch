@@ -1,6 +1,6 @@
 # UptimeFinch · Current work
 
-**25 December 2026, Istanbul · Master `abb25c7`.** [PR 8](../evidence/pr-8-remediation.md#merge-and-verification) merged Phase 06 local preparation, service monitoring, application checkout and portal improvements. **Next · [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Platform and the host owner need to verify the existing shared CX33 and compare runtime options within the zero incremental spend limit.
+**25 December 2026, Istanbul · Master `abb25c7`.** [PR 8](../evidence/pr-8-remediation.md#merge-and-verification) merged Phase 06 local preparation, service monitoring, application checkout and portal improvements. **In progress · [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** The [26 December follow-up](../evidence/phase06-execution.md) passed isolated checks on `development`. Read-only access to the confirmed shared CX33 timed out. Platform needs a reachable approved route to start the 72-hour baseline within the zero incremental spend limit.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
@@ -20,13 +20,13 @@
 
 **Phase 06 · Local preparation complete and merged.** [Two deliveries and four independent reviews](../evidence/phase06-preparation.md) prepared the [held shared CX33 profile](../runbooks/shared-cx33.md), independent publication and acceptance checks under [ADR-20](../decisions/20-shared-cx33-preparation.md). Do not initialize over the private pilot.
 
-**26 December 2026, Istanbul · Phase 06 execution from `7428b93` on development.** Platform and Reliability are checking the capacity sampler, alarms and isolated recovery before a hosted trial. Release and Product are verifying the ordered acceptance workflow. No additional spending. The next hosted input is a confirmed placement and an uninterrupted 72-hour baseline.
+**26 December 2026, Istanbul · Development candidate `b82c6da`.** [Two deliveries and four review rounds](../evidence/phase06-execution.md#changes-and-independent-review) added capacity sampling, host and monitoring alarms, ordered evidence checks and per-plan intake controls. All hosted actions remain on hold. No production state or service revision was observed.
 
-**Phase 06 · 0/11 external outcomes accepted.** [Evidence and dispositions](../evidence/phase06-preparation.md#remaining-decisions)
+**Phase 06 · 0/11 external outcomes accepted.** [Evidence and dispositions](../evidence/phase06-execution.md#external-evidence-and-next-actions)
 
 | Task | Owner | State | Next verification |
 | --- | --- | --- | --- |
-| F06-01 | Platform | Awaiting hosted evidence | Compare hosted runtimes, region and measured headroom. Verify pilot isolation, independent restore capacity, costs and duty coverage. |
+| F06-01 | Platform | Blocked on read-only access | Confirm the installed state. Compare hosted runtimes, region and measured headroom. Verify pilot isolation, independent restore capacity, costs and duty coverage. |
 | F06-02 | Release | Awaiting hosted evidence | Verify existing state and isolated rollback, then two 72-hour host windows. Mail migration paused. |
 | F06-03 | Reliability | Awaiting hosted evidence | Obtain [two-network evidence](../runbooks/independent-bulletin.md#binding-worksheet). |
 | F06-04 | Incident lead | Awaiting hosted evidence | Prove independent custody, correction and return in a timed drill. |

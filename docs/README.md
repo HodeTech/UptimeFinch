@@ -4,7 +4,7 @@
 
 **Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deferred-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
 
-**Shared CX33 preparation.** [ADR-20](decisions/20-shared-cx33-preparation.md) · [Two deliveries, four reviews and local evidence](evidence/phase06-preparation.md) · [Clean held placement and recovery](runbooks/shared-cx33.md) · [Independent bulletin and readback](runbooks/independent-bulletin.md)
+**Shared CX33 preparation.** [Latest measurements and acceptance status](evidence/phase06-execution.md) · [ADR-20](decisions/20-shared-cx33-preparation.md) · [Two deliveries, four reviews and local evidence](evidence/phase06-preparation.md) · [Clean held placement and recovery](runbooks/shared-cx33.md) · [Independent bulletin and readback](runbooks/independent-bulletin.md)
 
 **Application checkout.** [ADR-22](decisions/22-application-transfers.md) · [Contract](reference/contracts.md#application-checkout-v1) · [Workforce review](reviews/portal-experience.md#application-checkout-and-workforce-menus) · [Recovery](runbooks/cx33-production.md#application-checkout-rehearsal)
 

@@ -2,7 +2,14 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 25 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 26 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+
+## Phase 06 follow-up · 26 December 2026, Istanbul
+
+[Local execution and acceptance record](../evidence/phase06-execution.md) on `development`. The 11 external outcomes remain open. No remote session was established.
+
+- [x] Add continuous capacity sampling, host and source alarms and bilingual diagnostics with two review rounds · `a3a40be` → `b3783f1` → `01ab6c9` / `c825311`.
+- [x] Check prerequisites and plan availability, preserve existing orders and unsaved input, and exercise compiled holds in two review rounds · `48d66e2` → `318ceab` → `77bf2d9` / `b82c6da`.
 
 ## PR 8 · Phase 06 preparation, monitoring and applications · 25 December 2026, Istanbul
 
