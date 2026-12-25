@@ -10,10 +10,10 @@ export function intro(title, text, extra = '') {
 export function closing(t, urls, showPlans = true) {
   return `<section id="contact" class="contact" aria-labelledby="contact-title">
     <h2 id="contact-title">${urls.shared ? t('Need <em>help?</em>', 'Yardım mı <em>gerekiyor?</em>') : t('Let’s talk <em>status.</em>', '<em>Tanışalım.</em>')}</h2>
-    <p>${urls.shared ? t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
+    <p>${urls.applicationPlans?.length === 0 ? t('Questions about your current service? Contact our team.', 'Mevcut hizmetinizle ilgili sorularınız için ekibimize ulaşın.') : urls.shared ? t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
     <div class="address">
       <a class="button" href="${urls.contact}">${urls.shared ? t('Access and support', 'Erişim ve destek') : icon('mail') + t('Get in touch', 'Bize ulaşın')}</a>
-      ${showPlans ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}
+      ${showPlans && urls.applicationPlans?.length !== 0 ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}
     </div>
   </section>`;
 }
@@ -87,8 +87,9 @@ function select(id, label, options,selected) {
 }
 
 export function contactPage(t, urls) {
+  const paused = urls.applicationPlans?.length === 0;
   const subjects = [
-    ['pilot', t('Pilot access', 'Pilot kullanım')],
+    ...paused ? [] : [['pilot', t('Pilot access', 'Pilot kullanım')]],
     ['plans', t('Pricing and plans', 'Paketler ve fiyatlar')],
     ['migration', t('Migration', 'Başka bir sağlayıcıdan geçiş')],
     ['integration', t('Technical integration', 'Teknik entegrasyon')],
@@ -96,12 +97,12 @@ export function contactPage(t, urls) {
   ];
   const choices = [
     ['', t('Help me decide', 'Birlikte seçelim')],
-    ...plans.map(({id, name}) => [id, name]),
+    ...plans.filter(({id}) => !urls.applicationPlans || urls.applicationPlans.includes(id)).map(({id, name}) => [id, name]),
     ['custom', t('Custom capacity', 'Özel kapasite')],
   ];
   return `<main id="main">
     ${intro(t('Get in <em>touch.</em>', 'Bize <em>ulaşın.</em>'),
-      t('Planning a pilot or moving an existing status page? Write to the UptimeFinch team at HodeTech.', 'Pilot kullanım, entegrasyon veya mevcut durum sayfanızı taşıma hakkında HodeTech ekibine yazın.'))}
+      paused ? t('New applications are paused. Contact us about your existing service.', 'Yeni başvurular duraklatıldı. Mevcut hizmetiniz için bize ulaşabilirsiniz.') : t('Planning a pilot or moving an existing status page? Write to the UptimeFinch team at HodeTech.', 'Pilot kullanım, entegrasyon veya mevcut durum sayfanızı taşıma hakkında HodeTech ekibine yazın.'))}
     <div class="wrap correspondence inset">
       <section class="mailbox">
         <h2>${t('Contact the team', 'Doğrudan iletişim')}</h2>

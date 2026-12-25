@@ -1,3 +1,5 @@
+import { applicationPlans } from '../domain/application-intake.mjs';
+import type { Plan } from '../domain/plans.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import { JOINT_CASES, EXTERNAL_OPENING_GATES } from '../services/release.ts';
@@ -170,13 +172,17 @@ const steps = [
 
 type Exception = { gate: string; reason: string; blockedByGate?: string };
 function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
-  let firstHold: string | undefined;
+  // Public read and bulletin checks can run independently of the deployment rehearsal.
+  // F06-05 needs all three. F06-06 and later stages then follow in sequence.
+  const prerequisites = [[], [0], [], [], [1, 2, 3]];
+  const holds: (string | undefined)[] = [];
   return steps.map((gates: readonly string[], index) => {
     const report = reports[Math.max(0, index - preparation.length)]!;
     const id = 'F06-' + String(index + 1).padStart(2, '0');
     const outstanding = report.exceptions.filter((e) => gates.includes(e.gate));
-    const blockedBy = firstHold;
-    if (outstanding.length) firstHold ??= id;
+    const inputs = prerequisites[index] ?? [index - 1];
+    const blockedBy = inputs.map((i) => holds[i]).find(Boolean);
+    holds.push(blockedBy ?? (outstanding.length ? id : undefined));
     return {
       id,
       stage: report.stage,
@@ -191,7 +197,8 @@ function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
 
 // Offline review aide. References must still be opened and attested by the release owners.
 // This report is deliberately not an authority input to any hosted process.
-export function assess(revision: string, now: number, input: string) {
+export function assess(revision: string, now: number, input: string, additionalHolds: readonly Plan[] = []) {
+  const offered = new Set<string>(applicationPlans(additionalHolds).map((id) => 'offer-' + id));
   ensure(/^[a-f0-9]{40}$/u.test(revision) && Number.isSafeInteger(now));
   const required = register(revision);
   const raw = parseStrictJson(input, 128 * 1024);
@@ -249,7 +256,10 @@ export function assess(revision: string, now: number, input: string) {
       ensure(inputs.every((input) => evaluated.has(input)));
       evaluated.add(gate);
       const prerequisite = inputs.find((input) => blocked.has(input));
-      const reason = evidenceIssue(gate, inputs, rows, now, prior);
+      const reason =
+        gate.startsWith('offer-') && !offered.has(gate)
+          ? 'offer paused'
+          : evidenceIssue(gate, inputs, rows, now, prior);
       if (!reason && !prerequisite) return [];
       const cause = prerequisite ? blocked.get(prerequisite)! : gate;
       blocked.set(gate, cause);

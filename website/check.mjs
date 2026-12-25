@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { plans, trialDays } from './offers.mjs';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 
 const dist = new URL('./dist/', import.meta.url);
 const pairs = [
@@ -210,13 +211,17 @@ test('The applications build offers signup, accurate plan limits and connection 
   for (const [faq, pricing] of [['faq','pricing'], ['sss','fiyatlar']]) {
     const guide = readFileSync(new URL(faq+'.html',root),'utf8');
     assertMonitoring(guide);
-    assert.match(guide,/100%|%100/u);
-    assert.match(guide,/SWIFT/u);
+    const offered = applicationPlans();
+    if (offered.length) {
+      assert.match(guide,/100%|%100/u);
+      assert.match(guide,/SWIFT/u);
+    } else assert.doesNotMatch(guide,/SWIFT/u);
     assert.doesNotMatch(guide,/Invite-only access|Davetle katılım|fictional test account|örnek hesap/u);
     const html = readFileSync(new URL(pricing+'.html',root),'utf8');
     for (const plan of plans) {
+      assert.equal(html.includes('/signup?plan='+plan.id), offered.includes(plan.id));
+      if (!offered.includes(plan.id)) continue;
       assert.match(html,/SWIFT/u);
-      assert.ok(html.includes('/signup?plan='+plan.id));
       assert.ok(html.includes(plan.targets+' HTTP/HTTPS'));
       assert.ok(html.includes(plan.series+(faq==='faq'?' traffic series':' trafik serisi')));
     }
@@ -257,22 +262,30 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
 });
 
 test('application pricing, calculator and comparison stay aligned across offer holds and languages', async () => {
-  const { livePages } = await import('./release.mjs');
-  const { applicationPlans } = await import('../src/domain/application-intake.mjs');
+  const { livePages, publishing, featured } = await import('./release.mjs');
+  const { contactPage } = await import('./pages.mjs');
   for (const tr of [true, false]) {
     const localize = (en, turkish) => (tr ? turkish : en);
-    for (const held of [[], ['scale'], ['launch', 'team'], ['team'], ['launch', 'team', 'scale']]) {
+    for (let mask = 0; mask < 8; mask++) {
+      const held = plans.map(p=>p.id).filter((_, i) => mask & (1<<i));
       const available = applicationPlans(held);
-      const html = livePages.pricing(localize, {
+      const urls = {
         release: true,
         applicationPlans: available,
         signup: (id) => '/signup?plan=' + id,
-        signin: (id) => '/signin?plan=' + id,
+        signin: (id) => id ? '/signin?plan=' + id : '/signin',
         invite: (id) => '/contact?plan=' + id,
         contact: '/contact',
         pricing: '/pricing',
-      });
+        faq: '/faq',
+      };
+      const html = livePages.pricing(localize, urls);
+      const guide = livePages.faq(localize, urls) + publishing(localize, urls) + featured(localize, urls);
+      const contact = contactPage(localize,urls);
+      if (!available.includes('scale')) assert.doesNotMatch(guide, /\bScale\b/);
+      if (!available.length) assert.doesNotMatch(guide, /SWIFT|#compare/);
       for (const { id } of plans) {
+        assert.equal(contact.includes('value="'+id+'"'),available.includes(id));
         assert.equal(html.includes('/signup?plan=' + id), available.includes(id));
         assert.equal(html.includes('id="' + id + '"'), available.includes(id));
       }

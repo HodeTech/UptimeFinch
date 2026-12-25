@@ -359,7 +359,15 @@ export function customer(
   const unpaid = !!purchase?.total && !purchase.confirmed;
   let actions = '';
   if (a.state === 'draft') {
-    if (!purchase && !Object.keys(choices(store)).length) return paymentPage(c, store, user, a);
+    if (!purchase && !Object.keys(choices(store)).length) {
+      if (!error && !fields && !reviewed) return paymentPage(c, store, user, a);
+      return wrap(c, user, tr('Applications are paused', 'Başvurular duraklatıldı'),
+        '<p role="alert">' + tr(
+          'Your changes were not saved. Copy your details before leaving. No payment is due.',
+          'Değişiklikleriniz kaydedilmedi. Sayfadan ayrılmadan önce bilgilerinizi kopyalayın. Ödeme yapmanız gerekmiyor.'
+        ) + '</p><fieldset disabled>' + editor(c, store, a, '', fields, '', reviewed) + '</fieldset>' +
+        link(c, path, tr('Back to applications', 'Başvurulara dön')));
+    }
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')
       return paymentPage(c, store, user, a);
     else {

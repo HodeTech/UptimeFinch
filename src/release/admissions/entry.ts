@@ -46,13 +46,12 @@ function recipient(store: Store, address: string) {
   return store.hash('owner-invitation', email(address));
 }
 export function pendingOwner(store: Store, address: string) {
-  return !!(
-    store.config.operations &&
-    store.db.get('SELECT 1 FROM admission_owner WHERE recipient=? AND expires>? AND accepted IS NULL', [
-      recipient(store, address),
-      store.now,
-    ])
+  if (!store.config.operations) return false;
+  const pending = store.db.get<{ plan: Plan }>(
+    'SELECT plan FROM admission_owner WHERE recipient=? AND expires>? AND accepted IS NULL',
+    [recipient(store, address), store.now]
   );
+  return !!pending && accepting(store, pending.plan);
 }
 export function notify(store: Store, reference: string, to: string, kind: string) {
   store.db.run('INSERT INTO admission_notice VALUES (?,?,?,?)', [reference, to, kind, store.now]);
@@ -65,11 +64,11 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
   check(locale === 'en' || locale === 'tr');
   check(accepting(store, plan), 409);
   const key = recipient(store, address);
-  const old = store.db.get<{ id: string; plan: string; locale: string; expires: number; accepted: string | null }>(
+  const old = store.db.get<{ id: string; plan: Plan; locale: string; expires: number; accepted: string | null }>(
     'SELECT * FROM admission_owner WHERE recipient=?',
     [key]
   );
-  if (old && !old.accepted && old.expires > store.now) {
+  if (old && !old.accepted && old.expires > store.now && accepting(store, old.plan)) {
     check(old.plan === plan && old.locale === locale, 409);
     return old.id;
   }
@@ -112,6 +111,7 @@ export function acceptOwner(store: Store, principal: string, address: string, se
     const plan = invitation?.plan ?? selected;
     if (!plan || !accepting(store, plan)) return;
     if (invitation) db.run('UPDATE admission_owner SET accepted=? WHERE id=?', [principal, invitation.id]);
+    else if (pending) db.run('DELETE FROM admission_owner WHERE id=? AND accepted IS NULL', [pending.id]);
     if (!invitation && db.get('SELECT 1 FROM admission_application WHERE owner=?', [principal])) return;
     startApplication(store, principal, plan, invitation?.locale ?? locale, invitation?.id);
   });

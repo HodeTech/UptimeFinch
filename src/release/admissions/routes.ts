@@ -315,7 +315,7 @@ async function applicant(c: Context, store: Store) {
       );
     }
     let reviewed = basis;
-    if (action === 'save' && a.state === 'draft' && String(a.version) === f.get('version')) {
+    if (['save', 'revise', 'translateReview'].includes(action) && a.state === 'draft' && String(a.version) === f.get('version')) {
       try {
         reviewed = normalize(a.id, readCandidate(field(f, 'candidate')));
       } catch (failure) {

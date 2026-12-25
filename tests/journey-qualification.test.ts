@@ -159,6 +159,32 @@ test('roadmap view accounts for all receipts in execution order and never expose
     assert.ok(step);
     assert.equal(step.next?.gate, row.gate);
     assert.ok(!JSON.stringify(report).includes('restricted-'));
-    assert.ok(report.slice(report.indexOf(step) + 1).every((r) => r.blockedBy === step.id));
+    const index = report.indexOf(step);
+    const subsequent = report.slice(index + 1);
+    for (const task of subsequent) {
+      const parallel = ['F06-03', 'F06-04'].includes(task.id);
+      assert.equal(task.blockedBy, parallel ? undefined : step.id);
+    }
+  }
+});
+
+test('an offer paused in the build holds rollout even with otherwise complete evidence', () => {
+  const rev = 'c'.repeat(40);
+  const rows = register(rev).map((row, i) => ({
+    ...row,
+    owner: 'authority',
+    reviewer: 'reviewer',
+    reference: 'observed-' + i,
+    observed: 10 + i,
+    expires: 200,
+    outcome: 'pass',
+  }));
+  for (const plan of ['launch', 'team', 'scale'] as const) {
+    const assessment = assess(rev, 150, JSON.stringify(rows), [plan]);
+    assert.equal(assessment.roadmap.at(-1)?.next?.reason, 'offer paused');
+    assert.equal(assessment.checklist.find((r) => r.id === 'P7-ROLLOUT')?.state, 'held');
+    assert.equal(assessment.offers.find((o) => o.plan === plan)?.evidence, 'held');
+    assert.equal(assessment.offers.filter((o) => o.evidence === 'held').length, 1);
+    assert.equal(assessment.reports.at(-2)?.state, 'awaiting independent verification');
   }
 });

@@ -4,6 +4,7 @@ import { cpSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { release } from './support/release.ts';
 import { fixture, reviewers, nonce, hidden, type User } from './support/admissions.ts';
 import { origins, day, Store, migrationsForRelease } from '../src/release/core.ts';
@@ -23,20 +24,22 @@ test('The isolated signup build preserves the chosen plan and language for every
     recursive: true,
     filter: (source) => !source.endsWith('/dist'),
   });
-  cpSync(new URL('../src/domain/catalog.json', import.meta.url), join(cwd, 'src/domain/catalog.json'));
-  cpSync(new URL('../src/domain/catalog.mjs', import.meta.url), join(cwd, 'src/domain/catalog.mjs'));
+  for (const name of ['catalog.json', 'catalog.mjs', 'application-intake.mjs'])
+    cpSync(new URL('../src/domain/' + name, import.meta.url), join(cwd, 'src/domain/' + name));
+  const offered = applicationPlans();
   execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications'], { cwd });
   for (const [file, locale] of [
     ['pricing', 'en'],
     ['fiyatlar', 'tr'],
   ]) {
     const html = readFileSync(join(cwd, 'artifacts/applications-site/' + file + '.html'), 'utf8');
-    for (const plan of ['launch', 'team', 'scale']) {
+    for (const plan of offered) {
       const href = origins.management + '/signup?plan=' + plan + '&amp;lang=' + locale;
-      assert.equal(html.split(href).length, plan === 'launch' ? 3 : 2);
+      assert.equal(html.split(href).length, plan === offered[0] ? 3 : 2);
       assert.ok(html.includes('href="' + href + '" class="button outline"'));
     }
-    assert.ok(html.includes('data-journey'));
+    assert.equal(html.includes('data-journey'), !!offered.length);
+    assert.equal(html.split('/signup?plan=').length - 1, offered.length ? offered.length + 1 : 0);
   }
 });
 

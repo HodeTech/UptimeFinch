@@ -17,6 +17,7 @@ process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const journey = process.argv.includes('--journey');
 const release = process.argv.includes('--release');
 const applications = release && process.argv.includes('--applications');
+const offered = applications ? applicationPlans() : undefined;
 if (release && journey) throw new Error('Choose one destination');
 const shared = process.argv.includes('--shared');
 if (shared && (!release || applications)) throw new Error('Shared host requires the closed release');
@@ -193,10 +194,10 @@ function render(tr, page,selected) {
   urls.selected = selected;
   if (release) {
     urls.defaultTopic = 'general';
-    urls.signin = id => `${management}/signin?plan=${id}&amp;lang=${lang}`;
+    urls.signin = id => `${management}/signin?${id ? 'plan=' + id + '&amp;' : ''}lang=${lang}`;
   }
   urls.invite = id=>destinationFor(tr,'contact',id);
-  if (applications) urls.applicationPlans = applicationPlans();
+  if (applications) urls.applicationPlans = offered;
   if (journey || applications) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
@@ -266,6 +267,7 @@ for (const tr of [false, true]) {
     writePage(file, html);
     if (release && !shared && page==='contact') {
       for (const {id} of plans) {
+        if (offered && !offered.includes(id)) continue;
         writePage(destinationFor(tr, page, id), render(tr, page, id));
       }
     }

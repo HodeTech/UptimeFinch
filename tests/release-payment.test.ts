@@ -2,7 +2,9 @@ import { totpCode } from '../src/lib/crypto.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { release } from './support/release.ts';
-import { fixture, nonce, reviewers } from './support/admissions.ts';
+import { deliver } from '../src/release/mail.ts';
+import { pendingOwner, termsRevision } from '../src/release/admissions/entry.ts';
+import { fixture, hidden, nonce, reviewers } from './support/admissions.ts';
 import { day, minute } from '../src/release/core.ts';
 import { monthEnd, order } from '../src/release/admissions/payment.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
@@ -259,4 +261,61 @@ test('an intake hold preserves submitted amounts and scoped transfer review', as
   assert.equal(order(store, app.id)?.total, before.total);
   assert.ok(order(store, app.id)?.confirmed);
   validate();
+});
+
+test('pausing a plan during verification does not create a new account', async (t) => {
+  const { store, request } = release(t, true);
+  const email = 'waiting@example.test';
+  const enter = await request('management', '/access', { email, plan: 'team' });
+  let code = '';
+  await deliver(store, async (_, body) => {
+    code = JSON.parse(body).text.slice(0, 8);
+    return 'accepted';
+  });
+  const bound = enter.headers.get('set-cookie')!.split(';')[0]!;
+  const challenge = await request('management', '/verify', { code }, bound);
+  const factor = (await challenge.text()).match(/<code>([A-Z2-7]+)<\/code>/u)![1]!;
+  const verified = challenge.headers.get('set-cookie')?.split(';')[0] || bound;
+  store.config.applicationHolds = ['team'];
+  const response = await request('management', '/verify', { code: totpCode(factor, store.now) }, verified);
+  assert.equal(response.status, 409);
+  assert.equal(store.db.get('SELECT 1 FROM principals WHERE email=?', [email]), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM admission_application'), undefined);
+});
+
+test('only an invitation for a paused plan can be replaced while pending', async (t) => {
+  const env = release(t, true);
+  const staff = await env.signIn('admin', 'alice@one.test');
+  const email = 'switch@example.test';
+  const invite = (plan: string) =>
+    staff.post(path, { action: 'invite', locale: 'en', email, plan, operation: nonce() });
+  assert.equal((await invite('team')).status, 303);
+  assert.equal((await invite('launch')).status, 409);
+  env.store.config.applicationHolds = ['team'];
+  assert.equal(pendingOwner(env.store, email), false);
+  assert.equal((await invite('launch')).status, 303);
+  assert.equal(pendingOwner(env.store, email), true);
+  const app = await fixture(env, email, 'launch');
+  assert.equal(app.get().plan, 'launch');
+  assert.equal(pendingOwner(env.store, email), false);
+});
+
+test('a paused application preserves unsaved preview edits without claiming a successful save', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  const title = 'Unsaved service title';
+  const html = await (await app.raw({ ...app.data(), ...app.wizard, title, action: 'preview' })).text();
+  const fields = { candidate: hidden(html, 'candidate'), digest: hidden(html, 'digest'), terms: termsRevision };
+  for (const all of [false, true]) {
+    env.store.config.applicationHolds = all ? ['team', 'launch', 'scale'] : ['team'];
+    for (const action of ['save', 'revise', 'translateReview']) {
+      const response = await app.raw({ ...app.data(), ...fields, action });
+      assert.equal(response.status, 422);
+      const body = await response.text();
+      assert.ok(body.includes('value="' + title + '"'));
+      assert.doesNotMatch(body, /Your draft is saved/);
+      if (all) assert.match(body, /changes were not saved/);
+      assert.ok(!app.get().candidate.includes(title));
+    }
+  }
 });

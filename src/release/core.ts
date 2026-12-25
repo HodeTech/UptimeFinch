@@ -98,6 +98,8 @@ export function reviewDomains(store: Store, email: string) {
   return person?.roles.includes('review') ? (person.reviewDomains ?? []) : [];
 }
 export function productionSettings(settings: Settings & { mailKey?: string }) {
+  // A runtime override would diverge from the static website. Holds are build decisions.
+  check(!Object.hasOwn(settings, 'applicationHolds'));
   const shared = settings.profile === 'shared-cx33';
   if (import.meta.packagedPortal) check(shared === !!import.meta.sharedCX33);
   if (settings.profile !== undefined) {
@@ -177,6 +179,7 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
+  /** In-memory rehearsal only. Production settings must use the reviewed build policy. */
   applicationHolds?: readonly Plan[];
   profile?: 'shared-cx33';
   transfer?: { beneficiary: string; bank: string; iban: string; swift: string };

@@ -525,6 +525,8 @@ export function access(app: Hono, store: Store, portal: Portal) {
       check(row.attempts <= 5, 401);
       store.limit('account-proof-' + portal, row.email, 20);
     }
+    if (!existing && row.register && row.plan && store.config.operations && !accepting(store, row.plan))
+      return unavailablePlan(c);
     if (!row.enrollment) return verifyEmail(c, store, row, digest, code, existing?.id, field(f, 'recovery'));
     const reset = row.ticket === 'recovery';
     if (reset) check(store.config.operations && existing && canRecover(store, existing.id, true), 401);

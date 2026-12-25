@@ -8,15 +8,19 @@ function accessAnswer(t, local) {
   return t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.');
 }
 
-export function publishingQuestions(t) {
+export function publishingQuestions(t, limited = false) {
   return [
     ['manual', t('Can I add services without connecting monitoring?', 'İzleme bağlantısı olmadan hizmet ekleyebilir miyim?'),
       t('Yes. Enter a name for the first service and choose Manual updates. Use Add service for the next one. Your team posts updates until monitoring is connected. Choose additional languages only if you can provide updates in them.',
         'Evet. İlk hizmetin adını yazıp Elle güncelleme seçin. Diğerleri için Hizmet ekle düğmesini kullanın. İzleme bağlanana kadar duyuruları ekibiniz yayımlar. Yalnızca duyuru hazırlayabileceğiniz dilleri ekleyin.')],
     ['approval', t('Who approves an incident or maintenance notice?', 'Olay veya bakım duyurusunu kim onaylar?'),
+      limited ? t('Check the plan comparison for approval rules. When review is required, another team member publishes the approved text.',
+        'Onay kurallarını paket karşılaştırmasında görebilirsiniz. Onay gereken paketlerde onaylı metni ekipten başka biri yayımlar.') :
       t('On Launch, authors with publishing access can publish their own submissions. Team and Scale provide templates and require independent review. A team member other than the author publishes the approved version.',
         'Launch paketinde yayın yetkisi olan yazar kendi gönderisini yayımlayabilir. Team ve Scale paketlerinde şablon kullanabilirsiniz. Bağımsız onay gerekir ve onaylanan sürümü yazardan başka biri yayımlar.')],
     ['branding', t('How can I customize the page?', 'Sayfanın görünümünü nasıl özelleştirebilirim?'),
+      limited ? t('Preview your logo, colors and service groups on mobile and desktop. You can restore the previous appearance.',
+        'Logo, renk ve hizmet gruplarını mobil ve masaüstü görünümlerinde inceleyebilir, önceki görünüme dönebilirsiniz.') :
       t('Preview your logo, colors and service groups on mobile and desktop. You can restore the previous appearance. Maintain a shared theme on Team or individual page designs on Scale.',
         'Logo, renk ve hizmet gruplarını mobil ve masaüstü görünümlerinde inceleyebilir, önceki görünüme dönebilirsiniz. Team ile ortak tema, Scale ile sayfaya özel tasarım kullanabilirsiniz.')],
     ['archive', t('Can I look up a past incident?', 'Geçmiş bir olayı bulabilir miyim?'),
@@ -94,7 +98,7 @@ export function faq(t, urls) {
 export function faqPage(t, urls, sections = questions(t, urls.local, urls.release)) {
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
-      urls.shared ? t('Applications are paused. Find answers about setup, monitoring, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : urls.release && !urls.signup ? t('Invite-only access · Find answers about setup, monitoring, publishing and plans.', 'Davetle katılım · Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore automatic monitoring, publication and plan limits.', 'Otomatik izleme, yayın ve paket sınırlarını inceleyin.'))}
+      (urls.shared || urls.applicationPlans?.length === 0) ? t('Applications are paused. Find answers about setup, monitoring, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : urls.release && !urls.signup ? t('Invite-only access · Find answers about setup, monitoring, publishing and plans.', 'Davetle katılım · Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore automatic monitoring, publication and plan limits.', 'Otomatik izleme, yayın ve paket sınırlarını inceleyin.'))}
     <div class="wrap inset answers">
       <div class="lookup js page-tool">
         <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>
@@ -105,7 +109,7 @@ export function faqPage(t, urls, sections = questions(t, urls.local, urls.releas
         <button class="more clear" hidden>${t('Clear search and filters', 'Aramayı ve filtreleri temizle')}</button>
       </div>
       ${sections.map(([name,items])=>`<section class="faq"><h2>${name}</h2><div>${items.map(row).join('')}</div></section>`).join('')}
-      <a class="more" href="${urls.pricing}#compare">${t('Compare all plans', 'Tüm paketleri karşılaştırın')}</a>
+      ${urls.applicationPlans?.length === 0 ? '' : `<a class="more" href="${urls.pricing}#compare">${t('Compare plans', 'Paketleri karşılaştırın')}</a>`}
     </div>
     ${closing(t, urls, false)}
   </main>`;
