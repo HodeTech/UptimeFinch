@@ -60,9 +60,14 @@ test('Shared production reserves two cores and 2/20 GiB in addition to a quarter
       .join('\n');
   const before = data(6 + 1 / 288);
   const during = data(3, 400, { available: 2 * GiB, free: 20 * GiB });
+  const partial = summarizeWindow(before.split('\n')[0]!, now, true, true);
+  assert.equal(partial.remainingMs, 72 * 3600000);
+  assert.deepEqual(partial.holds, ['short-window', 'stale-window']);
+  assert.deepEqual(summarizeWindow(during, now + 360000, false, true).holds, []);
+  assert.deepEqual(summarizeWindow(during, now + 360001, false, true).holds, ['stale-window']);
   assert.equal(compareCapacity(before, during, now, true).headroom, 'awaiting operator review');
   assert.throws(() => compareCapacity(window(7), during, now, true));
-  const tight = data(7, 499, { available: 4 * GiB - 1, free: 40 * GiB - 1 });
+  const tight = data(3, 499, { available: 4 * GiB - 1, free: 40 * GiB - 1 });
   assert.deepEqual(new Set(summarizeWindow(tight, now, true, true).holds), new Set(['cpu-reserve', 'memory', 'disk']));
   assert.ok(summarizeWindow(data(3, 290), now, false, true).holds.includes('sustained-cpu'));
   assert.ok(summarizeWindow(during.replace('"swap":0', '"swap":1'), now, false, true).holds.includes('swap'));

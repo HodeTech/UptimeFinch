@@ -4,6 +4,7 @@ import { seedMonitor } from './support/monitors.ts';
 import { release } from './support/release.ts';
 import { arrangement, gateway, traffic, load, bucket, vote } from './release-evaluate-fixture.ts';
 import { alertWork } from '../src/release/monitoring/cases.ts';
+import { gauges } from '../src/release/diagnostics.ts';
 import { minute } from '../src/release/core.ts';
 import type { RawState } from '../src/domain/m1/types.ts';
 
@@ -26,6 +27,23 @@ async function rehearsal(t: Parameters<typeof release>[0]) {
   }
   return { ...f, staff, second, sample };
 }
+test('diagnostics isolate delayed evaluation from missing measurements and parked bindings', async (t) => {
+  const { store, sample } = await rehearsal(t);
+  sample('unknown');
+  assert.equal(gauges(store).open_coverage_cases, 0);
+  sample('unknown');
+  assert.equal(gauges(store).open_coverage_cases, 1);
+  store.db.run('UPDATE m1_cursor SET due=?', [store.now - 61000]);
+  assert.equal(gauges(store).evaluation_delay_seconds, 61);
+  store.db.run('UPDATE m1_cursor SET due=NULL');
+  assert.equal(gauges(store).evaluation_delay_seconds, 0);
+  assert.equal(gauges(store).open_coverage_cases, 1);
+  assert.match(
+    JSON.stringify(store.db.all('EXPLAIN QUERY PLAN SELECT min(due) FROM m1_cursor WHERE due IS NOT NULL')),
+    /m1_schedule/
+  );
+});
+
 test('one investigation per symptom, escalation is private and clean checks only permit review', async (t) => {
   const { store, sample, staff } = await rehearsal(t);
   const before = store.db.get('SELECT count(*) FROM letters');

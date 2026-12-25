@@ -1,5 +1,6 @@
 import { readFileSync, statfsSync, statSync } from 'node:fs';
-import { compareCapacity, summarizeWindow } from '../src/journey/capacity.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { compareCapacity, duration, interval, summarizeWindow } from '../src/journey/capacity.ts';
 
 function readWindow(path: string) {
   const file = statSync(path);
@@ -36,14 +37,30 @@ function sample(path: string) {
   return row;
 }
 
+// Stream aggregate rows to the operator. Never install a timer or write on the host.
+async function collect(path: string) {
+  const first = sample(path);
+  console.log(JSON.stringify(first));
+  let previous = first;
+  while (previous.at - first.at < duration) {
+    await sleep(interval);
+    const next = sample(path);
+    const gap = next.at - previous.at;
+    if (gap < interval - 60_000 || gap > interval + 60_000 || Math.abs(next.uptime - previous.uptime - gap) > 5000)
+      throw new Error('Sampling interrupted');
+    console.log(JSON.stringify(next));
+    previous = next;
+  }
+}
+
 const production = process.argv[2] === '--shared-cx33';
 const [action, first, second, ...extra] = process.argv.slice(production ? 3 : 2);
 try {
   if (extra.length || !first) throw new Error('Unexpected capacity arguments');
   if (action === 'sample' && second === undefined) console.log(JSON.stringify(sample(first)));
+  else if (production && action === 'collect' && second === undefined) await collect(first);
   else if (action === 'baseline' && second === undefined) {
     const baseline = summarizeWindow(readWindow(first), Date.now(), true, production);
-    if (production && Date.now() - baseline.last > 360000) baseline.holds.push('stale-window');
     console.log(JSON.stringify({ baseline, approval: 'held' }, null, 2));
     if (baseline.holds.length) process.exitCode = 2;
   } else if (action === 'compare' && second) {
@@ -53,7 +70,7 @@ try {
   } else throw new Error('Unknown capacity operation');
 } catch {
   console.error(
-    'Invalid capacity input. Use optional --shared-cx33 then sample MOUNT on Linux, baseline FILE or compare BASELINE CANDIDATE. Approval held.'
+    'Invalid capacity input. Use optional --shared-cx33 then sample MOUNT on Linux, --shared-cx33 collect MOUNT for 72 hours, baseline FILE or compare BASELINE CANDIDATE. Approval held.'
   );
   process.exitCode = 1;
 }

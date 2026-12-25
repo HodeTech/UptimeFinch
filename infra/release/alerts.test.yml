@@ -1,0 +1,87 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: An active host cannot mask missing services or receipts on a neighbour
+    interval: 1m
+    input_series:
+      - series: 'up{job="uptimefinch",instance="east"}'
+        values: '1+0x10'
+      - series: 'up{job="uptimefinch",instance="west"}'
+        values: '1+0x10'
+      - series: 'up{job="uptimefinch",instance="empty"}'
+        values: '1+0x10'
+      - series: 'up{job="unrelated",instance="other"}'
+        values: '1+0x10'
+      - series: 'uptimefinch_service_up{job="uptimefinch",instance="east",component="reader"}'
+        values: '1+0x10'
+      - series: 'uptimefinch_service_up{job="uptimefinch",instance="east",component="writer"}'
+        values: '1+0x10'
+      - series: 'uptimefinch_service_up{job="uptimefinch",instance="east",component="withdrawal"}'
+        values: '1+0x10'
+      - series: 'uptimefinch_service_up{job="uptimefinch",instance="west",component="reader"}'
+        values: '1+0x10'
+      - series: 'uptimefinch_service_up{job="uptimefinch",instance="west",component="writer"}'
+        values: '1+0x10'
+      - series: 'node_textfile_mtime_seconds{job="uptimefinch",instance="east",file="/var/lib/exporter/uptimefinch.prom"}'
+        values: '0+60x10'
+      - series: 'node_textfile_mtime_seconds{job="uptimefinch",instance="west",file="uptimefinch.prom"}'
+        values: '0+60x10'
+      - series: 'uptimefinch_last_backup_seconds{job="uptimefinch",instance="east"}'
+        values: '0+60x10'
+      - series: 'uptimefinch_verified_checkpoint_seconds{job="uptimefinch",instance="east"}'
+        values: '0+60x10'
+      - series: 'uptimefinch_verified_checkpoint_seconds{job="uptimefinch",instance="west"}'
+        values: '1000+60x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: UptimeFinchMissing
+        exp_alerts: &missing
+          - exp_labels: {job: uptimefinch, instance: west, severity: critical}
+          - exp_labels: {job: uptimefinch, instance: empty, severity: critical}
+      - eval_time: 5m
+        alertname: UptimeFinchRecoveryUnverified
+        exp_alerts: *missing
+      - eval_time: 5m
+        alertname: UptimeFinchBackupLate
+        exp_alerts: *missing
+  - name: Maintenance does not silence lost evidence or host pressure
+    interval: 1m
+    input_series:
+      - series: 'uptimefinch_writer_shared_hold{job="uptimefinch",instance="east"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_writer_writes_paused{job="uptimefinch",instance="east"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_writer_evaluation_delay_seconds{job="uptimefinch",instance="east"}'
+        values: '61+0x25'
+      - series: 'uptimefinch_writer_open_coverage_cases{job="uptimefinch",instance="west"}'
+        values: '1+0x25'
+      - series: 'node_cpu_seconds_total{job="uptimefinch",instance="east",mode="idle",cpu="0"}'
+        values: '0+17x25'
+      - series: 'node_memory_MemTotal_bytes{job="uptimefinch",instance="east"}'
+        values: '8000+0x25'
+      - series: 'node_memory_MemAvailable_bytes{job="uptimefinch",instance="east"}'
+        values: '1999+0x25'
+      - series: 'node_filesystem_avail_bytes{job="uptimefinch",instance="east",mountpoint="/var/lib"}'
+        values: '1999+0x25'
+      - series: 'node_filesystem_size_bytes{job="uptimefinch",instance="east",mountpoint="/var/lib"}'
+        values: '8000+0x25'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: UptimeFinchWritesPaused
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: UptimeFinchMeasurementGap
+        exp_alerts:
+          - exp_labels: {job: uptimefinch, instance: east, severity: warning}
+          - exp_labels: {job: uptimefinch, instance: west, severity: warning}
+      - eval_time: 20m
+        alertname: UptimeFinchCpuPressure
+        exp_alerts: &pressure
+          - exp_labels: {job: uptimefinch, instance: east, severity: warning}
+      - eval_time: 20m
+        alertname: UptimeFinchMemoryPressure
+        exp_alerts: *pressure
+      - eval_time: 20m
+        alertname: UptimeFinchStoragePressure
+        exp_alerts:
+          - exp_labels: {job: uptimefinch, instance: east, mountpoint: /var/lib, severity: warning}

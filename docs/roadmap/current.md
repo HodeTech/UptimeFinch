@@ -20,6 +20,8 @@
 
 **Phase 06 · Local preparation complete and merged.** [Two deliveries and four independent reviews](../evidence/phase06-preparation.md) prepared the [held shared CX33 profile](../runbooks/shared-cx33.md), independent publication and acceptance checks under [ADR-20](../decisions/20-shared-cx33-preparation.md). Do not initialize over the private pilot.
 
+**26 December 2026, Istanbul · Phase 06 execution from `7428b93` on development.** Platform and Reliability are checking the capacity sampler, alarms and isolated recovery before a hosted trial. Release and Product are verifying the ordered acceptance workflow. No additional spending. The next hosted input is a confirmed placement and an uninterrupted 72-hour baseline.
+
 **Phase 06 · 0/11 external outcomes accepted.** [Evidence and dispositions](../evidence/phase06-preparation.md#remaining-decisions)
 
 | Task | Owner | State | Next verification |

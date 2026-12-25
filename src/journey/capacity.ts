@@ -1,7 +1,7 @@
 import { parseStrictJson } from '../lib/strict-json.ts';
 
-const interval = 300_000;
-const duration = 72 * 3_600_000;
+export const interval = 300_000;
+export const duration = 72 * 3_600_000;
 const MiB = 1024 ** 2;
 const GiB = 1024 * MiB;
 const fields = ['at', 'uptime', 'available', 'total', 'free', 'volume', 'cpu', 'wait', 'steal'] as const;
@@ -61,7 +61,7 @@ function sampleRates(prev: Sample, s: Sample, holds: Set<string>) {
   }
   return { wait: (100 * (s.wait - prev.wait)) / ticks, steal: (100 * (s.steal - prev.steal)) / ticks };
 }
-export function summarizeWindow(input: string, now: number, baseline: boolean, production = false) {
+function windowSummary(input: string, now: number, baseline: boolean, production: boolean, checkFreshness: boolean) {
   const rows = input.trim().split('\n');
   if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new Error('invalid sample set');
   let prev: Sample | undefined;
@@ -103,10 +103,11 @@ export function summarizeWindow(input: string, now: number, baseline: boolean, p
   }
   if (!prev || first === undefined) throw new Error('missing counters');
   if (prev.at - first < duration) holds.add('short-window');
-  if (production && !baseline && now - prev.at > interval + 60_000) holds.add('stale-window');
+  if (production && checkFreshness && now - prev.at > interval + 60_000) holds.add('stale-window');
   return {
     ...(production ? { peakBusy, cores: prev.cores } : {}),
     samples: rows.length,
+    remainingMs: Math.max(0, duration - (prev.at - first)),
     first,
     last: prev.at,
     total: prev.total,
@@ -119,8 +120,13 @@ export function summarizeWindow(input: string, now: number, baseline: boolean, p
   };
 }
 
+export function summarizeWindow(input: string, now: number, baseline: boolean, production = false) {
+  return windowSummary(input, now, baseline, production, true);
+}
+
 export function compareCapacity(before: string, during: string, now: number, production = false) {
-  const baseline = summarizeWindow(before, now, true, production);
+  // A paired baseline is judged at the start of the trial, not at the end of both windows.
+  const baseline = windowSummary(before, now, true, production, false);
   const shared = summarizeWindow(during, now, false, production);
   if (
     baseline.last >= shared.first ||

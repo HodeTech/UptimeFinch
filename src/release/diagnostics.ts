@@ -20,6 +20,8 @@ export function gauges(store: Store) {
    MAX(0,coalesce((?-(SELECT min(started) FROM delivery_intent WHERE state='uncertain'))/1000,0)) subscriber_reconcile_seconds,
    MAX(0,coalesce((?-(SELECT min(received) FROM observation))/1000,0)) observation_retention_lag_seconds,
    MAX(0,coalesce((?-(SELECT min(slot) FROM m1_slot))/1000,0)) slot_retention_lag_seconds,
+   MAX(0,coalesce((?-(SELECT min(due) FROM m1_cursor WHERE due IS NOT NULL))/1000,0)) evaluation_delay_seconds,
+   (SELECT count(*) FROM investigation WHERE closed IS NULL AND symptom='coverage') open_coverage_cases,
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
    (SELECT count(*) FROM letters WHERE state='held' OR state='expired') AS mail_unconfirmed,
@@ -35,6 +37,7 @@ export function gauges(store: Store) {
       now,
       now - 7 * 86400000,
       now - 7 * 86400000,
+      now,
       JSON.stringify(store.config.hosts ?? []),
       now,
       now - 86400000,
@@ -44,6 +47,62 @@ export function gauges(store: Store) {
   )!;
   return counts;
 }
+function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
+  const items: string[] = [];
+  if (values.continuity_paused)
+    items.push(
+      tr(
+        'Continuity is paused. Reconcile independent records before resuming writes.',
+        'Süreklilik kilidi etkin. Yazma işlemlerini açmadan önce bağımsız kayıtları karşılaştırın.'
+      )
+    );
+  else if (values.shared_hold)
+    items.push(
+      tr(
+        'Planned maintenance is active. Customer access remains closed.',
+        'Planlı bakım sürüyor. Müşteri erişimi kapalı.'
+      )
+    );
+  else if (values.writes_paused)
+    items.push(
+      tr(
+        'Writes are paused. Check the active release and the recovery log.',
+        'Yazma işlemleri duraklatıldı. Etkin sürümü ve kurtarma kaydını kontrol edin.'
+      )
+    );
+  if ((values.evaluation_delay_seconds ?? 0) > 60)
+    items.push(
+      tr(
+        'Monitoring is behind schedule. Check the evaluation worker and the latest completed minute.',
+        'İzleme gecikti. Değerlendirme sürecini ve son tamamlanan dakikayı kontrol edin.'
+      )
+    );
+  if (values.open_coverage_cases)
+    items.push(
+      tr(
+        'Missing observations need review. Check both regions and the traffic source before declaring an outage.',
+        'Eksik ölçümleri inceleyin. Kesinti bildirmeden önce iki bölgeyi ve trafik kaynağını kontrol edin.'
+      )
+    );
+  if (values.publication_retrying || values.dns_stale)
+    items.push(
+      tr(
+        'Check domain verification and compare the last publication from both networks.',
+        'Alan adı doğrulamasını kontrol edin ve iki ağdan görünen son yayını karşılaştırın.'
+      )
+    );
+  if (values.maintenance_held)
+    items.push(
+      tr(
+        'Review held maintenance in the affected page workspace.',
+        'Bekleyen bakımları ilgili sayfanın çalışma alanında inceleyin.'
+      )
+    );
+  return items.length
+    ? `<section class="notice"><h2>${tr('Review first', 'Önce kontrol edin')}</h2><ul>${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></section>`
+    : '';
+}
+
 export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
   decisions(admin, store);
   admin.get('/diagnostics', (c) => {
@@ -52,6 +111,12 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     check(user.roles.includes('operations'), 403);
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
+      evaluation_delay_seconds: tr('Overdue evaluation (s)', 'Geciken değerlendirme (sn)'),
+      open_coverage_cases: tr('Open measurement gaps', 'Açık ölçüm eksikliği incelemeleri'),
+      worker_failures_total: tr('Worker failures since restart', 'Son başlatmadan beri görev hataları'),
+      writes_paused: tr('Writes paused', 'Yazma duraklatıldı'),
+      continuity_paused: tr('Continuity hold', 'Süreklilik kilidi'),
+      shared_hold: tr('Planned shared maintenance', 'Paylaşımlı ortamda planlı bakım'),
       subscriber_registry_hold: tr('Subscriber journal or sender on hold', 'Abonelik günlüğü veya gönderici beklemede'),
       maintenance_held: tr('Maintenance awaiting intervention', 'Müdahale bekleyen bakımlar'),
       subscriber_failed: tr('Failed submissions', 'Başarısız gönderimler'),
@@ -81,10 +146,13 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       event_loop_p99_seconds: tr('Event loop p99 (s)', 'Olay döngüsü p99 (sn)'),
       event_loop_fraction: tr('Event loop utilization', 'Olay döngüsü kullanım oranı'),
     };
+    const switches = new Set(['writes_paused', 'shared_hold', 'continuity_paused', 'subscriber_registry_hold']);
+    const reading = (name: string, value: number) =>
+      switches.has(name) ? (value ? tr('Yes', 'Evet') : tr('No', 'Hayır')) : String(Number(value.toFixed(4)));
     const readings = Object.entries(gauges)
       .map(
         ([name, value]) =>
-          `<section><small title="${esc(name)}">${esc(labels[name] ?? name)}</small><strong>${Number(value.toFixed(4))}</strong></section>`
+          `<section><small title="${esc(name)}">${esc(labels[name] ?? name)}</small><strong>${reading(name, value)}</strong></section>`
       )
       .join('');
     const operations = rows
@@ -99,8 +167,8 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
         c,
         'admin',
         tr('Service health', 'Sistem sağlığı'),
-        controls(c, store, user) +
-          (gauges.maintenance_held ? `<p role="alert">${tr('Review held maintenance in the affected page workspace.', 'Bekleyen bakımları ilgili sayfanın çalışma alanında inceleyin.')}</p>` : '') +
+        priorities(gauges, tr) +
+          controls(c, store, user) +
           `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || noOperations}</section>`,
         user
       )

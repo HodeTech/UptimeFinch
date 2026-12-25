@@ -9,6 +9,12 @@
 3. The production baseline requires two free core equivalents, 2 GiB and 20 GiB in addition to a quarter of host memory and disk. Both windows require at least that quarter available and no swap use. Consecutive intervals totaling at least 900,000 ms above 70% busy hold the placement. Review steal and I/O wait separately. Confirm cgroup v2 applies `uptimefinch.slice` to the reader, writer, removal, checkpoint, backup and metrics services. Check 200% CPU, 1792 MiB high and 2 GiB maximum memory, no swap, reduced I/O weight and 256 tasks. The shared proxy and administrator-run pre-activation copy need separate headroom. Set and verify an application storage quota with the host operator. The slice cannot limit total stored bytes.
 4. Record a clean merged SHA, selected profile, archive digest, schema, journal, prior compatible archive, gate outcomes, two reviewers and expiration of the change window. Qualify both builds with `npm run check:shared` and the [pilot checks](cx33-production.md#1-qualify-the-exact-revision). Inspect `artifacts/shared.tar`. Its `PROFILE` contains `shared-cx33`. It contains no users, SQLite files, enrollment input, preview bundle, sample notices or sending adapter. Existing account settings belong to the separate pilot.
 
+### Continuous sampling
+
+The optional `--shared-cx33 collect MOUNT` mode streams the same JSONL counters to standard output every five minutes for at least 72 hours. Run the verified build on the authorized Linux host against the actual deployment volume. Redirect output to a new private file on the operator workstation. It installs no timer, writes no host files, and stops if scheduling or clock drift breaks the cadence. Keep partial files separate. Never append across machines, reboots or volumes. A disconnected operator must verify completeness before relying on any output. Keep the exact host, volume, build digest, workload and observation window in the restricted record.
+
+A complete baseline ending within six minutes may proceed to operator review. The report shows `remainingMs` for duration only. A full but stale, gapped or resource-constrained window remains held even at zero remaining time. For a paired review the baseline must precede the trial by at most 24 hours and the trial must end within six minutes of review.
+
 ## Clean placement under hold
 
 Only after separate approval use the [host prerequisites](cx33-production.md#2-prepare-the-machine-once) and reviewed bootstrap. If the shared proxy cannot support the required isolation, stop. Confirm unrelated applications before and after any coordinated proxy action. Import only `/etc/uptimefinch/uptimefinch.caddy`, which reads exactly `sites/approved.caddy`. Use `[]` in `hosts.json`, a matching empty approved snippet and a private administrator-approved staff roster. Hold all customer domains, registrations, sign-in, restricted audiences, integrations and broadcasts.
@@ -28,12 +34,17 @@ Verify the revision on all three sockets and the public site, Turkish and Englis
 
 ## Alarm ownership
 
-Use the [rules](../../infra/release/alerts.yml). Bind named people and verify the independent secondary route and outside heartbeat before any opening. Exercise each route to acknowledgement. Keep payloads, query strings and customer data out of the incident report.
+Use the [rules](../../infra/release/alerts.yml). Assign each designated node exporter its own stable `instance` under `job="uptimefinch"`. Keep targets configured through failure and keep an independent inventory and outside heartbeat for discovery loss. With another job name the rules can discover active services but cannot detect an empty target or report host pressure. Require the CPU, memory, filesystem and textfile collectors. Check the actual mount matches the filesystem filter and cover any separate volume. Run `promtool test rules alerts.test.yml` from `infra/release` before loading. Verify a failed exporter, a lost component and a missing checkpoint while a second target stays healthy.
+
+The operations-only Service health page highlights paused work, delayed monitoring and open coverage investigations in English and Turkish. The evaluation delay measures time past the oldest scheduled evaluation, excluding parked bindings. Open investigations may remain after measurements resume. Review the latest readings before reporting user impact.
+
+Bind named people and verify the independent secondary route and outside heartbeat before any opening. Exercise each route to acknowledgement. Keep payloads, query strings and customer data out of the incident report.
 
 | Alarm suffix | Primary and secondary | First action |
 | --- | --- | --- |
 | Missing, ApplicationErrors, ReaderSlow | Platform duty, then incident lead by independent phone | Compare both outside networks, unit SHA, socket liveness and the neighbor. Start [continuity](continuity.md) if reachability fails. |
 | BackupLate, RecoveryUnverified | Backup custodian, then host owner by phone | Investigate at 55 minutes since the last uploaded capture. Hold at one hour since the last verified capture. Check repository and [isolated recovery](cx33-production.md#customer-operations-rehearsal). |
 | WritesPaused, ContinuityPaused, MaintenanceHeld, StalePublication | Release duty, then independent publisher | Verify planned holds, actual publication time, DNS and current revision before [reversal](continuity.md#return-to-service). A planned shared hold suppresses only the generic write-pause alarm. ContinuityPaused still reports an interrupted authority. MaintenanceHeld counts customer maintenance jobs that require review. |
-| ObservationRetention | Monitoring duty, then data custodian | Inspect missing slots, worker watermark and retention under the [incident procedure](incident.md). |
+| CpuPressure, MemoryPressure, StoragePressure | Host operator, then release duty | Check sustained CPU, steal, swap, free memory and deployment volume against the baseline. Stop the trial on contention or neighbor regression. |
+| MeasurementGap, ObservationRetention | Monitoring duty, then data custodian | Inspect missing slots, worker watermark and retention under the [incident procedure](incident.md). |
 | Delivery, SubscriberDelivery | Messaging duty, then privacy lead | Stop dispatch, preserve independent removal and reconcile uncertain outcomes under the [email hold](../integrations/hodemail.md). |
