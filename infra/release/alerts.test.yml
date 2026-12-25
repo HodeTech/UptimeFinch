@@ -67,6 +67,12 @@ tests:
         values: '1+0x25'
       - series: 'uptimefinch_writer_publication_backlog{job="uptimefinch",instance="east"}'
         values: '1+0x25'
+      - series: 'uptimefinch_writer_missing_traffic_series{job="uptimefinch",instance="south"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_expected_filesystem{job="uptimefinch",instance="east",mountpoint="/var/lib/uf-writer"}'
+        values: '1+0x25'
+      - series: 'node_filesystem_device_error{job="uptimefinch",instance="west",mountpoint="/var/lib/uf-journal"}'
+        values: '1+0x25'
       - series: 'uptimefinch_writer_open_coverage_cases{job="uptimefinch",instance="context"}'
         values: '1+0x25'
       - series: 'uptimefinch_writer_missing_probe_series{job="uptimefinch",instance="west"}'
@@ -103,6 +109,7 @@ tests:
         exp_alerts:
           - exp_labels: {job: uptimefinch, instance: east, severity: warning}
           - exp_labels: {job: uptimefinch, instance: west, severity: warning}
+          - exp_labels: {job: uptimefinch, instance: south, severity: warning}
       - eval_time: 20m
         alertname: UptimeFinchCpuPressure
         exp_alerts: &pressure
@@ -114,3 +121,19 @@ tests:
         alertname: UptimeFinchStoragePressure
         exp_alerts:
           - exp_labels: {job: uptimefinch, instance: east, mountpoint: /var/lib, severity: warning}
+          - exp_labels: {job: uptimefinch, instance: east, mountpoint: /var/lib/uf-writer, severity: warning}
+          - exp_labels: {job: uptimefinch, instance: west, mountpoint: /var/lib/uf-journal, severity: warning}
+  # Loss of all discovery must not clear the backup custodian's alarms.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: UptimeFinchMissing
+        exp_alerts: &absent
+          - exp_labels: {severity: critical}
+      - eval_time: 5m
+        alertname: UptimeFinchBackupLate
+        exp_alerts: *absent
+      - eval_time: 5m
+        alertname: UptimeFinchRecoveryUnverified
+        exp_alerts: *absent

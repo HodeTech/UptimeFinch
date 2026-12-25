@@ -22,8 +22,10 @@ export function gauges(store: Store) {
    MAX(0,coalesce((?-(SELECT min(received) FROM observation))/1000,0)) observation_retention_lag_seconds,
    MAX(0,coalesce((?-(SELECT min(slot) FROM m1_slot))/1000,0)) slot_retention_lag_seconds,
    MAX(0,coalesce((?-(SELECT min(min(due,nextSlot+?)) FROM m1_cursor WHERE due IS NOT NULL))/1000,0)) evaluation_delay_seconds,
-   (SELECT count(*) FROM m1_cursor c JOIN symptom s USING(page,binding)
-    WHERE c.due IS NOT NULL AND s.slot=c.nextSlot-60000 AND s.missing<>'' AND s.slot>=?) missing_probe_series,
+   count(*) FILTER (WHERE json_extract(r.source,'$.kind')='probe'
+    AND json_array_length(m.raw,'$.missingRegions')>0) missing_probe_series,
+   count(*) FILTER (WHERE json_extract(r.source,'$.kind')='traffic'
+    AND json_extract(m.raw,'$.traffic.complete') IS NOT 1) missing_traffic_series,
    (SELECT count(*) FROM investigation WHERE closed IS NULL AND symptom='coverage') open_coverage_cases,
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
@@ -34,7 +36,13 @@ export function gauges(store: Store) {
    (SELECT count(*) FROM contacts WHERE closed IS NULL) AS inquiries_open,
    (SELECT count(*) FROM pages WHERE state='submitted') AS applications_open,
    MAX(0,COALESCE((?- (SELECT min(due) FROM letters WHERE state='queued'))/1000,0)) AS mail_lag_seconds,
-   MAX(0,COALESCE((?- (SELECT min(opened) FROM contacts WHERE closed IS NULL))/1000,0)) AS oldest_inquiry_seconds`,
+   MAX(0,COALESCE((?- (SELECT min(opened) FROM contacts WHERE closed IS NULL))/1000,0)) AS oldest_inquiry_seconds
+   FROM m1_cursor c INDEXED BY m1_schedule
+   CROSS JOIN m1_minute m ON m.page=c.page AND m.binding=c.binding AND m.slot=c.nextSlot-60000
+    AND m.method='M1' AND m.edition='observed' AND m.key<>'page'
+   CROSS JOIN source_registration r ON r.page=c.page AND r.binding=c.binding AND r.key=m.key
+    AND r.starts<=m.slot AND (r.ends IS NULL OR r.ends>?) AND r.suspended=0
+   WHERE c.due IS NOT NULL AND c.nextSlot-60000>=?`,
     [
       now,
       now,
@@ -42,12 +50,13 @@ export function gauges(store: Store) {
       now - 7 * 86400000,
       now,
       observedCutoff(0) + 1,
-      now - 4 * 60000,
       JSON.stringify(store.config.hosts ?? []),
       now,
       now - 86400000,
       now,
       now,
+      now,
+      now - 4 * 60000,
     ]
   )!;
   return counts;
@@ -89,11 +98,18 @@ function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
         'Bölgesel kontrol eksik. İki gözlemcinin durumunu ve iletim kuyruklarını kontrol edin.'
       )
     );
+  if (values.missing_traffic_series)
+    items.push(
+      tr(
+        'A traffic minute is missing or incomplete. Check the exporter and delivery receipts.',
+        'Trafik ölçümü eksik veya tamamlanmamış. Veri aktarımını ve teslim kayıtlarını kontrol edin.'
+      )
+    );
   if (values.open_coverage_cases)
     items.push(
       tr(
-        'Review open coverage cases. Check for low traffic and recent recovery before reporting an outage.',
-        'Açık ölçüm kayıtlarını inceleyin. Kesinti bildirmeden önce düşük trafik ve son iyileşme durumunu kontrol edin.'
+        'Coverage reviews are open across the platform. Ask monitoring duty to check low traffic and recovery before reporting an outage.',
+        'Platform genelinde açık ölçüm incelemeleri var. Kesinti bildirmeden önce izleme sorumlusundan düşük trafik ve iyileşme durumunu kontrol etmesini isteyin.'
       )
     );
   if (values.publication_retrying || values.dns_stale)
@@ -124,6 +140,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
       evaluation_delay_seconds: tr('Overdue evaluation (s)', 'Geciken değerlendirme (sn)'),
+      missing_traffic_series: tr('Incomplete traffic series', 'Eksik trafik serileri'),
       missing_probe_series: tr('Checks with missing regions', 'Bölge verisi eksik kontroller'),
       open_coverage_cases: tr('Open coverage reviews', 'Açık ölçüm incelemeleri'),
       worker_failures_total: tr('Worker failures since restart', 'Son başlatmadan beri görev hataları'),

@@ -63,7 +63,7 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
       headers: { cookie: op.token },
     })
   );
-  assert.match(await tr.text(), /Açık ölçüm kayıtlarını inceleyin/);
+  assert.match(await tr.text(), /Platform genelinde açık ölçüm incelemeleri/);
   await monitor.task('mail', () => 'idle');
   assert.equal(monitor.dashboard().rows.find((x) => x.name === 'mail')?.count, 1);
   const metrics = monitor.metrics();

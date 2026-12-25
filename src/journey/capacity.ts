@@ -90,7 +90,7 @@ function windowSummary(input: string, now: number, baseline: boolean, production
         if (s.cores !== prev.cores || idle < 0 || idle + (rates.wait + rates.steal) / 100 > 1.0000001)
           throw new Error('invalid cpu counters');
         peakBusy = Math.max(peakBusy, 100 * (1 - idle));
-        busy = idle < 0.3 ? busy + (s.at - prev.at) : 0;
+        busy = idle < 0.3 ? busy + (s.uptime - prev.uptime) : 0;
         if (busy >= 900000) holds.add('sustained-cpu');
         if (baseline && idle * s.cores < 2) holds.add('cpu-reserve');
       }

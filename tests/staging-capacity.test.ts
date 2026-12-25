@@ -80,6 +80,18 @@ test('Shared production reserves two cores and 2/20 GiB in addition to a quarter
   assert.throws(() => compareCapacity(window(7), during, now, true));
   const tight = data(3, 499, { available: 4 * GiB - 1, free: 40 * GiB - 1 });
   assert.deepEqual(new Set(summarizeWindow(tight, now, true, true).holds), new Set(['cpu-reserve', 'memory', 'disk']));
+  const spike = during
+    .split('\n')
+    .map((line, i) => {
+      const row = JSON.parse(line);
+      return JSON.stringify({
+        ...row,
+        at: row.at - (i > 0 && i <= 3 ? 1000 : 0),
+        idle: row.idle - Math.min(3, i) * 150,
+      });
+    })
+    .join('\n');
+  assert.ok(summarizeWindow(spike, now, false, true).holds.includes('sustained-cpu'));
   assert.ok(summarizeWindow(data(3, 290), now, false, true).holds.includes('sustained-cpu'));
   assert.ok(summarizeWindow(during.replace('"swap":0', '"swap":1'), now, false, true).holds.includes('swap'));
   assert.equal(compareCapacity(before, during, now + 360001, true).headroom, 'held');

@@ -16,6 +16,7 @@ groups:
         labels: {severity: critical}
       - alert: UptimeFinchBackupLate
         expr: |
+          absent(uptimefinch:target) or
           (uptimefinch:target unless on(instance,job) uptimefinch_last_backup_seconds)
           or time() - uptimefinch_last_backup_seconds >= 3300 or uptimefinch_last_backup_seconds > time()
           or uptimefinch_last_backup_seconds <= 0
@@ -23,6 +24,7 @@ groups:
         labels: {severity: critical}
       - alert: UptimeFinchRecoveryUnverified
         expr: |
+          absent(uptimefinch:target) or
           (uptimefinch:target unless on(instance,job) uptimefinch_verified_checkpoint_seconds)
           or time() - uptimefinch_verified_checkpoint_seconds >= 3600 or uptimefinch_verified_checkpoint_seconds > time()
           or uptimefinch_verified_checkpoint_seconds <= 0
@@ -36,7 +38,7 @@ groups:
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchMeasurementGap
-        expr: uptimefinch_writer_evaluation_delay_seconds >= 60 or uptimefinch_writer_missing_probe_series > 0
+        expr: uptimefinch_writer_evaluation_delay_seconds >= 60 or uptimefinch_writer_missing_probe_series > 0 or uptimefinch_writer_missing_traffic_series > 0
         labels: {severity: warning}
       - alert: UptimeFinchHostCountersMissing
         expr: |
@@ -58,7 +60,11 @@ groups:
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchStoragePressure
-        expr: node_filesystem_avail_bytes{job="uptimefinch",mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} < node_filesystem_size_bytes / 4
+        expr: |
+          node_filesystem_avail_bytes{job="uptimefinch",mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} < node_filesystem_size_bytes / 4
+          or node_filesystem_device_error{job="uptimefinch",mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} > 0
+          or ((uptimefinch_expected_filesystem{job="uptimefinch"} == 1) unless on(job,instance,mountpoint)
+             (node_filesystem_avail_bytes >= node_filesystem_size_bytes / 4))
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchObservationRetention

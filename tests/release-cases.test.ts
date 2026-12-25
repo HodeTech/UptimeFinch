@@ -54,6 +54,18 @@ test('regional gaps follow the latest active minute independently of the coverag
   assert.equal(gauges(store).missing_probe_series, 0);
 });
 
+test('absent and incomplete traffic buckets are visible until a complete bucket or suspension', async (t) => {
+  const { store, register, start, run } = await arrangement(t);
+  const entry = register(traffic('checkout'));
+  run(start + 120001);
+  assert.equal(gauges(store).missing_traffic_series, 1);
+  load(store, [bucket(entry, start + minute, 0, 0, minute, 1, false)]);
+  run(start + 180001);
+  assert.equal(gauges(store).missing_traffic_series, 1);
+  store.db.run('UPDATE source_registration SET suspended=1');
+  assert.equal(gauges(store).missing_traffic_series, 0);
+});
+
 test('complete low traffic warrants review without implying a missing regional check', async (t) => {
   const { store, register, start, run } = await arrangement(t);
   const entry = register(traffic('checkout'));
@@ -63,6 +75,7 @@ test('complete low traffic warrants review without implying a missing regional c
   }
   assert.equal(gauges(store).open_coverage_cases, 1);
   assert.equal(gauges(store).missing_probe_series, 0);
+  assert.equal(gauges(store).missing_traffic_series, 0);
 });
 
 test('one investigation per symptom, escalation is private and clean checks only permit review', async (t) => {
