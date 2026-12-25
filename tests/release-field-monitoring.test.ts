@@ -471,3 +471,17 @@ test('An early timer retries only the authorization at the minute boundary withi
   assert.equal(await run(), 'missed');
   assert.deepEqual([requests, probes], [4, 1]);
 });
+
+test('Restoring an HTTP registration requires its exact opt-in and excludes protected hosts', async (t) => {
+  const { store, settings } = await intakeFixture(t);
+  const target = settings.targets[0]!;
+  const url = 'http://gateway.example.com/health/ready';
+  target.source = { ...ready, url };
+  store.db.run('UPDATE source_registration SET source=?', [JSON.stringify(target.source)]);
+  const check = () => validateSources(store.db.raw, store.config.secret, { monitoring: settings, hosts: [] });
+  assert.throws(check);
+  target.allowHttp = true;
+  check();
+  settings.bulletinHosts = ['gateway.example.com'];
+  assert.throws(check);
+});

@@ -1084,6 +1084,23 @@ test('Invitation setup keeps monitoring private through edit, two reviews and fi
   assert.equal(page.status, 200);
   assert.ok((await page.text()).includes(url));
   validateRequestStore(db.raw);
+  const verifyCleanup = (mutate: () => void, remaining = 0) => {
+    db.exec('SAVEPOINT before_change');
+    try {
+      mutate();
+      assert.equal(db.all('SELECT 1 FROM monitor_request WHERE page=?', [id]).length, remaining);
+      validateRequestStore(db.raw);
+    } finally {
+      db.exec('ROLLBACK TO before_change; RELEASE before_change');
+    }
+  };
+  verifyCleanup(() => db.run("UPDATE pages SET state='held' WHERE id=?", [id]));
+  verifyCleanup(() => db.run('UPDATE pages SET owner=? WHERE id=?', [reviewer.principal, id]));
+  verifyCleanup(() => db.run('UPDATE service SET retiredAt=1 WHERE page=? AND label=?', [id, 'API']), 1);
+  verifyCleanup(() => {
+    const claim = db.run('INSERT INTO host_claim(page,host) SELECT id,host FROM pages WHERE id=?', [id]);
+    db.run('UPDATE page_identity SET binding=? WHERE page=?', [claim.lastInsertRowid, id]);
+  });
   db.run("UPDATE monitor_request SET payload='{}'");
   assert.throws(() => validateRequestStore(db.raw));
 });
