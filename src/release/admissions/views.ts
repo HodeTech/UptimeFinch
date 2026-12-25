@@ -1,10 +1,25 @@
+import { order } from './payment.ts';
+import { checkoutPage, paymentStatus, transfers } from './payment-view.ts';
 import { describePreference } from '../monitoring/request-fields.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { button, check, form, hidden, input, link, minute, page, t, url, type Actor, type Store } from '../core.ts';
+import {
+  button,
+  check,
+  form,
+  hidden,
+  input,
+  link,
+  minute,
+  page,
+  t,
+  url,
+  type Actor,
+  type Store,
+} from '../core.ts';
 import { date, dns, offers, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
 import { application, termsRevision, type Application } from './entry.ts';
@@ -38,7 +53,8 @@ function wrap(c: Context, user: Actor, title: string, content: string, editing =
     translate
   );
 }
-function state(c: Context, a: Pick<Application, 'state'>) {
+function state(c: Context, a: Pick<Application, 'state'> & { unpaid?: number }) {
+  if (a.unpaid && a.state === 'submitted') return t(c)('Awaiting transfer approval', 'Havale onayı bekleniyor');
   const tr = t(c);
   return {
     draft: tr('Draft', 'Taslak'),
@@ -49,11 +65,11 @@ function state(c: Context, a: Pick<Application, 'state'>) {
     ready: tr('Workspace ready', 'Çalışma alanı hazır'),
   }[a.state];
 }
-function summary(c: Context, a: Application, completed = false) {
+function summary(c: Context, a: Application, completed = false, unpaid = 0) {
   return (
     (a.host ? '<h2>' + esc(a.host) + '</h2>' : '') +
     '<p><strong>' +
-    (completed ? t(c)('Application completed', 'Başvuru tamamlandı') : state(c, a)) +
+    (completed ? t(c)('Application completed', 'Başvuru tamamlandı') : state(c, { ...a, unpaid })) +
     '</strong> · ' +
     PLANS[a.plan].name +
     ' · ' +
@@ -196,8 +212,8 @@ export function confirm(c: Context, user: Actor, a: Application, d: Candidate, d
     progress(c, 3) +
       '<p>' +
       tr(
-        'Check the public names and monitoring methods. Saving a draft does not submit it.',
-        'Ziyaretçilerin göreceği adları ve izleme yöntemlerini kontrol edin. Taslağı kaydettikten sonra incelemeye gönderebilirsiniz.'
+        'Check the names and monitoring methods. Next, review the price and apply a coupon before submitting.',
+        'Ziyaretçilerin göreceği adları ve izleme yöntemlerini kontrol edin. Sonraki adımda ücreti kontrol edip varsa kuponunuzu uygulayabilirsiniz.'
       ) +
       '</p>' +
       difference(c, d, JSON.parse(a.candidate)) +
@@ -210,7 +226,7 @@ export function confirm(c: Context, user: Actor, a: Application, d: Candidate, d
           hidden('digest', digest) +
           `<label class="apply-agreement"><input type="checkbox" name="terms" value="${termsRevision}" required> <span>${tr('I accept the plan and pilot terms and approve the page text in the selected languages.', 'Paketi, pilot koşullarını ve seçtiğim dillerdeki sayfa metinlerini onaylıyorum.')} <small>${tr('Terms version', 'Koşul sürümü')} · ${termsRevision}</small></span></label>
           <div class="apply-actions"><button class="secondary" name="action" value="revise" formnovalidate>← ${tr('Edit these details', 'Bilgileri düzenle')}</button>
-          ${button(tr('Save draft', 'Taslağı kaydet'), 'save')}</div>`
+          ${button(tr('Save and continue to payment', 'Kaydet ve ödemeye geç'), 'save')}</div>`
       ) +
       '<p class="apply-cancel">' +
       link(c, target(a.id), tr('Return without saving', 'Kaydetmeden dön')) +
@@ -219,6 +235,7 @@ export function confirm(c: Context, user: Actor, a: Application, d: Candidate, d
   );
 }
 type CustomerItem = Pick<Application, 'id' | 'host' | 'updated' | 'plan' | 'state'> & {
+  unpaid: number;
   workspace: string | null;
   opened: string | null;
 };
@@ -226,7 +243,9 @@ function item(c: Context, x: CustomerItem) {
   const tr = t(c);
   const next = {
     draft: tr('Continue draft', 'Taslağa devam et'),
-    submitted: tr('View review status', 'İnceleme durumunu gör'),
+    submitted: x.unpaid
+      ? tr('View transfer details', 'Havale bilgilerini gör')
+      : tr('View review status', 'İnceleme durumunu gör'),
     changes: tr('Review corrections', 'Düzeltmeleri incele'),
     declined: tr('View reason', 'Nedeni gör'),
     preparing: tr('View progress', 'Kurulumu takip et'),
@@ -242,6 +261,10 @@ function item(c: Context, x: CustomerItem) {
  <span class="work-badge">${x.opened ? tr('Page opened', 'Sayfa açıldı') : x.state === 'ready' && !x.workspace ? tr('Application completed', 'Başvuru tamamlandı') : state(c, x)}</span></div>
  <div class="work-actions">${workspace}${link(c, target(x.id), next, !workspace && ['draft', 'changes'].includes(x.state))}</div></section>`;
 }
+export function paymentPage(c: Context, store: Store, user: Actor, a: Application, error = '') {
+  return checkoutPage(c, store, user, a, preview(c, JSON.parse(a.candidate)), error);
+}
+
 export function customer(
   c: Context,
   store: Store,
@@ -267,7 +290,7 @@ export function customer(
     );
   if (!id) {
     const rows = store.db.all<CustomerItem>(
-      `SELECT a.id,a.host,a.plan,a.updated,a.state,
+      `SELECT a.id,a.host,a.plan,a.updated,a.state,EXISTS(SELECT 1 FROM admission_unpaid WHERE application=a.id) unpaid,
        CASE WHEN t.retired IS NULL AND p.until>? AND w.ready<=? THEN w.id END workspace,
        CASE WHEN t.retired IS NULL AND p.until>? THEN live.id END opened
        FROM admission_application a
@@ -287,8 +310,8 @@ export function customer(
             planLimits(c) +
             '<p>' +
             tr(
-              'For private sponsorship, select Scale and enter your coupon after approval.',
-              'Özel sponsorluk için Scale seçin ve onaydan sonra kuponunuzu girin.'
+              'Enter a discount coupon at payment. Without a full discount, pay by bank transfer or SWIFT.',
+              'İndirim kuponunuzu ödeme adımında girin. Tam indirim yoksa havale veya SWIFT ile ödeme yapın.'
             ) +
             '</p>' +
             button(tr('Start an application', 'Başvuru başlat'), 'create'),
@@ -322,28 +345,12 @@ export function customer(
   }
   const a = application(store, id, user.id),
     d: Candidate = JSON.parse(a.candidate);
+  const purchase = order(store, id);
+  const unpaid = !!purchase?.total && !purchase.confirmed;
   let actions = '';
   if (a.state === 'draft') {
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')
-      actions =
-        '<p class="lead">' +
-        tr(
-          'Draft saved. Review the details below before submitting.',
-          'Taslağınız kaydedildi. İncelemeye göndermeden önce bilgileri kontrol edin.'
-        ) +
-        '</p>' +
-        preview(c, d) +
-        form(
-          c,
-          path,
-          revision(a) +
-            hidden('digest', a.digest) +
-            '<div class="row">' +
-            button(tr('Submit for review', 'İncelemeye gönder'), 'submit') +
-            link(c, target(a.id) + '&edit=1', tr('Edit draft', 'Taslağı düzenle')) +
-            '</div>',
-          user
-        );
+      return paymentPage(c, store, user, a);
     else {
       const download = link(c, path + '/template?id=' + a.id, tr('Download template', 'Şablonu indir'));
       return wrap(
@@ -366,7 +373,15 @@ export function customer(
   }
   if (a.state === 'submitted' || a.state === 'changes')
     actions =
-      `<p>${esc(a.reason) || tr('Your application is awaiting review. Editing cancels this submission.', 'Başvurunuz inceleme bekliyor. Düzenleme bu gönderimi iptal eder.')}</p>` +
+      `<p>${esc(a.reason) || (unpaid ? tr('Setup review starts after transfer approval.', 'Kurulum incelemesi havale onayından sonra başlar.') : tr('Your application is awaiting review.', 'Başvurunuz inceleme bekliyor.'))}</p>` +
+      (purchase
+        ? '<p>' +
+          tr(
+            'Editing pauses review. Keep the same domain and plan to retain your order.',
+            'Düzenleme incelemeyi duraklatır. Siparişinizin korunması için alan adı ve paket sabit kalır.'
+          ) +
+          '</p>'
+        : '') +
       (a.state === 'submitted' ? dns(c, a) : '') +
       '<details><summary>' +
       tr('View submitted details', 'Gönderilen bilgileri göster') +
@@ -406,7 +421,8 @@ export function customer(
     tr('Your application', 'Başvurunuz'),
     error +
       link(c, path, tr('← Applications', '← Başvurular')) +
-      summary(c, a, completed) +
+      summary(c, a, completed, Number(unpaid)) +
+      (purchase ? paymentStatus(c, store, purchase, a.state === 'declined') : '') +
       '<p>' +
       tr(
         'Trial starts at private readiness. The public address needs a separate approval.',
@@ -464,8 +480,11 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
 }
 export function queue(c: Context, store: Store, user: Actor) {
   const tr = t(c);
-  check(user.roles.includes('sales') || user.roles.includes('review'), 403);
-  let html = '';
+  let html = transfers(c, store, user);
+  check(html || user.roles.includes('sales') || user.roles.includes('review'), 403);
+  if (html && user.roles.includes('review'))
+    html =
+      '<p><a href="#setup-review">' + tr('Jump to setup review', 'Kurulum incelemesine git') + ' ↓</a></p>' + html;
   const invitation = c.req.query('sent');
   const issued =
     invitation &&
@@ -485,16 +504,21 @@ export function queue(c: Context, store: Store, user: Actor) {
       esc(issued.locale) +
       '</code>';
   if (user.roles.includes('sales'))
-    html += form(
-      c,
-      path,
-      operation() +
-        input('email', tr('Owner email', 'Sahibin e-postası'), '', 'type="email" required maxlength="254"') +
-        select('plan', tr('Plan', 'Paket'), offers, 'team') +
-        select('locale', tr('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }) +
-        button(tr('Invite owner', 'Sahibi davet et'), 'invite'),
-      user
-    );
+    html +=
+      '<details class="work-more"><summary>' +
+      tr('Invite an owner', 'Platform sahibi davet et') +
+      '</summary>' +
+      form(
+        c,
+        path,
+        operation() +
+          input('email', tr('Owner email', 'Sahibin e-postası'), '', 'type="email" required maxlength="254"') +
+          select('plan', tr('Plan', 'Paket'), offers, 'team') +
+          select('locale', tr('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }) +
+          button(tr('Invite owner', 'Sahibi davet et'), 'invite'),
+        user
+      ) +
+      '</details>';
   if (user.roles.includes('review')) {
     sync(store);
     const q = c.req.query('q') ?? '',
@@ -502,7 +526,9 @@ export function queue(c: Context, store: Store, user: Actor) {
     check(q.length <= 80 && (!after || /^\d{13}\.a[0-9a-f]{32}$/u.test(after)));
     const list = store.db.all<Task & { company: string; plan: string }>(
       `SELECT t.*,json_extract(a.candidate,'$.company') company,a.plan FROM admission_task t JOIN admission_application a ON a.id=t.application AND a.version=t.version
- WHERE t.state IN ('open','held','preparing') AND (t.reviewer IS NULL OR t.reviewer=? OR t.recommended IS NOT NULL OR t.state='held' OR t.claimed<=?
+ WHERE t.state IN ('open','held','preparing')
+ AND EXISTS (SELECT 1 FROM admission_cleared c WHERE c.application=t.application AND c.version=t.version)
+ AND (t.reviewer IS NULL OR t.reviewer=? OR t.recommended IS NOT NULL OR t.state='held' OR t.claimed<=?
  OR NOT EXISTS(SELECT 1 FROM sessions WHERE digest=t.reviewerSession))
  AND (t.state<>'preparing' OR t.reviewer=? OR t.approver=? OR t.approved<=?) AND (t.submitted,t.application)>(?,?) AND instr(lower(a.id||' '||a.plan||' '||json_extract(a.candidate,'$.company')||' '||a.domain),lower(?))>0
  ORDER BY t.submitted,t.application LIMIT 26`,
@@ -518,7 +544,9 @@ export function queue(c: Context, store: Store, user: Actor) {
       ]
     );
     html +=
-      '<form method="get">' +
+      '<h2 id="setup-review">' +
+      tr('Setup review', 'Kurulum incelemesi') +
+      '</h2><form method="get" class="coupon-entry">' +
       hidden('lang', tr('en', 'tr')) +
       input(
         'q',
@@ -547,7 +575,7 @@ export function queue(c: Context, store: Store, user: Actor) {
                 : tr('Open', 'Açık')) +
             '</section>'
         )
-        .join('') || '<p>' + tr('No pending applications', 'Bekleyen başvuru yok') + '</p>';
+        .join('') || '<p class="empty-panel">' + tr('No pending applications', 'Bekleyen başvuru yok') + '</p>';
     const last = list[24];
     if (last && list.length > 25)
       html += link(
@@ -577,7 +605,8 @@ export function decision(c: Context, store: Store, user: Actor, id: string) {
     const expired = reviewExpired(store, r);
     if (r.approver === user.id && (witnessed || !expired))
       actions = act(
-        hidden('reservation', r.reservation) + button(tr('Resume private placement', 'Özel kuruluma devam et'), 'retry')
+        hidden('reservation', r.reservation) +
+          button(tr('Resume private placement', 'Özel kuruluma devam et'), 'retry')
       );
     if (!witnessed && expired)
       actions += act(button(tr('Reopen expired review', 'Süresi biten incelemeyi yeniden aç'), 'reopen', true));

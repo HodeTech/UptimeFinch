@@ -151,6 +151,24 @@ Local synthetic review for [ST-02 through ST-04](../evidence/pilot-register.md).
 
 Use isolated data and rehearse the schema migration before enabling writers. Check a trusted proxy’s writer identity, then verify each product’s registered map, duplicate receipt, missing evidence and withdrawn series. Revert writers before restoring a matched application and database checkpoint. Keep sending held during reconciliation. No external producer migration, additional network call or paid check was performed. Live acceptance needs the product owner and UptimeFinch release owner.
 
+## Application checkout v1
+
+**25 December 2026 UTC · Internal customer operations.** [Decision](../decisions/22-application-transfers.md) · [Pricing](../../src/domain/plans.ts) · [Checkout producer](../../src/release/admissions/payment.ts) · [Review consumer](../../src/release/admissions/review.ts) · [Billing consumer](../../src/release/commerce/routes.ts) · [Tests](../../tests/release-payment.test.ts)
+
+The owner reviews a saved draft at `/applications`. Prices are USD integer cents before tax. The displayed first month uses the standard catalog price. A percentage campaign accepts 1–100 whole percent, subject to time, recipient, package and capacity across both redemption surfaces. Hold for at most five minutes or until campaign end. Resolve coupons on the server. Exclude credentials, coupon text and raw bank movement IDs from history, logs and URLs.
+
+Submission requires the current session, CSRF, operation, application version and digest, signed checkout and affirmative consent. Bind the checkout to the account, draft, price revision, amounts, discount and deadline. A typed but unapplied code returns to review with consent reset. Recheck scope, expiry, revocation and caps. Insert the order and submitted revision together. A retry with the same operation and payload returns the original result. An edit never duplicates an existing order.
+
+| Input | Result |
+| --- | --- |
+| Team without a coupon | 5900 cents, unique transfer reference, pending approval |
+| Team with 25% applied | 4425 cents due, exact matching credit required |
+| Team with 100% applied | Zero due, no settlement, eligible for independent review |
+| Stale checkout or expired hold | Conflict, no order. Review the current total again. |
+| Short payment, conflicting reference or reused movement | Reject the decision and leave the order pending. |
+
+The [authorized operator](access.md#commercial-access) enters the credited USD amount with up to two decimal places and the bank transaction ID, then confirms the reference. Record one keyed movement digest, actor, duty, amount and time bound to the order. Positive orders require a matching settlement. Never infer clearance from the browser, an estimate or an applicant claim. Technical review, domain proof, independent approval and public opening remain separate. At private readiness add one calendar month after the 15-day trial, clamping to the last day of the target UTC month. Access ends at the exclusive deadline. No automatic collection.
+
 ## Commercial operations v1
 
 **23 December 2026 UTC · Internal release contract.** [ADR-19](../decisions/19-zero-charge-agreements.md) · [Roles](access.md#commercial-access) · [Synthetic cases](../evidence/phase05-commerce.md). Finance produces estimates and offers for one platform. Management consumes them in the separate signed-in portal. Public v1, independent withdrawal, measurement M1 and the visitor cache do not receive financial fields.

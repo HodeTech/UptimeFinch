@@ -2,6 +2,8 @@
 
 **23 December 2026 UTC · Accepted for isolated engineering.** Decision owner Cemil ILIK delegated the [Phase 05 scope](../reviews/owner.md#phase-05-without-payment). [Acceptance evidence](../evidence/phase05-commerce.md) and [PR 7 review](../evidence/pr-7-remediation.md) record the isolated checks. Finance, Product and Operations own the checks. This extends [ADR-18](18-customer-operations.md) and preserves the [pilot](14-cx33-release.md), the [mail hold](../integrations/hodemail.md) and the public v1 and M1 contracts. It approves no hosted grant, price, sale or deployment.
 
+**Successor.** [ADR-22](22-application-transfers.md) changes the checkout boundary for new applications on development. The original decision below records the Phase 05 release.
+
 ## Decision
 
 - Start from `a78d2f4`. Share a versioned catalog across site, limits and quotes. Preserve the exact legacy plan projection required to validate applications. Use five visitor languages. Keep per-domain agreements, pooled resources where an organization was verified, and one original 360-hour trial. Existing terms require explicit amendment. Store integer USD cents, precision two, and round half up. Freeze quantities, terms, concessions, expiry and actor with each consent. Label estimates before tax. Scale has a starting estimate only. A customer cannot agree to an unspecified price.

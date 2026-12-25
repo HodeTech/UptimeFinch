@@ -1,4 +1,5 @@
 import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
+import { paymentSchema } from './admissions/payment-schema.ts';
 import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
 import { commercialSchema } from './commerce/schema.ts';
 import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
@@ -64,6 +65,7 @@ export const duties = [
   'custody',
   'terms',
   'finance',
+  'admin',
   'revokePromotions',
 ] as const;
 export type Duty = (typeof duties)[number];
@@ -176,6 +178,7 @@ export function device(c: Context, person: Staff) {
 }
 export interface Settings {
   profile?: 'shared-cx33';
+  transfer?: { beneficiary: string; bank: string; iban: string; swift: string };
   operations?: boolean;
   accounts?: AccountSettings;
   enterprise?: Enterprise[];
@@ -291,6 +294,7 @@ export const migrationsForRelease = [
   { version: 17, name: 'commercial-followup', sql: followupSchema },
   { version: 18, name: 'commercial-integrity', sql: integritySchema },
   { version: 19, name: 'monitoring-requests', sql: monitoringRequestSchema },
+  { version: 20, name: 'application-checkout', sql: paymentSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -337,6 +341,11 @@ export class Store {
     migrations: Migration[] = []
   ) {
     check(/^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
+    if (config.transfer) {
+      const { beneficiary, bank, iban, swift } = config.transfer;
+      check(config.operations && clean(beneficiary, 120) && clean(bank, 120));
+      check(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u.test(iban) && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/u.test(swift));
+    }
     const staff = config.staff;
     check(
       staff.length > 0 &&
@@ -815,8 +824,20 @@ export function page(
   const locale =
     localeControl ??
     `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
-  const managementStyle = ['/portfolio', '/billing', '/support', '/applications', '/sources', '/restricted', '/migration'].includes(c.req.path)
-    ? '<link rel="stylesheet" href="/ui/management.css">' : '';
+  const managementStyle =
+    surface === 'admin' ||
+    [
+      '/portfolio',
+      '/billing',
+      '/support',
+      '/applications',
+      '/sources',
+      '/restricted',
+      '/migration',
+      '/account',
+    ].includes(c.req.path)
+      ? '<link rel="stylesheet" href="/ui/management.css">'
+      : '';
   const teamStyle = c.req.path === '/team' ? '<link rel="stylesheet" href="/ui/team.css">' : '';
   const applicationStyle = ['/applications','/applications/workspace','/opening'].includes(c.req.path)
     ? '<link rel="stylesheet" href="/ui/application.css">' : '';

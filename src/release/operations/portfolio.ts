@@ -42,6 +42,7 @@ function benefit(c: Context, row: Term) {
   if (row.benefit === 'sponsor') return tr('Sponsored', 'Sponsorlu');
   if (row.benefit === 'days') return tr('Extra service days', 'Ek hizmet günleri');
   if (row.benefit === 'percent') return tr('Discount quote', 'İndirim teklifi');
+  if (row.until > row.effectiveEnd) return tr('First month covered', 'İlk ay karşılandı');
   return tr('Trial', 'Deneme');
 }
 function back(c: Context, zone: string) {
@@ -138,7 +139,7 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
       ? link(c, address + filter + '&after=' + rows[24]!.until + '/' + rows[24]!.domain, tr('Next', 'Sonraki'))
       : '';
   if (content)
-    return `<p class="lead">${tr('Check when access ends, then open a platform to manage its pages and see usage.', 'Hizmet süresini, durum sayfalarını ve kullanımı incelemek için bir platform seçin.')}</p>
+    return `<p class="lead">${customer ? tr('Check when access ends, then open a platform to manage its pages and see usage.', 'Hizmet süresini, durum sayfalarını ve kullanımı incelemek için bir platform seçin.') : tr('Platforms are ordered by service end. Filter the next seven days to review upcoming deadlines.', 'Platformlar hizmet bitişine göre sıralanır. Yaklaşan bitişleri görmek için önümüzdeki 7 günü seçin.')}</p>
   ${controls}<ul class="work-list">${content}</ul>${next}`;
   const reset = filter !== 'all' || !!domain || Number(deadline) > 0;
   const action = reset
@@ -158,7 +159,7 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
 
 function approvals(c: Context, store: Store, user: Actor, row: Term, zone: string, draft?: URLSearchParams) {
   const tr = t(c);
-  if (row.benefit || row.retired !== null || row.until <= store.now) return '';
+  if (row.until !== row.effectiveEnd || row.benefit || row.retired !== null || row.until <= store.now) return '';
   const proposals = store.db.all<Proposal>(
     `SELECT * FROM term_proposal WHERE domain=? AND owner=? AND version=? AND at>? ORDER BY at DESC,id LIMIT 20`,
     [row.domain, row.owner, row.version, store.now - 5 * minute]
@@ -236,7 +237,9 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
      user.portal === 'management' && row.retired === null
        ? `<div>${teamRole(store, row.domain, user.id, 'admin') ? link(c, '/team?domain=' + row.domain, tr('Manage team', 'Ekibi yönet')) : ''}
      ${link(c, '/billing?domain=' + row.domain + '&zone=' + zone, tr('Plans and billing', 'Paket ve faturalama'))}</div>`
-       : ''
+       : user.roles.includes('finance') && store.person(user.email)?.financeDomains?.includes(row.domain)
+         ? link(c, '/billing?domain=' + row.domain, tr('Review billing', 'Faturalamayı incele'))
+         : ''
    }</div>` + overview(c, row, zone, now);
   let dates = `<dl class="work-facts">
     <div><dt>${tr('Trial started', 'Deneme başlangıcı')}</dt><dd>${instant(c, row.originT, zone)}</dd></div>

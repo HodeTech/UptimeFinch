@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { hidden, lang, t, type Store } from '../core.ts';
+import { order } from './payment.ts';
 import { languages, locales, type Language } from '../public.ts';
 import { offers, select } from '../setup.ts';
 import { connectionFields } from '../monitoring/request-fields.ts';
@@ -15,6 +16,7 @@ export function progress(c: Context, step: number) {
     tr('Page', 'Sayfa'),
     tr('Services', 'Hizmetler'),
     tr('Review', 'Kontrol'),
+    tr('Payment', 'Ödeme'),
   ]
     .map((label, i) => `<li${step === i + 1 ? ' aria-current="step"' : ''}><span>${i + 1}</span>${label}</li>`)
     .join('')}</ol>`;
@@ -29,7 +31,7 @@ export function planLimits(c: Context) {
   const tr = t(c);
   const rows = Object.entries(PLANS).map(
     ([id, plan]) =>
-      `<span data-plan="${id}"><strong>${plan.name}</strong> · ${plan.components} ${tr('services per page', 'hizmet / sayfa')} · ${plan.checks} ${tr('HTTP/HTTPS targets', 'HTTP/HTTPS hedefi')} · ${plan.series} ${tr('traffic series', 'trafik serisi')}</span>`
+      `<span data-plan="${id}"><strong>${plan.name}</strong> · ${plan.monthlyCents / 100} USD/${tr('month', 'ay')} · ${plan.components} ${tr('services per page', 'hizmet / sayfa')} · ${plan.checks} ${tr('HTTP/HTTPS targets', 'HTTP/HTTPS hedefi')} · ${plan.series} ${tr('traffic series', 'trafik serisi')}</span>`
   );
   return '<div class="plan-limits" aria-live="polite">' + rows.join('') + '</div>';
 }
@@ -45,6 +47,7 @@ export function editor(
 ) {
   const tr = t(c);
   const d: Candidate = reviewed ?? JSON.parse(a.candidate);
+  const purchase = order(store, a.id);
   const items = d.manifest.components;
   const initial = !d.title;
   const value = (key: string, v: string) => fields?.get(key) ?? v;
@@ -65,7 +68,7 @@ export function editor(
   const limits = JSON.stringify(Object.fromEntries(Object.entries(PLANS).map(([id, p]) => [id, p.components])));
   const title = (name: string, label: string, v: string, hint: string, placeholder: string, max = 64) =>
     `<div><label for="app-${name}">${label}</label>
-    <input name="${name}" value="${esc(value(name, v).slice(0, max))}" id="app-${name}" required maxlength="${max}" placeholder="${placeholder}"${max > 64 ? ' autocapitalize="none" spellcheck="false"' : ''}
+    <input name="${name}" value="${esc(value(name, v).slice(0, max))}" id="app-${name}"${purchase && name === 'domain' ? ' readonly' : ''} required maxlength="${max}" placeholder="${placeholder}"${max > 64 ? ' autocapitalize="none" spellcheck="false"' : ''}
       aria-describedby="hint-${name}${invalid === name ? ' application-error" aria-invalid="true' : ''}">
     <small id="hint-${name}">${hint}</small></div>`;
   const choice = locales
@@ -117,8 +120,8 @@ export function editor(
     <div class="apply-grid">
       <div>${select('primary', tr('Default page language', 'Sayfanın ana dili'), languages, primary, 'id="app-primary" aria-describedby="primary-hint"')}
       <small id="primary-hint">${tr('Used when the visitor’s browser language is unavailable. Your portal language stays the same.', 'Ziyaretçinin tarayıcı dili listede yoksa kullanılır. Panel dilini değiştirmez.')}</small></div>
-      <div>${select('plan', tr('Service plan', 'Hizmet paketi'), offers, value('plan', d.plan), 'id="app-plan" aria-describedby="plan-hint"')}
-      <small id="plan-hint">${tr('Changes the limits shown below. No automatic payment.', 'Aşağıdaki kullanım sınırlarını belirler. Otomatik ödeme alınmaz.')}</small></div>
+      <div>${select('plan', tr('Service plan', 'Hizmet paketi'), purchase ? { [purchase.plan]: PLANS[purchase.plan].name } : offers, value('plan', d.plan), 'id="app-plan" aria-describedby="plan-hint"')}
+      <small id="plan-hint">${purchase ? tr('The submitted price is tied to this plan and domain.', 'Başvuru tutarı bu paket ve alan adına bağlıdır.') : tr('Enter a discount coupon or review your transfer amount at payment.', 'Ödeme adımında indirim kuponu girebilir veya havale tutarını görebilirsiniz.')}</small></div>
     </div>
     <noscript>${hidden('previousPrimary', primary)}</noscript>
     <details class="language-options"${locales.some((l) => l !== primary && selected(l)) ? ' open' : ''}>

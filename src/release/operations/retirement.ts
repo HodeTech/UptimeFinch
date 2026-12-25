@@ -1,3 +1,4 @@
+import { destinationRow, views } from '../management-ui.ts';
 import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -89,32 +90,56 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
     check(user.portal === 'admin' && user.roles.includes('review'), 403);
     const after = c.req.query('after') ?? '';
     check(/^[a-z0-9.-]{0,238}$/u.test(after));
+    const queue = c.req.query('queue') ?? 'all';
+    check(['all', 'pending', 'retained'].includes(queue));
+    const filter =
+      queue === 'all' ? '' : queue === 'pending' ? ' AND e.reviewAt IS NULL' : ' AND e.reviewAt IS NOT NULL';
     const rows = store.db.all<{ domain: string; reviewAt: number | null }>(
       `SELECT x.domain,e.reviewAt FROM platform_term x LEFT JOIN exit_receipt e USING(domain)
        WHERE x.domain IN (SELECT value FROM json_each(?)) AND x.domain>? AND (e.reviewAt IS NOT NULL OR
        (x.retired IS NULL AND EXISTS(SELECT 1 FROM exit_request r WHERE r.domain=x.domain AND r.at>?)))
-       ORDER BY x.domain LIMIT 26`,
+       ${filter} ORDER BY x.domain LIMIT 26`,
       [JSON.stringify(reviewDomains(store, user.email)), after, store.now - 5 * minute]
     );
+    const items = rows
+      .slice(0, 25)
+      .map((x) => {
+        const request = x.reviewAt === null ? active(store, x.domain) : undefined;
+        if (!request && x.reviewAt === null) return '';
+        const deadline = x.reviewAt ?? request!.at + 5 * minute;
+        const status = request
+          ? tr('Confirm before', 'Son onay zamanı')
+          : deadline <= store.now
+            ? tr('Retention review due', 'Saklama incelemesi gerekli')
+            : tr('Retention review', 'Saklama incelemesi');
+        return destinationRow(
+          c,
+          path + '?domain=' + x.domain,
+          x.domain,
+          status + ' · ' + new Date(deadline).toISOString(),
+          request ? tr('Review closure', 'Kapanışı incele') : tr('View receipt', 'Makbuzu görüntüle')
+        );
+      })
+      .join('');
     return (
-      rows
-        .slice(0, 25)
-        .map(
-          (x) =>
-            '<p>' +
-            link(c, path + '?domain=' + x.domain, x.domain) +
-            (x.reviewAt === null
-              ? ''
-              : ' · ' +
-                (x.reviewAt <= store.now
-                  ? tr('Retention review due', 'Saklama incelemesi gerekli')
-                  : tr('Retention review', 'Saklama incelemesi')) +
-                ' · ' +
-                new Date(x.reviewAt).toISOString()) +
-            '</p>'
-        )
-        .join('') + (rows.length > 25 ? link(c, path + '?after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '') ||
-      '<p class="empty-panel">' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>'
+      '<p class="lead">' +
+      tr(
+        'Confirm a closure within five minutes of the owner’s request. Review retention dates on closed platforms.',
+        'Sahibin talebinden itibaren beş dakika içinde kapanışı onaylayın. Kapanan platformların saklama tarihlerini takip edin.'
+      ) +
+      '</p>' +
+      views(c, tr('Closure filters', 'Kapanış filtreleri'), [
+        [path, tr('All', 'Tümü'), queue === 'all'],
+        [path + '?queue=pending', tr('Awaiting approval', 'Onay bekleyenler'), queue === 'pending'],
+        [path + '?queue=retained', tr('Closure receipts', 'Kapanış makbuzları'), queue === 'retained'],
+      ]) +
+      (items
+        ? '<ul class="work-list">' + items + '</ul>'
+        : '<p class="empty-panel">' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>') +
+      (rows.length > 25
+        ? link(c, path + '?after=' + rows[24]!.domain + '&queue=' + queue, tr('Next', 'Sonraki'))
+        : '') +
+      (after ? link(c, path + '?queue=' + queue, tr('First page', 'İlk sayfa')) : '')
     );
   }
   const row = eligible(store, user, domain);
@@ -200,7 +225,9 @@ export function retirementRoutes(management: Hono, admin: Hono, store: Store) {
           c,
           portal,
           t(c)('Platform closure', 'Platform kapanışı'),
-          screen(c, store, user, c.req.query('domain') ?? ''),
+          (portal === 'admin' && c.req.query('domain')
+            ? link(c, path, t(c)('← Closure requests', '← Kapanış talepleri'))
+            : '') + screen(c, store, user, c.req.query('domain') ?? ''),
           user
         )
       );

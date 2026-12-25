@@ -9,6 +9,15 @@ export function destinationRow(c: Context, path: string, name: string, descripti
   </a></li>`;
 }
 
+export function views(c: Context, label: string, items: [string, string, boolean][]) {
+  return `<nav class="work-views" aria-label="${esc(label)}">${items
+    .map(
+      ([target, title, selected]) =>
+        `<a href="${esc(url(c, target))}"${selected ? ' aria-current="page"' : ''}>${esc(title)}</a>`
+    )
+    .join('')}</nav>`;
+}
+
 export function meter(label: string, used: number, limit: number, note = '') {
   return `<div class="work-meter"><div><span>${esc(label)}</span><strong>${used} / ${limit}</strong></div>
     <progress aria-label="${esc(label)}" max="${limit}" value="${Math.min(used, limit)}"></progress>

@@ -1,6 +1,6 @@
 import { decideDisclosure, disclosureControls } from './disclosure-command.ts';
 import { dashboard as healthDashboard, readings } from './dashboard.ts';
-import { destinationRow } from '../management-ui.ts';
+import { destinationRow, views } from '../management-ui.ts';
 import { authorized } from '../publication.ts';
 import { limitMonitoring } from './monitoring-limit.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -61,6 +61,13 @@ function list(c: Context, store: Store, user: Actor) {
   const portfolio = !admin && !!user.operations;
   check(portfolio || (domains?.length && (!admin || user.roles.includes('review'))), 403);
   const after = c.req.query('after') ?? '';
+  const pending = admin && c.req.query('pending') === '1';
+  const filters = admin
+    ? views(c, tr('Page filters', 'Sayfa filtreleri'), [
+        ['/sources', tr('All pages', 'Tüm sayfalar'), !pending],
+        ['/sources?pending=1', tr('Connection requests', 'Bağlantı talepleri'), pending],
+      ])
+    : '';
   const rows = store.db.all<{
     host: string;
     id: string;
@@ -75,7 +82,7 @@ function list(c: Context, store: Store, user: Actor) {
        JOIN service s ON s.page=g.page AND s.publicKey=g.key WHERE g.page=pages.id AND s.retiredAt IS NULL
        AND g.suspended=0 AND g.starts<=? AND (g.ends IS NULL OR g.ends>?)) configured,
      (SELECT until FROM platforms WHERE domain=pages.domain AND owner=pages.owner) until,(SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=pages.id AND q.owner=pages.owner AND q.payload IS NOT NULL) pending FROM pages WHERE state='active' AND domain IN
- (SELECT value FROM json_each(?) UNION SELECT domain FROM platform_term JOIN platforms USING(domain) WHERE ? AND retired IS NULL AND owner=?) AND (? OR owner=?) AND id>? ORDER BY id LIMIT 21`,
+ (SELECT value FROM json_each(?) UNION SELECT domain FROM platform_term JOIN platforms USING(domain) WHERE ? AND retired IS NULL AND owner=?) AND (? OR owner=?) AND id>? ${pending ? 'AND pending>0' : ''} ORDER BY id LIMIT 21`,
     [
       store.now,
       store.now,
@@ -89,10 +96,15 @@ function list(c: Context, store: Store, user: Actor) {
   );
   const content = rows.length
     ? '<p class="lead">' +
-      tr(
-        'Choose a page to check service health, edit connections or follow test results.',
-        'Hizmet durumunu görmek, bağlantıları yönetmek veya test sonuçlarını izlemek için sayfa seçin.'
-      ) +
+      (admin
+        ? tr(
+            'Check requested connections and test results before approving monitoring.',
+            'İzlemeyi onaylamadan önce bağlantı taleplerini ve test sonuçlarını kontrol edin.'
+          )
+        : tr(
+            'Choose a page to check service health, edit connections or follow test results.',
+            'Hizmet durumunu görmek, bağlantıları yönetmek veya test sonuçlarını izlemek için sayfa seçin.'
+          )) +
       '</p><ul class="work-list">' +
       rows
         .slice(0, 20)
@@ -124,14 +136,18 @@ function list(c: Context, store: Store, user: Actor) {
         .join('') +
       '</ul>'
     : '<section class="work-panel"><h2>' +
-      tr('No pages here', 'Bu listede sayfa yok') +
+      (pending
+        ? tr('No pending connections', 'Bekleyen bağlantı yok')
+        : tr('No pages here', 'Bu listede sayfa yok')) +
       '</h2><p>' +
-      (admin
-        ? tr('No active pages in your assigned platforms.', 'Size atanan platformlarda etkin sayfa yok.')
-        : tr(
-            'Page owners can manage monitoring once the status page is open.',
-            'Durum sayfası açıldığında sayfa sahibi izleme bağlantılarını yönetebilir.'
-          )) +
+      (pending
+        ? tr('New connection requests will appear here.', 'Yeni bağlantı talepleri burada görünecek.')
+        : admin
+          ? tr('No active pages in your assigned platforms.', 'Size atanan platformlarda etkin sayfa yok.')
+          : tr(
+              'Page owners can manage monitoring once the status page is open.',
+              'Durum sayfası açıldığında sayfa sahibi izleme bağlantılarını yönetebilir.'
+            )) +
       '</p>' +
       (after
         ? link(c, '/sources', tr('First page', 'İlk sayfa'))
@@ -144,8 +160,15 @@ function list(c: Context, store: Store, user: Actor) {
       c,
       user.portal,
       title(c),
-      content +
-        (rows.length > 20 ? link(c, '/sources?after=' + encodeURIComponent(rows[19]!.id), tr('Next', 'Sonraki')) : ''),
+      filters +
+        content +
+        (rows.length > 20
+          ? link(
+              c,
+              '/sources?after=' + encodeURIComponent(rows[19]!.id) + (pending ? '&pending=1' : ''),
+              tr('Next', 'Sonraki')
+            )
+          : ''),
       user
     )
   );

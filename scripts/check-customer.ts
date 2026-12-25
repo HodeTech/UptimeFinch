@@ -11,7 +11,9 @@ import { release } from '../tests/support/release.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
   const env = release(t, true);
-  env.staff[0]!.roles.push('terms', 'support', 'custody', 'finance');
+  env.staff[0]!.roles.push('terms', 'support', 'custody', 'finance', 'operations', 'promotions');
+  env.staff[0]!.monitorDomains = ['alpha.example.com'];
+  env.store.config.monitoring = { targets: [], grants: [] };
   env.staff[0]!.financeDomains = ['free.example', 'alpha.example.com'];
   env.store.config.staff[0]!.reviewDomains = ['alpha.example.com'];
   env.staff[0]!.supportDomains = ['alpha.example.com'];
@@ -71,6 +73,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       javaScriptEnabled: scripts,
       reducedMotion: 'reduce',
     });
+    let customer = app.user;
     await context.route('**/*', async (route) => {
       const req = route.request(),
         u = new URL(req.url());
@@ -81,22 +84,22 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         headers: {
           ...(await req.allHeaders()),
           'x-real-ip': '192.0.2.1',
-          cookie: surface === 'admin' ? first.token : app.user.token,
+          cookie: surface === 'admin' ? first.token : customer.token,
         },
         body: req.postDataBuffer() ?? undefined,
       });
-      if (u.pathname === '/billing' && res.status === 303) {
+      if (['/billing', '/applications'].includes(u.pathname) && res.status === 303) {
         const target = new URL(res.headers.get('location')!, u);
         assert.equal(target.origin, u.origin);
         res = await env.apps[surface].request(target.href, {
           headers: {
-            cookie: surface === 'admin' ? first.token : app.user.token,
+            cookie: surface === 'admin' ? first.token : customer.token,
             origin: u.origin,
             'x-real-ip': '192.0.2.1',
           },
         });
       }
-      if (res.status !== 200 && !(u.pathname === '/billing' && res.status === 201))
+      if (res.status !== 200 && !(['/billing', '/promotions'].includes(u.pathname) && res.status === 201))
         errors.push(u.pathname + ' ' + res.status);
       if (res.status === 303) return route.abort();
       return route.fulfill({
@@ -152,7 +155,27 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await page.evaluate("document.documentElement.style.fontSize=''");
     };
     for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
-    for (const path of ['/', '/applications', '/account', '/team']) await check(path, true);
+    for (const path of [
+      '/',
+      '/applications',
+      '/account',
+      '/team',
+      '/team?platform=example',
+      '/sources',
+      '/sources?pending=1',
+      '/support',
+      '/support?state=overdue',
+      '/retirement',
+      '/retirement?queue=pending',
+      '/inbox',
+      '/inbox?mine=1',
+      '/promotions',
+      '/cases',
+      '/cases?queue=active',
+      '/portfolio',
+      '/billing?queue=review',
+    ])
+      await check(path, true);
     const plan = '/billing?domain=free.example';
     await check('/billing', true);
     await check(plan, true);
@@ -184,6 +207,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     assert.equal(await page.locator('button[value=stop]').count(), 1);
     await check('/account', true);
     const target = page.locator('form[action^="/account/custody"] input[name=target]');
+    await page.locator('details:has(form[action^="/account/custody"]) > summary').first().click();
     await target.fill('sample');
     await target.press('Enter');
     assert.equal(await target.inputValue(), 'sample');
@@ -255,8 +279,60 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     await page.locator('button[value=revise]').press('Enter');
     await page.waitForLoadState('load');
     assert.equal(await endpoint.inputValue(), address);
+    if (!scripts) {
+      const buyer = await fixture(env, 'coupon@example.test', 'scale', 'coupon.example.com');
+      customer = buyer.user;
+      await buyer.save(await (await buyer.raw({ ...buyer.data(), ...buyer.wizard, action: 'preview' })).text());
+      await check('/promotions', true);
+      await page.locator('details.campaign > summary').click();
+      assert.equal(await page.locator('[name=kind]').inputValue(), 'percent');
+      await page.locator('[name=label]').fill('Synthetic');
+      await page.locator('[name=amount]').fill('100');
+      await page.locator('[name=plan]').selectOption('scale');
+      await page.locator('[name=starts]').fill(new Date(now).toISOString().slice(0, 16));
+      await page.locator('[name=ends]').fill(new Date(now + day).toISOString().slice(0, 16));
+      await page.locator('button[value=issue]').click();
+      await check('');
+      const coupon = await page.locator('main code').innerText();
+      assert.ok(coupon.startsWith('UF-'));
+      await check('/applications?id=' + buyer.id);
+      await page.locator('[name=code]').fill(coupon);
+      await page.locator('[name=consent]').check();
+      await page.locator('button[value=submit]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /Havale gerekmiyor/u);
+      assert.equal(await page.locator('[name=consent]').isChecked(), false);
+      await page.locator('[value=removeCoupon]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /199,00 USD/u);
+      await page.locator('[name=code]').fill(coupon);
+      await page.locator('[name=code]').press('Enter');
+      await check('');
+      await page.locator('[name=consent]').check();
+      await page.locator('button[value=submit]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /%100 indirim uygulandı/u);
+      customer = app.user;
+    }
     if (locale === 'en') {
-      await app.apply();
+      await app.save(await (await app.raw({ ...app.data(), ...app.wizard, action: 'preview' })).text());
+      await check('/applications?id=' + app.id);
+      assert.equal(await page.locator('[name=code]').count(), 1);
+      assert.match(await page.locator('main').innerText(), /199.00 USD/u);
+      await page.locator('[name=consent]').check();
+      await page.locator('button[value=submit]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /Awaiting transfer approval/u);
+      await check('/applications', true);
+      await page.locator('a[href^="/applications?transfer="]').click();
+      await check('');
+      await page.locator('[name=amount]').fill('199.00');
+      await page.locator('[name=movement]').fill('SYNTHETIC-0001');
+      await page.locator('[name=verified]').check();
+      await page.locator('button[value=confirmTransfer]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /Transfer confirmed/u);
+      await check('/applications?transfers=confirmed', true);
       await check('/applications?id=' + app.id);
       await check('/applications', true);
       const vote = await verify();

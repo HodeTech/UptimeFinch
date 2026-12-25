@@ -69,6 +69,7 @@ const offline = import.meta.sharedCX33
     : undefined;
 const store = new Store(database, {
   profile: settings.profile,
+  transfer: settings.transfer,
   staff,
   monitoring,
   retention: settings.retention,

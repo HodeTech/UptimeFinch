@@ -920,7 +920,7 @@ test('billing returns bounded form, role, continuity, session and retry response
   assert.equal(denied.headers.get('retry-after'), '900');
 });
 
-test('populated v14 through v18 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
+test('populated v14 through v20 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
   const { dir, store, issue, event, fact } = await agreement(t, 0, true);
   await issue();
   const failed = { ...fact(1, 'failed', event.amount), start: event.start + day };
@@ -1011,12 +1011,25 @@ test('populated v14 through v18 upgrades roll back, retry and preserve the origi
     state: 'unpaid',
     settled: false,
   };
-  db.run("INSERT INTO finance_entry VALUES(?,1,?,'unpaid',?)", [event.quote, failed.start, JSON.stringify(totals)]);
+  db.run("INSERT INTO finance_entry VALUES(?,1,?,'unpaid',?)", [
+    event.quote,
+    failed.start,
+    JSON.stringify(totals),
+  ]);
   validateBook(db.raw, true);
   upgrade(17);
   validateBook(db.raw);
   upgrade(18);
   upgrade(19);
+  db.run(`INSERT INTO admission_application(id,owner,origin,locale,plan,offer,state,version,candidate,digest,terms,accepted,updated,proof)
+    SELECT 'earlier',owner,'signup','en',plan,'old','submitted',2,'{}','old','prior',1,1,'proof' FROM platforms LIMIT 1`);
+  db.run("INSERT INTO admission_submission VALUES('earlier',2,'{}','old',1,'prior',1)");
+  db.run("INSERT INTO admission_task(application,version,state,submitted) VALUES('earlier',2,'queued',1)");
+  upgrade(20);
+  assert.ok(db.get("SELECT 1 FROM admission_cleared WHERE application='earlier' AND version=2"));
+  assert.equal(db.get("SELECT 1 FROM admission_cleared WHERE application='earlier' AND version=3"), undefined);
+  assert.equal(db.all('SELECT * FROM admission_order').length, 0);
+  assert.throws(() => db.run("INSERT INTO admission_legacy VALUES('later',1)"), /Sealed/);
   assert.equal(db.all('SELECT * FROM monitor_request').length, 0);
   for (const validate of [validateCommerce, validateBook, validateTerms, validateCosts]) validate(db.raw);
   assert.equal(db.get<{ totals: string }>('SELECT totals FROM finance_entry')?.totals, JSON.stringify(totals));

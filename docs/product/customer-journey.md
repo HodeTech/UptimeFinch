@@ -15,6 +15,8 @@ Open the printed path and select **Paketleri gör**. The Turkish cards and calcu
 
 ## The experience in one view
 
+The development package follows [application checkout v1](../reference/contracts.md#application-checkout-v1) from 25 December 2026. The historical prototype above predates checkout.
+
 ```mermaid
 flowchart TD
   A[Compare plans] --> B[Sign up or sign in at management]
@@ -25,8 +27,11 @@ flowchart TD
   E --> G[Validate and preview]
   F --> G
   G --> R[Confirm and save draft]
-  R --> H[Submit one immutable revision]
-  H --> I[Admin review queue]
+  R --> X[Review first month and optional coupon]
+  X --> H[Confirm total and submit]
+  H -->|Zero due| I[Technical review queue]
+  H -->|Balance due| Y[Wait for bank transfer or SWIFT]
+  Y -->|Finance or admin confirms| I
   I -->|Needs changes| J[Edit own application]
   J --> G
   I -->|Independent approval| K[Prepare workspace]
@@ -34,7 +39,7 @@ flowchart TD
   L --> M[Invite team and rehearse]
   M --> N[Verify domain and release]
   N --> O[Operate published status]
-  L --> P[Choose paid terms or expire]
+  L --> P[Trial then covered first month. Renew explicitly or expire]
 ```
 
 The customer should always know what is happening, who acts next and whether anything is public. Use distinct labels for **application status**, **workspace access**, **public address**, **notification authority** and **commercial term**. For example, “Team · 12 days left” and “DNS awaiting verification” can both be true.

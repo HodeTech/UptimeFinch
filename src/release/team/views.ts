@@ -256,7 +256,7 @@ export function render(c: Context, store: Store, user: Actor, draft?: URLSearchP
     check(user.roles.includes('review'), 403);
     return (
       stale +
-      `<p class="lead">${tr('Check the requested access, recipient and platform. Two independent operations approvals are required.', 'Platformu, alıcıyı ve istenen rolleri kontrol edin. Birbirinden bağımsız iki operasyon onayı gerekir.')}</p>` +
+      `<p class="lead">${tr('Check the requested access, recipient and platform. Two independent approvals are required. Once you vote, the request leaves your queue.', 'Platformu, alıcıyı ve istenen rolleri kontrol edin. İki farklı yetkili onay vermelidir. Onayladığınız istek listenizden çıkar.')}</p>` +
       queue(c, store, user)
     );
   }

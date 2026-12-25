@@ -3,7 +3,7 @@ import { costHistory, resources } from './resources.ts';
 import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
 import { freshActor } from '../accounts/sessions.ts';
-import { destinationRow, instant, localDeadline, remaining, termZone } from '../management-ui.ts';
+import { views, destinationRow, instant, localDeadline, remaining, termZone } from '../management-ui.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -44,13 +44,16 @@ function list(c: Context, store: Store, user: Actor) {
   const queue = c.req.query('queue') ?? 'all';
   check(queue === 'all' || (admin && ['review', 'terms'].includes(queue)), 403);
   const menu = admin
-    ? '<p>' +
-      link(c, path, tr('All platforms', 'Tüm platformlar')) +
-      ' · ' +
-      link(c, path + '?queue=review', tr('Finance review', 'Finans incelemesi')) +
-      ' · ' +
-      link(c, path + '?queue=terms', tr('Due within 14 days or expired', '14 gün içinde bitecek veya süresi dolmuş')) +
-      '</p>'
+    ? views(c, tr('Billing queues', 'Faturalama listeleri'), [
+        [path, tr('All platforms', 'Tüm platformlar'), queue === 'all'],
+        [path + '?queue=review', tr('Finance review', 'Finans incelemesi'), queue === 'review'],
+        [
+          path + '?queue=terms',
+          tr('Due within 14 days or expired', '14 gün içinde bitecek veya süresi dolmuş'),
+          queue === 'terms',
+        ],
+        ['/applications', tr('Transfer approvals', 'Havale onayları'), false],
+      ])
     : '';
   const rows = store.db.all<{ domain: string; plan: Plan; attention: number; until: number; retired: number | null }>(
     `WITH scope AS (${
@@ -114,20 +117,20 @@ function list(c: Context, store: Store, user: Actor) {
       'Select a platform to review its plan, free access and statements.',
       'Paket, ücretsiz kullanım ve hesap özetini incelemek için bir platform seçin.'
     ) +
-    '</p><ul class="destinations">' +
+    '</p><ul class="work-list">' +
     rows
       .slice(0, 25)
       .map((r) => {
-        const info = [r.attention && tr('Review required', 'İnceleme gerekiyor'), termLabel(r)]
+        const info = [PLANS[r.plan].name, r.attention && tr('Review required', 'İnceleme gerekiyor'), termLabel(r)]
           .filter(Boolean)
           .join(' · ');
-        return (
-          '<li>' + link(c, destination(r.domain), r.domain) + (info ? '<small>' + info + '</small>' : '') + '</li>'
-        );
+        return destinationRow(c, destination(r.domain), r.domain, info, tr('View plan', 'Paketi incele'));
       })
       .join('') +
     '</ul>' +
-    (rows.length > 25 ? link(c, path + '?queue=' + queue + '&after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '')
+    (rows.length > 25
+      ? link(c, path + '?queue=' + queue + '&after=' + rows[24]!.domain, tr('Next', 'Sonraki'))
+      : '')
   );
 }
 function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: URLSearchParams) {
@@ -146,7 +149,16 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     );
   const submit = (fields: string) => form(c, preserveZone(c, path), hidden('domain', domain) + fields, user);
   const current = active(store, domain);
-  const termKind = row.benefit ? tr('Campaign', 'Kampanya') : tr('Trial', 'Deneme');
+  const first = store.db.get<{ total: number; reference: string; owner: string; confirmed: number | null }>(
+    `SELECT o.total,o.reference,o.owner,s.confirmed FROM admission_period p JOIN admission_order o USING(application)
+       LEFT JOIN admission_settlement s USING(application) WHERE p.domain=?`,
+    [domain]
+  );
+  const termKind = first
+    ? tr('First month covered', 'İlk ay karşılandı')
+    : row.benefit
+      ? tr('Campaign', 'Kampanya')
+      : tr('Trial', 'Deneme');
   let result =
     (finance
       ? ''
@@ -165,6 +177,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     '</p><p class="work-notice">' +
     tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.') +
     '</p>';
+  if (first && (finance || (owner && user.id === first.owner)))
+    result += `<p>${first.confirmed ? tr('Transfer confirmed', 'Havale onaylandı') : tr('100% coupon', '%100 indirim')} · ${money(c, first.total)} · <code>${esc(first.reference)}</code></p>`;
   if (!current)
     result +=
       '<p>' +

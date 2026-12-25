@@ -4,6 +4,13 @@
 
 [PR 8 incelemesi](../evidence/pr-8-remediation.md) otomatik izleme, başvuru, ekip ve portföy ekranlarında yerel olarak doğrulanan değişiklikleri kapsıyor. Paylaşımlı kurulumda müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
+## Başvuru ve havale onayı · 25 Aralık 2026 · development
+
+- **Başvurular** içinde bilgileri kontrol edip kaydettikten sonra **Ödeme ve başvuru** adımına geçin. İlk ay için kuponunuzu girip **Kuponu uygula** düğmesine basın. İndirimi ve toplamı kontrol edip başvuruyu gönderin.
+- Kupon yoksa seçtiğiniz paketin aylık ücreti geçerlidir. Tutar sıfırsa başvurunuz doğrudan kurulum incelemesine gider. Kalan tutar için yalnızca havale veya SWIFT kullanılır. Banka bilgileri görünmüyorsa para göndermeyin.
+- **Platform Yönetimi → Başvurular → Havale onayları** ekranında yalnızca yetkili finans görevlisi veya admin hesaba geçen tutarı doğrulayabilir. Teknik inceleme ve yayına açma ayrı işlemlerdir.
+- Yerel sürümde ilk ay, özel çalışma alanı hazır olduğunda başlayan 15 günlük denemeyi izler. Otomatik yenileme yoktur. Özel Scale kullanım kodu onay sonrasında **Paket ve faturalama** ekranında kullanılır. [Yerel kontroller ve sınırlar](portal-experience.md#application-checkout-and-workforce-menus).
+
 ## Platform yönetimi · 25 Aralık 2026 · development
 
 - **Portföy** içinde platformu seçerek paketi, hizmetin ne zaman sona ereceğini, durum sayfalarını ve kullanımı birlikte görebilirsiniz. Kurulumu tamamlamadıysanız çalışma alanına, sayfa açıksa doğrudan yönetimine geçebilirsiniz.

@@ -29,7 +29,7 @@ import { verifyDomain, authorized, getPage, oneLine, type PageRecord } from './p
 import { date, offers, revision, select } from './setup.ts';
 import { resumeMonitoring } from './monitoring/evaluate.ts';
 
-interface Campaign {
+export interface Campaign {
   id: string;
   label: string;
   kind: 'days' | 'percent';
@@ -50,6 +50,31 @@ interface Grant {
   at: number;
   amount: number;
   kind: Campaign['kind'];
+}
+export function checkCampaign(
+  store: Store,
+  user: Actor,
+  p: Campaign,
+  plan: Plan,
+  domain: string,
+  application: string
+) {
+  const { db, now } = store;
+  check(
+    p.revoked === null &&
+      p.starts <= now &&
+      now < p.ends &&
+      (!p.plan || plan === p.plan) &&
+      (!p.recipient || p.recipient === user.email)
+  );
+  const totals = db.get<{ uses: number; people: number; mine: number }>(
+    `SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine
+      FROM (SELECT principal FROM campaign_uses WHERE promotion=?
+       UNION ALL SELECT principal FROM promotion_hold WHERE promotion=? AND expires>? AND domain<>?
+       UNION ALL SELECT principal FROM admission_discount WHERE promotion=? AND expires>? AND application<>?)`,
+    [user.id, p.id, p.id, now, domain, p.id, now, application]
+  )!;
+  check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
 }
 function number(raw: string, max = 10000) {
   check(/^[1-9]\d{0,4}$/u.test(raw) && Number(raw) <= max);
@@ -80,6 +105,7 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
     user.operations && JSON.parse(r.settings).plan === 'scale'
       ? link(c, '/billing?domain=' + r.domain, tr('Use a private Scale coupon', 'Özel Scale kuponu kullan'))
       : '';
+  if (store.db.get('SELECT 1 FROM admission_period WHERE domain=?', [r.domain])) return sponsorLink;
   const content = applied
     ? `<p>${date(applied.at)} · ${summary(c, applied, JSON.parse(r.settings).plan)}</p>`
     : `<p>${tr('One code per platform. Sign in within 10 minutes of redemption. Check the offer before applying it.', 'Platform başına tek kod. Son 10 dakika içinde giriş yapmış olmanız gerekir. Uygulamadan önce teklifi kontrol edin.')}</p>` +
@@ -98,10 +124,17 @@ export function benefit(c: Context, store: Store, r: PageRecord, user: Actor) {
       );
   return `<section><h2>${tr('Promotion', 'Kampanya')}</h2>${sponsorLink}${content}</section>`;
 }
-function campaignStatus(c: Context, store: Store, p: Campaign, user: Actor) {
+function campaignLabel(c: Context, store: Store, p: Campaign & { uses: number }) {
   const tr = t(c);
   if (p.revoked !== null) return tr('Revoked', 'İptal edildi');
   if (p.ends <= store.now) return tr('Expired', 'Süresi doldu');
+  if (p.starts > store.now) return tr('Scheduled', 'Planlandı');
+  if (p.uses >= p.maxUses) return tr('Limit reached', 'Kullanım sınırına ulaşıldı');
+  return tr('Active', 'Etkin');
+}
+function campaignStatus(c: Context, store: Store, p: Campaign, user: Actor) {
+  const tr = t(c);
+  if (p.revoked !== null || p.ends <= store.now) return '';
   if (!user.roles.includes('revokePromotions')) return '';
   return `<details><summary>${tr('Stop new redemptions', 'Yeni kullanımları durdur')}</summary>${form(c, '/promotions', hidden('id', p.id) + button(tr('Revoke permanently', 'Kalıcı olarak iptal et'), 'revoke', true), user)}</details>`;
 }
@@ -150,7 +183,7 @@ function campaignForm(c: Context, store: Store, user: Actor, draft?: URLSearchPa
         days: tr('Free days', 'Ücretsiz gün'),
         percent: tr('First month discount (%)', 'İlk ay indirimi (%)'),
       },
-      read('kind')
+      read('kind', 'percent')
     ) +
     input(
       'amount',
@@ -205,7 +238,13 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
   const { db } = store;
   admin.get('/ui/benefit.js', (c) =>
     c.body(
-      `const kind=document.querySelector('[name=kind]'),amount=document.querySelector('[name=amount]');function update(){amount.max=kind.value==='percent'?'100':'365'}kind.onchange=update;update();`,
+      `const kind=document.querySelector('[name=kind]'),amount=document.querySelector('[name=amount]');
+      function update(){
+        const discount=kind.value==='percent',tr=document.documentElement.lang==='tr';
+        amount.max=discount?'100':'365';
+        amount.labels[0].firstChild.nodeValue=discount?(tr?'İndirim yüzdesi (1–100)':'Discount percent (1–100)'):(tr?'Ücretsiz gün sayısı (1–365)':'Free days (1–365)');
+      }
+      if(kind && amount){kind.onchange=update;update()}`,
       200,
       { 'Content-Type': 'application/javascript' }
     )
@@ -226,7 +265,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           ) +
           '</p>';
     const campaigns = db.all<Campaign & { uses: number; people: number }>(
-      'SELECT p.*,count(g.domain) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN grants g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
+      'SELECT p.*,count(g.principal) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN campaign_uses g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
       [cursor]
     );
     return c.html(
@@ -234,7 +273,13 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
         c,
         'admin',
         tr('Promotions', 'Kampanyalar'),
-        create +
+        '<p class="lead">' +
+          tr(
+            'Use a first-month percentage discount for applications. A 100% coupon skips transfer approval. Free days are for existing eligible platforms.',
+            'Başvurularda ilk ay indirimi kullanın. %100 indirim havale onayını kaldırır. Ücretsiz günler uygun mevcut platformlar içindir.'
+          ) +
+          '</p>' +
+          create +
           (campaigns.length
             ? ''
             : `<section class="empty">${tr('No promotions in this view.', 'Bu görünümde kampanya yok.')}</section>`) +
@@ -242,7 +287,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             .slice(0, 50)
             .map(
               (p) =>
-                `<section><h2>${esc(p.label)} · ${p.id.slice(-8)}</h2><p>${p.amount}${p.kind === 'days' ? tr(' days', ' gün') : '%'} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ? (user.roles.includes('promotions') ? p.recipient : tr('Restricted', 'Kısıtlı')) : tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${campaignStatus(c, store, p, user)}</section>`
+                `<section class="work-panel"><div class="work-row"><h2>${esc(p.label)} · ${p.id.slice(-8)}</h2><span class="work-badge">${campaignLabel(c, store, p)}</span></div><p>${p.kind === 'days' ? p.amount + tr(' days', ' gün') : tr(p.amount + '%', '%' + p.amount)} · ${p.plan ?? tr('All plans', 'Tüm paketler')} · ${esc(p.recipient ? (user.roles.includes('promotions') ? p.recipient : tr('Restricted', 'Kısıtlı')) : tr('Shared', 'Ortak'))}</p><p>${date(p.starts)} → ${date(p.ends)}</p><p>${tr('Uses', 'Kullanım')} ${p.uses}/${p.maxUses} · ${tr('Accounts', 'Hesaplar')} ${p.people}/${p.maxPeople} · ${tr('Per account', 'Hesap başına')} ${p.perPerson}</p>${campaignStatus(c, store, p, user)}</section>`
             )
             .join('') +
           (campaigns.length > 50 ? link(c, '/promotions?after=' + campaigns[49]!.id, tr('Next', 'Sonraki')) : ''),
@@ -428,21 +473,9 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             409
           );
         }
-        check(
-          !p.revoked &&
-            p.starts <= now &&
-            now < p.ends &&
-            (!p.plan || contract.plan === p.plan) &&
-            (!p.recipient || p.recipient === user.email)
-        );
+        checkCampaign(store, user, p, contract.plan, r.domain, '');
         check(!db.get('SELECT 1 FROM grants WHERE domain=?', [r.domain]), 409);
-        const totals = db.get<{ uses: number; people: number; mine: number }>(
-          `SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine
-          FROM (SELECT principal FROM grants WHERE promotion=? UNION ALL SELECT principal FROM promotion_hold
-          WHERE promotion=? AND expires>? AND domain<>?)`,
-          [user.id, p.id, p.id, now, r.domain]
-        )!;
-        check(totals.uses < p.maxUses && totals.mine < p.perPerson && (totals.mine > 0 || totals.people < p.maxPeople));
+        check(!db.get('SELECT 1 FROM admission_period WHERE domain=?', [r.domain]), 409);
         if (preview) {
           const hold = db.get<{ expires: number }>(
             'SELECT expires FROM promotion_hold WHERE domain=? AND promotion=? AND expires>?',

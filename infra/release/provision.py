@@ -23,7 +23,7 @@ metadata = staff_file.stat()
 if metadata.st_uid != 0 or metadata.st_mode & 0o077 or metadata.st_size > 131072:
     raise ValueError("Expected a private, root-owned staff directory up to 128 KiB")
 directory = json.loads(staff_file.read_text(encoding="utf-8"))
-roles = {"sales", "support", "integrations", "review", "promotions", "revokePromotions", "finance", "operations", "privacy", "suppression"}
+roles = {"admin", "sales", "support", "integrations", "review", "promotions", "revokePromotions", "finance", "operations", "privacy", "suppression"}
 roles |= {"terms", "custody"}
 if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")
@@ -88,7 +88,7 @@ if sum("review" in person["roles"] for person in directory) < 2:
     raise ValueError("Two independent reviewers required")
 if "promotions" in assigned and "revokePromotions" not in assigned:
     raise ValueError("Campaign revocation duty required")
-if roles - {"terms", "custody", "revokePromotions", "finance", "promotions", "privacy", "suppression"} - assigned:
+if roles - {"admin", "terms", "custody", "revokePromotions", "finance", "promotions", "privacy", "suppression"} - assigned:
     raise ValueError("Missing mandatory duties")
 settings = {"secret": secrets.token_urlsafe(32), "from": "notifications@uptimefinch.com", "staff": directory}
 if shared:

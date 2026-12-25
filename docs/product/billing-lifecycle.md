@@ -1,5 +1,7 @@
 # Billing, licenses and payment provider handoff
 
+**25 December 2026 · Development.** [Application checkout](../reference/contracts.md#application-checkout-v1) adds a first-month percentage coupon and manual bank transfer or SWIFT confirmation. It preserves the private funding agreement after placement. Card collection and provider events below remain future work.
+
 **23 December 2026 · [No-payment release](../decisions/19-zero-charge-agreements.md).** Private coupon redemption creates a zero-charge agreement. Payment operations below describe future integrations. Financial event exercises use only isolated synthetic records.
 
 [Packaged behavior](../reference/contracts.md#commercial-operations-v1) · [Roles](../reference/access.md#commercial-access) · [Local evidence](../evidence/phase05-commerce.md). A code funds one existing Scale placement until an explicit date. A standard 100% promotion covers only the first monthly estimate. Term requests record an intention and require a separate agreement before a plan changes.

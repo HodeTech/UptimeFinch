@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { hidden, link, t, day, minute, type Actor, type Store } from '../core.ts';
+import { check, input, hidden, link, t, day, minute, type Actor, type Store } from '../core.ts';
 import { command, labels, roleHelp, teamPath } from './controls.ts';
 import { reviewAvailable, type Request, type Action } from './commands.ts';
 import type { Directory } from './directory.ts';
@@ -97,6 +97,8 @@ function requestCard(c: Context, store: Store, user: Actor, r: Row, team?: Direc
 export function queue(c: Context, store: Store, user: Actor, team?: Directory) {
   const { db, now } = store;
   const staff = user.portal === 'admin';
+  const search = staff ? (c.req.query('platform')?.trim().toLowerCase() ?? '') : '';
+  check(search.length <= 238);
   const filter = staff
     ? `r.state='review' AND r.witness=1 AND NOT EXISTS(
    SELECT 1 FROM team_vote v WHERE v.request=r.id AND v.generation=r.generation AND v.actor=?)`
@@ -112,13 +114,19 @@ export function queue(c: Context, store: Store, user: Actor, team?: Directory) {
   (SELECT min(at) FROM team_vote v WHERE v.request=r.id AND v.generation=r.generation) first
   FROM team_request r JOIN platform_term t USING(domain)
   LEFT JOIN pages p ON p.id=r.page AND p.domain=r.domain AND p.state='active'
-  WHERE t.retired IS NULL AND ${filter} AND r.expires${expired ? '<=' : '>'}? AND r.expires>? AND (r.expires,r.id)>(?,?)
+  WHERE t.retired IS NULL AND ${filter} AND instr(r.domain,?)>0 AND r.expires${expired ? '<=' : '>'}? AND r.expires>? AND (r.expires,r.id)>(?,?)
   ORDER BY r.expires,r.id LIMIT 26`,
-    [team?.p.domain ?? user.id, now, now - 90 * day, Number(time), last ?? '']
+    [team?.p.domain ?? user.id, search, now, now - 90 * day, Number(time), last ?? '']
   );
   const tr = t(c);
   const start = team ? teamPath(team.p.domain, 'requests') : staff ? '/team?view=review' : '/team?view=mine';
-  const root = start + (expired ? '&closed=1' : '');
+  const root = start + (expired ? '&closed=1' : '') + (search ? '&platform=' + encodeURIComponent(search) : '');
+  const controls = staff
+    ? `<form method="get" class="work-filter">${hidden('lang', tr('en', 'tr'))}
+    ${input('platform', tr('Filter by platform domain', 'Platform alan adına göre filtrele'), search, 'maxlength="238"')}
+    <button>${tr('Search', 'Ara')}</button>${search ? link(c, start, tr('Reset', 'Sıfırla')) : ''}</form>
+    <h2>${tr('Awaiting your approval', 'Onayınızı bekleyenler')}</h2>`
+    : '';
   const edge = rows[24];
   const more =
     edge && rows.length > 25
@@ -139,6 +147,7 @@ export function queue(c: Context, store: Store, user: Actor, team?: Directory) {
       : link(c, start + '&closed=1', tr('Expired requests', 'Süresi dolan istekler'))
     : '';
   return (
+    controls +
     (items || '<p class="empty-panel">' + empty + '</p>') +
     `<div class="team-links">${time ? link(c, root, tr('First page', 'İlk sayfa')) : ''}${more}${alternate}</div>`
   );

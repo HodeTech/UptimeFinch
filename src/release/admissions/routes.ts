@@ -1,3 +1,5 @@
+import { confirmTransfer, discount, order, placeOrder, scopeMatches, transferOrder } from './payment.ts';
+import { transferPage } from './payment-view.ts';
 import { basisStamp } from './editor.ts';
 import { connectionProblem } from '../monitoring/request-fields.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
@@ -7,7 +9,7 @@ import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
-import { account, body, check, field, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
+import { account, body, check, field, ip, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
 import {
   application,
   inviteOwner,
@@ -31,7 +33,7 @@ import {
 } from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
 import { multipart } from './upload.ts';
-import { confirm, customer, decision, path, queue, target, workspace } from './views.ts';
+import { confirm, customer, decision, path, paymentPage, queue, target, workspace } from './views.ts';
 
 function command(store: Store, user: Actor, f: URLSearchParams) {
   const operation = field(f, 'operation');
@@ -60,7 +62,13 @@ function command(store: Store, user: Actor, f: URLSearchParams) {
       const old = receipt();
       if (old) return old;
       const result = apply();
-      store.db.run('INSERT INTO admission_command VALUES(?,?,?,?,?)', [user.id, operation, digest, result, store.now]);
+      store.db.run('INSERT INTO admission_command VALUES(?,?,?,?,?)', [
+        user.id,
+        operation,
+        digest,
+        result,
+        store.now,
+      ]);
       return result;
     });
   return { digest, receipt, commit };
@@ -76,16 +84,18 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
     check(a.state === 'draft' && field(f, 'terms') === termsRevision, 409);
     const { d, candidate, digest } = validateProposal(store, a, readCandidate(field(f, 'candidate')));
     check(field(f, 'digest') === digest, 409);
+    const prior = order(store, id);
+    check(!prior || scopeMatches(prior, d), 409);
+    db.run('DELETE FROM admission_discount WHERE application=?', [id]);
     const accepted = store.now;
     db.run(
       `UPDATE admission_application SET candidate=?,digest=?,domain=?,host=?,plan=?,offer=?,terms=?,accepted=?,version=version+1,updated=? WHERE id=?`,
       [candidate, digest, d.domain, d.host, d.plan, offerRevision, termsRevision, accepted, accepted, id]
     );
   } else if (action === 'submit') {
-    exact(f, ['digest']);
+    exact(f, ['digest', 'checkout', 'consent', 'code']);
     check(field(f, 'digest') === a.digest, 409);
     recheck(store, a);
-    if (a.state === 'submitted') return id;
     check(a.state === 'draft', 409);
     const now = store.now;
     db.run("UPDATE admission_application SET state='submitted',updated=?,reason='' WHERE id=?", [now, id]);
@@ -98,6 +108,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
       a.terms,
       a.accepted,
     ]);
+    placeOrder(store, user, a, f);
     db.run("INSERT INTO admission_task(application,version,state,submitted) VALUES(?,?,'queued',?)", [
       id,
       a.version,
@@ -173,8 +184,11 @@ async function applicant(c: Context, store: Store) {
   const f = multi ? await multipart(c) : await body(c, 320 * 1024);
   const user = account(c, store, 'management', f);
   store.limit('application', user.id, 120, minute);
-  const action = field(f, 'action'),
-    id = field(f, 'id');
+  const requested = field(f, 'action');
+  // An unapplied code must return the buyer to review, even without JavaScript.
+  const action = requested === 'submit' && field(f, 'code') ? 'coupon' : requested;
+  const id = field(f, 'id');
+  check(action !== 'confirmTransfer', 403);
   if (action === 'create') {
     exact(f, ['plan']);
     const created = command(store, user, f).commit(() => {
@@ -193,6 +207,19 @@ async function applicant(c: Context, store: Store) {
   let basis: Candidate | undefined;
   let retainedRows: number[] | undefined;
   try {
+    if (['coupon', 'removeCoupon', 'submit'].includes(action))
+      check(!store.onHold() && !store.continuity?.paused, 503);
+    if (action === 'coupon' || action === 'removeCoupon') {
+      exact(f, ['checkout', 'digest', 'consent', ...(action === 'coupon' ? ['code'] : [])]);
+      check(String(a.version) === field(f, 'version'), 409);
+      if (action === 'coupon') {
+        store.limit('redeem', user.id, 12);
+        store.limit('redeem-ip', ip(c), 40);
+        check(field(f, 'code').trim());
+      }
+      store.db.transaction(() => discount(store, user, a, action === 'coupon' ? field(f, 'code') : ''));
+      return c.redirect(url(c, target(id)), 303);
+    }
     if (action === 'revise' || action === 'translateReview') {
       exact(f, ['candidate', 'digest', 'terms']);
       check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
@@ -257,6 +284,19 @@ async function applicant(c: Context, store: Store) {
   } catch (error) {
     if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
     const tr = t(c);
+    if (a.state === 'draft' && a.digest && ['submit', 'coupon', 'removeCoupon'].includes(action)) {
+      const message =
+        error.status === 422 && action === 'coupon'
+          ? tr(
+              'This code is invalid, expired or unavailable for this plan or account. Check the code and try again.',
+              'Bu kod geçersiz, süresi dolmuş veya bu paket ya da hesap için kullanılamıyor. Kodu kontrol edip tekrar deneyin.'
+            )
+          : tr(
+              'Review the latest application, coupon and total before submitting again.',
+              'Yeniden göndermeden önce güncel başvuruyu, kuponu ve toplamı kontrol edin.'
+            );
+      return c.html(paymentPage(c, store, user, a, message), error.status as 422);
+    }
     // The wizard indexes fields by position. A later revision can have different services at those positions.
     if (error.status === 409 && String(a.version) !== f.get('version')) {
       const changed = tr(
@@ -307,7 +347,8 @@ async function applicant(c: Context, store: Store) {
         ? '<a href="#app-' + mapped + '">' + message + '</a>'
         : message;
     const retain =
-      ['preview', 'import'].includes(action) && (!f.has('rows') || /^[1-9]$|^[1-4]\d$|^50$/u.test(f.get('rows') ?? ''));
+      ['preview', 'import'].includes(action) &&
+      (!f.has('rows') || /^[1-9]$|^[1-4]\d$|^50$/u.test(f.get('rows') ?? ''));
     return c.html(
       customer(
         c,
@@ -325,7 +366,13 @@ async function applicant(c: Context, store: Store) {
 }
 // Duplicate submissions on this writer can share a pending proof. Reserve the
 // check budget before awaiting the adapter without holding a database write lock.
-function prove(store: Store, pending: Map<string, Promise<boolean>>, digest: string, a: Application, action: string) {
+function prove(
+  store: Store,
+  pending: Map<string, Promise<boolean>>,
+  digest: string,
+  a: Application,
+  action: string
+) {
   const existing = pending.get(digest);
   if (existing) return existing;
   check(store.config.prove, 409);
@@ -349,8 +396,21 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
     return c.redirect(url(c, path + '?sent=' + receipt), 303);
   }
   const id = field(f, 'id'),
-    a = application(store, id),
-    row = task(store, a);
+    a = application(store, id);
+  if (action === 'confirmTransfer') {
+    exact(f, ['reference', 'movement', 'verified', 'amount']);
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    transferOrder(store, user, a);
+    try {
+      command(store, user, f).commit(() => confirmTransfer(store, user, a, f));
+      sync(store);
+      return c.redirect(url(c, path + '?transfer=' + id), 303);
+    } catch (error) {
+      if (!(error instanceof AppError) || ![409, 422].includes(error.status)) throw error;
+      return c.html(transferPage(c, store, user, a, error.status), error.status as 422);
+    }
+  }
+  const row = task(store, a);
   check(mayReview(store, user, row), 403);
   check(String(a.version) === field(f, 'version'), 409);
   if (action === 'check') exact(f, ['organization', 'product']);
@@ -432,6 +492,8 @@ export function admissionRoutes(management: Hono, admin: Hono, store: Store) {
   admin.get(path, (c) => {
     const user = account(c, store, 'admin'),
       id = c.req.query('id');
+    const transfer = c.req.query('transfer');
+    if (transfer) return c.html(transferPage(c, store, user, application(store, transfer)));
     return c.html(id ? decision(c, store, user, id) : queue(c, store, user));
   });
   const pending = new Map<string, Promise<boolean>>();

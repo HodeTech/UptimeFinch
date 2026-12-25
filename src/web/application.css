@@ -1,5 +1,17 @@
 /* Application and review share the page hierarchy and the portal’s quiet palette. */
 .live .desk main>#apply {max-width:56rem;margin:0}
+.live .checkout {max-width:44rem}
+.live .coupon-entry {display:flex;align-items:end;gap:.8rem;flex-wrap:wrap;margin:1rem 0}
+.live .coupon-entry label {flex:1 1 14rem;margin:0;min-width:0}
+.live .coupon-entry button {margin:0}
+.live .checkout-lines {margin:1.4rem 0;font-variant-numeric:tabular-nums}
+.live .checkout-lines>div {display:flex;justify-content:space-between;gap:.6rem 1rem;flex-wrap:wrap;padding:.55rem 0}
+.live .checkout-lines dd {margin:0}
+.live .checkout-lines>div:last-child {border-top:var(--rule);margin-top:.4rem;font-weight:650;font-size:1.14rem}
+@media(max-width:36rem) {
+  .live .apply-progress {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .live .apply-progress li::after {display:none}
+}
 .apply-progress {padding:0;margin:.2rem 0 1.45rem;list-style:none;display:flex;align-items:center;max-width:38rem;gap:.8rem}
 .apply-progress li {display:flex;align-items:center;gap:.55rem;color:var(--muted);font-size:.94rem;font-weight:530}
 .apply-progress li:not(:last-child) {flex:1}

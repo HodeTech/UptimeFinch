@@ -210,9 +210,12 @@ test('The applications build offers signup, accurate plan limits and connection 
   for (const [faq, pricing] of [['faq','pricing'], ['sss','fiyatlar']]) {
     const guide = readFileSync(new URL(faq+'.html',root),'utf8');
     assertMonitoring(guide);
+    assert.match(guide,/100%|%100/u);
+    assert.match(guide,/SWIFT/u);
     assert.doesNotMatch(guide,/Invite-only access|Davetle katılım|fictional test account|örnek hesap/u);
     const html = readFileSync(new URL(pricing+'.html',root),'utf8');
     for (const plan of plans) {
+      assert.match(html,/SWIFT/u);
       assert.ok(html.includes('/signup?plan='+plan.id));
       assert.ok(html.includes(plan.targets+' HTTP/HTTPS'));
       assert.ok(html.includes(plan.series+(faq==='faq'?' traffic series':' trafik serisi')));

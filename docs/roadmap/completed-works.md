@@ -4,6 +4,10 @@
 
 **Through 25 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
+## Application checkout and workforce navigation · 25 December 2026, Istanbul
+
+**Local development only.** [Checkout v1](../reference/contracts.md#application-checkout-v1) adds first-month coupons and scoped manual transfer approval before technical review. [Eleven workforce destinations and verification](../reviews/portal-experience.md#application-checkout-and-workforce-menus) · [v20 rehearsal](../runbooks/cx33-production.md#application-checkout-rehearsal). No hosted opening or bank transaction.
+
 ## Service monitoring and portals · 25 December 2026, Istanbul
 
 [Local monitoring](../evidence/service-monitoring.md), the [website, applications, team and platform workspaces](../reviews/portal-experience.md) and [review corrections](../evidence/pr-8-remediation.md) are on development. This changes neither the merged task count nor the external acceptance register.

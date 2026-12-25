@@ -7,7 +7,6 @@ import { release } from './support/release.ts';
 import { acceptOwner } from '../src/release/admissions/entry.ts';
 import { fixture, reviewers, nonce, hidden } from './support/admissions.ts';
 import { day, minute, origins, Store } from '../src/release/core.ts';
-import { portals } from '../src/release/app.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
 import type { Candidate } from '../src/release/admissions/proposal.ts';
 import { validateTerms } from '../src/release/operations/terms.ts';
@@ -291,7 +290,7 @@ test('Returned work supersedes old authority. A private placement can be retried
   assert.equal(app.get().state, 'ready');
   assert.equal(db.all('SELECT 1 FROM admission_workspace').length, 1);
   assert.equal(db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
-  assert.equal(db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+  assert.equal(db.get<{ trialEnd: number }>('SELECT trialEnd FROM platforms')!.trialEnd, start + 15 * day);
   assert.equal(db.all('SELECT 1 FROM host_claim').length, 0);
   assert.equal(db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
   assert.equal((await app.user.get(path + '/workspace?id=' + app.id)).status, 200);
@@ -388,7 +387,7 @@ for (const rotated of [false, true])
     assert.equal((await next.act(next.second, 'retry', { reservation })).status, 303);
     assert.equal(app.get().state, 'ready');
     assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
-    assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+    assert.equal(store.db.get<{ trialEnd: number }>('SELECT trialEnd FROM platforms')!.trialEnd, start + 15 * day);
     assert.equal(store.db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
     ledger.reconcile();
     validateAdmissions(store.db.raw, store.config.secret);
@@ -415,20 +414,15 @@ test('A pre-approval checkpoint cannot restart a witnessed trial under a new res
   const original = ledger.db.get('SELECT * FROM consumed');
   env.advance(minute);
   const restored = new Store(snapshot, store.config, store.clock);
-  const witness = new Continuity(restored, file);
   try {
-    assert.equal(witness.blocked('beta.example.com', 'other-lineage', 'first'), true);
-    const response = await portals(restored).admin.request(origins.admin + path, {
-      method: 'POST',
-      headers: { origin: origins.admin, cookie: second.token },
-      body: new URLSearchParams({ csrf: second.csrf, ...approve }),
-    });
-    assert.equal(response.status, 409);
+    // The prepaid period advances the independent fence at activation. A snapshot
+    // from before approval must now be rejected before it can serve any request.
+    assert.throws(() => new Continuity(restored, file), { status: 503 });
+    assert.equal(ledger.blocked('beta.example.com', 'other-lineage', 'first'), true);
     assert.equal(restored.db.get('SELECT 1 FROM admission_workspace'), undefined);
     assert.equal(restored.db.get('SELECT 1 FROM trial_history'), undefined);
-    assert.deepEqual(witness.db.all('SELECT * FROM consumed'), [original]);
+    assert.deepEqual(ledger.db.all('SELECT * FROM consumed'), [original]);
   } finally {
-    witness.db.close();
     restored.db.close();
   }
 });
@@ -526,9 +520,13 @@ test('The trial begins at private readback after five days in review, with a hal
   assert.match(await (await first.get(path + '?q=Acme')).text(), /alpha|Acme/);
   const final = await verify();
   assert.equal((await second.post(path, final)).status, 303);
-  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, Date.UTC(2027, 0, 25, 9));
+  assert.equal(
+    store.db.get<{ trialEnd: number }>('SELECT trialEnd FROM platforms')!.trialEnd,
+    Date.UTC(2027, 0, 25, 9)
+  );
+  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, Date.UTC(2027, 1, 25, 9));
   const route = path + '/workspace?id=' + app.id;
-  advance(15 * day - 1);
+  advance(46 * day - 1);
   const owner = await env.signIn('management', 'person@example.test', '', app.user.key);
   assert.equal((await owner.get(route)).status, 200);
   advance(1);

@@ -6,6 +6,30 @@ Reviewed the website, customer portal and workforce portal from `81a9c78` throug
 
 **Evidence scope · 25 December 2026.** The wide crawls, individual screenshots and manual browser rehearsals below are point-in-time local observations. The committed [release](../../scripts/check-release.ts), [customer](../../scripts/check-customer.ts) and [UI](../../scripts/check-ui.ts) suites exercise defined journeys. Their totals are reported separately in the [PR 8 record](../evidence/pr-8-remediation.md). Do not infer a rerun of the full 292-route crawl from those checks.
 
+## Application checkout and workforce menus
+
+**25 December 2026 UTC · development after `1f1279a`.** [Owner direction](owner.md#application-transfers) · [ADR-22](../decisions/22-application-transfers.md) · [Order and approval rules](../reference/contracts.md#application-checkout-v1) · [Current plan](../roadmap/current.md).
+
+Previously the handoff went from saved draft to technical review. The customer operations flow now shows plan, optional coupon, net USD amount, period, correction link and explicit confirmation on step four. A receipt tells the applicant who acts next and which reference to use. The design follows the [GOV.UK review pattern](https://design-system.service.gov.uk/patterns/check-answers/), [confirmation guidance](https://design-system.service.gov.uk/patterns/confirmation-pages/) and [WCAG 3.3.4](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html).
+
+| Workforce destination | Local change |
+| --- | --- |
+| Team access | Find access requests by platform and keep the filter while paging. |
+| Monitoring | Show pages with pending connections and explain an empty result. |
+| Applications | Separate pending and confirmed transfers, search by domain or reference and jump to independent setup review. |
+| Portfolio | Explain expiry order and link to billing within the assigned finance scope. |
+| Plans and billing | Separate review and deadline queues, link to approvals and show the funded month. |
+| Support | Switch queue status without losing the domain or case reference. |
+| Closure requests | Separate current approvals from retained receipts. Suppress expired actions. |
+| Account | Group session and passkey actions and separate custody controls. |
+| Inbox | Separate open, assigned to me and closed inquiries. |
+| Campaigns | Default to first-month discounts, explain full discounts and show campaign status. |
+| Investigations | Filter active and closed investigations while retaining pagination. |
+
+**Observed locally.** [Order tests](../../tests/release-payment.test.ts) covered prices, expiry, revocation, caps, exact credit, duplicate handling, duty changes, recovery and funded access. [Browser checks](../../scripts/check-customer.ts) covered a Turkish no-script coupon and English transfer approval. Thirteen focused Turkish screens returned 200 at loopback. Layout checks at 320, 375 and 1280 CSS px with 100% and 200% text found no horizontal overflow. The automated axe checks at 320 px reported no violations in the tested rules. These checks do not establish full accessibility conformance.
+
+**Limits.** No bank connection, real credit, provider, email, hosted opening or assistive technology user testing. The two decisions use existing hosting and a local database. Hosted load and cost impact remain unmeasured. For rollback follow the [v20 recovery procedure](../runbooks/cx33-production.md#application-checkout-rehearsal).
+
 ## Platform management · 25 December 2026
 
 **Local change record · development after `c7ebc60`.** [Platform management](../product/portal-workspaces.md#managing-a-platform-in-the-local-package) connects Portfolio, Plans and billing, Monitoring, Applications, Support, Private pages and Data transfer. Customers can now identify a platform, see their next action and return to the list. The overview keeps term history and closure separate from routine page actions. Monitoring distinguishes a registered source from evidence of health. A local file chooser fills the existing history field. The publisher still submits the preview explicitly. No new permissions, payment, delivery or publication behavior was introduced.

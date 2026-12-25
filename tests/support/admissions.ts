@@ -78,8 +78,30 @@ export async function fixture(
     assert.equal(response.status, 303);
     assert.equal((await raw(fields)).status, 303);
   };
+  const payment = async () => {
+    const html = await (await user.get(path + '?id=' + id)).text();
+    return {
+      ...data(),
+      action: 'submit',
+      digest: get().digest,
+      checkout: hidden(html, 'checkout'),
+      consent: 'yes',
+    };
+  };
   const submit = async () => {
-    const fields = { ...data(), action: 'submit', digest: get().digest };
+    if (!db.get('SELECT 1 FROM admission_order WHERE application=?', [id])) {
+      const code = 'UF-' + randomToken(24);
+      db.run("INSERT INTO promotions VALUES(?,?,?,'Test first month','percent',100,NULL,?,?,?,1,1,1,NULL,NULL)", [
+        nonce(),
+        nonce(),
+        store.hash('code', code),
+        address,
+        store.now,
+        store.now + 600000,
+      ]);
+      assert.equal((await user.post(path, { ...data(), action: 'coupon', code })).status, 303);
+    }
+    const fields = await payment();
     assert.equal((await user.post(path, fields)).status, 303);
     assert.equal((await user.post(path, fields)).status, 303);
   };
@@ -94,7 +116,7 @@ export async function fixture(
     await save(await response.text());
     await submit();
   };
-  return { user, id, wizard, fields, data, get, raw, upload, apply, save, submit };
+  return { user, id, wizard, fields, data, get, raw, upload, apply, save, submit, payment };
 }
 export async function reviewers(env: Environment, app: Awaited<ReturnType<typeof fixture>>) {
   const { store } = env;

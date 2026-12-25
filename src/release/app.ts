@@ -60,14 +60,16 @@ function operations(c: Context, user: Actor, store: Store) {
   const tr = t(c);
   const routes = portalRoutes(c, user).slice(1);
   const descriptions = {
-    '/billing': tr('Free access codes and statements', 'Ücretsiz kullanım kodları ve hesap özeti'),
+    '/billing': tr('Transfers, plans and statements', 'Havaleler, paketler ve hesap özetleri'),
     '/portfolio': tr('Dates, usage and reviewed trial changes', 'Tarihler, kullanım ve deneme değişiklikleri'),
     '/retirement': tr('Review closure and withdrawal', 'Kapanışı ve erişim sonunu inceleyin'),
     '/support': tr('Assigned customer cases and response times', 'Atanan müşteri talepleri ve yanıt süreleri'),
     '/restricted': tr('Private page and identity approvals', 'Özel sayfa ve kimlik onayları'),
     '/migration': tr('History imports and authorized exports', 'Geçmiş aktarımı ve yetkili dışa aktarımlar'),
     '/account': tr('Sessions and recovery', 'Oturumlar ve hesap kurtarma'),
-    '/applications': tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
+    '/applications': user.roles.some((r) => r === 'admin' || r === 'finance')
+      ? tr('Transfer approvals and application status', 'Havale onayları ve başvuru durumu')
+      : tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
     '/team': tr('Review role and ownership changes', 'Rol değişikliklerini ve sahiplik devirlerini inceleyin'),
     '/reviews': tr('Awaiting verification and approval', 'Doğrulama ve onay bekleyenler'),
     '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),

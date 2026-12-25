@@ -1,3 +1,4 @@
+import { views } from '../management-ui.ts';
 import type { Context } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -257,7 +258,20 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
         'No cases yet. New requests for your platforms will appear here.',
         'Henüz talep yok. Sorumlu olduğunuz platformlara gelen yeni talepler burada görünecek.'
       );
-  const queue = `<div class="case-tools">${create}${filters}</div>${items || '<p class="empty-panel">' + empty + '</p>'}${next}`;
+  const queueUrl = (state: string) =>
+    '/support?' + new URLSearchParams({ domain: f.domain, reference: f.reference, state });
+  const quick = staff
+    ? views(c, tr('Case queues', 'Talep kuyrukları'), [
+        [queueUrl(''), tr('All cases', 'Tüm talepler'), !f.state],
+        [queueUrl('open'), labels.open, f.state === 'open'],
+        [queueUrl('assigned'), labels.assigned, f.state === 'assigned'],
+        [queueUrl('overdue'), labels.overdue, f.state === 'overdue'],
+        [queueUrl('escalated'), tr('Escalated', 'İletildi'), f.state === 'escalated'],
+      ])
+    : '';
+  const queue =
+    quick +
+    `<div class="case-tools">${create}${filters}</div>${items || '<p class="empty-panel">' + empty + '</p>'}${next}`;
   return draft || (!staff && domains.some((d) => d.domain === c.req.query('for'))) ? editor + queue : queue + editor;
 }
 function exportOffset(c: Context, r: Ticket) {

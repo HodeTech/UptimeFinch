@@ -32,7 +32,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   if (user.monitored && (customer ? user.scope || user.operations : user.roles.includes('review')))
     routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
   if (user.operations) {
-    if (customer || user.roles.some((duty) => duty === 'sales' || duty === 'review'))
+    if (customer || user.roles.some((duty) => ['sales', 'review', 'finance', 'admin'].includes(duty)))
       routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
     if (customer || user.roles.includes('review'))
       routes.push({ path: '/team', label: customer ? tr('Team access', 'Ekip erişimi') : tr('Access reviews', 'Erişim onayları') });

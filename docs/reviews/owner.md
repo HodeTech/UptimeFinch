@@ -102,6 +102,10 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 
 **23 December 2026 · Cemil ILIK.** Implement [Phase 05](../roadmap/phase05-billing-and-commercial-operations.md) on `development` without taking payment or connecting a payment provider. HodeTech products including Relavium and LearnStack can enter a private coupon for free service. [ADR-19](../decisions/19-zero-charge-agreements.md) records the local implementation boundary. The owner merged [PR 7](../evidence/phase05-commerce.md#merge-and-verification) on 23 December 2026. Live grants, rollout and email delivery remain separate.
 
+## Application transfers
+
+**25 December 2026, Istanbul · Cemil ILIK.** Keep new applications available with a coupon field at checkout. Show the selected package price and take the application at its agreed total. Offer bank transfer or SWIFT only. A positive balance waits for confirmation by finance or admin. A full discount bypasses that confirmation. Keep a later card integration possible. Review each workforce menu. [ADR-22](../decisions/22-application-transfers.md) records the implementation choices. The [earlier Phase 05 decision](#phase-05-without-payment) describes the merged baseline. This change authorizes local engineering and synthetic verification. Hosted opening, sending mail and moving funds remain separate decisions.
+
 ## Shared CX33 preparation
 
 **24 December 2026, Istanbul · Cemil ILIK.** Prepare the website, all portals and continuity tooling on development for the existing shared CX33 at zero incremental spend. Exclude demo and test data from production. [ADR-20](../decisions/20-shared-cx33-preparation.md) records the delegated engineering choices. Preserve the existing pilot, email hold and no-payment scope. This request prepares a candidate. Host access, provisioning, public activation, live observations, real data and commercial acceptance require separate authority.

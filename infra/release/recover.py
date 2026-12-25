@@ -76,6 +76,8 @@ def quarantine(db):
         db.execute("DELETE FROM promotion_hold")
         db.execute("UPDATE sponsor_offer SET revoked=unixepoch()*1000 WHERE revoked IS NULL "
                    "AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=20").fetchone():
+        db.execute("DELETE FROM admission_discount")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
@@ -122,6 +124,7 @@ def approve(db, digest):
              "support_assignment WHERE ended IS NULL", "support_link WHERE consumed IS NULL",
              "migration_export WHERE revoked=0 AND redeemed IS NULL",
              "migration_batch WHERE state='staged' OR body IS NOT NULL"),
+        20: ("admission_discount",),
     }
     version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
     for since, tables in checks.items():

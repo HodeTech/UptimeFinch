@@ -36,14 +36,15 @@ const details = (t, {shared,signup}) => [
   [
     t('How do we start?', 'Nasıl başlarız?'),
     t(
-      shared ? 'Applications are paused. Check access and support for availability.' : signup ? 'Choose a plan and verify your work email, set up your authenticator and submit your application.' : 'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
-      shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : signup ? 'Paketinizi seçin, iş e-postanızı doğrulayın, doğrulayıcıyı kurun ve başvurun.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
+      shared ? 'Applications are paused. Check access and support for availability.' : signup ? 'Choose a plan and verify your work email, set up your authenticator and enter your coupon at payment. A 100% discount skips transfer approval. Otherwise use your reference for bank transfer or SWIFT. Setup review follows confirmation.' : 'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
+      shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : signup ? 'Paketinizi seçin, iş e-postanızı doğrulayın, doğrulayıcıyı kurun ve varsa kuponunuzu ödeme adımında girin. %100 indirimde havale onayı gerekmez. Kalan tutar varsa havale açıklamanızla havale veya SWIFT yapın. Onaydan sonra kurulum incelemesi başlar.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
     ),
   ],
   [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t,signup,shared)],
   [
     t('What is outside the pilot?', 'Pilot kapsamı dışında neler var?'),
-    t(
+    signup ? t('Payments are by bank transfer or SWIFT only. Cards, subscriber email and independent failover are unavailable.',
+      'Ödeme yalnızca havale veya SWIFT ile yapılır. Kartla ödeme, abone e-postası ve bağımsız yedek yayına geçiş kapalıdır.') : t(
       'Subscriber email, independent failover and payment collection are paused.',
       'Abone e-postaları, bağımsız yedek yayına geçiş ve ödeme tahsilatı şu anda kapalı.'
     ),
@@ -117,11 +118,12 @@ function pricing(t, urls) {
     const badge = id === 'team' ? `<small>${t('For teams','Ekipler için')}</small>` : '';
     return `<article class="tier tier-${id}" id="${id}" data-plan-name="${name}"><h2>${name}${badge}</h2><p>${audience(t)[id]}</p>
     <div class="amount"><span>$${price}${startingAt ? '+' : ''}</span> ${t('/ month', '/ ay')}</div>
-    <ul>${list}</ul>${urls.shared ? `<a class="button outline" href="#compare">${t('Compare', 'Karşılaştır')} · ${name}</a>` : `<a href="${urls.signup ? urls.signup(id) : urls.invite(id)}" class="button outline">${urls.signup ? t('Apply for a trial', 'Denemeye başvur') : t('Request an invite', 'Davet iste')} · ${name}</a>
+    <ul>${list}</ul>${urls.shared ? `<a class="button outline" href="#compare">${t('Compare', 'Karşılaştır')} · ${name}</a>` : `<a href="${urls.signup ? urls.signup(id) : urls.invite(id)}" class="button outline">${urls.signup ? t('Start application', 'Başvuruyu başlat') : t('Request an invite', 'Davet iste')} · ${name}</a>
     <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a>`}</article>`;
   });
   const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a>${urls.shared ? '' : `<a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a>`}</div>`;
-  const lead = urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`${urls.signup ? "Trial application." : "Invite-only access."} Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`${urls.signup ? "Deneme başvurusu." : "Davetle katılım."} Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
+  const lead = urls.signup ? t('Apply your coupon at payment. Pay the first month by bank transfer or SWIFT before setup review. A 100% discount skips payment approval. Prices in USD per platform, before tax.',
+    'Kuponunuzu ödeme adımında girin. İlk ay için havale veya SWIFT onaylandıktan sonra kurulum incelenir. %100 indirimde ödeme onayı gerekmez. Fiyatlar platform başına USD cinsindendir, vergiler hariçtir.') : urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`${urls.signup ? "Trial application." : "Invite-only access."} Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`${urls.signup ? "Deneme başvurusu." : "Davetle katılım."} Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
     <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared))}</div>
     ${closing(t, urls, false)}</main>`;

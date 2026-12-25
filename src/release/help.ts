@@ -46,8 +46,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
     '/applications',
     tr('Apply and correct a draft', 'Başvuru ve taslağı düzeltme'),
     tr(
-      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Review the service names, save the draft, then submit it for review. Keep the reference number.',
-      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Hizmet adlarını kontrol edip taslağı kaydedin ve incelemeye gönderin. Başvuru numaranızı saklayın.'
+      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Save and continue to payment. Apply your coupon here. A 100% discount skips payment approval. Otherwise use the exact amount and transfer reference for bank transfer or SWIFT.',
+      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Kaydet ve ödemeye geç ile kuponunuzu uygulayın. %100 indirimde ödeme onayı gerekmez. Kalan tutar varsa gösterilen tutar ve açıklamayla havale veya SWIFT yapın.'
     ),
     tr(
       'For a returned application, read the reason in Applications, correct the draft and resubmit. A private workspace still needs a separate public opening.',
@@ -102,8 +102,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/billing',
       tr('Plan and deadlines', 'Paket ve süreler'),
       tr(
-        'Open Portfolio for pages, usage and Term details and changes. In Plans and billing, Scale owners can review a coupon even before publication. Check the new end date before confirming.',
-        'Portföyde platformu seçin. Durum sayfalarını, kullanımı ve süre ayrıntılarını burada bulabilirsiniz. Scale platform sahipleri yayından önce de Paket ve faturalama bölümünde kuponu inceleyebilir. Onaylamadan önce yeni bitiş tarihini kontrol edin.'
+        'Open Portfolio for pages, usage and Term details and changes. Enter first-month discounts when applying. Scale owners can redeem a separate free access code in Plans and billing before publication. Check the new end date before confirming.',
+        'Portföyde platformu seçin. Durum sayfalarını, kullanımı ve süre ayrıntılarını burada bulabilirsiniz. İlk ay indirimini başvuru sırasında girin. Scale platform sahipleri ayrıca özel kullanım kodunu yayından önce Paket ve faturalama bölümünde kullanabilir. Onaylamadan önce yeni bitiş tarihini kontrol edin.'
       ),
       tr(
         'If a date looks wrong, keep the reference and contact support. Expiry alone does not close the platform.',
