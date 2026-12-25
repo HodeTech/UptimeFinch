@@ -20,6 +20,7 @@ import { validateLocales } from './branding/locale-data.ts';
 import { validateDutyRoster, validateMonitoringSettings } from './monitoring/config.ts';
 import { validateArchive } from './reader-data/archive.ts';
 import { validateCases } from './monitoring/cases.ts';
+import { validateRequestStore } from './monitoring/requests.ts';
 import { validateSources } from './monitoring/sources.ts';
 import { validateIntake } from './monitoring/intake.ts';
 import { validateEvaluation } from './monitoring/evaluate.ts';
@@ -43,11 +44,17 @@ const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 1
   mailKey: string;
 };
 productionSettings(config);
-if (config.monitoring)
-  validateMonitoringSettings(
-    config,
-    parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[]
-  );
+if (config.profile === 'shared-cx33') {
+  const approved = parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10);
+  check(Array.isArray(approved) && approved.length === 0);
+}
+const restorePolicy = config.monitoring
+  ? {
+      monitoring: config.monitoring,
+      hosts: parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[],
+    }
+  : undefined;
+if (restorePolicy) validateMonitoringSettings(config, restorePolicy.hosts);
 const key = new Store(':memory:', config);
 function companion(name: string, schema: typeof ledgerSchema, inspect: (copy: DatabaseSync) => void) {
   const path = dir + '/' + name + '.sqlite';
@@ -118,6 +125,7 @@ try {
   } finally {
     if (prefix) reference.close();
   }
+  if (revision >= 19) validateRequestStore(db);
   if (revision >= 15) validateCommerce(db);
   if (revision >= 16) {
     validateBook(db, revision === 16);
@@ -137,7 +145,7 @@ try {
     validateTerms(db);
   }
   validateDutyRoster(db, config);
-  validateSources(db, config.secret);
+  validateSources(db, config.secret, restorePolicy);
   validateIntake(db);
   validateEvaluation(db);
   validateCases(db);
@@ -147,7 +155,9 @@ try {
   validateEditorial(db);
   validateCalendar(db);
   validateLocales(db);
-  check(db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', 'release')));
+  check(
+    db.prepare('SELECT 1 FROM authority WHERE id=1 AND stamp=?').get(key.hash('store', config.profile ?? 'release'))
+  );
   check(
     db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get()

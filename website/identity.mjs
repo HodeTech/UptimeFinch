@@ -37,7 +37,7 @@ export function identity(t) {
     <section class="specimen">
       <h2>${t('Type and tone','Tipografi ve üslup')}</h2>
       <p>${t('Newsreader carries the headlines. DM Sans keeps service names, times and actions easy to scan. Set public updates in plain, specific language.', 'Başlıklarda Newsreader, hizmet adlarında, saatlerde ve eylemlerde DM Sans kullanın. Durumu somut örneklerle, herkesin anlayabileceği bir dille anlatın.')}</p>
-      <blockquote>${t('File uploads are <em>slower than usual.</em>', 'Dosya yükleme <em>yavaşladı.</em>')}<span>${t('You can still open existing files. Next update by 10:40 UTC.', 'Mevcut dosyalarınızı açabilirsiniz. Sonraki duyuru en geç 10:40 UTC’de.')}</span></blockquote>
+      <blockquote>${t('Start with <em>the impact.</em>', '<em>Etkiden</em> başlayın.')}<span>${t('Explain what still works and when readers can expect another update.', 'Nelerin çalışmaya devam ettiğini ve bir sonraki duyuruyu ne zaman yayımlayacağınızı belirtin.')}</span></blockquote>
       <a href="assets/fonts/newsreader-license.txt">Newsreader · OFL</a><a href="assets/fonts/dm-sans-license.txt">DM Sans · OFL</a>
     </section>
     <section>

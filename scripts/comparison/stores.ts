@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants, statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { accessSync, constants, statSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Miniflare } from 'miniflare';
@@ -25,6 +27,50 @@ export interface Stores {
   migrate: (name: Name, statements: string[]) => Promise<void>;
   isolation: () => Promise<void>;
   close: () => Promise<void>;
+}
+
+// Same protocol and logical scopes as the emulator. One local writer per SQLite file.
+export function sqlite(): Stores {
+  const root = mkdtempSync(tmpdir() + '/uf-comparison-');
+  const open = new Map<Name, DatabaseSync>();
+  const db =
+    (name: Name): Batch =>
+    async (statements) => {
+      let connection = open.get(name);
+      if (!connection) {
+        connection = new DatabaseSync(root + '/' + name + '.sqlite');
+        open.set(name, connection);
+        connection.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON');
+      }
+      const writer = connection;
+      writer.exec('BEGIN IMMEDIATE');
+      try {
+        const result = statements.map(([query, ...args]) =>
+          writer
+            .prepare(query)
+            .all(...args)
+            .map((row) => ({ ...row }))
+        );
+        writer.exec('COMMIT');
+        return result;
+      } catch (error) {
+        writer.exec('ROLLBACK');
+        throw error;
+      }
+    };
+  return {
+    db: (name) => scoped(name, db(name)),
+    migrate: async (name, sql) => {
+      await db(name)(sql.map((s) => [s]));
+    },
+    isolation: async () => {
+      assert.deepEqual(await db('north')([['SELECT * FROM editions WHERE tenant = ?', 'south']]), [[]]);
+    },
+    close: async () => {
+      for (const connection of open.values()) connection.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
 }
 
 export function edge(): Stores {

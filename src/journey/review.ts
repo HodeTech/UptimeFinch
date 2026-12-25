@@ -1,3 +1,4 @@
+import { localExtensions } from '../db/local-extensions.ts';
 import { Hono, type Context } from 'hono';
 import { PLANS } from '../services/commercial.ts';
 import { PLATFORM_SCOPE } from '../platform-runtime.ts';
@@ -94,13 +95,7 @@ export class Desk {
     readonly channel: ReturnType<typeof reviewChannel>
   ) {
     this.db = access.stores.registry;
-    this.db
-      .exec(`CREATE TABLE IF NOT EXISTS capabilities(subject TEXT,role TEXT,expires INTEGER,PRIMARY KEY(subject,role));
-      CREATE TABLE IF NOT EXISTS inbox(id TEXT,version INTEGER,digest TEXT,at INTEGER,assigned TEXT,reviewed INTEGER,
-        proof TEXT,grant_id TEXT,approved TEXT,closed INTEGER,PRIMARY KEY(id,version));
-      CREATE TABLE IF NOT EXISTS seat_reviews(request TEXT PRIMARY KEY,actor TEXT,grant_id TEXT,expires INTEGER);
-      CREATE TABLE IF NOT EXISTS task_search(id TEXT,version INTEGER,keywords TEXT,PRIMARY KEY(id,version));
-      CREATE INDEX IF NOT EXISTS oldest ON inbox(closed,at,id);`);
+    this.db.exec(localExtensions.capabilities);
     if (!this.db.get("SELECT 1 FROM pragma_table_info('inbox') WHERE name='claimed'"))
       this.db.exec('ALTER TABLE inbox ADD COLUMN claimed INTEGER');
   }

@@ -1,3 +1,6 @@
+import { poolUsage, reservedUsage } from '../monitoring/capacity.ts';
+import { carryRequests, preference } from '../monitoring/requests.ts';
+import type { Candidate } from '../admissions/proposal.ts';
 import type { Context, Hono } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -37,6 +40,7 @@ interface Ready {
   plan: Plan;
   until: number;
   pool: string;
+  organization: string;
 }
 
 function ready(store: Store, owner: string, id: string) {
@@ -72,6 +76,10 @@ function bind(store: Store, item: Ready, user: Actor) {
   check(settings.plan === item.plan && host.endsWith('.' + domain), 409);
   checkProbeHost(store, id, host);
   checkCapacity(store, domain);
+  const live = poolUsage(store, item.pool, store.now);
+  const reserved = reservedUsage(store, item.organization, item.pool);
+  const cap = PLANS[item.plan];
+  check(live.checks + reserved.checks <= cap.checks && live.series + reserved.series <= cap.series, 409);
   check(!db.get('SELECT 1 FROM pages WHERE id=? OR host=?', [id, host]), 409);
   const now = store.now;
   db.run(
@@ -93,6 +101,28 @@ function bind(store: Store, item: Ready, user: Actor) {
     VALUES(?,?,1,1,?,?)`,
     [id, binding, JSON.stringify(mapped), now]
   );
+  const record = db.get<{ candidate: string; version: number; owner: string }>(
+    'SELECT a.candidate,a.version,a.owner FROM admission_application a JOIN admission_workspace w ON w.application=a.id AND w.digest=a.digest WHERE w.id=?',
+    [id]
+  );
+  check(record, 409);
+  const candidate = JSON.parse(record.candidate) as Candidate;
+  // Use the reviewed label-to-key mapping once. A new host claim starts empty.
+  const pending = [...(candidate.requests ?? [])];
+  for (const { key, source } of components) {
+    if (source.kind === 'manual') continue;
+    const policy = store.config.monitoring?.targets.find(
+      (x) =>
+        x.page === id &&
+        x.binding === record.version &&
+        x.key === key &&
+        x.source.targetRevision === source.targetRevision
+    );
+    if (source.kind === 'probe')
+      check(policy && policy.expires > now && policy.source.kind === 'probe' && policy.source.url === source.url, 409);
+    pending.push({ key, preference: preference(source, policy?.marker ?? '') });
+  }
+  if (record.owner === user.id) carryRequests(store, id, user.id, pending);
   applyPageRoles(store, domain, id);
   store.event(user.id, 'public_opening', id);
 }
@@ -231,7 +261,8 @@ export function openingRoutes(management: Hono, store: Store) {
         ? `<p>TXT · ${esc(recordName(item.domain))} · <code>${esc(item.proof)}</code></p>`
         : '';
     const action = isOpen
-      ? link(c, '/page?id=' + item.id, tr('Manage page', 'Sayfayı yönet'), true)
+      ? link(c, '/page?id=' + item.id, tr('Manage page', 'Sayfayı yönet'), true) +
+        link(c, '/sources?id=' + item.id, tr('Monitoring connections', 'İzleme bağlantıları'))
       : staff && host && term
         ? form(
             c,
@@ -285,7 +316,7 @@ export function openingRoutes(management: Hono, store: Store) {
           action +
           '</section><div class="row">' +
           link(c, '/applications/workspace?id=' + item.id, tr('Review private preview', 'Özel önizlemeyi incele')) +
-          link(c, '/team?domain=' + item.domain, tr('Team duties', 'Ekip görevleri')) +
+          link(c, '/team?domain=' + item.domain + '&view=duties', tr('Team duties', 'Ekip görevleri')) +
           link(c, '/account', tr('Verify account', 'Hesabı doğrula')) +
           '</div>',
         user

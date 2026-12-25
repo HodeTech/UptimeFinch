@@ -168,6 +168,11 @@ test('Shared palette uses independent host references and excludes Scale overrid
   assert.equal(read('b').title, 'Example');
   assert.deepEqual(read('b').services, ['Web', 'API']);
   assert.equal(read('c').color, 'forest');
+  const inherit = { ...(await fields('b')), mode: 'inherit', hide: 'on' };
+  assert.equal((await upload(inherit)).status, 303);
+  const conflict = await upload({ ...inherit, color: 'plum' });
+  assert.equal(conflict.status, 422);
+  assert.match(await conflict.text(), /Select a page theme/u);
   const undo = await review(await owner.post('/brand', { id: 'p', action: 'undoShared', base: await base() }));
   assert.equal((await undo.apply()).status, 303);
   flush();

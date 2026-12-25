@@ -1,3 +1,4 @@
+import { cleared, monthEnd, order } from './payment.ts';
 import { reminders } from '../operations/deadlines.ts';
 import { trialDays, PLANS } from '../../domain/plans.ts';
 import { isContractId } from '../../domain/contracts.ts';
@@ -5,6 +6,8 @@ import { randomToken } from '../../lib/crypto.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { accountActive, currentSession, freshActor } from '../accounts/sessions.ts';
 import { check, clean, day, minute, type Store, type Actor } from '../core.ts';
+import { poolUsage, requested, reservedUsage } from '../monitoring/capacity.ts';
+import { PROBE_MAX_DURATION_MS } from '../../domain/m1/slot.ts';
 import { policyFor } from '../monitoring/sources-policy.ts';
 import { registerPool } from '../operations/terms.ts';
 import { application, notify, type Application } from './entry.ts';
@@ -41,10 +44,24 @@ export function sync(store: Store) {
   store.db.run(`UPDATE admission_task AS t SET state=CASE WHEN EXISTS(
  SELECT 1 FROM admission_application a JOIN admission_submission s ON s.application=a.id AND s.version=a.version
  WHERE a.id=t.application AND a.version=t.version AND a.state='submitted' AND s.digest=a.digest) THEN 'open' ELSE 'replaced' END
- WHERE rowid IN (SELECT rowid FROM admission_task WHERE state='queued' ORDER BY submitted,application LIMIT 25)`);
+ WHERE rowid IN (SELECT rowid FROM admission_task WHERE state='queued'
+ AND EXISTS (SELECT 1 FROM admission_cleared c WHERE c.application=admission_task.application AND c.version=admission_task.version) ORDER BY submitted,application LIMIT 25)`);
 }
 export function mayReview(store: Store, user: Actor, row: Task) {
-  if (user.portal !== 'admin' || !user.roles.includes('review')) return false;
+  if (
+    user.portal !== 'admin' ||
+    !user.roles.includes('review') ||
+    row.state === 'queued' ||
+    row.state === 'replaced'
+  )
+    return false;
+  if (
+    !store.db.get('SELECT 1 FROM admission_cleared WHERE application=? AND version=?', [
+      row.application,
+      row.version,
+    ])
+  )
+    return false;
   if (row.state === 'ready' || row.state === 'closed') return user.id === row.reviewer || user.id === row.approver;
   if (row.state === 'preparing' && user.id !== row.approver && user.id !== row.reviewer)
     return row.approved + 5 * minute <= store.now;
@@ -90,7 +107,7 @@ function evidenceInput(store: Store, a: Application, d: Candidate) {
         result &&
           hits?.length === 1 &&
           result.marker === policy.marker &&
-          result.durationMs <= 5000 &&
+          result.durationMs <= PROBE_MAX_DURATION_MS &&
           result.durationMs >= 0 &&
           result.bytes >= 0 &&
           result.bytes <= 65536,
@@ -145,17 +162,19 @@ function capacity(store: Store, a: Application, d: Candidate, organization: stri
       );
     }
   }
-  const components = [d, ...others.map((x) => JSON.parse(x.candidate) as Candidate)].flatMap(
-    (x) => x.manifest.components
-  );
+  const pool = 'org/' + store.hash('organization', organization);
+  const live = poolUsage(store, pool, store.now);
+  const reserved = reservedUsage(store, organization, pool, a.id);
+  const wanted = requested(d);
   check(
-    components.filter((x) => x.source.kind === 'probe').length <= cap.checks &&
-      components.filter((x) => x.source.kind === 'traffic').length <= cap.series,
+    live.checks + reserved.checks + wanted.checks <= cap.checks &&
+      live.series + reserved.series + wanted.series <= cap.series,
     409
   );
 }
 function evidence(store: Store, a: Application, organization: string, product: string, checked: number) {
   check(a.state === 'submitted' || a.state === 'preparing', 409);
+  check(cleared(store, a), 409);
   check(isContractId(organization) && isContractId(product));
   check(accountActive(store, a.owner) && !staffDomain(store, a.owner), 403);
   const d = recheck(store, a);
@@ -405,6 +424,11 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     db.run('INSERT INTO trial_history VALUES(?,?,?)', [r.lineage, a.domain, ready]);
     db.run('INSERT INTO platforms VALUES(?,?,?,?,?)', [a.domain, a.owner, a.plan, end, end]);
     registerPool(store, a.domain, r.organization);
+    if (order(store, a.id)) {
+      const deadline = monthEnd(end);
+      db.run('INSERT INTO admission_period VALUES(?,?,?,?)', [a.domain, a.id, end, deadline]);
+      db.run('UPDATE platforms SET until=? WHERE domain=?', [deadline, a.domain]);
+    }
     db.run('INSERT INTO admission_workspace VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', [
       a.id,
       a.id,

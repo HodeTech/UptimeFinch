@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { monthlyPlanningCost } from '../src/services/release.ts';
-import { edge, postgres } from './comparison/stores.ts';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { sqlite, edge, postgres } from './comparison/stores.ts';
 import { activationCases, initialize, publish, recovery } from './comparison/workload.ts';
 
 const revision = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -12,7 +14,7 @@ const sample = (values: number[]) => {
   return { count: ordered.length, p50: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99) };
 };
 const results = [];
-for (const candidate of [edge, postgres]) {
+for (const candidate of [sqlite, edge, postgres]) {
   const stores = await candidate();
   try {
     await initialize(stores);
@@ -55,6 +57,8 @@ console.log(
     {
       revision,
       dirty,
+      workloadSha256: createHash('sha256').update(readFileSync('scripts/comparison/workload.ts')).digest('hex'),
+      observations: { perMinute: 6 * 2 + 10, perDay: 22 * 1440, perThirtyDays: 22 * 1440 * 30 },
       scope: 'local synthetic database calls including client overhead',
       costModel: monthlyPlanningCost({
         pages: 2,

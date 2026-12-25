@@ -16,7 +16,8 @@ target = staff.with_name("production.json")
 staff.write_text(json.dumps([{
     "identity": "operator", "certificate": "a"*64,
     "email": "operator@example.test", "name": "Operator",
-    "roles": ["review", "support", "integrations", "sales", "operations"]
+    "roles": ["admin", "review", "support", "integrations", "sales", "operations", "terms", "custody"],
+    "monitorDomains": ["example.org"], "supportDomains": ["example.org"], "reviewDomains": ["example.org"]
 }, {"identity": "peer", "certificate": "b"*64, "email": "reviewer@example.test", "name": "Reviewer", "roles": ["review"]}]))
 staff.chmod(0o644)
 with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value="re_" + secrets.token_urlsafe(32)):
@@ -48,6 +49,11 @@ with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", retu
         else:
             raise AssertionError("Single reviewer accepted")
     staff.write_text(original)
+    with patch("sys.argv", ["/fixture/provision.py", "--shared"]), patch("getpass.getpass", side_effect=AssertionError):
+        runpy.run_path("/fixture/provision.py")
+        config = json.loads(target.read_text())
+        assert config["profile"] == "shared-cx33" and config["operations"] and "mailKey" not in config
+        target.rename(target.with_name("shared.json"))
     runpy.run_path("/fixture/provision.py")
     assert target.stat().st_mode & 0o777 == 0o600
     assert len(json.loads(target.read_text())["staff"][0]["factor"]) == 32
@@ -124,6 +130,93 @@ chown 1201:1301 /var/lib/uf-journal
 chmod 0750 /var/lib/uf-journal
 reject_directory
 chmod 0700 /var/lib/uf-journal
+if [[ ${1:-} == shared ]]; then
+  # Mixed profiles must fail before pinning a package at this revision.
+  if send; then exit 1; fi
+  [[ ! -e /opt/uptimefinch/releases/$sha && ! -e /tmp/services ]]
+  mv /etc/uptimefinch/{shared,production}.json
+  install -d -m 0700 -o 1201 -g 1301 /var/lib/uf-customer-ledger
+  if send; then exit 1; fi
+  touch "$control/initialize-customer-ledger"
+  mkdir /var/lib/uf-public
+  touch /var/lib/uf-public/unrelated
+  if send; then exit 1; fi
+  [[ ! -e /tmp/services && -f /var/lib/uf-public/unrelated ]]
+  rm /var/lib/uf-public/unrelated
+  install -d -m 0700 -o 1201 -g 1301 /var/lib/uf-writer
+  touch /tmp/fail
+  if send; then exit 1; fi
+  [[ -f $control/hold && -e /tmp/services && ! -L /opt/uptimefinch/current ]]
+  rm -f /tmp/fail
+  mkdir /var/backups/uptimefinch
+  install -o 1201 -g 1301 -m 0600 /recovery/platform.sqlite /var/lib/uf-writer/
+  if send; then exit 1; fi
+  printf '%s %s\n' "$sha" "$digest" > /tmp/retry
+  chmod 600 /tmp/retry
+  ln -s /tmp/retry "$control/reconciled-init"
+  install -o 1201 -g 1301 -m 0600 /recovery/restricted.sqlite /var/lib/uf-writer/
+  install -o 1201 -g 1301 -m 0600 /recovery/continuity.sqlite /var/lib/uf-customer-ledger/
+  # Use the real anchored snapshot path under the writer UID. Neither
+  # companion may be omitted, even on an otherwise empty shared installation.
+  install -d -m 0700 -o 1201 -g 1301 /tmp/anchored /tmp/incomplete
+  (cd /tmp/anchored && setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I /fixture/snapshot.py)
+  for db in platform continuity restricted; do [[ -s /tmp/anchored/$db.sqlite ]]; done
+  mv /var/lib/uf-writer/restricted.sqlite /tmp/isolated
+  if (cd /tmp/incomplete && setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
+  [[ ! -e /tmp/incomplete/platform.sqlite ]]
+  mv /tmp/isolated /var/lib/uf-writer/restricted.sqlite
+  echo state >/var/lib/uf-journal/revocations.sqlite
+  if send; then exit 1; fi
+  mv -Tf /tmp/retry "$control/reconciled-init"
+  touch /var/lib/uf-public/stale
+  if send; then exit 1; fi
+  rm /var/lib/uf-public/stale
+  mv /var/lib/uf-writer/platform.sqlite /tmp/quarantine
+  ln -s /tmp/quarantine /var/lib/uf-writer/platform.sqlite
+  if send; then exit 1; fi
+  mv -Tf /tmp/quarantine /var/lib/uf-writer/platform.sqlite
+  grep -qxF 'import /etc/uptimefinch/sites/approved.caddy' /fixture/uptimefinch.caddy
+  send
+  [[ -f $control/hold && -s $control/deploying && -f /opt/uptimefinch/current/PROFILE ]]
+  mv /var/lib/uf-journal/revocations.sqlite /tmp/journal
+  rm "$control/hold"
+  if confirm; then exit 1; fi
+  [[ -f $control/hold && -s $control/deploying && ! -e $control/enrolled ]]
+  mv /tmp/journal /var/lib/uf-journal/revocations.sqlite
+  rm "$control/hold"
+  confirm
+  [[ -f $control/hold && -f $control/enrolled && ! -e $control/initialize-customer-ledger ]]
+  [[ ! -e $control/reconciled-init ]]
+  mkdir -p /var/lib/uf-backup /tmp/export
+  receipt=$control/verified-checkpoint
+  now=$(date +%s)
+  touch -d "@$now" /var/lib/uf-backup/last-success
+  expect_metric() {
+    local expected=$1
+    TEXTFILE_DIRECTORY=/tmp/export bash /fixture/metrics.sh 2>/dev/null
+    grep -qxF "uptimefinch_verified_checkpoint_seconds $expected" /tmp/export/uptimefinch.prom
+  }
+  expect_metric 0
+  printf '%s %s\n' "$sha" "$now" >/tmp/receipt
+  chmod 600 /tmp/receipt
+  ln -s /tmp/receipt "$receipt"
+  expect_metric 0
+  mv -Tf /tmp/receipt "$receipt"
+  expect_metric "$now"
+  echo "$sha $((now-3700))" > "$receipt"
+  expect_metric "$((now-3700))"
+  echo "$sha $((now+3700))" > "$receipt"
+  expect_metric 0
+  echo "wrong $now" > "$receipt"
+  expect_metric 0
+  echo 'Held profile, reconciled startup and checkpoint metrics passed.'
+  exit 0
+fi
+mv /etc/uptimefinch/{production,pilot}.json
+mv /etc/uptimefinch/{shared,production}.json
+if send; then exit 1; fi
+[[ ! -e /opt/uptimefinch/releases/$sha && ! -e /tmp/services ]]
+mv /etc/uptimefinch/{pilot,production}.json
 touch /tmp/fail
 if send; then echo 'First failure accepted' >&2; exit 1; fi
 [[ -f $control/hold && -f $control/initialize && ! -e $control/enrolled && ! -L /opt/uptimefinch/current ]]
@@ -139,10 +232,14 @@ touch /var/lib/uf-writer/platform.sqlite
 mkdir -m 0700 /tmp/invalid
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
 [[ ! -e /tmp/invalid/platform.sqlite && ! -e /tmp/invalid/.partial.sqlite ]]
-cp /recovery/quarantined /var/lib/uf-writer/platform.sqlite
+install -m 0600 /recovery/quarantined /var/lib/uf-writer/platform.sqlite
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
-cp /recovery/database /var/lib/uf-writer/platform.sqlite
+install -m 0644 /recovery/database /var/lib/uf-writer/platform.sqlite
+if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
+chmod 0600 /var/lib/uf-writer/platform.sqlite
+rm "$control/hold"
 confirm
+[[ -f $control/hold ]]
 [[ -e $control/enrolled && ! -e $control/initialize && ! -e $control/deploying ]]
 # A pre-existing database still requires a durable hold on first activation.
 rm /opt/uptimefinch/current "$control/hold"

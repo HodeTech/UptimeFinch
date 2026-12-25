@@ -721,7 +721,7 @@ test('the independent reader negotiates locales, isolates JSON capacity, and ret
   assert.equal(((await unknown.json()) as { error: string }).error, 'missing');
   const fallback = await app.request(origin + '/?lang=tr');
   assert.equal(fallback.status, 503);
-  assert.match(await fallback.text(), /href="https:\/\/uptimefinch.com\/tr.html"/u);
+  assert.match(await fallback.text(), /href="https:\/\/uptimefinch.com\/iletisim.html"/u);
   writeFileSync(join(dir, s.host + '.json'), JSON.stringify(s));
   const tr = await app.request(origin + '/', { headers });
   assert.equal(tr.headers.get('Content-Language'), 'tr');

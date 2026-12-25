@@ -1,3 +1,4 @@
+import { destinationRow, views } from '../management-ui.ts';
 import { limitMonitoring } from './monitoring-limit.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Context, Hono } from 'hono';
@@ -378,23 +379,28 @@ function list(c: Context, store: Store, domains: string) {
     text = labels(c);
   const before = Number(c.req.query('before') ?? Number.MAX_SAFE_INTEGER);
   check(Number.isSafeInteger(before) && before > 0);
+  const queue = c.req.query('queue') ?? 'all';
+  check(['all', 'active', 'closed'].includes(queue));
+  const filter = { active: ' AND i.closed IS NULL', closed: ' AND i.closed IS NOT NULL' }[queue] ?? '';
+  const beforeQuery = c.req.query('before') ? '&before=' + before : '';
+  const suffix = queue === 'all' ? '' : '&queue=' + queue;
   const rows = store.db.all<Detail>(
-    caseQuery + ' AND p.domain IN (SELECT value FROM json_each(?)) AND i.id<? ORDER BY i.id DESC LIMIT 21',
+    caseQuery +
+      ' AND p.domain IN (SELECT value FROM json_each(?)) AND i.id<?' +
+      filter +
+      ' ORDER BY i.id DESC LIMIT 21',
     [domains, before]
   );
   const items = rows
     .slice(0, 20)
-    .map(
-      (r) =>
-        '<li>' +
-        link(c, '/cases?id=' + r.id, '#' + r.id + ' · ' + r.label + ' · ' + text[r.symptom]) +
-        '<p>' +
-        esc(r.host) +
-        ' · ' +
-        text[r.state] +
-        ' · ' +
-        utc(r.lastSlot) +
-        '</p></li>'
+    .map((r) =>
+      destinationRow(
+        c,
+        '/cases?id=' + r.id,
+        '#' + r.id + ' · ' + r.label + ' · ' + text[r.symptom],
+        [r.host, text[r.state], utc(r.lastSlot)].join(' · '),
+        tr('Review case', 'İncelemeyi aç')
+      )
     )
     .join('');
   const earlier = Number(c.req.query('warningBefore') ?? Number.MAX_SAFE_INTEGER);
@@ -421,8 +427,24 @@ function list(c: Context, store: Store, domains: string) {
       'Atandığınız platformlara ait özel uyarılar. Ziyaretçiye bildirim gönderilmez.'
     ) +
     '</p>' +
-    (items ? '<ul>' + items + '</ul>' : '<p>' + tr('No investigations yet.', 'Henüz inceleme yok.') + '</p>') +
-    (rows.length > 20 ? link(c, '/cases?before=' + rows[19]!.id, tr('Older cases', 'Daha eski incelemeler')) : '') +
+    views(c, tr('Investigation filters', 'İnceleme filtreleri'), [
+      ['/cases', tr('All', 'Tümü'), queue === 'all'],
+      ['/cases?queue=active', tr('In progress', 'Devam edenler'), queue === 'active'],
+      ['/cases?queue=closed', tr('Closed', 'Kapatılanlar'), queue === 'closed'],
+    ]) +
+    (items
+      ? '<ul class="work-list">' + items + '</ul>'
+      : '<p class="empty-panel">' + tr('No investigations yet.', 'Henüz inceleme yok.') + '</p>') +
+    (rows.length > 20
+      ? link(
+          c,
+          '/cases?before=' +
+            rows[19]!.id +
+            suffix +
+            (c.req.query('warningBefore') ? '&warningBefore=' + earlier : ''),
+          tr('Older cases', 'Daha eski incelemeler')
+        )
+      : '') +
     (warnings.length
       ? '<h2>' +
         tr('Missing regional checks', 'Eksik bölgesel kontroller') +
@@ -448,7 +470,11 @@ function list(c: Context, store: Store, domains: string) {
           .join('') +
         '</ul>' +
         (warnings.length > 10
-          ? link(c, '/cases?warningBefore=' + warnings[9]!.id, tr('Older warnings', 'Daha eski uyarılar'))
+          ? link(
+              c,
+              '/cases?warningBefore=' + warnings[9]!.id + suffix + beforeQuery,
+              tr('Older warnings', 'Daha eski uyarılar')
+            )
           : '')
       : '')
   );

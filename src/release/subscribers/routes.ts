@@ -26,6 +26,7 @@ import {
 import { applyRemoval, available, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
 import { feedback, type Feedback } from './ledger.ts';
 import { brandStyle, copy, fields, screen, style, summary } from './views.ts';
+import { effect } from '../telemetry.ts';
 import { replacement } from './languages.ts';
 export { origin };
 type Action = 'confirm' | 'preferences' | 'unsubscribe' | 'deletion';
@@ -260,12 +261,27 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
 }
 export function subscribe(store: Store, journal: Journal, held: () => boolean = () => false) {
   const app = removals(() => journal, store, held);
+  if (store.config.profile === 'shared-cx33') {
+    app.all('*', (c) => {
+      const l = language(c);
+      effect('access_held');
+      c.header('Retry-After', '3600');
+      const help = l === 'tr' ? 'iletisim' : 'contact';
+      const privacy = { en: 'Privacy', tr: 'Gizlilik', fr: 'Confidentialité', es: 'Privacidad', de: 'Datenschutz' };
+      const links = `<nav><a href="https://uptimefinch.com/${help}.html#privacy">UptimeFinch · ${privacy[l]}</a></nav>`;
+      return c.html(screen(l, copy(l).accessPaused, '', undefined, links), 503);
+    });
+    return app;
+  }
   function open() {
     check(!held() && available(store), 503);
   }
   app.get('/p/:page/status', (c) => {
     const alias = c.req.param('page');
-    const scope = store.db.get<{ page: string; binding: number }>('SELECT page,binding FROM page_identity WHERE alias=?', [alias]);
+    const scope = store.db.get<{ page: string; binding: number }>(
+      'SELECT page,binding FROM page_identity WHERE alias=?',
+      [alias]
+    );
     check(scope, 404);
     const info = activePage(store, scope.page, scope.binding);
     return c.redirect(
@@ -297,9 +313,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     app.get('/' + route, (c) => {
       const l = language(c),
         w = copy(l);
-      return c.html(
-        screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store))
-      );
+      return c.html(screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store)));
     });
   app.get('/confirm', (c) => {
     open();

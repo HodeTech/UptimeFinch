@@ -41,6 +41,7 @@ export function validateCommerce(db: DatabaseSync) {
   const version = Number(db.prepare('SELECT max(version) AS version FROM schema_migrations').get()?.version);
   validateIdentifiers(db, version);
   validateSnapshots(db);
+  const period = version >= 20 ? '(SELECT deadline FROM admission_period WHERE domain=t.domain),' : '';
   for (const query of [
     `SELECT 1 FROM sponsorship s LEFT JOIN sponsor_offer o ON o.id=s.offer
     WHERE o.id IS NULL OR EXISTS(SELECT 1 FROM grants g WHERE g.domain=s.domain)`,
@@ -78,7 +79,7 @@ export function validateCommerce(db: DatabaseSync) {
  OR json_extract(q.scope,'$[0].pool') IS NOT t.pool
  OR json_extract(q.scope,'$[0].effectiveEnd') NOT BETWEEN t.originT+1 AND t.hardEnd
  OR (json_extract(q.scope,'$[0].version')=t.version AND json_extract(q.scope,'$[0].effectiveEnd') IS NOT t.effectiveEnd)
- OR json_extract(q.scope,'$[0].until') IS NOT coalesce((SELECT g.until FROM grants g WHERE g.domain=q.domain AND g.promotion=json_extract(q.scope,'$[1].promotion')),json_extract(q.scope,'$[0].effectiveEnd'))
+ OR json_extract(q.scope,'$[0].until') IS NOT coalesce((SELECT g.until FROM grants g WHERE g.domain=q.domain AND g.promotion=json_extract(q.scope,'$[1].promotion')),${period}json_extract(q.scope,'$[0].effectiveEnd'))
  OR (json_extract(q.scope,'$[1].promotion') IS NOT NULL AND NOT EXISTS(SELECT 1 FROM grants g JOIN promotions p ON p.id=g.promotion
     WHERE g.domain=q.domain AND g.at<=q.issued AND g.promotion=json_extract(q.scope,'$[1].promotion') AND p.kind=json_extract(q.scope,'$[0].benefit')
      AND (p.kind='days' OR json_extract(q.scope,'$[1].amount') IN (0,p.amount))))
@@ -109,7 +110,7 @@ export function validateCommerce(db: DatabaseSync) {
  LEFT JOIN sponsorship prior ON prior.domain=s.domain AND prior.version=s.version-1
  LEFT JOIN grants g ON g.domain=s.domain
  WHERE typeof(s.accepted)<>'integer' OR s.accepted>t.retired OR s.domain<>o.domain OR s.recipient<>o.owner OR s.deadline<>o.deadline OR s.version<>o.version
- OR (s.version>1 AND prior.offer IS NULL) OR o.previous IS NOT coalesce(prior.deadline,g.until,t.effectiveEnd)
+ OR (s.version>1 AND prior.offer IS NULL) OR o.previous IS NOT coalesce(prior.deadline,g.until,${period}t.effectiveEnd)
  OR o.revoked IS NOT NULL OR s.accepted<o.issued OR s.accepted>=o.expires
  OR EXISTS(SELECT 1 FROM team_transfer x WHERE x.domain=s.domain AND x.at<s.accepted AND x.seq>o.ownership)`,
     `SELECT 1 FROM promotion_receipt r JOIN grants g USING(domain) JOIN promotions p ON p.id=g.promotion

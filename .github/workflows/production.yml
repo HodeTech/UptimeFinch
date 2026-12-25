@@ -7,6 +7,10 @@ on:
         description: Full 40-character SHA of the reviewed development merge on Master
         required: true
         type: string
+      shared_cx33:
+        description: Select the empty, held shared CX33 profile
+        type: boolean
+        default: false
   pull_request:
     branches: [Master]
   push:
@@ -16,6 +20,21 @@ permissions:
   contents: read
 
 jobs:
+  month:
+    name: Monthly monitoring history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.1'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts && npm run test:month
+
   build:
     name: Validate and package
     runs-on: ubuntu-24.04
@@ -41,6 +60,15 @@ jobs:
           npm audit --audit-level=high
           npm run qualify:local
           npm run compare:local
+          npm run build:monitor
+          npm run build:capacity
+          node artifacts/monitor/capacity.mjs --shared-cx33 sample . > "$RUNNER_TEMP/capacity.json"
+          code=0
+          node artifacts/monitor/capacity.mjs --shared-cx33 baseline "$RUNNER_TEMP/capacity.json" > "$RUNNER_TEMP/baseline.json" || code=$?
+          [[ $code == 2 ]]
+          jq -e '.approval == "held" and (.baseline.holds | type == "array" and length > 0)' "$RUNNER_TEMP/baseline.json"
+          npm run build:emergency
+          npm run bench:continuity
           mkdir "$RUNNER_TEMP/journey"
           bash infra/hetzner/package-journey.sh "$RUNNER_TEMP/journey"
           bash infra/hetzner/rehearse-journey.sh "$RUNNER_TEMP/journey"
@@ -63,14 +91,18 @@ jobs:
       - name: Verify workflow and Linux units
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          (cd "$RUNNER_TEMP" && apt-get download prometheus && dpkg-deb -x prometheus_*.deb prom)
+          "$RUNNER_TEMP/prom/usr/bin/promtool" check rules infra/release/alerts.yml
           shellcheck infra/release/*.sh infra/hetzner/*.sh
           curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' -o "$RUNNER_TEMP/lint.tgz"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
           mkdir -p "$RUNNER_TEMP/units"
-          for unit in infra/release/*.service infra/release/*.timer infra/hetzner/uptimefinch-journey*.service; do
+          for unit in infra/release/*.slice infra/release/*.service infra/release/*.timer infra/monitor/*.service infra/monitor/*.timer infra/hetzner/*.service; do
             sed -e "s|^ExecStart=/opt/uptimefinch/node |ExecStart=$(command -v node) |" \
+                -e "s|^ExecStart=/usr/bin/node |ExecStart=$(command -v node) |" \
                 -e "s|^ExecStart=/opt/relavium-previews/[^ ]* |ExecStart=$(command -v node) |" \
                 -e 's|^ExecStart=/usr/local/lib/uptimefinch/.*.sh|ExecStart=/bin/true|' "$unit" > "$RUNNER_TEMP/units/$(basename "$unit")"
           done
@@ -92,11 +124,19 @@ jobs:
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
       - name: Build, verify and seal the production archive
         id: bundle
+        env:
+          SHARED: ${{ inputs.shared_cx33 }}
         run: |
           set -euo pipefail
+          npm run check:shared
           npm run build:production
           bash infra/release/verify.sh
-          echo "name=release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          profile=pilot
+          if [[ "$SHARED" == true ]]; then
+            profile=shared-cx33
+            cp artifacts/shared.tar artifacts/production.tar
+          fi
+          echo "name=release-$profile-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "digest=$(sha256sum artifacts/production.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/Master'
@@ -107,7 +147,7 @@ jobs:
           retention-days: 14
 
   deploy:
-    needs: build
+    needs: [build, month]
     if: >-
       github.event_name == 'workflow_dispatch' &&
       inputs.approved_sha == github.sha &&
@@ -145,6 +185,7 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/Master" --jq .object.sha)" == "$GITHUB_SHA" ]]
       - name: Send approved package using pinned server identity
         env:
+          SHARED: ${{ inputs.shared_cx33 }}
           DEPLOY_HOST: ${{ vars.PRODUCTION_DEPLOY_HOST }}
           DEPLOY_PORT: ${{ vars.PRODUCTION_DEPLOY_PORT }}
           KNOWN_HOSTS: ${{ vars.PRODUCTION_KNOWN_HOSTS }}
@@ -162,7 +203,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
           ssh -F /dev/null -T -p "$DEPLOY_PORT" -i "$dir/key" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
+            -o UserKnownHostsFile="$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no -o ConnectTimeout=15 \
             -- "uf-deploy@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/production.tar"
           for path in subscribe.uptimefinch.com/subscriber.css uptimefinch.com/ management.uptimefinch.com/signin; do
             status=$(curl -qfsS --max-time 15 --retry 2 "https://$path" -D "$dir/headers" -o "$dir/page" -w '%{http_code}')
@@ -173,6 +214,9 @@ jobs:
               grep -Eiq "^X-UptimeFinch-Revision: ${GITHUB_SHA}[[:space:]]*$" "$dir/headers"
               if [[ $path == subscribe.* ]]; then
                 grep -q 'fieldset' "$dir/page"
+              elif [[ "$SHARED" == true ]]; then
+                grep -Fq 'data-access="held"' "$dir/page"
+                if grep -q '<form' "$dir/page"; then exit 1; fi
               else
                 grep -q '/access?' "$dir/page"
               fi

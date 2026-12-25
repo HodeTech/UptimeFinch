@@ -256,9 +256,9 @@ const readerCss = `
  *{box-sizing:border-box}
  body{margin:0;background:#f7f8f6;color:#192b26;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
  .wrap,main,footer{width:min(59rem,91%);margin:auto}
- header{border-bottom:1px solid #dce4de}
+ header{background:white;border-bottom:1px solid #dce4de}
  .wrap,nav,.heading,.meta,.line,.range,footer,.summary,.legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.65rem 1rem}
- .wrap{padding:.85rem 0}
+ .wrap{padding:.75rem 0}
  .identity{display:flex;align-items:center;gap:.65rem;font-weight:700;letter-spacing:-.025em;max-width:100%}
  .identity img{flex:none;object-fit:contain}
  .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:3px;width:1.7rem;height:1.7rem;background:var(--accent);border-radius:.45rem}
@@ -267,13 +267,13 @@ const readerCss = `
  a,summary{color:var(--accent);text-underline-offset:.24em}
  :focus-visible{outline:3px solid var(--accent);outline-offset:4px}
  .skip:not(:focus){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- nav{gap:.2rem;font-size:.88rem;font-weight:550}
- nav a{padding:.55rem .74rem;text-decoration:none;border-radius:.48rem}
+ nav{gap:.2rem;font-size:.91rem;font-weight:550}
+ nav a{padding:.65rem .74rem;text-decoration:none;border-radius:.48rem}
  nav a:hover,nav a[aria-current]{background:#e6eee8;box-shadow:inset 0 -2px var(--accent)}
  nav a[aria-current]{font-weight:680}
  .code{display:none}
  h1,h2,h3,h4,p,ul{margin:0}
- h1{font-size:clamp(1.86rem,3.7vw,2.76rem);line-height:1.12;letter-spacing:-.055em}
+ h1{font-size:clamp(1.75rem,3.35vw,2.5rem);line-height:1.16;letter-spacing:-.04em;text-wrap:balance}
  h2,h3,h4{font-size:1.2rem;line-height:1.35;letter-spacing:-.026em}
  h3,h4{font-size:1.04rem}
  main{padding-top:clamp(1.75rem,4vw,3.25rem)}
@@ -281,6 +281,8 @@ const readerCss = `
  .summary{margin-top:1.3rem;background:var(--wash,#eef2ef);border-color:var(--edge,#dae3de)}
  .summary .kind{font-size:1.1rem;background:none;padding:0;color:var(--ink,#354941)}
  .summary .kind::before{width:.72rem;height:.72rem}
+ .kind::before{flex:none}
+ section[id]{scroll-margin-block:1.25rem}
  .summary a,.summary time{display:block;font-size:.9rem;font-weight:580}
  .summary time{color:#233931}
  .summary small,.line small{display:block}
@@ -290,7 +292,7 @@ const readerCss = `
  li+li{border-top:1px solid #dfe6e1;margin-top:1.18rem;padding-top:1.16rem}
  .line>span:first-child{flex:1 1 8rem}
  .line time{display:block;margin-top:.13rem}
- .line .service-reports{display:block;width:fit-content;padding:.3rem 0;font-size:.88rem;text-decoration:underline}
+ .service-reports{display:block;width:fit-content;padding:.3rem 0;font-size:.88rem;text-decoration:underline}
  .line a{text-decoration:none}
  .line a:hover{text-decoration:underline}
  .kind{display:inline-flex;align-items:center;gap:.4rem;font-size:.84rem;font-weight:620;color:var(--ink,#44534e);background:var(--wash,#eff2f0);padding:.2rem .65rem;border-radius:2rem}
@@ -306,6 +308,7 @@ const readerCss = `
  .additional{padding:0;margin:0 0 .9rem}
  .additional a{display:block;width:fit-content;padding:.42rem 0}
  .context{display:block;line-height:1.5}
+ .summary+.context{margin-top:.8rem}
  .heading:has(+.context){margin-bottom:.6rem}
  .sheet li:has(.days) .calendar summary{padding-bottom:0}
  .key summary{width:fit-content}
@@ -324,9 +327,20 @@ const readerCss = `
  .sheet h3.group{margin-bottom:.9rem;color:var(--accent)}
  .sheet ul+h3.group{margin-top:1.8rem;border-top:1px solid #dfe6e1;padding-top:1.2rem}
  .sheet ul+ul{margin-top:1.5rem}
- footer{padding:2.3rem 0}
+ footer{padding:1rem 0 2rem;border-top:1px solid #dce4de;margin-top:2rem}
  footer a,article>small a{display:inline-block;padding-block:.4rem}
- @media(max-width:40rem){.code{display:inline}.name{display:none}.wrap{gap:.35rem}nav{justify-content:start}nav a{padding:.55rem .45rem}.range,li time{font-size:.76rem}.days i{height:1.1rem}.line{gap:.45rem}.kind{font-size:.8rem}.wrap nav:last-of-type:not(:first-of-type){gap:0}.wrap a[hreflang]{padding:.5rem .47rem;font-size:.81rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}}
+ @media(max-width:40rem){
+  .code{display:inline}.name{display:none}
+  .wrap{gap:.35rem;padding-bottom:.35rem}
+  nav{justify-content:start;max-width:100%}
+  nav a{padding:.7rem .42rem;font-size:.87rem}
+  .wrap nav:first-of-type{order:1;flex-basis:100%;border-top:1px solid #edf0ee}
+  .wrap nav+nav{margin-left:auto;gap:0}
+  .wrap a[hreflang]{padding:.58rem .48rem;font-size:.81rem}
+  .range,li time{font-size:.8rem}.days i{height:1.1rem}.line{gap:.45rem}
+  .kind{font-size:.84rem}.summary{gap:.8rem}.heading{margin-top:1.55rem}
+  footer{gap:.4rem 1rem;margin-top:1.5rem}
+ }
 `;
 const day = 86400000;
 function calendar(items: Notice[], l: Language, first: Notice | undefined) {
@@ -428,9 +442,7 @@ function reportSections(
   others: string,
   report: (n: Notice) => string
 ) {
-  const upcoming = s.items
-    .filter((n) => upcomingWindow(n, now))
-    .sort((a, b) => a.story!.begins! - b.story!.begins!);
+  const upcoming = s.items.filter((n) => upcomingWindow(n, now)).sort((a, b) => a.story!.begins! - b.story!.begins!);
   const planned = upcoming.length
     ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
     : '';
@@ -492,7 +504,7 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
       : '';
     return {
       group: key ? s.brand?.groups[key] : undefined,
-      html: `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(reportedAt(last)) : ''}${historyLink}</span>${status}</div>${calendar(rows, l, s.items[0])}${detail}</li>`,
+      html: `<li><div class="line"><span><strong>${esc(name)}</strong>${last ? time(reportedAt(last)) : ''}</span>${status}</div>${historyLink}${calendar(rows, l, s.items[0])}${detail}</li>`,
     };
   });
   const archived = new Set(s.data?.reports.map((r) => r.id));
@@ -513,9 +525,9 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
   return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
-    <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div><div><small>${published !== undefined ? when : w[10]}</small>${published !== undefined ? time(published) : ''}</div></div>
+    <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div>${published !== undefined ? `<div><small>${when}</small>${time(published)}</div>` : ''}</div>
     ${updates}
-    ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2><small>${w[10]}</small></div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
+    ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2>${first ? '<small>' + w[10] + '</small>' : ''}</div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
 }
 function identityMark(s: Snapshot) {
@@ -527,7 +539,7 @@ function identityMark(s: Snapshot) {
 
 function footer(s: Snapshot, l: Language) {
   const w = copy(l);
-  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'tr.html' : '');
+  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'iletisim.html' : 'contact.html');
   const links = s.data
     ? `<a href="/?lang=${l}">↻ ${w.refresh}</a><a href="${help}" rel="help noreferrer">${w.help}</a>`
     : '';
@@ -573,7 +585,7 @@ export function renderSnapshot(
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
     <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
-    <nav aria-label="${w[0]}"><a href="${home}#main">${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
+    <nav aria-label="${w[0]}"><a href="${home}#main"${archive ? '' : ' aria-current="page"'}>${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
     <main id="main" tabindex="-1">${body}</main>
     ${footer(s, l)}</body></html>`;
@@ -591,7 +603,12 @@ function budget(rate: number, burst: number, capacity: number) {
   };
 }
 type Rendered = { html: string; tag: string; refresh: number; rendered: number; reusable: boolean };
-type Projection = { stamp: string; snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
+type Projection = {
+  stamp: string;
+  snapshot: Snapshot;
+  views: Map<string, Rendered>;
+  remember: (key: string, view: Rendered) => void;
+};
 function orderedNotice(s: Snapshot, n: Notice, i: number) {
   return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
 }
@@ -629,12 +646,13 @@ function validContent(s: Snapshot) {
     Number.isSafeInteger(s.version) &&
     s.version > 0 &&
     typeof s.title === 'string' &&
+    s.title.length <= 240 &&
     !!s.title.trim() &&
     Array.isArray(s.services) &&
     s.services.length > 0 &&
     s.services.length <= 50 &&
     new Set(s.services).size === s.services.length &&
-    s.services.every((v) => typeof v === 'string' && !!v.trim()) &&
+    s.services.every((v) => typeof v === 'string' && v.length <= 240 && !!v.trim()) &&
     validItems(s)
   );
 }
@@ -791,7 +809,7 @@ function htmlError(c: Context, l: Language, status: 400 | 403 | 404 | 429 | 503)
     c.header('X-Status-State', 'unknown');
   }
   c.header('Content-Language', l);
-  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'tr.html' : '');
+  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'iletisim.html' : 'contact.html');
   return c.html(
     `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><style>body{--accent:#1b5948}main{padding-top:12vh}h1{margin:1.2rem 0}${readerCss}</style></head>
     <body><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
@@ -811,6 +829,7 @@ function evidenceDeadlines(s: Published, now: number, deadlines: number[]) {
     if (x.until !== undefined) deadlines.push(x.until);
     for (const r of [x.regions?.a, x.regions?.b]) if (r?.observedAt != null) deadlines.push(r.observedAt + 240000);
   }
+  for (const day of s.data.days) if (day.rates) deadlines.push(day.rates.until);
   for (const x of s.data.components) if (x.monitoringSince !== undefined) deadlines.push(x.monitoringSince);
   return display;
 }

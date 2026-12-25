@@ -19,13 +19,12 @@ import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 import { checkJourneyUi } from './check-journey-ui.ts';
-import { waitForBrowser } from './ui-browser.ts';
+import { browserPath, waitForBrowser } from './ui-browser.ts';
 
 const preview = process.argv.includes('--serve');
 const exportReader = process.argv[2] === '--export-reader';
 if (exportReader && process.argv.length !== 3) throw new Error('Reader export does not accept an output path.');
-const binary = process.env.UPTIMEFINCH_BROWSER;
-if (!preview && !exportReader && !binary) throw new Error('Set UPTIMEFINCH_BROWSER to a local Chromium-family binary.');
+const binary = preview || exportReader ? undefined : browserPath();
 const dir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-ui-'));
 process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
 const snapshots = process.env.UPTIMEFINCH_UI_SCREENSHOTS;
@@ -155,9 +154,21 @@ try {
   });
   class PageNavigating extends Error {}
   let sequence = 0;
+  let scriptErrors = 0;
   const responses = new Map<number, (result: unknown, error?: unknown) => void>();
   connected.addEventListener('message', (event) => {
-    const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: unknown };
+    const message = JSON.parse(String(event.data)) as {
+      id?: number;
+      result?: unknown;
+      error?: unknown;
+      method?: string;
+      params?: { type?: string };
+    };
+    if (
+      message.method === 'Runtime.exceptionThrown' ||
+      (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error')
+    )
+      scriptErrors++;
     if (message.id === undefined) return;
     responses.get(message.id)?.(message.result, message.error);
     responses.delete(message.id);
@@ -176,6 +187,7 @@ try {
     connected.send(JSON.stringify({ id, method, params }));
   });
   await call('Page.enable');
+  await call('Runtime.enable');
   await call('Network.enable');
   await call('Network.setCookie', { name: 'uptimefinch-local', value: signer.token, url: staffOrigin, httpOnly: true, sameSite: 'Strict' });
   const views = [
@@ -195,6 +207,7 @@ try {
     { key: 'staff-login', url: `${staffOrigin}/staff/login`, heading: 'Staff sign-in', lang: 'en', marker: 'Continue to verification' },
     { key: 'staff-workspace', url: `${staffOrigin}${workspace}`, heading: 'Relavium service status', lang: 'en', marker: 'Prepare an update' },
   ];
+  assert.equal(new Set(views.map((view) => view.key)).size, 15);
   for (const width of [320, 1280]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: width === 320 ? 980 : 1060, deviceScaleFactor: 1, mobile: width === 320 });
     for (const view of views) {
@@ -382,6 +395,7 @@ try {
   await expectHeading('Status pages');
   process.stdout.write('Independent staff sign-in completed with real form submissions and synthetic MFA.\n');
   await checkJourneyUi(dir, staffOrigin, now, { call, evaluate, expectBrowserState, enter: () => keyStroke('Enter', 'Enter', 13, '\r'), route: (fetch) => { handler = fetch; } });
+  assert.equal(scriptErrors, 0, 'Uncaught exception or console error during browser checks');
 } finally {
   socket?.close();
   if (processHandle.exitCode === null && processHandle.signalCode === null && processHandle.pid) {

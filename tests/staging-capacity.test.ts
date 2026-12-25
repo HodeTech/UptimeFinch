@@ -51,3 +51,21 @@ test('A4 separate baseline and shared capacity include reserved resources, press
   assert.throws(() => summarizeWindow(window(3, { uptime: 1 }), now, false));
   assert.throws(() => summarizeWindow(shared.replace('{', '{"at":2,'), now, false));
 });
+
+test('Shared production reserves two cores and 2/20 GiB in addition to a quarter of both resources', () => {
+  const data = (days: number, idle = 500, patch: Record<string, number> = {}) =>
+    window(days, { available: 4 * GiB, free: 40 * GiB, ...patch })
+      .split('\n')
+      .map((line, i) => JSON.stringify({ ...JSON.parse(line), cores: 4, idle: idle * i, swap: 0 }))
+      .join('\n');
+  const before = data(6 + 1 / 288);
+  const during = data(3, 400, { available: 2 * GiB, free: 20 * GiB });
+  assert.equal(compareCapacity(before, during, now, true).headroom, 'awaiting operator review');
+  assert.throws(() => compareCapacity(window(7), during, now, true));
+  const tight = data(7, 499, { available: 4 * GiB - 1, free: 40 * GiB - 1 });
+  assert.deepEqual(new Set(summarizeWindow(tight, now, true, true).holds), new Set(['cpu-reserve', 'memory', 'disk']));
+  assert.ok(summarizeWindow(data(3, 290), now, false, true).holds.includes('sustained-cpu'));
+  assert.ok(summarizeWindow(during.replace('"swap":0', '"swap":1'), now, false, true).holds.includes('swap'));
+  assert.equal(compareCapacity(before, during, now + 360001, true).headroom, 'held');
+  assert.equal(compareCapacity(data(8), during, now, true).headroom, 'held');
+});

@@ -1,3 +1,7 @@
+import { confirmTransfer, discount, order, placeOrder, scopeMatches, transferOrder } from './payment.ts';
+import { transferPage } from './payment-view.ts';
+import { basisStamp } from './editor.ts';
+import { connectionProblem } from '../monitoring/request-fields.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context, Hono } from 'hono';
@@ -5,7 +9,7 @@ import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
-import { account, body, check, field, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
+import { account, body, check, field, ip, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
 import {
   application,
   inviteOwner,
@@ -17,6 +21,8 @@ import {
 } from './entry.ts';
 import {
   exact,
+  editorKeys,
+  formRows,
   guided,
   normalize,
   parseManifest,
@@ -27,7 +33,7 @@ import {
 } from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
 import { multipart } from './upload.ts';
-import { confirm, customer, decision, path, queue, target, workspace } from './views.ts';
+import { confirm, customer, decision, path, paymentPage, queue, target, workspace } from './views.ts';
 
 function command(store: Store, user: Actor, f: URLSearchParams) {
   const operation = field(f, 'operation');
@@ -56,7 +62,13 @@ function command(store: Store, user: Actor, f: URLSearchParams) {
       const old = receipt();
       if (old) return old;
       const result = apply();
-      store.db.run('INSERT INTO admission_command VALUES(?,?,?,?,?)', [user.id, operation, digest, result, store.now]);
+      store.db.run('INSERT INTO admission_command VALUES(?,?,?,?,?)', [
+        user.id,
+        operation,
+        digest,
+        result,
+        store.now,
+      ]);
       return result;
     });
   return { digest, receipt, commit };
@@ -72,16 +84,18 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
     check(a.state === 'draft' && field(f, 'terms') === termsRevision, 409);
     const { d, candidate, digest } = validateProposal(store, a, readCandidate(field(f, 'candidate')));
     check(field(f, 'digest') === digest, 409);
+    const prior = order(store, id);
+    check(!prior || scopeMatches(prior, d), 409);
+    db.run('DELETE FROM admission_discount WHERE application=?', [id]);
     const accepted = store.now;
     db.run(
       `UPDATE admission_application SET candidate=?,digest=?,domain=?,host=?,plan=?,offer=?,terms=?,accepted=?,version=version+1,updated=? WHERE id=?`,
       [candidate, digest, d.domain, d.host, d.plan, offerRevision, termsRevision, accepted, accepted, id]
     );
   } else if (action === 'submit') {
-    exact(f, ['digest']);
+    exact(f, ['digest', 'checkout', 'consent', 'code']);
     check(field(f, 'digest') === a.digest, 409);
     recheck(store, a);
-    if (a.state === 'submitted') return id;
     check(a.state === 'draft', 409);
     const now = store.now;
     db.run("UPDATE admission_application SET state='submitted',updated=?,reason='' WHERE id=?", [now, id]);
@@ -94,6 +108,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
       a.terms,
       a.accepted,
     ]);
+    placeOrder(store, user, a, f);
     db.run("INSERT INTO admission_task(application,version,state,submitted) VALUES(?,?,'queued',?)", [
       id,
       a.version,
@@ -112,15 +127,72 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
   store.event(user.id, 'application_' + action, id);
   return id;
 }
+function applicationIssue(c: Context, key: string, fileKey: string) {
+  const tr = t(c);
+  if (fileKey) return tr('Check the JSON file at ', 'JSON dosyasında bu alanı kontrol edin · ') + esc(fileKey);
+  const label = /^(en|tr|de|fr|es)(\d+)$/u.exec(key);
+  if (label)
+    return tr(
+      `Service ${Number(label[2]) + 1} · Enter a unique name in ${label[1]!.toUpperCase()} using up to 240 characters.`,
+      `${Number(label[2]) + 1}. hizmet · ${label[1]!.toUpperCase()} için benzersiz, en fazla 240 karakterlik bir ad girin.`
+    );
+  const messages: Record<string, string> = {
+    company: tr(
+      'Enter your organization’s name, up to 64 characters.',
+      'Kuruluş adınızı en fazla 64 karakterle yazın.'
+    ),
+    title: tr(
+      'Enter a public page title, up to 64 characters.',
+      'Durum sayfası başlığını en fazla 64 karakterle yazın.'
+    ),
+    domain: tr(
+      'Use a domain like example.com without a protocol or path.',
+      'Alan adınızı example.com biçiminde, https:// ve sayfa yolu olmadan girin.'
+    ),
+    host: tr(
+      'Use a subdomain of your product domain, such as status.example.com.',
+      'Ürününüzün alan adına bağlı bir adres girin. Örneğin status.example.com.'
+    ),
+    externalSource: tr(
+      'Use manual services and request monitoring in the form. External sources are verified after setup.',
+      'Hizmetleri elle ekleyip formda izleme talep edin. Dış kaynaklar kurulumdan sonra doğrulanır.'
+    ),
+    candidate: tr(
+      'The complete application exceeds 327,680 bytes. Shorten service names or reduce translations.',
+      'Başvurunun tamamı 327.680 baytı aşıyor. Hizmet adlarını kısaltın veya çeviri sayısını azaltın.'
+    ),
+    components: tr(
+      'Check that at least one service remains and that the plan limit and dependencies are respected.',
+      'En az bir hizmet bırakın. Paket sınırını ve hizmet bağımlılıklarını kontrol edin.'
+    ),
+    manifest: tr(
+      'To import, select a UTF-8 JSON file and choose Preview file. To enter services manually, clear the file selection.',
+      'Aktarmak için UTF-8 JSON dosyanızı seçip Dosyayı önizle düğmesine basın. Elle devam etmek için dosya seçimini kaldırın.'
+    ),
+  };
+  return (
+    connectionProblem(c, key) ||
+    (Object.hasOwn(messages, key)
+      ? messages[key]!
+      : tr(
+          'Review the page and service settings. Your saved draft has not changed.',
+          'Sayfa ve hizmet bilgilerini kontrol edin. Kayıtlı taslağınız değişmedi.'
+        ))
+  );
+}
+
 async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
   check(!staffDomain(store, actor.id), 403);
-  store.limit('application', actor.id, 120, minute);
   const multi = c.req.header('content-type')?.startsWith('multipart/');
-  const f = multi ? await multipart(c) : await body(c, 160000);
+  const f = multi ? await multipart(c) : await body(c, 768 * 1024);
   const user = account(c, store, 'management', f);
-  const action = field(f, 'action'),
-    id = field(f, 'id');
+  store.limit('application', user.id, 120, minute);
+  const requested = field(f, 'action');
+  // An unapplied code must return the buyer to review, even without JavaScript.
+  const action = requested === 'submit' && field(f, 'code') ? 'coupon' : requested;
+  const id = field(f, 'id');
+  check(action !== 'confirmTransfer', 403);
   if (action === 'create') {
     exact(f, ['plan']);
     const created = command(store, user, f).commit(() => {
@@ -136,26 +208,75 @@ async function applicant(c: Context, store: Store) {
     return c.redirect(url(c, target(created)), 303);
   }
   const a = application(store, id, user.id);
+  let basis: Candidate | undefined;
+  let retainedRows: number[] | undefined;
   try {
-    if (action === 'preview' || action === 'import') {
+    if (['coupon', 'removeCoupon', 'submit'].includes(action))
+      check(!store.onHold() && !store.continuity?.paused, 503);
+    if (action === 'coupon' || action === 'removeCoupon') {
+      exact(f, ['checkout', 'digest', 'consent', ...(action === 'coupon' ? ['code'] : [])]);
+      check(String(a.version) === field(f, 'version'), 409);
+      if (action === 'coupon') {
+        store.limit('redeem', user.id, 12);
+        store.limit('redeem-ip', ip(c), 40);
+        check(field(f, 'code').trim());
+      }
+      store.db.transaction(() => discount(store, user, a, action === 'coupon' ? field(f, 'code') : ''));
+      return c.redirect(url(c, target(id)), 303);
+    }
+    if (action === 'revise' || action === 'translateReview') {
+      exact(f, ['candidate', 'digest', 'terms']);
       check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
+      const { d, digest } = validateProposal(store, a, readCandidate(field(f, 'candidate')));
+      check(field(f, 'digest') === digest, 409);
+      if (action === 'translateReview') return c.html(confirm(c, user, a, d, digest));
+      return c.html(customer(c, store, user, id, undefined, '', '', d));
+    }
+    if (['preview', 'import', 'add', 'translate'].includes(action)) {
+      check(a.state === 'draft' && String(a.version) === field(f, 'version'), 409);
+      if (f.has('basis')) {
+        const candidate = field(f, 'basis');
+        check(basisStamp(store, a, candidate) === field(f, 'proofOfBasis'), 409);
+        basis = readCandidate(candidate);
+      }
+      const current: Candidate = basis ?? JSON.parse(a.candidate);
+      const rows = formRows(f, current.manifest.components.length + 1);
+      const previous = f.get('previousPrimary');
+      if (
+        previous &&
+        previous !== f.get('primary') &&
+        ['en', 'tr', 'de', 'es', 'fr'].includes(previous) &&
+        f.get('show_' + f.get('primary')) === 'on'
+      )
+        f.set('show_' + previous, 'on');
+      if (action === 'add' || action === 'translate') {
+        check(f.has('rows'), 400);
+        exact(f, [...editorKeys(rows), 'manifest']);
+        return c.html(customer(c, store, user, id, f, '', '', basis));
+      }
       let d: Candidate;
       if (action === 'import') {
-        check(multi && f.has('manifest'), 415);
+        check(multi, 415);
+        check(f.has('manifest'), 422);
         const manifest = parseManifest(field(f, 'manifest'));
         // Guided inputs are present on the same no-script form. Only settings outside v1 carry over.
-        const current: Candidate = JSON.parse(a.candidate);
         const keys = ['company', 'title', 'domain', 'host', 'plan', 'primary', 'color'];
-        const controls = Array.from({ length: current.manifest.components.length + 1 }, (_, i) =>
-          ['en', 'tr', 'kind', 'url', 'remove'].map((k) => k + i)
-        ).flat();
-        exact(f, [...keys, 'manifest', 'product', 'en', 'tr', ...controls]);
+        exact(f, [...editorKeys(rows), 'manifest']);
         d = {
           ...current,
           ...Object.fromEntries(keys.filter((key) => f.has(key)).map((key) => [key, field(f, key)])),
           manifest,
         };
-      } else d = guided(a, f);
+        delete d.requests;
+        delete d.audience;
+        if (d.primary !== 'en' && d.primary !== 'tr') d.primary = lang(c);
+      } else {
+        if (f.has('manifest')) throw new AppError(422, 'invalid', 'Choose import to preview the selected file');
+        d = guided(basis ? { ...a, candidate: field(f, 'basis') } : a, f);
+        // The proposal validator sees a compact list. The editor still has undoable rows.
+        if (f.has('rows'))
+          retainedRows = Array.from({ length: rows }, (_, i) => i).filter((i) => f.get('remove' + i) !== 'on');
+      }
       // Canonicalize sets at preview only. Never reorder an already witnessed candidate.
       for (const service of d.manifest.components) service.dependsOn.sort(compareIdentifiers);
       const proposal = validateProposal(store, a, d);
@@ -167,6 +288,19 @@ async function applicant(c: Context, store: Store) {
   } catch (error) {
     if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
     const tr = t(c);
+    if (a.state === 'draft' && a.digest && ['submit', 'coupon', 'removeCoupon'].includes(action)) {
+      const message =
+        error.status === 422 && action === 'coupon'
+          ? tr(
+              'This code is invalid, expired or unavailable for this plan or account. Check the code and try again.',
+              'Bu kod geçersiz, süresi dolmuş veya bu paket ya da hesap için kullanılamıyor. Kodu kontrol edip tekrar deneyin.'
+            )
+          : tr(
+              'Review the latest application, coupon and total before submitting again.',
+              'Yeniden göndermeden önce güncel başvuruyu, kuponu ve toplamı kontrol edin.'
+            );
+      return c.html(paymentPage(c, store, user, a, message), error.status as 422);
+    }
     // The wizard indexes fields by position. A later revision can have different services at those positions.
     if (error.status === 409 && String(a.version) !== f.get('version')) {
       const changed = tr(
@@ -178,7 +312,7 @@ async function applicant(c: Context, store: Store) {
         409
       );
     }
-    let reviewed: Candidate | undefined;
+    let reviewed = basis;
     if (action === 'save' && a.state === 'draft' && String(a.version) === f.get('version')) {
       try {
         reviewed = normalize(a.id, readCandidate(field(f, 'candidate')));
@@ -186,33 +320,47 @@ async function applicant(c: Context, store: Store) {
         if (!(failure instanceof AppError)) throw failure;
       }
     }
+    const key =
+      typeof error.detail?.path === 'string'
+        ? error.detail.path
+        : typeof error.detail?.key === 'string'
+          ? error.detail.key
+          : 'manifest';
+    const fromFile = action === 'import' && f.has('manifest');
+    const mapped = fromFile
+      ? 'manifest'
+      : key
+          .replace(/^components\[(\d+)\]\.labels\.(en|tr)$/u, '$2$1')
+          .replace(/^page\.(productName|titles\..*)$/u, 'title')
+          .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1')
+          .replace(
+            /^(url|series|region|marker|kind|en|tr|fr|de|es)(\d+)$/u,
+            (_, name, index) => name + (retainedRows?.[Number(index)] ?? index)
+          );
     const message =
       error.status === 409
         ? tr(
             'Check the current revision and address, then preview again.',
-            'Güncel sürümü ve adresi kontrol edip yeniden önizleyin.'
+            'Başvurunun güncel sürümünü ve adresi kontrol edip yeniden deneyin.'
           )
-        : tr(
-            'Check the highlighted field or choose the corrected UTF-8 file. The saved draft is unchanged.',
-            'Alanı kontrol edin veya düzeltilmiş UTF-8 dosyasını seçin. Kayıtlı taslak değişmedi.'
-          );
-    const key = typeof error.detail?.path === 'string' ? error.detail.path : 'manifest';
-    const mapped = key
-      .replace(/^components\[(\d+)\]\.labels\.(en|tr)$/u, '$2$1')
-      .replace(/^page\.productName$/u, 'product')
-      .replace(/^page\.titles\./u, '')
-      .replace(/^components\[(\d+)\]\.source\.url$/u, 'url$1');
-    const repair = /^(?:en|tr|company|title|domain|host|product|(?:en|tr|url)\d+)$/u.test(mapped)
-      ? '<a href="#app-' + mapped + '">' + esc(key) + '</a>'
-      : esc(key);
+        : applicationIssue(c, mapped, fromFile ? key : '');
+    const repair =
+      /^(?:company|title|domain|host|primary|plan|manifest|(?:en|tr|de|fr|es|url|marker|series|region|kind)\d+)$/u.test(
+        mapped
+      )
+        ? '<a href="#app-' + mapped + '">' + message + '</a>'
+        : message;
+    const retain =
+      ['preview', 'import'].includes(action) &&
+      (!f.has('rows') || /^[1-9]$|^[1-4]\d$|^50$/u.test(f.get('rows') ?? ''));
     return c.html(
       customer(
         c,
         store,
         user,
         id,
-        action === 'preview' ? f : undefined,
-        `<p id="application-error" role="alert" tabindex="-1" autofocus>${repair} · ${message}</p>`,
+        retain ? f : undefined,
+        `<p id="application-error" role="alert" tabindex="-1" autofocus><span id="connection-error">${repair}</span></p>`,
         mapped,
         reviewed
       ),
@@ -222,7 +370,13 @@ async function applicant(c: Context, store: Store) {
 }
 // Duplicate submissions on this writer can share a pending proof. Reserve the
 // check budget before awaiting the adapter without holding a database write lock.
-function prove(store: Store, pending: Map<string, Promise<boolean>>, digest: string, a: Application, action: string) {
+function prove(
+  store: Store,
+  pending: Map<string, Promise<boolean>>,
+  digest: string,
+  a: Application,
+  action: string
+) {
   const existing = pending.get(digest);
   if (existing) return existing;
   check(store.config.prove, 409);
@@ -234,9 +388,9 @@ function prove(store: Store, pending: Map<string, Promise<boolean>>, digest: str
 async function staff(c: Context, store: Store, pending: Map<string, Promise<boolean>>) {
   const f = await body(c, 4096),
     user = account(c, store, 'admin', f);
-  freshActor(store, user);
-  store.limit('application-review', user.id, 100, minute);
   const action = field(f, 'action');
+  if (action !== 'confirmTransfer') freshActor(store, user);
+  store.limit('application-review', user.id, 100, minute);
   if (action === 'invite') {
     exact(f, ['email', 'plan', 'locale']);
     check(user.roles.includes('sales'), 403);
@@ -246,8 +400,22 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
     return c.redirect(url(c, path + '?sent=' + receipt), 303);
   }
   const id = field(f, 'id'),
-    a = application(store, id),
-    row = task(store, a);
+    a = application(store, id);
+  if (action === 'confirmTransfer') {
+    exact(f, ['reference', 'movement', 'verified', 'amount']);
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    transferOrder(store, user, a);
+    try {
+      freshActor(store, user);
+      command(store, user, f).commit(() => confirmTransfer(store, user, a, f));
+      sync(store);
+      return c.redirect(url(c, path + '?transfer=' + id), 303);
+    } catch (error) {
+      if (!(error instanceof AppError) || ![401, 409, 422].includes(error.status)) throw error;
+      return c.html(transferPage(c, store, user, a, error.status), error.status as 422);
+    }
+  }
+  const row = task(store, a);
   check(mayReview(store, user, row), 403);
   check(String(a.version) === field(f, 'version'), 409);
   if (action === 'check') exact(f, ['organization', 'product']);
@@ -329,6 +497,8 @@ export function admissionRoutes(management: Hono, admin: Hono, store: Store) {
   admin.get(path, (c) => {
     const user = account(c, store, 'admin'),
       id = c.req.query('id');
+    const transfer = c.req.query('transfer');
+    if (transfer) return c.html(transferPage(c, store, user, application(store, transfer)));
     return c.html(id ? decision(c, store, user, id) : queue(c, store, user));
   });
   const pending = new Map<string, Promise<boolean>>();

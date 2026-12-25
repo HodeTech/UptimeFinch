@@ -46,8 +46,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
     '/applications',
     tr('Apply and correct a draft', 'Başvuru ve taslağı düzeltme'),
     tr(
-      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Compare the preview before submitting and keep the receipt.',
-      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Göndermeden önce önizlemeyi karşılaştırın ve alındı belgesini saklayın.'
+      'Choose a plan and prepare a private draft. For example, use status.example.org and a single service named Search. Save and continue to payment. Apply your coupon here. A 100% discount skips payment approval. Otherwise use the exact amount and transfer reference for bank transfer or SWIFT.',
+      'Bir paket seçip özel bir taslak hazırlayın. Örneğin status.example.org adresini ve Arama adlı tek hizmeti kullanın. Kaydet ve ödemeye geç ile kuponunuzu uygulayın. %100 indirimde ödeme onayı gerekmez. Kalan tutar varsa gösterilen tutar ve açıklamayla havale veya SWIFT yapın.'
     ),
     tr(
       'For a returned application, read the reason in Applications, correct the draft and resubmit. A private workspace still needs a separate public opening.',
@@ -60,12 +60,12 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/team',
       tr('Staff your team', 'Ekibinizi oluşturun'),
       tr(
-        'Check active and reserved seats. Invite a second administrator and recovery custodian. Choose different people for primary and backup publication.',
-        'Kullanılan ve ayrılan koltukları kontrol edin. İkinci yönetici ve kurtarma sorumlusu davet edin. Asıl ve yedek yayıncı olarak ayrı kişiler seçin.'
+        'Choose a platform in Team access. Ask your teammate for My account code. Select Invite member, choose the platform or one page, then select roles. The recipient accepts under My invitations after independent review.',
+        'Ekip erişiminde platformu seçin. Ekip arkadaşınızdan Hesap kodum bölümündeki kodu isteyin. Üye davet et ile kapsamı ve rolleri seçin. Bağımsız onaydan sonra ekip arkadaşınız Davetlerim bölümünden kabul eder.'
       ),
       tr(
-        'When a seat is unavailable, review outstanding invitations and release expired reservations before retrying.',
-        'Boş yer yoksa bekleyen davetleri inceleyin ve süresi dolmuş ayırmaları kaldırıp tekrar deneyin.'
+        'Manage existing roles from Members. Check Duties before removing a role. Expired invitations release their seats automatically. To switch roles, let the member accept the new role before removing the old one.',
+        'Mevcut rolleri Üyeler bölümünden yönetin. Rolü kaldırmadan önce Görevler bölümünü kontrol edin. Süresi dolan davetin yeri otomatik açılır. Rol değiştirirken önce yeni rolün kabul edilmesini bekleyin.'
       )
     );
   else
@@ -88,8 +88,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/support',
       tr('Track a support case', 'Destek talebini izleme'),
       tr(
-        'Select a platform, service and impact. For example, describe a delayed update with its UTC time and request reference. Remove personal details and secrets. Keep the case number to filter replies.',
-        'Platformu, hizmeti ve etkiyi seçin. Örneğin geciken duyuruyu UTC saati ve istek numarasıyla açıklayın. Kişisel ve gizli bilgileri çıkarın. Yanıtları süzmek için talep numarasını saklayın.'
+        'Choose the platform or page and topic. Set the priority and reply language. Describe the issue, its impact and when it started in UTC. Leave out personal details and secrets. Keep the case reference to find replies.',
+        'İlgili platformu veya sayfayı ve konuyu seçin. Önceliği ve yanıt dilini belirleyin. Sorunu, etkisini ve UTC olarak başlangıç saatini yazın. Kişisel ve gizli bilgileri paylaşmayın. Yanıtları bulmak için talep numarasını saklayın.'
       ),
       tr(
         'Link a previous inquiry only with the original code and the same verified address. If the issue returns, reopen the case with new details.',
@@ -102,8 +102,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/billing',
       tr('Plan and deadlines', 'Paket ve süreler'),
       tr(
-        'Choose the platform. Scale owners can review a private coupon here, even before publication. Use Portfolio for the original trial dates.',
-        'Platformu seçin. Scale sahipleri özel kuponu yayından önce de burada inceleyebilir. İlk deneme tarihleri için Portföyü açın.'
+        'Open Portfolio for pages, usage and Term details and changes. Enter first-month discounts when applying. Scale owners can redeem a separate free access code in Plans and billing before publication. Check the new end date before confirming.',
+        'Portföyde platformu seçin. Durum sayfalarını, kullanımı ve süre ayrıntılarını burada bulabilirsiniz. İlk ay indirimini başvuru sırasında girin. Scale platform sahipleri ayrıca özel kullanım kodunu yayından önce Paket ve faturalama bölümünde kullanabilir. Onaylamadan önce yeni bitiş tarihini kontrol edin.'
       ),
       tr(
         'If a date looks wrong, keep the reference and contact support. Expiry alone does not close the platform.',
@@ -116,8 +116,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/restricted',
       tr('Private pages', 'Özel sayfalar'),
       tr(
-        'On Scale, review the separate audience and expiration before requesting a private page. Use a dedicated address and check the approved readers.',
-        'Scale paketinde özel sayfa istemeden önce ayrı okuyucu listesini ve süreyi inceleyin. Ayrı bir adres kullanın ve onaylı okuyucuları kontrol edin.'
+        'Select your Scale platform, then enter the test SAML metadata, public signing certificate and review digest. Replacing a page ends its prior access on approval.',
+        'Scale platformunuzu seçin. Test ortamına ait SAML bilgilerini, genel sertifikayı ve inceleme özetini girin. Mevcut sayfa değiştirildiğinde onayla birlikte eski izinler sona erer.'
       ),
       tr(
         'If a reader loses access, check the grant and the current address. Keep private content out of public updates.',
@@ -136,8 +136,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/migration',
       tr('Import and export', 'Veri aktarımı'),
       tr(
-        'Choose an approved page. Check dates, service keys and translations before a history import. Exports require an independent privacy review.',
-        'Onaylı bir sayfa seçin. Geçmişi aktarmadan önce tarihleri, hizmet anahtarlarını ve çevirileri kontrol edin. Dışa aktarmak için bağımsız gizlilik incelemesi gerekir.'
+        'Publishers can paste JSON or choose a local file to preview before review. Check dates, service keys and translations. Owners request exports and another person with the privacy role approves each file.',
+        'Yayıncılar JSON metnini yapıştırabilir veya dosya seçebilir. Önizlemede tarihleri, hizmet anahtarlarını ve çevirileri kontrol edin. Dışa aktarımı sayfa sahibi ister. Her dosyayı gizlilik rolü olan başka bir kişi onaylar.'
       ),
       tr(
         'If approval expires, start a new request against the current version. Keep downloaded files private.',
@@ -158,6 +158,7 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
         'İnceleme sırasında kapsam değişirse kapanış istemeden önce etkilenen tüm sayfaları yeniden kontrol edin.'
       )
     );
+  chapters.push(...legacy.filter(([key]) => key === 'monitoring'));
   if (owner || duties.some((role) => ['publisher', 'backup'].includes(role)))
     chapters.push(...legacy.filter(([key]) => ['services', 'language', 'updates', 'translations'].includes(key)));
   return { chapters, links };
@@ -183,8 +184,8 @@ export function help(c: Context, store: Store) {
       'apply',
       tr('Create a status page', 'Durum sayfası oluşturma'),
       tr(
-        'From Overview select Create a page and enter your product name. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
-        'Genel bakışta Sayfa oluştur’a basın ve ürün adını yazın. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
+        'Open Applications to continue your draft, or select Create a page for an invited setup. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
+        'Başvurular bölümünden taslağınıza devam edin. Davetle kurulum yapıyorsanız Sayfa oluştur’u seçin. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
       ),
       tr(
         'For repeatable setup use the JSON example provided in the wizard. Keep the schema version and field names intact. Compare the preview to the intended services before submitting. Never include tokens, addresses of internal systems or customer information.',
@@ -195,12 +196,24 @@ export function help(c: Context, store: Store) {
       'services',
       tr('Choosing services', 'Hizmetleri belirleme'),
       tr(
-        'List the parts of the product your customers recognize. A store might list Sign-in, Product search and Payments. Give each a separate line. Use unique names of up to 64 characters.',
-        'Ürününüzün müşteriler tarafından bilinen bölümlerini yazın. Bir mağaza için Oturum açma, Ürün arama ve Ödemeler ayrı hizmetler olabilir. Her adı ayrı satıra yazın. Her ad farklı ve en fazla 64 karakter olmalı.'
+        'In your application, name each customer-facing function. For example, start with Sign in, select Manual updates and choose Add service for Search or Payments. You can connect monitoring later.',
+        'Başvuruda müşterinizin kullandığı her işleme ayrı bir ad verin. Örneğin ilk hizmete Oturum açma yazın ve Elle güncelleme seçin. Arama veya Ödemeler için Hizmet ekle düğmesini kullanın. İzlemeyi daha sonra bağlayabilirsiniz.'
       ),
       tr(
-        'Service names appear unchanged in every language. If payments are slow, select Payments when publishing. Visitors can then see which part of the store is affected.',
-        'Hizmet adları tüm dillerde aynı görünür. Ödeme işlemleri yavaşladığında duyuru için Ödemeler’i seçin. Ziyaretçiler mağazanın hangi bölümünün etkilendiğini görebilir.'
+        'The main name is required. For each additional language, enter a translated name or leave it blank to use the main name. Check all names before saving the draft, then submit it for review.',
+        'Ana dildeki hizmet adı zorunludur. Ek dil seçtiyseniz çeviriyi girebilir veya aynı adı kullanmak için alanı boş bırakabilirsiniz. Tüm adları kontrol edip taslağı kaydedin, ardından incelemeye gönderin.'
+      ),
+    ],
+    [
+      'monitoring',
+      tr('Automatic monitoring and connections', 'Otomatik izleme ve bağlantılar'),
+      tr(
+        'Choose one method per service in your application. For HTTP or HTTPS, enter a public address and the expected response. HTTPS checks the TLS certificate too. For real traffic, select a region and the series your product will send each minute. You can start with manual updates.',
+        'Başvuruda her hizmet için bir yöntem seçin. HTTP veya HTTPS için herkese açık adresi ve beklenen yanıtı girin. HTTPS ile TLS sertifikası da kontrol edilir. Gerçek trafik için ürününüzün her dakika göndereceği seriyi ve bölgeyi seçin. Elle güncellemeyle de başlayabilirsiniz.'
+      ),
+      tr(
+        'After the page opens, the owner can edit connections in Monitoring. Follow verification, testing and approval there. If data stops, check the address or exporter. Receiving data means the connection works. Check service health separately for response times, outages and uptime over the last 90 days. Unknown minutes are excluded.',
+        'Sayfa açıldığında sahibi İzleme bölümünden bağlantıyı düzenleyebilir, doğrulama, test ve onay adımlarını izleyebilir. Veri kesilirse adresi veya trafik aktarımını kontrol edin. “Veri alınıyor” bağlantının çalıştığını gösterir. Yanıt süreleri, kesintiler ve son 90 günün erişilebilirliği için hizmet durumuna bakın. Ölçülemeyen süreler yüzdeye katılmaz.'
       ),
     ],
     [
@@ -271,8 +284,8 @@ export function help(c: Context, store: Store) {
         'Duyurular sekmesinde görünen her duyurunun Düzelt veya çevir bölümünü açın. Diğer dilleri hazırlayın alanından yeni çeviriyi kaydedin. Sayfa ayarlarında dili seçip yayımlayana kadar çeviri gizli kalır.'
       ),
       tr(
-        'The page includes the latest 30 updates plus the last status of each service. Product and service names are shared across languages. You may append services. Preserve names referenced by past updates.',
-        'Son 30 duyuru ile her hizmetin son durumu gösterilir. Ürün ve hizmet isimleri diller arasında ortaktır. Hizmet ekleyebilirsiniz. Geçmiş duyurularda kullanılan isimleri koruyun.'
+        'The page includes the latest 30 updates plus the last status of each service. Edit translations under Languages and service names. You may append services. Preserve names referenced by past updates.',
+        'Son 30 duyuru ile her hizmetin son durumu gösterilir. Çevirileri Diller ve hizmet adları bölümünden düzenleyin. Hizmet ekleyebilirsiniz. Geçmiş duyurularda kullanılan isimleri koruyun.'
       ),
     ],
     [
@@ -298,14 +311,13 @@ export function help(c: Context, store: Store) {
   if (query) matches.sort((a, b) => Number(normalize(b[1]).includes(query)) - Number(normalize(a[1]).includes(query)));
   const requested = c.req.query('topic');
   const current = matches.findIndex(([id]) => id === requested);
-  const article = matches[current < 0 ? 0 : current];
-  const support = lang(c) === 'tr' ? 'iletisim' : 'contact';
+  const article = matches[Math.max(0,current)];
   const route = (id: string) => esc(url(c, '/help?topic=' + id + (q ? '&q=' + encodeURIComponent(q) : '')));
   const navigation = matches
     .map(([id, name]) => `<a href="${route(id)}"${article?.[0] === id ? ' aria-current="page"' : ''}>${name}</a>`)
     .join('');
   const search = `<form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}
-    <input name="q" type="search" maxlength="80" placeholder="${tr('Try DNS or services', 'DNS veya hizmetler')}" value="${esc(q)}"></label>
+    <input name="q" type="search" maxlength="80" placeholder="${tr('Try DNS or monitoring', 'DNS veya izleme')}" value="${esc(q)}"></label>
     <button>${tr('Search', 'Ara')}</button></form>`;
   const chapter = article?.[0] ?? chapters.find(([id]) => id === requested)?.[0];
   const clear = q ? link(c, chapter ? '/help?topic=' + chapter : '/help', tr('Clear search', 'Aramayı temizle')) : '';
@@ -313,21 +325,34 @@ export function help(c: Context, store: Store) {
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
-  const destination = article && guide?.links.get(article[0]);
+  const destination =
+    article?.[0] === 'monitoring' && user.monitored && (user.operations || user.scope)
+      ? '/sources'
+      : article && guide?.links.get(article[0]);
+  const supportPath = guide?.links.get('support');
+  const helpPath = supportPath ?? '/applications';
+  const helpLabel = supportPath
+    ? tr('View support cases', 'Destek taleplerini aç')
+    : tr('View applications', 'Başvuruları aç');
+  const support =
+    link(c, helpPath, helpLabel, destination === helpPath) +
+    (supportPath
+      ? ''
+      : ` <a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a>`);
   const steps = article
     ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
     <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
-    <div class="doc-links">${destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
+    <div class="doc-links">${destination === helpPath ? support : destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');
-  const localeLink = `<a hreflang="${alternate}" href="/help?lang=${alternate}${chapter ? '&amp;topic=' + chapter : ''}${q ? '&amp;q=' + esc(encodeURIComponent(q)) : ''}">${tr('Türkçe', 'English')}</a>`;
+  const localeLink = `<a hreflang="${alternate}" lang="${alternate}" href="/help?lang=${alternate}${chapter ? '&amp;topic=' + chapter : ''}${q ? '&amp;q=' + esc(encodeURIComponent(q)) : ''}">${tr('Türkçe', 'English')}</a>`;
   return c.html(
     page(
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
-      `<div class="manual">${aside}<div>${steps}<p><a href="https://uptimefinch.com/${support}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a></p></div></div>`,
+      `<div class="manual">${aside}<div>${steps}${destination === helpPath ? '' : '<p>' + support + '</p>'}</div></div>`,
       user,
       false,
       localeLink

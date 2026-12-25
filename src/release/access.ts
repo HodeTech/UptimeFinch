@@ -69,6 +69,8 @@ export function chooser(c: Context) {
       [p.pages, tr('Status pages', 'Durum sayfası')],
       [p.staff, tr('Team seats', 'Ekip üyesi')],
       [p.components, tr('Services per page', 'Sayfa başına hizmet')],
+      [p.checks, tr('HTTP/HTTPS targets', 'HTTP/HTTPS hedefi')],
+      [p.series, tr('Traffic series', 'Trafik serisi')],
     ];
     return `<details class="offer" name="plan" ${key === expanded ? 'open' : ''}>
       <summary><span>${p.name}<small>${audiences[key]}</small></span>
@@ -83,13 +85,13 @@ export function chooser(c: Context) {
         'Yeni ürünler aynı paketi kullanır. Kuruluşun tüm alan adları için üye ve sayfa sınırları ortaktır.'
       )
     : tr(
-        'Capacity is per platform domain. All plans include manual updates and five languages.',
-        'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.'
+        'Capacity is per platform domain. All plans support automatic monitoring and updates in five languages.',
+        'Paket sınırları platform alan adı başına uygulanır. Her pakette otomatik izleme ve beş dilde yayın desteği vardır.'
       );
   return `<p class="lead">${capacity}</p>
   <div class="plan-picker"><div class="offers">${options.join('')}</div>
   <aside class="plan-note"><strong>${tr(`${trialDays} days free`, `${trialDays} gün ücretsiz`)}</strong>
-  <p>${c.get('qualifyingAccounts') ? tr('Your trial starts when your private workspace is ready.', 'Denemeniz özel çalışma alanınız hazır olduğunda başlar.') : tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
+  <p>${c.get('qualifyingAccounts') ? tr('Your trial starts when your private workspace is ready. Apply a coupon at payment. Any balance for the first month must be confirmed by bank transfer or SWIFT before review.', 'Denemeniz özel çalışma alanınız hazır olduğunda başlar. Kuponunuzu ödeme adımında girin. İlk ay için kalan tutar varsa incelemeden önce havale veya SWIFT onayı gerekir.') : tr('Your trial starts when the first page is approved. One trial per customer and platform. No automatic charge.', 'Deneme, ilk sayfanız onaylandığında başlar. Müşteri ve platform başına bir kez kullanılabilir. Otomatik ödeme alınmaz.')}</p>
   <hr><p>${c.get('qualifyingAccounts') ? tr('Use a test email for this exercise.', 'Bu çalışma için bir test adresi kullanın.') : tr('Use your invited work email to register.', 'Kayıtta davet aldığınız iş adresini kullanın.')}</p>
   </aside></div>`;
 }
@@ -181,8 +183,17 @@ function start(
         );
   const choice = offer ?? intent;
   const selected = offer
-    ? `<p><span class="tag">${PLANS[offer].name}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
+    ? `<p>${tr('After verification, add services and choose manual updates, health checks or traffic monitoring.', 'Doğrulamadan sonra hizmetlerinizi ekleyip elle güncelleme, sağlık kontrolü veya trafik izleme seçebilirsiniz.')}</p><p><span class="tag">${PLANS[offer].name}${c.get('qualifyingAccounts') ? ' · ' + PLANS[offer].monthlyCents / 100 + ' USD/' + tr('month', 'ay') : ''}</span> ${link(c, '/signup?compare=' + choice, tr('Compare plans', 'Paketleri karşılaştır'))}</p>`
     : '';
+  const paymentNote =
+    offer && c.get('qualifyingAccounts')
+      ? '<p>' +
+        tr(
+          'Enter a first-month coupon at payment or pay by bank transfer / SWIFT. No card required.',
+          'Ödeme adımında ilk ay kuponu girebilir veya havale / SWIFT ile ödeme yapabilirsiniz. Kart gerekmez.'
+        ) +
+        '</p>'
+      : '';
   const ticket = staff ? (retry?.fields.get('ticket') ?? c.req.query('ticket') ?? '') : '';
   const fields =
     hidden('plan', offer ?? '') +
@@ -200,7 +211,7 @@ function start(
         )
       : link(c, '/signup', tr('New here? Compare plans', 'Yeni misiniz? Paketleri karşılaştırın'));
   const content =
-    `<p class="eyebrow">${tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${selected}<p>${context}</p>` +
+    `<p class="eyebrow">${tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${selected}${paymentNote}<p>${context}</p>` +
     emailProblem(c, retry) +
     form(c, '/access', fields) +
     (staff ? '' : customerLink) +

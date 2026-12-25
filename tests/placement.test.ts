@@ -66,10 +66,10 @@ test('placement resumes after a private commit, preserves neighbor reads and rej
   assert.throws(() => place({ ...second, release: 'different-release' }), /conflicts/u);
   assert.throws(() => provisionOnboardingPage(runtime.registry, 'different-request', second), /conflicts/u);
 
+  db.exec('DROP TRIGGER fixture_interrupt');
   runtime.delivery.close();
   runtime.stores.close();
   runtime = createRuntime(config);
-  runtime.stores.registry.exec('DROP TRIGGER fixture_interrupt');
   const recovered = place(second);
   assert.equal(recovered.slotId, 'slot-b');
   assert.equal(recovered.scope.pageId, interrupted.id);

@@ -174,7 +174,7 @@ test('guided and JSON previews agree. At full capacity cut over producers exactl
   validateTargets(config);
   const before = store.db.all('SELECT * FROM pages');
   const screen = await (await owner.get('/sources?id=p&lang=tr')).text();
-  assert.match(screen, /Ölçüm kaynakları/u);
+  assert.match(screen, /<h1>Hizmet izleme<\/h1>/u);
   const option = screen.match(/<option value="([a-f0-9]+)"[^>]*>Web · HTTPS · a \+ b · series-next/u)![1]!;
   const guided = await owner.post('/sources', { action: 'preview', id: page, option, effectiveFrom: d.effectiveFrom });
   assert.equal(guided.status, 200);
@@ -653,5 +653,166 @@ test('the guided source editor opens on the active policy with existing dependen
   assert.match(page, /selected>Web · HTTPS .*?series-current/u);
   assert.ok(page.includes('value="' + root.key + '" checked'));
   assert.match(page, /example-a/u);
-  assert.doesNotMatch(page, /west-current|ready\/current/u);
+  assert.doesNotMatch(page, /west-current|ready\/first-option/u);
+  assert.match(page, /name="url0" value="https:\/\/api.example.com\/ready\/current"/u);
+  assert.doesNotMatch(page.split('readonly>')[1]!.split('</textarea>')[0]!, /ready\/current/u);
+});
+
+test('An owner can request a connection before provisioning, receive a correction and withdraw without dispatch', async (t) => {
+  const { store, owner, reviewer, keys, config, signIn } = await rehearsal(t);
+  delete store.config.monitoring;
+  const read = async (user = owner) => (await user.get('/sources?id=p')).text();
+  const initial = await read();
+  const key = keys[0]!;
+  const post = {
+    ...hidden(initial, 'request', key),
+    kind0: 'check',
+    url0: 'https://api.example.com/status',
+    marker0: 'ok',
+  };
+  const other = await signIn('management', 'other@one.test');
+  assert.equal((await other.post('/sources', { ...post, csrf: other.csrf })).status, 403);
+  assert.equal((await owner.post('/sources', { ...post, csrf: 'missing' })).status, 403);
+  for (const url0 of [
+    'https://api.example.com/?token=never-enter',
+    'https://status.example.com',
+    'https://api.example.org',
+    'https://127.0.0.1/check',
+    'https://api.example.com:4000/ready',
+  ]) {
+    const failed = await owner.post('/sources', { ...post, url0 });
+    assert.equal(failed.status, 422, url0);
+    assert.doesNotMatch(await failed.text(), /never-enter/u);
+  }
+  assert.equal((await owner.post('/sources', post)).status, 303);
+  assert.equal((await owner.post('/sources', post)).status, 409);
+  const overview = async () => (await owner.get('/')).text();
+  const home = await overview();
+  assert.match(home, /Monitoring · 1 request/u);
+  assert.ok(!home.includes(post.url0));
+  const guide = await (await owner.get('/help?topic=monitoring')).text();
+  assert.match(guide, /Automatic monitoring and connections/u);
+  assert.match(guide, /href="\/sources\?lang=en"/u);
+  const review = await read(reviewer);
+  assert.ok(review.includes(post.url0));
+  const back = { ...hidden(review, 'return-request', key), reason: 'predicate' };
+  assert.equal((await owner.post('/sources', { ...back, csrf: owner.csrf })).status, 403);
+  assert.equal((await reviewer.post('/sources', back)).status, 303);
+  const edit = await read();
+  assert.match(edit, /Changes requested/u);
+  assert.ok(edit.includes('value="ok"'));
+  const change = { ...hidden(edit, 'request', key), kind0: 'counter', series0: 'api', region0: 'b' };
+  assert.equal((await owner.post('/sources', change)).status, 303);
+  assert.equal((await reviewer.post('/sources', back)).status, 409);
+  const next = await read();
+  assert.match(next, /api · Region B/u);
+  assert.equal((await owner.post('/sources', { ...change, ...hidden(next, 'request', keys[1]!) })).status, 422);
+  assert.equal((await owner.post('/sources', hidden(next, 'withdraw-request', key))).status, 303);
+  assert.doesNotMatch(await overview(), /Monitoring · 1 request/u);
+  assert.equal((await owner.post('/sources', post)).status, 409);
+  assert.equal(store.db.get('SELECT 1 FROM monitor_request WHERE payload IS NOT NULL'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM source_draft'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM source_registration'), undefined);
+  assert.equal(config.targets.length, 0);
+});
+
+test('The exact approved policy can start a test. Edits revoke stale previews and cancel scheduled changes, leaving live data alone', async (t) => {
+  const { owner, store, keys, propose, preview, advance, approve, register, latest, binding, page } =
+    await rehearsal(t);
+  const live = register(probe('original'));
+  const d = propose(0, probe('new'));
+  const screen = async () => (await owner.get('/sources?id=p')).text();
+  const old = hidden(await (await preview(d)).text(), 'submit');
+  const request = async () =>
+    owner.post('/sources', {
+      ...hidden(await screen(), 'request', keys[0]!),
+      kind0: 'check',
+      url0: 'https://api.example.com/ready/new',
+      marker0: 'ready',
+    });
+  assert.equal((await request()).status, 303);
+  assert.equal((await owner.post('/sources', old)).status, 409);
+  const form = hidden(await screen(), 'preview');
+  const next = await owner.post('/sources', form);
+  assert.equal(next.status, 200);
+  assert.equal((await owner.post('/sources', hidden(await next.text(), 'submit'))).status, 303);
+  assert.equal(sourceWork(store), 'passed');
+  await approve(d);
+  assert.equal(latest(d).state, 'approved');
+  assert.equal((await owner.post('/sources', hidden(await screen(), 'withdraw-request'))).status, 303);
+  assert.equal(latest(d).state, 'superseded');
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'idle');
+  assert.deepEqual(registrations(store, page, binding, store.now), [live]);
+});
+
+test('Successful activation clears only the matching private request', async (t) => {
+  const { owner, store, keys, propose, advance, approve } = await rehearsal(t);
+  const key = keys[0]!;
+  const d = propose(0, traffic('stats'));
+  const read = async () => (await owner.get('/sources?id=p')).text();
+  assert.equal(
+    (
+      await owner.post('/sources', {
+        ...hidden(await read(), 'request', key),
+        kind0: 'counter',
+        series0: 'series-stats',
+        region0: 'all',
+      })
+    ).status,
+    303
+  );
+  const preview = await owner.post('/sources', hidden(await read(), 'preview'));
+  assert.equal(preview.status, 200);
+  assert.equal((await owner.post('/sources', hidden(await preview.text(), 'submit'))).status, 303);
+  assert.equal(
+    (
+      await owner.post('/sources', {
+        ...hidden(await read(), 'request', keys[1]!),
+        kind0: 'check',
+        url0: 'https://api.example.com/check',
+      })
+    ).status,
+    303
+  );
+  assert.equal(sourceWork(store), 'passed');
+  await approve(d);
+  advance(2 * minute);
+  assert.equal(sourceWork(store), 'active');
+  assert.deepEqual(
+    store.db.all<{ key: string }>('SELECT key FROM monitor_request WHERE payload IS NOT NULL').map((r) => r.key),
+    [keys[1]]
+  );
+  assert.match(await read(), /Waiting for data/u);
+});
+
+test('Connection requests respect remaining plan capacity without double-counting a replacement', async (t) => {
+  const { owner, keys, register } = await rehearsal(t);
+  register(probe('first'));
+  register(probe('second'), { key: keys[1] });
+  const read = async () => (await owner.get('/sources?id=p')).text();
+  const request = async (n: number) =>
+    owner.post('/sources', {
+      ...hidden(await read(), 'request', keys[n]!),
+      kind0: 'check',
+      url0: 'https://api.example.com/ready/' + n,
+    });
+  assert.equal((await request(2)).status, 303);
+  assert.equal((await request(3)).status, 422);
+  assert.equal((await request(0)).status, 303);
+});
+test('pending monitoring additions share platform capacity across pages', async (t) => {
+  const { owner, store, keys, register } = await rehearsal(t);
+  register(probe('one'));
+  register(probe('two'), { key: keys[1] });
+  const other = seedMonitor(store, owner.principal, { page: 'q', plan: 'launch' });
+  const request = async (id: string, key: string) =>
+    owner.post('/sources', {
+      ...hidden(await (await owner.get('/sources?id=' + id)).text(), 'request', key),
+      kind0: 'check',
+      url0: 'https://api.example.com/' + id,
+    });
+  assert.equal((await request('q', other.keys[0]!)).status, 303);
+  assert.equal((await request('p', keys[2]!)).status, 422);
+  assert.equal((await request('p', keys[0]!)).status, 303);
 });

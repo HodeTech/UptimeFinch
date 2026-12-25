@@ -7,7 +7,6 @@ import { release } from './support/release.ts';
 import { acceptOwner } from '../src/release/admissions/entry.ts';
 import { fixture, reviewers, nonce, hidden } from './support/admissions.ts';
 import { day, minute, origins, Store } from '../src/release/core.ts';
-import { portals } from '../src/release/app.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
 import type { Candidate } from '../src/release/admissions/proposal.ts';
 import { validateTerms } from '../src/release/operations/terms.ts';
@@ -291,11 +290,17 @@ test('Returned work supersedes old authority. A private placement can be retried
   assert.equal(app.get().state, 'ready');
   assert.equal(db.all('SELECT 1 FROM admission_workspace').length, 1);
   assert.equal(db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
-  assert.equal(db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+  assert.equal(db.get<{ trialEnd: number }>('SELECT trialEnd FROM platforms')!.trialEnd, start + 15 * day);
   assert.equal(db.all('SELECT 1 FROM host_claim').length, 0);
   assert.equal(db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
   assert.equal((await app.user.get(path + '/workspace?id=' + app.id)).status, 200);
   assert.equal((await app.user.get('/opening?id=' + app.id)).status, 200);
+  const list = await (await app.user.get('/applications?lang=tr')).text();
+  assert.ok(list.includes('/applications/workspace?id=' + app.id));
+  assert.match(list, /Çalışma alanını aç/u);
+  assert.match(list, /Yeni başvuru oluştur/u);
+  const platform = await (await app.user.get('/portfolio?lang=tr&domain=' + app.fields.domain)).text();
+  assert.match(platform, /Kuruluma devam et/u);
   validateAdmissions(db.raw, store.config.secret);
   validateTerms(db.raw);
   db.run("UPDATE admission_placement SET receipt='tampered'");
@@ -382,7 +387,7 @@ for (const rotated of [false, true])
     assert.equal((await next.act(next.second, 'retry', { reservation })).status, 303);
     assert.equal(app.get().state, 'ready');
     assert.equal(store.db.get<{ started: number }>('SELECT started FROM trial_history')!.started, start);
-    assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, start + 15 * day);
+    assert.equal(store.db.get<{ trialEnd: number }>('SELECT trialEnd FROM platforms')!.trialEnd, start + 15 * day);
     assert.equal(store.db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
     ledger.reconcile();
     validateAdmissions(store.db.raw, store.config.secret);
@@ -409,20 +414,15 @@ test('A pre-approval checkpoint cannot restart a witnessed trial under a new res
   const original = ledger.db.get('SELECT * FROM consumed');
   env.advance(minute);
   const restored = new Store(snapshot, store.config, store.clock);
-  const witness = new Continuity(restored, file);
   try {
-    assert.equal(witness.blocked('beta.example.com', 'other-lineage', 'first'), true);
-    const response = await portals(restored).admin.request(origins.admin + path, {
-      method: 'POST',
-      headers: { origin: origins.admin, cookie: second.token },
-      body: new URLSearchParams({ csrf: second.csrf, ...approve }),
-    });
-    assert.equal(response.status, 409);
+    // The prepaid period advances the independent fence at activation. A snapshot
+    // from before approval must now be rejected before it can serve any request.
+    assert.throws(() => new Continuity(restored, file), { status: 503 });
+    assert.equal(ledger.blocked('beta.example.com', 'other-lineage', 'first'), true);
     assert.equal(restored.db.get('SELECT 1 FROM admission_workspace'), undefined);
     assert.equal(restored.db.get('SELECT 1 FROM trial_history'), undefined);
-    assert.deepEqual(witness.db.all('SELECT * FROM consumed'), [original]);
+    assert.deepEqual(ledger.db.all('SELECT * FROM consumed'), [original]);
   } finally {
-    witness.db.close();
     restored.db.close();
   }
 });
@@ -520,9 +520,13 @@ test('The trial begins at private readback after five days in review, with a hal
   assert.match(await (await first.get(path + '?q=Acme')).text(), /alpha|Acme/);
   const final = await verify();
   assert.equal((await second.post(path, final)).status, 303);
-  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, Date.UTC(2027, 0, 25, 9));
+  assert.equal(
+    store.db.get<{ trialEnd: number }>('SELECT trialEnd FROM platforms')!.trialEnd,
+    Date.UTC(2027, 0, 25, 9)
+  );
+  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')!.until, Date.UTC(2027, 1, 25, 9));
   const route = path + '/workspace?id=' + app.id;
-  advance(15 * day - 1);
+  advance(46 * day - 1);
   const owner = await env.signIn('management', 'person@example.test', '', app.user.key);
   assert.equal((await owner.get(route)).status, 200);
   advance(1);
@@ -582,4 +586,93 @@ test('A renamed application cannot claim a consumed product lineage, shared host
   assert.equal((await request('check', { organization: 'changed', product: 'different' })).status, 303);
   assert.equal((await other.user.get(path + '/workspace?id=' + firstApp.id)).status, 403);
   assert.equal(store.db.all('SELECT 1 FROM admission_workspace').length, 1);
+});
+
+test('Guided HTTP and traffic requests follow service keys through review, editing and save', async (t) => {
+  const env = release(t, true);
+  const { raw, data, wizard, save, get, id, user } = await fixture(env);
+  const url0 = 'http://api.alpha.example.com/health';
+  const preview = {
+    ...data(),
+    ...wizard,
+    action: 'preview',
+    kind0: 'check',
+    url0,
+    marker0: 'ok',
+    en1: 'Web',
+    tr1: 'Site',
+    kind1: 'counter',
+    series1: 'frontend',
+    region1: 'a',
+  };
+  const invalid = await raw({ ...preview, url0: url0 + '?secret=never-echo' });
+  assert.equal(invalid.status, 422);
+  assert.doesNotMatch(await invalid.text(), /never-echo/u);
+  const response = await raw(preview);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const candidate = hidden(html, 'candidate'),
+    digest = hidden(html, 'digest');
+  const review = await raw({ ...data(), action: 'revise', candidate, digest });
+  assert.equal(review.status, 200);
+  const edit = await review.text();
+  assert.ok(edit.includes(url0));
+  assert.match(edit, /value="frontend"/u);
+  await save(html);
+  const saved = JSON.parse(get().candidate) as Candidate;
+  assert.deepEqual(saved.requests, [
+    { key: 'main', preference: { kind: 'probe', url: url0, marker: 'ok' } },
+    { key: 'service-2', preference: { kind: 'traffic', series: 'frontend', region: 'a' } },
+  ]);
+  assert.ok(saved.manifest.components.every((c) => c.source.kind === 'manual'));
+  assert.ok((await (await user.get('/applications?id=' + id)).text()).includes(url0));
+  validateAdmissions(env.store.db.raw, env.store.config.secret);
+});
+
+test('Changing the primary language without script keeps the previous translation in the preview', async (t) => {
+  const { raw, data, wizard } = await fixture(release(t, true));
+  const page = await raw({
+    ...data(),
+    ...wizard,
+    action: 'preview',
+    rows: '1',
+    primary: 'tr',
+    previousPrimary: 'en',
+    show_tr: 'on',
+    tr0: 'Ödeme',
+    en0: 'Payments',
+  });
+  assert.equal(page.status, 200);
+  const draft = JSON.parse(hidden(await page.text(), 'candidate'));
+  assert.deepEqual(draft.manifest.components[0].labels, { en: 'Payments', tr: 'Ödeme' });
+  assert.deepEqual(draft.audience.languages, ['en', 'tr']);
+});
+
+test('A full Scale application survives editing and resubmitting all five languages', async (t) => {
+  const { raw, data, fields } = await fixture(release(t, true), 'person@example.test', 'scale');
+  const services: Record<string, string> = {};
+  for (const locale of ['en', 'tr', 'de', 'fr', 'es']) {
+    if (locale !== fields.primary) services['show_' + locale] = 'on';
+    for (let i = 0; i < 50; i++) {
+      services[locale + i] = (locale + i).padEnd(240, '界');
+      services['kind' + i] = 'manual';
+      for (const key of ['url', 'marker', 'series', 'region']) services[key + i] = '';
+    }
+  }
+  const preview = { ...fields, ...services, rows: '50', action: 'preview' };
+  const first = await raw({ ...data(), ...preview });
+  assert.equal(first.status, 200);
+  const html = await first.text();
+  const candidate = hidden(html, 'candidate');
+  const revision = await raw({ ...data(), action: 'revise', candidate, digest: hidden(html, 'digest') });
+  assert.equal(revision.status, 200);
+  const form = await revision.text();
+  const next = await raw({
+    ...data(),
+    ...preview,
+    basis: hidden(form, 'basis'),
+    proofOfBasis: hidden(form, 'proofOfBasis'),
+  });
+  assert.equal(next.status, 200);
+  assert.equal(hidden(await next.text(), 'candidate'), candidate);
 });

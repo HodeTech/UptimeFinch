@@ -15,6 +15,8 @@ Open the printed path and select **Paketleri gör**. The Turkish cards and calcu
 
 ## The experience in one view
 
+The development package follows [application checkout v1](../reference/contracts.md#application-checkout-v1) from 25 December 2026. The historical prototype above predates checkout.
+
 ```mermaid
 flowchart TD
   A[Compare plans] --> B[Sign up or sign in at management]
@@ -24,8 +26,12 @@ flowchart TD
   D --> F[Import JSON v1]
   E --> G[Validate and preview]
   F --> G
-  G --> H[Submit one immutable revision]
-  H --> I[Admin review queue]
+  G --> R[Confirm and save draft]
+  R --> X[Review first month and optional coupon]
+  X --> H[Confirm total and submit]
+  H -->|Zero due| I[Technical review queue]
+  H -->|Balance due| Y[Wait for bank transfer or SWIFT]
+  Y -->|Finance or admin confirms| I
   I -->|Needs changes| J[Edit own application]
   J --> G
   I -->|Independent approval| K[Prepare workspace]
@@ -33,7 +39,7 @@ flowchart TD
   L --> M[Invite team and rehearse]
   M --> N[Verify domain and release]
   N --> O[Operate published status]
-  L --> P[Choose paid terms or expire]
+  L --> P[Trial then covered first month. Renew explicitly or expire]
 ```
 
 The customer should always know what is happening, who acts next and whether anything is public. Use distinct labels for **application status**, **workspace access**, **public address**, **notification authority** and **commercial term**. For example, “Team · 12 days left” and “DNS awaiting verification” can both be true.
@@ -56,14 +62,18 @@ Use a maintained local QR encoder for an issuer-labeled TOTP enrollment compatib
 
 ## Setup wizard
 
-Start with **Guide me** and **Import JSON**. Show “You can switch methods without starting over”. Save a server-side draft after each validated step and on explicit save. Display saved time or “Unsaved changes · retry”. Retain safe fields, never secrets. Use simple back/continue controls, a numbered step list, a compact phone summary and one persistent, non-obscuring main action. Keyboard users can complete every step without dragging, using a camera or relying on JavaScript.
+**Local update · 25 December 2026.** The [connection workflow](../runbooks/service-monitoring.md#owner-workflow) starts after account verification. The owner reviews service preferences before saving and can follow each request in Monitoring after opening. Show data arrival separately from service health. A manual service has no automatic evidence. Requesting changes never interrupts the existing live source.
 
-| Step | What the customer sees | What the service handles |
+**Local release portal · 25 December 2026 UTC.** Open Applications or continue the current draft from Overview. The default path needs one service name and no file. The portal can switch between English and Turkish without changing the visitor languages. The offline prototype and the separate bilingual journey rehearsal retain their earlier four screens.
+
+| Step | Applicant action | Result |
 | --- | --- | --- |
-| 1 · Platform | Confirm organization, product name, product domain, proposed status subdomain and default page language. Offer a copyable TXT record or a route to the DNS custodian. | Suggest the status name. Check for conflicts privately, issue temporary proof and match the underlying platform. Show missing proof as a task. Do not switch traffic. |
-| 2 · Services | Add the first customer-visible service. Start with **Manual updates**. Offer **HTTPS health check** with a fixed endpoint or **Send aggregate measurements** with a sample and expected cadence. Add, reorder or group later. | Explain the difference between unknown and healthy. Show only relevant fields, usage impact and remaining capacity. No request to an entered URL. No raw telemetry, API key or credentials. |
-| 3 · Page and ownership | Preview mobile and desktop, EN/TR titles, labels, language fallback, supported brand controls, timezone and proposed address. Offer to nominate the second administrator now or later. Explain publisher, backup, domain and privacy responsibilities. | Generate opaque IDs, map and release references, allocate a proposed independent bulletin name and nominate distinct publisher and backup references. Nominations grant nothing. Allow reviewed reuse of names across locales, label missing translations explicitly. |
-| 4 · Review | Show the exact service list, coverage method, domain, unanswered checks, plan and expected start. Link each issue to the relevant field. Offer **Download configuration** and **Submit for review**. | Produce a validated staging v1 manifest plus revisioned application fields outside v1. Show redacted differences from the previous submission. Revalidate at submit. No page, staff account invitation, outgoing check or trial clock created by a preview. |
+| 1 · Page | Enter the organization, public title and product domain. Confirm or replace the suggested status subdomain. Pick the default page language and plan. Expand additional languages or accent color if needed. | The browser can suggest `status.example.com` for `example.com`. The server checks scope and conflicts. Visitors with no matching language see the default. |
+| 2 · Services | Name each independently affected feature once. Leave **Manual updates** selected for editorial updates. For [automatic monitoring](../runbooks/service-monitoring.md#owner-workflow), enter a public health endpoint and expected response, or an aggregate traffic series and region. Add more services as needed. | Only enabled languages need consideration. A blank translation uses the main name. Each language must have distinct names. Removing a row remains reversible until review. Neither review nor saving requests a check. |
+| 3 · Review | Check the public names, address and private monitoring choices. Correct any issue using its field link, or edit the reviewed details. Accept the terms and select **Save and continue to payment**. | Saving binds the reviewed revision. No trial, public opening or active checks start here. |
+| 4 · Payment and submission | Review the first month’s USD price, apply an optional percentage code, check the balance and confirm the displayed terms before submitting. | Recheck the exact revision and price. A zero balance goes straight to review. Otherwise wait for bank transfer or SWIFT approval. There is no card option. |
+
+Before **Save and continue to payment**, edits stay in the form. Using Back within the form, switching the portal language or requesting a preview does not write the candidate. Leaving the form can discard unsaved changes. Without JavaScript, page and service controls appear together and Add service posts the form back for another row. A stale revision opens the current version for comparison. Never carry unsaved rows by position onto a new revision.
 
 One applicant can complete a private trial setup. In the staging draft only, generate distinct opaque roster references for unfilled duties, display them as **Unassigned** and block public activation until each maps to a verified, staffed assignment. A pending reference grants no authority and consumes no seat. Explain seat reservations when an invitation is issued. Start with a single service and safe defaults. Reveal advanced fields only for the chosen source. Keep private staging host and requested public host distinct. Store language preference, theme, commercial intent and public hostname request alongside the v1 staging revision. Never add undocumented keys to v1. Require explicit confirmation of the separate production mapping before cutover. Pending domain control may enter review but cannot pass required ownership checks.
 
@@ -78,7 +88,8 @@ Use the [v1 contract and import checks](../reference/onboarding-manifest.md#cust
 | Customer state | Visible content and allowed action | Workforce action or system event |
 | --- | --- | --- |
 | Draft | Continue or correct only own draft. | No queue item until submission. |
-| Received | Reference, submission time and “Queued for review”. | Persist and deliver review task. Alert an operator on delivery lag. |
+| Awaiting transfer approval | Show the order reference and exact balance. Follow verified transfer instructions only. | Hold setup review until a scoped finance user or an explicit admin verifies the credited USD amount and reference. |
+| Received for review | Reference, submission time and review status after full discount or confirmed transfer. | Release the task for setup review. The trial starts at workspace readiness. |
 | Under review | Read submitted summary and timeline, **Edit application**. Explain that editing supersedes the submission. | Inspect ownership, plan, diff, checks and preview. A changed revision invalidates old decisions. |
 | Changes requested | Highlight each customer-safe reason. Return to the first affected field and resubmit under the same reference. | Compare revisions, repeat invalidated checks and make a fresh decision. |
 | Declined or eligibility disputed | Safe reason, resolution or appeal instructions attached to this application. No other customer details. | Record disposition. Reopen only by a reviewed decision. No grant or new trial. |
@@ -87,13 +98,13 @@ Use the [v1 contract and import checks](../reference/onboarding-manifest.md#cust
 
 **Turkish confirmation**
 
-> Başvurunuzu aldık. Kurulumunuzu inceliyoruz. İncelemeyi en kısa sürede tamamlayıp sonucu e-postayla bildireceğiz. Bu sırada başvurunuzu düzenleyebilirsiniz. Deneme süreniz çalışma alanınız hazır olduğunda başlar.
+> Başvurunuzu aldık. Ödenecek tutar varsa havale onayından sonra kurulumu inceleyeceğiz. Güncel durumu Başvurular bölümünden takip edebilirsiniz. Bu sırada başvurunuzu düzenleyebilirsiniz. Deneme süreniz çalışma alanınız hazır olduğunda başlar.
 
 **English confirmation**
 
-> We received your application. We’ll review your setup and email you the outcome as soon as possible. You can edit your application while you wait. Your trial starts when your workspace is ready.
+> We received your application. If there is a balance due, review starts after transfer confirmation. Track progress in Applications. You can edit your application while you wait. Your trial starts when your workspace is ready.
 
-Show a reference and the next expected update within published support hours. After approval, say explicitly “Your workspace is ready. Verify your domain to make your status page public.” Replace the trial line for a sponsored request. Notify on submission, action required, decision, readiness and publication through a deduplicated account-message queue. A delayed message never changes the underlying state. A link returns to an authenticated view, with no private details in email.
+Show a reference and the next expected update within published support hours. After approval, say explicitly “Your workspace is ready. Verify your domain to make your status page public.” Replace the trial line for a sponsored request. Keep external mail on hold. Once separately qualified, notify on submission, action required, decision, readiness and publication through a deduplicated account-message queue. A delayed message never changes the underlying state. A link returns to an authenticated view, with no private details in email.
 
 Before approval the applicant's only business permission is to view, correct and resubmit their own application. Account security, sign-out and a way to resolve an enrollment problem remain available. Hide workspace navigation and enforce the same rule in APIs, downloads, direct links and workers. Do not remove legitimate existing grants on unrelated approved products when the same person applies for another one.
 

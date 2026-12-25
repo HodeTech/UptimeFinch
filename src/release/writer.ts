@@ -1,3 +1,4 @@
+import { rotation } from './monitoring/rotation.ts';
 import { sep } from 'node:path';
 import { restrictedReader } from './restricted/reader.ts';
 import { origin as privateOrigin } from './restricted/federation.ts';
@@ -31,7 +32,18 @@ import {
   lstatSync,
   readdirSync,
 } from 'node:fs';
-import { runDir, bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
+import {
+  runDir,
+  bind,
+  hosts,
+  metrics,
+  monitor,
+  publicDirectory,
+  shutdown,
+  config,
+  held,
+  recovering,
+} from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
 import { invalidate } from './reader-data/blocks-writer.ts';
@@ -39,12 +51,16 @@ import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
 import { gauges } from './diagnostics.ts';
 
+const shared = publicDirectory();
 const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
-const settings = config('production.json') as Settings & { mailKey: string };
+const settings = config('production.json') as Settings & { mailKey?: string };
 productionSettings(settings);
 const { staff, monitoring, secret, from, mailKey, subscribers, customers = [] } = settings;
 validateMonitoringSettings(settings, hosts);
+const rotate = monitoring?.rotateGrants ? rotation(monitoring) : undefined;
+// A missing rotation file closes monitoring without taking the portals down.
+if (rotate) await metrics.task('grant_rotation', rotate);
 accessSync(shared, constants.W_OK | constants.X_OK);
 const database = state + '/platform.sqlite';
 const controls = readdirSync(process.env.UF_CONTROL!);
@@ -53,8 +69,19 @@ check(
   file?.isFile() ||
     (!file && controls.includes('initialize') && controls.includes('hold') && !controls.includes('enrolled'))
 );
-const offline = settings.operations ? qualification(runDir) : undefined;
+const maintenance = settings.profile === 'shared-cx33';
+if (maintenance) {
+  check(controls.includes('hold') && hosts.length === 0 && process.env.UF_JOURNAL?.startsWith('/'), 503);
+  if (!file) check(controls.includes('initialize-customer-ledger'), 503);
+}
+const offline = import.meta.sharedCX33
+  ? undefined
+  : settings.operations && !maintenance
+    ? qualification(runDir)
+    : undefined;
 const store = new Store(database, {
+  profile: settings.profile,
+  transfer: settings.transfer,
   staff,
   monitoring,
   retention: settings.retention,
@@ -69,17 +96,15 @@ const store = new Store(database, {
 });
 const db = store.db;
 validateDutyRoster(db.raw, settings);
-store.onHold = () => held() || !!store.continuity?.paused;
+store.onHold = () => maintenance || held() || !!store.continuity?.paused;
 store.invalidateProjection = (host) => invalidate(shared, host);
 check(db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check === 'ok');
 db.run("UPDATE pages SET dirty=1 WHERE state='active'");
-const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER;
+const ledgerDirectory = process.env.UF_CUSTOMER_LEDGER ?? '';
 let continuity: Continuity | undefined;
 if (settings.operations) {
   check(
-    ledgerDirectory &&
-      ledgerDirectory.startsWith('/') &&
-      lstatSync(ledgerDirectory, { throwIfNoEntry: false })?.isDirectory(),
+    ledgerDirectory.startsWith('/') && lstatSync(ledgerDirectory, { throwIfNoEntry: false })?.isDirectory(),
     503
   );
   const root = realpathSync(ledgerDirectory) + sep;
@@ -92,8 +117,8 @@ if (settings.operations) {
   );
   reconcileRestricted(store);
 } else check(!db.get('SELECT 1 FROM continuity_anchor'), 503);
-const apps = portals(store, metrics),
-  send = offline?.send ?? resend(mailKey);
+const apps = portals(store, metrics);
+const send = import.meta.sharedCX33 ? undefined : (offline?.send ?? (mailKey ? resend(mailKey) : undefined));
 let journal: Journal | undefined;
 let visitor: ReturnType<typeof subscriptions> | undefined;
 const journalDir = process.env.UF_JOURNAL;
@@ -105,7 +130,7 @@ function connectRegistry() {
     if (!journal) {
       journal = new Journal(journalDir + '/revocations.sqlite', store.clock, !db.get('SELECT 1 FROM sender_control'));
       // A readable registry can still accept removal while reconciliation is held.
-      visitor = subscriptions(store, journal, held);
+      visitor = subscriptions(store, journal, () => maintenance || held());
     }
     registryReady = reconcile(store, journal);
   } catch {
@@ -154,7 +179,7 @@ if (monitoring) {
   );
 }
 const routes = new Map(Object.entries(origins).map(([key, value]) => [new URL(value).host, key as Surface]));
-if (settings.operations) {
+if (settings.operations && !maintenance) {
   const restricted = restrictedReader(store);
   await bind('restricted', (req) => {
     if (req.headers.get('host') !== new URL(privateOrigin).host) return new Response(null, { status: 404 });
@@ -166,7 +191,7 @@ if (settings.operations) {
 await bind('portals', (req) => {
   const surface = routes.get(req.headers.get('host') ?? '');
   if (!surface) return new Response(null, { status: 404 });
-  if (req.method === 'POST' && store.onHold())
+  if (!maintenance && req.method === 'POST' && store.onHold())
     return metrics.observe(surface + '_paused_write', () => {
       const url = new URL(req.url);
       const headers = { 'Retry-After': '60', 'Cache-Control': 'no-store' };
@@ -188,11 +213,12 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
   async function run() {
     if (stopping) return;
     if (
+      name === 'grant_rotation' ||
       name === 'retention' ||
       name === 'customer_retention' ||
       name === 'revocations' ||
-      (!held() && (!store.continuity?.paused || name === 'exit_retry')) ||
-      ((name === 'publish' || name === 'dns') && recovering())
+      (!maintenance && !held() && (!store.continuity?.paused || name === 'exit_retry')) ||
+      (!maintenance && (name === 'publish' || name === 'dns') && recovering())
     ) {
       const pending = metrics.task(name, fn);
       active.add(pending);
@@ -222,6 +248,7 @@ if (journalDir) {
   });
 }
 if (monitoring) {
+  if (rotate) schedule('grant_rotation', 5000, rotate);
   schedule('source', 500, () => {
     let result = sourceWork(store);
     for (let i = 1; i < 16 && result === 'active'; i++) {
@@ -251,7 +278,7 @@ if (offline)
     offline.purge();
     return 'idle';
   });
-schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
+if (send) schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store, recovering));
 schedule('monitor_retention', 5000, () => {
@@ -274,6 +301,10 @@ const sample = () =>
     worker_failures_total: failures,
     subscriber_registry_hold: Number(!registryHealthy() || (!!subscribers && !available(store))),
     writes_paused: Number(store.onHold()),
+    continuity_paused: Number(!!store.continuity?.paused),
+    shared_hold: Number(
+      maintenance && lstatSync(process.env.UF_CONTROL + '/hold', { throwIfNoEntry: false })?.isFile()
+    ),
   });
 sample();
 setInterval(sample, 15000).unref();

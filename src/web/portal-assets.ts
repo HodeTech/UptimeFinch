@@ -5,8 +5,16 @@ import type { Hono } from 'hono';
 // Only the branded portal entry points use these files. The independent public reader needs none of them.
 const packaged = import.meta.packagedPortal === true;
 const resources = {
+  'import-history.js': ['./import-history.js', 'text/javascript; charset=utf-8'],
+  'management.css': ['./management.css', 'text/css; charset=utf-8'],
+  'team.css': ['./team.css', 'text/css; charset=utf-8'],
+  'team.js': ['./team.js', 'text/javascript; charset=utf-8'],
+  'application.css': ['./application.css', 'text/css; charset=utf-8'],
+  'application.js': ['./application.js', 'text/javascript; charset=utf-8'],
+  'languages.js': ['./languages.js', 'text/javascript; charset=utf-8'],
   'setup.js': ['./setup.js', 'text/javascript; charset=utf-8'],
   'editorial.js': ['./editorial.js', 'text/javascript; charset=utf-8'],
+  'navigation.js': ['./navigation.js', 'text/javascript; charset=utf-8'],
   'workspace.css': ['./workspace.css', 'text/css; charset=utf-8'],
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],

@@ -783,7 +783,7 @@ function articleFromForm(form: URLSearchParams, f: FieldReader): Article {
   };
 }
 function proposeManifest(pages: Pages,id:string,s:Session,revision:number,document:string){
-      ensure(Buffer.byteLength(document) <= 65536, 413);
+      if (Buffer.byteLength(document) > 65536) return { document, status: 413 as const };
       let m;
       try {
         m = parseOnboardingManifest(document);
@@ -800,7 +800,8 @@ function proposeManifest(pages: Pages,id:string,s:Session,revision:number,docume
           JSON.stringify({ ...m.page.titles, document, brand: page.brand_name, locale: pages.locale(id) })
         );
       } catch (error) {
-        if (error instanceof AppError && error.status === 422) return { document };
+        if (error instanceof AppError && (error.status === 409 || error.status === 422))
+          return { document, status: error.status } as const;
         throw error;
       }
 }
@@ -822,7 +823,7 @@ function proposeChange(
       } catch (error) {
         const draft = copy();
         if (error instanceof CorrectionError) return { draft, issue: error.issue };
-        if (error instanceof ContractError || (error instanceof AppError && error.status === 422))
+        if (error instanceof ContractError || (error instanceof AppError && [409, 422].includes(error.status)))
           return { draft, issue: 'article' };
         throw error;
       }
@@ -1113,12 +1114,38 @@ export function mountWorkspace(
 function correctionResponse(c:import('hono').Context, ui:ReturnType<typeof view>,id:string,revision:string,correction:NonNullable<ReturnType<typeof proposeChange>>){
         if ('document' in correction) {
           const { page, form: retry, t } = ui;
-          return c.html(page(t('Check the manifest', 'Belgeyi kontrol edin'),
-            `<p role="alert">${t('Check the JSON and edit only titles or service labels. The saved page is unchanged.',
-              'JSON biçimini kontrol edin ve yalnızca başlıkları veya hizmet adlarını düzenleyin. Kayıtlı sayfa değişmedi.')}</p>` +
-            retry('/workspace', hidden('id', id) + hidden('revision', revision) + hidden('tab', 'settings') +
-              `<label>JSON v1<textarea name="document" rows="12" aria-invalid="true" required>${esc(correction.document)}</textarea></label>` +
-              submit(t('Request review', 'İnceleme iste'), 'manifest'))), 422);
+          const status = correction.status ?? 422;
+          const size = Buffer.byteLength(correction.document);
+          const advice =
+            status === 409
+              ? t(
+                  'The page changed. Copy your edits before reopening the current page.',
+                  'Sayfa değişti. Güncel sayfayı açmadan önce düzenlemelerinizi kopyalayın.'
+                )
+              : t(
+                  'Shorten the document or check the JSON and service labels. The saved page is unchanged.',
+                  'Belgeyi kısaltın veya JSON biçimini ve hizmet adlarını kontrol edin. Kayıtlı sayfa değişmedi.'
+                );
+          return c.html(
+            page(
+              t('Check the manifest', 'Belgeyi kontrol edin'),
+              `<p role="alert">${advice} ${size} / 65536 ${t('bytes', 'bayt')}</p>` +
+                retry(
+                  '/workspace',
+                  hidden('id', id) +
+                    hidden('revision', revision) +
+                    hidden('tab', 'settings') +
+                    `<label>JSON v1<textarea name="document" rows="12" aria-invalid="true" required>${esc(correction.document)}</textarea></label>` +
+                    (status === 409
+                      ? ui.link(
+                          '/workspace?id=' + id + '&tab=settings',
+                          t('Review current page', 'Güncel sayfayı incele')
+                        )
+                      : submit(t('Request review', 'İnceleme iste'), 'manifest'))
+                )
+            ),
+            status
+          );
         }
         return c.redirect(
             ui.url('/workspace?id=' + id + '&tab=incident&draft=' + correction.draft + '&issue=' + correction.issue) +

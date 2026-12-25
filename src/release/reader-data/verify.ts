@@ -1,6 +1,6 @@
 import { validateThreads } from '../editorial/timeline.ts';
 import { validStage } from '../editorial/display.ts';
-import type { Published, ReaderData } from './types.ts';
+import type { HistoryDay, Published, ReaderData } from './types.ts';
 import type { Snapshot } from '../public.ts';
 import { serviceLabel } from './display.ts';
 
@@ -14,6 +14,53 @@ const day = 86400000;
 const dictionary = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
 const line = (s: string, max: number) =>
   typeof s === 'string' && s.length <= max && !!s.trim() && !/[\p{Cc}\p{Cf}\p{Cs}\uFFFD\u2028\u2029]/u.test(s);
+
+function validRates(row: HistoryDay, generated: number) {
+  const r = row.rates;
+  if (r === undefined) return true;
+  const percent = (value?: string) =>
+    value === undefined ||
+    (typeof value === 'string' && /^(?:100\.000|(?:0|[1-9]\d?)\.\d{3})%$/u.test(value));
+  return (
+    row.key !== 'page' &&
+    dictionary(r) &&
+    timestamp(r.until) &&
+    r.until > generated &&
+    Object.keys(r).every((k) =>
+      [
+        'until',
+        'uptime',
+        'coverage',
+        'unknown',
+        'voteCoverage',
+        'degraded',
+        'success',
+        'incomplete',
+        'sparse',
+      ].includes(k)
+    ) &&
+    r.until <= generated + 180000 &&
+    typeof r.sparse === 'boolean' &&
+    (!r.sparse || r.success === undefined) &&
+    typeof r.incomplete === 'boolean' &&
+    percent(r.uptime) &&
+    percent(r.coverage) &&
+    percent(r.success) &&
+    percent(r.voteCoverage) &&
+    (r.coverage !== undefined || r.success !== undefined) &&
+    (r.coverage !== '100.000%' || r.uptime !== undefined) &&
+    (r.degraded === undefined || r.coverage !== undefined) &&
+    (r.uptime === undefined || r.coverage !== '0.000%') &&
+    (r.unknown === undefined ||
+      (timestamp(r.unknown) &&
+        r.unknown <= 1440 &&
+        r.coverage !== undefined &&
+        (r.unknown === 0) === (r.coverage === '100.000%'))) &&
+    (r.voteCoverage === undefined || r.coverage !== undefined) &&
+    (r.degraded === undefined || (timestamp(r.degraded) && r.degraded <= 1440)) &&
+    (r.uptime === undefined || r.coverage !== undefined)
+  );
+}
 
 function displaySettings(s: Snapshot, keys: Set<string>) {
   const { brand, labels } = s;
@@ -54,7 +101,8 @@ function metadata(d: ReaderData, s: Snapshot) {
     timestamp(d.measurement) &&
     (d.pendingFrom === undefined || (timestamp(d.pendingFrom) && d.pendingFrom % 60000 === 0)) &&
     (d.truncated === undefined || typeof d.truncated === 'boolean') &&
-    (d.watermark === null || (timestamp(d.watermark) && d.watermark <= d.generated && d.watermark % 60000 === 0)) &&
+    (d.watermark === null ||
+      (timestamp(d.watermark) && d.watermark <= d.generated && d.watermark % 60000 === 0)) &&
     Array.isArray(d.components) &&
     d.components.length === s.services.length &&
     unique(d.components.map((c) => c.label)) &&
@@ -113,6 +161,7 @@ function evidence(d: ReaderData, keys: Set<string>) {
         v.day >= today - 89 * day &&
         v.day <= today &&
         state(v.state) &&
+        validRates(v, d.generated) &&
         typeof v.gap === 'boolean' &&
         (v.includesRetired === undefined || (v.key === 'page' && v.includesRetired === true)) &&
         (v.gapCount === undefined || (timestamp(v.gapCount) && v.gapCount <= 1440)) &&
@@ -179,7 +228,9 @@ function validData(s: Snapshot) {
         timestamp(r.published) &&
         r.published >= from &&
         r.published <= d.generated &&
-        (!previous || previous.published > r.published || (previous.published === r.published && previous.id > r.id)) &&
+        (!previous ||
+          previous.published > r.published ||
+          (previous.published === r.published && previous.id > r.id)) &&
         (r.corrected === null ||
           (timestamp(r.corrected) && r.corrected >= r.published && r.corrected <= d.generated)) &&
         dictionary(r.translations) &&

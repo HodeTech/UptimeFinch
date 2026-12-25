@@ -25,7 +25,7 @@ async function check(name,host,path,status,expected='',data) {
   const socketPath='/run/uptimefinch-journey'+(name==='bulletin'?'-bulletin':'')+'/'+name+'.sock';
   for(let i=0;i<200 && !existsSync(socketPath);i++)await wait(100);
   assert.equal(statSync(socketPath).mode & 0o077,0);
-  const response=await new Promise((resolve,reject)=>{
+  const attempt=()=>new Promise((resolve,reject)=>{
     const headers={host,'x-real-ip':'192.0.2.1'};
     if(data)Object.assign(headers,{'content-type':'application/x-www-form-urlencoded',origin:'http://'+host});
     const req=request({socketPath,path,method:data?'POST':'GET',headers,agent:false},resolve);
@@ -33,6 +33,14 @@ async function check(name,host,path,status,expected='',data) {
     req.setTimeout(3000,()=>req.destroy(new Error('timeout')));
     req.end(data);
   });
+  let response;
+  for(let i=0;i<30;i++) {
+    try { response=await attempt(); break; }
+    catch(error) {
+      if (!['ENOENT','ECONNREFUSED'].includes(error.code) || i===29) throw error;
+      await wait(100);
+    }
+  }
   assert.equal(response.statusCode,status);
   let body='';
   for await(const part of response)body+=part;

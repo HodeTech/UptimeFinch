@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from './support/release.ts';
+import { validateRequestStore } from '../src/release/monitoring/requests.ts';
 import { seedMonitor } from './support/monitors.ts';
 import { identity, services, synchronize } from '../src/release/identity.ts';
 import { bucket, gateway, load, traffic, vote } from './release-evaluate-fixture.ts';
@@ -1037,4 +1038,69 @@ test('the Team writer allows three pages and refuses another on the same domain'
   const preview = await owner.post('/setup', { action: 'import', document, id: '', version: '0' });
   assert.match(await preview.text(), /Page limit reached/);
   assert.equal(db.all("SELECT * FROM pages WHERE state='active'").length, 3);
+});
+
+test('Invitation setup keeps monitoring private through edit, two reviews and first opening', async (t) => {
+  const { owner, reviewer, db, approve } = await workspace(t);
+  const document = JSON.stringify(setup);
+  const base = { id: '', version: '0', document };
+  const initial = await (await owner.post('/setup', { ...base, action: 'import' })).text();
+  assert.match(initial, /Monitoring · optional/u);
+  const url = 'https://api.example.com/readiness';
+  const values = {
+    ...base,
+    stamp: get(initial, 'stamp'),
+    kind0: 'check',
+    url0: url,
+    marker0: 'ready',
+    kind1: 'counter',
+    series1: 'frontend',
+    region1: 'all',
+  };
+  const rejected = await owner.post('/setup', { ...values, action: 'submit', series1: '?invalid' });
+  assert.equal(rejected.status, 422);
+  assert.ok((await rejected.text()).includes(url));
+  assert.equal(db.get('SELECT 1 FROM pages'), undefined);
+  const editing = await (await owner.post('/setup', { ...values, action: 'edit' })).text();
+  const edited = await owner.post('/setup', {
+    ...base,
+    action: 'import',
+    connections: get(editing, 'connections').replaceAll('&quot;', '"'),
+    connectionStamp: get(editing, 'connectionStamp'),
+  });
+  assert.equal(edited.status, 200);
+  assert.ok((await edited.text()).includes(url));
+  const result = await owner.post('/setup', { ...values, action: 'submit' });
+  assert.equal(result.status, 303);
+  const id = new URL(result.headers.get('location')!, 'https://example.com').searchParams.get('id')!;
+  validateRequestStore(db.raw);
+  assert.ok((await (await reviewer.get('/reviews?id=' + id)).text()).includes(url));
+  assert.equal((await approve(id)).status, 303);
+  assert.equal(db.get('SELECT 1 FROM monitor_request WHERE binding=0'), undefined);
+  assert.equal(db.all('SELECT 1 FROM monitor_request WHERE binding>0').length, 2);
+  assert.equal(db.get("SELECT 1 FROM pages WHERE settings LIKE '%readiness%'"), undefined);
+  assert.equal(db.get('SELECT 1 FROM source_registration'), undefined);
+  const page = await owner.get('/sources?id=' + id);
+  assert.equal(page.status, 200);
+  assert.ok((await page.text()).includes(url));
+  validateRequestStore(db.raw);
+  const verifyCleanup = (mutate: () => void, remaining = 0) => {
+    db.exec('SAVEPOINT before_change');
+    try {
+      mutate();
+      assert.equal(db.all('SELECT 1 FROM monitor_request WHERE page=?', [id]).length, remaining);
+      validateRequestStore(db.raw);
+    } finally {
+      db.exec('ROLLBACK TO before_change; RELEASE before_change');
+    }
+  };
+  verifyCleanup(() => db.run("UPDATE pages SET state='held' WHERE id=?", [id]));
+  verifyCleanup(() => db.run('UPDATE pages SET owner=? WHERE id=?', [reviewer.principal, id]));
+  verifyCleanup(() => db.run('UPDATE service SET retiredAt=1 WHERE page=? AND label=?', [id, 'API']), 1);
+  verifyCleanup(() => {
+    const claim = db.run('INSERT INTO host_claim(page,host) SELECT id,host FROM pages WHERE id=?', [id]);
+    db.run('UPDATE page_identity SET binding=? WHERE page=?', [claim.lastInsertRowid, id]);
+  });
+  db.run("UPDATE monitor_request SET payload='{}'");
+  assert.throws(() => validateRequestStore(db.raw));
 });

@@ -1,14 +1,18 @@
+import { inboxCount } from './team/requests.ts';
+import { teamPath } from './team/controls.ts';
+import { teamRole } from './team/authority.ts';
 import { mayPublish } from './publication.ts';
 import { deliveryState } from './editorial/bridge.ts';
+import { stagedRequests } from './monitoring/requests.ts';
+import { requestSummary } from './monitoring/request-fields.ts';
 import { registrations } from './monitoring/sources-policy.ts';
 import { pollingExample, statusReadiness } from './reader-data/api-example.ts';
 import { advanceTranslation, editorialNotice, editorialPage } from './reader-data/archive-editor.ts';
-import { localeBlockers, localeDependencies, reconcileCatalog } from './branding/locale-data.ts';
+import { displayServices, localeBlockers, localeDependencies, reconcileCatalog } from './branding/locale-data.ts';
 import { translationIssues } from './branding/locale-view.ts';
 import { requireArchiveReady, withdrawReport } from './reader-data/archive-restrictions.ts';
 import { available } from './subscribers/journal.ts';
 import { deliveryReport } from './subscribers/operations.ts';
-import { displayServices } from './branding/locale-data.ts';
 import { approvePublication, identity, services, synchronize } from './identity.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -63,28 +67,49 @@ function stateName(c: Context, r: PageRecord) {
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
-  const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'>>(
-    "SELECT p.id,p.host,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
-    [user.id, user.id, Number(!!user.operations), user.id, user.id]
+  const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'> & { pending: number }>(
+    "SELECT p.id,p.domain,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan,CASE WHEN p.owner=? AND p.state='active' THEN (SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=p.id AND q.owner=p.owner AND q.payload IS NOT NULL) ELSE 0 END pending FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
+    [user.id, user.id, user.id, Number(!!user.operations), user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
+  const invitations = user.operations ? inboxCount(store, user.id) : 0;
+  const inbox = invitations
+    ? `<section class="row">${invitations} ${tr(invitations === 1 ? 'team invitation' : 'team invitations', 'ekip daveti')} ${link(c, '/team?view=mine', tr('Review invitations', 'Davetleri incele'), true)}</section>`
+    : '';
   if (!rows.length) {
-    if (user.operations)
+    if (user.operations) {
+      const draft = store.db.get<{ id: string; host: string }>(
+        "SELECT id,host FROM admission_application WHERE owner=? AND state='draft' ORDER BY updated DESC LIMIT 1",
+        [user.id]
+      );
+      const roles = new Set(store.db.all<{ role: string }>(
+        `SELECT role FROM team_grant JOIN platform_term USING(domain) WHERE principal=? AND retired IS NULL
+         UNION SELECT 'admin' FROM platforms JOIN platform_term USING(domain) WHERE owner=? AND retired IS NULL`,
+        [user.id, user.id]
+      ).map(row => row.role));
+      const access = roles.size ? `<section><h2>${tr('Your team access', 'Ekip yetkileriniz')}</h2><div class="row">
+        ${link(c, '/team?view=platforms', roles.has('admin') ? tr('Manage teams', 'Ekipleri yönet') : tr('My roles', 'Rollerim'), true)}
+        ${roles.has('billing') ? link(c, '/billing', tr('Plan and billing', 'Paket ve faturalama')) : ''}
+        ${roles.has('support') ? link(c, '/support', tr('Support', 'Destek')) : ''}
+        ${roles.has('privacy') ? link(c, '/migration', tr('Import and export', 'Veri aktarımı')) : ''}</div></section>` : '';
       return (
+        inbox + access +
         '<section class="welcome"><div><h2>' +
-        tr('Applications and invitations', 'Başvurular ve davetler') +
+        (draft ? esc(draft.host || tr('Set up your status page', 'Durum sayfanızı hazırlayın')) : tr('Applications and invitations', 'Başvurular ve davetler')) +
         '</h2><p>' +
         tr(
-          'Start or resume your application, or accept an invitation from your team.',
-          'Başlatmak veya devam etmek için başvurularınıza gidin ya da ekibinizin davetini kabul edin.'
+          'Choose a plan, add your services and select a monitoring method. You can resume a draft or join an existing team.',
+          'Paketinizi seçin, hizmetleri ekleyin ve izleme yöntemini belirleyin. Taslağınıza dönebilir veya mevcut bir ekibe katılabilirsiniz.'
         ) +
         '</p><div class="row">' +
-        link(c, '/applications', tr('My applications', 'Başvurularım'), true) +
-        link(c, '/team', tr('Team invitations', 'Ekip davetleri')) +
+        (draft ? link(c, '/applications?id=' + encodeURIComponent(draft.id), tr('Continue application', 'Başvuruya devam et'), true)
+          : link(c, '/applications', tr('My applications', 'Başvurularım'), true)) +
+        (invitations || roles.size ? '' : link(c, '/team?view=mine', tr('Team invitations', 'Ekip davetleri'))) +
         '</div></div></section>'
       );
+    }
     if (!ownerScope)
       return `<section><h2>${tr('Awaiting access', 'Erişim bekleniyor')}</h2><p>${tr('Ask the page owner to add your verified address under Team.', 'Sayfa sahibinden Ekip sekmesinde doğrulanmış adresinizi eklemesini isteyin.')}</p>${guide}</section>`;
     return `<section class="welcome"><div><span class="eyebrow">${esc(ownerScope)}${user.plan ? ' · ' + PLANS[user.plan].name : ''}</span>
@@ -94,13 +119,19 @@ export function overview(c: Context, store: Store, user: Actor) {
       <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
   }
   return (
-    `<section class="welcome returning"><div><span class="eyebrow">${tr('Workspace', 'Çalışma alanı')}</span><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
-    <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div></section>` +
+    inbox + `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
+    <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div>` +
     rows
       .map(
         (r) => `<section class="record platform" data-state="${r.state}">
     <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
-    <span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span></section>`
+    <div class="platform-links"><span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span>
+    ${r.owner === user.id && r.state === 'active' && r.verified <= store.now && r.until > store.now && authorized(store, r)
+      ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + (r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '') + ' →')
+      : ''}
+    ${user.operations && r.owner === user.id && r.state === 'active'
+      ? link(c, teamPath(r.domain, '', r.id), tr('Team access', 'Ekip erişimi') + ' →')
+      : ''}</div></section>`
       )
       .join('')
   );
@@ -137,12 +168,12 @@ function messageFields(c: Context, s: Setup, n?: Notice, draft?: Draft) {
   const tr = t(c);
   const expanded = draft ? ' open' : '';
   const block = (l: keyof typeof languages, required: boolean) =>
-    `<label lang="${l}">${languages[l]}<textarea name="text_${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
+    `<label>${tr('Public message', 'Ziyaretçi mesajı')} · <span lang="${l}">${languages[l]}</span><textarea name="text_${l}" lang="${l}" rows="3" maxlength="1500" ${required ? 'required' : ''}${invalid(draft, 'text_' + l)}>${esc(draft?.fields.get('text_' + l) ?? n?.translations[l] ?? '')}</textarea></label>` +
     (n && (n.stale?.includes(l) || (required && l !== s.primary))
       ? `<label><input type="checkbox" name="confirm_${l}"${checked(draft, 'confirm_' + l)}${invalid(draft, 'confirm_' + l)}> ${languages[l]} · ${tr('Reviewed after correction', 'Düzeltmeden sonra kontrol ettim')}</label>`
       : '');
   return (
-    s.languages.map((l) => block(l, true)).join('') +
+    [s.primary, ...s.languages.filter(l => l !== s.primary)].map((l) => block(l, true)).join('') +
     (s.languages.length < 5
       ? `<details${expanded}><summary>${tr('Prepare additional languages', 'Diğer dilleri hazırlayın')}</summary>${locales
           .filter((l) => !s.languages.includes(l))
@@ -269,7 +300,7 @@ function timeline(
     ? ''
     : `<p>${tr('No updates yet. Your published messages will appear here.', 'Henüz duyuru yok. Yayımlanan mesajlar burada görünecek.')}</p>`;
   const compose = write
-    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Write a public message in each selected language. Check the publication status after saving.', 'Her dilde ziyaretçiler için bir mesaj yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, labels, claim, enabled)}</section>`
+    ? `<section class="composer"><h2>${tr('Publish an update', 'Duyuru yayımla')}</h2><p>${tr('Select the affected service. In each language, explain what visitors can do and when you will update them. Check publication status after saving.', 'Etkilenen hizmeti seçin. Her dilde, ziyaretçilerin hangi işlemleri yapabildiğini ve bir sonraki duyurunun zamanını yazın. Kaydettikten sonra yayın durumunu kontrol edin.')}</p>${updateForm(c, user, r, s, labels, claim, enabled)}</section>`
     : '';
   return (
     `<div class="publishing">${compose}<div class="past"><h2>${tr('Update history', 'Duyuru geçmişi')}</h2>
@@ -300,8 +331,8 @@ function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: C
   if (store.config.operations)
     return link(
       c,
-      '/team?domain=' + encodeURIComponent(r.domain),
-      t(c)('Manage duties and invitations', 'Görevleri ve davetleri yönet'),
+      teamPath(r.domain, '', r.state === 'active' ? r.id : ''),
+      t(c)('Manage access to this page', 'Bu sayfanın erişimini yönet'),
       true
     );
   const tr = t(c),
@@ -355,7 +386,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
     editor(c, s, true, undefined, undefined, branded(store, r)) +
     button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
-    `<nav class="row">${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
+    `<nav class="row">${user.id === r.owner ? link(c, '/sources?id=' + r.id, tr('Monitoring and connections', 'İzleme ve bağlantılar')) : ''}${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
     `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${renameForm(c, store, user, r)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
@@ -909,6 +940,7 @@ function manageDraft(
       ]
     : feedback(c, action, status, key);
   const draft = { fields: f, issue, stale: key === 'version' || key === 'operation' };
+  c.set('managedPage',r.id);
   const context = { r, original, user, settings, draft, action, comparing };
   let current = comparing ? comparison(c, store, context) : '';
   let content = '',
@@ -982,7 +1014,7 @@ function updatesTab(c: Context, store: Store, workspace: Workspace) {
   return content;
 }
 
-function applicationStatus(c: Context, user: Actor, r: PageRecord, s: Setup) {
+function applicationStatus(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup) {
   const tr = t(c);
   return c.html(
     page(
@@ -991,10 +1023,11 @@ function applicationStatus(c: Context, user: Actor, r: PageRecord, s: Setup) {
       stateName(c, r),
       `<section class="review-state"><div><span class="eyebrow">${esc(r.host)}</span>
         <h2>${r.state === 'changes' ? tr('Review the requested changes', 'İstenen düzeltmeleri inceleyin') : tr('Application received', 'Başvurunuz alındı')}</h2>
-        <p>${r.state === 'changes' ? esc(r.reason) : tr('We will email you when the review is complete. Make sure both DNS records are ready so we can verify your domain.', 'İnceleme sonuçlanınca e-postayla haber vereceğiz. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını hazırlayın.')}</p></div>
+        <p>${r.state === 'changes' ? esc(r.reason) : tr('Follow your application here. Add both DNS records so we can verify your domain.', 'Başvurunuzu buradan takip edin. Alan adınızı doğrulayabilmemiz için aşağıdaki iki DNS kaydını ekleyin.')}</p></div>
         ${link(c, '/setup?id=' + r.id, tr('Edit application', 'Başvuruyu düzenle'), true)}</section>` +
         dns(c, r) +
-        details(c, s),
+        details(c, s) +
+        (user.id === r.owner ? requestSummary(c, stagedRequests(store, r.id, user.id)) : ''),
       user
     )
   );
@@ -1071,7 +1104,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
     const user = account(c, store, 'management'),
       tr = t(c);
     const { settings: s, r, contract, role } = getPage(store, c.req.query('id') ?? '', user);
-    if (!contract) return applicationStatus(c, user, r, s);
+    if (!contract) return applicationStatus(c, store, user, r, s);
     const live = contract.until > store.now && authorized(store, r),
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
@@ -1088,13 +1121,15 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         team: tr('Team', 'Ekip'),
         term: tr('Plan and promotion', 'Paket ve kampanya'),
       });
+    if (!owner && live && user.operations && teamRole(store, r.domain, user.id, 'admin'))
+      tabs.team = tr('Team', 'Ekip');
     check(Object.hasOwn(tabs, tab), 403);
     const nav = `<nav aria-label="${tr('Workspace', 'Çalışma alanı')}" class="workspace-tabs">${Object.entries(tabs)
       .map(
         ([k, v]) =>
-          `<a href="${esc(url(c, '/page?id=' + r.id + '&tab=' + k))}"${k === tab ? ' aria-current="page"' : ''}>${v}</a>`
+          `<a href="${esc(url(c, k === 'team' && user.operations ? teamPath(r.domain, '', live ? r.id : '') : '/page?id=' + r.id + '&tab=' + k))}"${k === tab ? ' aria-current="page"' : ''}>${v}</a>`
       )
-      .join('')}</nav>`;
+      .join('')}${live && owner ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme')) : ''}</nav>`;
     let content: string;
     switch (tab) {
       case 'delivery':

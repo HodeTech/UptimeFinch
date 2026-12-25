@@ -1,3 +1,4 @@
+import { browserPath } from './ui-browser.ts';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import axe from 'axe-core';
@@ -10,7 +11,9 @@ import { release } from '../tests/support/release.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
   const env = release(t, true);
-  env.staff[0]!.roles.push('terms', 'support', 'custody', 'finance');
+  env.staff[0]!.roles.push('terms', 'support', 'custody', 'finance', 'operations', 'promotions');
+  env.staff[0]!.monitorDomains = ['alpha.example.com'];
+  env.store.config.monitoring = { targets: [], grants: [] };
   env.staff[0]!.financeDomains = ['free.example', 'alpha.example.com'];
   env.store.config.staff[0]!.reviewDomains = ['alpha.example.com'];
   env.staff[0]!.supportDomains = ['alpha.example.com'];
@@ -54,7 +57,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     },
   ];
   const browser = await chromium.launch({
-    executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
+    executablePath: browserPath(),
   });
   t.after(() => browser.close());
   const errors: string[] = [];
@@ -63,6 +66,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     ['tr', false, 320],
     ['tr', true, 1280],
     ['en', true, 320],
+    ['en', false, 320],
   ] as const) {
     const context = await browser.newContext({
       locale,
@@ -70,6 +74,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       javaScriptEnabled: scripts,
       reducedMotion: 'reduce',
     });
+    let customer = app.user;
     await context.route('**/*', async (route) => {
       const req = route.request(),
         u = new URL(req.url());
@@ -80,22 +85,22 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         headers: {
           ...(await req.allHeaders()),
           'x-real-ip': '192.0.2.1',
-          cookie: surface === 'admin' ? first.token : app.user.token,
+          cookie: surface === 'admin' ? first.token : customer.token,
         },
         body: req.postDataBuffer() ?? undefined,
       });
-      if (u.pathname === '/billing' && res.status === 303) {
+      if (['/billing', '/applications'].includes(u.pathname) && res.status === 303) {
         const target = new URL(res.headers.get('location')!, u);
         assert.equal(target.origin, u.origin);
         res = await env.apps[surface].request(target.href, {
           headers: {
-            cookie: surface === 'admin' ? first.token : app.user.token,
+            cookie: surface === 'admin' ? first.token : customer.token,
             origin: u.origin,
             'x-real-ip': '192.0.2.1',
           },
         });
       }
-      if (res.status !== 200 && !(u.pathname === '/billing' && res.status === 201))
+      if (res.status !== 200 && !(['/billing', '/promotions'].includes(u.pathname) && res.status === 201))
         errors.push(u.pathname + ' ' + res.status);
       if (res.status === 303) return route.abort();
       return route.fulfill({
@@ -105,6 +110,18 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       });
     });
     const page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(error.name));
+    page.on('requestfailed', (r) => {
+      if (
+        ['image', 'font', 'stylesheet', 'script'].includes(r.resourceType()) &&
+        r.failure()?.errorText !== 'net::ERR_ABORTED'
+      )
+        errors.push(new URL(r.url()).pathname);
+    });
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /Content Security Policy|failed to decode downloaded font/iu.test(m.text()))
+        errors.push('CSP or font error');
+    });
     const check = async (path: string, staff = false) => {
       if (path)
         await page.goto(
@@ -138,8 +155,66 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       }
       await page.evaluate("document.documentElement.style.fontSize=''");
     };
+    const checkActivePlatform = async () => {
+      await check('/team?domain=' + app.fields.domain);
+      for (const view of ['requests', 'duties', 'advanced'])
+        await check('/team?domain=' + app.fields.domain + '&view=' + view);
+      await check('/team?domain=' + app.fields.domain + '&view=invite');
+      const invite = page.locator('#team-invite');
+      await invite.locator('[name=target]').fill('new-teammate');
+      await invite.locator('[value=viewer]').check();
+      await page.locator('header button[form=team-invite][value=scope]').click();
+      await page.waitForSelector('html[lang=tr]');
+      assert.equal(await invite.locator('[name=target]').inputValue(), 'new-teammate');
+      assert.ok(await invite.locator('[value=viewer]').isChecked());
+      await check('/team?view=mine');
+      await check('/team?view=platforms');
+      for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
+        await check(path);
+        await check(path, true);
+      }
+      await check('/portfolio?filter=active&zone=Asia/Tokyo');
+      await page.locator('a.work-link').filter({ hasText: app.fields.domain }).click();
+      await check('');
+      assert.match(await page.locator('.work-summary').innerText(), /Asia\/Tokyo/u);
+      await page.locator('main a[href^="/billing?domain="]').first().click();
+      assert.match(await page.locator('.plan-heading').innerText(), /Asia\/Tokyo/u);
+      await check('/restricted');
+      await page.locator('.private-setup summary').click();
+      await page.locator('.private-setup select[name=domain]').selectOption(app.fields.domain);
+      await check('');
+      await check('/migration');
+      await check('/retirement?domain=' + app.fields.domain);
+      await check('/retirement', true);
+    };
+    // Reuse the platform activated in the preceding English transfer journey.
+    if (locale === 'en' && !scripts) {
+      await checkActivePlatform();
+      await context.close();
+      continue;
+    }
     for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
-    for (const path of ['/', '/applications', '/account', '/team']) await check(path, true);
+    for (const path of [
+      '/',
+      '/applications',
+      '/account',
+      '/team',
+      '/team?platform=example',
+      '/sources',
+      '/sources?pending=1',
+      '/support',
+      '/support?state=overdue',
+      '/retirement',
+      '/retirement?queue=pending',
+      '/inbox',
+      '/inbox?mine=1',
+      '/promotions',
+      '/cases',
+      '/cases?queue=active',
+      '/portfolio',
+      '/billing?queue=review',
+    ])
+      await check(path, true);
     const plan = '/billing?domain=free.example';
     await check('/billing', true);
     await check(plan, true);
@@ -159,28 +234,144 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await check('');
       const code = await page.locator('main code').textContent();
       assert.ok(code?.startsWith('UF-S-'));
-      await check(plan);
+      await check(plan + '&zone=Asia/Tokyo');
       await page.locator('input[name=code]').fill(code!);
       await page.locator('input[name=code]').press('Enter');
       await check('');
+      assert.match(await page.locator('.work-facts').innerText(), /Asia\/Tokyo/u);
       await page.locator('button[value=accept]').press('Enter');
+      assert.match(await page.locator('.plan-heading').innerText(), /Asia\/Tokyo/u);
     }
     await check(plan);
     assert.equal(await page.locator('button[value=stop]').count(), 1);
     await check('/account', true);
     const target = page.locator('form[action^="/account/custody"] input[name=target]');
+    await page.locator('details:has(form[action^="/account/custody"]) > summary').first().click();
     await target.fill('sample');
     await target.press('Enter');
     assert.equal(await target.inputValue(), 'sample');
     await check('/applications?id=' + app.id);
+    const choice = page.locator('select[name=plan]');
+    const original = await choice.inputValue();
+    for (const id of ['launch', 'team', 'scale']) {
+      await choice.selectOption(id);
+      const capacity = page.locator('.plan-limits span:visible');
+      assert.equal(await capacity.count(), 1);
+      assert.equal(await capacity.getAttribute('data-plan'), id);
+      assert.match(await capacity.innerText(), /HTTP\/HTTPS/u);
+    }
+    await choice.selectOption(original);
     for (const key of ['title', 'domain', 'host', 'company'] as const)
       await page.locator('input[name="' + key + '"]').fill(app.fields[key]);
-    await page.locator('input[name="company"]').press('Enter');
+    const goToServices = page.locator('[data-next] button');
+    if (scripts) await goToServices.click();
+    const name = page.locator('input[name=' + locale + '0]');
+    assert.equal(await name.inputValue(), '');
+    await name.fill(locale === 'tr' ? 'Oturum açma' : 'Sign in');
+    if (scripts) {
+      assert.equal(await page.locator('[data-name] input:visible').count(), 1);
+      await page.locator('button[value=add]').click();
+      await page.locator('input[name=' + locale + '1]').fill('Search');
+      const remove = page.locator('.remove-toggle').last();
+      await remove.click();
+      await remove.click();
+      await page.locator('[data-prev]').click();
+      await page.locator('.language-options summary').click();
+      await page.check('[name=show_fr]');
+      await goToServices.click();
+      assert.equal(await page.locator('[data-name] input:visible').count(), 4);
+      assert.equal(await page.locator('input[name=' + locale + '1]').inputValue(), 'Search');
+      await page.fill('[name=fr1]', 'Recherche');
+      await check('');
+    }
+    const method = page.locator('select[name="kind0"]');
+    const endpoint = page.locator('input[name="url0"]');
+    const series = page.locator('input[name="series0"]');
+    assert.ok((await endpoint.isHidden()) && (await series.isHidden()));
+    await method.selectOption('counter');
+    assert.ok((await endpoint.isHidden()) && (await series.isVisible()));
+    await method.selectOption('check');
+    assert.ok((await endpoint.isVisible()) && (await series.isHidden()));
+    assert.ok(await page.locator('.manual-explanation').first().isHidden());
+    const address = 'https://api.' + app.fields.domain + '/ready';
+    await endpoint.fill(address);
+    if (scripts) {
+      for (const language of [locale === 'en' ? 'tr' : 'en', locale]) {
+        await page.locator('button[value=translate][form=apply]').click();
+        await page.waitForSelector('html[lang=' + language + ']');
+        assert.ok(await endpoint.isVisible());
+        assert.equal(await endpoint.inputValue(), address);
+        assert.equal(await page.locator('[name=fr1]').inputValue(), 'Recherche');
+      }
+    }
+    await endpoint.press('Enter');
     await page.waitForLoadState('load');
     if (!(await page.locator('input[name="terms"]').count())) errors.push('Keyboard preview ' + locale);
     await check('');
+    if (scripts) {
+      await page.locator('button[value=translateReview]').click();
+      await page.waitForSelector('html[lang=' + (locale === 'en' ? 'tr' : 'en') + ']');
+      assert.ok((await page.locator('.application-summary').innerText()).includes('Recherche'));
+      await page.locator('button[value=translateReview]').click();
+      await page.waitForSelector('html[lang=' + locale + ']');
+    }
+    await page.locator('button[value=revise]').press('Enter');
+    await page.waitForLoadState('load');
+    assert.equal(await endpoint.inputValue(), address);
+    if (!scripts) {
+      const buyer = await fixture(env, 'coupon@example.test', 'scale', 'coupon.example.com');
+      customer = buyer.user;
+      await buyer.save(await (await buyer.raw({ ...buyer.data(), ...buyer.wizard, action: 'preview' })).text());
+      await check('/promotions', true);
+      await page.locator('details.campaign > summary').click();
+      assert.equal(await page.locator('[name=kind]').inputValue(), 'percent');
+      await page.locator('[name=label]').fill('Synthetic');
+      await page.locator('[name=amount]').fill('100');
+      await page.locator('[name=plan]').selectOption('scale');
+      await page.locator('[name=starts]').fill(new Date(now).toISOString().slice(0, 16));
+      await page.locator('[name=ends]').fill(new Date(now + day).toISOString().slice(0, 16));
+      await page.locator('button[value=issue]').click();
+      await check('');
+      const coupon = await page.locator('main code').innerText();
+      assert.ok(coupon.startsWith('UF-'));
+      await check('/applications?id=' + buyer.id);
+      await page.locator('[name=code]').fill(coupon);
+      await page.locator('[name=consent]').check();
+      await page.locator('button[value=submit]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /Havale gerekmiyor/u);
+      assert.equal(await page.locator('[name=consent]').isChecked(), false);
+      await page.locator('[value=removeCoupon]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /199,00 USD/u);
+      await page.locator('[name=code]').fill(coupon);
+      await page.locator('[name=code]').press('Enter');
+      await check('');
+      await page.locator('[name=consent]').check();
+      await page.locator('button[value=submit]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /%100 indirim uygulandı/u);
+      customer = app.user;
+    }
     if (locale === 'en') {
-      await app.apply();
+      await app.save(await (await app.raw({ ...app.data(), ...app.wizard, action: 'preview' })).text());
+      await check('/applications?id=' + app.id);
+      assert.equal(await page.locator('[name=code]').count(), 1);
+      assert.match(await page.locator('main').innerText(), /199.00 USD/u);
+      await page.locator('[name=consent]').check();
+      await page.locator('button[value=submit]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /Awaiting transfer approval/u);
+      await check('/applications', true);
+      await page.locator('a[href^="/applications?transfer="]').click();
+      await check('');
+      await page.locator('[name=amount]').fill('199.00');
+      await page.locator('[name=movement]').fill('SYNTHETIC-0001');
+      await page.locator('[name=verified]').check();
+      await page.locator('button[value=confirmTransfer]').click();
+      await check('');
+      assert.match(await page.locator('main').innerText(), /Transfer confirmed/u);
+      await check('/applications?transfers=confirmed', true);
       await check('/applications?id=' + app.id);
       await check('/applications', true);
       const vote = await verify();
@@ -188,14 +379,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       assert.equal((await second.post('/applications', vote)).status, 303);
       await check('/applications/workspace?id=' + app.id);
       await check('/opening?id=' + app.id);
-      await check('/team?domain=' + app.fields.domain);
-      for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
-        await check(path);
-        await check(path, true);
-      }
-      await check('/migration');
-      await check('/retirement?domain=' + app.fields.domain);
-      await check('/retirement', true);
+      await checkActivePlatform();
     }
     // Real GET form navigation must stay on-origin under form-action 'self'.
     const elapsed = Date.now() - env.store.now;

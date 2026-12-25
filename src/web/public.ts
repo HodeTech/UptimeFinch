@@ -83,25 +83,41 @@ export function createPublicApp(config: Pick<AppConfig, 'snapshotDir' | 'clock'>
           selection: new URL(c.req.url).searchParams, selected, unavailableSelection: !!requested && selected === undefined, fallback: binding.fallbackUrl, brand: read.brand,
         }));
       }
+      const missing = (title = lang === 'tr' ? 'Geçmiş kaydı bulunamadı' : 'History unavailable') => {
+        c.header('Cache-Control', 'no-store');
+        c.header('Content-Language', lang);
+        return c.html(
+          documentHtml({
+            title,
+            lang,
+            header: publicHeader(lang, 'history', {
+              enrollment: !!consent,
+              brand: read.brand,
+              fallback: read.fallbackUrl,
+            }),
+            main: `<section class="card"><h1>${title}</h1>
+          <p><a href="/history?lang=${lang}">${lang === 'tr' ? 'Durum geçmişini gör' : 'Browse status history'}</a></p></section>`,
+          }),
+          404
+        );
+      };
       const component = c.req.param('key');
-      if (component && !read.status.components.some((item) => item.key === component)) return c.notFound();
+      if (component && !read.status.components.some((item) => item.key === component)) return missing();
       const reportKey = c.req.param('report');
       if (reportKey && !read.status.notices.some((item) => item.key === reportKey) &&
           !read.history.updates.some((item) => item.key === reportKey)) {
-        const title = lang === 'tr' ? 'Duyuru bulunamadı' : 'Update unavailable';
-        return c.html(documentHtml({ title, lang, header: publicHeader(lang, 'history', { enrollment: !!consent,
-          brand: read.brand, fallback: read.fallbackUrl }), main: `<section class="card"><h1>${title}</h1>
-          <p><a href="/history?lang=${lang}">${lang === 'tr' ? 'Durum geçmişini gör' : 'Browse status history'}</a></p></section>` }), 404);
+        return missing(lang === 'tr' ? 'Duyuru bulunamadı' : 'Update unavailable');
       }
       const historical = c.req.path === '/history' || component !== undefined || reportKey !== undefined;
       const filter = c.req.path === '/history' ? c.req.query('component') || undefined : undefined;
-      if (filter && !read.status.components.some((item) => item.key === filter)) return c.notFound();
+      if (filter && !read.status.components.some((item) => item.key === filter)) return missing();
       const requestedView = reportKey ? 'updates' : historical ? c.req.query('view') ?? 'all' : 'all';
-      if (requestedView !== 'all' && requestedView !== 'updates' && requestedView !== 'measurements') return c.notFound();
+      if (requestedView !== 'all' && requestedView !== 'updates' && requestedView !== 'measurements')
+        return missing();
       const view: HistoryView = requestedView;
       const zone = c.req.query('zone') ?? 'UTC';
       const page = Number(c.req.query('page') ?? 1);
-      if (historical && (!Number.isInteger(page) || page < 1 || page > 300)) return c.notFound();
+      if (historical && (!Number.isInteger(page) || page < 1 || page > 300)) return missing();
       const historyInput = { zone, page, now, componentKey: component, filter, view, reportKey, enrollment: !!consent };
       if (historical && !isValidTimeZone(zone)) {
         return c.html(historyHtml(read, { ...historyInput, zone: 'UTC', zoneError: true }), 422);

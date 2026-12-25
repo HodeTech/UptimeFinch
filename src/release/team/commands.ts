@@ -1,10 +1,11 @@
+import { AppError } from '../../lib/errors.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { accountActive, currentSession, freshActor, linked, principal } from '../accounts/sessions.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
 import { applyPageRoles, checkCapacity, platform, roster, teamRole } from './authority.ts';
-import { roles, type Role } from './schema.ts';
+import { pageRoles, roles, type Role } from './schema.ts';
 
 type Purpose = 'invite' | 'remove' | 'transfer' | 'custody';
 export type Action = Purpose | 'approve' | 'accept' | 'decline' | 'expire' | 'cancel' | 'resend';
@@ -58,6 +59,10 @@ function needsWitness(store: Store, r: Pick<Request, 'purpose' | 'domain' | 'tar
   return Number(![...admins].some((id) => id !== r.issuer && id !== r.target));
 }
 
+export function canCancel(r: Request, actor: string) {
+  return r.issuer === actor || (r.target !== actor && r.replaces !== actor);
+}
+
 function eligible(store: Store, r: Request) {
   const p = platform(store, r.domain);
   manager(store, r.domain, r.issuer);
@@ -108,6 +113,19 @@ function reviewCount(store: Store, r: Request) {
   return votes.length;
 }
 
+// Reuse the same checks at read time for a useful recovery path. A command always
+// rechecks inside its own transaction, even if the form was just rendered.
+export function reviewAvailable(store: Store, r: Request) {
+  try {
+    eligible(store, r);
+    reviewCount(store, r);
+    return true;
+  } catch (error) {
+    if (error instanceof AppError && [403,409,422].includes(error.status)) return false;
+    throw error;
+  }
+}
+
 function reserve(store: Store, user: Actor, c: Command, purpose: Purpose) {
   const { db, now } = store;
   const p = platform(store, c.domain);
@@ -119,9 +137,7 @@ function reserve(store: Store, user: Actor, c: Command, purpose: Purpose) {
   check(duties.length === requested.length && duties.every((x) => roles.includes(x)));
   check(
     !page ||
-      (purpose !== 'transfer' &&
-        purpose !== 'custody' &&
-        duties.every((x) => ['responder', 'viewer', 'publisher', 'backup', 'support'].includes(x)))
+      (purpose !== 'transfer' && purpose !== 'custody' && duties.every((x) => pageRoles.includes(x)))
   );
   check(purpose === 'remove' || p.until > now, 403);
   if (purpose === 'transfer') check(!duties.length && p.owner === user.id, 403);
@@ -200,9 +216,9 @@ function revoke(store: Store, domain: string, target: string, page: string, duti
   db.run('DELETE FROM sessions WHERE principal=?', [target]);
   db.run(
     `UPDATE team_request SET state='cancelled' WHERE domain=? AND state IN('review','pending')
-    AND (target=? OR issuer=? OR EXISTS(SELECT 1 FROM team_vote v WHERE v.request=team_request.id
+    AND (target=? OR issuer=? OR replaces=? OR EXISTS(SELECT 1 FROM team_vote v WHERE v.request=team_request.id
      AND v.generation=team_request.generation AND v.actor=?))`,
-    [domain, target, target, target]
+    [domain, target, target, target, target]
   );
 }
 
@@ -287,6 +303,14 @@ function apply(store: Store, r: Request) {
         ]).changes,
         409
       );
+    // An overlapping invitation can no longer be accepted atomically.
+    db.run(
+      `UPDATE team_request SET state='cancelled',version=version+1
+      WHERE domain=? AND page=? AND target=? AND state IN('review','pending')
+      AND purpose IN ('invite','custody') AND EXISTS(
+        SELECT 1 FROM json_each(roles) WHERE value IN (SELECT value FROM json_each(?)))`,
+      [r.domain, r.page, r.target, r.roles]
+    );
     if (r.replaces) revoke(store, r.domain, r.replaces, '', ['custodian']);
   }
   const after = roster(store, r.domain);
@@ -381,8 +405,11 @@ export function teamAction(store: Store, user: Actor, c: Command) {
     if (c.action === 'approve') {
       check(r, 403);
       voteIdentity(store, r, user.id);
-    } else if (c.action === 'accept' || c.action === 'decline') check(r && user.id === r.target, 403);
-    else manager(store, c.domain, user.id);
+    } else if (c.action === 'accept' || c.action === 'decline') check(user.id === r?.target, 403);
+    else {
+      manager(store, c.domain, user.id);
+      if (c.action === 'cancel') check(r && canCancel(r, user.id), 403);
+    }
     const digest = store.hash(
       'team-command',
       JSON.stringify([

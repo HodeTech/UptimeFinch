@@ -17,6 +17,7 @@ export interface Registration {
 }
 export interface TargetPolicy extends Omit<Registration, 'from' | 'to' | 'revision' | 'dependsOn'> {
   expires: number;
+  allowHttp?: true;
 }
 export interface MachineGrant {
   page: string;
@@ -30,7 +31,21 @@ export interface MachineGrant {
   revoked?: number;
   audience: 'ingest.uptimefinch.com';
 }
+export interface Disclosure {
+  page: string;
+  binding: number;
+  key: string;
+  registration: string;
+  version: number;
+  approvedAt: number;
+  expires: number;
+  evidence: string;
+  reviewers: [string, string];
+}
 export interface MonitoringSettings {
+  mode?: 'external';
+  rotateGrants?: true;
+  publicDays?: Disclosure[];
   // Reserved independent bulletin origins, including those outside the public host list.
   bulletinHosts?: string[];
   targets: TargetPolicy[];

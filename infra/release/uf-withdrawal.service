@@ -4,15 +4,19 @@ After=local-fs.target
 ConditionPathExists=/opt/uptimefinch/current/withdrawal.mjs
 
 [Service]
+Slice=uptimefinch.slice
+UnsetEnvironment=UF_DISPOSABLE
 User=uf-writer
 Group=uf-gateway
 WorkingDirectory=/opt/uptimefinch/current
 ExecStart=/opt/uptimefinch/node --disable-warning=ExperimentalWarning --max-old-space-size=96 /opt/uptimefinch/current/withdrawal.mjs
 LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
 Environment=UF_JOURNAL=/var/lib/uf-journal
-Environment=UF_PUBLIC=/var/lib/uf-public
-ReadWritePaths=/var/lib/uf-journal
-InaccessiblePaths=-/var/lib/uf-writer -/var/lib/uf-public -/run/uf-writer -/run/uf-subscriber -/var/lib/uf-checkpoint -/var/lib/uf-backup -/var/backups/uptimefinch
+# Hide parent trees even when writer and checkpoint directories do not exist yet.
+TemporaryFileSystem=/var/lib:ro /run:ro
+BindPaths=/var/lib/uf-journal /run/uf-withdrawal
+BindReadOnlyPaths=%d
+InaccessiblePaths=/var/backups/uptimefinch
 ProtectProc=invisible
 RuntimeDirectory=uf-withdrawal
 RuntimeDirectoryMode=0750

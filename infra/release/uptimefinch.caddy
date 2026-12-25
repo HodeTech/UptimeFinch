@@ -1,6 +1,11 @@
 # Set admin off in the shared Caddyfile global options before importing.
 (uf_common) {
 	handle_errors {
+		header Cache-Control "no-store"
+		@large expression {err.status_code} == 413
+		respond @large "Upload too large. Reduce its size and retry. / Yükleme çok büyük. Boyutu küçültüp tekrar deneyin." 413
+		@busy expression {err.status_code} == 429
+		respond @busy "Too many attempts. Wait and retry. / Çok fazla deneme. Bir süre bekleyip tekrar deneyin." 429
 		respond "Service unavailable" {err.status_code}
 	}
 	header {
@@ -66,9 +71,19 @@ admin.uptimefinch.com {
 management.uptimefinch.com {
 	import uf_common
 	header X-Robots-Tag "noindex, nofollow"
+	@applications {
+		method POST
+		path /applications
+	}
+	handle @applications {
+		request_body {
+			max_size 786432
+		}
+		import uf_portal
+	}
 	@labels {
 		method POST
-		path /languages /opening/renew
+		path /languages /opening/renew /restricted /sources
 	}
 	handle @labels {
 		request_body {
@@ -136,4 +151,4 @@ subscribe.uptimefinch.com {
 		}
 	}
 }
-import /etc/uptimefinch/sites/*.caddy
+import /etc/uptimefinch/sites/approved.caddy

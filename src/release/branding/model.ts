@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import type { Plan } from '../../domain/plans.ts';
@@ -251,6 +252,11 @@ function candidate(scope: Scope, f: URLSearchParams, asset: string | null): Sett
     if (group) groups[key] = oneLine(group, 48);
   }
   const alt = field(f, 'alt').trim();
+  if (
+    mode === 'inherit' &&
+    (field(f, 'remove') === 'on' || color !== v.color || hideBadge !== v.hideBadge || alt !== v.alt)
+  )
+    throw new AppError(422, 'invalid', 'Shared theme controls conflict', { detail: { key: 'inherit' } });
   const chosen =
     mode === 'inherit'
       ? style(sharedTheme!)

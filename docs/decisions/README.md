@@ -23,5 +23,8 @@
 | [ADR-17](17-branding-and-editorial.md) | Versioned page appearance, reviewed editorial revisions and scheduled maintenance |
 | [ADR-18](18-customer-operations.md) | Customer identity, private activation, support and retirement |
 | [ADR-19](19-zero-charge-agreements.md) | Private sponsorship codes and agreements without collection |
+| [ADR-20](20-shared-cx33-preparation.md) | Shared CX33 preparation, clean start and independent publication |
+| [ADR-21](21-service-monitoring.md) | Regional checks, product counters and reviewed service-day percentages |
+| [ADR-22](22-application-transfers.md) | Application prices, percentage coupons and manual transfer approval |
 
 Use a successor for changed accepted decisions. Follow the [implementation workflow](../roadmap/current.md#implementation-and-review) and link validation evidence from the [completion record](../roadmap/completed-works.md).

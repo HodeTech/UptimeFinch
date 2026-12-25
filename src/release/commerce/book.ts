@@ -104,6 +104,12 @@ function exception(store: Store, quote: string | null, digest: string, reason: s
     store.event('simulator', 'finance_review', digest);
   return 'review' as const;
 }
+function validAmount(e: EventRow, a: Agreement) {
+  if (e.kind === 'capture' || e.kind === 'failed') return e.amount === a.total && a.total > 0;
+  if (e.kind === 'waive') return a.total === 0 && a.discount > 0 && e.amount === 0;
+  if (e.kind === 'cancel' || e.kind === 'hold') return e.amount === 0;
+  return e.amount > 0;
+}
 function valid(e: EventRow, a: Agreement) {
   return (
     typeof e.id === 'string' &&
@@ -123,13 +129,7 @@ function valid(e: EventRow, a: Agreement) {
     Number.isSafeInteger(e.amount) &&
     e.amount >= 0 &&
     e.amount <= 1_000_000_000 &&
-    (e.kind === 'capture' || e.kind === 'failed'
-      ? e.amount === a.total && a.total > 0
-      : e.kind === 'waive'
-        ? a.total === 0 && a.discount > 0 && e.amount === 0
-        : e.kind === 'cancel' || e.kind === 'hold'
-          ? e.amount === 0
-          : e.amount > 0)
+    validAmount(e, a)
   );
 }
 function same(a: EventRow, b: Fact) {
@@ -497,6 +497,9 @@ function replayEntry(
   return next;
 }
 function validateFollowup(db: DatabaseSync) {
+  const period = db.prepare("SELECT 1 FROM sqlite_master WHERE name='admission_period' AND type='table'").get()
+    ? 'coalesce((SELECT deadline FROM admission_period WHERE domain=r.domain),t.effectiveEnd)'
+    : 't.effectiveEnd';
   const current = db.prepare("SELECT 1 FROM sqlite_master WHERE name='finance_authority' AND type='table'").get();
   if (current) {
     check(
@@ -542,7 +545,7 @@ function validateFollowup(db: DatabaseSync) {
     `SELECT 1 FROM request_basis b JOIN term_request r ON r.id=b.request JOIN platform_term t USING(domain)
    WHERE (b.term>1 AND NOT EXISTS(SELECT 1 FROM term_decision d WHERE d.domain=r.domain AND d.version=b.term AND d.at<=r.at))
    OR EXISTS(SELECT 1 FROM term_decision d WHERE d.domain=r.domain AND d.version>b.term AND d.at<r.at)
-   OR b.term>t.version OR b.term<1 OR b.plan=r.requested OR (b.term=t.version AND r.deadline IS NOT CASE WHEN b.benefit='days' THEN (SELECT g.until FROM grants g WHERE g.domain=r.domain) ELSE t.effectiveEnd END)
+   OR b.term>t.version OR b.term<1 OR b.plan=r.requested OR (b.term=t.version AND r.deadline IS NOT CASE WHEN b.benefit='days' THEN (SELECT g.until FROM grants g WHERE g.domain=r.domain) ELSE ${period} END)
    OR (b.benefit IS NOT NULL AND NOT EXISTS(SELECT 1 FROM grants g JOIN promotions p ON p.id=g.promotion WHERE g.domain=r.domain AND g.at<=r.at AND p.kind=b.benefit)) OR b.plan NOT IN('launch','team','scale') OR b.benefit NOT IN('percent','days')`,
     `SELECT 1 FROM cost_record c LEFT JOIN cost_revision r USING(id) WHERE r.domain IS NOT c.domain`,
   ])

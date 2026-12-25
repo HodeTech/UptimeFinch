@@ -15,6 +15,7 @@ const paths = {
   mail: '<rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="m3 6 9 7 9-7"/>',
   copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5v-.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H5"/>',
   pulse: '<path d="M1 12h5l3-8 5 16 3-8h6"/>',
+  history: '<path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/>',
   feather: '<path d="m3 21 13-13M6 18v-5l9-9a4.25 4.25 0 0 1 6 6l-4 4h-5l2.5 2.5L13 18Z"/>',
   plus: '<path d="M4 12h16M12 4v16"/>',
   tune: '<path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/>',

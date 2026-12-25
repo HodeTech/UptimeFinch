@@ -108,7 +108,7 @@ The writer stores at most 80 front-page items in the 4 MiB root. It streams hist
 
 ## Release store · Phase 04
 
-**23 December 2026 UTC · [ADR-18](../decisions/18-customer-operations.md) · [Merge evidence](../evidence/phase04-operations.md#merge-and-verification).** The writer merged into Master at `e1bb87d` appends platform migrations v13 and v14. Earlier SQL and subscriber journal v4 remain fixed. [Offline validation](../../src/release/validate.ts) checks each recognized prefix from v12 through v18 against its own schema. It applies the [commercial checks](#commercial-records) from v15 onward.
+**23 December 2026 UTC · [ADR-18](../decisions/18-customer-operations.md) · [Merge evidence](../evidence/phase04-operations.md#merge-and-verification).** The writer merged into Master at `e1bb87d` appends platform migrations v13 and v14. Earlier SQL and subscriber journal v4 remain fixed. [Offline validation](../../src/release/validate.ts) checks each recognized prefix from v12 through v20 in the PR 8 candidate against its own schema. It applies the [commercial checks](#commercial-records) from v15 onward.
 
 | Owner and store | Unit and indexes | Retention and replay |
 | --- | --- | --- |
@@ -119,11 +119,13 @@ The writer stores at most 80 front-page items in the 4 MiB root. It streams hist
 | Product and Privacy · v14 | Batches indexed by scope, source and digest with per-row mappings. Separate consent assessment. Range-bound one-use export records. | Drop staged bodies on completion or expiry. Retain mapping and edits for selective reversal. Keep imports inside the existing archive policy. No subscriber enrollment is inferred. |
 | Identity · v14 and independent private data | One active private binding per Scale pool, an optional pending replacement and up to 100 live audience grants. The separate encrypted content store records withdrawals. | Hold bindings in quarantine. Never reconstruct audience authority from a public projection or restore the private store alongside an old platform copy. |
 
+The team queue exposes expired requests for 90 days after expiry. The writer removes up to 200 old, unaccepted requests and their votes per pass once all replay receipts have aged out. Preserve accepted requests, their approvals and receipts proving membership, removal or transfer. Never prune referenced authority.
+
 The [customer ledger](../../src/release/operations/continuity.ts) is distinct from the [subscriber journal](../../src/release/subscribers/journal.ts). It carries the platform witness, monotonic revision, consumed domain and lineage, activation receipt, product fingerprint and retirement fence. The [rehearsal](../runbooks/cx33-production.md#customer-operations-rehearsal) specifies file handling. Final retention authority for real applications, consent and customer records remains with Privacy before opening.
 
 ## Commercial records
 
-**23 December 2026 UTC · [ADR-19](../decisions/19-zero-charge-agreements.md).** The sole writer commits commercial facts alongside the platform agreement. Independent ledger continuity fences recovery. Keep the withdrawal journal and restricted content outside platform restores. [Fingerprints](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Read and write contract](../reference/contracts.md#commercial-operations-v1).
+**23 December 2026 UTC · [ADR-19](../decisions/19-zero-charge-agreements.md) · [Merge evidence](../evidence/phase05-commerce.md#merge-and-verification).** Master `f2869b2` adds platform v15 through v18 and retains independent journal v4. The sole writer commits commercial facts alongside the platform agreement. Independent ledger continuity fences recovery. Keep the withdrawal journal and restricted content outside platform restores. [Fingerprints](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Read and write contract](../reference/contracts.md#commercial-operations-v1).
 
 | Owner and migration | Durable authority | Recovery and retention |
 | --- | --- | --- |
@@ -135,3 +137,13 @@ The [customer ledger](../../src/release/operations/continuity.ts) is distinct fr
 Use domain and version indexes for estimates and requests, domain and issue time for statement pagination, and the partial live-offer index for the single usable pending offer. An estimate has at most one acceptance and one period with up to 1,000 event ordinals. Resolve exceptions by quote and time and assignments by quote, version and sequence. Cost revisions page by domain and sequence, including same-time writes. One accepted sponsored interval has at most one stop decision.
 
 Access follows [the current role and scope](../reference/access.md#commercial-access) even when the underlying transaction predates a transfer. Preserve team acceptance evidence needed for validation beyond the 90-day command retry window. Treat the complete commercial store as restricted. Set retention, redaction and lawful deletion rules before collecting actual commercial records. No customer payment data, real invoice or payment provider secret belongs in these tables.
+
+## Application orders · platform v20
+
+[Checkout v1](../reference/contracts.md#application-checkout-v1) joins [application revisions](../../src/release/admissions/payment-schema.ts) to the first accepted order for that application. Migration seals earlier submissions in `admission_legacy`. `admission_discount` reserves capacity until expiry. `campaign_uses` counts earlier grants and orders together. The immutable `admission_order` records integer cents, campaign, terms, reference and method. `admission_settlement` retains a unique keyed bank movement digest and confirmation evidence. `admission_period` ties the original trial end to the funded deadline. New commercial records advance the independent revision fence. [Offline validation](../../src/release/admissions/validate.ts) checks the sealed records, submission scope, campaign limits and periods. [Recovery](../runbooks/cx33-production.md#application-checkout-rehearsal) removes temporary holds. Keep this data out of public projections.
+
+## Private monitoring requests · platform v19
+
+**25 December 2026, Istanbul · [ADR-21](../decisions/21-service-monitoring.md).** [Migration 19](../../src/release/monitoring/request-schema.ts) adds the private `monitor_request` table and the partial `monitor_pending` index. A preference is scoped to page, binding, service key, owner and request version. It contains a public endpoint and predicate or an aggregate traffic series and region, a correction category and update time. A cleared payload keeps its version for conflict detection. A preference has no authority to run a check or publish a result.
+
+Binding zero is temporary for a pending pilot page. Opening maps service labels to stable keys and clears the temporary rows. Rebinding, retirement of a service, owner replacement or leaving active state clears obsolete requests. Active registrations and pending changes share the pool quota. A replacement reserves its new kind while a different old kind is still active. Check [restore validation](../../src/release/monitoring/requests.ts) and the [ordered fingerprints](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) before starting a writer. Preserve an earlier store for recovery. Never reopen a v19 store with a v18 writer.

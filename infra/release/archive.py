@@ -26,7 +26,7 @@ with tarfile.open(source, mode="r:") as archive:
         if (not entry.isfile() or entry.issparse() or name in written or len(written) >= 256 or
                 not re.fullmatch(r"[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*", name)
                 or any(s.startswith(".") for s in name.split("/")) or
-                not (name in fixed or name.startswith("site/") or re.fullmatch("LICENSE-[a-z-]+", name))):
+                not (name == "PROFILE" or name in fixed or name.startswith("site/") or re.fullmatch("LICENSE-[a-z-]+", name))):
             raise ValueError("Unexpected release entry")
         size += entry.size
         if entry.size < 0 or size > 16777216:
@@ -37,6 +37,8 @@ with tarfile.open(source, mode="r:") as archive:
         with target.open("xb") as out:
             out.write(archive.extractfile(entry).read())
         target.chmod(0o644)
+if "PROFILE" in written and (root / "PROFILE").read_bytes() != b"shared-cx33\n":
+    raise ValueError("Unsupported release profile")
 if not (fixed | {"site/index.html", "site/tr.html", "site/contact.html"}) <= written:
     raise ValueError("Incomplete release")
 if (root / "REVISION").read_text().strip() != revision:

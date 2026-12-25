@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the approved regional health checks once per UTC minute
+
+[Timer]
+OnCalendar=*-*-* *:*:02 UTC
+AccuracySec=250ms
+RandomizedDelaySec=0
+Persistent=false
+Unit=uf-check.service
+
+[Install]
+WantedBy=timers.target

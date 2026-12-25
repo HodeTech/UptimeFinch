@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -16,13 +16,21 @@ import { validateAdmissions } from '../src/release/admissions/validate.ts';
 import { validateBrand } from '../src/release/branding/model.ts';
 import { publishOne, refreshOne } from '../src/release/publication.ts';
 
-test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', () => {
-  execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications']);
+test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uf-signup-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  cpSync(new URL('../website/', import.meta.url), join(cwd, 'website'), {
+    recursive: true,
+    filter: (source) => !source.endsWith('/dist'),
+  });
+  cpSync(new URL('../src/domain/catalog.json', import.meta.url), join(cwd, 'src/domain/catalog.json'));
+  cpSync(new URL('../src/domain/catalog.mjs', import.meta.url), join(cwd, 'src/domain/catalog.mjs'));
+  execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications'], { cwd });
   for (const [file, locale] of [
     ['pricing', 'en'],
     ['fiyatlar', 'tr'],
   ]) {
-    const html = readFileSync('artifacts/applications-site/' + file + '.html', 'utf8');
+    const html = readFileSync(join(cwd, 'artifacts/applications-site/' + file + '.html'), 'utf8');
     for (const plan of ['launch', 'team', 'scale']) {
       const href = origins.management + '/signup?plan=' + plan + '&amp;lang=' + locale;
       assert.equal(html.split(href).length, plan === 'launch' ? 3 : 2);
@@ -62,7 +70,14 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   target.page = 'another';
   target.expires = store.now;
   app.wizard.tr0 = 'ğ'.repeat(240);
-  await app.apply();
+  Object.assign(app.wizard, { kind0: 'check', url0: 'https://api.alpha.example.com/ready', marker0: 'ok' });
+  const guided = await app.raw({
+    ...app.data(), ...app.fields, action: 'preview', rows: '1', primary: 'fr', show_tr: 'on',
+    tr0: app.wizard.tr0, fr0: 'Connexion', kind0: 'check', url0: app.wizard.url0, marker0: 'ok',
+  });
+  assert.equal(guided.status, 200);
+  await app.save(await guided.text());
+  await app.submit();
   const { verify, first, second } = await reviewers(env, app);
   assert.equal((await second.post('/applications', await verify())).status, 303);
   const { domain, host } = app.fields;
@@ -128,7 +143,15 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   assert.equal(db.all('SELECT 1 FROM host_claim').length, 1);
   assert.equal(db.get<{ component: string }>('SELECT component FROM opening_service')!.component, 'main');
   assert.equal(db.get('SELECT 1 FROM source_registration'), undefined);
-  assert.ok(db.get<{ labels: string }>('SELECT labels FROM page_locale')!.labels.includes(app.wizard.tr0));
+  const connections = await (await user.get('/sources?id=' + id + '&lang=tr')).text();
+  assert.ok(connections.includes(app.wizard.tr0));
+  assert.ok(connections.includes(app.wizard.url0));
+  assert.match(connections, /Operasyon ekibinin doğrulaması bekleniyor/u);
+  const labels = JSON.parse(db.get<{ labels: string }>('SELECT labels FROM page_locale')!.labels);
+  assert.deepEqual(Object.values(labels), [{ tr: app.wizard.tr0, fr: 'Connexion' }]);
+  const live = JSON.parse(db.get<{ settings: string }>('SELECT settings FROM pages')!.settings);
+  assert.equal(live.primary, 'fr');
+  assert.deepEqual(live.languages, ['tr', 'fr']);
   validateLocales(db.raw);
   validateTeam(db.raw);
   validateAdmissions(db.raw, store.config.secret);
@@ -141,6 +164,7 @@ test('Private approval, witnessed staffing and separate owner opening preserve a
   assert.equal((await user.get('/updates?id=' + id)).status, 403);
   env.advance(60000);
   const publisher = await signIn('management', 'deputy@example.test', '', deputy.key);
+  assert.equal((await publisher.get('/sources?id=' + id)).status, 403);
   for (const url of ['/page?id=' + id, '/updates?new=incident&id=' + id]) {
     const response = await publisher.get(url + '&lang=tr');
     assert.equal(response.status, 200);

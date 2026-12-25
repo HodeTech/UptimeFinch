@@ -1,3 +1,4 @@
+import { localExtensions } from '../db/local-extensions.ts';
 import { parseOnboardingManifest } from '../integrations/onboarding.ts';
 import type { Plan } from '../services/commercial.ts';
 import type { Applications } from './applications.ts';
@@ -63,19 +64,7 @@ export class Operations {
     this.billing = new Billing(apps, (id, plan) => this.fits(id, plan));
     apps.currentOffer = (id) =>
       this.db.get<{ plan: Plan }>('SELECT plan FROM contracts WHERE id=?', [id])?.plan ?? apps.get(id).plan;
-    this.db.exec(`CREATE TABLE IF NOT EXISTS team_requests(request TEXT PRIMARY KEY,id TEXT,email TEXT,role TEXT,issuer TEXT,
-        approver TEXT,expires INTEGER,state TEXT);
-      CREATE INDEX IF NOT EXISTS pending_seats ON team_requests(id,state,expires);
-      CREATE TABLE IF NOT EXISTS witnessed_seats(request TEXT PRIMARY KEY REFERENCES team_requests(request) ON DELETE CASCADE,
-        reviewer TEXT,first_grant TEXT,approver TEXT,second_grant TEXT);
-      CREATE TABLE IF NOT EXISTS removal_requests(request TEXT PRIMARY KEY,id TEXT,target TEXT,role TEXT,issuer TEXT,expires INTEGER);
-      CREATE TABLE IF NOT EXISTS cases(ticket TEXT PRIMARY KEY,id TEXT,customer TEXT,subject TEXT,category TEXT,priority TEXT,lang TEXT,
-        state TEXT,agent TEXT,access_until INTEGER,changed INTEGER,version INTEGER);
-      CREATE INDEX IF NOT EXISTS cases_owner ON cases(id,customer,changed);
-      CREATE INDEX IF NOT EXISTS support_priority ON cases((state='closed'),(priority='urgent') DESC,changed,ticket);
-      CREATE INDEX IF NOT EXISTS seats_due ON team_requests(expires,request) WHERE state='pending' AND approver IS NULL;
-      CREATE TABLE IF NOT EXISTS conversations(seq INTEGER PRIMARY KEY,ticket TEXT,at INTEGER,author TEXT,body TEXT,internal INTEGER);
-      CREATE INDEX IF NOT EXISTS case_history ON conversations(ticket,seq);`);
+    this.db.exec(localExtensions.team_requests);
   }
   get now() {
     return this.apps.now;

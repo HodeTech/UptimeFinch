@@ -1,4 +1,5 @@
-import { livePages, featured, manualDemo } from './release.mjs';
+import { monitoringSection } from './monitoring.mjs';
+import { livePages, featured, publishing, availability } from './release.mjs';
 import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -16,10 +17,12 @@ const journey = process.argv.includes('--journey');
 const release = process.argv.includes('--release');
 const applications = release && process.argv.includes('--applications');
 if (release && journey) throw new Error('Choose one destination');
+const shared = process.argv.includes('--shared');
+if (shared && (!release || applications)) throw new Error('Shared host requires the closed release');
 const accounts = journey || release;
 const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
 const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
-const destination = applications ? '../artifacts/applications-site' : release ? '../artifacts/release-site' : previewDestination;
+const destination = shared ? '../artifacts/shared-site' : applications ? '../artifacts/applications-site' : release ? '../artifacts/release-site' : previewDestination;
 rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
 const approvedAssets=[
@@ -49,7 +52,7 @@ const approvedAssets=[
   "assets/in-flight.webp",
   "assets/valley.webp"
 ];
-for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js']) {
+for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js', ...(release ? [] : ['preview.js'])]) {
   if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
   const copy=`${destination}/${file}`;
   cpSync(file,copy);
@@ -80,7 +83,8 @@ function header(t, tr, page,selected) {
   const urls = links(tr);
   const root = page === 'home' ? '' : urls.home;
   const nav = [
-    ['demo', 'Demo'],
+    ...(release ? [] : [['demo', 'Demo']]),
+    ['monitoring', t('Monitoring', 'İzleme')],
     ['why', t('Why UptimeFinch?', 'Neden UptimeFinch?')],
     ['pricing', t('Pricing', 'Fiyatlar')],
     ['faq', t('FAQ', 'SSS')],
@@ -90,9 +94,9 @@ function header(t, tr, page,selected) {
   <header class="mast wrap${accounts?' with-account':''}">
     <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${accounts ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
-      ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
+      ${nav.map(([id, label]) => `<a href="${id === 'demo' || id === 'monitoring' ? root + '#' + id : urls[id]}"${id !== 'monitoring' && page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
-      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${t('Get in touch','İletişim')}</a>
+      <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${shared ? t('Support','Destek') : t('Get in touch','İletişim')}</a>
     </nav>
     <div class="actions">
       <details class="language">
@@ -101,7 +105,7 @@ function header(t, tr, page,selected) {
           ${[false, true].map((turkish) => `<a hreflang="${turkish?'tr':'en'}" lang="${turkish?'tr':'en'}" href="${destinationFor(turkish,page,selected)}" ${tr===turkish?'aria-current="page"':''}>${turkish?'Türkçe':'English'}${tr===turkish?icon('check'):''}</a>`).join('')}
         </div>
       </details>
-      ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>` :
+      ${accounts ? `<a class="button compact account-link" href="${management}/signin?lang=${t('en','tr')}">${shared ? t('Access','Erişim') : t('Sign in','Giriş yap')}</a>` :
         `<a class="button compact" href="${urls.contact}"${contactCurrent}>${t('Get in touch','Bize ulaşın')}</a>`}
       <button class="narrow menu-toggle js" aria-controls="nav" aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}${icon('close')}</button>
     </div>
@@ -138,13 +142,13 @@ function tour(t, urls) {
         <div class="reading">${icon('web')}${t('Web app','Web uygulaması')} <b>${t('Operational','Çalışıyor')}</b></div>
         <div class="reading">${icon('cloud')}${t('File uploads','Dosya yükleme')} <b class="warn">${t('Degraded','Yavaşladı')}</b></div>
       </article>
-      <article class="note" hidden>
+      <article class="note">
         <div class="postmark">${icon('feather')}${t('Public update','Durum duyurusu')}<time>10:10 UTC</time></div>
         <h3>${t('We’re investigating.','Sorunu inceliyoruz.')}</h3>
         <p>${t('You can still view and share files. If an upload is in progress, leave the window open while it finishes.', 'Dosyalarınızı görüntüleyebilir ve paylaşabilirsiniz. Devam eden bir yüklemeniz varsa tamamlanana kadar pencereyi açık tutun.')}</p>
         <div class="note-foot">${t('Next update by 10:40 UTC', 'Sonraki duyuru en geç 10:40 UTC')}</div>
       </article>
-      <article class="note" hidden>
+      <article class="note">
         <div class="postmark">${icon('mail')}${urls.release ? t('Resolution','Çözüm') : t('Subscriber email','Abone e-postası')}<time>10:32 UTC</time></div>
         <h3>${t('Uploads are back to normal.','Yüklemeler normale döndü.')}</h3>
         <p>${t('We verified that files are uploading at normal speed again. No action is needed.', 'Dosyaların yeniden normal hızda yüklendiğini doğruladık. Herhangi bir işlem yapmanız gerekmiyor.')}</p>
@@ -162,13 +166,15 @@ function landing(t, urls) {
         <img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high">
       </picture>
       <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
-      <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
+      <p>${t('Monitor services automatically, spot outages and share clear updates on your own status page.', 'Hizmetlerinizi otomatik izleyin. Kesintileri tespit edin ve müşterilerinizi kendi durum sayfanızda bilgilendirin.')}</p>
       <div class="hero-actions">
-        <a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>
+        ${release ? `<a class="button" href="#publishing">${t('How it works', 'Nasıl çalışır?')}</a>` : `<a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>`}
         <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${(release ? manualDemo(t) : example(t)) + tour(t,urls) + (release ? featured(t,urls) : faq(t,urls))}
+    ${release ? '' : example(t)}
+    ${monitoringSection(t, urls)}
+    ${release ? publishing(t, urls) + featured(t,urls) : tour(t,urls) + faq(t,urls)}
     ${closing(t, urls)}
   </main>`;
 }
@@ -182,6 +188,7 @@ function render(tr, page,selected) {
   const plan = plans.find(({ id }) => id === page);
   urls.local = journey;
   urls.release = release;
+  urls.shared = shared;
   urls.selected = selected;
   if (release) {
     urls.defaultTopic = 'general';
@@ -193,15 +200,15 @@ function render(tr, page,selected) {
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
     t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
   ] : {
-    home: [t('Status pages and incident updates', 'Durum sayfaları ve olay duyuruları'),
-      t('Publish service updates on your own domain.', 'Kendi alan adınızda hizmet duyuruları yayımlayın.')],
+    home: [t('Service monitoring and status pages', 'Hizmet izleme ve durum sayfaları'),
+      t('Monitor HTTP and HTTPS, response times and real traffic. Share service history and incident updates on your domain.', 'HTTP ve HTTPS erişimini, yanıt sürelerini ve gerçek trafiği izleyin. Hizmet geçmişini ve olay duyurularını kendi alan adınızda paylaşın.')],
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
-      t('See how a service-specific update helps customers decide what to do during an incident.', 'Bir aksaklık sırasında hizmete özel bir duyurunun müşterilerinize nasıl yardımcı olduğunu görün.')],
+      t('Choose HTTP/HTTPS checks, real traffic monitoring or manual updates for each service.', 'Her hizmet için HTTP/HTTPS kontrolü, gerçek trafik izleme veya elle güncelleme seçin.')],
     pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
-      t('Compare plans for your services and team.', 'Hizmetlerinize ve ekibinize uygun paketi bulun.')],
+      t('Compare services, HTTP/HTTPS targets, traffic series, archive and team limits.', 'Hizmet, HTTP/HTTPS hedefi, trafik serisi, arşiv ve ekip sınırlarını karşılaştırın.')],
     faq: [t('Frequently asked questions','Sık sorulan sorular'),
-      t('Find answers about setup, service status, notifications and pricing.', 'Kurulum, hizmet durumu, bildirimler ve fiyatlarla ilgili yanıtları bulun.')],
-    contact: [t('Contact','İletişim'),
+      t('Explore automatic monitoring, service history, publishing and plans.', 'Otomatik izleme, hizmet geçmişi, yayın ve paketler hakkında bilgi alın.')],
+    contact: shared ? [t('Access and support','Erişim ve destek'), t('Applications and contact requests are paused.', 'Başvuru ve iletişim talepleri duraklatıldı.')] : [t('Contact','İletişim'),
       t('Contact HodeTech about UptimeFinch plans, pilots and migration.', 'UptimeFinch paketleri, pilot kullanım ve geçiş için HodeTech ekibine ulaşın.')],
     brand: [t('Brand kit','Marka kiti'),
       t('Download the UptimeFinch logo and explore the visual identity.', 'UptimeFinch logosunu indirin ve görsel kimliği inceleyin.')],
@@ -217,7 +224,7 @@ function render(tr, page,selected) {
   <meta name="description" content="${description}">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#fffaef">
-  ${release?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
+  ${release && !shared?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:image" content="${release?'https://uptimefinch.com/':''}assets/brand/uptimefinch-${lang}.jpg">
@@ -228,19 +235,21 @@ function render(tr, page,selected) {
   <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="pages.css">
   <script defer src="site.js"></script>
-${interior ? '  <script defer src="pages.js"></script>' : ''}
+${!release && page==='home' ? '<script defer src="preview.js"></script>' : ''}
+${['faq','pricing','why','contact'].includes(page) && !(release && page==='why') && !(shared && ['pricing','contact'].includes(page)) ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${header(t,tr,page,selected)}
-  ${plan ? setupPreview(t, urls, plan) : (release && livePages[page] || renderers[page])(t,urls)}
+  ${plan ? setupPreview(t, urls, plan) : (shared && page === 'contact' ? availability : release && livePages[page] || renderers[page])(t,urls)}
   <footer><div class="wrap">
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
     <span>© 2026 HodeTech</span>
     <nav aria-label="${t('Footer', 'Alt menü')}">
+      <a href="${urls.home}#monitoring">${t('Monitoring','İzleme')}</a>
       <a href="${urls.why}">${t('Why UptimeFinch?', 'Neden UptimeFinch?')}</a>
       <a href="${urls.pricing}">${t('Pricing', 'Fiyatlar')}</a>
       <a href="${urls.faq}">${t('FAQ', 'SSS')}</a>
-      <a href="${urls.contact}">${t('Contact','İletişim')}</a>
+      <a href="${urls.contact}">${shared ? t('Support','Destek') : t('Contact','İletişim')}</a>
       <a href="${urls.brand}">${t('Brand kit','Marka kiti')}</a>
     </nav>
   </div></footer>
@@ -252,12 +261,22 @@ for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
     if (release && plans.some(plan => plan.id === page)) continue;
     const html = render(tr, page);
-    if (release && /\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
-    writeFileSync(`${destination}/${file}`, html);
-    if (release && page==='contact') {
+    writePage(file, html);
+    if (release && !shared && page==='contact') {
       for (const {id} of plans) {
-        writeFileSync(`${destination}/${destinationFor(tr,page,id)}`,render(tr,page,id));
+        writePage(destinationFor(tr, page, id), render(tr, page, id));
       }
     }
   }
+}
+
+function writePage(file, html) {
+  if (
+    release &&
+    /#demo|manual-demo|preview\.js|2026-06-12|\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(
+      html
+    )
+  )
+    throw new Error('Development copy in ' + file);
+  writeFileSync(`${destination}/${file}`, html);
 }

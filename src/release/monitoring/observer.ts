@@ -1,9 +1,9 @@
 import { Worker } from 'node:worker_threads';
 import { PROBE_MAX_DURATION_MS, PROBE_START_WINDOW_MS } from '../../domain/m1/slot.ts';
-import type { Region, ProbeResult } from '../../domain/m1/types.ts';
+import type { Region } from '../../domain/m1/types.ts';
 import { minuteStartOf, parseUtc } from '../../domain/time.ts';
 import { sha256Hex } from '../../lib/crypto.ts';
-import { parseStrictJson } from '../../lib/strict-json.ts';
+import { classify, type Sample } from '../../collector/sample.ts';
 import { LocalRunner } from '../../services/local-runner.ts';
 import type { Store } from '../core.ts';
 import { dispatchable, enqueueObservation, flushObservations } from './buffer.ts';
@@ -16,12 +16,6 @@ interface Health {
   selfTest: boolean;
   offset: number;
   bearers: string[];
-}
-interface Sample {
-  status: number;
-  body: string;
-  durationMs: number;
-  failure?: 'dns' | 'tls' | 'connect' | 'timeout';
 }
 export interface SyntheticRegion extends Health, Sample {}
 export interface ObserverTransport extends Health {
@@ -127,21 +121,6 @@ function authorize(
         active(g, now)
     );
     if (grant) return { grant, bearer };
-  }
-}
-
-function classify(sample: Sample, marker: string): ProbeResult {
-  if (sample.durationMs > PROBE_MAX_DURATION_MS) return 'timeout';
-  if (sample.failure) return sample.failure;
-  // No redirect is followed. A readiness response contains just the predicate.
-  if (sample.status !== 200 || typeof sample.body !== 'string' || Buffer.byteLength(sample.body) >= 1024)
-    return 'response';
-  if (marker !== 'ready') return sample.body === marker ? 'pass' : 'response';
-  try {
-    const result = parseStrictJson(sample.body, 1024, 2) as { ready: boolean };
-    return result?.ready === true && Object.keys(result).length === 1 ? 'pass' : 'response';
-  } catch {
-    return 'response';
   }
 }
 
@@ -299,7 +278,7 @@ async function flush(store: Store, page: string, binding: number, region: Region
   const app = observations(store);
   return flushObservations(store, page, binding, region, async ({ body, idempotencyKey, signal }) => {
     const { producer, series, observed } = body as { producer: string; series: string; observed: string };
-    const send = async (credential: NonNullable<ReturnType<typeof authorize>>) =>
+    const send = (credential: NonNullable<ReturnType<typeof authorize>>) =>
       app.request('https://' + audience + '/v1/observations', {
         method: 'POST',
         signal,

@@ -175,17 +175,18 @@ function stepFields(
       text('name', t('Product name', 'Ürün adı'), m.page.productName, 'maxlength="100" required') +
       text(
         'domain',
-        t('Product domain · example.test', 'Ürün alan adı · ornek.test'),
+        t('Product domain', 'Ürünün alan adı'),
         a.domain,
         'required placeholder="acme.test"'
       ) +
       text(
         'host',
-        t('Proposed address · defaults to status', 'Önerilen adres · boş bırakırsanız status kullanılır'),
+        t('Status page address · optional', 'Durum sayfasının adresi · isteğe bağlı'),
         a.host,
         'placeholder="status.acme.test"'
       ) +
-      select('locale', t('Page language', 'Sayfa dili'), { tr: 'Türkçe', en: 'English' }, value('locale', a.locale))
+      `<small>${t('Use a domain such as acme.test. Leave the address blank for status.acme.test.', 'Alan adını acme.test biçiminde girin. Adresi boş bırakırsanız status.acme.test kullanılır.')}</small>` +
+      select('locale', t('Default page language', 'Sayfanın ana dili'), { tr: 'Türkçe', en: 'English' }, value('locale', a.locale))
     );
   if (step === 2) {
     const limit = PLANS[a.plan].components;
@@ -194,6 +195,8 @@ function stepFields(
       ? `<p>${t('Keep linked services automated. To remove a dependency, edit the JSON and import it again.', 'Bağlı hizmetleri otomatik izlemeye devam edin. Bir bağımlılığı kaldırmak için JSON dosyasını düzenleyip tekrar yükleyin.')}</p>`
       : '';
     return (
+      `<p>${t('Add one service for each feature, such as Search. This rehearsal uses English and Turkish. Use the same name in both fields for a name that needs no translation.',
+        'Arama gibi her işlevi ayrı bir hizmet olarak ekleyin. Bu provada İngilizce ve Türkçe kullanılır. Çeviri gerekmiyorsa iki alana da aynı adı yazın.')}</p>` +
       dependencyHint +
       `<p>${m.components.length} / ${limit} · ${t('Manual updates start without monitoring. No network requests.', 'Elle güncellemede otomatik izleme yoktur. Ağ isteği gönderilmez.')}</p>` +
       m.components
@@ -201,8 +204,8 @@ function stepFields(
           const required = dependsOn.length
             ? `<p>${t('Requires service', 'Gerekli hizmet')} · ${dependsOn.map((key) => numbers.get(key)).join(', ')}</p>`
             : '';
-          return `<fieldset><legend>${t('Service ', 'Hizmet ')}${i + 1}</legend>${required}${text('en' + i, 'English', labels.en)}${text('tr' + i, 'Türkçe', labels.tr)}
-        ${select('kind' + i, t('Source', 'Kaynak'), { manual: t('Manual updates', 'Elle güncelleme'), probe: 'HTTPS · /health', traffic: t('Aggregate · every minute', 'Toplu ölçüm · her dakika') }, value('kind' + i, source.kind))}
+          return `<fieldset><legend>${t('Service ', 'Hizmet ')}${i + 1}</legend>${required}${text('en' + i, t('Service name · English', 'Hizmet adı · İngilizce'), labels.en)}${text('tr' + i, t('Service name · Turkish', 'Hizmet adı · Türkçe'), labels.tr)}
+        ${select('kind' + i, t('Monitoring method', 'İzleme yöntemi'), { manual: t('Manual updates', 'Elle güncelleme'), probe: 'HTTPS · /health', traffic: t('Aggregate · every minute', 'Toplu ölçüm · her dakika') }, value('kind' + i, source.kind))}
         ${m.components.length > 1 ? submit(t('Remove', 'Kaldır'), 'remove-' + i, true) : ''}</fieldset>`;
         })
         .join('') +
@@ -211,8 +214,8 @@ function stepFields(
   }
   if (step === 3)
     return (
-      text('en', 'English', m.page.titles.en) +
-      text('tr', 'Türkçe', m.page.titles.tr) +
+      text('en', t('Page title · English', 'Sayfa başlığı · İngilizce'), m.page.titles.en) +
+      text('tr', t('Page title · Turkish', 'Sayfa başlığı · Türkçe'), m.page.titles.tr) +
       text(
         'nominee',
         t('Second administrator · optional test email', 'İkinci yönetici · isteğe bağlı test e-postası'),
@@ -369,6 +372,12 @@ export function wizard(
     const ui = view(c, s.csrf);
     const { page, t, form, link, time } = ui;
     const list = apps.db.all<Application>('SELECT * FROM applications WHERE owner=? ORDER BY rowid DESC', [s.subject]);
+    const intended = apps.accounts.intent(s);
+    const activeDraft = list.find((a) => a.state === 'draft');
+    const notice =
+      activeDraft && intended && intended !== activeDraft.plan
+        ? `<p role="status">${t('You selected', 'Seçtiğiniz paket')} ${PLANS[intended].name}. ${t('Your existing draft will continue on its original plan', 'Mevcut taslağınız ilk seçtiğiniz paketle devam edecek')} · ${PLANS[activeDraft.plan].name}.</p>`
+        : '';
     const workspaces = pages
       ? apps.db.all<{ id: string; domain: string }>(
           `SELECT DISTINCT a.id,a.domain FROM memberships m
@@ -416,6 +425,7 @@ export function wizard(
                 `<section><h2>${esc(i.domain)}</h2>${roleNames(ui)[i.role]} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + (s.issued + 5 * minute <= apps.now ? input('fresh', t('New authenticator code', 'Yeni doğrulama kodu')) : '') + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
             )
             .join('') +
+          notice +
           list
             .filter((a) => !pages || a.state !== 'ready')
             .map(

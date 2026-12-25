@@ -151,3 +151,24 @@ test('private gateway wire contract and definitive versus indeterminate outcomes
   answer = 'timeout';
   assert.deepEqual(await gateway(sender, socket, 60)(mail), { result: 'unknown' });
 });
+
+test('External monitoring stays separate from disposable transports and the held shared deployment', (t) => {
+  const previous = process.env.UF_DISPOSABLE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.UF_DISPOSABLE;
+    else process.env.UF_DISPOSABLE = previous;
+  });
+  delete process.env.UF_DISPOSABLE;
+  const { subscribers: _, ...pilot } = settings();
+  const monitoring = { mode: 'external' as const, targets: [], grants: [] };
+  productionSettings({ ...pilot, monitoring });
+  assert.throws(() => productionSettings({ ...pilot, monitoring: { ...monitoring, regions: {} } }));
+  assert.throws(() => productionSettings({ ...pilot, monitoring: { ...monitoring, diagnostics: [] } }));
+  const { mailKey, ...common } = pilot;
+  const shared = { ...common, profile: 'shared-cx33' as const, operations: true as const };
+  productionSettings(shared);
+  assert.throws(() => productionSettings({ ...shared, monitoring }));
+  assert.throws(() => productionSettings({ ...shared, mailKey }));
+  process.env.UF_DISPOSABLE = '1';
+  assert.throws(() => productionSettings({ ...pilot, monitoring }));
+});

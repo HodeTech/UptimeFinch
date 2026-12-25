@@ -1,7 +1,7 @@
 #!/bin/bash
 set -Eeuo pipefail
 umask 077
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 [[ $EUID == 0 && $# == 0 ]]
 IFS= read -r -t 15 -n 120 command
 [[ $command =~ ^(publish|confirm)\ ([0-9a-f]{40})\ ([0-9a-f]{64})$ ]]
@@ -23,12 +23,17 @@ control=/etc/uptimefinch/control
   echo 'Missing or unsafe withdrawal journal directory. Check ownership and mode before activation.' >&2
   exit 1
 }
-if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
-  [[ -s /var/lib/uf-writer/platform.sqlite ]]
+  [[ -f /var/lib/uf-writer/platform.sqlite && ! -L /var/lib/uf-writer/platform.sqlite && -s /var/lib/uf-writer/platform.sqlite ]]
+  if [[ ! -f $control/enrolled || -f $prior/PROFILE ]]; then touch "$hold"; fi
+  if [[ -f $prior/PROFILE ]]; then
+    for db in /var/lib/uf-writer/restricted.sqlite /var/lib/uf-journal/revocations.sqlite /var/lib/uf-customer-ledger/continuity.sqlite; do
+      [[ -f $db && -s $db && ! -L $db ]]
+    done
+  fi
   touch "$control/enrolled"
-  rm -f "$control/initialize"
+  rm -f "$control/initialize" "$control/initialize-customer-ledger" "$control/reconciled-init"
   rm "$pending"
   echo "External readback confirmed. Any operator hold is preserved."
   exit 0
@@ -39,6 +44,66 @@ trap 'rm -rf "$scratch"' EXIT
 timeout 90 head -c 16777217 > "$scratch/archive.tar"
 [[ $(stat -c %s "$scratch/archive.tar") -le 16777216 ]]
 (cd "$scratch" && python3 -I "$root/archive.py" "$rev" "$digest")
+for item in production.json hosts.json; do
+  [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
+done
+python3 -I - "$scratch/bundle" <<'PROFILE'
+import json, pathlib, sys
+root = pathlib.Path("/etc/uptimefinch")
+shared = (pathlib.Path(sys.argv[1]) / "PROFILE").is_file()
+settings = json.loads((root/"production.json").read_text())
+if shared:
+    if (json.loads((root/"hosts.json").read_text()) != [] or settings.get("profile") != "shared-cx33"
+            or set(settings) != {"profile", "operations", "staff", "from", "secret"} or settings["operations"] is not True):
+        raise SystemExit("Expected held shared configuration without customer routes")
+elif "profile" in settings:
+    raise SystemExit("Unexpected profile for pilot release")
+PROFILE
+if [[ -z $prior || ! -f $control/enrolled ]]; then touch "$hold"; fi
+# A shared installation may never import the private pilot or an old public directory.
+if [[ -f $scratch/bundle/PROFILE ]]; then
+  [[ -f $hold && ( -z $prior || -f $prior/PROFILE ) ]]
+  [[ -d /var/lib/uf-customer-ledger && ! -L /var/lib/uf-customer-ledger &&
+    $(stat -c '%U:%G:%a' /var/lib/uf-customer-ledger) == uf-writer:uf-gateway:700 ]]
+  if [[ -z $prior ]]; then
+    [[ -f $control/initialize && -f $control/initialize-customer-ledger && ! -e $control/enrolled ]]
+    # Retry only an explicitly reconciled, interrupted first boot of the same sealed package.
+    if [[ -e $control/reconciled-init || -L $control/reconciled-init ]]; then
+      [[ -f $control/reconciled-init && ! -L $control/reconciled-init &&
+        $(stat -c '%u:%a' "$control/reconciled-init") == 0:600 &&
+        $(cat "$control/reconciled-init") == "$rev $digest" ]]
+      for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do
+        [[ -d $dir && ! -L $dir ]]
+      done
+      first=$(find /var/lib/uf-public -mindepth 1 -print -quit)
+      [[ -z $first ]]
+      for db in /var/lib/uf-writer/{platform,restricted}.sqlite /var/lib/uf-customer-ledger/continuity.sqlite /var/lib/uf-journal/revocations.sqlite; do
+        [[ -f $db && ! -L $db && -s $db ]]
+      done
+    else
+      for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do
+        [[ ! -L $dir ]]
+        if [[ -e $dir ]]; then
+          [[ -d $dir ]]
+          first=$(find "$dir" -mindepth 1 -print -quit)
+          [[ -z $first ]] || { echo 'Shared initialization requires empty state. Preserve and reconcile existing records.' >&2; exit 1; }
+        fi
+      done
+    fi
+  fi
+elif [[ -n $prior && -f $prior/PROFILE ]]; then
+  echo 'A shared placement requires an explicit transition.' >&2
+  exit 1
+fi
+# Never start an irreversible journal upgrade with an incompatible fallback.
+# Initial adoption from a reader/writer-only release has no previous journal.
+if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$scratch/bundle/JOURNAL"; then
+  echo 'Incompatible withdrawal journal. Keep the prior service running and prepare a compatible transition.' >&2
+  exit 1
+fi
+python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
+cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
+caddy adapt --config /etc/caddy/Caddyfile --validate | python3 -I "$root/check-admin.py"
 if [[ -e $dest ]]; then
   cmp "$dest/SHA256SUMS" "$scratch/bundle/SHA256SUMS"
   (cd "$dest" && sha256sum --check --quiet SHA256SUMS)
@@ -46,18 +111,6 @@ else
   chmod 755 "$scratch/bundle"
   mv -T "$scratch/bundle" "$dest"
 fi
-# Never start an irreversible journal upgrade with an incompatible fallback.
-# Initial adoption from a reader/writer-only release has no previous journal.
-if [[ -n $prior && -f $prior/withdrawal.mjs ]] && ! cmp -s "$prior/JOURNAL" "$dest/JOURNAL"; then
-  echo 'Incompatible withdrawal journal. Keep the prior service running and prepare a compatible transition.' >&2
-  exit 1
-fi
-for item in production.json hosts.json; do
-  [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
-done
-python3 -I "$root/admit.py" < /etc/uptimefinch/hosts.json > "$scratch/hosts"
-cmp "$scratch/hosts" /etc/uptimefinch/sites/approved.caddy
-caddy adapt --config /etc/caddy/Caddyfile --validate | python3 -I "$root/check-admin.py"
 switch_release() {
   local release=$1
   ln -sfn "$release" "$scratch/link"

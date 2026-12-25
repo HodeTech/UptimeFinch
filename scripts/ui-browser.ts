@@ -1,7 +1,30 @@
 import type { ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, accessSync, constants } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+
+export function browserPath() {
+  const override = process.env.UPTIMEFINCH_BROWSER;
+  const paths = override
+    ? [override]
+    : [
+        '/usr/bin/google-chrome',
+        '/usr/bin/chromium',
+        '/usr/bin/chromium-browser',
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Chromium.app/Contents/MacOS/Chromium',
+        '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      ];
+  for (const target of paths) {
+    try {
+      accessSync(target, constants.X_OK);
+      return target;
+    } catch {
+      continue;
+    }
+  }
+  throw new Error('Set UPTIMEFINCH_BROWSER to a local executable Chromium-family browser.');
+}
 
 function readPort(profile: string): number | undefined {
   let contents: string;

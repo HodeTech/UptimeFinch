@@ -26,7 +26,7 @@ function parseDraft(f: URLSearchParams, state: LocalePage): Draft {
     labels[publicKey] = {};
     for (const l of languages) {
       const name = f.get(publicKey + '_' + l) ?? state.draft.labels[publicKey]?.[l] ?? '';
-      const fallback = field(f, 'share_' + l) === 'on' ? label : '';
+      const fallback = field(f, 'share_' + l) === 'on' ? state.live.labels[publicKey]?.[state.live.primary] ?? label : '';
       labels[publicKey]![l] = name.trim() ? name : fallback;
     }
   }

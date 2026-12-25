@@ -1,3 +1,4 @@
+import { views } from './management-ui.ts';
 import { randomToken } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Hono, Context } from 'hono';
@@ -243,19 +244,19 @@ export function inbox(app: Hono, store: Store) {
       );
       const choices = ticketActions(r, user.email, available(r), tr);
       const labels: Record<string, string> = {
-        queued: 'Kuyrukta',
-        held: 'Bekletildi',
-        expired: 'Süresi doldu',
-        accepted: 'Sağlayıcı kabul etti',
-        canceled: 'İptal',
-        claim: 'Üstlendi',
-        working: 'İşlemde',
-        release: 'Atama kaldırıldı',
-        closed: 'Kapandı',
-        contact: 'Başvuru',
-        waiting: 'Yanıt bekleniyor',
+        queued: tr('Queued', 'Kuyrukta'),
+        held: tr('On hold', 'Bekletildi'),
+        expired: tr('Expired', 'Süresi doldu'),
+        accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
+        canceled: tr('Cancelled', 'İptal'),
+        claim: tr('Claimed', 'Üstlendi'),
+        working: tr('In progress', 'İşlemde'),
+        release: tr('Assignment released', 'Atama kaldırıldı'),
+        closed: tr('Closed', 'Kapandı'),
+        contact: tr('Contact request', 'Başvuru'),
+        waiting: tr('Awaiting reply', 'Yanıt bekleniyor'),
       };
-      const describe = (s: string) => esc(index ? (labels[s] ?? s) : s);
+      const describe = (s: string) => esc(labels[s] ?? s);
       const activity = log
         .map(
           (e) =>
@@ -267,7 +268,11 @@ export function inbox(app: Hono, store: Store) {
           c,
           'admin',
           label(r),
-          link(c, '/inbox', tr('All inquiries', 'Tüm mesajlar')) +
+          link(
+            c,
+            r.closed ? '/inbox?closed=1' : '/inbox',
+            r.closed ? tr('Closed inquiries', 'Kapalı mesajlar') : tr('All inquiries', 'Tüm mesajlar')
+          ) +
             `<section class="ticket">${stamp(r)}<p>${esc(to)}${r.plan ? ' · ' + esc(r.plan) : ''}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
  <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${activity}</section>`,
           user
@@ -278,19 +283,24 @@ export function inbox(app: Hono, store: Store) {
       cursor = c.req.query('before') ?? c.req.query('after'),
       back = !!c.req.query('after');
     check(!cursor || /^\d{13}\.[\w-]{24}$/u.test(cursor));
+    const mine = !closed && c.req.query('mine') === '1';
     const comparison = back ? '>' : '<';
     const boundary = cursor ? ' AND (opened,id) ' + comparison + ' (?,?)' : '';
     const order = back ? 'ASC' : 'DESC';
     const rows = db.all<Ticket>(
-      `SELECT id,role,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${boundary} ORDER BY opened ${order},id ${order} LIMIT 26`,
-      [...user.roles, ...(cursor ? [Number(cursor.slice(0, 13)), cursor.slice(14)] : [])]
+      `SELECT id,role,topic,opened,assignee,state,closed FROM contacts WHERE role IN (${user.roles.map(() => '?')}) AND closed IS ${closed ? 'NOT' : ''} NULL ${mine ? 'AND assignee=?' : ''} ${boundary} ORDER BY opened ${order},id ${order} LIMIT 26`,
+      [
+        ...user.roles,
+        ...(mine ? [user.email] : []),
+        ...(cursor ? [Number(cursor.slice(0, 13)), cursor.slice(14)] : []),
+      ]
     );
     const more = rows.length > 25;
     if (more) rows.pop();
     if (back) rows.reverse();
     const previous = back ? more : !!cursor;
     const next = back ? !!cursor : more;
-    const base = '/inbox?closed=' + Number(closed);
+    const base = '/inbox?closed=' + Number(closed) + (mine ? '&mine=1' : '');
     const jump = (r: Ticket, direction: string, label: string) =>
       link(c, base + '&' + direction + '=' + r.opened + '.' + r.id, label);
     return c.html(
@@ -298,7 +308,17 @@ export function inbox(app: Hono, store: Store) {
         c,
         'admin',
         tr('Inquiries', 'İletişim kutusu'),
-        `<nav class="row" aria-label="${tr('Status', 'Durum')}">${link(c, '/inbox', tr('Open', 'Açık'), !closed)} ${link(c, '/inbox?closed=1', tr('Closed', 'Kapalı'), closed)}</nav>` +
+        '<p class="lead">' +
+          tr(
+            'Website inquiries for your teams. Claim a message before following up.',
+            'Ekiplerinize web sitesinden gelen mesajları yanıtlamadan önce üstlenin.'
+          ) +
+          '</p>' +
+          views(c, tr('Status', 'Durum'), [
+            ['/inbox', tr('Open', 'Açık'), !closed && !mine],
+            ['/inbox?mine=1', tr('Assigned to me', 'Bana atananlar'), mine],
+            ['/inbox?closed=1', tr('Closed', 'Kapalı'), closed],
+          ]) +
           (rows
             .slice(0, 25)
             .map(

@@ -1,16 +1,19 @@
 import { build } from 'esbuild';
-import { cpSync, writeFileSync, readdirSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
+import { lstatSync, cpSync, writeFileSync, readdirSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { checkDependencies, checkWorktree, packageManifest } from './package-checks.mjs';
 import { join } from 'node:path';
-const root = 'artifacts/production';
-if (execFileSync('/usr/bin/git', ['status', '--porcelain'], { encoding: 'utf8' }).trim())
-  throw new Error('A clean worktree is required');
+const shared = process.argv[2] === '--shared';
+const root = shared ? 'artifacts/shared' : 'artifacts/production';
+checkWorktree(execFileSync('/usr/bin/git', ['status', '--porcelain'], { encoding: 'utf8' }));
 const rev = execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 if (!/^[0-9a-f]{40}$/.test(rev)) throw new Error('Invalid Git revision');
 rmSync(root, { recursive: true, force: true });
 mkdirSync(root, { recursive: true });
-cpSync('artifacts/release-site', root + '/site', { recursive: true });
+if (shared) writeFileSync(root + '/PROFILE', 'shared-cx33\n');
+const site = shared ? 'artifacts/shared-site' : 'artifacts/release-site';
+if (!lstatSync(site).isDirectory() || !lstatSync(join(site, 'index.html')).isFile()) throw new Error('Unexpected site entry');
+cpSync(site, root + '/site', { recursive: true });
 const landing = root + '/site/index.html';
 writeFileSync(
   landing,
@@ -30,6 +33,7 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
     entryPoints: ['src/release/' + source + '.ts'],
     bundle: true,
     metafile: true,
+    minifySyntax: shared,
     platform: 'node',
     target: 'node22.23',
     format: 'esm',
@@ -37,19 +41,29 @@ for (const name of ['writer', 'reader', 'validate', 'withdrawal', 'logo-worker']
     sourcesContent: false,
     legalComments: 'eof',
     outfile: root + '/' + name + '.mjs',
-    define: { 'import.meta.packagedPortal': 'true' },
+    define: { 'import.meta.packagedPortal': 'true', 'import.meta.sharedCX33': String(shared) },
     banner: { js: "import {createRequire as load} from 'node:module';const require=load(import.meta.url);" },
   });
   for (const input of Object.keys(built.metafile.inputs)) {
     const dir = /^.*node_modules\/(?:@[^/]+\/)?[^/]+/u.exec(input)?.[0];
     if (dir) bundled.add(dir);
   }
-  if (Object.keys(built.metafile.inputs).some((p) => /^(?:tests|fixtures|scripts|src\/journey)\//u.test(p)))
-    throw new Error('Non-production dependencies');
-  if (Object.keys(built.metafile.inputs).some((p) => p.startsWith('node_modules/@cf-wasm/')) !== (name === 'logo-worker'))
+  checkDependencies(Object.keys(built.metafile.inputs));
+  if (
+    Object.keys(built.metafile.inputs).some((p) => p.startsWith('node_modules/@cf-wasm/')) !==
+    (name === 'logo-worker')
+  )
     throw new Error('Image codec must be isolated');
 }
-for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 'tldts-core', '@cf-wasm/photon', '@cf-wasm/internals']) {
+for (const name of [
+  'hono',
+  '@hono/node-server',
+  'qrcode-generator',
+  'tldts',
+  'tldts-core',
+  '@cf-wasm/photon',
+  '@cf-wasm/internals',
+]) {
   const dir = 'node_modules/' + name;
   bundled.delete(dir);
   const license = readdirSync(dir).find((f) => /^licen[sc]e(?:\..*)?$/iu.test(f));
@@ -71,29 +85,14 @@ for (const name of ['hono', '@hono/node-server', 'qrcode-generator', 'tldts', 't
 const { compareIdentifiers } = await import('../src/domain/identifiers.ts');
 const notices = [...bundled].sort(compareIdentifiers).map((dir) => {
   const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  const files = readdirSync(dir).filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p)).sort(compareIdentifiers);
+  const files = readdirSync(dir)
+    .filter((p) => /^(?:licen[sc]e|notice)(?:\..*)?$/iu.test(p))
+    .sort(compareIdentifiers);
   if (!files.some((p) => /^licen/iu.test(p))) throw new Error('Missing license for ' + name);
   return [name + ' ' + version, ...files.map((p) => readFileSync(join(dir, p), 'utf8'))].join('\n');
 });
 if (notices.length) writeFileSync(root + '/LICENSE-identity', notices.join('\n\n'));
-const files = readdirSync(root, { recursive: true, withFileTypes: true });
-const manifest = [];
-for (const f of files) {
-  if (f.isDirectory()) continue;
-  if (!f.isFile()) throw new Error('Unexpected link');
-  const path = join(f.parentPath, f.name).slice(root.length + 1);
-  if (!/^[a-zA-Z0-9_./-]+$/u.test(path) || /\.(?:test|sqlite|env|ts)$|^site\/(?:setup|kurulum)-/u.test(path))
-    throw new Error('Unexpected file ' + path);
-  const content = readFileSync(root + '/' + path);
-  if (
-    /\.(?:m?js|html|css)$/u.test(path) &&
-    /(?:\.test\b(?!(?:\(|\s*=))|test-(?:admin|management|status)\.uptimefinch|private test|synthetic mailbox|localhost:\d+)/iu.test(
-      content.toString()
-    )
-  )
-    throw new Error('Unexpected preview marker in ' + path);
-  manifest.push(createHash('sha256').update(content).digest('hex') + '  ' + path);
-}
+const manifest = packageManifest(root, shared);
 writeFileSync(
   root + '/SHA256SUMS',
   manifest.toSorted((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).join('\n') + '\n'

@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
+import { date } from '../setup.ts';
 import { totpStep } from '../../lib/crypto.ts';
 import { escapeHtml } from '../../web/html.ts';
 import {
@@ -36,6 +37,8 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
     app.get('/account', (c) => {
       const actor = account(c, store, realm);
       const tr = t(c);
+      const transfer = realm === 'admin' ? (c.req.query('transfer') ?? '') : '';
+      const returnTarget = /^a[0-9a-f]{32}$/u.test(transfer) ? hidden('transfer', transfer) : '';
       const migrated = linked(store, actor.id);
       const keys = store.db.all<{ id: string; created: number }>(
         'SELECT id,created FROM account_passkey WHERE principal=? ORDER BY created,id LIMIT 4',
@@ -53,18 +56,20 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
         : form(
             c,
             '/account',
-            input(
-              'code',
-              tr('New six-digit authenticator code', 'Yeni altı haneli doğrulama kodu'),
-              '',
-              'autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required'
-            ) + button(tr('Verify again', 'Yeniden doğrula'), 'verify'),
+            returnTarget +
+              input(
+                'code',
+                tr('New six-digit authenticator code', 'Yeni altı haneli doğrulama kodu'),
+                '',
+                'autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required'
+              ) +
+              button(tr('Verify again', 'Yeniden doğrula'), 'verify'),
             actor
           );
       const custodians = actor.roles.includes('custody')
-        ? '<h2>' +
+        ? '<details class="work-more"><summary>' +
           tr('Identity custody', 'Kimlik yönetimi') +
-          '</h2><p>' +
+          '</summary><p>' +
           tr(
             'For recovery, reinstatement or a verified issuer switch, two custodians enter the same reviewed details within five minutes.',
             'Kurtarma, yeniden etkinleştirme veya doğrulanmış kimlik sağlayıcısı değişikliği için iki yetkili aynı inceleme bilgilerini beş dakika içinde girmelidir.'
@@ -84,7 +89,10 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               (store.config.enterprise
                 ? input(
                     'organization',
-                    tr('Scale SAML domain for staff migration only', 'Yalnızca ekip geçişi için Scale SAML alan adı'),
+                    tr(
+                      'Scale SAML domain for staff migration only',
+                      'Yalnızca ekip geçişi için Scale SAML alan adı'
+                    ),
                     '',
                     'maxlength="238"'
                   )
@@ -95,7 +103,8 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               confirmAction(c, tr('Reinstate', 'Yeniden etkinleştir'), 'reinstate') +
               confirmAction(c, tr('Link issuer', 'Sağlayıcıyı bağla'), 'migrate'),
             actor
-          )
+          ) +
+          '</details>'
         : '';
       const receipt = c.req.query('result');
       const feedback =
@@ -118,10 +127,22 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               ? '<p role="alert">' +
                 tr('Factors replaced', 'Doğrulayıcılar değiştirildi') +
                 ' · ' +
-                new Date(latest.at).toISOString() +
+                date(latest.at) +
                 '</p>'
               : '') +
-            '<p>' +
+            '<section class="work-panel"><h2>' +
+            tr('Session and verification', 'Oturum ve doğrulama') +
+            '</h2><p class="work-notice">' +
+            (recent
+              ? tr(
+                  'Recently verified. Sensitive actions are available.',
+                  'Kimliğiniz doğrulandı. Hassas işlemleri yapabilirsiniz.'
+                )
+              : tr(
+                  'Verify again before making sensitive changes.',
+                  'Hassas işlemler için kimliğinizi yeniden doğrulayın.'
+                )) +
+            '</p><p>' +
             tr('Account reference', 'Hesap referansı') +
             ' <code>' +
             escapeHtml(actor.id) +
@@ -135,7 +156,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
             '<p>' +
             tr('Last verification', 'Son doğrulama') +
             ' · ' +
-            new Date(active.issued).toISOString() +
+            date(active.issued) +
             '</p>' +
             verify +
             form(
@@ -144,9 +165,16 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               confirmAction(c, tr('Terminate all sessions', 'Tüm oturumları kapat'), 'terminate', true),
               actor
             ) +
-            '<h2>' +
+            '</section><section class="work-panel"><h2>' +
             tr('Passkeys', 'Geçiş anahtarları') +
-            '</h2>' +
+            '</h2><p>' +
+            tr(
+              'Use a passkey on your device to verify your identity.',
+              'Kimliğinizi doğrulamak için cihazınızdaki geçiş anahtarını kullanın.'
+            ) +
+            ' · ' +
+            keys.length +
+            '/4</p>' +
             (keys.length
               ? form(
                   c,
@@ -164,7 +192,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                   c,
                   '/account',
                   hidden('key', key.id) +
-                    new Date(key.created).toISOString() +
+                    date(key.created) +
                     confirmAction(c, tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
                   actor
                 )
@@ -178,6 +206,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                   actor
                 )
               : '') +
+            '</section>' +
             custodians,
           actor
         )
@@ -240,6 +269,9 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
           check(session, 401);
           issue(c, store, actor.id, actor.plan, store.now, session.started);
           store.event(actor.id, 'account_verified', actor.id);
+          const transfer = field(f, 'transfer');
+          if (realm === 'admin' && /^a[0-9a-f]{32}$/u.test(transfer))
+            return () => c.redirect(url(c, '/applications?transfer=' + transfer), 303);
         }
         return () => c.redirect(url(c, '/account'), 303);
       });

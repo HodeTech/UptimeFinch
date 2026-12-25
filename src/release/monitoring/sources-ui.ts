@@ -1,3 +1,7 @@
+import { decideDisclosure, disclosureControls } from './disclosure-command.ts';
+import { dashboard as healthDashboard, readings } from './dashboard.ts';
+import { destinationRow, views } from '../management-ui.ts';
+import { authorized } from '../publication.ts';
 import { limitMonitoring } from './monitoring-limit.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { Context, Hono } from 'hono';
@@ -14,6 +18,7 @@ import {
   form,
   hidden,
   input,
+  lang,
   link,
   minute,
   page,
@@ -22,7 +27,10 @@ import {
   type Store,
   type Actor,
 } from '../core.ts';
-import { granted } from './intake-grants.ts';
+import { displayServices } from '../branding/locale-data.ts';
+import { controls } from './requests.ts';
+import { connectionProblem } from './request-fields.ts';
+import { connections, changeConnection, requestActions } from './connections.ts';
 import { services } from '../identity.ts';
 import { date, select } from '../setup.ts';
 import {
@@ -34,23 +42,15 @@ import {
   usage,
   type SourceJob,
 } from './sources.ts';
-import {
-  currentTargets,
-  parseDraft,
-  registrations,
-  sourceScope,
-  targets,
-  valid,
-  type Draft,
-} from './sources-policy.ts';
+import { parseDraft, registrations, sourceScope, targets, valid, type Draft } from './sources-policy.ts';
 
 type Scope = ReturnType<typeof sourceScope>;
 type Translate = ReturnType<typeof t>;
-const title = (c: Context) => t(c)('Monitoring sources', 'Ölçüm kaynakları');
+const title = (c: Context) => t(c)('Service monitoring', 'Hizmet izleme');
 const path = (id: string) => '/sources?id=' + encodeURIComponent(id);
 const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 function quota(n: ReturnType<typeof usage>, tr: Translate, checks = 0, series = 0) {
-  return `HTTPS · ${n.checks}/${n.maxChecks} (${signed(checks)}) · ${tr('Aggregate series', 'Toplu veri serileri')} · ${n.series}/${n.maxSeries} (${signed(series)})`;
+  return `HTTP(S) · ${n.checks}/${n.maxChecks} (${signed(checks)}) · ${tr('Aggregate series', 'Toplu veri serileri')} · ${n.series}/${n.maxSeries} (${signed(series)})`;
 }
 function list(c: Context, store: Store, user: Actor) {
   const tr = t(c),
@@ -61,26 +61,110 @@ function list(c: Context, store: Store, user: Actor) {
   const portfolio = !admin && !!user.operations;
   check(portfolio || (domains?.length && (!admin || user.roles.includes('review'))), 403);
   const after = c.req.query('after') ?? '';
-  const rows = store.db.all<{ host: string; id: string }>(
-    `SELECT host,id FROM pages WHERE state='active' AND domain IN
- (SELECT value FROM json_each(?) UNION SELECT domain FROM platform_term JOIN platforms USING(domain) WHERE ? AND retired IS NULL AND owner=?) AND (? OR owner=?) AND id>? ORDER BY id LIMIT 21`,
-    [JSON.stringify(portfolio ? [] : domains), Number(portfolio), user.id, Number(admin), user.id, after]
+  const pending = admin && c.req.query('pending') === '1';
+  const filters = admin
+    ? views(c, tr('Page filters', 'Sayfa filtreleri'), [
+        ['/sources', tr('All pages', 'Tüm sayfalar'), !pending],
+        ['/sources?pending=1', tr('Connection requests', 'Bağlantı talepleri'), pending],
+      ])
+    : '';
+  const rows = store.db.all<{
+    host: string;
+    id: string;
+    pending: number;
+    services: number;
+    configured: number;
+    verified: number;
+    until: number;
+  }>(
+    `SELECT host,id,verified,json_array_length(settings,'$.services') services,
+     (SELECT count(*) FROM source_registration g JOIN page_identity i ON i.page=g.page AND i.binding=g.binding
+       JOIN service s ON s.page=g.page AND s.publicKey=g.key WHERE g.page=pages.id AND s.retiredAt IS NULL
+       AND g.suspended=0 AND g.starts<=? AND (g.ends IS NULL OR g.ends>?)) configured,
+     (SELECT until FROM platforms WHERE domain=pages.domain AND owner=pages.owner) until,(SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=pages.id AND q.owner=pages.owner AND q.payload IS NOT NULL) pending FROM pages WHERE state='active' AND domain IN
+ (SELECT value FROM json_each(?) UNION SELECT domain FROM platform_term JOIN platforms USING(domain) WHERE ? AND retired IS NULL AND owner=?) AND (? OR owner=?) AND id>? ${pending ? 'AND pending>0' : ''} ORDER BY id LIMIT 21`,
+    [
+      store.now,
+      store.now,
+      JSON.stringify(portfolio ? [] : domains),
+      Number(portfolio),
+      user.id,
+      Number(admin),
+      user.id,
+      after,
+    ]
   );
+  const emptyList = () => {
+    const heading = pending
+      ? tr('No pending connections', 'Bekleyen bağlantı yok')
+      : tr('No pages here', 'Bu listede sayfa yok');
+    let advice = tr(
+      'Page owners can manage monitoring once the status page is open.',
+      'Durum sayfası açıldığında sayfa sahibi izleme bağlantılarını yönetebilir.'
+    );
+    if (pending)
+      advice = tr('New connection requests will appear here.', 'Yeni bağlantı talepleri burada görünecek.');
+    else if (admin)
+      advice = tr('No active pages in your assigned platforms.', 'Size atanan platformlarda etkin sayfa yok.');
+    let back = '';
+    if (after) back = link(c, '/sources', tr('First page', 'İlk sayfa'));
+    else if (!admin) back = link(c, portfolio ? '/applications' : '/setup', tr('Review setup', 'Kurulumu incele'));
+    return `<section class="work-panel"><h2>${heading}</h2><p>${advice}</p>${back}</section>`;
+  };
   const content = rows.length
-    ? '<ul>' +
+    ? '<p class="lead">' +
+      (admin
+        ? tr(
+            'Check requested connections and test results before approving monitoring.',
+            'İzlemeyi onaylamadan önce bağlantı taleplerini ve test sonuçlarını kontrol edin.'
+          )
+        : tr(
+            'Choose a page to check service health, edit connections or follow test results.',
+            'Hizmet durumunu görmek, bağlantıları yönetmek veya test sonuçlarını izlemek için sayfa seçin.'
+          )) +
+      '</p><ul class="work-list">' +
       rows
         .slice(0, 20)
-        .map((r) => '<li>' + link(c, path(r.id), r.host) + '</li>')
+        .map((r) => {
+          const expired = r.until <= store.now;
+          const ready = authorized(store, r) && r.verified <= store.now && !expired;
+          let state = tr('Monitoring sources registered', 'Kayıtlı izleme kaynağı') + ' · ' + r.configured;
+          if (expired) state = tr('Service term expired', 'Hizmet süresi doldu');
+          else if (!ready) state = tr('Check domain verification', 'Alan adı doğrulamasını kontrol edin');
+          const status = [
+            r.services + tr(r.services === 1 ? ' service' : ' services', ' hizmet'),
+            state,
+            r.pending ? r.pending + tr(' pending', ' bekleyen talep') : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          if (!ready && admin)
+            return `<li class="work-row"><div><strong>${esc(r.host)}</strong><small>${esc(status)}</small></div></li>`;
+          return destinationRow(
+            c,
+            ready ? path(r.id) : '/page?id=' + encodeURIComponent(r.id),
+            r.host,
+            status,
+            ready ? tr('View services', 'Hizmetleri gör') : tr('Review page', 'Sayfayı incele')
+          );
+        })
         .join('') +
       '</ul>'
-    : '<p>' + tr('No eligible pages.', 'Uygun sayfa yok.') + '</p>';
+    : emptyList();
   return c.html(
     page(
       c,
       user.portal,
       title(c),
-      content +
-        (rows.length > 20 ? link(c, '/sources?after=' + encodeURIComponent(rows[19]!.id), tr('Next', 'Sonraki')) : ''),
+      filters +
+        content +
+        (rows.length > 20
+          ? link(
+              c,
+              '/sources?after=' + encodeURIComponent(rows[19]!.id) + (pending ? '&pending=1' : ''),
+              tr('Next', 'Sonraki')
+            )
+          : ''),
       user
     )
   );
@@ -112,7 +196,10 @@ function choices(store: Store, s: Scope) {
 
 function describe(tr: Translate, src: Draft['source']) {
   if (src.kind === 'manual') return tr('Manual', 'Manuel');
-  const regions = src.kind === 'probe' ? 'HTTPS · a + b' : tr('Aggregate', 'Toplu veri') + ' · ' + src.region;
+  const regions =
+    src.kind === 'probe'
+      ? (src.url.startsWith('https:') ? 'HTTPS' : 'HTTP') + ' · a + b'
+      : tr('Aggregate', 'Toplu veri') + ' · ' + src.region;
   return regions + ' · ' + esc(src.series) + ' · ' + esc(src.targetRevision);
 }
 
@@ -170,10 +257,18 @@ function exampleSource(source: Draft['source']) {
   return { ...source, url: 'https://api.example.com/ready', producers: { a: 'example-a', b: 'example-b' } };
 }
 
-function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboard['active'], f?: URLSearchParams) {
+function editor(
+  c: Context,
+  store: Store,
+  user: Actor,
+  s: Scope,
+  active: Dashboard['active'],
+  options: ReturnType<typeof choices>,
+  f?: URLSearchParams
+) {
   if (user.portal === 'admin') return '';
-  const tr = t(c),
-    options = choices(store, s);
+  const tr = t(c);
+  if (!options.length || (!active.length && !options.some((o) => o.draft.source.kind !== 'manual') && !f)) return '';
   const current = options.find(({ draft }) =>
     active.some((r) => r.key === draft.serviceId && isDeepStrictEqual(draft.source, r.source))
   );
@@ -216,7 +311,7 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboa
   return (
     `<h2>${tr('Change a source', 'Kaynağı değiştir')}</h2><p>${tr('Choose a minute within the next ten minutes. Only pre-approved targets are listed.', 'Önümüzdeki on dakika içinde bir dakika seçin. Yalnızca önceden onaylanmış hedefler listelenir.')}</p>` +
     form(c, '/sources', ref + guided + button(tr('Preview change', 'Değişikliği önizle'), 'preview'), user) +
-    `<h2>${tr('Import one service', 'Bir hizmeti içe aktar')}</h2>` +
+    `<details${jsonError ? ' open' : ''}><summary>${tr('Advanced · import a service as JSON', 'Gelişmiş · JSON ile hizmeti içe aktar')}</summary>` +
     example +
     form(
       c,
@@ -225,7 +320,8 @@ function editor(c: Context, store: Store, user: Actor, s: Scope, active: Dashboa
         `<label>JSON · v1.0 · 64 KiB<textarea rows="7"${jsonError} name="manifest" required>${esc(preserved)}</textarea></label>` +
         button(tr('Preview JSON', 'JSON önizlemesi'), 'import'),
       user
-    )
+    ) +
+    '</details>'
   );
 }
 interface Dashboard {
@@ -236,6 +332,12 @@ interface Dashboard {
 }
 function diagnosticLabel(tr: Translate, result: string | null) {
   if (result === 'matched') return tr('Match', 'Eşleşti');
+  if (result === 'dns') return tr('DNS lookup failed', 'DNS sorgusu başarısız');
+  if (result === 'tls') return tr('TLS handshake or certificate failed', 'TLS bağlantısı veya sertifika doğrulanamadı');
+  if (result === 'connect') return tr('Connection failed', 'Bağlantı kurulamadı');
+  if (result === 'response') return tr('Unexpected response', 'Beklenmeyen yanıt');
+  if (result === 'timeout') return tr('Timed out', 'Zaman aşımı');
+  if (result === 'runner') return tr('Check could not run', 'Kontrol çalıştırılamadı');
   if (result === 'limits') return tr('Limit exceeded', 'Sınır aşıldı');
   if (result === 'mismatch') return tr('Marker mismatch', 'İşaret uyuşmuyor');
   return tr('Unavailable', 'Kullanılamıyor');
@@ -301,37 +403,42 @@ function jobCard(c: Context, user: Actor, job: SourceJob, { now, active, labels,
  <p>${quota(counts, tr, delta('probe'), delta('traffic'))}</p>
  <small>${esc(job.id)} · v${job.version}</small>${age}${!fresh && job.state === 'passed' ? tr('Expired. Submit a new check.', 'Süresi doldu. Yeni test gönderin.') : ''}${action}</section>`;
 }
-function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: URLSearchParams) {
+function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: URLSearchParams, issue = '') {
   const tr = t(c),
     jobs = latestJobs(store, s);
   const now = store.now;
   const active = registrations(store, s.r.id, s.binding, now);
-  const allowed = currentTargets(store, s.r.id, s.binding, now);
+  const events = readings(store, s.r.id, s.binding, now);
   const counts = usage(store, s, now);
-  const labels = services(store, s.r.id);
+  const labels = displayServices(store, s.r.id, JSON.parse(s.r.settings).primary, lang(c));
   const dashboard = { now, active, counts, labels: new Map(labels.map((x) => [x.publicKey, x.label])) };
   const versions = sourceVersions(store, s);
-  const live = labels
-    .map((x) => {
-      const r = active.find((a) => a.key === x.publicKey);
-      const held =
-        r && (!allowed.has(r.revision) || !granted(store, r)) ? ' · ' + tr('Authority changed', 'Yetki değişti') : '';
-      return `<li>${esc(x.label)} · <code>${esc(x.publicKey)}</code> · v${versions.get(x.publicKey) ?? 0} · ${describe(tr, r?.source ?? { kind: 'manual' })}${held}</li>`;
-    })
-    .join('');
+  const options = store.config.monitoring ? choices(store, s) : [];
+  const health = healthDashboard(c, store, s.r.id, s.binding, dashboard.labels, active, events);
+  const editing = requestActions.includes(f?.get('action') ?? '');
   return page(
     c,
     user.portal,
     title(c),
     alert +
-      `<p class="lead">${esc(s.r.host)} · ${esc(s.r.id)} / ${s.binding} · ${quota(counts, tr)}</p>
- <p>${tr('Offline review. Test results do not count towards uptime.', 'Çevrimdışı inceleme. Test sonuçları çalışma süresine dahil edilmez.')}</p>
- <h2>${tr('Current sources', 'Mevcut kaynaklar')}</h2><ul>${live}</ul>` +
+      `<div class="work-toolbar">${link(c, '/sources', tr('← All pages', '← Tüm sayfalar'))}
+      ${user.portal === 'management' ? link(c, '/page?id=' + encodeURIComponent(s.r.id), tr('Manage page', 'Sayfayı yönet')) : ''}</div>
+      <div class="source-tools"><strong>${esc(s.r.host)}</strong><div>
+      ${health ? '<a href="#connections">' + tr('Connections', 'Bağlantılar') + '</a>' : ''}
+      ${user.portal === 'management' ? link(c, '/help?topic=monitoring', tr('Setup guide', 'Kurulum rehberi')) : ''}
+      ${jobs.length ? '<a href="#diagnostics">' + tr('Tests', 'Testler') + '</a>' : ''}
+      ${link(c, path(s.r.id) + (['1', '7', '30', '90'].includes(c.req.query('days') ?? '') ? '&days=' + c.req.query('days') : ''), tr('Refresh', 'Yenile'))}</div></div>` +
+      health +
+      connections(c, store, user, s, dashboard.labels, active, jobs, events, options, editing ? f : undefined, issue) +
+      `<details><summary>${tr('Limits and service identifiers', 'Limitler ve hizmet kimlikleri')}</summary>
+      <p>${quota(counts, tr)}</p><ul>${labels.map((x) => `<li>${esc(x.label)} · <code>${esc(x.publicKey)}</code> · v${versions.get(x.publicKey) ?? 0}</li>`).join('')}</ul>
+      <small>${esc(s.r.id)} / ${s.binding} · ${tr('Diagnostics are excluded from uptime.', 'Testler erişilebilirlik hesabına dahil edilmez.')}</small></details>` +
       (jobs.length
-        ? `<h2>${tr('Diagnostics and approvals', 'Testler ve onaylar')}</h2>` +
+        ? `<h2 id="diagnostics">${tr('Diagnostics and approvals', 'Testler ve onaylar')}</h2>` +
           jobs.map((j) => jobCard(c, user, j, dashboard)).join('')
         : '') +
-      editor(c, store, user, s, active, f),
+      (store.config.monitoring ? disclosureControls(c, store, user, s, dashboard.labels) : '') +
+      editor(c, store, user, s, active, options, editing ? undefined : f),
     user
   );
 }
@@ -345,33 +452,55 @@ function draft(store: Store, s: Scope, f: URLSearchParams) {
     const option = choices(store, s).find((o) => o.token === field(f, 'option'));
     valid(option, 'source', 409);
     return parseDraft(
-      JSON.stringify({ ...option.draft, effectiveFrom: field(f, 'effectiveFrom'), dependsOn: f.getAll('dependsOn') })
+      JSON.stringify({
+        ...option.draft,
+        effectiveFrom: field(f, 'effectiveFrom'),
+        dependsOn: f.getAll('dependsOn'),
+      })
     );
   }
   fields(f, 'manifest', ...(field(f, 'action') === 'submit' ? ['operation', 'stamp'] : []));
   return parseDraft(field(f, 'manifest'));
 }
 
+type FormStatus = 400 | 409 | 413 | 422;
 export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
   for (const surface of ['management', 'admin'] as const) {
     const app = surface === 'management' ? management : admin;
     app.get('/sources', (c) => {
       const user = account(c, store, surface);
-      check(store.config.monitoring, 403);
       const id = c.req.query('id');
       if (!id) return list(c, store, user);
-      return c.html(view(c, store, user, sourceScope(store, id, user)));
+      return c.html(view(c, store, user, sourceScope(store, id, user, false, true)));
     });
     app.post('/sources', async (c) => {
       const f = await body(c, 200 * 1024);
       const user = account(c, store, surface, f),
         id = field(f, 'id'),
         tr = t(c);
-      const s = sourceScope(store, id, user);
+      const action = field(f, 'action');
+      const requesting = requestActions.includes(action);
+      const s = sourceScope(store, id, user, false, requesting);
       limitMonitoring(store, user.id, 'sources');
       try {
-        const action = field(f, 'action');
+        if (requesting) {
+          fields(
+            f,
+            'key',
+            'ticket',
+            ...(action === 'request' ? controls.map((x) => x + '0') : action === 'return-request' ? ['reason'] : [])
+          );
+          changeConnection(store, user, f);
+          return c.redirect(url(c, path(id)) + '#connection-' + encodeURIComponent(field(f, 'key')), 303);
+        }
         if (surface === 'admin') {
+          if (action === 'daily') {
+            fields(f, 'decision', 'code');
+            if (user.issued <= store.now - 5 * minute)
+              return c.html(view(c, store, user, s, '<p role="alert">' + approvalMessage(tr) + '</p>'), 403);
+            decideDisclosure(store, user, id, f);
+            return c.redirect(url(c, path(id)), 303);
+          }
           check(action === 'approve', 403);
           fields(f, 'job', 'operation', 'stamp');
           if (user.issued <= store.now - 5 * minute)
@@ -394,7 +523,12 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
                 hidden('manifest', JSON.stringify(d)) +
                 hidden('operation', randomToken(18)) +
                 hidden('stamp', stamp) +
-                button(tr('Submit for offline testing', 'Çevrimdışı test için gönder'), 'submit'),
+                button(
+                  store.config.monitoring?.mode === 'external'
+                    ? tr('Send for verification', 'Doğrulamaya gönder')
+                    : tr('Submit for offline testing', 'Çevrimdışı test için gönder'),
+                  'submit'
+                ),
               user
             );
             return c.html(
@@ -414,6 +548,34 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
         return c.redirect(url(c, path(id)), 303);
       } catch (error) {
         if (!(error instanceof AppError) || ![400, 409, 413, 422].includes(error.status)) throw error;
+        if (requesting) {
+          const issue = typeof error.detail?.path === 'string' ? error.detail.path : '';
+          const hint =
+            connectionProblem(c, issue) ||
+            tr('Review the latest connection and try again.', 'Güncel bağlantıyı kontrol edip tekrar deneyin.');
+          return c.html(
+            view(
+              c,
+              store,
+              user,
+              s,
+              '<p id="connection-error" role="alert" tabindex="-1" autofocus>' + hint + '</p>',
+              error.status === 422 ? f : undefined,
+              issue
+            ),
+            error.status as FormStatus
+          );
+        }
+        if (f.get('action') === 'daily') {
+          const hint =
+            error.status === 422
+              ? tr('Use a new code from the authenticator.', 'Doğrulama uygulamasından yeni bir kod kullanın.')
+              : tr('The decision changed. Review its current status.', 'Karar değişti. Güncel durumu kontrol edin.');
+          return c.html(
+            view(c, store, user, s, '<p role="alert" tabindex="-1" autofocus>' + hint + '</p>'),
+            error.status as FormStatus
+          );
+        }
         const msg =
           error.status === 409
             ? tr('Review the latest version, capacity and proof.', 'Son sürümü, kapasiteyi ve kanıtı kontrol edin.')

@@ -1,33 +1,60 @@
+import { order } from './payment.ts';
+import { checkoutPage, paymentStatus, transfers } from './payment-view.ts';
+import { describePreference } from '../monitoring/request-fields.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
-import { recordName } from '../publication.ts';
 import type { Context } from 'hono';
 import { PLANS } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { button, check, form, hidden, input, link, minute, page, t, url, type Actor, type Store } from '../core.ts';
-import { date, offers, select } from '../setup.ts';
+import {
+  button,
+  check,
+  form,
+  hidden,
+  input,
+  link,
+  minute,
+  page,
+  t,
+  url,
+  type Actor,
+  type Store,
+} from '../core.ts';
+import { date, dns, offers, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
 import { application, termsRevision, type Application } from './entry.ts';
 import { mayReview, sync, task, reviewExpired, witnessedPlacement, type Task } from './review.ts';
-import type { Candidate } from './proposal.ts';
+import { visitorLanguages, visitorName, type Candidate } from './proposal.ts';
+import { languages } from '../public.ts';
+import { editor, planLimits, progress } from './editor.ts';
 
 export const path = '/applications';
 export const target = (id: string) => path + '?id=' + id;
 const operation = () => hidden('operation', randomToken(18));
 const revision = (a: Application) => hidden('id', a.id) + hidden('version', a.version) + operation();
-function wrap(c: Context, user: Actor, title: string, content: string) {
+function wrap(c: Context, user: Actor, title: string, content: string, editing = '') {
+  const tr = t(c);
+  const translate = editing
+    ? `<button hidden form="apply" name="action" value="${editing}"></button>
+    <button class="secondary" type="submit" form="apply" name="action" value="${editing === 'preview' ? 'translate' : 'translateReview'}"
+    lang="${tr('tr', 'en')}" formaction="/applications?lang=${tr('tr', 'en')}" formnovalidate>${tr('Türkçe', 'English')}</button>`
+    : undefined;
   return page(
     c,
     user.portal,
     title,
-    '<p class="eyebrow">' +
-      t(c)('Private qualification · No live checks or email', 'Özel deneme · Canlı kontrol ve e-posta kapalı') +
-      '</p>' +
-      content,
-    user
+    (editing
+      ? ''
+      : '<p class="eyebrow">' +
+        tr('Private qualification · No live checks or email', 'Özel deneme · Canlı kontrol ve e-posta kapalı') +
+        '</p>') + content,
+    user,
+    false,
+    translate
   );
 }
-function state(c: Context, a: Application) {
+function state(c: Context, a: Pick<Application, 'state'> & { unpaid?: number }) {
+  if (a.unpaid && a.state === 'submitted') return t(c)('Awaiting transfer approval', 'Havale onayı bekleniyor');
   const tr = t(c);
   return {
     draft: tr('Draft', 'Taslak'),
@@ -38,21 +65,22 @@ function state(c: Context, a: Application) {
     ready: tr('Workspace ready', 'Çalışma alanı hazır'),
   }[a.state];
 }
-function summary(c: Context, a: Application) {
+function summary(c: Context, a: Application, completed = false, unpaid = 0) {
   return (
+    (a.host ? '<h2>' + esc(a.host) + '</h2>' : '') +
     '<p><strong>' +
-    state(c, a) +
+    (completed ? t(c)('Application completed', 'Başvuru tamamlandı') : state(c, { ...a, unpaid })) +
     '</strong> · ' +
     PLANS[a.plan].name +
     ' · ' +
-    a.locale.toUpperCase() +
-    ' · v' +
-    a.version +
+    t(c)('Last updated', 'Son değişiklik') +
     ' · ' +
     date(a.updated) +
-    '</p><code>' +
+    '</p><small class="application-ref">' +
+    t(c)('Reference', 'Başvuru no') +
+    ' · <code>' +
     esc(a.id) +
-    '</code>'
+    '</code></small>'
   );
 }
 function method(c: Context, kind: string) {
@@ -62,9 +90,9 @@ function method(c: Context, kind: string) {
     traffic: t(c)('Aggregate traffic', 'Toplu trafik'),
   }[kind];
 }
-function servicePreview(c: Context, item: Candidate['manifest']['components'][number]) {
+function servicePreview(c: Context, item: Candidate['manifest']['components'][number], names: string) {
   const tr = t(c);
-  const { key, labels, source, dependsOn } = item;
+  const { key, source, dependsOn } = item;
   const details = [];
   if (source.kind !== 'manual') {
     details.push(
@@ -83,111 +111,112 @@ function servicePreview(c: Context, item: Candidate['manifest']['components'][nu
       );
     details.push(tr('Dependencies', 'Bağımlılıklar') + ' · ' + (esc(dependsOn.join(', ')) || '—'));
   }
-  return `<li>${esc(labels.en)} / ${esc(labels.tr)} · <code>${esc(key)}</code> · ${method(c, source.kind)} · ${tr('Unknown', 'Bilinmiyor')}
- ${details.length ? '<br><small>' + details.join('<br>') + '</small>' : ''}</li>`;
+  return `<li><div>${names}</div><div><code>${esc(key)}</code> · ${method(c, source.kind)} · ${tr('Unknown', 'Bilinmiyor')}
+ ${details.length ? '<br><small>' + details.join('<br>') + '</small>' : ''}</div></li>`;
 }
 export function preview(c: Context, d: Candidate) {
   const tr = t(c);
-  return `<section class="page-preview" data-color="${d.color}"><h2>${esc(d.title)}</h2><p>${esc(d.company)} · ${esc(d.domain)} → ${esc(d.host)} · ${PLANS[d.plan].name}</p>
- <p>${tr('Product and localized titles are for onboarding. The public page uses the public title above.', 'Ürün ve yerel başlıklar başvuru içindir. Yayımlanan sayfada yukarıdaki yayın başlığı kullanılır.')}</p>
- <p>${tr('Product name', 'Ürün adı')} · ${esc(d.manifest.page.productName)}</p>
- <p>${esc(d.manifest.page.titles.en)} / ${esc(d.manifest.page.titles.tr)} · ${d.primary.toUpperCase()}</p>
- <ol>${d.manifest.components.map((item) => servicePreview(c, item)).join('')}</ol></section>`;
+  const enabled = visitorLanguages(d);
+  const labels = [d.primary, ...enabled.filter((l) => l !== d.primary)];
+  const rows = d.manifest.components.map((item, i) => {
+    const request = d.requests?.find((q) => q.key === item.key)?.preference;
+    const names = labels
+      .map((l) => `<span lang="${l}">${esc(visitorName(d, i, l))} <small>· ${languages[l]}</small></span>`)
+      .join('');
+    if (item.source.kind !== 'manual') return servicePreview(c, item, names);
+    return `<li><div>${names}</div><div>${
+      request
+        ? (request.kind === 'probe'
+            ? tr('HTTP / HTTPS health check', 'HTTP / HTTPS sağlık kontrolü')
+            : tr('Real traffic', 'Gerçek trafik')) +
+          '<small>' +
+          describePreference(c, request) +
+          '</small>'
+        : tr('Manual updates', 'Elle güncelleme')
+    }</div></li>`;
+  });
+  return `<section class="application-summary" data-color="${d.color}">
+    <h2>${esc(d.title)}</h2><p>${esc(d.host)}</p>
+    <dl><div><dt>${tr('Organization', 'Kuruluş')}</dt><dd>${esc(d.company)} · ${esc(d.domain)}</dd></div>
+    <div><dt>${tr('Plan', 'Paket')}</dt><dd>${PLANS[d.plan].name}</dd></div>
+    <div><dt>${tr('Default language', 'Ana dil')}</dt><dd>${languages[d.primary]}</dd></div>
+    <div><dt>${tr('Additional languages', 'Ek diller')}</dt><dd>${
+      labels
+        .slice(1)
+        .map((l) => languages[l])
+        .join(', ') || '—'
+    }</dd></div></dl>
+    <h3>${tr('Services', 'Hizmetler')} · ${rows.length}</h3><ol>${rows.join('')}</ol>
+    ${
+      d.requests?.length
+        ? '<p>' +
+          tr(
+            'Monitoring details stay private. Checks require verification, testing and approval.',
+            'İzleme bilgileri gizlidir. Kontroller doğrulama, test ve onaydan sonra başlar.'
+          ) +
+          '</p>'
+        : ''
+    }
+    <details><summary>${tr('Technical details', 'Teknik bilgiler')}</summary>
+    <p>${tr('Product name', 'Ürün adı')} · ${esc(d.manifest.page.productName)}</p>
+    <p>${tr('File titles', 'Dosya başlıkları')} · ${esc(d.manifest.page.titles.en)} / ${esc(d.manifest.page.titles.tr)}</p>
+    ${d.manifest.components.map((item, i) => '<p><code>' + esc(item.key) + '</code> · ' + esc(visitorName(d, i, d.primary)) + '</p>').join('')}
+    </details></section>`;
 }
 export function difference(c: Context, d: Candidate, previous: Candidate) {
   const tr = t(c);
-  const changed = Object.keys(d).filter(
+  if (!previous.title) return '';
+  const names: Record<string, string> = {
+    company: tr('Organization', 'Kuruluş'),
+    title: tr('Public title', 'Yayın başlığı'),
+    domain: tr('Domain', 'Alan adı'),
+    host: tr('Status address', 'Durum adresi'),
+    primary: tr('Default language', 'Ana dil'),
+    audience: tr('Languages and translations', 'Diller ve çeviriler'),
+    color: tr('Color', 'Renk'),
+    plan: tr('Plan', 'Paket'),
+    manifest: tr('Page and services', 'Sayfa ve hizmetler'),
+    requests: tr('Monitoring', 'İzleme'),
+  };
+  const changed = Object.keys(names).filter(
     (k) => JSON.stringify(d[k as keyof Candidate]) !== JSON.stringify(previous[k as keyof Candidate])
   );
   const before = previous.manifest.components;
   const delta = d.manifest.components.filter(
-    (x) => !before.some((y) => JSON.stringify(x) === JSON.stringify(y))
+    (x, i) =>
+      !before.some((y) => JSON.stringify(x) === JSON.stringify(y)) ||
+      visitorLanguages(d).some(
+        (l) =>
+          visitorName(d, i, l) !==
+          visitorName(
+            previous,
+            before.findIndex((y) => y.key === x.key),
+            l
+          )
+      ) ||
+      JSON.stringify(d.requests?.find((q) => q.key === x.key)) !==
+        JSON.stringify(previous.requests?.find((q) => q.key === x.key))
   ).length;
   const removed = before.filter((x) => !d.manifest.components.some((y) => y.key === x.key)).length;
-  return `<p>${tr('Changed fields', 'Değişen alanlar')} · ${changed.join(', ') || '—'} · ${tr('Added or changed services', 'Eklenen veya değişen hizmet')} ${delta} · ${tr('Removed', 'Kaldırılan')} ${removed}</p><details><summary>${tr('Before', 'Önce')}</summary>${preview(c, previous)}</details>`;
+  return `<p>${tr('Changed fields', 'Değişen alanlar')} · ${changed.map((k) => names[k]).join(', ') || '—'} · ${tr('Added or changed services', 'Eklenen veya değişen hizmet')} ${delta} · ${tr('Removed', 'Kaldırılan')} ${removed}</p><details><summary>${tr('Before', 'Önce')}</summary>${preview(c, previous)}</details>`;
 }
 function multipart(c: Context, user: Actor, a: Application, content: string) {
-  return `<form method="post" enctype="multipart/form-data" action="${esc(url(c, path))}">${hidden('csrf', user.csrf) + revision(a) + content}</form>`;
-}
-function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParams, invalid = '') {
-  const tr = t(c),
-    d: Candidate = JSON.parse(a.candidate),
-    m = d.manifest;
-  const value = (key: string, v: string) => fields?.get(key) ?? v;
-  const text = (key: string, label: string, v: string, max = 64, required = true) =>
-    input(
-      key,
-      label,
-      value(key, v),
-      (required ? 'required ' : '') +
-        'maxlength="' +
-        max +
-        '" id="app-' +
-        key +
-        '"' +
-        (invalid === key ? ' aria-invalid="true" aria-describedby="application-error"' : '')
-    );
-  const info =
-    text('company', tr('Organization', 'Kuruluş'), d.company) +
-    text('title', tr('Public title', 'Yayın başlığı'), d.title) +
-    text('domain', tr('Product domain', 'Ürün alan adı'), d.domain, 220) +
-    text('host', tr('Proposed status address', 'Önerilen durum adresi'), d.host, 238) +
-    select('plan', tr('Plan', 'Paket'), offers, value('plan', d.plan)) +
-    select(
-      'primary',
-      tr('Default visitor language', 'Varsayılan ziyaretçi dili'),
-      { en: 'English', tr: 'Türkçe' },
-      value('primary', d.primary)
-    ) +
-    select(
-      'color',
-      tr('Accent color', 'Vurgu rengi'),
-      {
-        forest: tr('Forest', 'Orman'),
-        plum: tr('Plum', 'Erik'),
-        graphite: tr('Graphite', 'Grafit'),
-        ocean: tr('Ocean', 'Okyanus'),
-      },
-      value('color', d.color)
-    );
-  const cap = PLANS[a.plan];
-  const rows = [...m.components, ...(m.components.length < 50 ? [undefined] : [])]
-    .map((x, i) => {
-      const kind = value('kind' + i, x?.source.kind ?? 'manual');
-      return `<fieldset><legend>${x ? tr('Service', 'Hizmet') + ' ' + (i + 1) + ' · ' + esc(x.key) : tr('Add a service (optional)', 'Hizmet ekle (isteğe bağlı)')}</legend>
- ${text('en' + i, tr('English name', 'İngilizce ad'), x?.labels.en ?? '', 240, !!x)}
- ${text('tr' + i, tr('Turkish name', 'Türkçe ad'), x?.labels.tr ?? '', 240, !!x)}
- ${select('kind' + i, tr('Coverage', 'Kapsam'), Object.fromEntries(['manual', 'probe', 'traffic'].map((k) => [k, method(c, k)!])), kind)}
- ${text('url' + i, tr('HTTPS target for readiness checks only', 'Yalnızca hazırlık kontrolü için HTTPS hedefi'), x?.source.kind === 'probe' ? x.source.url : '', 1024, false)}
- ${x ? '<label><input type="checkbox" name="remove' + i + '" ' + (fields?.has('remove' + i) ? 'checked' : '') + '> ' + tr('Remove', 'Kaldır') + '</label>' : ''}</fieldset>`;
-    })
-    .join('');
-  const guide =
-    text('product', tr('Product name', 'Ürün adı'), m.page.productName, 240) +
-    text('en', tr('English page title', 'İngilizce sayfa başlığı'), m.page.titles.en, 240) +
-    text('tr', tr('Turkish page title', 'Türkçe sayfa başlığı'), m.page.titles.tr, 240) +
-    rows;
-  const upload = `<label>${tr('One UTF-8 JSON file · v1.0 · 65,536 bytes maximum', 'Tek UTF-8 JSON dosyası · v1.0 · en fazla 65.536 bayt')}<input type="file" name="manifest" accept=".json,application/json"></label>`;
-  return `<section><h2>${tr('1 · Platform and plan', '1 · Platform ve paket')}</h2><p>${tr('Keep credentials and personal data out of these fields. Enter a subdomain for the status address.', 'Bu alanlara parola ve kişisel veri girmeyin. Durum adresi için bir alt alan adı girin.')}</p>
- ${multipart(
-   c,
-   user,
-   a,
-   '<input type="submit" hidden name="action" value="preview">' +
-     info +
-     `<h2>${tr('2 · Services', '2 · Hizmetler')}</h2><p>${tr('Start with a service such as Sign-in or API. Use your product domain for HTTPS checks. Aggregate traffic requires an approved source.', 'Oturum açma veya API gibi bir hizmetle başlayın. HTTPS kontrolü için ürün alan adınızı kullanın. Toplu trafik için onaylı bir kaynak gerekir.')}</p><p>${m.components.length}/${cap.components} · HTTPS ${cap.checks} · ${tr('Series', 'Seri')} ${cap.series}</p>
- <details><summary>${tr('Import JSON instead', 'JSON ile aktar')}</summary>${link(c, path + '/template?id=' + a.id, tr('Download my template', 'Şablonumu indir')) + upload + button(tr('Preview file', 'Dosyayı önizle'), 'import', true)}</details>` +
-     guide +
-     button(tr('Preview setup', 'Kurulumu önizle'), 'preview')
- )}</section>`;
+  return `<form id="apply" method="post" enctype="multipart/form-data" action="${esc(url(c, path))}">${hidden('csrf', user.csrf) + revision(a) + content}</form>`;
 }
 export function confirm(c: Context, user: Actor, a: Application, d: Candidate, digest: string) {
   const tr = t(c);
   return wrap(
     c,
     user,
-    tr('3 · Review changes', '3 · Değişiklikleri incele'),
-    difference(c, d, JSON.parse(a.candidate)) +
+    tr('Review your application', 'Başvurunuzu kontrol edin'),
+    progress(c, 3) +
+      '<p>' +
+      tr(
+        'Check the names and monitoring methods. Next, review the price and apply a coupon before submitting.',
+        'Ziyaretçilerin göreceği adları ve izleme yöntemlerini kontrol edin. Sonraki adımda ücreti kontrol edip varsa kuponunuzu uygulayabilirsiniz.'
+      ) +
+      '</p>' +
+      difference(c, d, JSON.parse(a.candidate)) +
       preview(c, d) +
       multipart(
         c,
@@ -195,12 +224,47 @@ export function confirm(c: Context, user: Actor, a: Application, d: Candidate, d
         a,
         hidden('candidate', JSON.stringify(d)) +
           hidden('digest', digest) +
-          `<label><input type="checkbox" name="terms" value="${termsRevision}" required> ${tr('I accept the selected plan, pilot terms and the EN/TR visitor copy', 'Seçili paketi, pilot koşullarını ve EN/TR ziyaretçi metinlerini onaylıyorum')} · ${termsRevision}</label>` +
-          button(tr('Save draft', 'Taslağı kaydet'), 'save')
+          `<label class="apply-agreement"><input type="checkbox" name="terms" value="${termsRevision}" required> <span>${tr('I accept the plan and pilot terms and approve the page text in the selected languages.', 'Paketi, pilot koşullarını ve seçtiğim dillerdeki sayfa metinlerini onaylıyorum.')} <small>${tr('Terms version', 'Koşul sürümü')} · ${termsRevision}</small></span></label>
+          <div class="apply-actions"><button class="secondary" name="action" value="revise" formnovalidate>← ${tr('Edit these details', 'Bilgileri düzenle')}</button>
+          ${button(tr('Save and continue to payment', 'Kaydet ve ödemeye geç'), 'save')}</div>`
       ) +
-      link(c, target(a.id), tr('Return without saving', 'Kaydetmeden dön'))
+      '<p class="apply-cancel">' +
+      link(c, target(a.id), tr('Return without saving', 'Kaydetmeden dön')) +
+      '</p>',
+    'save'
   );
 }
+type CustomerItem = Pick<Application, 'id' | 'host' | 'updated' | 'plan' | 'state'> & {
+  unpaid: number;
+  workspace: string | null;
+  opened: string | null;
+};
+function item(c: Context, x: CustomerItem) {
+  const tr = t(c);
+  const next = {
+    draft: tr('Continue draft', 'Taslağa devam et'),
+    submitted: x.unpaid
+      ? tr('View transfer details', 'Havale bilgilerini gör')
+      : tr('View review status', 'İnceleme durumunu gör'),
+    changes: tr('Review corrections', 'Düzeltmeleri incele'),
+    declined: tr('View reason', 'Nedeni gör'),
+    preparing: tr('View progress', 'Kurulumu takip et'),
+    ready: tr('View application', 'Başvuru bilgileri'),
+  }[x.state];
+  const workspace = x.opened
+    ? link(c, '/page?id=' + x.opened, tr('Manage page', 'Sayfayı yönet'), true)
+    : x.workspace
+      ? link(c, path + '/workspace?id=' + x.workspace, tr('Open workspace', 'Çalışma alanını aç'), true)
+      : '';
+  return `<section class="work-panel"><div class="work-row"><div><h2>${esc(x.host || tr('New status page', 'Yeni durum sayfası'))}</h2>
+ <small>${PLANS[x.plan].name} · ${tr('Last updated', 'Son değişiklik')} · ${date(x.updated)}</small></div>
+ <span class="work-badge">${x.opened ? tr('Page opened', 'Sayfa açıldı') : x.state === 'ready' && !x.workspace ? tr('Application completed', 'Başvuru tamamlandı') : state(c, x)}</span></div>
+ <div class="work-actions">${workspace}${link(c, target(x.id), next, !workspace && ['draft', 'changes'].includes(x.state))}</div></section>`;
+}
+export function paymentPage(c: Context, store: Store, user: Actor, a: Application, error = '') {
+  return checkoutPage(c, store, user, a, preview(c, JSON.parse(a.candidate)), error);
+}
+
 export function customer(
   c: Context,
   store: Store,
@@ -225,9 +289,17 @@ export function customer(
         '</p>'
     );
   if (!id) {
-    const rows = store.db.all<Application>(
-      'SELECT id,locale,state,version,plan,updated FROM admission_application WHERE owner=? ORDER BY updated DESC,id LIMIT 25',
-      [user.id]
+    const rows = store.db.all<CustomerItem>(
+      `SELECT a.id,a.host,a.plan,a.updated,a.state,EXISTS(SELECT 1 FROM admission_unpaid WHERE application=a.id) unpaid,
+       CASE WHEN t.retired IS NULL AND p.until>? AND w.ready<=? THEN w.id END workspace,
+       CASE WHEN t.retired IS NULL AND p.until>? THEN live.id END opened
+       FROM admission_application a
+       LEFT JOIN admission_workspace w ON w.application=a.id AND w.owner=a.owner
+       LEFT JOIN platforms p ON p.domain=w.domain AND p.owner=w.owner
+       LEFT JOIN platform_term t ON t.domain=p.domain
+       LEFT JOIN pages live ON live.id=w.id AND live.owner=a.owner AND live.state='active' AND live.domain=t.domain
+       WHERE a.owner=? ORDER BY a.state IN ('draft','submitted','changes','preparing') DESC,a.updated DESC,a.id LIMIT 25`,
+      [store.now, store.now, store.now, user.id]
     );
     const create = rows.every((x) => x.state === 'ready' || x.state === 'declined')
       ? form(
@@ -235,10 +307,11 @@ export function customer(
           path,
           operation() +
             select('plan', tr('Plan', 'Paket'), offers, user.plan ?? 'team') +
+            planLimits(c) +
             '<p>' +
             tr(
-              'For private sponsorship, select Scale and enter your coupon after approval.',
-              'Özel sponsorluk için Scale seçin ve onaydan sonra kuponunuzu girin.'
+              'Enter a discount coupon at payment. Without a full discount, pay by bank transfer or SWIFT.',
+              'İndirim kuponunuzu ödeme adımında girin. Tam indirim yoksa havale veya SWIFT ile ödeme yapın.'
             ) +
             '</p>' +
             button(tr('Start an application', 'Başvuru başlat'), 'create'),
@@ -246,44 +319,75 @@ export function customer(
         )
       : '';
     const received = store.db.all<{ id: string; host: string }>(
-      'SELECT w.id,w.host FROM admission_workspace w JOIN admission_application a ON w.application=a.id WHERE w.owner=? AND a.owner<>? ORDER BY w.id LIMIT 25',
-      [user.id, user.id]
+      `SELECT w.id,w.host FROM admission_workspace w JOIN admission_application a ON w.application=a.id
+       JOIN platforms p ON p.domain=w.domain AND p.owner=w.owner JOIN platform_term t ON p.domain=t.domain
+       WHERE w.owner=? AND a.owner<>? AND t.retired IS NULL AND w.ready<=? AND p.until>? ORDER BY w.id LIMIT 25`,
+      [user.id, user.id, store.now, store.now]
     );
     return wrap(
       c,
       user,
       tr('Applications', 'Başvurular'),
-      received.map((w) => link(c, path + '/workspace?id=' + w.id, w.host)).join('') +
-        rows
-          .map(
-            (x) =>
-              '<section>' +
-              summary(c, x) +
-              link(c, target(x.id), tr('Open application', 'Başvuruyu aç'), true) +
-              '</section>'
-          )
-          .join('') +
-        create
+      (!rows.length
+        ? '<p class="lead">' +
+          tr(
+            'Choose a plan to start. You’ll need your domain and the name of at least one service. You can change your plan before submitting.',
+            'Başlamak için bir paket seçin. Alan adınız ve en az bir hizmetin adı yeterli. Göndermeden önce paketi değiştirebilirsiniz.'
+          ) +
+          '</p>'
+        : '') +
+        received.map((w) => link(c, path + '/workspace?id=' + w.id, w.host)).join('') +
+        rows.map((x) => item(c, x)).join('') +
+        (create && rows.length
+          ? `<details class="work-more"><summary>${tr('Start another application', 'Yeni başvuru oluştur')}</summary>${create}</details>`
+          : create)
     );
   }
   const a = application(store, id, user.id),
     d: Candidate = JSON.parse(a.candidate);
+  const purchase = order(store, id);
+  const unpaid = !!purchase?.total && !purchase.confirmed;
   let actions = '';
   if (a.state === 'draft') {
-    if (a.digest)
-      actions =
-        preview(c, d) +
-        form(
-          c,
-          path,
-          revision(a) + hidden('digest', a.digest) + button(tr('Submit for review', 'İncelemeye gönder'), 'submit'),
-          user
-        );
-    actions += editor(c, user, reviewed ? { ...a, candidate: JSON.stringify(reviewed) } : a, fields, invalid);
+    if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')
+      return paymentPage(c, store, user, a);
+    else {
+      const download = link(c, path + '/template?id=' + a.id, tr('Download template', 'Şablonu indir'));
+      return wrap(
+        c,
+        user,
+        tr('Service application', 'Hizmet başvurusu'),
+        progress(c, 1) +
+          error +
+          multipart(c, user, a, editor(c, store, a, download, fields, invalid, reviewed)) +
+          '<p class="apply-foot">' +
+          tr(
+            'Private preview. No live checks or email. Do not enter credentials or personal data.',
+            'Özel önizleme. Canlı kontrol ve e-posta kapalı. Parola veya kişisel veri girmeyin.'
+          ) +
+          '</p>' +
+          '<script src="/ui/application.js" defer></script>',
+        'preview'
+      );
+    }
   }
   if (a.state === 'submitted' || a.state === 'changes')
     actions =
-      `<p>${esc(a.reason) || tr('Your application is awaiting review. Editing cancels this submission.', 'Başvurunuz inceleme bekliyor. Düzenleme bu gönderimi iptal eder.')}</p><p>TXT · ${esc(recordName(a.domain))} · <code>${esc(a.proof)}</code></p>` +
+      `<p>${esc(a.reason) || (unpaid ? tr('Setup review starts after transfer approval.', 'Kurulum incelemesi havale onayından sonra başlar.') : tr('Your application is awaiting review.', 'Başvurunuz inceleme bekliyor.'))}</p>` +
+      (purchase
+        ? '<p>' +
+          tr(
+            'Editing pauses review. Keep the same domain and plan to retain your order.',
+            'Düzenleme incelemeyi duraklatır. Siparişinizin korunması için alan adı ve paket sabit kalır.'
+          ) +
+          '</p>'
+        : '') +
+      (a.state === 'submitted' ? dns(c, a) : '') +
+      '<details><summary>' +
+      tr('View submitted details', 'Gönderilen bilgileri göster') +
+      '</summary>' +
+      preview(c, d) +
+      '</details>' +
       form(c, path, revision(a) + button(tr('Edit application', 'Başvuruyu düzenle'), 'edit'), user);
   if (a.state === 'declined')
     actions =
@@ -300,14 +404,25 @@ export function customer(
         'Kurulum sürüyor. Deneme süreniz henüz başlamadı.'
       ) +
       '</p>';
-  if (a.state === 'ready' && store.db.get('SELECT 1 FROM admission_workspace WHERE id=? AND owner=?', [id, user.id]))
+  if (
+    a.state === 'ready' &&
+    store.db.get(
+      `SELECT 1 FROM admission_workspace w JOIN platforms p USING(domain,owner)
+    JOIN platform_term t USING(domain) WHERE w.id=? AND w.owner=? AND t.retired IS NULL AND w.ready<=? AND p.until>?`,
+      [id, user.id, store.now, store.now]
+    )
+  )
     actions = link(c, path + '/workspace?id=' + id, tr('Open private workspace', 'Özel çalışma alanını aç'), true);
+  const completed = a.state === 'ready' && !actions;
+  if (completed) actions = link(c, '/portfolio', tr('Review your platforms', 'Platformlarınızı inceleyin'));
   return wrap(
     c,
     user,
     tr('Your application', 'Başvurunuz'),
     error +
-      summary(c, a) +
+      link(c, path, tr('← Applications', '← Başvurular')) +
+      summary(c, a, completed, Number(unpaid)) +
+      (purchase ? paymentStatus(c, store, purchase, a.state === 'declined') : '') +
       '<p>' +
       tr(
         'Trial starts at private readiness. The public address needs a separate approval.',
@@ -315,37 +430,61 @@ export function customer(
       ) +
       '</p>' +
       actions +
-      (a.state === 'draft' || a.state === 'ready' ? '' : preview(c, d))
+      (a.state === 'preparing' || a.state === 'declined' ? preview(c, d) : '')
   );
 }
 export function workspace(c: Context, store: Store, user: Actor, id: string) {
   const tr = t(c);
-  const row = store.db.get<{ candidate: string; until: number; ready: number; domain: string }>(
-    `SELECT a.candidate,p.until,w.ready,w.domain FROM admission_workspace w JOIN platforms p ON p.domain=w.domain AND w.owner=p.owner JOIN platform_term x ON x.domain=w.domain JOIN admission_application a ON a.id=w.application
+  const row = store.db.get<{ candidate: string; owner: string; until: number; ready: number; domain: string }>(
+    `SELECT a.candidate,a.owner,p.until,w.ready,w.domain FROM admission_workspace w JOIN platforms p ON p.domain=w.domain AND w.owner=p.owner JOIN platform_term x ON x.domain=w.domain JOIN admission_application a ON a.id=w.application
  WHERE w.id=? AND w.owner=? AND x.retired IS NULL AND w.ready<=? AND p.until>?`,
     [id, user.id, store.now, store.now]
   );
   check(row, 403);
+  const draft: Candidate = JSON.parse(row.candidate);
+  if (row.owner !== user.id) delete draft.requests;
+  const opened = store.db.get("SELECT 1 FROM pages WHERE id=? AND owner=? AND state='active'", [id, user.id]);
   return wrap(
     c,
     user,
     tr('Private workspace', 'Özel çalışma alanı'),
-    preview(c, JSON.parse(row.candidate)) +
+    link(c, path, tr('← Applications', '← Başvurular')) +
+      (opened
+        ? '<details><summary>' +
+          tr('Original application', 'İlk başvuru') +
+          '</summary>' +
+          preview(c, draft) +
+          '</details>'
+        : preview(c, draft)) +
       `<p>${tr('Ready', 'Hazır')} · ${date(row.ready)} · ${tr('Access ends', 'Erişim sonu')} · ${date(row.until)}</p>` +
+      '<div class="row">' +
       link(
         c,
         '/billing?domain=' + row.domain,
-        JSON.parse(row.candidate).plan === 'scale'
+        draft.plan === 'scale'
           ? tr('Plan and free access codes', 'Paket ve ücretsiz kullanım kodları')
           : tr('Plan and billing', 'Paket ve faturalama')
       ) +
-      link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'))
+      (opened
+        ? link(c, '/page?id=' + id, tr('Manage page', 'Sayfayı yönet'), true)
+        : link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'), true)) +
+      (opened && user.monitored
+        ? link(
+            c,
+            '/sources?id=' + encodeURIComponent(id),
+            tr('Review monitoring connections', 'İzleme bağlantılarını incele')
+          )
+        : '') +
+      '</div>'
   );
 }
 export function queue(c: Context, store: Store, user: Actor) {
   const tr = t(c);
-  check(user.roles.includes('sales') || user.roles.includes('review'), 403);
-  let html = '';
+  let html = transfers(c, store, user);
+  check(html || user.roles.includes('sales') || user.roles.includes('review'), 403);
+  if (html && user.roles.includes('review'))
+    html =
+      '<p><a href="#setup-review">' + tr('Jump to setup review', 'Kurulum incelemesine git') + ' ↓</a></p>' + html;
   const invitation = c.req.query('sent');
   const issued =
     invitation &&
@@ -365,24 +504,42 @@ export function queue(c: Context, store: Store, user: Actor) {
       esc(issued.locale) +
       '</code>';
   if (user.roles.includes('sales'))
-    html += form(
-      c,
-      path,
-      operation() +
-        input('email', tr('Owner email', 'Sahibin e-postası'), '', 'type="email" required maxlength="254"') +
-        select('plan', tr('Plan', 'Paket'), offers, 'team') +
-        select('locale', tr('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }) +
-        button(tr('Invite owner', 'Sahibi davet et'), 'invite'),
-      user
-    );
+    html +=
+      '<details class="work-more"><summary>' +
+      tr('Invite an owner', 'Platform sahibi davet et') +
+      '</summary>' +
+      form(
+        c,
+        path,
+        operation() +
+          input('email', tr('Owner email', 'Sahibin e-postası'), '', 'type="email" required maxlength="254"') +
+          select('plan', tr('Plan', 'Paket'), offers, 'team') +
+          select('locale', tr('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }) +
+          button(tr('Invite owner', 'Sahibi davet et'), 'invite'),
+        user
+      ) +
+      '</details>';
   if (user.roles.includes('review')) {
     sync(store);
     const q = c.req.query('q') ?? '',
       after = c.req.query('after') ?? '';
-    check(q.length <= 80 && (!after || /^\d{13}\.a[0-9a-f]{32}$/u.test(after)));
+    if (q.length > 80 || (after && !/^\d{13}\.a[0-9a-f]{32}$/u.test(after))) {
+      c.status(422);
+      return wrap(
+        c,
+        user,
+        tr('Application review', 'Başvuru incelemesi'),
+        '<p role="alert">' +
+          tr('Invalid application filter.', 'Başvuru filtresi geçersiz.') +
+          '</p>' +
+          link(c, path, tr('Reset filters', 'Filtreleri sıfırla'))
+      );
+    }
     const list = store.db.all<Task & { company: string; plan: string }>(
       `SELECT t.*,json_extract(a.candidate,'$.company') company,a.plan FROM admission_task t JOIN admission_application a ON a.id=t.application AND a.version=t.version
- WHERE t.state IN ('open','held','preparing') AND (t.reviewer IS NULL OR t.reviewer=? OR t.recommended IS NOT NULL OR t.state='held' OR t.claimed<=?
+ WHERE t.state IN ('open','held','preparing')
+ AND EXISTS (SELECT 1 FROM admission_cleared c WHERE c.application=t.application AND c.version=t.version)
+ AND (t.reviewer IS NULL OR t.reviewer=? OR t.recommended IS NOT NULL OR t.state='held' OR t.claimed<=?
  OR NOT EXISTS(SELECT 1 FROM sessions WHERE digest=t.reviewerSession))
  AND (t.state<>'preparing' OR t.reviewer=? OR t.approver=? OR t.approved<=?) AND (t.submitted,t.application)>(?,?) AND instr(lower(a.id||' '||a.plan||' '||json_extract(a.candidate,'$.company')||' '||a.domain),lower(?))>0
  ORDER BY t.submitted,t.application LIMIT 26`,
@@ -398,7 +555,9 @@ export function queue(c: Context, store: Store, user: Actor) {
       ]
     );
     html +=
-      '<form method="get">' +
+      '<h2 id="setup-review">' +
+      tr('Setup review', 'Kurulum incelemesi') +
+      '</h2><form method="get" class="coupon-entry">' +
       hidden('lang', tr('en', 'tr')) +
       input(
         'q',
@@ -406,7 +565,9 @@ export function queue(c: Context, store: Store, user: Actor) {
         q,
         'maxlength="80"'
       ) +
-      button(tr('Search', 'Ara')) +
+      '<button type="submit">' +
+      tr('Search', 'Ara') +
+      '</button>' +
       '</form>';
     html +=
       list
@@ -427,7 +588,7 @@ export function queue(c: Context, store: Store, user: Actor) {
                 : tr('Open', 'Açık')) +
             '</section>'
         )
-        .join('') || '<p>' + tr('No pending applications', 'Bekleyen başvuru yok') + '</p>';
+        .join('') || '<p class="empty-panel">' + tr('No pending applications', 'Bekleyen başvuru yok') + '</p>';
     const last = list[24];
     if (last && list.length > 25)
       html += link(
@@ -457,7 +618,8 @@ export function decision(c: Context, store: Store, user: Actor, id: string) {
     const expired = reviewExpired(store, r);
     if (r.approver === user.id && (witnessed || !expired))
       actions = act(
-        hidden('reservation', r.reservation) + button(tr('Resume private placement', 'Özel kuruluma devam et'), 'retry')
+        hidden('reservation', r.reservation) +
+          button(tr('Resume private placement', 'Özel kuruluma devam et'), 'retry')
       );
     if (!witnessed && expired)
       actions += act(button(tr('Reopen expired review', 'Süresi biten incelemeyi yeniden aç'), 'reopen', true));

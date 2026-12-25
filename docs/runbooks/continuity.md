@@ -20,7 +20,7 @@
 
 ## Emergency bulletin
 
-Before launch publish an independent provider URL in product documentation, enrollment confirmations and staff offline records. A provider-generated hostname avoids shared product DNS. No real fallback has been selected. Maintain a simple static page per product with last update, absolute expiry or next check, verified impact and a link back. Never assert live automated health on this page.
+Follow the [standalone bulletin and signed recovery procedure](independent-bulletin.md) for the independent candidate. Keep the reference journey command confined to synthetic hosts. Before launch publish an independent provider URL in product documentation, enrollment confirmations and staff offline records. A provider-generated hostname avoids shared product DNS. No real fallback has been selected. Maintain a simple static page per product with last update, absolute expiry or next check, verified impact and a link back. Never assert live automated health on this page.
 
 1. Declare failover, name one publisher and log the last known primary revision offline. Verify emergency identity, product-specific destination and backup custodian using the offline record. Do not rely on Portal, Cloudflare login or affected email for recovery.
 2. In the isolated drill or a separately authorized incident use the independent provider console to replace the restricted origin bulletin with reviewed static copy. Preserve the prior version. Avoid external scripts, customer details or interactive forms. Record time, approver and channel. A second reader checks the public URL and both locations after cache expiry.

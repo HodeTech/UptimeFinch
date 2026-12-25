@@ -2,6 +2,8 @@
 
 **22 December 2026 · Planned, on hold.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeTech’s HodeMail for future delivery. Pause email engineering, new provider setup and live trials. [PR 3](../evidence/pr-3-remediation.md#merge-and-verification) merged with intercepted transport only. Preserve the existing installation. No HodeMail connection, migration or traffic change has been made.
 
+**24 December 2026 · Shared preparation.** The [empty maintenance profile](../runbooks/shared-cx33.md) contains no sender, mail key or local qualification inbox. It keeps sign-in and enrollment paused. The following comparison describes the existing pilot and local customer workflows. Keep them separate when resuming work.
+
 ## Scope and baseline
 
 Reviewed UptimeFinch `e73ed97bc1100fbadc31828be4318696e29c9d9d` and the HodeMail 0.2.0 planning documents at `4e8769e141cc0029605d08d69b1ac1204ecb4c3f` on 21 December UTC, 22 December in Istanbul. HodeMail sources were `docs/roadmap/README.md`, the M4 and M6 phase plans, `docs/application-api.md`, `docs/integration.md` and the identity, monitoring and events guides under `docs/integrations/`. The local v1 pilot lists UptimeFinch as a candidate. Recheck both revisions before implementation.

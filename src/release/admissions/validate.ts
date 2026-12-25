@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { hmacSha256Hex } from '../../lib/crypto.ts';
 import { check, minute } from '../core.ts';
+import { monthEnd } from './payment.ts';
 import { normalize, settings } from './proposal.ts';
 
 export function validateAdmissions(db: DatabaseSync, secret: string) {
@@ -28,6 +29,8 @@ export function validateAdmissions(db: DatabaseSync, secret: string) {
   ])
     check(!db.prepare(sql + ' LIMIT 1').get());
   const hash = (purpose: string, input: string) => hmacSha256Hex(secret, purpose + '\0' + input);
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='admission_order' AND type='table'").get())
+    validateOrders(db, hash);
   for (const row of db.prepare("SELECT * FROM admission_application WHERE digest<>''").iterate()) {
     const d = normalize(String(row.id), JSON.parse(String(row.candidate)));
     check(JSON.stringify(d) === row.candidate && d.domain === row.domain && d.host === row.host && d.plan === row.plan);
@@ -68,5 +71,52 @@ export function validateAdmissions(db: DatabaseSync, secret: string) {
           settings(d) === m.settings &&
           JSON.stringify(d.manifest) === m.manifest
       );
+  }
+}
+
+function validateOrders(db: DatabaseSync, hash: (purpose: string, input: string) => string) {
+  for (const sql of [
+    `SELECT 1 FROM admission_submission x LEFT JOIN admission_legacy l USING(application,version)
+     LEFT JOIN admission_order o ON o.application=x.application AND o.version<=x.version
+     WHERE (l.application IS NULL)=(o.application IS NULL)
+     OR (o.application IS NOT NULL AND (json_extract(x.candidate,'$.domain') IS NOT o.domain
+       OR json_extract(x.candidate,'$.plan') IS NOT o.plan))`,
+    `SELECT 1 FROM admission_order o JOIN admission_application a ON a.id=o.application
+     JOIN admission_submission x ON x.application=o.application AND x.version=o.version
+     LEFT JOIN promotions p ON p.id=o.promotion LEFT JOIN admission_period u ON u.application=o.application
+     LEFT JOIN platforms b ON b.domain=u.domain
+     WHERE a.owner<>o.owner OR a.domain IS NOT o.domain OR a.plan<>o.plan OR a.version<o.version
+     OR o.created<>x.submitted OR (a.state='ready')<>(u.domain IS NOT NULL)
+     OR u.domain<>o.domain OR b.plan<>o.plan OR b.trialEnd<>u.starts
+     OR EXISTS(SELECT 1 FROM grants WHERE domain=u.domain)
+     OR (o.promotion IS NOT NULL AND (p.kind IS NOT 'percent' OR p.amount<>o.percent OR p.plan<>o.plan
+       OR p.starts>o.created OR p.ends<=o.created OR p.revoked<o.created
+       OR p.recipient<>(SELECT email FROM principals WHERE id=o.owner)))`,
+    `SELECT 1 FROM admission_task t JOIN admission_order o ON o.application=t.application AND t.version>=o.version
+     LEFT JOIN admission_settlement s ON s.application=o.application
+     WHERE (s.total IS NOT NULL AND (s.total<>o.total OR s.confirmed<o.created
+       OR (SELECT portal FROM principals WHERE id=s.actor) IS NOT 'admin' OR t.claimed<s.confirmed))
+     OR (o.total>0 AND s.application IS NULL AND (t.state NOT IN ('queued','replaced','held') OR t.reviewer IS NOT NULL))`,
+    `SELECT 1 FROM campaign_uses g JOIN promotions p ON p.id=g.promotion GROUP BY p.id
+     HAVING count(*)>p.maxUses OR count(DISTINCT g.principal)>p.maxPeople`,
+    `SELECT 1 FROM campaign_uses g JOIN promotions p ON p.id=g.promotion GROUP BY p.id,g.principal HAVING count(*)>p.perPerson`,
+    `SELECT 1 FROM admission_discount d JOIN admission_application a ON d.application=a.id
+      JOIN promotions p ON d.promotion=p.id WHERE d.principal<>a.owner OR d.version<>a.version OR a.state<>'draft'
+      OR p.kind<>'percent' OR d.expires>p.ends OR p.plan<>a.plan`,
+  ])
+    check(!db.prepare(sql + ' LIMIT 1').get());
+  for (const row of db.prepare('SELECT * FROM admission_period').iterate())
+    check(row.deadline === monthEnd(Number(row.starts)));
+  for (const row of db
+    .prepare('SELECT o.*,x.digest FROM admission_order o JOIN admission_submission x USING(application,version)')
+    .iterate()) {
+    const { seal, digest, ...fields } = row;
+    check(seal === hash('admission-order', JSON.stringify([digest, ...Object.values(fields)])));
+  }
+  for (const row of db
+    .prepare('SELECT s.*,o.seal AS original FROM admission_settlement s JOIN admission_order o USING(application)')
+    .iterate()) {
+    const { seal, original, ...fields } = row;
+    check(seal === hash('admission-settlement', JSON.stringify([original, ...Object.values(fields)])));
   }
 }

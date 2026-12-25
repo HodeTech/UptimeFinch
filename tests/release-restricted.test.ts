@@ -343,12 +343,17 @@ test('custodian is limited to holding the binding, viewer and operator remain se
 });
 test('script-free proposal reviews keep reports private and honor ownership, hold and review authority', async (t) => {
   const j = await setup(t);
+  const setupForm = await (await j.owner.get('/restricted?lang=tr')).text();
+  assert.match(setupForm, /<select name="domain" required>/u);
+  assert.match(setupForm, /value="example\.com"/u);
+  assert.doesNotMatch(setupForm, /example\.org/u);
   const b = await j.propose();
   const own = await j.owner.get('/restricted?lang=tr');
   assert.equal(own.status, 200);
   const html = await own.text();
   assert.match(html, /Kısıtlı erişim/u);
   assert.ok(html.includes(b.proof));
+  assert.doesNotMatch(html, /name="certificate"/u);
   const queue = await (await j.reviewer.get('/restricted')).text();
   assert.match(queue, /Verify and approve/u);
   assert.ok(queue.includes(acs) && queue.includes(entity(b.id)));
@@ -878,4 +883,16 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
   db.run('DELETE FROM members');
   db.run('DELETE FROM team_grant WHERE principal=?', [member.principal]);
   assert.equal((await account()).status, 401);
+});
+
+test('A complete multilingual report and attachment fit the encoded management request', async (t) => {
+  const { owner, proposal, db, approve, grant, login, request } = await setup(t);
+  const content = { ...proposal(), report: '語'.repeat(16000), attachment: 'ş'.repeat(16000) };
+  assert.ok(new URLSearchParams(content).toString().length > 128 * 1024);
+  assert.equal((await post(owner, 'propose', content)).status, 303);
+  const binding = await approve(db.get<Binding>("SELECT * FROM restricted_binding WHERE state='pending'")!);
+  await grant(binding);
+  const viewer = await login(binding);
+  assert.ok(viewer.html.includes(content.report));
+  assert.equal(await (await request('/attachment/' + binding.id, viewer.cookie)).text(), content.attachment);
 });

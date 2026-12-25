@@ -85,11 +85,11 @@ unit=/fixture/uf-withdrawal.service
 grep -qxF 'ConditionPathExists=/opt/uptimefinch/current/withdrawal.mjs' "$unit"
 grep -qxF 'ProtectProc=invisible' "$unit"
 grep -qxF 'RestrictAddressFamilies=AF_UNIX' "$unit"
-grep -qxF 'ReadWritePaths=/var/lib/uf-journal' "$unit"
+grep -qxF 'TemporaryFileSystem=/var/lib:ro /run:ro' "$unit"
+grep -qxF 'BindPaths=/var/lib/uf-journal /run/uf-withdrawal' "$unit"
+grep -qxF 'BindReadOnlyPaths=%d' "$unit"
 [[ $(grep '^LoadCredential=' "$unit") == LoadCredential=hosts.json:/etc/uptimefinch/hosts.json ]]
-for path in /var/lib/uf-{writer,public,checkpoint,backup} /run/uf-{writer,subscriber} /var/backups/uptimefinch; do
-  grep -Eq "^InaccessiblePaths=.*-$path( |$)" "$unit"
-done
+grep -qxF 'InaccessiblePaths=/var/backups/uptimefinch' "$unit"
 sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --permission
   --allow-fs-read="$PWD" --allow-fs-read=/tmp/hosts.json --allow-fs-read="$UF_JOURNAL" --allow-fs-write="$UF_JOURNAL"
   --allow-fs-read=/run/uf-withdrawal --allow-fs-write=/run/uf-withdrawal)
@@ -97,7 +97,7 @@ sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 for (const f of ['/run/uf-test-credentials/production.json','/var/lib/uf-writer/platform.sqlite',
-                 '/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
+                 '/var/lib/uf-customer-ledger/continuity.sqlite','/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
   assert.throws(() => readFileSync(f), {code:'ERR_ACCESS_DENIED'});
 }
 DENIED
@@ -145,6 +145,7 @@ with open("/tmp/edge.json") as config:
     edge = json.load(config)
 assert json.dumps(edge).count('"max_size": 180000') == 5
 assert json.dumps(edge).count('"max_size": 1081344') == 1
+assert json.dumps(edge).count('"max_size": 786432') == 1
 servers = edge["apps"]["http"]["servers"].values()
 management, = (route for server in servers for route in server["routes"]
                if route.get("match") == [{"host": ["management.uptimefinch.com"]}])
@@ -287,7 +288,7 @@ bash /fixture/check-recovery.sh
 # Exercise the complete bundle check on a private copy. The installed bundle
 # and the checkpoint under test stay read-only.
 python3 -I - <<'TEST_BUNDLE'
-import shutil, subprocess, tempfile
+import hashlib, json, shutil, subprocess, tempfile
 from pathlib import Path
 from subprocess import DEVNULL
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
@@ -298,8 +299,20 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     shutil.copytree('/tmp/host-tools',tools)
     run=tools/'host.py'
     run.write_text(run.read_text().replace('/opt/uptimefinch/current',str(release)))
+    # Bind this isolated fixture to the relocated verifier. Only the helper
+    # path changed. The package manifest and original recovery stay untouched.
+    snapshot=base/'snapshot'
+    snapshot.mkdir()
+    for name in ('platform.sqlite','capture-time'):
+        shutil.copy2(Path('/tmp/restore')/name,snapshot/name)
+    shutil.copytree('/tmp/restore/host',snapshot/'host')
+    shutil.copy2(run,snapshot/'host/host.py')
+    manifest=snapshot/'host/inventory.json'
+    inventory=json.loads(manifest.read_text())
+    inventory['sha256']['host.py']=hashlib.sha256(run.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(inventory))
     def verify():
-        return subprocess.run(['python3','-I',run,'verify'],cwd='/tmp/restore',stderr=DEVNULL).returncode
+        return subprocess.run(['python3','-I',run,'verify'],cwd=snapshot,stderr=DEVNULL).returncode
     assert verify()==0
     for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs','logo-worker.mjs'):
         file=release/name

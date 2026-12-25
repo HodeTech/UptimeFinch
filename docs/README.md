@@ -4,11 +4,19 @@
 
 **Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deferred-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
 
+**Shared CX33 preparation.** [ADR-20](decisions/20-shared-cx33-preparation.md) · [Two deliveries, four reviews and local evidence](evidence/phase06-preparation.md) · [Clean held placement and recovery](runbooks/shared-cx33.md) · [Independent bulletin and readback](runbooks/independent-bulletin.md)
+
+**Application checkout.** [ADR-22](decisions/22-application-transfers.md) · [Contract](reference/contracts.md#application-checkout-v1) · [Workforce review](reviews/portal-experience.md#application-checkout-and-workforce-menus) · [Recovery](runbooks/cx33-production.md#application-checkout-rehearsal)
+
+**Development review.** [PR 8 findings and validation](evidence/pr-8-remediation.md) · [Portal experience](reviews/portal-experience.md)
+
+**Service monitoring.** [Readiness and traffic collection](runbooks/service-monitoring.md) · [ADR-21](decisions/21-service-monitoring.md) · [Local verification and limits](evidence/service-monitoring.md)
+
 **Packaged pilot.** [Feature inventory in Turkish](reviews/product-capabilities-tr.md) · [Delivery and review history](evidence/master-release.md) · [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) · [Capacity and budget](research/cx33-production.md)
 
 **Email delivery.** [HodeMail decision](reviews/owner.md#email-delivery--22-december-2026) · [Paused migration and contract comparison](integrations/hodemail.md)
 
-**Commercial operations without collection.** [Local evidence](evidence/phase05-commerce.md) · [ADR-19](decisions/19-zero-charge-agreements.md) · [Internal contract](reference/contracts.md#commercial-operations-v1) · [Permissions](reference/access.md#commercial-access) · [Coupon and recovery rehearsal](runbooks/cx33-production.md#commercial-rehearsal)
+**Commercial operations without collection.** [PR 7 merge and checks](evidence/phase05-commerce.md#merge-and-verification) · [Scope and reviews](evidence/phase05-commerce.md#scope-and-reviews) · [PR 7 corrections](evidence/pr-7-remediation.md) · [ADR-19](decisions/19-zero-charge-agreements.md) · [Internal contract](reference/contracts.md#commercial-operations-v1) · [Permissions](reference/access.md#commercial-access) · [Coupon and recovery rehearsal](runbooks/cx33-production.md#commercial-rehearsal)
 
 **Customer and support operations.** [PR 6 merge and checks](evidence/phase04-operations.md#merge-and-verification) · [Scope and reviews](evidence/phase04-operations.md#scope-and-reviews) · [PR 6 corrections](evidence/pr-6-remediation.md) · [ADR-18](decisions/18-customer-operations.md) · [Account and SSO limits](reference/access.md#customer-operations) · [Application import](reference/onboarding-manifest.md#customer-import-contract) · [Recovery rehearsal](runbooks/cx33-production.md#customer-operations-rehearsal)
 

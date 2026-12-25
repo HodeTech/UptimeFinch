@@ -101,6 +101,7 @@ function edit(c: Context, scope: Scope, user: Actor, f?: URLSearchParams) {
       ${input('title', tr('Page title', 'Sayfa başlığı'), value('title', s.title), 'required maxlength="64"')}
       <label>${tr('Logo, accent and badge', 'Logo, vurgu rengi ve rozet')}<select name="mode">${s.plan === 'team' ? '' : option('page')}${s.plan === 'launch' ? '' : option('shared')}${s.plan === 'scale' && sharedTheme ? option('inherit') : ''}</select></label>
       ${s.plan === 'launch' ? '' : `<p>${tr('Shared changes affect', 'Ortak değişikliklerden etkilenenler')} · ${scope.affected.map((x) => esc(x.host)).join(', ')}</p>`}
+      ${s.plan === 'scale' && sharedTheme ? '<p>' + tr('When using the shared theme, leave the accent, logo, description and badge unchanged. Choose a page theme to edit them here.', 'Ortak temayı kullanırken vurgu rengi, logo, açıklama ve rozeti değiştirmeyin. Bunları yalnızca bu sayfada düzenlemek için sayfa temasını seçin.') + '</p>' : ''}
       <label>${tr('Accent', 'Vurgu rengi')}<select name="color">${fontColor}</select></label>
       <label>${tr('Logo file', 'Logo dosyası')} · PNG / WebP · ≤ 1 MiB · ≤ 2048 × 2048<input type="file" name="logo" accept="image/png,image/webp"></label>
       ${clear}${input('alt', tr('Description · leave blank if the title describes the logo', 'Açıklama · başlık logoyu tanımlıyorsa boş bırakın'), value('alt', v.alt), 'maxlength="120"')}${badge}
@@ -288,13 +289,18 @@ export function brandRoutes(app: Hono, store: Store) {
     } catch (e) {
       if (!(e instanceof AppError) || e.status !== 422) throw e;
       const tr = t(c);
-      const alert =
+      let alert =
         e.detail?.key === 'logo'
           ? tr('Select a valid, static PNG or WebP.', 'Geçerli bir sabit PNG veya WebP seçin.')
           : tr(
               'Check the text, theme and unique service positions. Select the file again.',
               'Metni, temayı ve benzersiz hizmet sıralarını kontrol edin. Dosyayı yeniden seçin.'
             );
+      if (e.detail?.key === 'inherit')
+        alert = tr(
+          'Select a page theme to keep your edits, or restore the original appearance fields to use the shared theme.',
+          'Düzenlemelerinizi korumak için sayfa temasını seçin. Ortak temayı kullanmak için görünüm alanlarını önceki değerlerine döndürün.'
+        );
       return c.html(
         page(
           c,

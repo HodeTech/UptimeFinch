@@ -1,3 +1,4 @@
+import { views } from '../management-ui.ts';
 import type { Context } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -47,8 +48,11 @@ function names(c: Context) {
     escalate: tr('Escalate to incident review', 'Olay incelemesine ilet'),
   };
 }
+function replyLanguage(locale: string) {
+  return locale === 'tr' ? 'Türkçe' : 'English';
+}
 function select(name: string, label: string, options: string[][], value = '') {
-  return `<label>${esc(label)}<select name="${name}"${name === 'topic' ? ' required' : ''}>${options
+  return `<label>${esc(label)}<select name="${name}"${name === 'topic' ? ' required' : ''}${name === 'priority' ? ' aria-describedby="priority-hint"' : ''}>${options
     .map(([id, text]) => `<option value="${esc(id!)}"${value === id ? ' selected' : ''}>${esc(text!)}</option>`)
     .join('')}</select></label>`;
 }
@@ -57,7 +61,7 @@ function message(c: Context, draft?: URLSearchParams, key = 'message') {
   const label =
     key === 'note'
       ? tr('Staff only · reason and next action', 'Sadece personel · gerekçe ve sonraki adım')
-      : tr('Message · describe the impact and next step', 'Mesaj · etkiyi ve sonraki adımı açıklayın');
+      : tr('Message', 'Mesaj');
   return `<label>${label}<textarea required name="${key}" rows="5" maxlength="3000">${esc(draft?.get(key)?.slice(0, 3000) ?? '')}</textarea></label>`;
 }
 function command(c: Context, user: Actor, fields: string, r?: Pick<Ticket, 'id' | 'version' | 'publicVersion'>) {
@@ -70,39 +74,56 @@ function command(c: Context, user: Actor, fields: string, r?: Pick<Ticket, 'id' 
     user
   );
 }
-function compose(c: Context, store: Store, user: Actor, draft?: URLSearchParams) {
+function compose(c: Context, domains: ReturnType<typeof customerDomains>, user: Actor, draft?: URLSearchParams) {
   const tr = t(c),
     labels = names(c);
-  const domains = customerDomains(store, user.id);
   if (!domains.length)
-    return (
-      `<p>${tr('For questions before approval, open your application.', 'Onay öncesi sorular için başvurunuzu açın.')}</p>` +
-      link(c, '/applications', tr('Applications', 'Başvurular'))
-    );
-  const options = domains.flatMap((d) =>
+    return `<section class="work-panel"><h2>${tr('When can I open a case?', 'Ne zaman talep oluşturabilirim?')}</h2>
+       <p>${tr('You need access to a platform. For a new application, check its review status. If a teammate invited you, check your invitations.', 'Talep oluşturmak için bir platforma erişiminiz olmalı. Başvuru yaptıysanız inceleme durumuna, bir ekibe katılacaksanız davetlerinize bakın.')}</p>
+       <div class="work-actions">${link(c, '/applications', tr('Applications', 'Başvurular'))}${link(c, '/team?view=mine', tr('My invitations', 'Davetlerim'))}</div></section>`;
+  const requested = draft ? undefined : c.req.query('for');
+  const focused = domains.filter((d) => d.domain === requested);
+  const available = focused.length ? focused : domains;
+  const single = available.length === 1 ? available[0] : undefined;
+  const options = available.flatMap((d) =>
     categories
-      .filter((k) => (k !== 'billing' && k !== 'privacy') || d[k])
-      .map((k) => [k + '/' + d.domain + '/' + d.page, (d.host ?? d.domain) + ' · ' + labels[k]])
+      .filter((k) => (k === 'billing' || k === 'privacy' ? d[k] : d.general))
+      .map((k) => [
+        k + '/' + d.domain + '/' + d.page,
+        single ? labels[k] : labels[k] + ' · ' + (d.host ?? d.domain),
+      ])
   );
   const selection = draft?.get('topic') ?? (draft ? draft.get('category') + '/' + draft.get('scope') : '');
   const title = tr('Open a case', 'Destek talebi oluştur');
+  const scope =
+    focused.length || single
+      ? `<div class="work-toolbar"><strong>${esc(single?.host ?? available[0]!.domain)}</strong>
+      ${available.length < domains.length ? link(c, '/support', tr('All platforms', 'Tüm platformlar')) : ''}</div>`
+      : '';
+  const incidents = tr(
+    'Include when the problem started, which page or service was affected and what you tried.',
+    'Sorunun ne zaman başladığını, etkilenen sayfa veya hizmeti ve denediğiniz adımları yazın.'
+  );
   return (
-    `<section><h2>${title}</h2><p>${tr(
-      'Use plain text. Remove secrets, personal information and subscriber data. Only you and assigned staff can read this thread.',
-      'Düz metin kullanın. Gizli bilgileri, kişisel bilgileri ve abone verilerini çıkarın. Yazışmayı sadece siz ve atanan personel okuyabilir.'
-    )}</p>` +
+    `<section id="new-case" tabindex="-1"><h2>${title}</h2>
+     ${requested && !focused.length ? `<p class="work-notice">${tr('That platform is unavailable. Check the platform before sending your case.', 'Seçilen platforma ulaşılamıyor. Talebinizi göndermeden önce platformu kontrol edin.')}</p>` : ''}
+     ${scope}<p>${tr(
+       'Describe what happened and who was affected. Only you and assigned staff can read this thread. Omit passwords, personal details and subscriber data.',
+       'Ne olduğunu ve kimlerin etkilendiğini açıklayın. Yazışmayı yalnızca siz ve görevlendirilen ekip üyesi okuyabilir. Şifre, kişisel bilgi veya abone verisi paylaşmayın.'
+     )}</p>` +
     command(
       c,
       user,
       select(
         'topic',
-        tr('Platform or page and topic', 'Platform veya sayfa ve konu'),
-        [['', tr('Choose where to open the case', 'Talep için bir konu ve kapsam seçin')], ...options],
+        single ? tr('Support topic', 'Destek konusu') : tr('Topic and platform', 'Konu ve platform'),
+        [['', tr('Choose a topic', 'Konu seçin')], ...options],
         selection
       ) +
+        '<div class="case-options">' +
         select(
           'priority',
-          tr('Impact', 'Etki'),
+          tr('Priority', 'Öncelik'),
           ['normal', 'urgent'].map((k) => [k, k === 'normal' ? labels.normal : labels.urgent]),
           draft?.get('priority') ?? ''
         ) +
@@ -115,13 +136,22 @@ function compose(c: Context, store: Store, user: Actor, draft?: URLSearchParams)
           ],
           draft?.get('locale') ?? lang(c)
         ) +
+        '</div><small id="priority-hint">' +
+        tr(
+          'Choose Urgent if visitors cannot reach the page or your team cannot post an active incident.',
+          'Ziyaretçiler sayfaya ulaşamıyorsa veya devam eden kesintiyi duyuramıyorsanız Acil seçin.'
+        ) +
+        '</small>' +
         input(
           'subject',
-          tr('Service and issue', 'Hizmet ve sorun'),
+          tr('Subject', 'Konu başlığı'),
           draft?.get('subject')?.slice(0, 100),
-          'required maxlength="100"'
+          'required maxlength="100" placeholder="' +
+            tr('e.g. My page is waiting for DNS verification', 'Örn. Sayfam DNS doğrulaması bekliyor') +
+            '"'
         ) +
-        message(c, draft) +
+        `<label>${tr('Message', 'Mesaj')}<textarea required name="message" rows="5" aria-describedby="case-hint" maxlength="3000">${esc(draft?.get('message')?.slice(0, 3000) ?? '')}</textarea></label>
+         <small id="case-hint">${incidents}</small>` +
         `<details><summary>${tr('Link a previous inquiry (optional)', 'Önceki iletiyi bağla (isteğe bağlı)')}</summary>
     <p>${tr(
       'Use your original receipt and the same verified address. The case will record the link without copying the inquiry.',
@@ -154,16 +184,23 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
   const staff = user.portal === 'admin';
   const f = {
     state: c.req.query('state') ?? '',
-    domain: c.req.query('domain') ?? '',
-    reference: c.req.query('reference') ?? '',
+    domain: c.req.query('domain')?.trim().toLowerCase() ?? '',
+    reference: c.req.query('reference')?.trim() ?? '',
     after: c.req.query('after') ?? '',
   };
   const rows = list(store, user, f);
+  const filtered = !!(f.domain || f.reference || f.state || f.after);
   const filters =
-    `<form method="get" action="/support">` +
+    `<details class="case-filters"${filtered ? ' open' : ''}><summary>${tr('Filter cases', 'Talepleri filtrele')}</summary>
+    <form method="get" action="/support">` +
     hidden('lang', lang(c)) +
-    input('domain', tr('Platform', 'Platform'), f.domain, 'maxlength="238"') +
-    input('reference', tr('Reference starts with', 'Referans başlangıcı'), f.reference, 'maxlength="24"') +
+    input('domain', tr('Platform domain', 'Platform alan adı'), f.domain, 'maxlength="238" autocapitalize="none"') +
+    input(
+      'reference',
+      tr('Reference starts with', 'Talep numarasının başlangıcı'),
+      f.reference,
+      String.raw`maxlength="24" autocapitalize="none" pattern="[a-zA-Z0-9_\-]*"`
+    ) +
     select(
       'state',
       tr('State', 'Durum'),
@@ -177,12 +214,16 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
     ) +
     '<button>' +
     tr('Filter', 'Filtrele') +
-    '</button></form>';
+    '</button></form>' +
+    (filtered ? link(c, '/support', tr('Clear filters', 'Filtreleri temizle')) : '') +
+    '</details>';
   const items = rows
     .slice(0, 25)
     .map((r) => {
       const canRead = !staff || r.assignee === user.id;
-      const title = r.domain + ' · ' + labels[r.category] + ' · ' + r.id;
+      const scope = r.domain + ' · ' + labels[r.category];
+      const title = r.subject ? store.open('support/subject/' + r.id, r.subject) : scope;
+      const messages = tr('Messages ' + r.publicVersion, r.publicVersion + ' mesaj');
       const claim =
         staff && !r.assignee
           ? command(
@@ -192,8 +233,9 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
               r
             )
           : '';
-      return `<section><h3>${canRead ? link(c, '/support?id=' + r.id, title) : esc(title)}</h3>
-   <p>${labels[r.state]} · ${labels[r.priority]} · ${esc(r.locale)} · ${tr('Messages', 'Mesajlar')} ${r.publicVersion}</p>
+      return `<section class="case-row"><h2>${canRead ? link(c, threadPath(r, staff), title) : esc(title)}</h2>
+   <small>${r.subject ? esc(scope) + ' · ' : ''}<span class="case-id">${esc(r.id)}</span></small>
+   <p><strong>${labels[r.state]}</strong> · ${labels[r.priority]} · ${replyLanguage(r.locale)} · ${messages}</p>
    ${r.notice ? '<p>' + tr('Latest reply', 'Son yanıt') + ' · ' + stamp(r.notice) + '</p>' : ''}
    ${r.escalated ? '<p>' + tr('Incident review requested', 'Olay incelemesi istendi') + ' · ' + stamp(r.escalated) + '</p>' : ''}
    ${r.assignee ? '<p>' + tr('Assigned to', 'Görevli') + ' · ' + esc(r.assigneeName ?? r.assignee) + '</p>' : ''}
@@ -205,12 +247,35 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
     last && rows.length > 25
       ? link(c, '/support?' + new URLSearchParams({ ...f, after: last.due + '.' + last.id }), tr('Next', 'Sonraki'))
       : '';
-  return (
-    filters +
-    (items || '<p>' + tr('No cases in this view.', 'Bu görünümde talep yok.') + '</p>') +
-    next +
-    (staff ? '' : compose(c, store, user, draft))
-  );
+  const domains = staff ? [] : customerDomains(store, user.id);
+  const editor = staff ? '' : compose(c, domains, user, draft);
+  if (!staff && !filtered && !items) return editor;
+  const create =
+    domains.length && !draft ? `<a class="button" href="#new-case">${tr('New case', 'Yeni talep')}</a>` : '';
+  const empty = filtered
+    ? tr(
+        'No matching cases. Change or clear your filters.',
+        'Eşleşen talep yok. Filtreleri değiştirin veya temizleyin.'
+      )
+    : tr(
+        'No cases yet. New requests for your platforms will appear here.',
+        'Henüz talep yok. Sorumlu olduğunuz platformlara gelen yeni talepler burada görünecek.'
+      );
+  const queueUrl = (state: string) =>
+    '/support?' + new URLSearchParams({ domain: f.domain, reference: f.reference, state });
+  const quick = staff
+    ? views(c, tr('Case queues', 'Talep kuyrukları'), [
+        [queueUrl(''), tr('All cases', 'Tüm talepler'), !f.state],
+        [queueUrl('open'), labels.open, f.state === 'open'],
+        [queueUrl('assigned'), labels.assigned, f.state === 'assigned'],
+        [queueUrl('overdue'), labels.overdue, f.state === 'overdue'],
+        [queueUrl('escalated'), tr('Escalated', 'İletildi'), f.state === 'escalated'],
+      ])
+    : '';
+  const queue =
+    quick +
+    `<div class="case-tools">${create}${filters}</div>${items || '<p class="empty-panel">' + empty + '</p>'}${next}`;
+  return draft || (!staff && domains.some((d) => d.domain === c.req.query('for'))) ? editor + queue : queue + editor;
 }
 function exportOffset(c: Context, r: Ticket) {
   const offset = Number(c.req.query('exportAfter') ?? 0);
@@ -324,46 +389,61 @@ function staffActions(c: Context, store: Store, user: Actor, r: Ticket, draft?: 
     '</section>'
   );
 }
+const messageLimit = 25;
+
+function latestPage(total: number) {
+  return Math.floor((total - 1) / messageLimit) * messageLimit;
+}
+
+export function threadPath(
+  r: Pick<Ticket, 'id' | 'publicVersion'>,
+  staff: boolean,
+  after = latestPage(r.publicVersion)
+) {
+  const path = '/support?id=' + r.id;
+  if (!after) return path;
+  const file = Math.floor(after / transcriptLimit) * transcriptLimit;
+  return path + '&after=' + after + (!staff && file ? '&exportAfter=' + file : '');
+}
+
+function threadPages(c: Context, r: Ticket, staff: boolean, after: number) {
+  if (r.publicVersion <= messageLimit) return '';
+  const tr = t(c);
+  const jump = (offset: number, label: string) =>
+    `<a href="${esc(url(c, threadPath(r, staff, offset)))}#messages">${esc(label)}</a>`;
+  const end = Math.min(after + messageLimit, r.publicVersion);
+  const latest = latestPage(r.publicVersion);
+  return `<nav aria-labelledby="messages"><small>${after + 1}–${end} / ${r.publicVersion}</small>
+    ${after ? jump(Math.max(0, after - messageLimit), tr('Previous messages', 'Önceki mesajlar')) : ''}
+    ${end < latest ? jump(end, tr('Next messages', 'Sonraki mesajlar')) : ''}
+    ${end < r.publicVersion ? jump(Math.max(latest, end), tr('Latest messages', 'Son mesajlar')) : ''}</nav>`;
+}
+
 export function detail(c: Context, store: Store, user: Actor, id: string, draft?: URLSearchParams) {
   const r = ticket(store, user, id),
     staff = user.portal === 'admin';
   if (staff) assigned(store, r, user);
   const tr = t(c),
     labels = names(c);
-  const after =
-    !staff && draft && ['reply', 'reopen'].includes(draft.get('action') ?? '')
-      ? Math.max(0, r.publicVersion - 25)
-      : Number(c.req.query('after') ?? (staff ? 0 : exportOffset(c, r)));
-  check(Number.isSafeInteger(after) && after >= 0);
-  const rows = transcript(store, r, user, after);
-  const next =
-    rows.length > 25
-      ? link(
-          c,
-          '/support?id=' +
-            id +
-            '&after=' +
-            rows[24]!.ordinal +
-            (staff ? '' : '&exportAfter=' + Math.floor(rows[24]!.ordinal / transcriptLimit) * transcriptLimit),
-          tr('More messages', 'Diğer mesajlar')
-        )
-      : '';
+  const after = draft ? latestPage(r.publicVersion) : Number(c.req.query('after') ?? (staff ? 0 : exportOffset(c, r)));
+  check(Number.isSafeInteger(after) && after >= 0 && after < r.publicVersion);
+  const rows = transcript(store, r, user, after, messageLimit);
   const finished = r.state === 'closed' || r.state === 'resolved';
   const guidance = {
     waiting: tr(
       'Next step · the author replies with the requested details. The response clock is paused.',
-      'Sonraki adım · talep sahibi istenen bilgileri iletir. Yanıt süresi duraklatıldı.'
+      'Destek ekibi talep sahibinden bilgi bekliyor. Yanıt süresi duraklatıldı.'
     ),
     investigating: tr(
       'Next step · support investigates and shares progress before the target.',
-      'Sonraki adım · destek, hedef zamandan önce incelemeyi yapar ve bilgi verir.'
+      'Destek ekibi sorunu inceliyor. Belirtilen süre içinde bilgi verecek.'
     ),
     resolved: tr('Check the resolution and reopen if needed.', 'Çözümü kontrol edin ve gerekirse yeniden açın.'),
     closed: tr('Reopen with new details if the issue returns.', 'Sorun tekrarlanırsa yeni bilgilerle yeniden açın.'),
-    open: tr('Next step · support reviews the request.', 'Sonraki adım · destek talebi inceler.'),
+    open: tr('Next step · support reviews the request.', 'Talep alındı. Destek ekibi inceleyecek.'),
     assigned: tr(
       'Next step · support replies before the target.',
-      'Sonraki adım · destek hedef zamandan önce yanıtlar.'
+      'Destek ekibi talebi üstlendi. Belirtilen süre içinde yanıt verecek.'
     ),
   };
   const actions = staff
@@ -375,6 +455,15 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
     : finished
       ? (['reopen'] as const)
       : (['reply'] as const);
+  const activity: Record<string, string> = {
+    open: tr('Case opened', 'Talep açıldı'),
+    reply: tr('Reply', 'Yanıt'),
+    reopen: tr('Reopened', 'Yeniden açıldı'),
+    resolve: labels.resolved,
+    close: labels.closed,
+    wait: labels.waiting,
+    investigate: labels.investigating,
+  };
   const audience = staff
     ? `<label><input type="checkbox" required name="audience" value="${recipient(store, r)}">
  ${tr('Visible to the author of this case', 'Bu talebin sahibine görünür')} · ${esc(r.domain)} · ${esc(id)}</label>`
@@ -388,24 +477,33 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
     );
   return (
     link(c, '/support', tr('All cases', 'Tüm talepler')) +
-    `<section><h2>${esc(store.open('support/subject/' + id, r.subject))}</h2>
-    <p>${esc(r.domain)} · ${esc(id)} · ${labels[r.category]} · ${labels[r.state]} · ${labels[r.priority]} · ${esc(r.locale)}</p>
-    ${timing(c, store, r)}<p>${esc(r.calendar)} · ${tr('Weekdays 09:00–17:00 UTC', 'Hafta içi 09:00–17:00 UTC')}</p>
+    `<section class="case-thread"><h2>${esc(store.open('support/subject/' + id, r.subject))}</h2>
+    <small>${esc(r.domain)} · ${labels[r.category]} · <span class="case-id">${esc(id)}</span></small>
+    <p><strong>${labels[r.state]}</strong> · ${labels[r.priority]} · ${replyLanguage(r.locale)}</p>
+    ${timing(c, store, r)}<small>${tr('Pilot calendar · Weekdays 09:00–17:00 UTC', 'Pilot takvimi · Hafta içi 09:00–17:00 UTC')}</small>
     ${inquiry ? '<p>' + tr('Linked inquiry', 'Bağlı ileti') + ' · ' + esc(inquiry.contact) + '</p>' : ''}
     ${notice ? '<p>' + tr('Latest reply', 'Son yanıt') + ' · ' + stamp(notice.at) + '</p>' : ''}
-    <p>${guidance[r.state]}</p><h3>${tr('Shared history', 'Paylaşılan yazışma')} · ${r.publicVersion}</h3>` +
+    <p>${guidance[r.state]}</p><h3 id="messages">${tr('Shared history', 'Paylaşılan yazışma')} · ${r.publicVersion}</h3>` +
+    threadPages(c, r, staff, after) +
     rows
-      .slice(0, 25)
       .map(
         (
           m
-        ) => `<article><small>${m.author === 'support' ? tr('Support', 'Destek') : tr('Customer', 'Müşteri')} · ${stamp(m.at)} · ${labels[m.action as keyof typeof labels]}</small>
+        ) => `<article><small><strong>${m.author === 'support' ? tr('Support', 'Destek') : tr('Customer', 'Müşteri')}</strong> · ${stamp(m.at)} · ${activity[m.action]}</small>
      <p class="verbatim">${esc(m.body)}</p></article>`
       )
       .join('') +
-    next +
     (actions.length
-      ? command(c, user, message(c, draft) + audience + actions.map((k, i) => button(labels[k], k, i > 0)).join(''), r)
+      ? command(
+          c,
+          user,
+          message(c, draft) +
+            audience +
+            '<div class="row">' +
+            actions.map((k, i) => button(labels[k], k, i > 0)).join('') +
+            '</div>',
+          r
+        )
       : '') +
     '</section>' +
     (staff ? staffActions(c, store, user, r, draft) : customerActions(c, store, user, r))

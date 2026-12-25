@@ -23,6 +23,10 @@ export function registerPool(store: Store, domain: string, organization: string)
 }
 
 export function validateTerms(db: DatabaseSync) {
+  const period = db.prepare("SELECT 1 FROM sqlite_master WHERE name='admission_period' AND type='table'").get();
+  const base = period
+    ? 'coalesce((SELECT deadline FROM admission_period WHERE domain=p.domain),g.until,t.effectiveEnd)'
+    : 'coalesce(g.until,t.effectiveEnd)';
   const sponsored = db.prepare("SELECT 1 FROM sqlite_master WHERE name='sponsorship' AND type='table'").get();
   if (sponsored)
     check(
@@ -41,7 +45,7 @@ export function validateTerms(db: DatabaseSync) {
     'SELECT 1 FROM grant_attribution b LEFT JOIN grants g USING(domain) WHERE g.domain IS NULL',
     `SELECT 1 FROM platforms p LEFT JOIN platform_term t USING(domain) LEFT JOIN trial_history h USING(domain)
       LEFT JOIN grants g USING(domain) LEFT JOIN admission_workspace w USING(domain)
-      WHERE t.originT IS NOT h.started OR t.hardEnd IS NOT p.trialEnd OR p.until IS NOT ${deadline('p', 'coalesce(g.until,t.effectiveEnd)')}
+      WHERE t.originT IS NOT h.started OR t.hardEnd IS NOT p.trialEnd OR p.until IS NOT ${deadline('p', base)}
       OR t.pool='' OR (w.id IS NULL AND t.pool<>'domain/'||p.domain)
       OR (w.id IS NOT NULL AND (t.pool NOT LIKE 'org/%' OR w.owner<>p.owner OR w.lineage<>h.lineage))
       OR p.owner IS NOT coalesce((SELECT nextOwner FROM team_transfer x WHERE x.domain=p.domain ORDER BY seq DESC LIMIT 1),t.originalOwner)`,

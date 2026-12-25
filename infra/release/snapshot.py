@@ -38,7 +38,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout")]
     if mapping and len(migrations) >= 12:
         raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
@@ -69,6 +69,10 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 20:
+        required.update({"admission_legacy", "admission_order", "admission_settlement", "admission_period", "admission_discount"})
+    if len(migrations) >= 19:
+        required.add("monitor_request")
     if len(migrations) >= 18:
         required.update({"finance_authority", "commercial_restore", "commercial_baseline"})
     if len(migrations) >= 17:
@@ -96,10 +100,17 @@ def verify_schema(dest):
         raise ValueError("Database is under recovery hold")
     if not required.issubset(tables):
         raise ValueError("Missing production tables")
+    # Older distribution SQLite builds prohibit JSON functions inside schema
+    # expressions with trusted_schema off. Validate the closed copy directly.
+    if len(migrations) >= 19 and dest.execute(
+        "SELECT 1 FROM monitor_request WHERE payload IS NOT NULL AND NOT json_valid(payload) LIMIT 1"
+    ).fetchone():
+        raise ValueError("Invalid monitoring request")
 
 
 def snapshot_custody(file):
-    if file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o077:
+    if (file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o077
+            or file.stat().st_uid != source.stat().st_uid or file.stat().st_nlink != 1):
         raise ValueError("Missing or unsafe independent store")
     pathlib.Path(file.name).touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(file.as_uri() + "?mode=rw", uri=True)) as db, \
@@ -116,8 +127,10 @@ def snapshot_custody(file):
 # Publish only after closing the validated copy. A failed or interrupted attempt
 # must never appear under the name used by restic and recovery.
 source = pathlib.Path("/var/lib/uf-writer/platform.sqlite")
-if source.is_symlink() or not source.is_file():
-    raise ValueError("Expected a regular database")
+if (source.is_symlink() or not source.is_file() or source.stat().st_mode & 0o077
+        or source.stat().st_nlink != 1 or os.geteuid() not in (0, source.stat().st_uid)
+        or source.stat().st_uid != source.parent.stat().st_uid):
+    raise ValueError("Expected a private database owned by its directory owner")
 partial = pathlib.Path(".partial.sqlite")
 partial.touch(mode=0o600, exist_ok=False)
 try:
@@ -127,7 +140,7 @@ try:
             original.execute("SELECT 1 FROM continuity_anchor").fetchone()
         if anchored:
             ledger = pathlib.Path("/var/lib/uf-customer-ledger")
-            if ledger.is_symlink() or ledger.stat().st_mode & 0o077 or ledger.stat().st_uid != os.geteuid():
+            if ledger.is_symlink() or ledger.stat().st_mode & 0o077 or ledger.stat().st_uid != source.stat().st_uid or (os.geteuid() not in (0, ledger.stat().st_uid)):
                 raise ValueError("Unsafe customer ledger directory")
             # The sole writer always takes the platform lock first. Copy committed data via separate readers.
             with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True, timeout=5)) as lock:

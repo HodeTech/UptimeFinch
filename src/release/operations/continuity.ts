@@ -149,8 +149,9 @@ export class Continuity {
       'SELECT previous,stamp FROM staff_baseline WHERE principal=? AND credential=?',
       [id, credential]
     );
-    if (row && row.stamp === this.store.hash('staff-baseline', JSON.stringify([id, credential, row.previous])))
-      return row.previous;
+    if (!row) return;
+    const expected = this.store.hash('staff-baseline', JSON.stringify([id, credential, row.previous]));
+    if (row.stamp === expected) return row.previous;
   }
   // Only a positively acknowledged SQLite rollback can close a skipped revision.
   // A crash with an unknown COMMIT outcome still requires a matching checkpoint.
@@ -358,6 +359,7 @@ function withdraw(store: Store, domain: string, at: number) {
   db.run(`UPDATE source_draft SET state='held' WHERE state IN ('approved','passed','queued') AND page IN (${pages})`, [
     domain,
   ]);
+  db.run(`DELETE FROM monitor_request WHERE page IN (${pages})`, [domain]);
   db.run(`UPDATE source_registration SET suspended=1 WHERE page IN (${pages})`, [domain]);
   db.run(`UPDATE staff_signal SET held=1 WHERE delivered IS NULL AND page IN (${pages})`, [domain]);
   db.run(`UPDATE m1_cursor SET due=NULL WHERE page IN (${pages})`, [domain]);

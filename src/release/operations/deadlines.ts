@@ -144,7 +144,13 @@ export function reminders(store: Store, domain: string) {
   const { db } = store;
   const row = term(store, domain);
   db.run('DELETE FROM term_reminder WHERE domain=?', [domain]);
-  if (row.benefit === 'days' || row.benefit === 'sponsor' || row.retired !== null || row.effectiveEnd <= store.now)
+  if (
+    row.until !== row.effectiveEnd ||
+    row.benefit === 'days' ||
+    row.benefit === 'sponsor' ||
+    row.retired !== null ||
+    row.effectiveEnd <= store.now
+  )
     return;
   for (const days of [7, 3, 1]) {
     const due = row.effectiveEnd - days * day;

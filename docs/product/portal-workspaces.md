@@ -1,8 +1,10 @@
 # Management and admin workspaces
 
-**Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. The [installed pilot](../reviews/helsinki-uat-2026-12-20.md) predates these capabilities. The development scope below identifies the implemented subset.
+**Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. The [installed pilot](../reviews/helsinki-uat-2026-12-20.md) predates these capabilities. The package summary below identifies the implemented subset.
 
-**Development · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md) for implemented controls. Plans and billing includes private Scale codes, acknowledged estimates, term requests, authorized statements and internal costs. Invoice, provider and payment controls below remain future scope.
+**Development · 25 December 2026.** See [checkout and the workforce menus](../reviews/portal-experience.md#application-checkout-and-workforce-menus) for current local screens. Approve transfers in Applications and review initial coverage in Plans and billing.
+
+**Master `f2869b2` · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md#merge-and-verification) for implemented controls. Plans and billing covers private Scale codes, acknowledged estimates, term requests and authorized statements. Only authorized finance staff can see internal costs. Invoice, provider and payment controls below remain future scope.
 
 ## Shared interaction design
 
@@ -76,6 +78,21 @@ Lead with a page preview for a new customer, active incidents for an on-duty res
 | Plan and billing | Show trial, paid or sponsored state and usage. Only delegated billing roles see invoices, failed charges, past payments, predicted next bill, renewals and commercial changes. [Billing experience](billing-lifecycle.md) |
 | Support and activity | Open and track a scoped request, reply or reopen it. Review changes to owned resources, export eligible data and follow a closure checklist. |
 
+### Managing a platform in the local package
+
+**25 December 2026 · development.** Start in [Portfolio](../../src/release/operations/portfolio.ts). Choose the platform by domain. The overview shows the current term, page verification, publication state and usage. The time zone stays with the platform when opening its plan and reviewing a coupon. Expand the term history for trial limits and UTC references. Closing a platform has a separate review step.
+
+| Task | Where to start | When the next action is unavailable |
+| --- | --- | --- |
+| Open a status page | Follow an approved application into its workspace. After opening, use **Manage page** from Applications or Portfolio. | Check the application state and access period. Expiry can prevent access to an earlier workspace. |
+| Check a service | Select a page in Monitoring, then a service to inspect its connection and evidence. | Check verification and the term. Registration counts alone cannot establish uptime. |
+| Review a plan | Compare the end date, estimated price and usage. A Scale owner can preview and separately accept a private coupon. | If the offer changed, review it again. The local package schedules no payment or automatic renewal. |
+| Get help | Use **Get support** on the platform. Check the scope, choose a topic and describe the impact. | If the requested scope is unavailable, the form warns the user. Only authorized destinations can be selected. |
+| Set up a private page | Choose an eligible Scale platform and prepare synthetic SAML metadata for review. | Wait for a pending review. Approval of a replacement ends previous reader access. |
+| Transfer data | Choose a page. Publishers can paste history or open a local JSON file, then explicitly submit a preview. Another publisher approves. Owners request exports and a separate privacy reviewer approves each file. | File selection works locally. If scripts are disabled, paste JSON. Check the size, service keys and translations before requesting review. |
+
+[Local review evidence](../reviews/portal-experience.md#platform-management--25-december-2026) describes the tested paths. The [customer permissions](#customer-permissions) below describe the target role model. Existing server checks still determine each operation.
+
 ### Customer permissions
 
 | Role | Permitted work | Denial example |
@@ -98,6 +115,16 @@ Approve a verified owner for private preview, ordinary setup, a held rehearsal a
 Reserve seats atomically per organization for active identities and pending invitations. A member with multiple roles counts once. Show Launch 3, Team 10 and Scale 25 from the current catalog. Recheck at issue and acceptance. Resend replaces the pending invitation without using another seat. Expiry or revocation frees the reservation. Reject the second concurrent claim on the final seat. Revocation removes applicable access and pending approvals immediately. Protect administrator quorum, backup publisher and recovery coverage. Show the effect and replacement path before removing staff or downgrading.
 
 **Small-team acceptance.** A three-seat Launch roster needs a workable initial separation of duties. Include named primary and alternate publisher assignments in the independently reviewed bootstrap, activated only after identity, custody and scope checks. A later change must satisfy the normal independent reviewer and target exclusions. When the roster cannot meet quorum, route to witnessed recovery or a reviewed replacement process. Never add a hidden seat or silently give an owner publishing authority.
+
+### Managing a team in the local package
+
+**25 December 2026 · development.** See [access boundaries](../reference/access.md#team-directory-and-invitations) and [local verification](../reviews/portal-experience.md#team-management--25-december-2026).
+
+1. In **Team access**, choose a platform. A single managed platform opens directly when the inbox is empty. For a specific status page, follow **Team access** from Overview or **Team** from its workspace.
+2. **Members** groups roles by person. Search by address, or filter by page and role. A page shows its own assignments and roles inherited from the platform. Open **See all roles** to manage wider grants.
+3. To add a person, ask them to open **My account code** with their verified management account. Choose **Invite member**, enter their code and select the scope and roles. For an existing member, choose **Manage** and **Add roles**. With scripts disabled, refresh the role choices after changing scope.
+4. Track the request, review deadline and any required restart under **Requests**. The recipient uses **My invitations** after approval. To replace a role without an interruption, have the member accept the new one before requesting removal of the old one.
+5. Check **Duties** for missing platform assignments. Use **Recovery & ownership** for a custodian change or ownership transfer. A transfer clears existing assignments and requires re-verification. The operations portal has a separate **Access reviews** queue.
 
 ### Publishing in more than one language
 

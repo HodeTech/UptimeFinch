@@ -12,7 +12,7 @@ import sys
 
 lib = Path(__file__).resolve().parent
 release = Path("/opt/uptimefinch/current")
-private = ("production.json", "hosts.json", "backup.env", "Caddyfile")
+private = ("production.json", "hosts.json", "backup.env")
 approved_name = "approved.caddy"
 files = {
     "staff-ca.pem": Path("/etc/uptimefinch/staff-ca.pem"),
@@ -31,7 +31,8 @@ for name in ("uf-withdrawal.service", "uf-reader.service", "uf-writer.service", 
 host = Path("host")
 database = Path("platform.sqlite")
 manifest = host / "inventory.json"
-inventory_version = 3
+inventory_version = 5
+files["uptimefinch.slice"] = Path("/etc/systemd/system/uptimefinch.slice")
 custody = ("continuity.sqlite", "restricted.sqlite")
 
 
@@ -90,7 +91,9 @@ if sys.argv[1:] == ["capture"]:
             shutil.copyfileobj(src, dst)
             captured = os.fstat(src.fileno()).st_mtime_ns
     os.close(lock)
-    Path("capture-time").touch(exist_ok=False)
+    with Path("capture-time").open("x") as marker:
+        marker.write(str(captured) + "\n")
+    files["staff-ca.pem"] = credentials / "staff-ca.pem"
     os.utime("capture-time", ns=(captured, captured))
     for name, path in files.items():
         shutil.copyfile(path, host / name)
@@ -109,12 +112,35 @@ if sys.argv[1] == "verify":
         raise SystemExit("Host inventory v1 predates withdrawal. Use the trusted matching pre-upgrade recovery tools in isolation.")
     if saved.get("version") == 2:
         raise SystemExit("Host inventory v2 lacks the journal fingerprint. Verify in isolation with matching trusted tools.")
+    if saved.get("version") == 4:
+        inventory_version = 4
+    if saved.get("version") == 3:
+        # v3 may contain unrelated sites. Verify only inside isolated recovery.
+        inventory_version = 3
+        private = (*private, "Caddyfile")
+        del files["uptimefinch.slice"]
     if saved.get("version") != inventory_version:
         raise SystemExit("Unsupported host inventory version")
+if inventory_version >= 4 and os.path.lexists(host / "Caddyfile"):
+    raise ValueError("Shared proxy configuration in scoped backup")
+expected_names = set(files) | set(private)
+if sys.argv[1] == "verify":
+    expected_names.add(manifest.name)
+if any(os.path.lexists(host / name) for name in custody):
+    expected_names.update(custody)
+if {entry.name for entry in host.iterdir()} != expected_names:
+    raise ValueError("Unexpected host inventory entries")
 contents = {name: digest(host / name) for name in (*files, *private)}
 contents[database.name] = digest(database)
 if any(os.path.lexists(host / name) for name in custody):
     contents.update({name: digest(host / name) for name in custody})
+if inventory_version >= 5:
+    marker = Path("capture-time")
+    contents[marker.name] = digest(marker)
+    if marker.read_bytes() != f"{marker.stat().st_mtime_ns}\n".encode():
+        raise ValueError("Checkpoint capture time mismatch")
+    if any(contents[name] != digest(path) for name, path in files.items()):
+        raise ValueError("Install the trusted matching host tools, units and routing configuration")
 inventory = {"version": inventory_version, "sha256": contents}
 if sys.argv[1] == "capture":
     manifest.write_text(json.dumps(inventory, sort_keys=True))

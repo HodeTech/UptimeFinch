@@ -4,7 +4,7 @@ import { Store, origins, type Surface, type Staff } from '../../src/release/core
 import { generateTotpSecret, randomToken, totpCode, sha256Hex } from '../../src/lib/crypto.ts';
 import { portals } from '../../src/release/app.ts';
 import { deliver } from '../../src/release/mail.ts';
-export function release(t: TestContext, operations = false) {
+export function release(t: TestContext, operations = false, file = ':memory:') {
   let now = Date.UTC(2026, 11, 21);
   const staff: Staff[] = [
     { name: 'Alice', email: 'alice@one.test', factor: generateTotpSecret(), roles: ['sales', 'review'] },
@@ -16,7 +16,7 @@ export function release(t: TestContext, operations = false) {
     },
   ];
   const store = new Store(
-    ':memory:',
+    file,
     {
       staff,
       operations: operations || undefined,

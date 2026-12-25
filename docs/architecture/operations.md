@@ -9,7 +9,7 @@
 | Reader reachability | Over a calendar month count successful 200 responses with correct page identity / scheduled external reads. Trial ≥99.9%, missing reads counted as unverified and separately disclosed. Measure fallback separately. No contractual target. |
 | Observation freshness | At least 99% of expected slots visible by start + 210 seconds in a day. Measure receipt, cutoff, worker lag and outside read separately. Repeated cutoff misses trigger coverage response. |
 | Publication | Test 95th percentile ≤60 seconds from approved commit to fresh read in both regions, over at least 20 rehearsals. Include failures as misses, never censor. Emergency bulletin visible within 15 minutes of an assigned publisher declaring failover. |
-| Recovery | Hypothesize ≤60 minutes of private data loss from hourly off-site checkpoint age and ≤4 hours to verified core restoration from loss. Hold mail until current suppressions, privileges and delivery receipts agree, even beyond this window. |
+| Recovery | Hypothesize ≤60 minutes of private data loss based on independently verified off-site checkpoint age and ≤4 hours to verified core restoration from loss. Hold mail until current suppressions, privileges and delivery receipts agree, even beyond this window. |
 | Messaging | With confirmed quotas, 95% of eligible pilot intents submitted within five minutes of projection. Track refusals, queue age, ambiguous sends, bounces and opt-out races separately. |
 
 Use UTC clocks. For percentiles apply M1 nearest rank. At small counts show individual times. Hypotheses presuppose assigned coverage. If staffing gaps remain, disclose operating hours and hold the public pilot pending an acceptable escalation plan.
@@ -20,7 +20,7 @@ Use UTC clocks. For percentiles apply M1 nearest rank. At small counts show indi
 
 | Surface | Budget | Measurement |
 | --- | --- | --- |
-| Public reader | Time to first byte p95 < 200 ms | External HTTPS request start to first response byte for a correct, current representation. Separate regions, warm and cold connections and CDN hits and misses. |
+| Public reader | Time to first byte p95 < 200 ms | The 200 ms internal histogram alarm is an early operational signal. Measure external latency separately. External HTTPS request start to first response byte for a correct, current representation. Separate regions, warm and cold connections and CDN hits and misses. |
 | Portal reads | p95 < 250 ms | Ingress to complete response for ordinary list and detail calls, by endpoint, with representative authorized data and bounded pages. Measure customer and workforce paths separately. |
 | Portal writes | p95 < 500 ms | Ingress to durable receipt for ordinary commands. Show queue completion, provider latency, exports and end-to-end publication separately. |
 | Website and portals | Mobile and desktop p75 LCP ≤ 2.5 s, INP ≤ 200 ms and CLS ≤ 0.1 | Follow the [experience measures](../product/commercial-experience.md#quality-measures-and-release-evidence) for eligible samples. Include the public reader where applicable. Keep lab results separate from field samples. Report missing interactions as unmeasured. |
@@ -47,6 +47,8 @@ Plan to the [cost workloads](../research/cost.md). Qualify a 10× normal intake 
 
 ## Backups and releases
 
-Create encrypted consistent logical checkpoints daily with a source revision and checksum, plus hourly ordered change segments to a different provider and separate account from bulletin publishing. Include configuration, audit, consent generations, removals, delivery receipts, evidence and watermarks. Retain independent deletion and revocation evidence. Never back up plaintext tokens. Keep a recovery key and dependency inventory outside both primary services. Validate export consistency under concurrent writes. If exports stall writes, capture a revisioned application journal with bounded reads. Local point-in-time restoration complements the external copy.
+For the shared deployment use the [half-hourly SQLite checkpoint and independent verification](../runbooks/shared-cx33.md#interruptions-and-recovery). Keep private inventories scoped to UptimeFinch and preserve independent authority through restores. No continuous point-in-time recovery claim follows.
+
+For a future segmented archive, create encrypted consistent logical checkpoints daily with a source revision and checksum, plus hourly ordered change segments to a different provider and separate account from bulletin publishing. Include configuration, audit, consent generations, removals, delivery receipts, evidence and watermarks. Retain independent deletion and revocation evidence. Never back up plaintext tokens. Keep a recovery key and dependency inventory outside both primary services. Validate export consistency under concurrent writes. If exports stall writes, capture a revisioned application journal with bounded reads. Local point-in-time restoration complements the external copy.
 
 Rehearse monthly isolated restoration, after storage changes and before opening. Record actual lag, missing interval, cost, permissions and message reconciliation. Test rollback of readers, evaluator and producers separately. Use an old-compatible read window before retiring fields. Follow [release review](../runbooks/release.md).

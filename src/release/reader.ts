@@ -1,5 +1,6 @@
 import { reader } from './public.ts';
-import { bind, hosts, metrics, monitor, shared, shutdown } from './runtime.ts';
+import { bind, hosts, metrics, monitor, publicDirectory, shutdown } from './runtime.ts';
+const shared = publicDirectory();
 import { accessSync, constants, lstatSync } from 'node:fs';
 accessSync(shared, constants.R_OK | constants.X_OK);
 // A short writer heartbeat may hide an optional link, never gate the snapshot.

@@ -12,7 +12,8 @@ function sample(path: string) {
   const bytes = (field: string) => Number(new RegExp(String.raw`^${field}:\s+(\d+) kB`, 'mu').exec(memory)?.[1]) * 1024;
   const disk = statfsSync(path);
   const uptime = Math.floor(Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000);
-  const times = readFileSync('/proc/stat', 'utf8').split('\n')[0]!.trim().split(/\s+/u).slice(1, 9).map(Number);
+  const stats = readFileSync('/proc/stat', 'utf8');
+  const times = stats.split('\n')[0]!.trim().split(/\s+/u).slice(1, 9).map(Number);
   const row = {
     at: Date.now(),
     uptime,
@@ -20,6 +21,13 @@ function sample(path: string) {
     total: bytes('MemTotal'),
     free: disk.bavail * disk.bsize,
     volume: disk.blocks * disk.bsize,
+    ...(production
+      ? {
+          cores: stats.match(/^cpu\d+\s/gmu)?.length ?? 0,
+          idle: times[3],
+          swap: bytes('SwapTotal') - bytes('SwapFree'),
+        }
+      : {}),
     cpu: times.reduce((a, b) => a + b, 0),
     wait: times[4],
     steal: times[7],
@@ -28,22 +36,24 @@ function sample(path: string) {
   return row;
 }
 
-const [action, first, second, ...extra] = process.argv.slice(2);
+const production = process.argv[2] === '--shared-cx33';
+const [action, first, second, ...extra] = process.argv.slice(production ? 3 : 2);
 try {
   if (extra.length || !first) throw new Error('Unexpected capacity arguments');
   if (action === 'sample' && second === undefined) console.log(JSON.stringify(sample(first)));
   else if (action === 'baseline' && second === undefined) {
-    const baseline = summarizeWindow(readWindow(first), Date.now(), true);
+    const baseline = summarizeWindow(readWindow(first), Date.now(), true, production);
+    if (production && Date.now() - baseline.last > 360000) baseline.holds.push('stale-window');
     console.log(JSON.stringify({ baseline, approval: 'held' }, null, 2));
     if (baseline.holds.length) process.exitCode = 2;
   } else if (action === 'compare' && second) {
-    const report = compareCapacity(readWindow(first), readWindow(second), Date.now());
+    const report = compareCapacity(readWindow(first), readWindow(second), Date.now(), production);
     console.log(JSON.stringify(report, null, 2));
     if (report.headroom === 'held') process.exitCode = 2;
   } else throw new Error('Unknown capacity operation');
 } catch {
   console.error(
-    'Invalid capacity input. Use sample MOUNT on Linux, baseline FILE or compare BASELINE CANDIDATE. Approval held.'
+    'Invalid capacity input. Use optional --shared-cx33 then sample MOUNT on Linux, baseline FILE or compare BASELINE CANDIDATE. Approval held.'
   );
   process.exitCode = 1;
 }

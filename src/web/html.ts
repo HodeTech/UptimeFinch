@@ -21,7 +21,7 @@ const COPY = {
   en: {
     operations: 'Monitored services', partial: 'Partial disruption', outage: 'Major outage',
     fresh: 'Last published', aged: 'Current status unknown', stale: 'Measurement data is delayed. Approved updates remain available below.',
-    manual: 'No automated coverage', noEvidence: 'Never observed', last: 'Last observed', notices: 'Current updates',
+    manual: 'Manual updates · No automated coverage', noEvidence: 'Never observed', last: 'Last observed', notices: 'Current updates',
     next: 'Next update by', overdue: 'Update overdue', refresh: 'Refresh status', fallback: 'Independent bulletin',
     pending: 'Translation pending', inherited: 'Required service disruption', report: 'Reported impact',
     recovery: 'Recovery checks', region: 'Region', missing: 'Awaiting evidence', lowVolume: 'Insufficient traffic',
@@ -47,7 +47,7 @@ const COPY = {
   tr: {
     operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
     fresh: 'Son yayın', aged: 'Güncel durum bilinmiyor', stale: 'Ölçüm verisi gecikiyor. Onaylı güncellemeler aşağıda yer alıyor.',
-    manual: 'Otomatik izleme yok', noEvidence: 'Henüz ölçülmedi', last: 'Son ölçüm', notices: 'Güncel duyurular',
+    manual: 'Durum, ekibin duyurularıyla güncellenir · Otomatik izleme yok', noEvidence: 'Henüz ölçülmedi', last: 'Son ölçüm', notices: 'Güncel duyurular',
     next: 'Sonraki güncelleme', overdue: 'Güncelleme gecikti', refresh: 'Durumu yenile', fallback: 'Bağımsız durum duyurusu',
     pending: 'Çeviri bekleniyor', inherited: 'Bağımlı hizmette kesinti', report: 'Bildirilen etki',
     recovery: 'Düzelme kontrolleri', region: 'Bölge', missing: 'Ölçüm bekleniyor', lowVolume: 'Yetersiz trafik',

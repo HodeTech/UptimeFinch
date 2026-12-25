@@ -12,6 +12,7 @@ export const roles = [
   'privacy',
 ] as const;
 export type Role = (typeof roles)[number];
+export const pageRoles: readonly Role[] = ['publisher', 'backup', 'responder', 'viewer', 'support'];
 
 // Empty page denotes a platform duty. A page duty is pinned to the approved claim.
 // The request itself holds the reservation. Expired rows never count, even before cleanup.

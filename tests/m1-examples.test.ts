@@ -157,7 +157,7 @@ test('example row 3: regional timeout degrades with region named and recovers on
   assert.equal(stateAt(results[4]!, 'gateway'), 'operational');
 });
 
-test('example row 4: supplier advisory with healthy observations stays healthy', () => {
+test('example row 4: healthy observations keep gateway and both families operational', () => {
   const graph = standardGraph();
   const slot = parseUtc('2026-12-01T12:00:00Z');
   const events: SlotEvent[] = [

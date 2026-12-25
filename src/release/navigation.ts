@@ -28,12 +28,14 @@ type Translate = (en: string, tr: string) => string;
 
 export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   const routes: Destination[] = [{ path: '/', label: tr('Overview', 'Genel bakış') }];
+  const customer = user.portal === 'management';
+  if (user.monitored && (customer ? user.scope || user.operations : user.roles.includes('review')))
+    routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
   if (user.operations) {
-    const customer = user.portal === 'management';
-    if (customer || user.roles.some((duty) => duty === 'sales' || duty === 'review'))
+    if (customer || user.roles.some((duty) => ['sales', 'review', 'finance', 'admin'].includes(duty)))
       routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
     if (customer || user.roles.includes('review'))
-      routes.push({ path: '/team', label: tr('Team access', 'Ekip erişimi') });
+      routes.push({ path: '/team', label: customer ? tr('Team access', 'Ekip erişimi') : tr('Access reviews', 'Erişim onayları') });
     if (customer || user.roles.includes('operations') || user.roles.includes('terms'))
       routes.push({ path: '/portfolio', label: tr('Portfolio', 'Portföy') });
     if (customer || user.roles.includes('finance'))
@@ -48,8 +50,6 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   }
   if (user.portal === 'management') {
     if (user.scope) routes.push({ path: '/setup', label: tr('New page', 'Yeni sayfa') });
-    if ((user.scope || user.operations) && user.monitored)
-      routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
     routes.push({ path: '/help', label: tr('Guide', 'Rehber') });
     return routes;
   }
@@ -59,8 +59,8 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
     routes.push({ path: '/inbox', label: tr('Inquiries', 'İletişim kutusu') });
   if (!user.operations && has('operations')) routes.push({ path: '/customers', label: tr('Platforms', 'Platformlar') });
   if (has('promotions') || has('revokePromotions')) routes.push({ path: '/promotions', label: tr('Promotions', 'Kampanyalar') });
-  if (user.monitored && has('review')) routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
-  if (user.monitored && has('operations')) routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
+  if (user.investigations && has('operations'))
+    routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
   if (has('operations') && diagnostics)
     routes.push({ path: '/diagnostics', label: tr('Service health', 'Sistem sağlığı') });
   return routes;
@@ -68,15 +68,21 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
 export const symbol = (path: Route) =>
   `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[path]}"/></svg>`;
 
-export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string) {
+export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string, menu: string) {
+  const parent = current === 'workspace' ? '/' : current === '/opening' ? '/applications' : current.split('/').slice(0, 2).join('/');
   const items = routes.map(({ path, label }) => {
     const state =
       current === path
         ? ' aria-current="page"'
-        : current === 'workspace' && path === '/'
+        : path === parent
           ? ' aria-current="location"'
           : '';
     return `<a href="${esc(href(path))}"${state}>${symbol(path)}${label}</a>`;
   });
-  return `<nav class="primary-nav" aria-label="${title}">${items.join('')}</nav>`;
+  const label = routes.find(({ path }) => path === parent)?.label;
+  return `<button hidden class="section-menu" type="button" aria-controls="portal-nav" aria-expanded="false">
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="1.6"><path d="M2 5h16M2 10h16M2 15h16"/></svg>
+    ${menu}${label ? '<span>' + esc(label) + '</span>' : ''}</button>
+    <nav id="portal-nav" class="primary-nav" aria-label="${esc(title)}">${items.join('')}</nav>
+    <script src="/ui/navigation.js" defer></script>`;
 }

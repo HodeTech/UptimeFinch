@@ -24,13 +24,25 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { access } from './access.ts';
 import { receive, inbox } from './contact.ts';
-import { account, cookie, portalRoutes, page, protect, t, url, type Store, type Actor } from './core.ts';
+import {
+  account,
+  cookie,
+  type Surface,
+  origins,
+  portalRoutes,
+  page,
+  protect,
+  t,
+  url,
+  type Store,
+  type Actor,
+} from './core.ts';
 import { setup } from './setup.ts';
 import { overview, workspaces } from './workspaces.ts';
 import { billingRoutes } from './commerce/routes.ts';
 import { promotions } from './promotions.ts';
 import { diagnostics } from './diagnostics.ts';
-import type { Telemetry } from './telemetry.ts';
+import { effect, type Telemetry } from './telemetry.ts';
 import { help } from './help.ts';
 
 declare module 'hono' {
@@ -38,6 +50,9 @@ declare module 'hono' {
     ufDiagnostics?: boolean;
     ufLoginLocale?: string;
     editingPage?: boolean;
+    managedPage?: string;
+    heldProfile?: boolean;
+    teamInvite?: boolean;
   }
 }
 
@@ -45,20 +60,22 @@ function operations(c: Context, user: Actor, store: Store) {
   const tr = t(c);
   const routes = portalRoutes(c, user).slice(1);
   const descriptions = {
-    '/billing': tr('Free access codes and statements', 'Ücretsiz kullanım kodları ve hesap özeti'),
+    '/billing': tr('Transfers, plans and statements', 'Havaleler, paketler ve hesap özetleri'),
     '/portfolio': tr('Dates, usage and reviewed trial changes', 'Tarihler, kullanım ve deneme değişiklikleri'),
     '/retirement': tr('Review closure and withdrawal', 'Kapanışı ve erişim sonunu inceleyin'),
     '/support': tr('Assigned customer cases and response times', 'Atanan müşteri talepleri ve yanıt süreleri'),
     '/restricted': tr('Private page and identity approvals', 'Özel sayfa ve kimlik onayları'),
     '/migration': tr('History imports and authorized exports', 'Geçmiş aktarımı ve yetkili dışa aktarımlar'),
     '/account': tr('Sessions and recovery', 'Oturumlar ve hesap kurtarma'),
-    '/applications': tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
-    '/team': tr('Review access and team duties', 'Erişim ve ekip sorumluluklarını inceleyin'),
+    '/applications': user.roles.some((r) => r === 'admin' || r === 'finance')
+      ? tr('Transfer approvals and application status', 'Havale onayları ve başvuru durumu')
+      : tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
+    '/team': tr('Review role and ownership changes', 'Rol değişikliklerini ve sahiplik devirlerini inceleyin'),
     '/reviews': tr('Awaiting verification and approval', 'Doğrulama ve onay bekleyenler'),
     '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),
     '/customers': tr('Trials, access dates and publication', 'Deneme süreleri, erişim ve yayın durumu'),
     '/promotions': tr('Codes, recipients and limits', 'Kodlar, alıcılar ve kullanım sınırları'),
-    '/sources': tr('Source approvals and diagnostics', 'Kaynak onayları ve testler'),
+    '/sources': tr('Service connections, tests and approvals', 'Hizmet bağlantıları, testler ve onaylar'),
     '/cases': tr('Staff alerts, impact and recovery', 'Ekip uyarıları, etki ve iyileşme'),
     '/diagnostics': tr('Delivery, queues and recent errors', 'Teslimat, kuyruklar ve son hatalar'),
     '/': '',
@@ -86,12 +103,51 @@ function operations(c: Context, user: Actor, store: Store) {
   return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${links}</div>`;
 }
 
+// The shared placement has no sender. Never collect unserviceable requests.
+function accessHold(app: Hono, surface: Surface) {
+  app.all('*', (c) => {
+    c.set('heldProfile', true);
+    const tr = t(c);
+    const entry =
+      c.req.method !== 'POST' && surface !== 'site' && ['/', '/signin', '/signup', '/recover'].includes(c.req.path);
+    if (!entry) {
+      effect('access_held');
+      c.header('Retry-After', '3600');
+      if (c.req.path.startsWith('/v1/'))
+        return c.json({ error: 'unavailable', reference: 'ref-' + crypto.randomUUID() }, 503);
+    }
+    const heading =
+      surface === 'admin'
+        ? tr('Staff access', 'Ekip erişimi')
+        : surface === 'management'
+          ? tr('Workspace access', 'Çalışma alanı erişimi')
+          : tr('Contact requests', 'İletişim talepleri');
+    const content =
+      '<p data-access="held">' +
+      tr(
+        'Sign-in and new requests are paused. No information has been saved. For urgent help, use your agreed support channel.',
+        'Giriş ve yeni talepler duraklatıldı. Bilgileriniz kaydedilmedi. Acil yardım için kuruluşunuzun destek kanalını kullanın.'
+      ) +
+      '</p><a class="button" href="' +
+      origins.site +
+      tr('/contact.html', '/iletisim.html') +
+      '">' +
+      tr('Access and support', 'Erişim ve destek') +
+      '</a> <a href="' +
+      origins.site +
+      tr('/faq.html', '/sss.html') +
+      '">' +
+      tr('Frequently asked questions', 'Sık sorulan sorular') +
+      '</a>';
+    return c.html(page(c, surface, heading, content, undefined, true), entry ? 200 : 503);
+  });
+}
+
 export function portals(store: Store, metrics?: Telemetry) {
   const admin = new Hono(),
     management = new Hono(),
     site = new Hono();
   protect(site, 'site');
-  receive(site, store);
   protect(admin, 'admin');
   if (metrics)
     admin.use('*', async (c, next) => {
@@ -99,6 +155,12 @@ export function portals(store: Store, metrics?: Telemetry) {
       await next();
     });
   protect(management, 'management', store.config.operations && !!store.config.enterprise);
+  if (store.config.profile === 'shared-cx33') {
+    accessHold(site, 'site');
+    accessHold(management, 'management');
+    accessHold(admin, 'admin');
+  }
+  receive(site, store);
   if (store.config.operations) {
     accountRoutes(management, admin, store);
     admissionRoutes(management, admin, store);

@@ -1,0 +1,111 @@
+/* Authenticated team workspace. Keep platform and page assignments distinct. */
+.live .team-space {max-width:60rem;container-type:inline-size;overflow-wrap:anywhere}
+.team-space :is(small,em) {display:block;font-size:.88rem;color:var(--muted);line-height:1.45;font-weight:440;font-style:normal}
+.live .team-space :is(h2,h3) {margin:0 0 .6rem;line-height:1.3}
+.live .team-space h2 {font-size:1.27rem;letter-spacing:-.024em}
+.live .team-space h3 {font-size:1.06rem}
+.live .team-space :is(form,fieldset,label) {max-width:none;margin:0}
+.live .team-space form:not(.team-filter)>label+label {margin-top:1rem}
+.team-space :is(a,summary) {font-size:.93rem;font-weight:610;line-height:1.4}
+.team-space a:not(.button) {display:inline-flex;align-items:center;min-height:2.65rem;text-underline-offset:.2rem}
+.team-space summary {min-height:2.75rem;padding:.7rem 0}
+.live .team-space section {padding:clamp(1rem,2.3vw,1.5rem);box-shadow:0 5px 16px -12px #14362a24}
+.team-head,.team-account,.team-split,.team-links,.team-tabs,.team-request form {display:flex;gap:.65rem 1rem;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.team-space .team-account {justify-content:flex-start;align-items:baseline;column-gap:1.4rem;row-gap:0;margin-bottom:1rem;border-bottom:var(--rule);padding-bottom:.45rem}
+.team-account .account-code {margin:0;padding:0;border:0}
+.account-code[open] {flex-basis:100%}
+.account-code[open] div {padding:1rem;background:var(--quiet);border-radius:.8rem}
+.account-code[open] p {margin:0 0 .8rem}
+.account-code code {user-select:all;margin-right:.7rem}
+.account-code button {margin:0}
+.team-space .team-head {margin-bottom:1.1rem}
+.team-space .team-head h2 {font-size:clamp(1.28rem,3vw,1.65rem);margin:0}
+.team-caption {display:flex;align-items:center;gap:.6rem;font-size:.9rem;color:var(--muted)}
+.team-caption a:not(.button) {min-height:2rem}
+.team-stats {display:grid;grid-template-columns:1.4fr .85fr 1fr;background:var(--surface);border:var(--rule);border-radius:var(--radius);padding:1.1rem 0;line-height:1.45;font-size:.93rem;color:var(--muted)}
+.team-stats>div {padding-inline:clamp(.95rem,2vw,1.55rem)}
+.team-stats>div+div {border-left:var(--rule)}
+.team-stats strong {font-size:1.25rem;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.team-stats small {margin-bottom:.28rem}
+.team-stats progress {display:block;max-width:100%;width:100%;height:6px;border:0;appearance:none;accent-color:var(--primary);overflow:hidden;background:var(--quiet);border-radius:1rem;margin-top:.5rem}
+.team-stats progress::-webkit-progress-bar {background:var(--quiet)}
+.team-stats progress::-webkit-progress-value {background:var(--primary);border-radius:1rem}
+.team-space .team-pool {margin:.5rem 0 .15rem;font-size:.86rem;color:var(--muted)}
+.team-space .team-tabs {justify-content:flex-start;gap:.1rem 1.4rem;margin:1rem 0 1.35rem;border-bottom:var(--rule)}
+.team-tabs a:not(.button) {color:var(--muted);text-decoration:none;padding:.68rem .12rem;border-bottom:3px solid transparent;margin-bottom:-1px}
+.team-tabs a[aria-current],.team-tabs a:hover {border-color:var(--primary);color:var(--primary)}
+.team-space .team-split :is(h2,h3) {margin-bottom:0}
+.team-list h2 small {display:inline-block;padding-inline:.25rem;font-variant-numeric:tabular-nums}
+.team-list .team-search {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.team-list .team-search input {width:min(100%,14rem);margin:0}
+.live .team-space .team-filters {margin:.25rem 0;padding:0;border:0}
+.team-filters summary {color:var(--primary)}
+.team-filters[open] {padding-bottom:.7rem}
+.live .team-space .team-filter {display:flex;gap:.65rem;align-items:flex-end;flex-wrap:wrap;margin:1rem 0 1.2rem}
+.team-filter label {flex:1 1 10rem}
+.team-filter label:first-of-type {flex:1.4 1 13rem}
+.team-filter button {margin:0}
+.team-list ul {padding:0;margin:0;list-style:none}
+.team-person,.role-line {border-top:var(--rule);padding:1.15rem 0;display:grid;align-items:center;gap:1rem}
+.team-person {grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) auto}
+.team-person:last-child {padding-bottom:.1rem}
+.team-person>a {padding:.5rem}
+.team-identity {display:flex;align-items:center;gap:.75rem;min-width:0}
+.team-identity strong {font-size:.96rem}
+.team-avatar {display:grid;place-items:center;width:2.4rem;aspect-ratio:1;flex-shrink:0;border-radius:50%;color:var(--primary);background:var(--mist);font-weight:680}
+.team-badges {display:flex;gap:.35rem;flex-wrap:wrap}
+.team-assignment+.team-assignment {margin-top:.6rem}
+.team-assignment small {margin-bottom:.3rem}
+.team-chip {display:inline-block;border-radius:.44rem;background:var(--quiet);color:#234f40;font-size:.85rem;font-weight:570;line-height:1.35;padding:.27rem .5rem}
+.team-editor .account-info {margin:0 0 .65rem;padding:0;border:0}
+.team-editor .account-info summary {color:var(--primary)}
+.team-space section:not(.team-editor) .account-info,.team-space .role-removal {margin:1rem 0 0;padding:0;border-top:var(--rule)}
+.team-space .role-line {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem 1.1rem;padding:.9rem 0}
+.team-space .role-line small {margin-top:.18rem}
+.team-space .role-line:last-child {padding-bottom:0}
+.team-space .team-note {background:var(--quiet);padding:1rem 1.15rem;border-radius:.7rem;color:var(--ink);font-size:.96rem;line-height:1.5;margin:1rem 0}
+.team-note small {margin-top:.4rem}
+.team-space .team-entry {display:grid;gap:.45rem 1.35rem;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;margin:1.15rem 0}
+.team-entry small {grid-row:2;align-self:start}
+.team-entry label:only-of-type {grid-column:2}
+.team-entry>small:only-of-type {grid-column:2}
+.live .team-space .role-set {border:none;padding:0;margin:.95rem 0 1.5rem}
+.team-space .role-set legend {padding:0;margin-bottom:.65rem;font-size:1.03rem}
+.role-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.6rem}
+.team-space .role-option {display:flex;align-items:flex-start;gap:.65rem;border:1px solid #c9d6ce;border-radius:.72rem;padding:.9rem;cursor:pointer}
+.team-space .role-option input {margin:.17rem 0 0;flex-shrink:0}
+.role-option small {margin-top:.23rem}
+.role-option em {margin-top:.3rem;font-weight:600}
+.role-option:has(:checked) {background:var(--quiet);border-color:var(--primary)}
+.role-option:has(:focus-visible) {outline:2px solid var(--primary);outline-offset:2px}
+.role-option:has(:disabled) {background:var(--wash);cursor:default}
+.team-space .role-removal label {padding-block:.55rem;min-height:2.75rem}
+.team-space .team-request dl {display:flex;flex-wrap:wrap;gap:.75rem 2rem}
+.team-request dt {color:var(--muted);font-size:.875rem}
+.team-request dd {margin:0;font-weight:620}
+.team-request form {justify-content:flex-start;gap:.6rem 1rem}
+.team-space .team-request form :is(button,details) {margin:0}
+.team-space .team-request form details {padding:0;border:none}
+.team-request form details[open] {flex-basis:100%}
+@container(max-width:46rem) {
+ .team-person {grid-template-columns:minmax(0,1fr) auto;gap:.75rem}
+ .team-person>a {grid-area:1/2}
+ .team-person>div+div {grid-column:1/-1}
+ .team-space .team-entry {display:block}
+ .team-entry small {margin:.35rem 0 1.1rem}
+ .team-space .team-entry label {margin-top:.8rem}
+}
+@container(max-width:36rem) {
+ .team-stats {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);row-gap:.85rem}
+ .team-stats>div:last-child {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;grid-column:1/-1;border-left:0;border-top:var(--rule);padding-top:.45rem}
+ .team-stats>div:last-child small {margin:0}
+ .team-space .team-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;border:none}
+ .team-tabs a:not(.button) {background:white;border:var(--rule);border-radius:.6rem;justify-content:center;text-align:center;padding:.5rem;font-size:.89rem}
+ .team-tabs a[aria-current] {background:var(--quiet);border-color:var(--primary)}
+ .team-space .role-line {grid-template-columns:minmax(0,1fr)}
+ .team-space .team-search,.team-space .team-search input,.team-space .team-filter button,.team-space .team-head>a.button {width:100%}
+ .team-filter label {flex-basis:100%}
+ .team-space .team-head {gap:.85rem}
+ .team-space .team-account {gap:0 .95rem}
+ .team-space .team-split {gap:.85rem}
+}

@@ -26,7 +26,10 @@
 
     // Only non-sensitive capacity choices travel between translations, in the fragment.
     const languages = [...document.querySelectorAll('.language a')];
-    const saved = location.hash.startsWith('#finder=') ? location.hash.slice(8).split('.') : [];
+    let saved = location.hash.startsWith('#finder=') ? location.hash.slice(8).split('.') : [];
+    // Links saved before the monitoring fields were added.
+    if (signin && saved.length === 3) saved.push('0','0');
+    if (!signin && saved.length === 8) saved = [saved[0],saved[1],saved[4],saved[6],saved[7]];
     if (saved.length===inputs.length && saved.every(v=>/^\d{1,16}$/u.test(v) && Number.isSafeInteger(Number(v)))) {
       inputs.forEach((input,i)=>{input.value=saved[i];});
       form.closest('#finder').scrollIntoView();
@@ -116,6 +119,17 @@
         : t('No matching questions. Try another term or topic.', 'Eşleşen soru yok. Farklı bir kelime veya konu deneyin.');
     }
     const choose = switcher(container.querySelector('.pills'), index => { category = index; filter(); });
+    function showQuestion() {
+      const target = document.getElementById(location.hash.slice(1));
+      const match = target?.matches('.answers details') && container.contains(target);
+      for (const language of document.querySelectorAll('.language a')) language.hash = match ? target.id : '';
+      if (!match) return;
+      if (target.hidden) { search.value = ''; choose(0); }
+      target.open = true;
+      target.scrollIntoView();
+    }
+    window.addEventListener('hashchange', showQuestion);
+    showQuestion();
     search.addEventListener('input', filter);
     clear.addEventListener('click', () => { search.value = ''; choose(0); search.focus(); });
   }
@@ -152,4 +166,5 @@
     contact.addEventListener('change', preserveChoices);
     preserveChoices();
   }
+  document.documentElement.classList.add('pages-ready');
 })();

@@ -1,5 +1,5 @@
 import { isContractId } from '../domain/contracts.ts';
-import { canonicalizeHostname } from '../domain/domains.ts';
+import { reservedHost, canonicalizeHostname } from '../domain/domains.ts';
 import { validateGraph } from '../domain/m1/graph.ts';
 import type { GraphNode, TrafficRegion } from '../domain/m1/types.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
@@ -76,7 +76,7 @@ function host(value: unknown, field: string, stage: Stage): string {
   return name;
 }
 
-function endpoint(value: unknown, field: string, stage: Stage): URL {
+function endpoint(value: unknown, field: string, stage: Stage, publicHttp = false): URL {
   if (
     typeof value !== 'string' ||
     value.length > 1024 ||
@@ -96,15 +96,20 @@ function endpoint(value: unknown, field: string, stage: Stage): URL {
     url.password ||
     (stage === 'local'
       ? url.protocol !== 'http:' && url.protocol !== 'https:'
-      : url.protocol !== 'https:' || !!url.port)
+      : (url.protocol !== 'https:' && !(publicHttp && url.protocol === 'http:')) || !!url.port)
   ) {
-    invalid(field, 'expected a URL without credentials and with HTTPS on its default port outside local rehearsal');
+    invalid(
+      field,
+      publicHttp
+        ? 'expected an HTTP or HTTPS URL without credentials on its default port'
+        : 'expected a URL without credentials and with HTTPS on its default port outside local rehearsal'
+    );
   }
   url.hostname = host(url.hostname, field, stage);
   return url;
 }
 
-export function readSource(value: unknown, field: string, stage: Stage): Source {
+export function readSource(value: unknown, field: string, stage: Stage, publicHttp = false): Source {
   const kind = record(value, field).kind;
   if (kind === 'manual') {
     fields(value, field, ['kind']);
@@ -121,7 +126,7 @@ export function readSource(value: unknown, field: string, stage: Stage): Source 
       kind,
       series: id(input.series, `${field}.series`),
       targetRevision: id(input.targetRevision, `${field}.targetRevision`),
-      url: endpoint(input.url, `${field}.url`, stage).href,
+      url: endpoint(input.url, `${field}.url`, stage, publicHttp).href,
       producers: { a, b },
     };
   }
@@ -211,7 +216,12 @@ function readManifest(value: unknown): OnboardingManifest {
 }
 
 export function parseOnboardingManifest(raw: string): OnboardingManifest {
-  const manifest = readManifest(parseStrictJson(raw, MAX_MANIFEST_BYTES, 16));
+  return validateManifestValue(parseStrictJson(raw, MAX_MANIFEST_BYTES, 16));
+}
+
+// For already parsed, independently byte-bounded application candidates.
+export function validateManifestValue(value: unknown): OnboardingManifest {
+  const manifest = readManifest(value);
   validateSourceMap(
     manifest.components,
     new Set([manifest.page.hostname, new URL(manifest.page.fallbackUrl).hostname])
@@ -242,7 +252,7 @@ export function validateSourceMap(components: SourceComponent[], pageHosts: Set<
       if (series.has(source.series)) invalid('components', 'an evidence series can belong to only one component');
       series.add(source.series);
       if (source.kind === 'probe') {
-        if (pageHosts.has(new URL(source.url).hostname))
+        if (reservedHost(new URL(source.url).hostname, pageHosts))
           invalid('components', 'product probes cannot target the status page or its bulletin');
         assign(source.producers.a, 'runner-a');
         assign(source.producers.b, 'runner-b');
@@ -268,7 +278,9 @@ export function validateOnboardingSet(manifests: readonly OnboardingManifest[]):
     }
   }
   for (const { components } of manifests) {
-    if (components.some(({ source }) => source.kind === 'probe' && hosts.has(new URL(source.url).hostname))) {
+    if (
+      components.some(({ source }) => source.kind === 'probe' && reservedHost(new URL(source.url).hostname, hosts))
+    ) {
       invalid('components', 'product probes cannot target a status page or bulletin in this set');
     }
   }

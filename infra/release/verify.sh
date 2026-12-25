@@ -5,11 +5,14 @@ state=$(git status --porcelain --untracked-files=all)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/recovery"
-python3 - <<'PY'
+package=${1:-production}
+[[ $package == production || $package == shared ]]
+python3 - "$package" <<'PY'
 import pathlib
 import tarfile
 
-base = pathlib.Path("artifacts/production")
+import sys
+base = pathlib.Path("artifacts") / sys.argv[1]
 def canonical(item):
     item.mtime = item.uid = item.gid = 0
     item.mode = 0o644
@@ -17,19 +20,31 @@ def canonical(item):
     return item
 
 
-with tarfile.open("artifacts/production.tar", "w", format=tarfile.USTAR_FORMAT) as tar:
+with tarfile.open(base.with_suffix(".tar"), "w", format=tarfile.USTAR_FORMAT) as tar:
     for path in sorted(base.rglob("*")):
         if path.is_file():
             tar.add(path, arcname=str(path.relative_to(base)), recursive=False, filter=canonical)
 PY
-digest=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
+digest=$(shasum -a 256 "artifacts/$package.tar" | cut -d' ' -f1)
 revision=$(git rev-parse HEAD)
-cp artifacts/production.tar "$tmp/archive.tar"
+cp "artifacts/$package.tar" "$tmp/archive.tar"
 verifier=$PWD/infra/release/archive.py
 (cd "$tmp" && python3 -I "$verifier" "$revision" "$digest")
 # The runner can have a different UID than the unprivileged reader.
 # Keep the parent private and expose only the validated, read-only bundle.
 chmod 0755 "$tmp/bundle"
+# Disposable root filesystem for account creation and the complete bootstrap.
+docker run --rm --network none --tmpfs /var/lib --tmpfs /opt:exec --tmpfs /var/backups \
+  -v "$PWD/infra/release:/fixture:ro" \
+  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-bootstrap.sh
+if [[ $package == shared ]]; then
+  # The disposable non-root writer exports only its three validated synthetic databases.
+  chmod 0733 "$tmp/recovery"
+  docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
+    -v "$tmp/recovery:/recovery" -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-shared.mjs:/scripts/check-shared.mjs:ro" \
+    node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /scripts/check-shared.mjs
+  chmod 0700 "$tmp/recovery"
+else
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$PWD/src/lib/crypto.ts:/src/lib/crypto.ts:ro" \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/scripts/check-production.mjs:ro" \
@@ -48,10 +63,11 @@ docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /va
   -v "$tmp/approved.caddy:/etc/uptimefinch/sites/approved.caddy:ro" \
   -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
   -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /check.sh
+fi
 docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
   --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
-  -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/production.tar:/package.tar:ro" \
-  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh
-final=$(shasum -a 256 artifacts/production.tar | cut -d' ' -f1)
+  -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/$package.tar:/package.tar:ro" \
+  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh "$package"
+final=$(shasum -a 256 "artifacts/$package.tar" | cut -d' ' -f1)
 state=$(git status --porcelain --untracked-files=all)
 [[ "$final" == "$digest" && "$revision" == "$(git rev-parse HEAD)" && -z "$state" ]]

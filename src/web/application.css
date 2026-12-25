@@ -1,0 +1,121 @@
+/* Application and review share the page hierarchy and the portal’s quiet palette. */
+.live .desk main>#apply {max-width:56rem;margin:0}
+.live .checkout {max-width:44rem}
+.live .coupon-entry {display:flex;align-items:end;gap:.8rem;flex-wrap:wrap;margin:1rem 0}
+.live .coupon-entry label {flex:1 1 14rem;margin:0;min-width:0}
+.live .coupon-entry button {margin:0}
+.live .checkout-lines {margin:1.4rem 0;font-variant-numeric:tabular-nums}
+.live .checkout-lines>div {display:flex;justify-content:space-between;gap:.6rem 1rem;flex-wrap:wrap;padding:.55rem 0}
+.live .checkout-lines dd {margin:0}
+.live .checkout-lines>div:last-child {border-top:var(--rule);margin-top:.4rem;font-weight:650;font-size:1.14rem}
+@media(max-width:36rem) {
+  .live .apply-progress {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .live .apply-progress li::after {display:none}
+}
+.apply-progress {padding:0;margin:.2rem 0 1.45rem;list-style:none;display:flex;align-items:center;max-width:38rem;gap:.8rem}
+.apply-progress li {display:flex;align-items:center;gap:.55rem;color:var(--muted);font-size:.94rem;font-weight:530}
+.apply-progress li:not(:last-child) {flex:1}
+.apply-progress li:not(:last-child)::after {content:"";height:1px;background:var(--line);flex:1;margin-left:.35rem}
+.apply-progress span {display:grid;place-items:center;flex-shrink:0;width:1.72rem;aspect-ratio:1;border:1px solid #bccdc2;border-radius:50%;font-size:.84rem}
+.apply-progress [aria-current] {font-weight:700;color:var(--primary)}
+.apply-progress [aria-current] span {color:white;background:var(--primary);border-color:var(--primary)}
+#apply .application-panel,.live .application-summary {padding:clamp(1.1rem,3vw,2rem);border-radius:1.05rem;box-shadow:0 .5rem 1.8rem -1.3rem #18372a32}
+#apply .application-panel h2 {font-size:clamp(1.24rem,2.4vw,1.48rem);margin:0 0 .9rem;line-height:1.3;letter-spacing:-.03em}
+#apply .application-panel h2:focus {outline:2px solid var(--primary);outline-offset:4px}
+#apply label {margin:0}
+#apply small,.apply-foot {display:block;line-height:1.5;font-size:.88rem;color:var(--muted);font-weight:430}
+#apply small {margin-top:.38rem}
+.live .apply-cancel a {display:inline-flex;min-height:2.75rem;align-items:center}
+.live .apply-foot {margin-top:.8rem}
+#apply :is(input,select) {scroll-margin-block:5rem}
+#apply input::placeholder {color:#62766f;opacity:1}
+#apply :is(input,select):focus-visible {outline:2px solid var(--primary);outline-offset:2px}
+#apply [aria-invalid=true] {border-color:#99382b;background:#fffaf9}
+#apply .apply-grid,.service-names,.application-summary dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem 1.55rem}
+#apply .apply-grid {margin-bottom:1.12rem}
+#apply .apply-grid+.apply-grid {border-top:var(--rule);padding-top:1.12rem}
+#apply .plan-limits {border:0;border-radius:.55rem;background:var(--quiet);margin:.9rem 0 0;font-size:.9rem}
+#apply details {margin:0;padding:0;border:0}
+#apply details+details {border-top:var(--rule)}
+#apply details[open] {padding-bottom:1rem}
+#apply details summary {padding:.68rem 0;line-height:1.5;font-size:.95rem;min-height:2.75rem}
+#apply details summary span {font-weight:450;font-size:.87rem;margin-left:.45rem;color:var(--muted)}
+#apply .language-options p {margin:.1rem 0 .65rem;font-size:.94rem}
+.language-options>div {display:flex;flex-wrap:wrap;gap:.6rem}
+#apply .language-options label {display:flex;align-items:center;gap:.45rem;border:var(--rule);border-radius:.6rem;padding:.6rem .8rem;min-height:2.75rem}
+#apply .language-options label:has(:checked) {background:var(--quiet);border-color:var(--primary)}
+#apply .language-options input {margin:0}
+#apply .apply-actions,#apply .add-line {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.8rem;margin-top:1.35rem}
+#apply .apply-actions>* {margin:0}
+#apply .connection-fields:not(:has(option[value=manual]:checked)) .manual-explanation {display:none}
+#apply .apply-actions[data-next] small {margin:0}
+#apply .apply-agreement {display:flex;align-items:flex-start;gap:.75rem;margin-top:1.25rem;line-height:1.45}
+#apply .apply-agreement input {margin:.14rem 0 0;flex-shrink:0}
+#apply .apply-agreement small {margin-top:.15rem}
+#apply .add-line {margin:0 0 .7rem}
+#apply .add-line small {margin:0;font-variant-numeric:tabular-nums}
+#apply .service-entry {container-type:inline-size;position:relative;padding:1rem 1.2rem .6rem;margin:1.2rem 0;border-color:#cad9d0}
+#apply .service-entry legend {color:var(--primary);font-weight:680}
+#apply .main-name {order:-1;grid-column:1/-1}
+#apply .service-names label span {color:var(--muted);font-weight:450}
+#apply .connection-fields {margin:1rem 0 .35rem;gap:.3rem}
+#apply .service-entry .connection-fields small {margin:.25rem 0 .45rem}
+#apply .connection-probe,#apply .connection-traffic {margin-top:.5rem;padding-top:.95rem;border-top:var(--rule)}
+#apply .remove-service {display:flex;gap:.5rem;min-height:2.75rem;align-items:center;color:var(--primary);font-weight:590;font-size:.88rem}
+#apply .remove-service input {margin:0}
+#apply button.remove-toggle {background:transparent;border:0;color:var(--primary);padding:.4rem 0;font-size:.9rem;min-height:2.75rem;text-decoration:underline;text-underline-offset:.23em}
+#apply .remove-service input:checked+span,#apply .remove-service input:not(:checked)~span:last-child,
+#apply .service-entry:has(.remove-service input:checked) .service-body {display:none}
+#apply .service-entry:has(.remove-service input:checked) {background:var(--wash);padding-block:.5rem}
+#apply .file-import {border-block:var(--rule)}
+#apply .file-import label,#apply .file-import button {margin-block:1rem}
+#apply .file-import button {display:block}
+#apply .file-import p {margin:0 0 .5rem}
+.live .application-summary {max-width:56rem;overflow-wrap:anywhere}
+.application-summary h2 {margin-bottom:.25rem}
+.application-summary h2+p {margin-top:0}
+.application-summary dl {gap:1rem;border-block:var(--rule);padding-block:1.25rem}
+.application-summary dt,.application-summary small {font-size:.875rem;color:var(--muted)}
+.application-summary dd {margin:.2rem 0 0;font-weight:610}
+.application-summary ol {list-style:none;margin-block:.7rem;padding:0}
+.application-summary li {display:flex;justify-content:space-between;gap:.75rem 1.5rem;flex-wrap:wrap;border-top:var(--rule);padding-block:.85rem}
+.application-summary li>div {font-weight:590}
+.application-summary li span,.application-summary li>div>small {display:block}
+.application-summary li>div>small,.application-summary li span small {font-weight:420}
+.application-summary details {border-top:var(--rule);padding-top:.85rem}
+#apply:has([name=primary] option[value=en]:checked) [data-option=en],
+#apply:has([name=primary] option[value=tr]:checked) [data-option=tr],
+#apply:has([name=primary] option[value=de]:checked) [data-option=de],
+#apply:has([name=primary] option[value=fr]:checked) [data-option=fr],
+#apply:has([name=primary] option[value=es]:checked) [data-option=es],
+#apply:not(:has([name=primary] option[value=en]:checked,[name=show_en]:checked)) [data-name=en],
+#apply:not(:has([name=primary] option[value=tr]:checked,[name=show_tr]:checked)) [data-name=tr],
+#apply:not(:has([name=primary] option[value=de]:checked,[name=show_de]:checked)) [data-name=de],
+#apply:not(:has([name=primary] option[value=fr]:checked,[name=show_fr]:checked)) [data-name=fr],
+#apply:not(:has([name=primary] option[value=es]:checked,[name=show_es]:checked)) [data-name=es] {display:none}
+@media(max-width:40rem) {
+  #apply .service-entry {padding:.7rem .85rem}
+  #apply .apply-actions>* {width:100%}
+  .apply-progress {gap:.42rem}
+  .apply-progress li {font-size:.83rem;gap:.3rem}
+  .apply-progress li:not(:last-child)::after {margin-left:0}
+  .apply-progress span {width:1.4rem;font-size:.77rem}
+  #apply .apply-grid {gap:1.1rem}
+}
+@container(max-width:20rem) {
+  .apply-progress {flex-wrap:wrap}
+  .apply-progress li:not([aria-current]) {display:none}
+  .apply-progress li::after {display:none}
+  #apply .service-entry {padding-inline:.5rem}
+}
+@container (min-width:40rem) {
+  #apply .service-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:1rem 1.5rem}
+  #apply .service-body .connection-fields {margin-top:0}
+  #apply .service-body .connection-fields:has(option:is([value=check],[value=counter],[value=probe]):checked) {display:contents}
+  #apply .connection-probe, #apply .connection-traffic {grid-column:1/-1;margin-top:0}
+  #apply .connection-fields:has(option[value=check]:checked) .connection-probe,
+  #apply .connection-fields:has(option[value=counter]:checked) .connection-traffic {display:grid;column-gap:1.5rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #apply .connection-marker {grid-area:1/2/3}
+  #apply .connection-traffic small {grid-column:1/-1}
+  #apply .service-names {grid-template-columns:minmax(0,1fr)}
+}

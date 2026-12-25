@@ -18,7 +18,9 @@ Proposed product-owned `GET /health/ready` on the approved public service host. 
 
 ## Private observation submission
 
-The [packaged handler](../../src/release/monitoring/intake.ts) accepts only the `ingest.uptimefinch.com` audience on the private observations socket. The disposable rehearsal injects peer identity. Any future ingress must authenticate the peer independently, discard untrusted identity headers and set `X-UptimeFinch-Writer` and `X-UF-Client` from the authenticated producer and its certificate fingerprint. A valid grant must also match the bearer, page, binding, producer and series. Browser identity and public proxy requests have no authority here. The public proxy exposes no observation route.
+The [packaged handler](../../src/release/monitoring/intake.ts) accepts only the `ingest.uptimefinch.com` audience on the private observations socket. The disposable rehearsal injects peer identity. The optional [private gateway](../../src/collector/channel.ts) requires mutual TLS 1.3, rejects supplied peer fingerprints and derives `X-UF-Client` from the authenticated certificate. The writer checks the claimed `X-UptimeFinch-Writer` against the unique identity bound to the certificate and bearer. A valid grant must also match the bearer, page, binding, producer and series. Browser identity and public proxy requests have no authority here. The public proxy exposes no observation route.
+
+The [collector](../runbooks/service-monitoring.md#transport-and-scheduling) first sends `POST /v1/checks` on the same private channel. Supply `target` (the [exact scope fingerprint](../../src/collector/target.ts)) and `region`. For traffic also send `start` as the UTC epoch millisecond of the closed, minute-aligned bucket. Preflight uses that slot's registration across cutovers. The v1 observation retains its UTC text timestamp. Older preflights without `start` use the current minute. No URL is returned. The reply gives writer time in milliseconds, active registration status, an optional diagnostic job and a start decision for probes. For an assigned diagnostic the collector sends a second `POST /v1/checks` with the same target and region, `job`, boolean `passed` and integer `duration` from 0 through 8,000 ms. Probes may include the corresponding v1 `result`. The writer acknowledges with `{"received":true}`. Each check body is limited to 1 KiB. Checks supply no vote. A job can be claimed during the first 90 seconds. Only a matching probe claim can finish within the additional eight-second check and five-second delivery margin. The activation deadline and grant expiry always take precedence. Traffic diagnostic results must arrive within 90 seconds. A newly stored successful HTTPS observation may carry a private `X-UF-Certificate-Until` hint in UTC milliseconds. The hint is volatile, outside v1 and has no effect on evaluation.
 
 A producer and scope share limits across rotations. Apply 120 requests per rolling minute and 60 per ten seconds. After the observed cutoff, limit replay to 108 and 54 respectively to leave live capacity. Credential overlap can preserve continuous authority. Once that continuity breaks, a cached vote cannot regain authority in the same reader generation.
 
@@ -148,6 +150,24 @@ Local synthetic review for [ST-02 through ST-04](../evidence/pilot-register.md).
 | Ten minutes of approved maintenance including three failed minutes | Pure arithmetic only | Clock and public reader rehearsal confirms three down and seven operational minutes |
 
 Use isolated data and rehearse the schema migration before enabling writers. Check a trusted proxy’s writer identity, then verify each product’s registered map, duplicate receipt, missing evidence and withdrawn series. Revert writers before restoring a matched application and database checkpoint. Keep sending held during reconciliation. No external producer migration, additional network call or paid check was performed. Live acceptance needs the product owner and UptimeFinch release owner.
+
+## Application checkout v1
+
+**25 December 2026 UTC · Internal customer operations.** [Decision](../decisions/22-application-transfers.md) · [Pricing](../../src/domain/plans.ts) · [Checkout producer](../../src/release/admissions/payment.ts) · [Review consumer](../../src/release/admissions/review.ts) · [Billing consumer](../../src/release/commerce/routes.ts) · [Tests](../../tests/release-payment.test.ts)
+
+The owner reviews a saved draft at `/applications`. Prices are USD integer cents before tax. The displayed first month uses the standard catalog price. A percentage campaign accepts 1–100 whole percent, subject to time, recipient, package and capacity across both redemption surfaces. Hold for at most five minutes or until campaign end. Resolve coupons on the server. Exclude credentials, coupon text and raw bank movement IDs from history, logs and URLs.
+
+Submission requires the current session, CSRF, operation, application version and digest, signed checkout and affirmative consent. Bind the checkout to the account, draft, price revision, amounts, discount and deadline. A typed but unapplied code returns to review with consent reset. Recheck scope, expiry, revocation and caps. Insert the order and submitted revision together. A retry with the same operation and payload returns the original result. An edit never duplicates an existing order.
+
+| Input | Result |
+| --- | --- |
+| Team without a coupon | 5900 cents, unique transfer reference, pending approval |
+| Team with 25% applied | 4425 cents due, exact matching credit required |
+| Team with 100% applied | Zero due, no settlement, eligible for independent review |
+| Stale checkout or expired hold | Conflict, no order. Review the current total again. |
+| Short payment, conflicting reference or reused movement | Reject the decision and leave the order pending. |
+
+The [authorized operator](access.md#commercial-access) enters the credited USD amount with up to two decimal places and the bank transaction ID, then confirms the reference. Record one keyed movement digest, actor, duty, amount and time bound to the order. Positive orders require a matching settlement. Never infer clearance from the browser, an estimate or an applicant claim. Technical review, domain proof, independent approval and public opening remain separate. At private readiness add one calendar month after the 15-day trial, clamping to the last day of the target UTC month. Access ends at the exclusive deadline. No automatic collection.
 
 ## Commercial operations v1
 

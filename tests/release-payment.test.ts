@@ -1,0 +1,225 @@
+import { totpCode } from '../src/lib/crypto.ts';
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { release } from './support/release.ts';
+import { fixture, nonce, reviewers } from './support/admissions.ts';
+import { day, minute } from '../src/release/core.ts';
+import { monthEnd, order } from '../src/release/admissions/payment.ts';
+import { validateAdmissions } from '../src/release/admissions/validate.ts';
+import { validateCommerce } from '../src/release/commerce/schema.ts';
+import { validateTerms } from '../src/release/operations/terms.ts';
+import { Continuity } from '../src/release/operations/continuity.ts';
+
+const path = '/applications';
+async function prepare(t: TestContext, plan: 'team' | 'scale' | 'launch' = 'team') {
+  const env = release(t, true);
+  const { store } = env;
+  const ledger = new Continuity(store, ':memory:', true);
+  t.after(() => ledger.db.close());
+  const draft = async (email: string, domain: string) => {
+    const app = await fixture(env, email, plan, domain);
+    await app.save(await (await app.raw({ ...app.data(), ...app.wizard, action: 'preview' })).text());
+    return app;
+  };
+  const app = await draft('applicant@example.test', 'first.example.org');
+  const campaign = (percent: number, recipient: string | null = null) => {
+    const code = 'UF-' + nonce();
+    store.db.run("INSERT INTO promotions VALUES(?,?,?,'Discount','percent',?,?,?,?,?,1,1,1,NULL,NULL)", [
+      nonce(),
+      nonce(),
+      store.hash('code', code),
+      percent,
+      plan,
+      recipient,
+      store.now,
+      store.now + day,
+    ]);
+    return code;
+  };
+  const submit = async () => {
+    const fields = await app.payment();
+    for (const _ of [1, 2]) assert.equal((await app.user.post(path, fields)).status, 303);
+    const o = order(store, app.id)!;
+    return {
+      ...app.data(),
+      action: 'confirmTransfer',
+      reference: o.reference,
+      amount: (o.total / 100).toFixed(2),
+      movement: 'TX-1000',
+      verified: 'yes',
+    };
+  };
+  const coupon = (code: string) => app.user.post(path, { ...app.data(), action: 'coupon', code });
+  const validate = () => {
+    validateAdmissions(store.db.raw, store.config.secret);
+    validateCommerce(store.db.raw);
+    validateTerms(store.db.raw);
+  };
+  return { env, app, submit, coupon, campaign, validate, draft, store };
+}
+
+test('No coupon freezes Team at USD 59. Only a scoped, fresh transfer decision releases setup review', async (t) => {
+  const { env, app, store, submit, validate } = await prepare(t);
+  const detail = path + '?id=' + app.id;
+  const html = await (await app.user.get(detail + '&lang=tr')).text();
+  assert.match(html, /Kupon kodu/);
+  assert.match(html, /Havale \/ SWIFT/);
+  assert.match(html, /59,00/);
+  const fields = await app.payment();
+  assert.equal((await app.user.post(path, { ...fields, consent: '' })).status, 409);
+  assert.equal((await app.user.post(path, { ...fields, total: '0' })).status, 400);
+  assert.equal(order(store, app.id), undefined);
+  const receipt = await submit();
+  assert.equal(order(store, app.id)?.total, 5900);
+  assert.match(await (await app.user.get(detail)).text(), /Do not send money/);
+  assert.match(await (await app.user.get(path)).text(), /Awaiting transfer approval/);
+  store.config.transfer = {
+    beneficiary: 'A & B',
+    bank: 'Bank',
+    iban: 'TR000000000000000000000000',
+    swift: 'AAAAAABB',
+  };
+  assert.match(await (await app.user.get(detail)).text(), /A &amp; B/);
+  const { first: reviewer, second, act } = await reviewers(env, app);
+  const route = path + '?transfer=' + app.id;
+  assert.equal((await reviewer.get(route)).status, 403);
+  assert.equal((await act(reviewer, 'claim')).status, 403);
+  store.db.run("UPDATE admission_task SET state='held' WHERE application=?", [app.id]);
+  validate();
+  assert.equal((await act(reviewer, 'claim')).status, 403);
+  assert.ok(!(await (await reviewer.get(path)).text()).includes(app.id));
+  assert.equal((await second.post(path, receipt)).status, 403);
+  assert.equal((await app.user.post(path, receipt)).status, 403);
+  assert.equal(store.db.get('SELECT 1 FROM trial_history'), undefined);
+  validate();
+  const finance = env.staff[0]!;
+  finance.roles.push('finance');
+  finance.financeDomains = ['other.example.org'];
+  assert.equal((await reviewer.post(path, receipt)).status, 401);
+  env.advance(minute);
+  const excluded = await env.signIn('admin', finance.email);
+  assert.equal((await excluded.post(path, receipt)).status, 403);
+  assert.ok(!(await (await excluded.get(path)).text()).includes(receipt.reference));
+  finance.financeDomains = [app.fields.domain];
+  env.advance(minute);
+  const { first, second: approver, verify } = await reviewers(env, app);
+  assert.ok((await (await first.get(path)).text()).includes(receipt.reference));
+  for (const key of ['pendingAfter', 'after']) {
+    const error = await first.get(path + '?lang=tr&' + key + '=invalid');
+    assert.equal(error.status, 422);
+    assert.match(await error.text(), /sıfırla/u);
+  }
+  for (const invalid of [
+    { amount: '58.99' },
+    { amount: '59.001' },
+    { verified: '' },
+    { movement: receipt.reference },
+  ])
+    assert.equal((await first.post(path, { ...receipt, ...invalid })).status, 422);
+  assert.equal((await first.post(path, { ...receipt, reference: nonce() })).status, 409);
+  assert.equal(order(store, app.id)?.confirmed, null);
+  const responses = await Promise.all([first.post(path, receipt), first.post(path, receipt)]);
+  assert.deepEqual(
+    responses.map((r) => r.status),
+    [303, 303]
+  );
+  assert.equal((await first.post(path, { ...receipt, operation: nonce() })).status, 409);
+  assert.equal(store.db.all('SELECT * FROM admission_settlement').length, 1);
+  assert.ok(!(await (await first.get(path)).text()).includes(receipt.reference));
+  assert.ok((await (await first.get(path + '?transfers=confirmed')).text()).includes(receipt.reference));
+  assert.match(await (await app.user.get(detail)).text(), /Transfer confirmed/);
+  assert.equal((await approver.post(path, await verify())).status, 303);
+  assert.equal(
+    store.db.get<{ until: number }>('SELECT until FROM platforms')?.until,
+    monthEnd(store.now + 15 * day)
+  );
+  assert.match(await (await app.user.get('/billing?domain=' + app.fields.domain)).text(), /Transfer confirmed/);
+  validate();
+  store.db.exec("DROP TRIGGER freeze_admission_settlement;UPDATE admission_settlement SET movement='changed'");
+  assert.throws(validate);
+});
+
+test('Scoped coupons are reserved, rechecked, removable and cannot silently fall back to list price', async (t) => {
+  const { app, env, store, submit, coupon, campaign, draft, validate } = await prepare(t, 'scale');
+  const code = campaign(100);
+  store.db.run('UPDATE promotions SET plan=NULL WHERE digest=?', [store.hash('code', code)]);
+  const before = await app.payment();
+  assert.equal((await coupon(campaign(100, 'wrong@example.test'))).status, 422);
+  assert.equal((await app.user.post(path, { ...before, code: 'INVALID' })).status, 422);
+  assert.equal((await app.user.post(path, { ...before, code })).status, 303);
+  assert.equal(order(store, app.id), undefined);
+  assert.equal((await app.user.post(path, before)).status, 409);
+  const other = await draft('other@example.test', 'second.example.org');
+  const use = () => other.user.post(path, { ...other.data(), action: 'coupon', code });
+  assert.equal((await use()).status, 422);
+  const preview = await app.payment();
+  env.advance(5 * minute);
+  store.cleanup();
+  assert.equal(store.db.get('SELECT 1 FROM admission_discount WHERE application=?', [app.id]), undefined);
+  assert.equal((await app.user.post(path, preview)).status, 409);
+  assert.equal(order(store, app.id), undefined);
+  assert.equal((await use()).status, 303);
+  assert.equal((await other.user.post(path, { ...other.data(), action: 'removeCoupon' })).status, 303);
+  assert.equal((await coupon(code)).status, 303);
+  const revoked = await app.payment();
+  store.db.run('UPDATE promotions SET revoked=? WHERE digest=?', [store.now, store.hash('code', code)]);
+  assert.equal((await app.user.post(path, revoked)).status, 409);
+  assert.equal((await coupon(campaign(100))).status, 303);
+  const receipt = await submit();
+  const o = order(store, app.id)!;
+  assert.deepEqual([o.base, o.total, o.method], [19900, 0, 'waived']);
+  env.staff[0]!.roles.push('admin');
+  const { first, second, verify } = await reviewers(env, app);
+  assert.equal((await first.post(path, receipt)).status, 409);
+  assert.equal((await second.post(path, await verify())).status, 303);
+  assert.equal(store.db.get('SELECT 1 FROM admission_settlement'), undefined);
+  assert.equal(store.db.all('SELECT * FROM campaign_uses').length, 1);
+  validate();
+});
+
+test('Partial discount still needs transfer. Staff admin may confirm once, after fresh verification', async (t) => {
+  const { env, app, store, submit, coupon, campaign, draft, validate } = await prepare(t, 'launch');
+  assert.equal((await coupon(campaign(25))).status, 303);
+  const receipt = await submit();
+  assert.equal(receipt.amount, '14.25');
+  env.staff[0]!.roles = ['admin'];
+  const admin = await env.signIn('admin', env.staff[0]!.email);
+  assert.equal((await admin.get(path + '?id=' + app.id)).status, 403);
+  env.advance(5 * minute);
+  assert.match(await (await admin.get(path + '?transfer=' + app.id)).text(), /Verify your identity again/);
+  assert.equal((await admin.post(path, receipt)).status, 401);
+  const verify = await admin.get('/account?transfer=' + app.id);
+  assert.ok((await verify.text()).includes('name="transfer" value="' + app.id + '"'));
+  const fresh = await admin.post('/account', {
+    action: 'verify',
+    transfer: app.id,
+    code: totpCode(admin.key, store.now),
+  });
+  assert.equal(fresh.status, 303);
+  assert.equal(
+    new URL(fresh.headers.get('location')!, 'https://example.test').searchParams.get('transfer'),
+    app.id
+  );
+  env.advance(31000);
+  const current = await env.signIn('admin', env.staff[0]!.email);
+  assert.equal((await current.post(path, { ...receipt, amount: '14,25' })).status, 303);
+  assert.equal((await app.user.post(path, { ...app.data(), action: 'edit' })).status, 303);
+  await app.apply();
+  assert.equal(store.db.all('SELECT 1 FROM admission_order').length, 1);
+  assert.equal(store.db.all('SELECT 1 FROM admission_settlement').length, 1);
+  const second = await draft('second@example.test', 'second.example.org');
+  assert.equal((await second.user.post(path, await second.payment())).status, 303);
+  assert.equal(
+    (
+      await current.post(path, {
+        ...receipt,
+        ...second.data(),
+        amount: '19',
+        reference: order(store, second.id)!.reference,
+      })
+    ).status,
+    409
+  );
+  validate();
+  assert.equal(monthEnd(Date.UTC(2028, 0, 31, 12)), Date.UTC(2028, 1, 29, 12));
+});

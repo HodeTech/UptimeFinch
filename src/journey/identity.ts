@@ -1,3 +1,4 @@
+import { localExtensions } from '../db/local-extensions.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { StoreManager } from '../db/stores.ts';
 import {
@@ -78,22 +79,7 @@ export class Identity {
     private readonly deliver: Sink
   ) {
     this.db = stores.registry;
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS applicants(
-        id TEXT PRIMARY KEY,name TEXT,company TEXT,email TEXT UNIQUE,zone TEXT,plan TEXT,catalog TEXT,
-        password TEXT,verified INTEGER DEFAULT 0,factor TEXT,last_step INTEGER DEFAULT -1,
-        elevated INTEGER DEFAULT 0, created INTEGER);
-      CREATE TABLE IF NOT EXISTS entry_sessions(token TEXT PRIMARY KEY,subject TEXT REFERENCES applicants(id) ON DELETE CASCADE,
-        stage TEXT,csrf TEXT,expires INTEGER,issued INTEGER,pending TEXT);
-      CREATE INDEX IF NOT EXISTS entry_owner ON entry_sessions(subject);
-      CREATE TABLE IF NOT EXISTS plan_intent(token TEXT PRIMARY KEY REFERENCES entry_sessions(token) ON DELETE CASCADE,plan TEXT);
-      CREATE TABLE IF NOT EXISTS account_retry(id TEXT PRIMARY KEY,attempts INTEGER,due INTEGER);
-      CREATE TABLE IF NOT EXISTS challenges(subject TEXT PRIMARY KEY REFERENCES applicants(id) ON DELETE CASCADE,
-        digest TEXT,issued INTEGER,attempts INTEGER);
-      CREATE TABLE IF NOT EXISTS recovery_keys(subject TEXT REFERENCES applicants(id) ON DELETE CASCADE, digest TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS entry_budget(bucket TEXT PRIMARY KEY, count INTEGER, until_ms INTEGER);
-      CREATE TABLE IF NOT EXISTS account_mail(id TEXT PRIMARY KEY, subject TEXT, kind TEXT, at INTEGER, sent INTEGER);
-      CREATE TABLE IF NOT EXISTS journey_audit(seq INTEGER PRIMARY KEY, at INTEGER, actor TEXT, action TEXT, target TEXT);`);
+    this.db.exec(localExtensions.applicants);
   }
 
   event(actor: string, action: string, target: string) {

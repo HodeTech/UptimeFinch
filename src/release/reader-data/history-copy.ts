@@ -5,6 +5,29 @@ function text(en: string, tr: string, de: string, fr: string, es: string): Recor
 }
 
 const labels = {
+  uptime: text('Uptime', 'Erişilebilirlik', 'Verfügbarkeit', 'Disponibilité', 'Disponibilidad'),
+  coverage: text('Coverage', 'Ölçüm kapsamı', 'Messabdeckung', 'Couverture', 'Cobertura'),
+  success: text(
+    'Successful requests',
+    'Başarılı istekler',
+    'Erfolgreiche Anfragen',
+    'Requêtes réussies',
+    'Solicitudes correctas'
+  ),
+  insufficient: text(
+    'Insufficient data',
+    'Yetersiz veri',
+    'Zu wenig Daten',
+    'Données insuffisantes',
+    'Datos insuficientes'
+  ),
+  ratesGuide: text(
+    'Uptime excludes unknown minutes and includes partial disruptions. Coverage shows how much of the monitoring period is known.',
+    'Erişilebilirlik hesabına kısmi aksamalar dahildir. Bilinmeyen dakikalar hariç tutulur. Kapsam, izlenen sürenin ne kadarında sonuç alındığını gösterir.',
+    'Verfügbarkeit zählt Teilstörungen mit und schließt unbekannte Minuten aus. Die Abdeckung zeigt den gemessenen Anteil.',
+    'La disponibilité inclut les perturbations partielles et exclut les minutes inconnues. La couverture indique la part mesurée.',
+    'La disponibilidad incluye interrupciones parciales y excluye los minutos desconocidos. La cobertura indica la proporción medida.'
+  ),
   // Legacy records identify the displayed copy, but do not establish which language was written first.
   original: text(
     'Translation unavailable. Language shown',
@@ -13,7 +36,13 @@ const labels = {
     'Traduction indisponible. Langue affichée',
     'Traducción no disponible. Idioma mostrado'
   ),
-  refresh: text('Refresh status', 'Durumu yenile', 'Status aktualisieren', 'Actualiser l’état', 'Actualizar el estado'),
+  refresh: text(
+    'Refresh status',
+    'Durumu yenile',
+    'Status aktualisieren',
+    'Actualiser l’état',
+    'Actualizar el estado'
+  ),
   help: text('Help', 'Yardım', 'Hilfe', 'Aide', 'Ayuda'),
   enrollmentClosed: text(
     'Subscriptions are unavailable. Please try again later.',
@@ -166,7 +195,13 @@ const labels = {
     'Avant le début du suivi',
     'Antes de la supervisión'
   ),
-  missing: text('Missing readings', 'Eksik ölçümler', 'Fehlende Messwerte', 'Mesures manquantes', 'Faltan mediciones'),
+  missing: text(
+    'Missing readings',
+    'Eksik ölçümler',
+    'Fehlende Messwerte',
+    'Mesures manquantes',
+    'Faltan mediciones'
+  ),
   includesRetired: text(
     'Includes readings from services since removed.',
     'Daha sonra kaldırılan hizmetlerin ölçümleri dahildir.',
@@ -189,7 +224,13 @@ const labels = {
     'Datos incompletos'
   ),
   provisional: text('Provisional', 'Geçici', 'Vorläufig', 'Provisoire', 'Provisional'),
-  observed: text('Last observed', 'Son gözlem', 'Letzte Beobachtung', 'Dernière observation', 'Última observación'),
+  observed: text(
+    'Last observed',
+    'Son gözlem',
+    'Letzte Beobachtung',
+    'Dernière observation',
+    'Última observación'
+  ),
   never: text(
     'No qualifying reading',
     'Geçerli ölçüm yok',
@@ -204,12 +245,27 @@ const labels = {
     'Mesures en retard',
     'Mediciones retrasadas'
   ),
+  voteCoverage: text(
+    'Valid probe votes',
+    'Geçerli ölçüm oyları',
+    'Gültige Prüfergebnisse',
+    'Votes de sonde valides',
+    'Votos de sonda válidos'
+  ),
+  degradedMinutes: text(
+    'Degraded time',
+    'Kısıtlı hizmet süresi',
+    'Beeinträchtigte Zeit',
+    'Durée de la perturbation',
+    'Tiempo de degradación'
+  ),
+  minuteUnit: text('min', 'dk', 'Min.', 'min', 'min'),
   manual: text(
-    'No automated coverage',
-    'Otomatik izleme yok',
-    'Keine automatische Überwachung',
-    'Aucune surveillance automatique',
-    'Sin supervisión automática'
+    'Manual updates · No automated coverage',
+    'Durum, ekibin duyurularıyla güncellenir · Otomatik izleme yok',
+    'Manuelle Statusmeldungen · Keine automatische Überwachung',
+    'Mises à jour manuelles · Aucune surveillance automatique',
+    'Actualizaciones manuales · Sin monitorización automática'
   ),
   sparse: text(
     'Insufficient traffic',

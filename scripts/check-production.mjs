@@ -53,6 +53,7 @@ function get(socket, host, path = '/', body = undefined) {
   return new Promise((resolve, reject) => {
     const req = request(
       {
+        signal: AbortSignal.timeout(5000),
         socketPath: dir + '/' + socket + '.sock',
         path,
         method: body ? 'POST' : 'GET',
@@ -104,18 +105,22 @@ async function start(name, disposable = false) {
     logs += chunk;
   });
   children.push(proc);
-  for (let i = 0; i < 100 && !existsSync(dir + '/' + name + '/monitor.sock') && proc.exitCode === null; i++)
+  const deadline = Date.now() + 10000;
+  while (proc.exitCode === null && proc.signalCode === null && Date.now() < deadline) {
+    const ready = await get(name + '/monitor', 'localhost', '/ready').catch(error => {
+      if (!['ENOENT', 'ECONNREFUSED'].includes(error.code)) throw error;
+    });
+    if (ready?.status === 200 && ready.text === rev) return;
     await wait(50);
-  assert.equal(proc.exitCode, null);
-  const ready = await get(name + '/monitor', 'localhost', '/ready');
-  assert.equal(ready.text, rev);
-  assert.equal(ready.status, 200);
+  }
+  assert.fail('Service did not report ready for the expected revision: ' + name);
 }
 async function stop(proc) {
   if (proc.exitCode !== null) return;
   const done = once(proc, 'exit');
   proc.kill('SIGTERM');
-  await done;
+  const kill = setTimeout(() => proc.kill('SIGKILL'), 18000);
+  try { await done; } finally { clearTimeout(kill); }
 }
 try {
   writeFileSync(dir + '/control/initialize', '');
@@ -285,6 +290,8 @@ try {
   const commercial = new DatabaseSync(dir + '/private/platform.sqlite', { readOnly: true });
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=17").get().name, 'commercial-followup');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=18").get().name, 'commercial-integrity');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=19").get().name, 'monitoring-requests');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=20").get().name, 'application-checkout');
   commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);

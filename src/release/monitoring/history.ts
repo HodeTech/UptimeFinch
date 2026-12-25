@@ -225,7 +225,14 @@ export function cleanHistory(store: Store) {
       ORDER BY d.page,d.binding,d.slot LIMIT 100`,
       [now - 7 * DAY_MS]
     )) {
-      if (r.sealed) correct(store, r);
+      if (r.sealed) {
+        correct(store, r);
+        db.run(
+          `UPDATE pages SET dirty=1,retry=0 WHERE id=? AND state='active'
+          AND EXISTS(SELECT 1 FROM page_identity WHERE page=? AND binding=?)`,
+          [r.page, r.page, r.binding]
+        );
+      }
       db.run('DELETE FROM m1_dirty WHERE page=? AND binding=? AND slot=?', [r.page, r.binding, r.slot]);
     }
     db.run(

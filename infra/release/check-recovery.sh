@@ -15,7 +15,7 @@ sed -i 's|/opt/uptimefinch/node|/usr/local/bin/node|' recover.py host.py
 cp /run/uf-test-credentials/*.json /tmp/config/
 printf 'RESTIC_REPOSITORY=synthetic\n' >/tmp/config/backup.env
 printf 'synthetic\n' >/tmp/config/backup.password
-cp /tmp/config/*.json /tmp/config/backup.env /tmp/Caddyfile /tmp/backup-creds/
+cp /tmp/config/*.json /tmp/config/backup.env /tmp/Caddyfile /tmp/staff-ca.pem /tmp/backup-creds/
 chown -R 1204:1304 /tmp/backup-creds
 chmod 0700 /tmp/backup-creds
 chmod 0600 /tmp/config/*
@@ -107,6 +107,7 @@ copy_checkpoint
 cd /tmp/restore
 export CREDENTIALS_DIRECTORY=/tmp/backup-creds
 setpriv --reuid=1204 --regid=1304 --clear-groups python3 -I /tmp/host-tools/host.py capture
+[[ ! -e host/Caddyfile && -f host/uptimefinch.slice ]]
 chown -R 1205:1305 /tmp/restore
 setpriv --reuid=1205 --regid=1305 --clear-groups python3 -I - <<'PY'
 import hashlib
@@ -127,6 +128,30 @@ def reject():
     result = subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL)
     assert result.returncode and not Path("prepared").exists() and not list(Path().glob(".restore-*"))
 
+assert inventory["version"] == 5
+marker = Path("capture-time")
+captured = marker.stat().st_mtime_ns
+import os
+os.utime(marker, ns=(captured, captured + 1000000000))
+reject()
+os.utime(marker, ns=(captured, captured))
+unit = Path("host/uf-backup.service")
+saved = unit.read_bytes()
+unit.write_bytes(saved + b"# drift\n")
+inventory["sha256"][unit.name] = hashlib.sha256(unit.read_bytes()).hexdigest()
+manifest.write_text(json.dumps(inventory))
+reject()
+unit.write_bytes(saved)
+inventory["sha256"][unit.name] = hashlib.sha256(saved).hexdigest()
+manifest.write_text(json.dumps(inventory))
+
+extra = Path("host/unexpected")
+extra.touch()
+reject()
+extra.unlink()
+extra.symlink_to("inventory.json")
+reject()
+extra.unlink()
 for suffix in ("-wal", "-shm", "-journal"):
     sidecar = Path("platform.sqlite" + suffix)
     sidecar.touch()
@@ -197,7 +222,7 @@ def fail_delete(*args):
 
 with patch("sqlite3.connect", fail_delete), patch("sys.argv", [recover]):
     try:
-        runpy.run_path(recover)
+        runpy.run_path(recover, run_name="__main__")
     except sqlite3.DatabaseError:
         assert not Path("prepared").exists() and not list(Path().glob(".restore-*"))
     else:

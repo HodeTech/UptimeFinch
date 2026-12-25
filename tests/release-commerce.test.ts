@@ -4,7 +4,8 @@ import test, { type TestContext } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { sha256Hex } from '../src/lib/crypto.ts';
 import { Database } from '../src/db/database.ts';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANS, catalogSnapshot, validateCatalog, estimate } from '../src/domain/plans.ts';
@@ -67,11 +68,12 @@ async function setup(t: TestContext) {
     assert.equal((await finance.post('/billing', fields)).status, 409);
     return code;
   };
-  const preview = async (code: string, domain = a, user = owner) => {
-    const res = await user.post('/billing', { action: 'preview', domain, code });
+  const preview = async (code: string, domain = a, user = owner, suffix = '') => {
+    const res = await user.post('/billing' + suffix, { action: 'preview', domain, code });
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.ok(!html.includes(code));
+    if (suffix) assert.match(html, /action="[^"]*billing[^"]*zone=Asia(?:%2F|\/)Tokyo/u);
     return {
       domain,
       action: 'accept',
@@ -103,9 +105,11 @@ test('independent free placement before opening, scoped preview and replay', asy
   assert.equal((await support.get(route(a))).status, 403);
   assert.equal((await owner.get(route(b))).status, 403);
   assert.equal((await other.post('/billing', { domain: b, code, action: 'preview' })).status, 422);
-  const fields = await preview(code);
+  const suffix = '?zone=Asia/Tokyo';
+  const fields = await preview(code, a, owner, suffix);
   assert.equal((await owner.post('/billing', { ...fields, stamp: 'wrong' })).status, 409);
-  const applied = await Promise.all([owner.post('/billing', fields), owner.post('/billing', fields)]);
+  const applied = await Promise.all([owner.post('/billing' + suffix, fields), owner.post('/billing' + suffix, fields)]);
+  assert.match(applied[0].headers.get('location') ?? '', /zone=Asia(?:%2F|\/)Tokyo/u);
   assert.deepEqual(
     applied.map((r) => r.status),
     [303, 303]
@@ -908,16 +912,19 @@ test('billing returns bounded form, role, continuity, session and retry response
   assert.equal((await owner.post(path, { action: 'issue', domain: a })).status, 403);
   assert.equal((await owner.post(path, { action: 'cost', domain: a })).status, 403);
   const continuity = store.continuity;
-  store.continuity = undefined;
-  assert.equal((await owner.post(path, payload)).status, 503);
-  store.continuity = continuity;
+  try {
+    store.continuity = undefined;
+    assert.equal((await owner.post(path, payload)).status, 503);
+  } finally {
+    store.continuity = continuity;
+  }
   for (let n = 0; n < 17; n++) assert.equal((await owner.post(path, payload)).status, 422);
   const denied = await owner.post(path, payload);
   assert.equal(denied.status, 429);
   assert.equal(denied.headers.get('retry-after'), '900');
 });
 
-test('populated v14 through v17 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
+test('populated v14 through v20 upgrades roll back, retry and preserve the original estimate and grace clock', async (t) => {
   const { dir, store, issue, event, fact } = await agreement(t, 0, true);
   await issue();
   const failed = { ...fact(1, 'failed', event.amount), start: event.start + day };
@@ -1008,11 +1015,26 @@ test('populated v14 through v17 upgrades roll back, retry and preserve the origi
     state: 'unpaid',
     settled: false,
   };
-  db.run("INSERT INTO finance_entry VALUES(?,1,?,'unpaid',?)", [event.quote, failed.start, JSON.stringify(totals)]);
+  db.run("INSERT INTO finance_entry VALUES(?,1,?,'unpaid',?)", [
+    event.quote,
+    failed.start,
+    JSON.stringify(totals),
+  ]);
   validateBook(db.raw, true);
   upgrade(17);
   validateBook(db.raw);
   upgrade(18);
+  upgrade(19);
+  db.run(`INSERT INTO admission_application(id,owner,origin,locale,plan,offer,state,version,candidate,digest,terms,accepted,updated,proof)
+    SELECT 'earlier',owner,'signup','en',plan,'old','submitted',2,'{}','old','prior',1,1,'proof' FROM platforms LIMIT 1`);
+  db.run("INSERT INTO admission_submission VALUES('earlier',2,'{}','old',1,'prior',1)");
+  db.run("INSERT INTO admission_task(application,version,state,submitted) VALUES('earlier',2,'queued',1)");
+  upgrade(20);
+  assert.ok(db.get("SELECT 1 FROM admission_cleared WHERE application='earlier' AND version=2"));
+  assert.equal(db.get("SELECT 1 FROM admission_cleared WHERE application='earlier' AND version=3"), undefined);
+  assert.equal(db.all('SELECT * FROM admission_order').length, 0);
+  assert.throws(() => db.run("INSERT INTO admission_legacy VALUES('later',1)"), /Sealed/);
+  assert.equal(db.all('SELECT * FROM monitor_request').length, 0);
   for (const validate of [validateCommerce, validateBook, validateTerms, validateCosts]) validate(db.raw);
   assert.equal(db.get<{ totals: string }>('SELECT totals FROM finance_entry')?.totals, JSON.stringify(totals));
   assert.throws(() => db.run("INSERT INTO commercial_baseline VALUES('quote','new')"), /Closed baseline/);
@@ -1058,14 +1080,17 @@ test('quarantine and approval close open offers, expire reviews and fence an ear
     independent = join(dir, 'customer.sqlite');
   store.db.run('VACUUM INTO ?', [snapshot]);
   store.db.run('VACUUM INTO ?', [original]);
-  const helper = readFileSync('infra/release/recover.py', 'utf8').split('private = os.stat(".")')[0]!;
+  const helper = fileURLToPath(new URL('../infra/release/recover.py', import.meta.url));
   execFileSync(
     'python3',
     [
       '-I',
       '-c',
-      helper +
-        `
+      `
+import runpy, sys, hashlib, sqlite3
+from pathlib import Path
+from contextlib import closing
+globals().update(runpy.run_path(sys.argv[2]))
 with closing(sqlite3.connect(sys.argv[1])) as db:
     db.execute("PRAGMA foreign_keys=ON")
     with db:
@@ -1077,6 +1102,7 @@ with closing(sqlite3.connect(sys.argv[1])) as db:
     validate(db)
 `,
       snapshot,
+      helper,
     ],
     { stdio: 'pipe' }
   );

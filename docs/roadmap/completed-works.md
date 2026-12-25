@@ -2,11 +2,30 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 23 December 2026.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 25 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+
+## Application checkout and workforce navigation · 25 December 2026, Istanbul
+
+**Local development only.** [Checkout v1](../reference/contracts.md#application-checkout-v1) adds first-month coupons and scoped manual transfer approval before technical review. [Eleven workforce destinations and verification](../reviews/portal-experience.md#application-checkout-and-workforce-menus) · [v20 rehearsal](../runbooks/cx33-production.md#application-checkout-rehearsal). No hosted opening or bank transaction.
+
+## Service monitoring and portals · 25 December 2026, Istanbul
+
+[Local monitoring](../evidence/service-monitoring.md), the [website, applications, team and platform workspaces](../reviews/portal-experience.md) and [review corrections](../evidence/pr-8-remediation.md) are on development. This changes neither the merged task count nor the external acceptance register.
+
+## Phase 06 · 24 December 2026, Istanbul
+
+**Local preparation on development.** From `fdedd86`, [ADR-20](../decisions/20-shared-cx33-preparation.md) and [two deliveries with four independent reviews](../evidence/phase06-preparation.md#scope-and-reviews) prepared the clean held profile through `9bf38fd` and independent publication, recovery, load and evidence tools through `adc4c42`. [F06-01 through F06-11](../evidence/phase06-preparation.md#remaining-decisions) retain their specific hosted or owner outcomes. No deployment, customer onboarding, provider or paid operation occurred.
 
 ## Phase 05 · 23 December 2026
 
-**Complete locally on development · F05-01 through F05-05.** [ADR-19](../decisions/19-zero-charge-agreements.md) and the [owner decision](../reviews/owner.md#phase-05-without-payment) exclude checkout, collection and payment providers. [Evidence and review record](../evidence/phase05-commerce.md) covers the versioned catalog and sponsored access (`3e619e8` → `1847e8c` → `a2fd742`) and synthetic reconciliation, finance views and cost recovery (`15e768f` → `9da6c7a` → `d831d26`). Initial packaged verification used `e0a9f34`. [PR 7 follow-up](../evidence/pr-7-remediation.md) records the later integrity and recovery checks. No real grant, deployment or email delivery occurred. F06-01 was the next engineering item at handoff.
+**Complete and merged · F05-01 through F05-05.** [PR 7](../evidence/phase05-commerce.md#merge-and-verification) merged `c815ffb` into Master at `f2869b2`. [ADR-19](../decisions/19-zero-charge-agreements.md) and the [owner decision](../reviews/owner.md#phase-05-without-payment) exclude checkout, collection and payment providers.
+
+| Tasks | Verified outcome | Implementation and two review fixes |
+| --- | --- | --- |
+| F05-01–02 | Versioned offers, separate funding per platform and private coupons for free Scale access | `3e619e8` → `1847e8c` → `a2fd742` |
+| F05-03–05 | Synthetic reconciliation, scoped customer and finance views, usage, cost and recovery | `15e768f` → `9da6c7a` → `d831d26` |
+
+[Initial verification](../evidence/phase05-commerce.md#verification-and-limits) used `e0a9f34`. [PR corrections](../evidence/pr-7-remediation.md) covered v18 recovery, financial history and website compatibility. The review thread closed and all 752 tests passed. No real grant, deployment or email delivery occurred. [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) was next at handoff.
 
 ## Phase 04 · 23 December 2026
 

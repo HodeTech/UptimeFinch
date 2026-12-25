@@ -1,10 +1,12 @@
 import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
+import { paymentSchema } from './admissions/payment-schema.ts';
 import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
 import { commercialSchema } from './commerce/schema.ts';
 import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
+import { monitoringRequestSchema } from './monitoring/request-schema.ts';
 import { migrationSchema } from './migration/schema.ts';
 import { withdrawBinding } from './restricted/storage.ts';
 import { restrictedSchema } from './restricted/schema.ts';
@@ -63,6 +65,7 @@ export const duties = [
   'custody',
   'terms',
   'finance',
+  'admin',
   'revokePromotions',
 ] as const;
 export type Duty = (typeof duties)[number];
@@ -94,12 +97,18 @@ export function reviewDomains(store: Store, email: string) {
   const person = store.person(email);
   return person?.roles.includes('review') ? (person.reviewDomains ?? []) : [];
 }
-export function productionSettings(settings: Settings & { mailKey: string }) {
+export function productionSettings(settings: Settings & { mailKey?: string }) {
+  const shared = settings.profile === 'shared-cx33';
+  if (import.meta.packagedPortal) check(shared === !!import.meta.sharedCX33);
+  if (settings.profile !== undefined) {
+    check(shared && !process.env.UF_DISPOSABLE && settings.operations === true);
+    check(Object.keys(settings).every((k) => ['profile', 'secret', 'staff', 'from', 'operations'].includes(k)));
+  }
   if (settings.enterprise !== undefined) {
     check(settings.operations === true);
     validateEnterprise(settings.enterprise);
   }
-  if (settings.operations !== undefined || settings.accounts !== undefined)
+  if (!shared && (settings.operations !== undefined || settings.accounts !== undefined))
     check(settings.operations === true && process.env.UF_DISPOSABLE === '1' && !settings.accounts);
   if (settings.retention !== undefined)
     check(
@@ -120,8 +129,15 @@ export function productionSettings(settings: Settings & { mailKey: string }) {
         )
     );
   const { staff, mailKey, from, subscribers: s } = settings;
-  if (settings.monitoring !== undefined)
-    check(process.env.UF_DISPOSABLE === '1' && settings.monitoring && !settings.monitoring.observer);
+  if (settings.monitoring !== undefined) {
+    const m = settings.monitoring;
+    check(m && !m.observer && !shared);
+    if (m.mode === 'external') {
+      check(m.rotateGrants === undefined || m.rotateGrants === true);
+      check(!m.regions && !m.diagnostics && !process.env.UF_DISPOSABLE);
+      check(Object.keys(m).every((k) => ['mode', 'targets', 'grants', 'bulletinHosts', 'publicDays', 'rotateGrants'].includes(k)));
+    } else check(process.env.UF_DISPOSABLE === '1' && m.mode === undefined && m.rotateGrants === undefined);
+  }
   if (s !== undefined) {
     check(
       process.env.UF_DISPOSABLE === '1' &&
@@ -146,7 +162,8 @@ export function productionSettings(settings: Settings & { mailKey: string }) {
     );
   }
   check(
-    typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey) && from.endsWith('@uptimefinch.com')
+    (shared || (typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey))) &&
+      from.endsWith('@uptimefinch.com')
   );
   check(
     staff.every((s) => /^[a-z0-9_-]{3,64}$/u.test(s.identity ?? '') && /^[a-f0-9]{64}$/u.test(s.certificate ?? '')) &&
@@ -160,6 +177,8 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
+  profile?: 'shared-cx33';
+  transfer?: { beneficiary: string; bank: string; iban: string; swift: string };
   operations?: boolean;
   accounts?: AccountSettings;
   enterprise?: Enterprise[];
@@ -180,6 +199,7 @@ export interface Actor {
   assuredAt?: number;
   scope?: string;
   monitored?: boolean;
+  investigations?: boolean;
   id: string;
   email: string;
   portal: Surface;
@@ -273,6 +293,8 @@ export const migrationsForRelease = [
   { version: 16, name: 'commercial-statements', sql: financeSchema },
   { version: 17, name: 'commercial-followup', sql: followupSchema },
   { version: 18, name: 'commercial-integrity', sql: integritySchema },
+  { version: 19, name: 'monitoring-requests', sql: monitoringRequestSchema },
+  { version: 20, name: 'application-checkout', sql: paymentSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -319,6 +341,11 @@ export class Store {
     migrations: Migration[] = []
   ) {
     check(/^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
+    if (config.transfer) {
+      const { beneficiary, bank, iban, swift } = config.transfer;
+      check(config.operations && clean(beneficiary, 120) && clean(bank, 120));
+      check(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u.test(iban) && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/u.test(swift));
+    }
     const staff = config.staff;
     check(
       staff.length > 0 &&
@@ -366,7 +393,7 @@ export class Store {
       );
     for (const role of ['sales', 'integrations', 'support'] as const) check(staff.some((s) => s.roles.includes(role)));
     validateInvitations(config.customers ?? [], staff);
-    const stamp = this.hash('store', 'release');
+    const stamp = this.hash('store', config.profile ?? 'release');
     const expected = [...migrationsForRelease, ...migrations];
     this.db = new Database(
       file,
@@ -541,6 +568,21 @@ export class Store {
          OR (x.action='accept' AND x.actor=r.target))) LIMIT 200)`,
         [now - 90 * day]
       );
+      // Accepted requests are durable authority for grants, removals and ownership.
+      // Other requests may be pruned only after the last replay receipt expires.
+      const stale = db.all<{ id: string }>(
+        `SELECT id FROM team_request WHERE expires<=? AND state<>'accepted'
+          AND id NOT IN (SELECT request FROM team_receipt)
+          AND id NOT IN (SELECT request FROM team_grant)
+          AND id NOT IN (SELECT request FROM team_transfer)
+          LIMIT 200`,
+        [now - 90 * day]
+      );
+      if (stale.length) {
+        const ids = JSON.stringify(stale.map((row) => row.id));
+        db.run('DELETE FROM team_vote WHERE request IN (SELECT value FROM json_each(?))', [ids]);
+        db.run('DELETE FROM team_request WHERE id IN (SELECT value FROM json_each(?))', [ids]);
+      }
     });
   }
   cleanup() {
@@ -558,6 +600,10 @@ export class Store {
     this.db.run('DELETE FROM locale_receipt WHERE at<?', [this.now - 90 * day]);
     this.db.run(
       'DELETE FROM promotion_hold WHERE rowid IN (SELECT rowid FROM promotion_hold WHERE expires<=? LIMIT 200)',
+      [this.now]
+    );
+    this.db.run(
+      'DELETE FROM admission_discount WHERE rowid IN (SELECT rowid FROM admission_discount WHERE expires<=? LIMIT 200)',
       [this.now]
     );
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
@@ -598,7 +644,11 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
     assuredAt: session?.issued ?? actor.issued,
     plan: contract?.plan ?? actor.plan,
     scope,
-    monitored: !!store.config.monitoring && (portal === 'management' || !!person?.monitorDomains?.length),
+    monitored:
+      portal === 'management'
+        ? !!scope || !!(session && store.db.get('SELECT 1 FROM platforms WHERE owner=? LIMIT 1', [actor.id]))
+        : !!person?.monitorDomains?.length,
+    investigations: !!store.config.monitoring && !!person?.monitorDomains?.length,
     roles: person?.roles ?? [],
   };
 }
@@ -735,6 +785,8 @@ const portalPages = {
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
   const alternate = t(c)('tr', 'en');
+  const managed = c.get('managedPage');
+  if (managed && c.req.path === '/manage') return '/page?id=' + encodeURIComponent(managed) + '&lang=' + alternate;
   if (c.req.path.startsWith('/account/')) return '/account?lang=' + alternate;
   if (c.req.method !== 'GET') {
     const target = ['/access', '/verify'].includes(c.req.path)
@@ -771,13 +823,31 @@ export function page(
   const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
   const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
   const editing = c.req.path === '/setup' && (c.req.query('id') || c.get('editingPage'));
-  const current = editing || ['/page', '/manage', '/redeem'].includes(c.req.path) ? 'workspace' : c.req.path;
-  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path)) : '';
+  const current = editing || ['/page', '/manage', '/redeem', '/brand', '/updates', '/templates', '/languages'].includes(c.req.path) ? 'workspace' : c.req.path;
+  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path), translate('Menu', 'Menü')) : '';
   const locale =
-    localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
-  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css"></head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;
+    localeControl ??
+    `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
+  const managementStyle =
+    surface === 'admin' ||
+    [
+      '/portfolio',
+      '/billing',
+      '/support',
+      '/applications',
+      '/sources',
+      '/restricted',
+      '/migration',
+      '/account',
+    ].includes(c.req.path)
+      ? '<link rel="stylesheet" href="/ui/management.css">'
+      : '';
+  const teamStyle = c.req.path === '/team' ? '<link rel="stylesheet" href="/ui/team.css">' : '';
+  const applicationStyle = ['/applications','/applications/workspace','/opening'].includes(c.req.path)
+    ? '<link rel="stylesheet" href="/ui/application.css">' : '';
+  const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css">${applicationStyle}${teamStyle}${managementStyle}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
-  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
+  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${c.get('heldProfile') || import.meta.sharedCX33 ? translate('Privacy', 'Gizlilik') : translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
   const mainContent = `<main id="main" tabindex="-1">${contentHtml}</main>`;
   return head + (nav ? `<div class="desk">${nav}${mainContent}</div>` : mainContent) + policy + '</body></html>';
@@ -860,7 +930,7 @@ export function protect(app: Hono, surface: Surface, federation = false) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
-    if (code === 429 && c.req.path === '/billing') c.header('Retry-After', '900');
+    if (code === 429 && ['/billing', '/billing/statement'].includes(c.req.path)) c.header('Retry-After', '900');
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {

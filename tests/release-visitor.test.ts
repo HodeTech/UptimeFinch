@@ -111,6 +111,7 @@ test('The independent reader carries the approved brand, locale and stable links
         'alt="A &amp; B"',
         'src="/brand/' + logo + '/small"',
         'href="#main"',
+        'href="https://uptimefinch.com/' + (lang === 'tr' ? 'iletisim.html' : 'contact.html') + '" rel="help noreferrer"',
         '?binding=1&amp;lang=' + lang,
         '/history?lang=' + lang + '&amp;report=' + report,
         lang + ' · 123',
@@ -118,6 +119,7 @@ test('The independent reader carries the approved brand, locale and stable links
         assert.ok(body.includes(expected), expected);
       assert.doesNotMatch(body, /Original|<script|<span>UptimeFinch<\/span>/u);
       if (route.startsWith('/?')) {
+        assert.ok(body.includes('href="#main" aria-current="page"'));
         assert.ok(body.includes('Retail &amp; sales'));
         assert.ok(body.includes('/history?lang=' + lang + '&amp;service=' + key + '&amp;view=reports'));
       }

@@ -1,0 +1,33 @@
+[Unit]
+Description=UptimeFinch pending observation retries
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+User=uf-check
+Group=uf-check
+ExecStart=/usr/bin/node /opt/uf-check/monitor.mjs retry /etc/uf-check/jobs.json
+TimeoutStartSec=35s
+StateDirectory=uf-check
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+ProtectClock=yes
+RestrictNamespaces=yes
+Slice=system.slice
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+TasksMax=32
+MemoryMax=128M

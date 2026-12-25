@@ -203,26 +203,38 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
         .map((page) => {
           const link = `/staff/pages/${escapeHtml(id)}/${escapeHtml(page.id)}`;
           const canConfigure = grants.some((grant) => ['org_admin', 'product_operator'].includes(grant.role) && covers(grant, pageScope(info, page.id)));
-          return `<li><a href="${link}">${escapeHtml(copy(page.title_en, page.title_tr))}</a><span class="muted"> · ${escapeHtml(info.name)}</span>
-            ${canConfigure ? `<a class="muted" href="${link}/setup${suffix}">${copy('Integration setup', 'Entegrasyon kurulumu')}</a>
-            · <a class="muted" href="${link}/presentation${suffix}">${copy('Page appearance', 'Sayfa görünümü')}</a>` : ''}
-            ${grants.some(grant => grant.role === 'org_admin' && covers(grant, pageScope(info, page.id))) ?
-              `· <a class="muted" href="${link}/transfer${suffix}">${copy('Public data transfer', 'Herkese açık veri aktarımı')}</a>` : ''}</li>`;
+          return `<li><a href="${link}${suffix}">${escapeHtml(copy(page.title_en, page.title_tr))}${copy('', ' (İngilizce)')}</a><span class="muted"> · ${escapeHtml(info.name)}</span>
+            ${
+              canConfigure
+                ? `<a class="muted" href="${link}/setup${suffix}">${copy('Integration setup', 'Entegrasyon kurulumu')}</a>
+            · <a class="muted" href="${link}/presentation${suffix}">${copy('Page appearance', 'Sayfa görünümü')}</a>`
+                : ''
+            }
+            ${
+              grants.some((grant) => grant.role === 'org_admin' && covers(grant, pageScope(info, page.id)))
+                ? `· <a class="muted" href="${link}/transfer${suffix}">${copy('Public data transfer', 'Herkese açık veri aktarımı')}</a>`
+                : ''
+            }</li>`;
         });
     });
     const settings = grants.some((grant) => grant.role === 'org_admin')
-      ? `<a class="button secondary" href="/staff/authority">${copy('Staff authority', 'Personel yetkileri')}</a>` : '';
+      ? `<a class="button secondary" href="/staff/authority${suffix}">${copy('Staff authority', 'Personel yetkileri (İngilizce)')}</a>`
+      : '';
     const planLinks = [...new Set(grants.filter(({ role, productId, envId, pageId }) => role === 'org_admin' && !productId && !envId && !pageId)
       .map(({ orgId }) => orgId))].map((orgId) => `<li><a href="/staff/organizations/${escapeHtml(orgId)}/plan${suffix}">${escapeHtml(orgId)} · ${copy('Plan and usage', 'Paket ve kullanım')}</a></li>`);
     const retirementLinks = stores.listActiveEnvironmentIds().flatMap((envId) => {
       const info = stores.getActiveEnvironmentInfo(envId);
       if (!info || info.isProduction || !grants.some((grant) => grant.role === 'org_admin' && covers(grant, { orgId: info.orgId }))) return [];
-      return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retire">${escapeHtml(info.name)} · ${escapeHtml(envId)}</a></li>`];
+      return [
+        `<li><a href="/staff/environments/${escapeHtml(envId)}/retire${suffix}">${escapeHtml(info.name)}${copy('', ' (İngilizce)')} · ${escapeHtml(envId)}</a></li>`,
+      ];
     });
     const retiredPrivacy = stores.registry.all<{ env_id: string }>('SELECT env_id FROM environment_retirements ORDER BY env_id').flatMap(({ env_id: envId }) => {
       const info = stores.getEnvironmentInfo(envId);
       if (!info || !grants.some((grant) => grant.role === 'privacy_reviewer' && covers(grant, { orgId: info.orgId, productId: info.productId, envId }))) return [];
-      return [`<li><a href="/staff/environments/${escapeHtml(envId)}/retired-privacy">${escapeHtml(info.name)} · ${escapeHtml(envId)}</a></li>`];
+      return [
+        `<li><a href="/staff/environments/${escapeHtml(envId)}/retired-privacy${suffix}">${escapeHtml(info.name)}${copy('', ' (İngilizce)')} · ${escapeHtml(envId)}</a></li>`,
+      ];
     });
     const verify = !settings && grants.some((grant) => grant.role === 'privacy_reviewer' || grant.role === 'product_operator') ? `<section class="card"><h2>${copy('Fresh verification', 'Kimliği yeniden doğrula')}</h2>
       <form method="post" action="/staff/reverify">${hidden('csrf', session.csrf)}${hidden('return', 'workspace')}
@@ -503,8 +515,32 @@ export function createStaffApp(stores: StoreManager, access: StaffAccess, editor
       ${mayDraft ? '<a href="#prepare-update">Prepare an update</a><a href="#editorial-timeline">Editorial timeline</a>' : ''}
       ${caseList ? '<a href="#open-cases">Open cases</a>' : ''}${verification ? '<a href="#recovery-evidence">Recovery evidence</a>' : ''}
       ${operations ? '<a href="#operations">Operations and privacy</a>' : ''}</nav>`;
-    return c.html(staffHtml(page.title_en, context + warning + receiptMessage + navigation + summary + restorePanel + caseList + comparison + form + verification + records +
-      (operations ? `<section class="section-gap" id="operations"><h2>Operations and privacy</h2>${operations}</section>` : ''), session), conflict ? 412 : message ? 422 : 200);
+    const translated = c.req.query('lang') === 'tr';
+    const back = translated
+      ? '<p lang="tr"><a href="/staff?lang=tr">Durum sayfalarına dön</a> · Bu çalışma alanı İngilizcedir.</p>'
+      : '';
+    return c.html(
+      staffHtml(
+        translated ? page.title_tr : page.title_en,
+        back +
+          context +
+          warning +
+          receiptMessage +
+          navigation +
+          summary +
+          restorePanel +
+          caseList +
+          comparison +
+          form +
+          verification +
+          records +
+          (operations
+            ? `<section class="section-gap" id="operations"><h2>Operations and privacy</h2>${operations}</section>`
+            : ''),
+        session
+      ),
+      conflict ? 412 : message ? 422 : 200
+    );
   }
 
   app.get('/staff/pages/:env/:page', (c) => {
