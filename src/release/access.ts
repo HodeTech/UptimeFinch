@@ -69,6 +69,8 @@ export function chooser(c: Context) {
       [p.pages, tr('Status pages', 'Durum sayfası')],
       [p.staff, tr('Team seats', 'Ekip üyesi')],
       [p.components, tr('Services per page', 'Sayfa başına hizmet')],
+      [p.checks, tr('HTTP/HTTPS targets', 'HTTP/HTTPS hedefi')],
+      [p.series, tr('Traffic series', 'Trafik serisi')],
     ];
     return `<details class="offer" name="plan" ${key === expanded ? 'open' : ''}>
       <summary><span>${p.name}<small>${audiences[key]}</small></span>
@@ -83,8 +85,8 @@ export function chooser(c: Context) {
         'Yeni ürünler aynı paketi kullanır. Kuruluşun tüm alan adları için üye ve sayfa sınırları ortaktır.'
       )
     : tr(
-        'Capacity is per platform domain. All plans include manual updates and five languages.',
-        'Paket sınırları platform alan adı başına uygulanır. Her pakette beş dilde duyuru yayımlayabilirsiniz.'
+        'Capacity is per platform domain. All plans support automatic monitoring and updates in five languages.',
+        'Paket sınırları platform alan adı başına uygulanır. Her pakette otomatik izleme ve beş dilde yayın desteği vardır.'
       );
   return `<p class="lead">${capacity}</p>
   <div class="plan-picker"><div class="offers">${options.join('')}</div>

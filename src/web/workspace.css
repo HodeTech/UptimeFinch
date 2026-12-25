@@ -44,7 +44,7 @@
 .live .offer[open] summary::after {transform:rotate(225deg)}
 .live .offer>div {padding:0 1.6rem 1.5rem}
 .offer-actions {display:flex;align-items:center;gap:.95rem 1.35rem;flex-wrap:wrap;font-size:.9rem;font-weight:560}
-.offer dl {display:grid;grid-template-columns:repeat(3,1fr);gap:.65rem;margin:0 0 1.3rem;border-top:var(--rule);padding-top:1.15rem}
+.offer dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));gap:.65rem;margin:0 0 1.3rem;border-top:var(--rule);padding-top:1.15rem}
 .offer dl div {display:flex;flex-direction:column-reverse;justify-content:flex-end}
 .offer dd {margin:0;font-size:1.45rem;font-weight:600;line-height:1.25;color:var(--primary)}
 .offer dt {font-size:.87rem;color:var(--muted)}
@@ -104,7 +104,24 @@
 /* Workspace and reading surfaces */
 .live .welcome {margin:1.75rem auto;padding:clamp(1.3rem,2.6vw,2.3rem);background:linear-gradient(90deg,#fcefdc 6%,#fcefdccc 42%,transparent 70%),#fcefdc url(return.webp) 71% center/cover;box-shadow:var(--lift)}
 .welcome>div {max-width:54%}
-.live .returning {min-height:14rem;display:grid;align-items:center}
+.live .overview-tools,.live .platform-links,.live .source-tools,.live .source-tools>div {display:flex;align-items:center;gap:.25rem 1.15rem;flex-wrap:wrap}
+.live .overview-tools,.live .source-tools {justify-content:space-between;margin:0 0 1.25rem}
+.live .overview-tools h2,.live .overview-tools .row {margin:0}
+.live .overview-tools h2 {font:500 1rem/1.5 "DM Sans",sans-serif;color:var(--muted)}
+.live .platform-links a,.live .source-tools a,.live .overview-tools a {display:inline-flex;align-items:center;min-height:2.75rem;font-weight:600;font-size:.94rem}
+.live .platform-links {max-width:100%}
+.live .platform-links a {background:var(--mist);border-radius:.65rem;padding:.6rem .95rem;text-decoration:none}
+.live .platform-links a:hover {text-decoration:underline}
+.live .source-tools {padding-bottom:.7rem;border-bottom:var(--rule)}
+.live .source-tools strong {font-size:1.08rem;overflow-wrap:anywhere}
+.live .application-ref {display:block;margin:.35rem 0 1rem;overflow-wrap:anywhere}
+.live .application-ref code {font-size:.9em}
+.live :is(.application-ref,p)>code {user-select:all}
+.live .plan-limits {padding:.7rem 1rem;background:var(--wash);border-left:2px solid var(--primary);line-height:1.6;font-size:.92rem}
+.live .plan-limits span {display:block}
+.live form:has(select[name=plan] option[value=launch]:checked) .plan-limits span:not([data-plan=launch]),
+.live form:has(select[name=plan] option[value=team]:checked) .plan-limits span:not([data-plan=team]),
+.live form:has(select[name=plan] option[value=scale]:checked) .plan-limits span:not([data-plan=scale]) {display:none}
 .live .welcome h2 {margin:.7rem 0}
 .live .welcome p {color:#2c4841}
 .live .welcome .row {margin:1.5rem 0 0;gap:1.25rem}
@@ -363,7 +380,15 @@
 .live .measure-values:has(> :nth-child(8)) div {flex-basis:21%}
 .live .measure-values dt {font-size:.88rem;color:var(--muted)}
 .live .measure-values dd {margin:.3rem 0 0;font-size:1.22rem;font-weight:640;letter-spacing:-.025em}
-.live .measure-card summary {padding-block:.65rem}
+.live .measure-card summary {padding-block:.75rem;min-height:2.75rem}
+.live .connection .connection-status {display:inline-block;font-size:.875rem;font-weight:580;background:var(--wash);border-radius:.5rem;padding:.3rem .65rem;color:var(--muted)}
+.live .connection-status[data-state=receiving] {background:var(--mist);color:var(--primary)}
+.live .connection-status:not([data-state=manual],[data-state=receiving]) {color:#714517;background:#fff4de}
+.live .connection:target {border-color:var(--primary)}
+.live .connection>details {border-top:var(--rule);margin-top:.9rem}
+.live .connection>details:last-child {margin-bottom:-.6rem}
+.live .monitor-note {max-width:66ch;color:var(--muted)}
+.live :is(.connection,#connections,#diagnostics) {scroll-margin-top:1.3rem}
 @media(max-width:38rem) {
  .live .measure-values div,.live .measure-values:has(> :nth-child(8)) div {flex-basis:44%;min-width:min(100%,7rem);padding:.7rem}
  .live .measure-range {gap:.2rem}

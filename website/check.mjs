@@ -47,14 +47,21 @@ test('Proposed monthly catalog and trial match the reviewed capacities', () => {
   ]);
 });
 
-test('Preview pages identify monitoring and subscriber email as planned', () => {
+test('Monitoring help covers verification, telemetry and visibility without promising live delivery', () => {
   for (const page of ['index', 'faq', 'tr', 'sss']) {
-    assert.match(read(page), /Automatic monitoring is planned|Otomatik izleme planlanıyor/u);
-    assert.match(read(page), /Subscriber email is planned|Abone e-postaları planlanıyor/u);
+    assert.match(read(page), /[Aa]utomatic monitoring|[Oo]tomatik izleme/u);
+    assert.match(read(page), /Subscriber email is paused|Abone e-postaları kapalı/u);
   }
-  assert.match(read('pricing'), /Automatic monitoring and subscriber email are planned/u);
-  assert.match(read('fiyatlar'), /Otomatik izleme ve abone e-postaları planlanıyor/u);
+  for (const page of ['faq','sss']) assertMonitoring(read(page));
 });
+
+function assertMonitoring(page) {
+  for (const key of ['monitoring','checks','traffic','outage','uptime','connection','visibility']) {
+    assert.ok(page.includes(`id="q-${key}"`), key);
+  }
+  assert.match(page,/id="q-checks"[^]*?TLS[^]*?14 (days|gün)/u);
+  assert.match(page,/JSON/u);
+}
 
 test('Every plan has matching draft and capacity options in both languages', () => {
   for (const [prices, contact] of [['pricing','contact'],['fiyatlar','iletisim']]) {
@@ -71,8 +78,11 @@ test('Every plan has matching draft and capacity options in both languages', () 
       assert.match(read(contact), /fieldset disabled/u);
       assert.ok(read(contact).includes(`<option value="${plan.id}">${plan.name}</option>`));
     }
+    const longer = prices === 'pricing' ? 'Up to 365 days' : '365 güne kadar';
+    assert.equal(html.split(longer).length - 1, 2);
+    assert.match(html, /approved retention policy|saklama onayı gerekir/u);
     const inputs = [...html.matchAll(/<input required type="number" name="(\w+)"[^>]*data-caps="([\d,]+)"/g)];
-    assert.equal(inputs.length, 8);
+    assert.deepEqual(inputs.map(m=>m[1]),['pages','seats','components','targets','series']);
     for (const [,key,limits] of inputs) {
       const values = limits.split(',').map(Number);
       assert.deepEqual(values, plans.map(plan => plan[key]));
@@ -90,7 +100,9 @@ test('One 15-day offer per platform across every plan and locale', () => {
     for (const file of [home, prices, faq, ...plans.map(p => setup + p.id)]) {
       const html = read(file);
       assert.match(html, duration);
-      assert.doesNotMatch(html, /14[- ](day|gün)/i);
+      // The certificate expiry warning has a separate 14-day window.
+      const offers = html.replace(/<details id="q-checks">[\s\S]*?<\/details>/u, '');
+      assert.doesNotMatch(offers, /14[- ](day|gün)/i);
       assert.match(html, /no automatic charge|otomatik ödeme alınmaz/i);
     }
     assert.equal(read(prices).match(/15 (days|gün)<\/td>/g)?.length, plans.length);
@@ -139,7 +151,9 @@ function checkReleasePage(name, file, lang) {
     assert.match(page, lang === 'tr' ? /müşteri ve platform için/iu : /per customer and platform/iu);
     assert.match(page, lang==='tr'? /Davetle katılım/u : /Invite-only access/u);
   }
-  assert.doesNotMatch(page,/\/signup|HTTP check|daily history|verified subscriptions|doğrulanmış abonelik|JSON feed|365 days|günlük hizmet geçmişi/iu);
+  assert.doesNotMatch(page,/\/signup|verified subscriptions|doğrulanmış abonelik/iu);
+  if (name === 'faq') assertMonitoring(page);
+  if (name === 'pricing') assert.match(page, /HTTP\/HTTPS/u);
   if (name === 'contact') {
     assert.match(page, /method="post" action="\/contact\?lang=/);
     assert.ok(page.includes('<option value="general" selected>'));
@@ -190,6 +204,22 @@ test('website offers match every application limit and quote policy', async () =
   }
 });
 
+test('The applications build offers signup, accurate plan limits and connection help in both languages', () => {
+  buildSite('--release', '--applications');
+  const root = new URL('../artifacts/applications-site/', import.meta.url);
+  for (const [faq, pricing] of [['faq','pricing'], ['sss','fiyatlar']]) {
+    const guide = readFileSync(new URL(faq+'.html',root),'utf8');
+    assertMonitoring(guide);
+    assert.doesNotMatch(guide,/Invite-only access|Davetle katılım|fictional test account|örnek hesap/u);
+    const html = readFileSync(new URL(pricing+'.html',root),'utf8');
+    for (const plan of plans) {
+      assert.ok(html.includes('/signup?plan='+plan.id));
+      assert.ok(html.includes(plan.targets+' HTTP/HTTPS'));
+      assert.ok(html.includes(plan.series+(faq==='faq'?' traffic series':' trafik serisi')));
+    }
+  }
+});
+
 test('Shared maintenance offers no simulated data, collection, or ordering in either language', () => {
   buildSite('--release', '--shared');
   const root = new URL('../artifacts/shared-site/', import.meta.url);
@@ -198,6 +228,10 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
     const page = new URL(file + '.html', root);
     const html = readFileSync(page,'utf8');
     assert.match(html, /noindex/);
+    assert.match(html, /href="(?:tr.html|index.html)?#monitoring"/u);
+    if (file==='faq' || file==='sss') assertMonitoring(html);
+    if (['index','tr','pricing','fiyatlar','faq','sss'].includes(file))
+      assert.match(html, /Live checks and new applications are paused|Canlı kontroller ve yeni başvurular şu anda kapalı/u);
     assert.doesNotMatch(html, /10:40 UTC|Invite-only access|Davetle katılım|#demo|data-kind=|\/signup|<form|\.example\.|mailto:|preview\.js/i);
     for (const [,path] of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
       const target = new URL(path, page);

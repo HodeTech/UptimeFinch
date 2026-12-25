@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
+import { date } from '../setup.ts';
 import { totpStep } from '../../lib/crypto.ts';
 import { escapeHtml } from '../../web/html.ts';
 import {
@@ -118,7 +119,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               ? '<p role="alert">' +
                 tr('Factors replaced', 'Doğrulayıcılar değiştirildi') +
                 ' · ' +
-                new Date(latest.at).toISOString() +
+                date(latest.at) +
                 '</p>'
               : '') +
             '<p>' +
@@ -135,7 +136,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
             '<p>' +
             tr('Last verification', 'Son doğrulama') +
             ' · ' +
-            new Date(active.issued).toISOString() +
+            date(active.issued) +
             '</p>' +
             verify +
             form(

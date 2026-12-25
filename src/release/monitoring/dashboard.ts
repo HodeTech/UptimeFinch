@@ -132,8 +132,7 @@ export function dashboard(
   const days = [1, 7, 30, 90].find((n) => String(n) === c.req.query('days')) ?? 7;
   const start = Math.floor(now / day) * day - (days - 1) * day;
   const data = dailyHistory(store, page, binding, start, days);
-  if (!data.length && !active.length)
-    return `<p class="empty-panel">${tr('No measurements yet. History starts when an approved source becomes active.', 'Henüz ölçüm yok. Onaylı bir kaynak etkinleştiğinde hizmet geçmişi oluşmaya başlar.')}</p>`;
+  if (!data.length && !active.length) return '';
   const live = liveDisplay(store, page, binding);
   const evaluated = evaluateSnapshot({ generatedAt: now, now, watermarkAt: live.watermark, evidence: live.items });
   const deadlines = dependencyDeadlines(active, live.items);

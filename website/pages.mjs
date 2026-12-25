@@ -1,8 +1,6 @@
 import { icon } from './icons.mjs';
 import { plans } from './offers.mjs';
 
-
-
 export function intro(title, text, extra = '') {
   return `<div class="page-intro">
     <div class="wrap"><h1>${title}</h1><p>${text}</p>${extra}</div>
@@ -25,11 +23,11 @@ export function why(t, urls, benefits) {
     [ 'globe', t('Reach people during a sign-in failure', 'Giriş sorunu yaşayanlara ulaşın'),
       t('A public status page runs separately from your app. A customer locked out of their account can still read your last published update.', 'Durum sayfası uygulamanızdan bağımsız çalışır. Hesabına giriş yapamayan bir müşteri de son duyurunuzu okuyabilir.') ],
     [ 'pulse', t('Separate an outage from a gap in data', 'Ölçüm eksikliği ile kesintiyi ayırın'),
-      t('In this example, the page shows “Unknown” when measurements stop. The gap remains visible after checks resume. Automatic monitoring is planned.', 'Bu örnekte ölçüm kesildiğinde sayfa “Bilinmiyor” durumunu gösterir. Ölçümler yeniden başladığında da eksik dönem geçmişte görünür. Otomatik izleme planlanıyor.') ],
+      t('Automatic monitoring keeps unknown time separate from downtime. A missing measurement stays visible in history when checks resume.', 'Otomatik izleme, ölçülemeyen süreleri kesintiden ayrı gösterir. Kontroller yeniden başladığında da eksik dönem geçmişte görünür.') ],
     [ 'feather', t('Give support and engineering the same answer', 'Destek ve mühendislik aynı bilgiyi paylaşsın'),
       t('Your team can review a draft before publishing. Put customer impact, a workaround and the next check-in time together in English and Turkish.', 'Ekibiniz duyuruyu yayımlamadan önce inceleyebilir. Sorunun etkisini, geçici çözümü ve bir sonraki duyurunun saatini Türkçe ve İngilizce paylaşın.') ],
-    [ 'bell', t('Keep updates relevant', 'Yalnızca ilgili kişilere haber verin'),
-      t('We plan to let subscribers choose a language and follow specific services. A developer could then receive API updates alone.', 'Abonelerin dil ve hizmet seçebilmesini planlıyoruz. Örneğin bir geliştirici yalnızca API bildirimlerini alabilecek.') ],
+    [ 'history', t('Explore service history', 'Geçmişi ayrıntılarıyla inceleyin'),
+      t('Filter the archive by date and service. Review maintenance and incident reports alongside daily service history.', 'Arşivi tarihe ve hizmete göre filtreleyin. Bakım ve olay duyurularını günlük hizmet geçmişiyle birlikte inceleyin.') ],
   ];
   const stories = [
     [ 'SaaS', t('Can I open yesterday’s files?', 'Dünkü dosyaları açabilir miyim?'),
@@ -44,7 +42,7 @@ export function why(t, urls, benefits) {
   ];
   return `<main id="main">
     ${intro(t('Why <em>UptimeFinch?</em>', 'Neden <em>UptimeFinch?</em>'),
-      t('When something breaks, customers want to know what they can still do. Explain the impact on each service and when to expect the next update.', 'Bir aksaklıkta müşterileriniz hangi işlemlere devam edebileceklerini bilmek ister. Etkilenen hizmetleri ve sonraki duyurunun zamanını net biçimde belirtin.'))}
+      t('Track each service from the first sign of trouble through recovery. Show customers what they can still do.', 'İlk aksaklıktan iyileşmeye kadar her hizmeti ayrı izleyin. Müşterileriniz hangi işlemlere devam edebileceklerini bilsin.'))}
     ${urls.release ? '' : `<section class="wrap stories inset">
       <div class="story-choices">
         <p class="overline">${t('Sample incidents','Örnek olaylar')}</p>
@@ -66,6 +64,17 @@ export function why(t, urls, benefits) {
         <a class="button" href="${urls.home}${urls.release ? '#publishing' : '#demo'}">${urls.release ? t('How it works','Nasıl çalışır?') : icon('play') + t('Explore demo','Demoyu dene')}</a>
       </div>
       <div>${(benefits ?? reasons).map(([symbol, title, body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
+    </section>
+    <section class="wrap monitoring-methods" aria-labelledby="methods">
+      <div><p class="overline">${t('Automatic monitoring','Otomatik izleme')}</p>
+      <h2 id="methods">${t('Choose what to <em>measure.</em>', 'Neyi <em>izlemeli?</em>')}</h2>
+      <p>${t('Choose one method for each service. You can change it later.', 'Her hizmet için bir yöntem seçin. Seçiminizi daha sonra değiştirebilirsiniz.')}</p></div>
+      <div class="steps">${[
+        [t('Can customers reach the service?', 'Hizmete erişilebiliyor mu?'),t('Choose an HTTP or HTTPS check. Two regions test the expected response every minute. HTTPS also verifies the TLS certificate.','HTTP veya HTTPS kontrolünü seçin. İki bölge her dakika beklenen yanıtı denetler. HTTPS ile sertifika da doğrulanır.')],
+        [t('Are real requests succeeding?', 'Gerçek istekler başarılı mı?'),t('Connect a traffic series. Your product sends success and error totals for each minute, without individual customer records.', 'Bir trafik serisi bağlayın. Ürününüz her dakika başarı ve hata sayılarını toplu olarak gönderir. Müşteri kayıtları gerekmez.')],
+        [t('Does the team confirm every update?', 'Durumu ekibiniz mi belirliyor?'),t('Start with manual updates. Add a connection later when the endpoint or exporter is ready.', 'Elle güncellemeyle başlayın. Hizmet adresi veya veri aktarımı hazır olduğunda bağlantı ekleyin.')],
+      ].map(([q,a],i)=>`<details ${i?'':'open'}><summary>${q}${icon('plus')}</summary><p>${a}</p></details>`).join('')}
+      <a class="more" href="${urls.faq}#q-monitoring">${t('Setup and approval','Kurulum ve onay')}</a></div>
     </section>
     ${closing(t, urls)}
   </main>`;
@@ -96,10 +105,10 @@ export function contactPage(t, urls) {
     <div class="wrap correspondence inset">
       <section class="mailbox">
         <h2>${t('Contact the team', 'Doğrudan iletişim')}</h2>
-        <p>${t('Choose a topic so your request reaches the right team. We will reply to the address you provide.', 'Talebinizin doğru ekibe ulaşması için konuyu seçin. Yanıtımızı yazdığınız adrese göndereceğiz.')}</p>
+        <p>${t('Choose a topic so your request reaches the right team. For monitoring, choose Technical integration.', 'Talebinizin doğru ekibe ulaşması için konuyu seçin. İzleme için Teknik entegrasyon’u seçebilirsiniz.')}</p>
         <h3>${t('What helps us reply?', 'Neleri paylaşabilirsiniz?')}</h3>
-        <p>${t('A rough count of status pages, services and team members is enough to start. For migrations, mention your current provider.', 'Başlangıç için yaklaşık sayfa, hizmet ve ekip üyesi sayıları yeterli. Geçiş planlıyorsanız mevcut sağlayıcınızı da belirtebilirsiniz.')}</p>
-        <a class="more" href="${urls.faq}">${t('Browse common questions', 'Sık sorulan sorulara göz atın')}</a>
+        <p>${t('Share the number of pages, services and HTTP/HTTPS checks you need. Mention any traffic integration. Keep addresses for private checks, keys and logs out of this form.', 'Kaç sayfa, hizmet ve HTTP/HTTPS kontrolü gerektiğini belirtin. Gerçek trafik izlemek istiyorsanız ekleyin. Özel kontrol adreslerini, anahtarları ve günlükleri paylaşmayın.')}</p>
+        <a class="more" href="${urls.faq}#q-connection">${t('Troubleshoot monitoring', 'İzleme bağlantısını kontrol edin')}</a>
       </section>
       <form ${urls.release?`method="post" action="/contact?lang=${t('en','tr')}"`:''} class="letter" id="compose" aria-labelledby="letter-title">
         <h2 id="letter-title">${t('Send a message', 'Mesaj gönder')}</h2>
@@ -117,7 +126,7 @@ export function contactPage(t, urls) {
         <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
         </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
-      <section class="mailbox" id="privacy"><h2>${t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. Published service names and updates are public. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your pilot agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Yayımlanan hizmet adları ve duyurular herkese açıktır. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını pilot sözleşmeniz belirler.')}</p></section>
+      <section class="mailbox" id="privacy"><h2>${t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your pilot agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını pilot sözleşmeniz belirler.')}</p></section>
     </div>
   </main>`;
 }

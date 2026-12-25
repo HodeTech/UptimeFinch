@@ -66,8 +66,8 @@ function labels(c: Context) {
     pages: tr('Shared pages including reservations', 'Ayrılanlar dahil ortak sayfalar'),
     components: tr('Most services on one page', 'Bir sayfadaki en fazla hizmet'),
     staff: tr('Shared seats including reservations', 'Ayrılanlar dahil ortak koltuklar'),
-    checks: tr('Shared targets', 'Ortak hedefler'),
-    series: tr('Shared series', 'Ortak seriler'),
+    checks: tr('Shared HTTP/HTTPS targets', 'Ortak HTTP/HTTPS hedefleri'),
+    series: tr('Shared traffic series', 'Ortak trafik serileri'),
     subscribers: tr('Subscribers', 'Aboneler'),
     email: tr('Email capacity used or reserved', 'Kullanılan veya ayrılan e-posta kapasitesi'),
   };

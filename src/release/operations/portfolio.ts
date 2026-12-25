@@ -128,7 +128,12 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
     rows.length > 25
       ? link(c, address + filter + '&after=' + rows[24]!.until + '/' + rows[24]!.domain, tr('Next', 'Sonraki'))
       : '';
-  return controls + (content || '<p>' + tr('No matching platforms.', 'Eşleşen platform yok.') + '</p>') + next;
+  if (content) return controls + content + next;
+  const reset = filter !== 'all' || !!domain || Number(deadline) > 0;
+  const action = reset
+    ? link(c, address + 'all', tr('Show all platforms', 'Tüm platformları göster'))
+    : customer ? link(c, '/team', tr('Check team access', 'Ekip erişimini kontrol et')) : '';
+  return controls + '<div class="empty-panel">' + tr('No matching platforms.', 'Eşleşen platform yok.') + ' ' + action + '</div>';
 }
 
 function approvals(c: Context, store: Store, user: Actor, row: Term, zone: string, draft?: URLSearchParams) {

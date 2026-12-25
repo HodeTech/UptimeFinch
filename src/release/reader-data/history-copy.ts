@@ -216,11 +216,11 @@ const labels = {
     'Mediciones retrasadas'
   ),
   manual: text(
-    'No automated coverage',
-    'Otomatik izleme yok',
-    'Keine automatische Überwachung',
-    'Aucune surveillance automatique',
-    'Sin supervisión automática'
+    'Manual updates · No automated coverage',
+    'Durum, ekibin duyurularıyla güncellenir',
+    'Manuelle Statusmeldungen',
+    'Mises à jour manuelles',
+    'Actualizaciones manuales'
   ),
   sparse: text(
     'Insufficient traffic',

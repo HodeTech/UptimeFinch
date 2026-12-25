@@ -65,9 +65,9 @@ function stateName(c: Context, r: PageRecord) {
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
-  const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'>>(
-    "SELECT p.id,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
-    [user.id, user.id, Number(!!user.operations), user.id, user.id]
+  const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'> & { pending: number }>(
+    "SELECT p.id,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan,CASE WHEN p.owner=? AND p.state='active' THEN (SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=p.id AND q.owner=p.owner AND q.payload IS NOT NULL) ELSE 0 END pending FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
+    [user.id, user.id, user.id, Number(!!user.operations), user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
@@ -79,8 +79,8 @@ export function overview(c: Context, store: Store, user: Actor) {
         tr('Applications and invitations', 'Başvurular ve davetler') +
         '</h2><p>' +
         tr(
-          'Start or resume your application, or accept an invitation from your team.',
-          'Başlatmak veya devam etmek için başvurularınıza gidin ya da ekibinizin davetini kabul edin.'
+          'Choose a plan, add your services and select a monitoring method. You can resume a draft or join an existing team.',
+          'Paketinizi seçin, hizmetleri ekleyin ve izleme yöntemini belirleyin. Taslağınıza dönebilir veya mevcut bir ekibe katılabilirsiniz.'
         ) +
         '</p><div class="row">' +
         link(c, '/applications', tr('My applications', 'Başvurularım'), true) +
@@ -96,13 +96,16 @@ export function overview(c: Context, store: Store, user: Actor) {
       <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
   }
   return (
-    `<section class="welcome returning"><div><span class="eyebrow">${tr('Workspace', 'Çalışma alanı')}</span><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
-    <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div></section>` +
+    `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
+    <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div>` +
     rows
       .map(
         (r) => `<section class="record platform" data-state="${r.state}">
-    <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small>${r.owner === user.id && r.state === 'active' && r.until > store.now && authorized(store, r) ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme')) : ''}</div>
-    <span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span></section>`
+    <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
+    <div class="platform-links"><span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span>
+    ${r.owner === user.id && r.state === 'active' && r.verified <= store.now && r.until > store.now && authorized(store, r)
+      ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + (r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '') + ' →')
+      : ''}</div></section>`
       )
       .join('')
   );

@@ -686,6 +686,13 @@ test('An owner can request a connection before provisioning, receive a correctio
   }
   assert.equal((await owner.post('/sources', post)).status, 303);
   assert.equal((await owner.post('/sources', post)).status, 409);
+  const overview = async () => (await owner.get('/')).text();
+  const home = await overview();
+  assert.match(home, /Monitoring · 1 request/u);
+  assert.ok(!home.includes(post.url0));
+  const guide = await (await owner.get('/help?topic=monitoring')).text();
+  assert.match(guide, /Automatic monitoring and connections/u);
+  assert.match(guide, /href="\/sources\?lang=en"/u);
   const review = await read(reviewer);
   assert.ok(review.includes(post.url0));
   const back = { ...hidden(review, 'return-request', key), reason: 'predicate' };
@@ -701,6 +708,7 @@ test('An owner can request a connection before provisioning, receive a correctio
   assert.match(next, /api · Region B/u);
   assert.equal((await owner.post('/sources', { ...change, ...hidden(next, 'request', keys[1]!) })).status, 422);
   assert.equal((await owner.post('/sources', hidden(next, 'withdraw-request', key))).status, 303);
+  assert.doesNotMatch(await overview(), /Monitoring · 1 request/u);
   assert.equal((await owner.post('/sources', post)).status, 409);
   assert.equal(store.db.get('SELECT 1 FROM monitor_request WHERE payload IS NOT NULL'), undefined);
   assert.equal(store.db.get('SELECT 1 FROM source_draft'), undefined);

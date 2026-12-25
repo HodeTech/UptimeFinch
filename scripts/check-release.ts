@@ -247,7 +247,7 @@ try {
       }
       if (['contact.html', 'iletisim.html'].includes(file)) {
         const topics = page.locator('.support-topics details');
-        assert.equal(await topics.count(), 3);
+        assert.equal(await topics.count(), 4);
         assert.equal(await page.locator('form').count(), 0);
         for (const topic of await topics.all()) {
           await topic.locator('summary').press('Enter');
@@ -325,6 +325,17 @@ try {
       assert.equal(await page.locator('.demo, .scenarios').count(), 0);
       await layout();
       await page.emulateMedia({ forcedColors: 'none' });
+      await page.locator('#monitoring a[href$="#q-checks"]').click();
+      await page.locator('#q-checks[open] p').waitFor();
+      assert.match(await page.innerText('#q-checks p'), /TLS/u);
+      const alternate = await page.locator('.language a[href*="faq.html"]').first().getAttribute('href');
+      assert.ok(alternate?.endsWith('faq.html#q-checks'));
+      await page.goto(new URL(alternate!, page.url()).href);
+      await page.locator('#q-checks[open] p').waitFor();
+      await page.fill('.lookup input', 'TLS');
+      assert.ok(await page.locator('#q-traffic').isHidden());
+      await page.goto(origins.site + '/faq.html#q-traffic');
+      await page.locator('#q-traffic[open] p').waitFor();
     }
     if (file === 'fiyatlar') {
       await accessibility();
@@ -342,10 +353,20 @@ try {
         if (expected !== 'custom')
           assert.ok((await page.getAttribute('.suggestion .invited', 'href'))?.includes('plan=' + expected));
       }
+      await page.fill('#estimate [name=pages]', '1');
+      for (const [targets, series, plan] of [
+        ['0', '0', 'launch'], ['4', '0', 'team'], ['0', '16', 'scale'], ['26', '0', 'custom']
+      ] as const) {
+        await page.fill('#estimate [name=targets]', targets);
+        await page.fill('#estimate [name=series]', series);
+        assert.ok((await page.getAttribute('.suggestion a.button', 'href'))?.includes(plan));
+      }
+      await page.fill('#estimate [name=targets]', '3');
       await page.fill('#estimate [name=pages]', '4');
       const english = await page.locator('.language a[href*="pricing.html"]').first().getAttribute('href');
       await page.goto(new URL(english!, page.url()).href);
       assert.equal(await page.inputValue('#estimate [name=pages]'), '4');
+      assert.equal(await page.inputValue('#estimate [name=targets]'), '3');
       assert.match((await page.getAttribute('.suggestion .invited', 'href')) ?? '', /plan=scale/u);
       await page.click('#estimate .reset');
       await page.locator('.suggestion a.button[href*="launch"]').waitFor();

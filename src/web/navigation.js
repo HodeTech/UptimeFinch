@@ -15,6 +15,11 @@
   }
   nav.addEventListener('keydown', closeOnEscape);
   toggle.addEventListener('keydown', closeOnEscape);
+  function closeOutside(event) {
+    if (narrow.matches && !nav.contains(event.target) && !toggle.contains(event.target)) setOpen(false);
+  }
+  document.addEventListener('click', closeOutside);
+  document.addEventListener('focusin', closeOutside);
   narrow.addEventListener('change', () => setOpen(nav.contains(document.activeElement)));
   setOpen(nav.contains(document.activeElement));
   toggle.hidden = false;

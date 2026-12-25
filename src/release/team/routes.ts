@@ -261,7 +261,8 @@ function render(c: Context, store: Store, user: Actor, draft?: URLSearchParams) 
       ? '<h2>' + tr('Choose a platform to manage access', 'Erişimi yönetmek için platform seçin') + '</h2><ul class="destinations">' +
         teams.slice(0, 25).map((row) => '<li>' + link(c, '/team?domain=' + encodeURIComponent(row.domain), row.domain) + '</li>').join('') +
         '</ul>'
-      : '') +
+      : '<p>' + tr('To join a team, share your account reference with its administrator. Accept the invitation below.',
+        'Bir ekibe katılmak için hesap referansınızı ekip yöneticisiyle paylaşın. Gelen daveti aşağıdan kabul edebilirsiniz.') + '</p>') +
     (teams.length > 25
       ? link(c, '/team?from=' + encodeURIComponent(teams[24]!.domain), tr('More teams', 'Diğer ekipler'))
       : '') +

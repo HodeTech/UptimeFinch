@@ -1,3 +1,4 @@
+import { monitoringSection } from './monitoring.mjs';
 import { livePages, featured, publishing, availability } from './release.mjs';
 import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -83,6 +84,7 @@ function header(t, tr, page,selected) {
   const root = page === 'home' ? '' : urls.home;
   const nav = [
     ...(release ? [] : [['demo', 'Demo']]),
+    ['monitoring', t('Monitoring', 'İzleme')],
     ['why', t('Why UptimeFinch?', 'Neden UptimeFinch?')],
     ['pricing', t('Pricing', 'Fiyatlar')],
     ['faq', t('FAQ', 'SSS')],
@@ -92,7 +94,7 @@ function header(t, tr, page,selected) {
   <header class="mast wrap${accounts?' with-account':''}">
     <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${accounts ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
-      ${nav.map(([id, label]) => `<a href="${id === 'demo' ? root + '#demo' : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
+      ${nav.map(([id, label]) => `<a href="${id === 'demo' || id === 'monitoring' ? root + '#' + id : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
       <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${shared ? t('Support','Destek') : t('Get in touch','İletişim')}</a>
     </nav>
@@ -164,13 +166,15 @@ function landing(t, urls) {
         <img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high">
       </picture>
       <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
-      <p>${t('Show customers what’s working, what’s affected, and when to expect your next update.', 'Müşterileriniz hangi hizmetlerin çalıştığını, nelerin aksadığını ve bir sonraki duyurunun saatini bilsin.')}</p>
+      <p>${t('Monitor services automatically, spot outages and share clear updates on your own status page.', 'Hizmetlerinizi otomatik izleyin. Kesintileri tespit edin ve müşterilerinizi kendi durum sayfanızda bilgilendirin.')}</p>
       <div class="hero-actions">
         ${release ? `<a class="button" href="#publishing">${t('How it works', 'Nasıl çalışır?')}</a>` : `<a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>`}
         <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
       </div>
     </section>
-    ${(release ? publishing(t, urls) : example(t) + tour(t,urls)) + (release ? featured(t,urls) : faq(t,urls))}
+    ${release ? '' : example(t)}
+    ${monitoringSection(t, urls)}
+    ${release ? publishing(t, urls) + featured(t,urls) : tour(t,urls) + faq(t,urls)}
     ${closing(t, urls)}
   </main>`;
 }
@@ -196,14 +200,14 @@ function render(tr, page,selected) {
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
     t('See the steps from account verification to a private workspace.', 'Hesap doğrulamasından özel çalışma alanına kadar tüm adımları inceleyin.'),
   ] : {
-    home: [t('Status pages and incident updates', 'Durum sayfaları ve olay duyuruları'),
-      t('Publish service updates on your own domain.', 'Kendi alan adınızda hizmet duyuruları yayımlayın.')],
+    home: [t('Service monitoring and status pages', 'Hizmet izleme ve durum sayfaları'),
+      t('Monitor HTTP and HTTPS, response times and real traffic. Share service history and incident updates on your domain.', 'HTTP ve HTTPS erişimini, yanıt sürelerini ve gerçek trafiği izleyin. Hizmet geçmişini ve olay duyurularını kendi alan adınızda paylaşın.')],
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
-      t('See how a service-specific update helps customers decide what to do during an incident.', 'Bir aksaklık sırasında hizmete özel bir duyurunun müşterilerinize nasıl yardımcı olduğunu görün.')],
+      t('Choose HTTP/HTTPS checks, real traffic monitoring or manual updates for each service.', 'Her hizmet için HTTP/HTTPS kontrolü, gerçek trafik izleme veya elle güncelleme seçin.')],
     pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
-      t('Compare plans for your services and team.', 'Hizmetlerinize ve ekibinize uygun paketi bulun.')],
+      t('Compare services, HTTP/HTTPS targets, traffic series, archive and team limits.', 'Hizmet, HTTP/HTTPS hedefi, trafik serisi, arşiv ve ekip sınırlarını karşılaştırın.')],
     faq: [t('Frequently asked questions','Sık sorulan sorular'),
-      t('Find answers about setup, service status, notifications and pricing.', 'Kurulum, hizmet durumu, bildirimler ve fiyatlarla ilgili yanıtları bulun.')],
+      t('Explore automatic monitoring, service history, publishing and plans.', 'Otomatik izleme, hizmet geçmişi, yayın ve paketler hakkında bilgi alın.')],
     contact: shared ? [t('Access and support','Erişim ve destek'), t('Applications and contact requests are paused.', 'Başvuru ve iletişim talepleri duraklatıldı.')] : [t('Contact','İletişim'),
       t('Contact HodeTech about UptimeFinch plans, pilots and migration.', 'UptimeFinch paketleri, pilot kullanım ve geçiş için HodeTech ekibine ulaşın.')],
     brand: [t('Brand kit','Marka kiti'),
@@ -231,8 +235,8 @@ function render(tr, page,selected) {
   <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="pages.css">
   <script defer src="site.js"></script>
-${release ? '' : '<script defer src="preview.js"></script>'}
-${interior ? '  <script defer src="pages.js"></script>' : ''}
+${!release && page==='home' ? '<script defer src="preview.js"></script>' : ''}
+${['faq','pricing','why','contact'].includes(page) && !(release && page==='why') && !(shared && ['pricing','contact'].includes(page)) ? '  <script defer src="pages.js"></script>' : ''}
 </head>
 <body class="${interior ? 'interior' : page}" data-page="${page}">
   ${header(t,tr,page,selected)}
@@ -241,6 +245,7 @@ ${interior ? '  <script defer src="pages.js"></script>' : ''}
     <a class="wordmark" href="${page === 'home' ? '#top' : urls.home}"><img src="assets/brand/uptimefinch-logo-light.svg" width="265" height="52" alt="UptimeFinch"></a>
     <span>© 2026 HodeTech</span>
     <nav aria-label="${t('Footer', 'Alt menü')}">
+      <a href="${urls.home}#monitoring">${t('Monitoring','İzleme')}</a>
       <a href="${urls.why}">${t('Why UptimeFinch?', 'Neden UptimeFinch?')}</a>
       <a href="${urls.pricing}">${t('Pricing', 'Fiyatlar')}</a>
       <a href="${urls.faq}">${t('FAQ', 'SSS')}</a>

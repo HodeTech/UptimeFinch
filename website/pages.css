@@ -70,6 +70,28 @@ footer nav { justify-content: center }
   .setup-preview { max-width: 34rem }
 }
 
+/* Service monitoring */
+.monitoring { padding-block:clamp(4.5rem,9vw,9rem) clamp(3rem,6vw,6rem); border-bottom:1px solid var(--line) }
+.monitoring h2 { text-wrap:balance }
+.signals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2rem 4%; margin-block:clamp(2rem,4vw,3.5rem) 2rem }
+.signals > div { border-top:1px solid var(--line); padding-top:1.6rem }
+.signals .icon { color:var(--pine); width:1.7rem; height:1.7rem; margin-bottom:1rem }
+.signals a { text-decoration:none }
+.signals a:hover, .answers details:target summary { text-decoration:underline; text-underline-offset:.24em }
+.signals a span { font-size:.85em; color:var(--pine) }
+.signals p, .monitoring-methods h2+p { margin-top:.75rem; max-width:42ch; line-height:1.65 }
+.monitor-links { display:flex; flex-wrap:wrap; align-items:baseline; gap:.65rem 1.5rem }
+.monitor-links span { font-size:.95rem; color:var(--muted) }
+.monitoring-methods { display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr); gap:2rem 8%; margin-top:clamp(3rem,6vw,6rem); padding-top:clamp(3rem,6vw,6rem); border-top:1px solid var(--line) }
+.monitoring-methods .more { margin-top:1.35rem }
+.answers details { scroll-margin-block-start:2rem }
+@media(max-width:54rem) {
+  .signals, .monitoring-methods { grid-template-columns:minmax(0,1fr) }
+  .signals > div { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:1rem }
+  .signals p { grid-column:2; max-width:56ch }
+  .signals .icon { margin:0; width:1.35rem; height:1.35rem }
+}
+
 /* Prices, capacity and comparison */
 .tiers { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.5rem) }
 .tier { display: flex; flex-direction: column; padding: clamp(1.35rem,2.4vw,2.3rem) }
@@ -122,7 +144,7 @@ footer nav { justify-content: center }
 .pilot-pricing .tier-team .button {background:#fff9ee;color:#14382f}
 .pilot-pricing .tier-team .button:hover {background:#f4e5cc;color:#142f2b}
 .pilot-pricing .finder {padding-bottom:clamp(2.8rem,5vw,5rem)}
-.pilot-pricing .finder .split label:last-child {grid-column:1 / -1}
+.finder .split label:nth-child(3) {grid-column:1 / -1}
 .pilot-pricing .suggestion {gap:.8rem}
 .pilot-pricing .suggestion p {margin-right:auto}
 @media(min-width:54.01rem) {
@@ -194,7 +216,7 @@ footer nav { justify-content: center }
 @media (min-width: 106rem) {
   .interior::before { max-width: 112rem; margin: auto; mask-image: linear-gradient(transparent, black 15% 80%, transparent),linear-gradient(to right,transparent,black 8% 90%,transparent); mask-composite: intersect }
 }
-@media (min-width: 50.01rem) and (max-width: 62rem) {
+@media (min-width: 56.01rem) and (max-width: 70rem) {
   .mast nav { gap: 1rem; letter-spacing: -.02em }
   .mast .compact { padding-inline: 1rem }
   .mast .actions { gap: .8rem }
@@ -330,7 +352,7 @@ form fieldset {min-width:0; margin:0; padding:0; border:none;}
 .letter :disabled { cursor: not-allowed }
 
 @container (max-width: 50em) {
-  .tiers, .stories, .correspondence, .finder, .reasons, .answers .faq {
+  .signals, .monitoring-methods, .tiers, .stories, .correspondence, .finder, .reasons, .answers .faq {
     grid-template-columns: minmax(0,1fr); gap: 1.5rem;
   }
   .mailbox { padding: 0; border: 0 }

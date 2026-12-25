@@ -52,9 +52,9 @@ function summary(c: Context, a: Application) {
     a.version +
     ' · ' +
     date(a.updated) +
-    '</p><code>' +
-    esc(a.id) +
-    '</code>'
+    '</p><small class="application-ref">' +
+    t(c)('Reference', 'Başvuru no') + ' · <code>' + esc(a.id) +
+    '</code></small>'
   );
 }
 function method(c: Context, kind: string) {
@@ -128,6 +128,12 @@ export function difference(c: Context, d: Candidate, previous: Candidate) {
 function multipart(c: Context, user: Actor, a: Application, content: string) {
   return `<form method="post" enctype="multipart/form-data" action="${esc(url(c, path))}">${hidden('csrf', user.csrf) + revision(a) + content}</form>`;
 }
+function planLimits(c: Context) {
+  const tr = t(c);
+  const rows = Object.entries(PLANS).map(([id, plan]) =>
+    `<span data-plan="${id}"><strong>${plan.name}</strong> · ${plan.components} ${tr('services per page','hizmet / sayfa')} · ${plan.checks} ${tr('HTTP/HTTPS targets','HTTP/HTTPS hedefi')} · ${plan.series} ${tr('traffic series','trafik serisi')}</span>`);
+  return '<div class="plan-limits" aria-live="polite">' + rows.join('') + '</div>';
+}
 function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParams, invalid = '') {
   const tr = t(c),
     d: Candidate = JSON.parse(a.candidate),
@@ -152,6 +158,7 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
     text('domain', tr('Product domain', 'Ürün alan adı'), d.domain, 220) +
     text('host', tr('Proposed status address', 'Önerilen durum adresi'), d.host, 238) +
     select('plan', tr('Plan', 'Paket'), offers, value('plan', d.plan)) +
+    planLimits(c) +
     select(
       'primary',
       tr('Default visitor language', 'Varsayılan ziyaretçi dili'),
@@ -169,7 +176,6 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
       },
       value('color', d.color)
     );
-  const cap = PLANS[d.plan];
   const rows = [...m.components, ...(m.components.length < 50 ? [undefined] : [])]
     .map((x, i) => {
       const source = x?.source;
@@ -195,13 +201,13 @@ function editor(c: Context, user: Actor, a: Application, fields?: URLSearchParam
    a,
    '<input type="submit" hidden name="action" value="preview">' +
      info +
-     `<h2>${tr('2 · Services', '2 · Hizmetler')}</h2><p>${tr('Start with a service such as Sign-in or API. Use the product domain for health checks.', 'Oturum açma veya API gibi bir hizmetle başlayın. Sağlık kontrolü için ürün alan adınızı kullanın.')}</p><p>${m.components.length}/${cap.components} · HTTP(S) ${cap.checks} · ${tr('Series', 'Seri')} ${cap.series}</p>
+     `<h2>${tr('2 · Services', '2 · Hizmetler')}</h2><p>${tr('Start with a service such as Sign-in or API. Use the product domain for health checks.', 'Oturum açma veya API gibi bir hizmetle başlayın. Sağlık kontrolü için ürün alan adınızı kullanın.')}</p>
  <details><summary>${tr('Import JSON instead', 'JSON ile aktar')}</summary><p>${tr('Import replaces the services and their monitoring requests.', 'İçe aktarırsanız hizmetler ve izleme talepleri dosyadaki bilgilerle değiştirilir.')}</p>${link(c, path + '/template?id=' + a.id, tr('Download my template', 'Şablonumu indir')) + upload + button(tr('Preview file', 'Dosyayı önizle'), 'import', true)}</details>` +
      instructions(c) +
      '<small>' +
      tr(
-       'After opening the page, review the connection in Monitoring and test it before activation.',
-       'Sayfayı açtıktan sonra İzleme bölümünde bağlantıyı gözden geçirin ve etkinleştirmeden önce test edin.'
+       'After opening, track the connection test and approval in Monitoring.',
+       'Sayfa açıldığında bağlantı testini ve onayı İzleme bölümünden takip edin.'
      ) +
      '</small>' +
      guide +
@@ -263,6 +269,7 @@ export function customer(
           path,
           operation() +
             select('plan', tr('Plan', 'Paket'), offers, user.plan ?? 'team') +
+            planLimits(c) +
             '<p>' +
             tr(
               'For private sponsorship, select Scale and enter your coupon after approval.',
@@ -369,16 +376,17 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
         '</details>'
       : preview(c, draft)) +
       `<p>${tr('Ready', 'Hazır')} · ${date(row.ready)} · ${tr('Access ends', 'Erişim sonu')} · ${date(row.until)}</p>` +
+      '<div class="row">' +
       link(
         c,
         '/billing?domain=' + row.domain,
-        JSON.parse(row.candidate).plan === 'scale'
+        draft.plan === 'scale'
           ? tr('Plan and free access codes', 'Paket ve ücretsiz kullanım kodları')
           : tr('Plan and billing', 'Paket ve faturalama')
       ) +
       (opened
         ? link(c, '/sources?id=' + id, tr('Review monitoring connections', 'İzleme bağlantılarını incele'), true)
-        : link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'), true))
+        : link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'), true)) + '</div>'
   );
 }
 export function queue(c: Context, store: Store, user: Actor) {

@@ -158,6 +158,7 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
         'İnceleme sırasında kapsam değişirse kapanış istemeden önce etkilenen tüm sayfaları yeniden kontrol edin.'
       )
     );
+  chapters.push(...legacy.filter(([key]) => key === 'monitoring'));
   if (owner || duties.some((role) => ['publisher', 'backup'].includes(role)))
     chapters.push(...legacy.filter(([key]) => ['services', 'language', 'updates', 'translations'].includes(key)));
   return { chapters, links };
@@ -201,6 +202,18 @@ export function help(c: Context, store: Store) {
       tr(
         'Service names appear unchanged in every language. If payments are slow, select Payments when publishing. Visitors can then see which part of the store is affected.',
         'Hizmet adları tüm dillerde aynı görünür. Ödeme işlemleri yavaşladığında duyuru için Ödemeler’i seçin. Ziyaretçiler mağazanın hangi bölümünün etkilendiğini görebilir.'
+      ),
+    ],
+    [
+      'monitoring',
+      tr('Automatic monitoring and connections', 'Otomatik izleme ve bağlantılar'),
+      tr(
+        'Choose one method per service in your application. For HTTP or HTTPS, enter a public address and the expected response. HTTPS checks the TLS certificate too. For real traffic, select a region and the series your product will send each minute. You can start with manual updates.',
+        'Başvuruda her hizmet için bir yöntem seçin. HTTP veya HTTPS için herkese açık adresi ve beklenen yanıtı girin. HTTPS ile TLS sertifikası da kontrol edilir. Gerçek trafik için ürününüzün her dakika göndereceği seriyi ve bölgeyi seçin. Elle güncellemeyle de başlayabilirsiniz.'
+      ),
+      tr(
+        'After the page opens, the owner can edit connections in Monitoring. Follow verification, testing and approval there. If data stops, check the address or exporter. Receiving data means the connection works. Check service health separately for response times, outages and uptime over the last 90 days. Unknown minutes are excluded.',
+        'Sayfa açıldığında sahibi İzleme bölümünden bağlantıyı düzenleyebilir, doğrulama, test ve onay adımlarını izleyebilir. Veri kesilirse adresi veya trafik aktarımını kontrol edin. “Veri alınıyor” bağlantının çalıştığını gösterir. Yanıt süreleri, kesintiler ve son 90 günün erişilebilirliği için hizmet durumuna bakın. Ölçülemeyen süreler yüzdeye katılmaz.'
       ),
     ],
     [
@@ -304,7 +317,7 @@ export function help(c: Context, store: Store) {
     .map(([id, name]) => `<a href="${route(id)}"${article?.[0] === id ? ' aria-current="page"' : ''}>${name}</a>`)
     .join('');
   const search = `<form method="get" action="/help"><input type="hidden" name="lang" value="${lang(c)}"><label>${tr('Search guide', 'Rehberde ara')}
-    <input name="q" type="search" maxlength="80" placeholder="${tr('Try DNS or services', 'DNS veya hizmetler')}" value="${esc(q)}"></label>
+    <input name="q" type="search" maxlength="80" placeholder="${tr('Try DNS or monitoring', 'DNS veya izleme')}" value="${esc(q)}"></label>
     <button>${tr('Search', 'Ara')}</button></form>`;
   const chapter = article?.[0] ?? chapters.find(([id]) => id === requested)?.[0];
   const clear = q ? link(c, chapter ? '/help?topic=' + chapter : '/help', tr('Clear search', 'Aramayı temizle')) : '';
@@ -312,7 +325,9 @@ export function help(c: Context, store: Store) {
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
-  const destination = article && guide?.links.get(article[0]);
+  const destination = article?.[0] === 'monitoring' && user.monitored && (user.operations || user.scope)
+    ? '/sources'
+    : article && guide?.links.get(article[0]);
   const supportPath = guide?.links.get('support');
   const helpPath = supportPath ?? '/applications';
   const helpLabel = supportPath ? tr('View support cases', 'Destek taleplerini aç') : tr('View applications', 'Başvuruları aç');

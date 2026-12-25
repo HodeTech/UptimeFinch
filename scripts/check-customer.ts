@@ -173,6 +173,16 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     await target.press('Enter');
     assert.equal(await target.inputValue(), 'sample');
     await check('/applications?id=' + app.id);
+    const choice = page.locator('select[name=plan]');
+    const original = await choice.inputValue();
+    for (const id of ['launch','team','scale']) {
+      await choice.selectOption(id);
+      const capacity = page.locator('.plan-limits span:visible');
+      assert.equal(await capacity.count(), 1);
+      assert.equal(await capacity.getAttribute('data-plan'), id);
+      assert.match(await capacity.innerText(), /HTTP\/HTTPS/u);
+    }
+    await choice.selectOption(original);
     for (const key of ['title', 'domain', 'host', 'company'] as const)
       await page.locator('input[name="' + key + '"]').fill(app.fields[key]);
     const method = page.locator('select[name="kind0"]');

@@ -12,6 +12,7 @@
 - Bugün, 7, 30 ve 90 günlük görünümler erişilebilirlik, veri kapsamı, kesinti, kısmi aksama ve ölçülemeyen süreyi ayırır. Trafik kaynağında başarılı ve hatalı istekler ile veri bütünlüğünü görebilirsiniz. Bir üründe hem giriş noktasını hem işlemleri takip etmek için iki ayrı hizmet tanımlayın.
 - İlk başarısız dakikada kısmi aksama, art arda iki kesintide kesinti, ardından üç sağlıklı dakikada iyileşme gösterilir. Ölçüm yapılamayan süre bilinmiyor olarak görünür. Editoryal duyuru ve müşteri bildirimi kendiliğinden gönderilmez.
 - Ziyaretçiler hizmet durumunu ve geçmişi görür. Günlük yüzdeler, ayrıca onaylanmış hizmetlerde yeterli veri varsa görünür. Ham trafik sayıları ve sertifika ayrıntıları özeldir.
+- [Site ve portal incelemesi](portal-experience.md#monitoring-and-access--25-december-2026) kapsamında Türkçe ve İngilizce sayfalardan izleme yöntemlerine ve doğrudan ilgili yardım yanıtına ulaşabilirsiniz. Genel bakış, sayfa sahibine izleme taleplerini gösterir. Başvuruda seçilen paketin hizmet, HTTP/HTTPS ve trafik sınırları görünür.
 - Paylaşımlı CX33 için canlı izleme açılmadı. Gerçek sonuçlar için iki bağımsız konum ve ilgili ürünün dakika bazında toplu trafik verisi sağlaması gerekir.
 
 ## Faz 05 · Master paketinde ücretsiz kullanım ve ticari işlemler
@@ -63,7 +64,7 @@
 
 [22 Aralık kararı](owner.md#email-delivery--22-december-2026) uyarınca gerçek abone gönderimleri kapalı. Resend kullanan mevcut hesap ve işletim e-postalarının taşınması ve abone gönderimleri [HodeMail](../integrations/hodemail.md) hazır olduğunda, ayrı onayla ele alınacak.
 
-Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Bir kesintiyi otomatik tespit etme, ilgili abonelere bildirme ve sonrasında ölçülmüş hizmet geçmişi gösterme zinciri henüz tamamlanmadı. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
+Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Kesinti tespiti ve ölçüm geçmişi yerelde doğrulandı. Canlı izleme ve abone e-postaları için ayrı kabul gerekiyor. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
 Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3, #4, #5, #6 ve #7 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
 
@@ -81,7 +82,7 @@ Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../
 
 Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 başvurularında 360 saatlik deneme, onaylanan özel çalışma alanına erişim doğrulanınca başlar. Aynı platform alan adındaki sayfalar paketi ve süreyi paylaşır. Yeni başvurularda [ekip sınırı](../decisions/18-customer-operations.md) doğrulanmış kuruluşun ortak üye havuzuna uygulanır. Yeni sayfa açmak denemeyi yenilemez. Adres işletmeci tarafından kabul edilmeli ve DNS doğrulamasını geçmelidir. Örneğin iki ayrı adres için iki sayfa gerekir. Sahibi dahil dört kişilik bir ekip tek sayfa için bile en az Team paketine ihtiyaç duyar.
 
-**Hangi paket?** hesaplayıcısı sayfa sayısı, toplam ekip ve tek sayfadaki en yüksek hizmet sayısıyla en küçük uygun paketi bulur. Scale sınırı aşılırsa özel teklife yönlendirir. **Paketleri karşılaştır** tablosu aynı değerleri ve ortak özellikleri yan yana gösterir. Davet talebi iletişim formunu açar. Davetli kullanıcı seçtiği paketle giriş yapabilir. Fiyatlar teklif niteliğindedir.
+**Development · 25 Aralık 2026.** Paket seçimi aracı sayfa sayısı, toplam ekip, tek sayfadaki en yüksek hizmet sayısı, HTTP/HTTPS hedefleri ve trafik serileriyle en küçük uygun paketi bulur. Yalnızca elle güncelleme için son iki alana sıfır girilebilir. Scale sınırı aşılırsa özel teklife yönlendirir. Dil değiştirince sayılar korunur. Kapalı CX33 sürümünde yalnızca karşılaştırma bulunur. Fiyatlar tahminidir.
 
 [Site fiyatları](../../website/offers.mjs) · [Paket hesaplayıcı](../../website/pricing.mjs) · [Uygulama sınırları](../../src/domain/plans.ts) · [Sayfa ve ekip yönetimi](../../src/release/workspaces.ts)
 
@@ -93,7 +94,7 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 | --- | --- | --- | --- | --- |
 | Doğrulanmış ziyaretçi aboneliği | 250 | 2.000 | 10.000 | Yerel pakette sayfa veya hizmet seçimi, doğrulama, tercih yönetimi ve çıkış çalışıyor. |
 | Aylık abone e-postası | 1.500 | 10.000 | 60.000 | Yerel pakette doğrulama ve bildirim kabulü bir kez sayılıyor. Hesap ve başvuru e-postaları hariç. |
-| Otomatik HTTP kontrol hedefi | 3 | 8 | 25 | Kayıt, hedef sınırı ve iki bölgeden kontrol akışı yerelde doğrulandı. Canlı kontroller kapalı. |
+| Otomatik HTTP/HTTPS kontrol hedefi | 3 | 8 | 25 | Kayıt, hedef sınırı ve iki bölgeden kontrol akışı yerelde doğrulandı. Canlı kontroller kapalı. |
 | Toplu ölçüm serisi | 5 | 15 | 40 | Kaynak onayı, kimliği doğrulanmış veri alımı ve dakika hesabı yerelde doğrulandı. Dış veri kaynağı kabulü bekliyor. |
 | Günlük ölçüm geçmişi | 90 gün | 90 gün | 90 gün | Hizmet ve tarih filtreleriyle ölçüm geçmişi ve eksik dakikalar gösteriliyor. Herkese açık çalışma süresi yüzdeleri ayrı onay gerektiriyor. |
 | Olay arşivi | 90 gün | 365 güne kadar | 365 güne kadar | Varsayılan süre 90 gün. Arşivde en fazla 512 kayıt yer alır. Team ve Scale için 365 güne uzatma, onaylı saklama kuralıyla yerel provada sınandı. |
@@ -108,7 +109,7 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 
 | Alan | Bugün yapılabilenler | Gereken ek işler |
 | --- | --- | --- |
-| [Site ve iletişim](../../src/release/contact.ts) | Türkçe ve İngilizce tanıtım, örnek durum akışı, fiyatlar, aranabilir SSS, marka kiti ve dosyasız form. Gönderim sınırları ve konuya göre satış, entegrasyon veya desteğe yönlendirme var. | Gerçek alıcı ve e-posta sağlayıcısıyla teslimat kanıtı. Formu göndermek hesap açmaz. |
+| [Site ve iletişim](../../src/release/contact.ts) | Türkçe ve İngilizce tanıtım, izleme rehberi, fiyatlar, aranabilir SSS, marka kiti ve davetli sürümde dosyasız form. Örnek durum akışı yalnızca önizlemede bulunur. Gönderim sınırları ve konuya göre satış, entegrasyon veya desteğe yönlendirme var. | Gerçek alıcı ve e-posta sağlayıcısıyla teslimat kanıtı. Formu göndermek hesap açmaz. |
 | [Müşteri girişi](../reference/access.md#customer-operations) | Davetli kullanıcılar ilk kayıtta QR kodunu tarayarak doğrulayıcıyı kurar. Girişte e-posta kodu ve doğrulayıcı kodu gerekir. Seçilen paket kurulum boyunca korunur. Faz 04’te müşteri kendi başvurusunu başlatabilir veya çalışan davetiyle ilerleyebilir. | Canlı kayıt kapalı. Gerçek kimlik sağlayıcısı ve hesap kurtarma provası bekliyor. |
 | [Kurulum ve inceleme](../../src/release/setup.ts) | Adım adım kurulum veya doğrulanan JSON, önizleme, düzeltme, yeniden başvuru, TXT ve CNAME kontrolü, on dakika içinde iki farklı yetkilinin aynı sürümü onaylaması. | Gerçek alan adı, HTTPS ve yayın iznini işletmeci hazırlamalı. JSON sayfa ayarlarını taşır. Uygulama telemetrisini bağlamaz. |
 | [Yönetim Paneli](../../src/release/workspaces.ts) | Ekip daveti, sayfa ve alan adı bazında rol atama, sahiplik devri, çok dilli taslaklar ve yayın onayı. Planlı bakım başlar ve süre bitince doğrulama bekler. | Canlı davet teslimi ve gerçek ekiplerle işletim provası bekliyor. |

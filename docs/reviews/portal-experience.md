@@ -4,6 +4,21 @@
 
 Reviewed the website, customer portal and workforce portal from `81a9c78` through `2010ec3`. The separate [Helsinki release record](helsinki-uat-2026-12-20.md) describes the deployed experience.
 
+## Monitoring and access · 25 December 2026
+
+Reviewed the local development build after `314c500`. The [website](../../website/README.md) explains the same [monitoring rules](../runbooks/service-monitoring.md) in Turkish and English across the preview, local journey, invitation, application and shared profiles. Availability follows the selected profile. On shared CX33, live checks, sign-in, applications and message collection stay closed.
+
+| Journey | Change | Verification |
+| --- | --- | --- |
+| Discover and compare | The home page links HTTP/HTTPS, traffic and 90-day history to the relevant answers. The comparison separates service history from the incident archive. The finder and signup use catalog limits. | Switch languages from a linked answer and from a changed plan. Check zero monitoring inputs, plan boundaries, a custom quote and the 90-day retention default. |
+| Apply and connect | The form shows the selected plan’s limits even without scripts. The owner can see request counts for the current page binding and open Monitoring, then check a test or change a request. | Change the plan, submit a URL, receive a correction, switch to traffic and withdraw. No real target or customer identifier is needed. |
+| Navigate and get help | The menu identifies the parent of nested screens. Owners can open setup guidance from Monitoring. The guide distinguishes data arrival from service health. Empty portfolio, transfer, billing and team views explain the next step. | Review both locales with and without scripts, exercise the keyboard menu, and check the help, support, approval and restricted states. |
+| Read status | Manual updates have a page-specific explanation. The guide explains unknown minutes and the additional approval required to publish percentages. | Compare manual, waiting, measured and incomplete states. Verify that private addresses, traffic counts and certificate details stay out of visitor copy. |
+
+Local checks included `npm run check`, `node website/build.mjs && node --test website/check.mjs`, `npm run check:ui`, `npm run check:customer` and `npm run check:release`. Browser checks used isolated Chromium and synthetic records. An additional local sweep covered 84 generated HTML files across 12 widths between 320 and 1280 px. A Turkish header wrap at 825 px led to an earlier menu breakpoint. The repeat sweep passed. A separate crawl checked 223 route and language combinations with axe at desktop width and layout checks down to 320 px with enlarged text. A further 12 monitoring views covered pending and measured data. These samples do not establish physical device, other engine or hosted acceptance.
+
+There is no schema, delivery or measurement policy change. To roll back the presentation, rebuild the prior application and website together using the same release profile. Keep the existing maintenance and mail holds.
+
 ## Design decisions
 
 Follow the [brand guide](../../website/assets/brand/guide.txt). Use the original full-color finch and wordmark on quiet light backgrounds. Use the symbol alone where the wordmark would be crowded. Keep the header name of the current portal and its environment visible. The website retains the illustrated landscape. Private entry screens use a cropped landscape on wider screens. Workspaces devote that space to navigation, customer context and tasks.

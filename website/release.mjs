@@ -1,30 +1,26 @@
 import { pilotTools } from './pricing.mjs';
 import { trialDays, plans } from './offers.mjs';
-import { faqPage } from './questions.mjs';
+import { faqPage, publishingQuestions } from './questions.mjs';
 import { intro, closing, why } from './pages.mjs';
 import { icon } from './icons.mjs';
 
-// Only capabilities exercised by the packaged manual publication journey.
-const offers = plans.map(({ id, name, price, startingAt, pages, seats, components }) => ({
-  id,
-  name,
-  price,
-  startingAt,
-  pages,
-  seats,
-  components,
-}));
-const trial = (t) =>
-  t(
+import { monitoringQuestions, monitoringLimits } from './monitoring.mjs';
+
+const trial = (t, application) => application
+  ? t(
+    `One ${trialDays}-day trial per customer and platform. It starts when the approved private workspace is ready. No automatic charge.`,
+    `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre, onaylanan özel çalışma alanı hazır olduğunda başlar. Otomatik ödeme alınmaz.`
+  )
+  : t(
     `One ${trialDays}-day trial per customer and platform. Two reviewers confirm setup before the trial starts. No automatic charge.`,
     `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre iki yetkilinin onayından sonra başlar. Otomatik ödeme alınmaz.`
   );
-const details = (t, shared) => [
+const details = (t, {shared,signup}) => [
   [
     t('What can we publish?', 'Neler yayımlayabiliriz?'),
     t(
-      'Your editors can publish incident, maintenance, resolution and general updates for each service. Visitors see your latest reports and the 30 most recent updates. Your team provides the status information.',
-      'Editörleriniz her hizmet için olay, bakım, çözüm ve genel duyuru yayımlayabilir. Ziyaretçiler en güncel bildirimleri ve son 30 duyuruyu görür. Durum bilgisini ekibiniz sağlar.'
+      'Your editors can publish incident, maintenance, resolution and general updates for each service. Automatic service status and your team’s explanation appear side by side.',
+      'Editörleriniz her hizmet için olay, bakım, çözüm ve genel duyuru yayımlayabilir. Otomatik ölçülen hizmet durumu ve ekibinizin açıklamaları birlikte gösterilir.'
     ),
   ],
   [
@@ -37,29 +33,29 @@ const details = (t, shared) => [
   [
     t('How do we start?', 'Nasıl başlarız?'),
     t(
-      shared ? 'Applications are paused. Check access and support for availability.' : 'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
-      shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
+      shared ? 'Applications are paused. Check access and support for availability.' : signup ? 'Choose a plan and verify your work email, set up your authenticator and submit your application.' : 'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
+      shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : signup ? 'Paketinizi seçin, iş e-postanızı doğrulayın, doğrulayıcıyı kurun ve başvurun.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
     ),
   ],
-  [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t)],
+  [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t, signup || shared)],
   [
     t('What is outside the pilot?', 'Pilot kapsamı dışında neler var?'),
     t(
-      'Automated monitoring, subscriber notifications, independent failover and payment collection are outside this release.',
-      'Otomatik izleme, abone bildirimleri, bağımsız yedek yayın ve ödeme tahsilatı bu sürümün kapsamı dışındadır.'
+      'Subscriber email, independent failover and payment collection are paused.',
+      'Abone e-postaları, bağımsız yedek yayına geçiş ve ödeme tahsilatı şu anda kapalı.'
     ),
   ],
 ];
 export function featured(t, urls) {
   return `<section class="wrap faq"><div><h2>${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
   <a class="more" href="${urls.faq}">${t('All questions', 'Tüm sorular')}</a></div>
-  <div>${details(t, urls.shared)
+  <div>${[monitoringQuestions(t, urls)[1][0].slice(1), ...details(t, urls)]
     .map(([q, a]) => `<details><summary>${q}${icon('plus')}</summary><p>${a}</p></details>`)
     .join('')}</div></section>`;
 }
 
 function guide(t, urls) {
-  const rows = details(t, urls.shared).map(([q, a], i) => ['topic-' + i, q, a]);
+  const rows = details(t, urls).map(([q, a], i) => ['topic-' + i, q, a]);
   return faqPage(t, urls, [
     [
       t('First steps', 'İlk adımlar'),
@@ -77,8 +73,8 @@ function guide(t, urls) {
           'access',
           t('Do visitors need an account?', 'Ziyaretçiler için hesap gerekir mi?'),
           t(
-            'Anyone with the address can read your published notices. Only authorized team members can publish.',
-            'Adresi bilen herkes yayımlanan duyuruları okuyabilir. Sadece yetkili ekip üyeleri yayın yapabilir.'
+            'Visitors can read public pages without signing in. Private Scale pages require verified access. Only authorized team members can publish.',
+            'Herkese açık sayfalar giriş gerektirmez. Scale paketindeki özel sayfalarda erişim doğrulanır. Sadece yetkili ekip üyeleri yayın yapabilir.'
           ),
         ],
       ],
@@ -88,6 +84,7 @@ function guide(t, urls) {
       [
         rows[0],
         rows[1],
+        ...publishingQuestions(t),
         [
           'services',
           t('What is a service?', 'Hizmet nedir?'),
@@ -98,17 +95,19 @@ function guide(t, urls) {
         ],
       ],
     ],
+    monitoringQuestions(t, urls),
     [t('Plans', 'Paketler'), [rows[3], rows[4]]],
   ]);
 }
 
 function pricing(t, urls) {
-  const cards = offers.map(({ name, id, price, startingAt, pages, seats, components }) => {
+  const cards = plans.map(plan => {
+    const { name, id, price, startingAt, pages, seats, components } = plan;
     const features = [
       t(`${pages} status page${pages === 1 ? '' : 's'} · ${seats} team members`, `${pages} durum sayfası · ${seats} ekip üyesi`),
       t(`${components} services per page`, `Sayfa başına ${components} hizmet`),
-      t('Your subdomain and accent color', 'Kendi adresiniz ve vurgu renginiz'),
-      t('Incident and maintenance posts','Olay ve bakım duyuruları'),
+      monitoringLimits(t, plan),
+      id === 'launch' ? t('Authors can publish', 'Yazar kendi duyurusunu yayımlayabilir') : t('Templates and approval', 'Şablon ve yayın onayı'),
       'EN · TR · DE · FR · ES',
     ];
     const list = features.map((text) => `<li>${icon('check')}${text}</li>`).join('');
@@ -119,36 +118,23 @@ function pricing(t, urls) {
     <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a>`}</article>`;
   });
   const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a>${urls.shared ? '' : `<a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a>`}</div>`;
-  const lead = urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
+  const lead = urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`${urls.signup ? "Trial application." : "Invite-only access."} Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`${urls.signup ? "Deneme başvurusu." : "Davetle katılım."} Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
-    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t))}</div>
+    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t, urls.signup || urls.shared))}</div>
     ${closing(t, urls, false)}</main>`;
 }
 function benefits(t) {
-  const reasons = [
-    [
-      t('A familiar address', 'Tanıdık bir adres'),
-      t(
-        'Give customers one address on your domain to bookmark. Visitors can read updates without an account.',
-        'Müşterilerinize kendi alan adınızda kaydedebilecekleri tek bir adres verin. Ziyaretçiler hesap açmadan duyuruları okuyabilir.'
-      ),
-    ],
-    [
-      t('One update for every audience', 'Her dilde eksiksiz bilgi'),
-      t(
-        'Choose the languages you support. Before publication we check that your team has supplied each translation.',
-        'Desteklediğiniz dilleri seçin. Yayın öncesinde ekibinizin her dil için metin girdiğini kontrol ederiz.'
-      ),
-    ],
-    [
-      t('Clear responsibility', 'Belirli yetkiler'),
-      t(
-        'Assign publishing roles and let other teammates follow along with read-only access.',
-        'Yayın rollerini atayın. Diğer ekip üyeleriniz değişiklikleri salt okuma erişimiyle izleyebilir.'
-      ),
-    ],
+  return [
+    ['globe', t('Your address and identity','Adresiniz ve markanız'),
+      t('Use your domain, logo and colors. Keep customers informed even when they cannot sign in to your app.',
+        'Kendi alan adınızı, logonuzu ve renklerinizi kullanın. Uygulamanıza giriş yapılamasa da müşterilerinize bilgi verin.')],
+    ['feather', t('Maintenance and incidents','Bakım ve olay duyuruları'),
+      t('Prepare maintenance updates in advance. Explain the impact on each service in the languages your customers use.',
+        'Bakım duyurularını önceden hazırlayın. Hangi hizmetin nasıl etkilendiğini müşterilerinizin kullandığı dillerde anlatın.')],
+    ['history', t('A history people can search','Filtrelenebilir geçmiş'),
+      t('Visitors can explore incidents by service and date. Connect other tools to your public JSON status feed.',
+        'Ziyaretçiler geçmiş olayları hizmete ve tarihe göre inceleyebilir. Diğer araçlarınızı herkese açık JSON durum verisine bağlayabilirsiniz.')],
   ];
-  return reasons.map(([title, text], i) => [['globe', 'feather', 'pulse'][i], title, text]);
 }
 function audience(t) {
   return {
@@ -160,10 +146,18 @@ function audience(t) {
 export const livePages = { pricing, why: (t, urls) => why(t, urls, benefits(t)), faq: guide };
 
 export function publishing(t, urls) {
+  const steps = [
+    ['api',t('Select a service','Hizmeti seçin'),t('Start with manual updates or request a connection. Check its test and approval in Monitoring.',
+      'Elle güncellemeyle başlayın veya bağlantı talep edin. Test ve onay durumunu İzleme bölümünden takip edin.')],
+    ['pulse',t('Review the impact','Etkisini değerlendirin'),t('A verified source detects outages and recovery. Compare service history with your team’s findings.',
+      'Doğrulanmış kaynak kesintiyi ve düzelmeyi otomatik algılar. Hizmet geçmişini ekibinizin bulgularıyla karşılaştırın.')],
+    ['feather',t('Keep visitors informed','Ziyaretçilere bilgi verin'),t('Explain what changed in every enabled language. Team and Scale include independent approval before publishing.',
+      'Gelişmeleri etkin dillerin tümünde paylaşın. Team ve Scale paketlerinde yayın öncesi bağımsız onay gerekir.')],
+  ];
   return `<section id="publishing" class="wrap reasons" aria-labelledby="publishing-title">
     <div><h2 id="publishing-title">${t('How publishing <em>works.</em>', 'Yayın süreci <em>nasıl işler?</em>')}</h2>
-    <a class="button outline" href="${urls.faq}">${t('Setup questions', 'Kurulum soruları')}</a></div>
-    <div>${benefits(t).map(([symbol,title,body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
+    <a class="button outline" href="${urls.faq}#q-monitoring">${t('Setup questions', 'Kurulum soruları')}</a></div>
+    <div>${steps.map(([symbol,title,body]) => `<article>${icon(symbol)}<h3>${title}</h3><p>${body}</p></article>`).join('')}</div>
   </section>`;
 }
 
@@ -175,6 +169,10 @@ export function availability(t, urls) {
     ['web', t('I manage a status page', 'Durum sayfası yönetiyorum'),
       t('Sign-in and online requests are paused. Use the support channel agreed with your organization. Include the page address, the affected service and when the issue started.',
         'Şu anda panele giriş yapılamıyor ve internet üzerinden talep alınmıyor. Kuruluşunuz için belirlenen destek kanalından sayfa adresini, etkilenen hizmeti ve sorunun başladığı saati iletin.')],
+    ['api', t('My measurements stopped', 'Ölçümlerim kesildi'),
+      t('Unknown time means there is too little data to determine service health. Check the source and its last result when panel access resumes.',
+        'Bilinmeyen süre, hizmet durumunu belirlemek için yeterli ölçüm olmadığını gösterir. Erişim açıldığında kaynağı ve son test sonucunu kontrol edin.'),
+      `<a href="${urls.faq}#q-connection">${t('Check a connection', 'Bağlantı kontrolü')}</a>`],
     ['feather', t('I want to set up a page', 'Yeni bir sayfa açmak istiyorum'),
       t('New applications are paused. You can still check which plan fits your services and team.',
         'Yeni başvurular geçici olarak kapalı. Hizmet ve ekip üyesi sayınıza uygun paketi inceleyebilirsiniz.'),

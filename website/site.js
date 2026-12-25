@@ -37,9 +37,9 @@ document.addEventListener('keydown', event => {
     menu.focus();
   }
 });
-matchMedia('(max-width: 50rem)').addEventListener('change', closeMenu);
+matchMedia('(max-width: 56rem)').addEventListener('change', closeMenu);
 
-const steps = document.querySelectorAll('.steps details');
+const steps = document.querySelectorAll('.tour .steps details');
 const notes = document.querySelectorAll('.note');
 steps.forEach((step, index) => {
   step.addEventListener('toggle', () => {

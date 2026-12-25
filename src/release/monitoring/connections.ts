@@ -5,7 +5,7 @@ import { escapeHtml as esc } from '../../web/html.ts';
 import { button, check, field, form, hidden, minute, t, type Actor, type Store } from '../core.ts';
 import { select } from '../setup.ts';
 import { services } from '../identity.ts';
-import { connectionFields, describePreference, instructions } from './request-fields.ts';
+import { connectionFields, describePreference } from './request-fields.ts';
 import {
   checkDestination,
   invalid,
@@ -152,7 +152,7 @@ function signal(tr: Tr, r: Registration | undefined, allowed: Set<string>, event
                 'Operasyon ekibiyle bölgesel ölçüm noktalarını kontrol edin.'
               )
             : '';
-    return { status: labels[state], guidance };
+    return { state, status: labels[state], guidance };
   };
 
   if (!r) return display('manual');
@@ -306,6 +306,7 @@ export function connections(
         summary +
         '</summary>' +
         post(
+          '<small>' + tr('Connection details stay private. Never enter credentials or customer data.', 'Bağlantı bilgileri gizli kalır. Parola, erişim anahtarı veya müşteri verisi girmeyin.') + '</small>' +
           connectionFields(c, '0', p ?? current, edit, issue, '', true, String(index)) +
             (revision
               ? '<p>' +
@@ -319,13 +320,13 @@ export function connections(
         ) +
         stop +
         '</details>';
-    const { status, guidance } = signal(tr, r, allowed, events, store);
+    const { state: connectionState, status, guidance } = signal(tr, r, allowed, events, store);
     return (
       '<section class="measure-card connection" id="connection-' +
       esc(key) +
       '"><div class="measure-heading"><h3>' +
       esc(label) +
-      '</h3><strong>' +
+      '</h3><strong class="connection-status" data-state="' + connectionState + '">' +
       status +
       '</strong></div>' +
       (guidance ? '<small>' + guidance + '</small>' : '') +
@@ -345,11 +346,10 @@ export function connections(
     '<h2 id="connections">' +
     tr('Service connections', 'Hizmet bağlantıları') +
     '</h2>' +
-    (admin ? '' : instructions(c)) +
-    '<p>' +
+    '<p class="monitor-note">' +
     tr(
-      'Requests do not start checks or change live monitoring. An operator verifies the source before testing and approval.',
-      'Talep göndermek kontrol başlatmaz ve mevcut izlemeyi değiştirmez. Test ve onay öncesinde operasyon ekibi kaynağı doğrular.'
+      'Requests do not start checks or change live monitoring. Verification, testing and approval come first.',
+      'Talep göndermek kontrol başlatmaz ve mevcut izlemeyi değiştirmez. Önce doğrulama, test ve onay gerekir.'
     ) +
     '</p>' +
     cards.join('')

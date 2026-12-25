@@ -10,9 +10,12 @@ The private portals use the same logo, symbol, illustration and font sources as 
 
 Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. The home page uses the flying finch on narrow screens and the larger alpine print on wide screens. Pricing, FAQ and contact each have their own integrated landscape. The two management illustrations are served by the portal. Review desktop, tablet and mobile crops with the navigation visible.
 
-The three demo stages illustrate maintenance, an incident and its resolution on 12 June 2026 UTC. The fictional notice calendar spans 14 May through 12 June 2026 UTC (30 days). It includes four earlier marked days for context. The final day changes from maintenance to incident and retains the incident after resolution. Unmarked days mean no report. The calendar makes no availability claim. Keep invite links, pricing per platform domain and published features aligned with the manual reader.
+The packaged profiles contain no simulated incident sequence, visitor counts or subscriber example. Only the standalone and local journey previews include demonstrations. The [monitoring presentation](monitoring.mjs) is common to all profiles. It describes HTTP/HTTPS, real traffic, automatic detection, service history and visibility rules. Keep it aligned with [service monitoring](../docs/runbooks/service-monitoring.md). A website visit never starts a check.
 
-The packaged pricing page includes the plan finder and comparison. It counts pages, people and the busiest page’s service count. One page maps to one approved address. Switching language carries only those numeric choices in the URL fragment. Requesting an invite selects a plan on the contact form. Invited users can go directly to sign-in with the same plan. The wider calculator and quotas in the preview are proposed targets. See the [feature assessment](../docs/reviews/product-capabilities-tr.md).
+- The invitation build links to the contact form and existing sign-in. The separately gated `--release --applications` build links eligible applicants to registration.
+- The `--release --shared` build describes the same product with explicit holds. The support page offers guidance without collecting messages. The plan comparison is read-only, applications and live checks remain paused, and portal access remains closed.
+- The plan finder uses pages, people, the busiest page’s service count, HTTP/HTTPS targets and traffic series. Manual setups may use zero for both monitoring inputs. Each page uses one address. The finder carries only numeric choices to the other language in the URL fragment. Closed subscriber delivery does not affect recommendations. The longer archive on Team and Scale requires an approved retention policy.
+- FAQ links use stable `#q-…` identifiers across languages. With scripts, the linked answer opens and an incompatible filter clears. Without scripts, native summaries remain available. Only pages with interactive controls load the corresponding scripts.
 
 Run `npm run check:release` with `UPTIMEFINCH_BROWSER` set to a Chromium executable. The browser checks all 18 generated HTML files (six destinations and three plan-specific contact forms per language) at 320 and 1280 pixels with 100% and 200% text. It uses local request handlers for the portal journey. The packaged server and Caddy have separate [release checks](../infra/release/verify.sh). Adding `UF_UI_CAPTURE=1` writes synthetic desktop and mobile screenshots to `artifacts/ux-check`. Keep this directory out of the deployment.
 
@@ -38,19 +41,19 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 
 | English | Turkish | Purpose |
 | --- | --- | --- |
-| index.html | tr.html | Public page demo and publishing walkthrough |
-| why.html | neden.html | Customer questions and incident examples for SaaS, API and education |
+| index.html | tr.html | Monitoring, public page demo and publishing walkthrough |
+| why.html | neden.html | Service monitoring methods and sample incident communication |
 | pricing.html | fiyatlar.html | Proposed monthly offers, capacity check and comparison |
 | setup-{plan}.html | kurulum-{plan}.html | Read-only walkthrough for launch, team or scale, preserving plan and locale without scripts |
 | faq.html | sss.html | Searchable answers by topic |
 | contact.html | iletisim.html | Topic-based, text-only inquiry |
 | brand.html | marka.html | Downloadable artwork and visual guidance |
 
-Update the commercial proposal and `offers.mjs` together when changing prices or limits. The calculator checks the smallest matching set of limits. It excludes taxes, support agreements and custom work. Team is the guided pilot proposal. Published drafts are for discussion only.
+Use the [product catalog](../src/domain/catalog.json) for prices and limits. `offers.mjs` exposes the catalog to the website. The calculator checks the smallest matching set of limits. It excludes taxes, support agreements and custom work. Team is the guided pilot proposal. Published drafts are for discussion only.
 
 The home action, cards and plan finder lead to plan-specific setup previews. Above Scale the finder routes to a custom quote. All three plans use the single 15-day duration in `offers.mjs`. The contact page illustrates the form with disabled controls. This build collects no account details. Switch the plan actions to the [management signup route](../docs/product/customer-journey.md#site-and-signup) only with a qualified destination. The preview is the rollback destination.
 
-The contact page accepts only known plan identifiers from the query string. Build with `node website/build.mjs --release` for the hosted site in `artifacts/release-site`. Route POST /contact and /ui resources to the release service on the same origin. This is the only variant with an active contact form and hosted sign-in. Pilot cards request an invitation. Registration requires an operator-verified address and platform. Manual release content is defined in `release.mjs`. Keep the strict-origin policy for native form submissions.
+The contact page accepts only known plan identifiers from the query string. Build with `node website/build.mjs --release` for the hosted site in `artifacts/release-site`. Route POST /contact and /ui resources to the release service on the same origin. The invitation profile requires an operator-verified address and platform. Packaged content is defined in `release.mjs` and the shared website modules. Keep the strict-origin policy for native form submissions.
 
 ## Visual direction
 

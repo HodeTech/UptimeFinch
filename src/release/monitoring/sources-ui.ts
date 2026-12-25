@@ -61,15 +61,15 @@ function list(c: Context, store: Store, user: Actor) {
   check(portfolio || (domains?.length && (!admin || user.roles.includes('review'))), 403);
   const after = c.req.query('after') ?? '';
   const rows = store.db.all<{ host: string; id: string; pending: number; verified: number; until: number }>(
-    `SELECT host,id,verified,(SELECT until FROM platforms WHERE domain=pages.domain AND owner=pages.owner) until,(SELECT count(*) FROM monitor_request q WHERE q.page=pages.id AND q.owner=pages.owner AND q.payload IS NOT NULL) pending FROM pages WHERE state='active' AND domain IN
+    `SELECT host,id,verified,(SELECT until FROM platforms WHERE domain=pages.domain AND owner=pages.owner) until,(SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=pages.id AND q.owner=pages.owner AND q.payload IS NOT NULL) pending FROM pages WHERE state='active' AND domain IN
  (SELECT value FROM json_each(?) UNION SELECT domain FROM platform_term JOIN platforms USING(domain) WHERE ? AND retired IS NULL AND owner=?) AND (? OR owner=?) AND id>? ORDER BY id LIMIT 21`,
     [JSON.stringify(portfolio ? [] : domains), Number(portfolio), user.id, Number(admin), user.id, after]
   );
   const content = rows.length
     ? '<p class="lead">' +
       tr(
-        'Select a page to review its services and monitoring sources.',
-        'Hizmetleri ve ölçüm kaynaklarını incelemek için bir sayfa seçin.'
+        'Choose a page to check service health, edit connections or follow test results.',
+        'Hizmet durumunu görmek, bağlantıları yönetmek veya test sonuçlarını izlemek için sayfa seçin.'
       ) +
       '</p><ul class="destinations">' +
       rows
@@ -350,16 +350,19 @@ function view(c: Context, store: Store, user: Actor, s: Scope, alert = '', f?: U
   const dashboard = { now, active, counts, labels: new Map(labels.map((x) => [x.publicKey, x.label])) };
   const versions = sourceVersions(store, s);
   const options = store.config.monitoring ? choices(store, s) : [];
+  const health = healthDashboard(c, store, s.r.id, s.binding, dashboard.labels, active, events);
   const editing = requestActions.includes(f?.get('action') ?? '');
   return page(
     c,
     user.portal,
     title(c),
     alert +
-      `<div class="row"><p class="lead">${esc(s.r.host)}</p><a href="#connections">${tr('Connections', 'Bağlantılar')}</a>
+      `<div class="source-tools"><strong>${esc(s.r.host)}</strong><div>
+      ${health ? '<a href="#connections">' + tr('Connections', 'Bağlantılar') + '</a>' : ''}
+      ${user.portal === 'management' ? link(c, '/help?topic=monitoring', tr('Setup guide', 'Kurulum rehberi')) : ''}
       ${jobs.length ? '<a href="#diagnostics">' + tr('Tests', 'Testler') + '</a>' : ''}
-      ${link(c, path(s.r.id) + (['1', '7', '30', '90'].includes(c.req.query('days') ?? '') ? '&days=' + c.req.query('days') : ''), tr('Refresh', 'Yenile'))}</div>` +
-      healthDashboard(c, store, s.r.id, s.binding, dashboard.labels, active, events) +
+      ${link(c, path(s.r.id) + (['1', '7', '30', '90'].includes(c.req.query('days') ?? '') ? '&days=' + c.req.query('days') : ''), tr('Refresh', 'Yenile'))}</div></div>` +
+      health +
       connections(
         c,
         store,

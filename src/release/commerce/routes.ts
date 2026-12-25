@@ -65,7 +65,14 @@ function list(c: Context, store: Store, user: Actor) {
     if (row.until > store.now + 14 * day) return '';
     return tr('Term review', 'Dönem incelemesi') + ' · ' + utc(row.until);
   }
-  if (!rows.length) return menu + '<p>' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
+  if (!rows.length) {
+    if (after) return menu + link(c, path + '?queue=' + queue, tr('Back to first page', 'İlk sayfaya dön'));
+    if (admin) return menu + '<p class="empty-panel">' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
+    return '<section><h2>' + tr('When will my plan appear?', 'Paketim ne zaman görünür?') + '</h2><p>' +
+      tr('Plans appear when a workspace is ready. Only the owner and team members with billing access can view them.',
+        'Çalışma alanı hazır olduğunda paketi hesap sahibi ve faturalama yetkisi olan ekip üyeleri görebilir.') +
+      '</p>' + link(c, '/applications', tr('View applications', 'Başvuruları aç')) + '</section>';
+  }
   return (
     menu +
     '<p class="lead">' + tr('Select a platform to review its plan, free access and statements.', 'Paket, ücretsiz kullanım ve hesap özetini incelemek için bir platform seçin.') +

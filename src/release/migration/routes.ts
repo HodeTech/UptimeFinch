@@ -41,7 +41,10 @@ function list(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   return rows.length
     ? '<p class="lead">' + tr('Select a page to review its import and export options.', 'İçe ve dışa aktarma seçeneklerini görmek için bir sayfa seçin.') + '</p><ul class="destinations">' + rows.map((r) => '<li>' + link(c, target(r.id), r.host) + '</li>').join('') + '</ul>'
-    : '<p>' + tr('No eligible pages.', 'Uygun sayfa yok.') + '</p>';
+    : '<section><h2>' + tr('No eligible pages', 'Henüz uygun sayfa yok') + '</h2><p>' +
+      tr('You need an active page and permission to import or export. Review your page status or ask the owner for access.',
+        'Veri aktarımı için etkin bir sayfa ve aktarım yetkisi gerekir. Sayfanın durumunu kontrol edin veya sahibinden erişim isteyin.') +
+      '</p>' + link(c, '/', tr('Open overview', 'Genel bakışa dön')) + '</section>';
 }
 function importer(c: Context, store: Store, user: Actor, a: Access) {
   const tr = t(c),

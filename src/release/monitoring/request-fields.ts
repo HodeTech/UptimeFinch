@@ -93,7 +93,7 @@ export function connectionFields(
  ${input('url' + i, tr('Public health endpoint', 'Herkese açık sağlık kontrolü adresi'), /[@?#\\\s]/u.test(url) ? '' : url.slice(0, 512), 'autocomplete="off" spellcheck="false" inputmode="url" maxlength="512" placeholder="https://api.example.com/health"' + attrs('url'))}
  <small>${tr('Use HTTPS for certificate and expiry checks. HTTP cannot verify the server identity. Redirects are rejected.', 'Sertifika ve süre kontrolü için HTTPS kullanın. HTTP sunucu kimliğini doğrulamaz. Yönlendirmeler kabul edilmez.')}</small>
  <div class="connection-marker">${input('marker' + i, tr('Expected response', 'Beklenen yanıt'), preview(value('marker', p?.kind === 'probe' ? p.marker : 'ready')), 'autocomplete="off" maxlength="64"' + attrs('marker'))}
- <small>${tr('HTTP 200 with', 'HTTP 200 ile')} <code>ready</code> → <code>{"ready":true}</code>. ${tr('For a plain text response enter the exact word, such as ok.', 'Düz metin için dönen kelimeyi aynen girin. Örneğin ok.')}</small></div>
+ <small>${tr('The endpoint must return HTTP 200. For', 'Adres HTTP 200 döndürmeli.')} <code>{"ready":true}</code> ${tr('enter', 'yanıtı için')} <code>ready</code>${tr('. For plain text, enter the exact word, such as ok.', ' yazın. Düz metin için dönen kelimeyi aynen girin. Örneğin ok.')}</small></div>
  </div>
  <div class="connection-traffic">
  ${input('series' + i, tr('Traffic series ID', 'Trafik serisi kimliği'), preview(value('series', p?.kind === 'traffic' ? p.series : '')), 'autocomplete="off" spellcheck="false" maxlength="64" placeholder="checkout-api"' + attrs('series'))}

@@ -70,7 +70,7 @@ function operations(c: Context, user: Actor, store: Store) {
     '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),
     '/customers': tr('Trials, access dates and publication', 'Deneme süreleri, erişim ve yayın durumu'),
     '/promotions': tr('Codes, recipients and limits', 'Kodlar, alıcılar ve kullanım sınırları'),
-    '/sources': tr('Source approvals and diagnostics', 'Kaynak onayları ve testler'),
+    '/sources': tr('Service connections, tests and approvals', 'Hizmet bağlantıları, testler ve onaylar'),
     '/cases': tr('Staff alerts, impact and recovery', 'Ekip uyarıları, etki ve iyileşme'),
     '/diagnostics': tr('Delivery, queues and recent errors', 'Teslimat, kuyruklar ve son hatalar'),
     '/': '',

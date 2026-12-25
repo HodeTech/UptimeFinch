@@ -793,7 +793,7 @@ export function page(
   const home = surface === 'site' ? translate('/', '/tr.html') : url(c, '/');
   const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
   const editing = c.req.path === '/setup' && (c.req.query('id') || c.get('editingPage'));
-  const current = editing || ['/page', '/manage', '/redeem'].includes(c.req.path) ? 'workspace' : c.req.path;
+  const current = editing || ['/page', '/manage', '/redeem', '/brand', '/updates', '/templates', '/languages'].includes(c.req.path) ? 'workspace' : c.req.path;
   const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path), translate('Menu', 'Menü')) : '';
   const locale =
     localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
