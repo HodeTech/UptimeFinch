@@ -64,7 +64,9 @@ test('A5 all open commercial rows have distinct evidence, independent sponsors p
   assert.deepEqual(empty.checklist.flatMap((r) => r.gates).sort(), records.map((r) => r.gate).sort());
   const sandbox = review(records.filter((r) => r.gate !== 'settlement'));
   const state = (id: string) => sandbox.checklist.find((row) => row.id === id)!;
-  assert.ok(sandbox.reports[3]?.exceptions.some((e) => e.blockedByGate === 'settlement' && e.reason === 'prerequisite'));
+  assert.ok(
+    sandbox.reports[3]?.exceptions.some((e) => e.blockedByGate === 'settlement' && e.reason === 'prerequisite')
+  );
   assert.equal(state('P6-LEARNSTACK').state, 'awaiting independent verification');
   assert.equal(state('P5-FINANCE').state, 'held');
   assert.equal(state('P7-TEAM').blockedBy, 'sandbox');
@@ -103,4 +105,60 @@ test('A5 all open commercial rows have distinct evidence, independent sponsors p
     outOfOrder.reports.at(-1)?.exceptions.some((e) => e.gate === 'site-readback' && e.reason === 'out-of-order')
   );
   assert.ok(review(records.filter((r) => r.gate !== 'assurance-review')).reports.every((r) => r.state === 'held'));
+});
+
+test('sandbox chronology cannot skip failed collection, cancellation or reconciliation', () => {
+  const revision = 'a'.repeat(40);
+  const records = register(revision).map((row, i) => ({
+    ...row,
+    owner: 'seller',
+    reviewer: 'finance',
+    reference: 'receipt-' + i,
+    observed: 100 + i * 3,
+    expires: 999,
+    outcome: 'pass',
+  }));
+  const sandbox = records.filter((row) => row.stage === 'sandbox');
+  for (const current of sandbox.slice(1)) {
+    const rows = records.map((row) => (row === current ? { ...row, observed: row.observed - 4 } : row));
+    const report = assess(revision, 500, JSON.stringify(rows));
+    assert.ok(
+      report.reports[3]?.exceptions.some((e) => e.gate === current.gate && e.reason === 'out-of-order'),
+      current.gate
+    );
+    assert.equal(report.checklist.find((r) => r.id === 'P5-FINANCE')?.state, 'held');
+    assert.equal(report.reports[2]?.state, 'awaiting independent verification');
+    assert.ok(report.offers.every((o) => o.evidence === 'held' && o.sales === 'held'));
+  }
+});
+
+test('roadmap view accounts for all receipts in execution order and never exposes references', () => {
+  const rev = 'd'.repeat(40);
+  const rows = register(rev).map((row, i) => ({
+    ...row,
+    owner: 'authority',
+    reviewer: 'reviewer',
+    reference: 'restricted-' + i,
+    observed: 10 + i,
+    expires: 200,
+    outcome: 'pass',
+  }));
+  const run = (input: unknown) => assess(rev, 150, JSON.stringify(input)).roadmap;
+  const missing = run([]);
+  assert.equal(missing.length, 11);
+  assert.equal(
+    missing.reduce((n, r) => n + r.outstanding, 0),
+    95
+  );
+  assert.equal(missing[0]?.next?.gate, 'runtime-comparison');
+  assert.equal(missing.at(-1)?.blockedBy, 'F06-01');
+  assert.ok(run(rows).every((r) => r.state === 'awaiting independent verification'));
+  for (const row of rows) {
+    const report = run(rows.filter((r) => r !== row));
+    const step = report.find((r) => r.state === 'held')!;
+    assert.ok(step);
+    assert.equal(step.next?.gate, row.gate);
+    assert.ok(!JSON.stringify(report).includes('restricted-'));
+    assert.ok(report.slice(report.indexOf(step) + 1).every((r) => r.blockedBy === step.id));
+  }
 });

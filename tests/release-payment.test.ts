@@ -109,12 +109,7 @@ test('No coupon freezes Team at USD 59. Only a scoped, fresh transfer decision r
     assert.equal(error.status, 422);
     assert.match(await error.text(), /sıfırla/u);
   }
-  for (const invalid of [
-    { amount: '58.99' },
-    { amount: '59.001' },
-    { verified: '' },
-    { movement: receipt.reference },
-  ])
+  for (const invalid of [{ amount: '58.99' }, { amount: '59.001' }, { verified: '' }, { movement: receipt.reference }])
     assert.equal((await first.post(path, { ...receipt, ...invalid })).status, 422);
   assert.equal((await first.post(path, { ...receipt, reference: nonce() })).status, 409);
   assert.equal(order(store, app.id)?.confirmed, null);
@@ -129,10 +124,7 @@ test('No coupon freezes Team at USD 59. Only a scoped, fresh transfer decision r
   assert.ok((await (await first.get(path + '?transfers=confirmed')).text()).includes(receipt.reference));
   assert.match(await (await app.user.get(detail)).text(), /Transfer confirmed/);
   assert.equal((await approver.post(path, await verify())).status, 303);
-  assert.equal(
-    store.db.get<{ until: number }>('SELECT until FROM platforms')?.until,
-    monthEnd(store.now + 15 * day)
-  );
+  assert.equal(store.db.get<{ until: number }>('SELECT until FROM platforms')?.until, monthEnd(store.now + 15 * day));
   assert.match(await (await app.user.get('/billing?domain=' + app.fields.domain)).text(), /Transfer confirmed/);
   validate();
   store.db.exec("DROP TRIGGER freeze_admission_settlement;UPDATE admission_settlement SET movement='changed'");
@@ -196,10 +188,7 @@ test('Partial discount still needs transfer. Staff admin may confirm once, after
     code: totpCode(admin.key, store.now),
   });
   assert.equal(fresh.status, 303);
-  assert.equal(
-    new URL(fresh.headers.get('location')!, 'https://example.test').searchParams.get('transfer'),
-    app.id
-  );
+  assert.equal(new URL(fresh.headers.get('location')!, 'https://example.test').searchParams.get('transfer'), app.id);
   env.advance(31000);
   const current = await env.signIn('admin', env.staff[0]!.email);
   assert.equal((await current.post(path, { ...receipt, amount: '14,25' })).status, 303);
@@ -222,4 +211,52 @@ test('Partial discount still needs transfer. Staff admin may confirm once, after
   );
   validate();
   assert.equal(monthEnd(Date.UTC(2028, 0, 31, 12)), Date.UTC(2028, 1, 29, 12));
+});
+
+test('a paused plan blocks stale checkout and stale sign-up without blocking an existing account or another plan', async (t) => {
+  const { store, env, app, campaign, coupon } = await prepare(t);
+  const fields = await app.payment();
+  const full = campaign(100);
+  store.config.applicationHolds = ['team'];
+  for (const language of ['en', 'tr']) {
+    const paused = await env.request('management', '/signup?plan=team&lang=' + language);
+    assert.equal(paused.status, 409);
+    assert.doesNotMatch(await paused.text(), /signup\?plan=team/);
+    assert.equal((await env.request('management', '/signup?plan=launch&lang=' + language)).status, 200);
+    const payment = await (await app.user.get(path + '?id=' + app.id + '&lang=' + language)).text();
+    assert.match(payment, language === 'en' ? /No payment is due/ : /Ödeme yapmanız gerekmiyor/);
+    assert.doesNotMatch(payment, /name="checkout"/);
+    const edit = await (await app.user.get(path + '?id=' + app.id + '&edit=1&lang=' + language)).text();
+    assert.match(edit, /id="app-plan"[^>]+required/);
+    assert.doesNotMatch(edit, /<option value="team"/);
+  }
+  assert.equal((await env.request('management', '/access', { plan: 'team', email: 'new@example.test' })).status, 409);
+  assert.equal((await coupon(full)).status, 409);
+  assert.equal((await app.user.post(path, fields)).status, 409);
+  assert.equal(order(store, app.id), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM admission_discount'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM admission_submission'), undefined);
+  store.config.applicationHolds = ['launch', 'team', 'scale'];
+  const frozen = await (await app.user.get(path + '?id=' + app.id + '&edit=1&lang=en')).text();
+  assert.match(frozen, /No payment is due/);
+  assert.doesNotMatch(frozen, /id="app-plan"|name="checkout"/);
+  store.config.applicationHolds = [];
+  assert.equal((await coupon(full)).status, 303);
+  assert.equal((await app.user.post(path, await app.payment())).status, 303);
+  assert.equal(order(store, app.id)?.total, 0);
+});
+
+test('an intake hold preserves submitted amounts and scoped transfer review', async (t) => {
+  const { store, env, app, submit, validate } = await prepare(t);
+  const fields = await submit();
+  const before = order(store, app.id)!;
+  store.config.applicationHolds = ['launch', 'team', 'scale'];
+  const finance = env.staff[0]!;
+  finance.roles.push('finance');
+  finance.financeDomains = [app.fields.domain];
+  const staff = await env.signIn('admin', finance.email);
+  assert.equal((await staff.post(path, fields)).status, 303);
+  assert.equal(order(store, app.id)?.total, before.total);
+  assert.ok(order(store, app.id)?.confirmed);
+  validate();
 });

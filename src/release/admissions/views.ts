@@ -20,13 +20,13 @@ import {
   type Actor,
   type Store,
 } from '../core.ts';
-import { date, dns, offers, select } from '../setup.ts';
+import { date, dns, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
-import { application, termsRevision, type Application } from './entry.ts';
+import { accepting, application, termsRevision, type Application } from './entry.ts';
 import { mayReview, sync, task, reviewExpired, witnessedPlacement, type Task } from './review.ts';
 import { visitorLanguages, visitorName, type Candidate } from './proposal.ts';
 import { languages } from '../public.ts';
-import { editor, planLimits, progress } from './editor.ts';
+import { choices, editor, planLimits, progress } from './editor.ts';
 
 export const path = '/applications';
 export const target = (id: string) => path + '?id=' + id;
@@ -262,6 +262,13 @@ function item(c: Context, x: CustomerItem) {
  <div class="work-actions">${workspace}${link(c, target(x.id), next, !workspace && ['draft', 'changes'].includes(x.state))}</div></section>`;
 }
 export function paymentPage(c: Context, store: Store, user: Actor, a: Application, error = '') {
+  const tr = t(c);
+  if (!accepting(store, a.plan) && !order(store, a.id))
+    return wrap(c, user, tr('This plan is paused', 'Bu paket başvuruya kapalı'),
+      '<p>' + tr('Your draft is saved. No payment is due.', 'Taslağınız kayıtlı. Ödeme yapmanız gerekmiyor.') + '</p>' +
+      (Object.keys(choices(store)).length
+        ? link(c, target(a.id)+'&edit=1', tr('Choose another plan','Başka paket seçin'),true)
+        : link(c,path,tr('Back to applications','Başvurulara dön'))));
   return checkoutPage(c, store, user, a, preview(c, JSON.parse(a.candidate)), error);
 }
 
@@ -301,13 +308,15 @@ export function customer(
        WHERE a.owner=? ORDER BY a.state IN ('draft','submitted','changes','preparing') DESC,a.updated DESC,a.id LIMIT 25`,
       [store.now, store.now, store.now, user.id]
     );
-    const create = rows.every((x) => x.state === 'ready' || x.state === 'declined')
+    const allowed = choices(store);
+    const canStart = Object.keys(allowed).length > 0;
+    const create = canStart && rows.every((x) => x.state === 'ready' || x.state === 'declined')
       ? form(
           c,
           path,
           operation() +
-            select('plan', tr('Plan', 'Paket'), offers, user.plan ?? 'team') +
-            planLimits(c) +
+            select('plan', tr('Plan', 'Paket'), allowed, user.plan ?? 'team') +
+            planLimits(c,allowed) +
             '<p>' +
             tr(
               'Enter a discount coupon at payment. Without a full discount, pay by bank transfer or SWIFT.',
@@ -328,7 +337,8 @@ export function customer(
       c,
       user,
       tr('Applications', 'Başvurular'),
-      (!rows.length
+      (!canStart ? '<p>'+tr('New applications are paused. Your existing applications are still available.',
+        'Yeni başvurular duraklatıldı. Mevcut başvurularınıza erişebilirsiniz.')+'</p>' : !rows.length
         ? '<p class="lead">' +
           tr(
             'Choose a plan to start. You’ll need your domain and the name of at least one service. You can change your plan before submitting.',
@@ -349,6 +359,7 @@ export function customer(
   const unpaid = !!purchase?.total && !purchase.confirmed;
   let actions = '';
   if (a.state === 'draft') {
+    if (!purchase && !Object.keys(choices(store)).length) return paymentPage(c, store, user, a);
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')
       return paymentPage(c, store, user, a);
     else {
@@ -492,7 +503,8 @@ export function queue(c: Context, store: Store, user: Actor) {
       'SELECT plan,locale FROM admission_owner WHERE id=? AND issuer=? AND accepted IS NULL AND expires>?',
       [invitation, user.id, store.now]
     );
-  if (user.roles.includes('sales') && invitation && issued)
+  const allowed = choices(store);
+  if (user.roles.includes('sales') && invitation && issued && Object.hasOwn(allowed,issued.plan))
     html +=
       '<p role="status">' +
       tr('Invitation saved to the local inbox', 'Davet yerel kutuya kaydedildi') +
@@ -503,7 +515,7 @@ export function queue(c: Context, store: Store, user: Actor) {
       '&amp;lang=' +
       esc(issued.locale) +
       '</code>';
-  if (user.roles.includes('sales'))
+  if (user.roles.includes('sales') && Object.keys(allowed).length)
     html +=
       '<details class="work-more"><summary>' +
       tr('Invite an owner', 'Platform sahibi davet et') +
@@ -513,7 +525,7 @@ export function queue(c: Context, store: Store, user: Actor) {
         path,
         operation() +
           input('email', tr('Owner email', 'Sahibin e-postası'), '', 'type="email" required maxlength="254"') +
-          select('plan', tr('Plan', 'Paket'), offers, 'team') +
+          select('plan', tr('Plan', 'Paket'), allowed, 'team') +
           select('locale', tr('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }) +
           button(tr('Invite owner', 'Sahibi davet et'), 'invite'),
         user

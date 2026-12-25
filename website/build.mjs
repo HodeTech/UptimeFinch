@@ -8,6 +8,7 @@ import { example } from './example.mjs';
 import { identity } from './identity.mjs';
 import { why, contactPage, closing } from './pages.mjs';
 import { plans } from './offers.mjs';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { setupPreview } from './setup.mjs';
 import { pricing } from './pricing.mjs';
 import { faq, faqPage } from './questions.mjs';
@@ -195,6 +196,7 @@ function render(tr, page,selected) {
     urls.signin = id => `${management}/signin?plan=${id}&amp;lang=${lang}`;
   }
   urls.invite = id=>destinationFor(tr,'contact',id);
+  if (applications) urls.applicationPlans = applicationPlans();
   if (journey || applications) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),

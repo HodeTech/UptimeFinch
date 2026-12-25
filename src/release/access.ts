@@ -1,4 +1,4 @@
-import { acceptOwner, pendingOwner } from './admissions/entry.ts';
+import { acceptOwner, accepting, pendingOwner } from './admissions/entry.ts';
 import { issue, localAllowed, locked } from './accounts/sessions.ts';
 import { recoveryProof, finishRecovery, canRecover } from './accounts/recovery.ts';
 import { AppError } from '../lib/errors.ts';
@@ -54,16 +54,19 @@ declare module 'hono' {
   }
 }
 
-export function chooser(c: Context) {
+export function chooser(c: Context, store?: Store) {
   const tr = t(c);
   const current = c.req.query('compare');
-  const expanded = current && Object.hasOwn(PLANS, current) ? current : 'team';
+  const enabled = (Object.keys(PLANS) as Plan[]).filter((key) => !store?.config.operations || accepting(store, key));
+  if (!enabled.length) return '<p>' + tr('Applications are paused.', 'Başvurular duraklatıldı.') + '</p>' +
+    link(c, '/signin', tr('Sign in', 'Giriş yapın'));
+  const expanded = enabled.find((key) => key === current) ?? enabled.find((key) => key === 'team') ?? enabled[0];
   const audiences = {
     launch: tr('A single product and a small team', 'Tek ürün ve küçük bir ekip'),
     team: tr('Several products in one workspace', 'Birden çok ürünü yöneten ekipler'),
     scale: tr('Operations across many services', 'Çok sayıda hizmeti olan platformlar'),
   };
-  const options = (Object.keys(PLANS) as Plan[]).map((key) => {
+  const options = enabled.map((key) => {
     const p = PLANS[key];
     const capacity = [
       [p.pages, tr('Status pages', 'Durum sayfası')],
@@ -369,14 +372,25 @@ export function access(app: Hono, store: Store, portal: Portal) {
   app.get('/signin', (c) => {
     const key = c.req.query('plan');
     check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
-    return start(c, portal, undefined, !staff && key ? plan(key) : undefined);
+    const selected = !staff && key ? plan(key) : undefined;
+    return start(c, portal, undefined, selected && store.config.operations && !accepting(store, selected) ? undefined : selected);
   });
+  const unavailablePlan = (c: Context) => {
+    const alternate = lang(c) === 'tr' ? 'en' : 'tr';
+    return c.html(page(c, portal,
+      t(c)('This plan is paused for new applications', 'Bu paket yeni başvurulara kapalı'),
+      chooser(c, store), undefined, true,
+      `<a lang="${alternate}" hreflang="${alternate}" href="/signup?lang=${alternate}">${t(c)('Türkçe','English')}</a>`
+    ), 409);
+  };
   if (!staff)
     app.get('/signup', (c) => {
       const values = c.req.queries('plan');
       if (values?.length !== 1 || !Object.hasOwn(PLANS, values[0]!))
-        return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c)));
-      return start(c, portal, plan(values[0]!));
+        return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c, store)));
+      const selected = plan(values[0]!);
+      if (store.config.operations && !accepting(store, selected)) return unavailablePlan(c);
+      return start(c, portal, selected);
     });
   app.post('/access', async (c) => {
     let f = await body(c, 1024);
@@ -399,7 +413,10 @@ export function access(app: Hono, store: Store, portal: Portal) {
     const recover = field(f, 'recover') === '1';
     if (recover) check(store.config.operations && !offer && !intent, 403);
     if (intent) check(!staff && !offer && plan(intent));
-    if (offer) check(!staff && plan(offer));
+    if (offer) {
+      check(!staff && plan(offer));
+      if (store.config.operations && !accepting(store, plan(offer))) return unavailablePlan(c);
+    }
     let to: string;
     try {
       store.limit('access-ip', ip(c), 15);

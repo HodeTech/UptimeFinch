@@ -11,6 +11,7 @@ import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
 import { account, body, check, field, ip, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
 import {
+  accepting,
   application,
   inviteOwner,
   notify,
@@ -95,6 +96,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
   } else if (action === 'submit') {
     exact(f, ['digest', 'checkout', 'consent', 'code']);
     check(field(f, 'digest') === a.digest, 409);
+    check(accepting(store, a.plan) || order(store, id), 409);
     recheck(store, a);
     check(a.state === 'draft', 409);
     const now = store.now;

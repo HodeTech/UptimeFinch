@@ -1,10 +1,11 @@
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { PLANS } from '../../domain/plans.ts';
+import { applicationPlans } from '../../domain/application-intake.mjs';
+import { PLANS, type Plan } from '../../domain/plans.ts';
 import { hidden, lang, t, type Store } from '../core.ts';
 import { order } from './payment.ts';
 import { languages, locales, type Language } from '../public.ts';
-import { offers, select } from '../setup.ts';
+import { select } from '../setup.ts';
 import { connectionFields } from '../monitoring/request-fields.ts';
 import { preference } from '../monitoring/requests.ts';
 import { formRows, maxRows, visitorLanguages, visitorName, type Candidate } from './proposal.ts';
@@ -27,9 +28,14 @@ export function basisStamp(store: Store, a: Application, candidate: string) {
   return store.hash('application-editor', JSON.stringify([a.owner, a.id, a.version, candidate]));
 }
 
-export function planLimits(c: Context) {
+export function choices(store: Store, purchased?: Plan): Record<string,string> {
+  const ids = purchased ? [purchased] : applicationPlans(store.config.applicationHolds);
+  return Object.fromEntries(ids.map(id => [id, PLANS[id].name]));
+}
+
+export function planLimits(c: Context, allowed: Record<string,string>) {
   const tr = t(c);
-  const rows = Object.entries(PLANS).map(
+  const rows = Object.entries(PLANS).filter(([id])=> Object.hasOwn(allowed,id)).map(
     ([id, plan]) =>
       `<span data-plan="${id}"><strong>${plan.name}</strong> · ${plan.monthlyCents / 100} USD/${tr('month', 'ay')} · ${plan.components} ${tr('services per page', 'hizmet / sayfa')} · ${plan.checks} ${tr('HTTP/HTTPS targets', 'HTTP/HTTPS hedefi')} · ${plan.series} ${tr('traffic series', 'trafik serisi')}</span>`
   );
@@ -51,6 +57,9 @@ export function editor(
   const items = d.manifest.components;
   const initial = !d.title;
   const value = (key: string, v: string) => fields?.get(key) ?? v;
+  const selectedPlan = value('plan', d.plan);
+  const options = choices(store, purchase?.plan);
+  const paused = !Object.hasOwn(options,selectedPlan);
   const chosen = value('primary', initial ? lang(c) : d.primary) as Language;
   const primary = locales.includes(chosen) ? chosen : lang(c);
   const selected = (l: Language) =>
@@ -120,8 +129,8 @@ export function editor(
     <div class="apply-grid">
       <div>${select('primary', tr('Default page language', 'Sayfanın ana dili'), languages, primary, 'id="app-primary" aria-describedby="primary-hint"')}
       <small id="primary-hint">${tr('Used when the visitor’s browser language is unavailable. Your portal language stays the same.', 'Ziyaretçinin tarayıcı dili listede yoksa kullanılır. Panel dilini değiştirmez.')}</small></div>
-      <div>${select('plan', tr('Service plan', 'Hizmet paketi'), purchase ? { [purchase.plan]: PLANS[purchase.plan].name } : offers, value('plan', d.plan), 'id="app-plan" aria-describedby="plan-hint"')}
-      <small id="plan-hint">${purchase ? tr('The submitted price is tied to this plan and domain.', 'Başvuru tutarı bu paket ve alan adına bağlıdır.') : tr('Enter a discount coupon or review your transfer amount at payment.', 'Ödeme adımında indirim kuponu girebilir veya havale tutarını görebilirsiniz.')}</small></div>
+      <div>${select('plan', tr('Service plan', 'Hizmet paketi'), paused ? {'': tr('Choose another plan','Başka paket seçin'), ...options} : options, paused ? '' : selectedPlan, 'id="app-plan" required aria-describedby="plan-hint"')}
+      <small id="plan-hint">${paused ? tr('The previous plan is paused. Choose another plan and review its limits.','Önceki paket başvuruya kapalı. Başka bir paket seçip sınırlarını inceleyin.') : purchase ? tr('The submitted price is tied to this plan and domain.', 'Başvuru tutarı bu paket ve alan adına bağlıdır.') : tr('Enter a discount coupon or review your transfer amount at payment.', 'Ödeme adımında indirim kuponu girebilir veya havale tutarını görebilirsiniz.')}</small></div>
     </div>
     <noscript>${hidden('previousPrimary', primary)}</noscript>
     <details class="language-options"${locales.some((l) => l !== primary && selected(l)) ? ' open' : ''}>
@@ -145,7 +154,7 @@ export function editor(
         value('color', d.color)
       )}
     </details>
-    ${planLimits(c)}
+    ${planLimits(c,options)}
     <div class="apply-actions" data-next hidden><small>${tr('You can save after reviewing the details.', 'Bilgilerinizi son adımda kontrol edip kaydedebilirsiniz.')}</small><button type="button">${tr('Continue to services', 'Hizmetlere geç')} →</button></div>
   </section>`;
 

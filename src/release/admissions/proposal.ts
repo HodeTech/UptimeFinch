@@ -18,7 +18,8 @@ import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, field, plan, type Store } from '../core.ts';
 import { colors, locales, type Language } from '../public.ts';
 import { oneLine, validate } from '../publication.ts';
-import { pilotOffer, offerRevision, termsRevision, type Application } from './entry.ts';
+import { order } from './payment.ts';
+import { accepting, pilotOffer, offerRevision, termsRevision, type Application } from './entry.ts';
 
 export type Candidate = {
   company: string;
@@ -262,6 +263,7 @@ export function checkProbeHost(store: Store, page: string, host: string) {
 }
 export function validateProposal(store: Store, a: Application, data: Candidate, revision = offerRevision) {
   const d = normalize(a.id, data);
+  if (a.state === 'draft' && !accepting(store, d.plan)) valid(order(store, a.id)?.plan === d.plan, 'plan');
   if (a.state === 'draft' && store.config.monitoring?.mode === 'external')
     valid(
       d.manifest.components.every((c) => c.source.kind === 'manual'),

@@ -177,6 +177,7 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
+  applicationHolds?: readonly Plan[];
   profile?: 'shared-cx33';
   transfer?: { beneficiary: string; bank: string; iban: string; swift: string };
   operations?: boolean;

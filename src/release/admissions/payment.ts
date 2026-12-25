@@ -4,7 +4,7 @@ import { safeEqualText } from '../../lib/crypto.ts';
 import { check, field, minute, type Actor, type Store } from '../core.ts';
 import { freshActor } from '../accounts/sessions.ts';
 import { checkCampaign, type Campaign } from '../promotions.ts';
-import type { Application } from './entry.ts';
+import { accepting, type Application } from './entry.ts';
 
 export type Order = {
   application: string;
@@ -45,6 +45,7 @@ export function discount(store: Store, user: Actor, a: Application, code: string
     db.run('DELETE FROM admission_discount WHERE application=?', [a.id]);
     return;
   }
+  check(accepting(store, a.plan), 409);
   check(code.length <= 64 && code.trim().length > 0);
   const p = db.get<Campaign>('SELECT * FROM promotions WHERE digest=?', [store.hash('code', code.trim())]);
   check(p?.kind === 'percent');
@@ -90,6 +91,7 @@ export function placeOrder(store: Store, user: Actor, a: Application, f: URLSear
     check(scopeMatches(existing, a) && existing.owner === user.id, 409);
     return;
   }
+  check(accepting(store, a.plan), 409);
   if (held) checkCampaign(store, user, held, a.plan, '', a.id);
   const fields = [
     a.id,

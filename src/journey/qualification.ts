@@ -153,6 +153,42 @@ export function register(revision: string): Evidence[] {
     }))
   );
 }
+// Assign each observation once for the roadmap view. Independent reviews can still
+// require the same underlying receipts (for example provider migration).
+const preparation = [
+  ['runtime-comparison', 'region-cost'],
+  ['staging-impact', 'deployment-reversal', 'isolation-restore'],
+  ['custom-host', 'observers', 'transport', 'R01', 'R10'],
+  ['independent-bulletin', 'duty-coverage'],
+  ['operational-support', 'R03', 'R04', 'R06'],
+];
+const steps = [
+  ...preparation,
+  stages[0][1].filter((gate) => !preparation.some((list) => list.includes(gate))),
+  ...stages.slice(1).map(([, gates]) => gates),
+];
+
+type Exception = { gate: string; reason: string; blockedByGate?: string };
+function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
+  let firstHold: string | undefined;
+  return steps.map((gates: readonly string[], index) => {
+    const report = reports[Math.max(0, index - preparation.length)]!;
+    const id = 'F06-' + String(index + 1).padStart(2, '0');
+    const outstanding = report.exceptions.filter((e) => gates.includes(e.gate));
+    const blockedBy = firstHold;
+    if (outstanding.length) firstHold ??= id;
+    return {
+      id,
+      stage: report.stage,
+      total: gates.length,
+      outstanding: outstanding.length,
+      blockedBy,
+      next: outstanding.find((e) => !e.blockedByGate) ?? outstanding[0],
+      state: outstanding.length || blockedBy ? 'held' : 'awaiting independent verification',
+    };
+  });
+}
+
 // Offline review aide. References must still be opened and attested by the release owners.
 // This report is deliberately not an authority input to any hosted process.
 export function assess(revision: string, now: number, input: string) {
@@ -198,18 +234,8 @@ export function assess(revision: string, now: number, input: string) {
       'learnstack-opening': ['R13', 'classroom-approval', 'scale-learnstack'],
       'education-period': ['learnstack-opening'],
       J15: ['R13', 'classroom-approval', 'scale-learnstack', 'learnstack-opening', 'education-period'],
-      checkout: ['seller', 'terms-tax', 'provider', 'price-revision'],
-      'verified-callbacks': ['checkout'],
-      'invoice-documents': ['checkout'],
-      renewal: ['verified-callbacks'],
-      settlement: ['verified-callbacks'],
-      'failed-collection': ['renewal'],
-      'retry-recovery': ['failed-collection'],
-      'refund-dispute': ['settlement'],
-      reconciliation: ['invoice-documents', 'settlement', 'refund-dispute', 'renewal', 'retry-recovery'],
-      'financial-restore': ['reconciliation', 'cancellation-rollback'],
-      'provider-migration': ['financial-restore'],
-      'cancellation-rollback': ['checkout'],
+      // Each sandbox receipt attests the preceding step, including retry before settlement.
+      ...Object.fromEntries(stages[3][1].slice(1).map((gate, i) => [gate, [stages[3][1][i]!]])),
       J16: ['pilot-authority'],
       'unit-economics': ['J16'],
       'trial-readback': ['offer-launch', 'offer-team', 'offer-scale', 'localized-terms', 'support-capacity'],
@@ -261,12 +287,14 @@ export function assess(revision: string, now: number, input: string) {
   return {
     revision,
     reports,
+    roadmap: roadmap(reports),
     checklist,
     offers: ['launch', 'team', 'scale'].map((plan) => ({
       plan,
-      evidence: reports.at(-1)!.exceptions.some((e) => e.gate === 'offer-' + plan)
-        ? 'held'
-        : 'awaiting independent verification',
+      evidence:
+        reports.at(-1)!.blockedBy || reports.at(-1)!.exceptions.some((e) => e.gate === 'offer-' + plan)
+          ? 'held'
+          : 'awaiting independent verification',
       rollout: reports.at(-1)!.state,
       sales: 'held',
     })),

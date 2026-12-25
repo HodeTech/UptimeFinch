@@ -124,7 +124,12 @@ function planAction(t, urls, id, name) {
     <a class="invited" href="${urls.signin(id)}">${signIn} →</a>`;
 }
 function pricing(t, urls) {
-  const cards = plans.map(plan => {
+  const available = urls.applicationPlans ? plans.filter(p => urls.applicationPlans.includes(p.id)) : plans;
+  if (!available.length) return `<main id="main" class="pilot-pricing">${intro(
+    t('Applications are paused', 'Başvurular duraklatıldı'),
+    t('Existing customers can still sign in.', 'Mevcut müşteriler giriş yapabilir.'),
+    `<a class="button" href="${urls.signin('team').split('?')[0]}?lang=${t('en','tr')}">${t('Sign in','Giriş yap')}</a>`)}</main>`;
+  const cards = available.map(plan => {
     const { name, id, price, startingAt, pages, seats, components } = plan;
     const features = [
       t(`${pages} status page${pages === 1 ? '' : 's'} · ${seats} team members`, `${pages} durum sayfası · ${seats} ekip üyesi`),
@@ -147,7 +152,7 @@ function pricing(t, urls) {
   else if (urls.shared) lead = t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.");
   else lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
-    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared))}</div>
+    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared),available)}</div>
     ${closing(t, urls, false)}</main>`;
 }
 function benefits(t) {

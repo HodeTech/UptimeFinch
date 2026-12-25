@@ -255,3 +255,44 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
     }
   }
 });
+
+test('application pricing, calculator and comparison stay aligned across offer holds and languages', async () => {
+  const { livePages } = await import('./release.mjs');
+  const { applicationPlans } = await import('../src/domain/application-intake.mjs');
+  for (const tr of [true, false]) {
+    const localize = (en, turkish) => (tr ? turkish : en);
+    for (const held of [[], ['scale'], ['launch', 'team'], ['team'], ['launch', 'team', 'scale']]) {
+      const available = applicationPlans(held);
+      const html = livePages.pricing(localize, {
+        release: true,
+        applicationPlans: available,
+        signup: (id) => '/signup?plan=' + id,
+        signin: (id) => '/signin?plan=' + id,
+        invite: (id) => '/contact?plan=' + id,
+        contact: '/contact',
+        pricing: '/pricing',
+      });
+      for (const { id } of plans) {
+        assert.equal(html.includes('/signup?plan=' + id), available.includes(id));
+        assert.equal(html.includes('id="' + id + '"'), available.includes(id));
+      }
+      if (available.length) {
+        assert.ok(
+          html.includes(
+            'data-caps="' +
+              plans
+                .filter((p) => available.includes(p.id))
+                .map((p) => p.pages)
+                .join(',') +
+              '"'
+          )
+        );
+        assert.ok(html.includes('href="/signup?plan=' + available[0] + '"'));
+      } else {
+        assert.doesNotMatch(html, /id="estimate"|\/signup\?/);
+        assert.match(html, /href="\/signin/);
+      }
+    }
+  }
+  assert.throws(() => applicationPlans(['unknown']));
+});
