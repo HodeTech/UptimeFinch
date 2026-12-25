@@ -23,7 +23,7 @@ export function gauges(store: Store) {
    MAX(0,coalesce((?-(SELECT min(slot) FROM m1_slot))/1000,0)) slot_retention_lag_seconds,
    MAX(0,coalesce((?-(SELECT min(min(due,nextSlot+?)) FROM m1_cursor WHERE due IS NOT NULL))/1000,0)) evaluation_delay_seconds,
    count(*) FILTER (WHERE json_extract(r.source,'$.kind')='probe'
-    AND json_array_length(m.raw,'$.missingRegions')>0) missing_probe_series,
+    AND json_extract(m.raw,'$.validVotes')<2) missing_probe_series,
    count(*) FILTER (WHERE json_extract(r.source,'$.kind')='traffic'
     AND json_extract(m.raw,'$.traffic.complete') IS NOT 1) missing_traffic_series,
    (SELECT count(*) FROM investigation WHERE closed IS NULL AND symptom='coverage') open_coverage_cases,

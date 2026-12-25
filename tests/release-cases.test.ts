@@ -54,6 +54,18 @@ test('regional gaps follow the latest active minute independently of the coverag
   assert.equal(gauges(store).missing_probe_series, 0);
 });
 
+test('inherited missing regions do not count a complete downstream probe twice', async (t) => {
+  const { store, register, keys, start, run } = await arrangement(t, ['Gateway', 'Checkout']);
+  const parent = register(gateway);
+  const child = register(
+    { ...gateway, series: 'child', targetRevision: 'child-one', url: 'https://api.example.com/child' },
+    { key: keys[1], dependsOn: [parent.key] }
+  );
+  load(store, [vote(parent, start, 'a'), vote(child, start, 'a'), vote(child, start, 'b')]);
+  run(start + 120001);
+  assert.equal(gauges(store).missing_probe_series, 1);
+});
+
 test('absent and incomplete traffic buckets are visible until a complete bucket or suspension', async (t) => {
   const { store, register, start, run } = await arrangement(t);
   const entry = register(traffic('checkout'));
