@@ -94,6 +94,23 @@ function list(c: Context, store: Store, user: Actor) {
       after,
     ]
   );
+  const emptyList = () => {
+    const heading = pending
+      ? tr('No pending connections', 'Bekleyen bağlantı yok')
+      : tr('No pages here', 'Bu listede sayfa yok');
+    let advice = tr(
+      'Page owners can manage monitoring once the status page is open.',
+      'Durum sayfası açıldığında sayfa sahibi izleme bağlantılarını yönetebilir.'
+    );
+    if (pending)
+      advice = tr('New connection requests will appear here.', 'Yeni bağlantı talepleri burada görünecek.');
+    else if (admin)
+      advice = tr('No active pages in your assigned platforms.', 'Size atanan platformlarda etkin sayfa yok.');
+    let back = '';
+    if (after) back = link(c, '/sources', tr('First page', 'İlk sayfa'));
+    else if (!admin) back = link(c, portfolio ? '/applications' : '/setup', tr('Review setup', 'Kurulumu incele'));
+    return `<section class="work-panel"><h2>${heading}</h2><p>${advice}</p>${back}</section>`;
+  };
   const content = rows.length
     ? '<p class="lead">' +
       (admin
@@ -111,11 +128,9 @@ function list(c: Context, store: Store, user: Actor) {
         .map((r) => {
           const expired = r.until <= store.now;
           const ready = authorized(store, r) && r.verified <= store.now && !expired;
-          const state = expired
-            ? tr('Service term expired', 'Hizmet süresi doldu')
-            : !ready
-              ? tr('Check domain verification', 'Alan adı doğrulamasını kontrol edin')
-              : tr('Monitoring sources registered', 'Kayıtlı izleme kaynağı') + ' · ' + r.configured;
+          let state = tr('Monitoring sources registered', 'Kayıtlı izleme kaynağı') + ' · ' + r.configured;
+          if (expired) state = tr('Service term expired', 'Hizmet süresi doldu');
+          else if (!ready) state = tr('Check domain verification', 'Alan adı doğrulamasını kontrol edin');
           const status = [
             r.services + tr(r.services === 1 ? ' service' : ' services', ' hizmet'),
             state,
@@ -135,26 +150,7 @@ function list(c: Context, store: Store, user: Actor) {
         })
         .join('') +
       '</ul>'
-    : '<section class="work-panel"><h2>' +
-      (pending
-        ? tr('No pending connections', 'Bekleyen bağlantı yok')
-        : tr('No pages here', 'Bu listede sayfa yok')) +
-      '</h2><p>' +
-      (pending
-        ? tr('New connection requests will appear here.', 'Yeni bağlantı talepleri burada görünecek.')
-        : admin
-          ? tr('No active pages in your assigned platforms.', 'Size atanan platformlarda etkin sayfa yok.')
-          : tr(
-              'Page owners can manage monitoring once the status page is open.',
-              'Durum sayfası açıldığında sayfa sahibi izleme bağlantılarını yönetebilir.'
-            )) +
-      '</p>' +
-      (after
-        ? link(c, '/sources', tr('First page', 'İlk sayfa'))
-        : admin
-          ? ''
-          : link(c, portfolio ? '/applications' : '/setup', tr('Review setup', 'Kurulumu incele'))) +
-      '</section>';
+    : emptyList();
   return c.html(
     page(
       c,

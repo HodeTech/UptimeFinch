@@ -121,9 +121,13 @@ function pricing(t, urls) {
     <ul>${list}</ul>${urls.shared ? `<a class="button outline" href="#compare">${t('Compare', 'Karşılaştır')} · ${name}</a>` : `<a href="${urls.signup ? urls.signup(id) : urls.invite(id)}" class="button outline">${urls.signup ? t('Start application', 'Başvuruyu başlat') : t('Request an invite', 'Davet iste')} · ${name}</a>
     <a class="invited" href="${urls.signin(id)}">${t(`Sign in with ${name}`, `${name} ile giriş yap`)} →</a>`}</article>`;
   });
-  const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a>${urls.shared ? '' : `<a class="js page-tool" href="#finder">${t('Find my plan','Paketimi bul')}</a>`}</div>`;
-  const lead = urls.signup ? t('Apply your coupon at payment. Pay the first month by bank transfer or SWIFT before setup review. A 100% discount skips payment approval. Prices in USD per platform, before tax.',
-    'Kuponunuzu ödeme adımında girin. İlk ay için havale veya SWIFT onaylandıktan sonra kurulum incelenir. %100 indirimde ödeme onayı gerekmez. Fiyatlar platform başına USD cinsindendir, vergiler hariçtir.') : urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`${urls.signup ? "Trial application." : "Invite-only access."} Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`${urls.signup ? "Deneme başvurusu." : "Davetle katılım."} Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
+  const finder = urls.shared ? '' : `<a class="js page-tool" href="#finder">${t('Find my plan','Paketimi bul')}</a>`;
+  const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a>${finder}</div>`;
+  let lead;
+  if (urls.signup) lead = t('Apply your coupon at payment. Pay the first month by bank transfer or SWIFT before setup review. A 100% discount skips payment approval. Prices in USD per platform, before tax.',
+    'Kuponunuzu ödeme adımında girin. İlk ay için havale veya SWIFT onaylandıktan sonra kurulum incelenir. %100 indirimde ödeme onayı gerekmez. Fiyatlar platform başına USD cinsindendir, vergiler hariçtir.');
+  else if (urls.shared) lead = t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.");
+  else lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
     <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared))}</div>
     ${closing(t, urls, false)}</main>`;

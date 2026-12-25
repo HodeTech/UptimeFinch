@@ -1,10 +1,9 @@
-import { preserveZone } from '../management-ui.ts';
 import type { Context } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { check, confirmAction, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
 import { poolUsage, reservedUsage } from '../monitoring/capacity.ts';
-import { meter } from '../management-ui.ts';
+import { meter, preserveZone } from '../management-ui.ts';
 import { acceptedUsage, period, usage } from '../subscribers/ledger.ts';
 import { seats } from '../team/authority.ts';
 import { transferVersion } from './quotes.ts';
@@ -308,6 +307,7 @@ export function costHistory(
   };
   for (const [i, report] of reports.slice(0, 10).entries()) {
     const { total, lines, count: meter } = JSON.parse(report.report);
+    const amounts = { ...lines, target: lines.targets, storage: lines.assets };
     const accepted = ledger.get(meter.month) ?? acceptedUsage(store, domain, meter.month).accepted;
     ledger.set(meter.month, accepted);
     const delta = messageCost(accepted) - lines.email;
@@ -329,16 +329,7 @@ export function costHistory(
       ' · ' +
       meter.assets +
       ' B</p>' +
-      costFields
-        .map(
-          (k) =>
-            '<p>' +
-            totals[k] +
-            ' · ' +
-            money(c, k === 'target' ? lines.targets : k === 'storage' ? lines.assets : lines[k]) +
-            '</p>'
-        )
-        .join('') +
+      costFields.map((k) => '<p>' + totals[k] + ' · ' + money(c, amounts[k]) + '</p>').join('') +
       '<p>' +
       tr('Messages', 'İletiler') +
       ' · ' +

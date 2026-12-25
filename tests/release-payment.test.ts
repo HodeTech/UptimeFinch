@@ -104,6 +104,11 @@ test('No coupon freezes Team at USD 59. Only a scoped, fresh transfer decision r
   env.advance(minute);
   const { first, second: approver, verify } = await reviewers(env, app);
   assert.ok((await (await first.get(path)).text()).includes(receipt.reference));
+  for (const key of ['pendingAfter', 'after']) {
+    const error = await first.get(path + '?lang=tr&' + key + '=invalid');
+    assert.equal(error.status, 422);
+    assert.match(await error.text(), /sıfırla/u);
+  }
   for (const invalid of [
     { amount: '58.99' },
     { amount: '59.001' },

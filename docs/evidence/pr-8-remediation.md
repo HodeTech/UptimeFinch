@@ -28,6 +28,8 @@ Local candidate `5c46f30` includes the follow-up through `fa7e6b4`. The full app
 
 The SonarCloud check on `3226cd9` reported failed analysis. GitHub surfaced 50 annotations, six newly observed against the preceding issue set. Simplify the affected transfer, closure and investigation views. Retain the special-use IP exclusions. Do not infer a successful quality gate from an earlier revision or from local coverage. Check the [current PR checks](https://github.com/HodeTech/UptimeFinch/pull/8/checks) before integration.
 
+On `4a56c00`, [validation, packaging and monthly history](https://github.com/HodeTech/UptimeFinch/actions/runs/51823488764) passed. [SonarCloud](https://github.com/HodeTech/UptimeFinch/runs/160216556781) again reported failed analysis without a gate breakdown. Nine of the 50 visible annotations were absent from the earlier issue inventory. The follow-up consolidates duplicate imports, separates coupon entry and campaign limits, and simplifies transfer, portfolio, monitoring and website controls. It also preserves billing time zones and offers localized recovery for invalid filters and incompatible shared theme edits. Local type checking, lint, 803 application tests and 18 website tests passed after these changes.
+
 ## Earlier review of `6663344`
 
 **25 December 2026, Istanbul · [PR 8](https://github.com/HodeTech/UptimeFinch/pull/8) · development.** The two review reports covered `6663344`. H, M, L and P identify the first report. Y and O identify the second. This record covers local engineering and the [owner's scope](../reviews/owner.md#service-monitoring-and-portal-experience).

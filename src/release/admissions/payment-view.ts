@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { PLANS, trialDays } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { button, check, form, hidden, input, link, page, t, type Actor, type Store } from '../core.ts';
+import { button, form, hidden, input, link, page, t, type Actor, type Store } from '../core.ts';
 import { currentSession } from '../accounts/sessions.ts';
 import { views } from '../management-ui.ts';
 import { date } from '../setup.ts';
@@ -28,23 +28,10 @@ function method(c: Context, total: number) {
   const tr = t(c);
   return total ? tr('Bank transfer / SWIFT', 'Havale / SWIFT') : tr('No transfer required', 'Havale gerekmiyor');
 }
-export function checkoutPage(
-  c: Context,
-  store: Store,
-  user: Actor,
-  a: Application,
-  details: string,
-  error: string
-) {
+function couponEntry(c: Context, { existing, held, expired }: ReturnType<typeof checkout>) {
   const tr = t(c);
-  const { existing, held, terms, expired, stamp } = checkout(store, user, a);
   const update = (label: string, action: 'removeCoupon' | 'coupon') =>
     `<button class="secondary" formnovalidate name="action" value="${action}">${label}</button>`;
-  const edit = link(
-    c,
-    path + '?id=' + a.id + '&edit=1',
-    tr('Review or edit details', 'Bilgileri kontrol et veya düzenle')
-  );
   let coupon = '';
   if (held)
     coupon = `<div class="work-row"><span role="status">${
@@ -64,12 +51,29 @@ export function checkoutPage(
       'Apply a first-month percentage code before submitting. A 100% discount skips transfer approval.',
       'İlk ay için yüzde indirim kodunuzu başvuruyu göndermeden önce uygulayın. %100 indirimde havale onayı gerekmez.'
     )}</small>`;
+  return coupon;
+}
+export function checkoutPage(
+  c: Context,
+  store: Store,
+  user: Actor,
+  a: Application,
+  details: string,
+  error: string
+) {
+  const tr = t(c);
+  const quote = checkout(store, user, a);
+  const { existing, terms, expired, stamp } = quote;
+  const edit = link(
+    c,
+    path + '?id=' + a.id + '&edit=1',
+    tr('Review or edit details', 'Bilgileri kontrol et veya düzenle')
+  );
+  const coupon = couponEntry(c, quote);
   const repeat = !!existing;
-  const action = repeat
-    ? tr('Resubmit application', 'Başvuruyu yeniden gönder')
-    : terms.total
-      ? tr('Apply for ', 'Başvuruyu gönder · ') + usd(c, terms.total)
-      : tr('Submit free application', 'Ücretsiz başvuruyu gönder');
+  let action = tr('Submit free application', 'Ücretsiz başvuruyu gönder');
+  if (repeat) action = tr('Resubmit application', 'Başvuruyu yeniden gönder');
+  else if (terms.total) action = tr('Apply for ', 'Başvuruyu gönder · ') + usd(c, terms.total);
   let next = tr(
     'Your application goes directly to the setup team.',
     'Başvurunuz doğrudan kurulum ekibine iletilir.'
@@ -180,7 +184,14 @@ export function transfers(c: Context, store: Store, user: Actor) {
   const list = history ? path + '?transfers=confirmed' : path;
   const after = c.req.query('pendingAfter') ?? '';
   const q = c.req.query('transferSearch')?.trim() ?? '';
-  check(q.length <= 238 && (!after || /^\d{13}\.a[0-9a-f]{32}$/u.test(after)));
+  if (q.length > 238 || (after && !/^\d{13}\.a[0-9a-f]{32}$/u.test(after))) {
+    c.status(422);
+    const tr = t(c);
+    return (
+      alert(tr('Invalid transfer filter.', 'Havale filtresi geçersiz.')) +
+      link(c, list, tr('Reset transfer list', 'Havale listesini sıfırla'))
+    );
+  }
   return transferList(c, store, scope, history, list, after, q);
 }
 function transferList(
@@ -206,6 +217,8 @@ function transferList(
     [Number(scope.admin), JSON.stringify(scope.domains), Number(after.slice(0, 13)), after.slice(14), q]
   );
   const last = rows[24];
+  const separator = history ? '&' : '?';
+  const mode = history ? hidden('transfers', 'confirmed') : '';
   const content = rows
     .slice(0, 25)
     .map(
@@ -234,13 +247,13 @@ function transferList(
     }</p>
     ${
       content || q || after
-        ? `<form class="coupon-entry" method="get">${hidden('lang', tr('en', 'tr'))}${history ? hidden('transfers', 'confirmed') : ''}
+        ? `<form class="coupon-entry" method="get">${hidden('lang', tr('en', 'tr'))}${mode}
       ${input('transferSearch', tr('Transfer reference or domain', 'Havale referansı veya alan adı'), q, 'maxlength="238"')}
       <button type="submit" class="secondary">${tr('Find transfer', 'Havale ara')}</button></form>`
         : ''
     }
     ${content ? `<ul class="work-list">${content}</ul>` : `<p class="work-notice">${empty}</p>`}
-    ${last && rows.length > 25 ? link(c, list + (history ? '&' : '?') + 'pendingAfter=' + last.created + '.' + last.application + '&transferSearch=' + encodeURIComponent(q), tr('Next transfers', 'Sonraki havaleler')) : ''}
+    ${last && rows.length > 25 ? link(c, list + separator + 'pendingAfter=' + last.created + '.' + last.application + '&transferSearch=' + encodeURIComponent(q), tr('Next transfers', 'Sonraki havaleler')) : ''}
     ${q || after ? link(c, list, tr('Reset transfer list', 'Havale listesini sıfırla')) : ''}</section>`;
 }
 export function transferPage(c: Context, store: Store, user: Actor, a: Application, error = 0) {

@@ -234,6 +234,23 @@ function hasRevoker(store: Store) {
     return !principal || accountActive(store, principal.id);
   });
 }
+function campaignLimits(f: URLSearchParams, store: Store, action: string) {
+  const kind = field(f, 'kind'),
+    offer = field(f, 'plan'),
+    recipient = field(f, 'recipient') ? email(field(f, 'recipient')) : null;
+  check(
+    action === 'issue' &&
+      ['days', 'percent'].includes(kind) &&
+      (!offer || Object.hasOwn(PLANS, offer)) &&
+      (!recipient || !store.person(recipient))
+  );
+  const amount = number(field(f, 'amount'), kind === 'percent' ? 100 : 365),
+    uses = number(field(f, 'uses')),
+    people = number(field(f, 'people')),
+    per = number(field(f, 'per'));
+  check(people <= uses && per <= uses && uses <= people * per && (!recipient || people === 1));
+  return { kind, offer, recipient, amount, uses, people, per };
+}
 export function promotions(admin: Hono, management: Hono, store: Store) {
   const { db } = store;
   admin.get('/ui/benefit.js', (c) =>
@@ -325,20 +342,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     if (action === 'translate') return correctPromotion(c, store, user, f);
     if (action === 'revoke') return revoke(c, store, user, field(f, 'id'));
     try {
-      const kind = field(f, 'kind'),
-        offer = field(f, 'plan'),
-        recipient = field(f, 'recipient') ? email(field(f, 'recipient')) : null;
-      check(
-        action === 'issue' &&
-          ['days', 'percent'].includes(kind) &&
-          (!offer || Object.hasOwn(PLANS, offer)) &&
-          (!recipient || !store.person(recipient))
-      );
-      const amount = number(field(f, 'amount'), kind === 'percent' ? 100 : 365),
-        uses = number(field(f, 'uses')),
-        people = number(field(f, 'people')),
-        per = number(field(f, 'per'));
-      check(people <= uses && per <= uses && uses <= people * per && (!recipient || people === 1));
+      const { kind, offer, recipient, amount, uses, people, per } = campaignLimits(f, store, action);
       const starts = utc(field(f, 'starts')),
         ends = utc(field(f, 'ends'));
       check(starts < ends && ends > store.now && ends - starts <= 366 * day);

@@ -1,3 +1,4 @@
+import { preserveZone } from '../management-ui.ts';
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { check, confirmAction, day, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
@@ -225,7 +226,7 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, store: Stor
           : tr('Acknowledge rejected evidence', 'Reddedilen kaydın incelemesini tamamla');
       html += form(
         c,
-        '/billing',
+        preserveZone(c, '/billing'),
         hidden('domain', domain) +
           hidden('quote', doc.id) +
           hidden('version', item?.version ?? 0) +
@@ -275,7 +276,7 @@ export function history(c: Context, store: Store, user: Actor, scope: Access, dr
     '</summary>' +
     Object.entries(filters)
       .filter(([key]) => scope.finance || customerFilters.has(key))
-      .map(([id, label]) => '<p>' + link(c, path + id, tr(label[0], label[1])) + '</p>')
+      .map(([id, label]) => '<p>' + link(c, preserveZone(c, path + id), tr(label[0], label[1])) + '</p>')
       .join('') +
     '</details>';
   const last = rows[24];
@@ -296,7 +297,11 @@ export function history(c: Context, store: Store, user: Actor, scope: Access, dr
           .join('')
       : '<p>' + tr('No matching statements.', 'Eşleşen hesap özeti yok.') + '</p>') +
     (last && rows.length > 25
-      ? link(c, path + filter + '&before=' + last.issued + '/' + last.id, tr('Earlier', 'Daha eski'))
+      ? link(
+          c,
+          preserveZone(c, path + filter + '&before=' + last.issued + '/' + last.id),
+          tr('Earlier', 'Daha eski')
+        )
       : '') +
     (user.portal === 'management' || user.roles.includes('support')
       ? link(c, '/support', tr('Contact support', 'Destek alın'))

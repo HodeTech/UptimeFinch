@@ -823,7 +823,7 @@ function proposeChange(
       } catch (error) {
         const draft = copy();
         if (error instanceof CorrectionError) return { draft, issue: error.issue };
-        if (error instanceof ContractError || (error instanceof AppError && error.status === 422))
+        if (error instanceof ContractError || (error instanceof AppError && [409, 422].includes(error.status)))
           return { draft, issue: 'article' };
         throw error;
       }

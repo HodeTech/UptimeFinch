@@ -231,16 +231,20 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
     [row.domain]
   );
   const owner = user.portal === 'management' && user.id === row.owner;
-  let html =
-    `<div class="work-toolbar">${back(c, zone)}
-   ${
-     user.portal === 'management' && row.retired === null
-       ? `<div>${teamRole(store, row.domain, user.id, 'admin') ? link(c, '/team?domain=' + row.domain, tr('Manage team', 'Ekibi yönet')) : ''}
-     ${link(c, '/billing?domain=' + row.domain + '&zone=' + zone, tr('Plans and billing', 'Paket ve faturalama'))}</div>`
-       : user.roles.includes('finance') && store.person(user.email)?.financeDomains?.includes(row.domain)
-         ? link(c, '/billing?domain=' + row.domain, tr('Review billing', 'Faturalamayı incele'))
-         : ''
-   }</div>` + overview(c, row, zone, now);
+  let actions = '';
+  if (user.portal === 'management' && row.retired === null) {
+    const team = teamRole(store, row.domain, user.id, 'admin')
+      ? link(c, '/team?domain=' + row.domain, tr('Manage team', 'Ekibi yönet'))
+      : '';
+    actions =
+      '<div>' +
+      team +
+      link(c, '/billing?domain=' + row.domain + '&zone=' + zone, tr('Plans and billing', 'Paket ve faturalama')) +
+      '</div>';
+  } else if (user.roles.includes('finance') && store.person(user.email)?.financeDomains?.includes(row.domain)) {
+    actions = link(c, '/billing?domain=' + row.domain, tr('Review billing', 'Faturalamayı incele'));
+  }
+  let html = `<div class="work-toolbar">${back(c, zone)}${actions}</div>` + overview(c, row, zone, now);
   let dates = `<dl class="work-facts">
     <div><dt>${tr('Trial started', 'Deneme başlangıcı')}</dt><dd>${instant(c, row.originT, zone)}</dd></div>
     <div><dt>${tr('Latest permitted trial end', 'Denemenin uzatılabileceği son tarih')}</dt><dd>${instant(c, row.hardEnd, zone)}</dd></div>

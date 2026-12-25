@@ -523,7 +523,18 @@ export function queue(c: Context, store: Store, user: Actor) {
     sync(store);
     const q = c.req.query('q') ?? '',
       after = c.req.query('after') ?? '';
-    check(q.length <= 80 && (!after || /^\d{13}\.a[0-9a-f]{32}$/u.test(after)));
+    if (q.length > 80 || (after && !/^\d{13}\.a[0-9a-f]{32}$/u.test(after))) {
+      c.status(422);
+      return wrap(
+        c,
+        user,
+        tr('Application review', 'Başvuru incelemesi'),
+        '<p role="alert">' +
+          tr('Invalid application filter.', 'Başvuru filtresi geçersiz.') +
+          '</p>' +
+          link(c, path, tr('Reset filters', 'Filtreleri sıfırla'))
+      );
+    }
     const list = store.db.all<Task & { company: string; plan: string }>(
       `SELECT t.*,json_extract(a.candidate,'$.company') company,a.plan FROM admission_task t JOIN admission_application a ON a.id=t.application AND a.version=t.version
  WHERE t.state IN ('open','held','preparing')
@@ -554,7 +565,9 @@ export function queue(c: Context, store: Store, user: Actor) {
         q,
         'maxlength="80"'
       ) +
-      button(tr('Search', 'Ara')) +
+      '<button type="submit">' +
+      tr('Search', 'Ara') +
+      '</button>' +
       '</form>';
     html +=
       list

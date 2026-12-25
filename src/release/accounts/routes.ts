@@ -38,6 +38,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
       const actor = account(c, store, realm);
       const tr = t(c);
       const transfer = realm === 'admin' ? (c.req.query('transfer') ?? '') : '';
+      const returnTarget = /^a[0-9a-f]{32}$/u.test(transfer) ? hidden('transfer', transfer) : '';
       const migrated = linked(store, actor.id);
       const keys = store.db.all<{ id: string; created: number }>(
         'SELECT id,created FROM account_passkey WHERE principal=? ORDER BY created,id LIMIT 4',
@@ -55,7 +56,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
         : form(
             c,
             '/account',
-            (/^a[0-9a-f]{32}$/u.test(transfer) ? hidden('transfer', transfer) : '') +
+            returnTarget +
               input(
                 'code',
                 tr('New six-digit authenticator code', 'Yeni altı haneli doğrulama kodu'),

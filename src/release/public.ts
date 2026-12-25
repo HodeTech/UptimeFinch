@@ -646,12 +646,13 @@ function validContent(s: Snapshot) {
     Number.isSafeInteger(s.version) &&
     s.version > 0 &&
     typeof s.title === 'string' &&
+    s.title.length <= 240 &&
     !!s.title.trim() &&
     Array.isArray(s.services) &&
     s.services.length > 0 &&
     s.services.length <= 50 &&
     new Set(s.services).size === s.services.length &&
-    s.services.every((v) => typeof v === 'string' && !!v.trim()) &&
+    s.services.every((v) => typeof v === 'string' && v.length <= 240 && !!v.trim()) &&
     validItems(s)
   );
 }
