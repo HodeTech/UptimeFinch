@@ -34,6 +34,12 @@ On `a982459`, the [analysis check](https://github.com/HodeTech/UptimeFinch/runs/
 
 The follow-up passed 806 application tests and 18 website tests locally. New checks exercise [traffic diagnostics before activation](../../tests/release-field-monitoring.test.ts) and [package input restrictions](../../tests/release-package.test.ts). The [customer journey](../../scripts/check-customer.ts) checks an active platform with and without JavaScript, including invite language switching, billing time zone, migration and closure navigation. The [UI check](../../scripts/check-ui.ts) verifies 15 distinct views at two widths and fails on unhandled exceptions or console errors. The [shared installation check](../../scripts/check-shared.mjs) rejects incompatible configuration and verifies the hold on sign-in, recovery, applications and API access. These checks use synthetic records only.
 
+### Distinguishing analysis failure from a gate result
+
+The [check for `3e58f76`](https://github.com/HodeTech/UptimeFinch/runs/160223118791) stopped at the organization’s private code limit. SonarCloud still returned the successful results for `1f1279a`. Always compare the revision on the [PR analysis](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&pullRequest=8) with the current GitHub head before relying on its quality gate.
+
+Of the 50 annotations visible on that check, 45 had identifiers in the last successful inventory. Four more pointed to lines present before this PR in the simulated ledger, dependency propagation, contact form and investigation pagination. The bounded passes through the dependency graph allow transitive expiry to converge. Keep the collector’s special-use IP deny ranges intact. The checkout follow-up simplifies the amount expression and separates the paused, application and invitation instructions in both languages. No analysis exclusion or threshold change is part of this correction.
+
 ## Earlier review of `6663344`
 
 **25 December 2026, Istanbul · [PR 8](https://github.com/HodeTech/UptimeFinch/pull/8) · development.** The two review reports covered `6663344`. H, M, L and P identify the first report. Y and O identify the second. This record covers local engineering and the [owner's scope](../reviews/owner.md#service-monitoring-and-portal-experience).

@@ -144,7 +144,7 @@ export function confirmTransfer(store: Store, user: Actor, a: Application, f: UR
   const bankId = field(f, 'movement').trim().toUpperCase();
   check(
     field(f, 'verified') === 'yes' &&
-      /^[0-9]{1,7}(?:\.\d{1,2})?$/u.test(amount) &&
+      /^\d{1,7}(?:\.\d{1,2})?$/u.test(amount) &&
       Number(whole) * 100 + Number(fraction.padEnd(2, '0')) === o.total &&
       /^[A-Z0-9][A-Z0-9./_-]{3,63}$/u.test(bankId) &&
       bankId !== o.reference

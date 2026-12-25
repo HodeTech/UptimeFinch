@@ -18,6 +18,20 @@ function trial(t,application,shared){
     `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre iki yetkilinin onayından sonra başlar. Otomatik ödeme alınmaz.`
   );
 }
+function startingSteps(t, shared, signup) {
+  if (shared) return t(
+    'Applications are paused. Check access and support for availability.',
+    'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.'
+  );
+  if (signup) return t(
+    'Choose a plan and verify your work email, set up your authenticator and enter a coupon at payment if you have one. A 100% discount skips transfer approval. Include your transfer reference when paying any balance by bank transfer or SWIFT. Setup review follows confirmation.',
+    'Paketinizi seçin, iş e-postanızı doğrulayın, doğrulayıcıyı kurun ve varsa kuponunuzu ödeme adımında girin. %100 indirimde havale onayı gerekmez. Kalan tutarı havale veya SWIFT ile gönderirken açıklamaya havale referansınızı yazın. Onaydan sonra kurulum incelemesi başlar.'
+  );
+  return t(
+    'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
+    'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
+  );
+}
 const details = (t, {shared,signup}) => [
   [
     t('What can we publish?', 'Neler yayımlayabiliriz?'),
@@ -35,10 +49,7 @@ const details = (t, {shared,signup}) => [
   ],
   [
     t('How do we start?', 'Nasıl başlarız?'),
-    t(
-      shared ? 'Applications are paused. Check access and support for availability.' : signup ? 'Choose a plan and verify your work email, set up your authenticator and enter your coupon at payment. A 100% discount skips transfer approval. Otherwise use your reference for bank transfer or SWIFT. Setup review follows confirmation.' : 'Request an invitation for your work address and product. Verify your email and authenticator, submit the setup form or JSON, and keep the requested DNS records in place.',
-      shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : signup ? 'Paketinizi seçin, iş e-postanızı doğrulayın, doğrulayıcıyı kurun ve varsa kuponunuzu ödeme adımında girin. %100 indirimde havale onayı gerekmez. Kalan tutar varsa havale açıklamanızla havale veya SWIFT yapın. Onaydan sonra kurulum incelemesi başlar.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
-    ),
+    startingSteps(t, shared, signup),
   ],
   [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t,signup,shared)],
   [
