@@ -91,7 +91,7 @@ export function roster(store: Store, domain: string) {
   const primary = duties.get('publisher') ?? new Set<string>();
   const backup = duties.get('backup') ?? new Set<string>();
   const publishers = primary.size > 0 && backup.size > 0 && new Set([...primary, ...backup]).size >= 2;
-  return { admins, custodians, publishers };
+  return { admins, custodians, primary, backup, publishers };
 }
 
 export function staffed(store: Store, domain: string) {

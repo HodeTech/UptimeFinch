@@ -250,7 +250,11 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
             : tr('Plan and billing', 'Paket ve faturalama')
         )
       : tr('No payment scheduled.', 'Planlanmış ödeme yok.')) +
-    '</p></section>';
+    '</p>' +
+    (row.retired === null && user.portal === 'management' && teamRole(store, row.domain, user.id, 'admin')
+      ? link(c, '/team?domain=' + encodeURIComponent(row.domain), tr('Manage team', 'Ekibi yönet'))
+      : '') +
+    '</section>';
   if (audit && (manager || user.portal === 'management'))
     html +=
       '<section><h2>' +

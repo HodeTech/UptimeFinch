@@ -23,6 +23,14 @@ New team reservations count distinct people across a verified organization pool.
 
 In Phase 04 the owner must hold an explicit primary or backup publishing duty to publish. Opening the page does not grant that duty.
 
+### Team directory and invitations
+
+The [team directory](../../src/release/team/directory.ts) requires a current management account with administrator authority on the selected platform. It groups the owner and accepted assignments by account. A manager can see those accounts’ registered addresses, active status and scopes. Address search runs in the browser over this roster. Member links use a reference specific to the manager and platform. Every request checks authority again. Members see their own roles and invitations. Neither a pending invitation nor a shared seat pool grants access to another roster.
+
+Use the verified account code for a new recipient. A pending request alone never resolves a code to an address. A platform assignment applies across the platform. A page assignment binds to the current page identity. Only viewer, responder, primary publisher, backup publisher and support can be scoped to one page. The page view distinguishes inherited access and limits removal to directly assigned roles.
+
+[Access commands](../../src/release/team/commands.ts) require a session less than five minutes old. Requests expire after 24 hours. One eligible independent administrator reviews an ordinary request. If none is available, or for a custody swap or ownership transfer, two independent operations reviewers are required. Each approval must still be less than 15 minutes old and backed by a current session when used. Restarting review clears previous votes. Invitations require acceptance in the portal. Final approval of a removal takes effect immediately, invalidates the affected member’s sessions and cancels related live requests. Platform staffing and capacity checks still apply. Email delivery remains [on hold](../integrations/hodemail.md).
+
 ## Local page roles
 
 In the [Phase 03 package](../evidence/phase03-publishing.md) the owner manages the page's team, brand and language set. A publisher (`editor`) or owner may use the simple publisher and the reviewed workflow. A responder may prepare and submit a private draft or cancel their own draft. A viewer can read the workspace and published history. Private updates and templates are excluded. Responders can inspect drafts on their assigned page but may edit only their own. Neither role can publish, administer templates or open the delivery tab. A setup reviewer has no publication rights through that role. Team and Scale require a current publisher distinct from the author for both approval and publication. The same publisher may do both. On Launch the author submits the preview. A current publisher, including an authorized author, can then publish it.

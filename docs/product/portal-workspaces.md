@@ -99,6 +99,16 @@ Reserve seats atomically per organization for active identities and pending invi
 
 **Small-team acceptance.** A three-seat Launch roster needs a workable initial separation of duties. Include named primary and alternate publisher assignments in the independently reviewed bootstrap, activated only after identity, custody and scope checks. A later change must satisfy the normal independent reviewer and target exclusions. When the roster cannot meet quorum, route to witnessed recovery or a reviewed replacement process. Never add a hidden seat or silently give an owner publishing authority.
 
+### Managing a team in the local package
+
+**25 December 2026 · development.** See [access boundaries](../reference/access.md#team-directory-and-invitations) and [local verification](../reviews/portal-experience.md#team-management--25-december-2026).
+
+1. In **Team access**, choose a platform. A single managed platform opens directly when the inbox is empty. For a specific status page, follow **Team access** from Overview or **Team** from its workspace.
+2. **Members** groups roles by person. Search by address, or filter by page and role. A page shows its own assignments and roles inherited from the platform. Open **See all roles** to manage wider grants.
+3. To add a person, ask them to open **My account code** with their verified management account. Choose **Invite member**, enter their code and select the scope and roles. For an existing member, choose **Manage** and **Add roles**. With scripts disabled, refresh the role choices after changing scope.
+4. Track the request, review deadline and any required restart under **Requests**. The recipient uses **My invitations** after approval. To replace a role without an interruption, have the member accept the new one before requesting removal of the old one.
+5. Check **Duties** for missing platform assignments. Use **Recovery & ownership** for a custodian change or ownership transfer. A transfer clears existing assignments and requires re-verification. The operations portal has a separate **Access reviews** queue.
+
 ### Publishing in more than one language
 
 1. Select a page and affected services. Start from an incident title or a scheduled maintenance window. Show impact, current findings, workaround and next update time with an explicit zone. Team and Scale can save templates. All plans support localized updates.

@@ -65,7 +65,7 @@ function operations(c: Context, user: Actor, store: Store) {
     '/migration': tr('History imports and authorized exports', 'Geçmiş aktarımı ve yetkili dışa aktarımlar'),
     '/account': tr('Sessions and recovery', 'Oturumlar ve hesap kurtarma'),
     '/applications': tr('Applications, proof and private activation', 'Başvuru, doğrulama ve özel etkinleştirme'),
-    '/team': tr('Review access and team duties', 'Erişim ve ekip sorumluluklarını inceleyin'),
+    '/team': tr('Review role and ownership changes', 'Rol değişikliklerini ve sahiplik devirlerini inceleyin'),
     '/reviews': tr('Awaiting verification and approval', 'Doğrulama ve onay bekleyenler'),
     '/inbox': tr('Open inquiries assigned to your teams', 'Ekiplerinize gelen açık talepler'),
     '/customers': tr('Trials, access dates and publication', 'Deneme süreleri, erişim ve yayın durumu'),

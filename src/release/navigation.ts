@@ -35,7 +35,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
     if (customer || user.roles.some((duty) => duty === 'sales' || duty === 'review'))
       routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
     if (customer || user.roles.includes('review'))
-      routes.push({ path: '/team', label: tr('Team access', 'Ekip erişimi') });
+      routes.push({ path: '/team', label: customer ? tr('Team access', 'Ekip erişimi') : tr('Access reviews', 'Erişim onayları') });
     if (customer || user.roles.includes('operations') || user.roles.includes('terms'))
       routes.push({ path: '/portfolio', label: tr('Portfolio', 'Portföy') });
     if (customer || user.roles.includes('finance'))

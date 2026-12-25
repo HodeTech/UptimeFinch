@@ -1,3 +1,6 @@
+import { inboxCount } from './team/requests.ts';
+import { teamPath } from './team/controls.ts';
+import { teamRole } from './team/authority.ts';
 import { mayPublish } from './publication.ts';
 import { deliveryState } from './editorial/bridge.ts';
 import { stagedRequests } from './monitoring/requests.ts';
@@ -66,19 +69,34 @@ export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
   const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'> & { pending: number }>(
-    "SELECT p.id,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan,CASE WHEN p.owner=? AND p.state='active' THEN (SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=p.id AND q.owner=p.owner AND q.payload IS NOT NULL) ELSE 0 END pending FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
+    "SELECT p.id,p.domain,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan,CASE WHEN p.owner=? AND p.state='active' THEN (SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=p.id AND q.owner=p.owner AND q.payload IS NOT NULL) ELSE 0 END pending FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
     [user.id, user.id, user.id, Number(!!user.operations), user.id, user.id]
   );
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
+  const invitations = user.operations ? inboxCount(store, user.id) : 0;
+  const inbox = invitations
+    ? `<section class="row">${invitations} ${tr(invitations === 1 ? 'team invitation' : 'team invitations', 'ekip daveti')} ${link(c, '/team?view=mine', tr('Review invitations', 'Davetleri incele'), true)}</section>`
+    : '';
   if (!rows.length) {
     if (user.operations) {
       const draft = store.db.get<{ id: string; host: string }>(
         "SELECT id,host FROM admission_application WHERE owner=? AND state='draft' ORDER BY updated DESC LIMIT 1",
         [user.id]
       );
+      const roles = new Set(store.db.all<{ role: string }>(
+        `SELECT role FROM team_grant JOIN platform_term USING(domain) WHERE principal=? AND retired IS NULL
+         UNION SELECT 'admin' FROM platforms JOIN platform_term USING(domain) WHERE owner=? AND retired IS NULL`,
+        [user.id, user.id]
+      ).map(row => row.role));
+      const access = roles.size ? `<section><h2>${tr('Your team access', 'Ekip yetkileriniz')}</h2><div class="row">
+        ${link(c, '/team?view=platforms', roles.has('admin') ? tr('Manage teams', 'Ekipleri yönet') : tr('My roles', 'Rollerim'), true)}
+        ${roles.has('billing') ? link(c, '/billing', tr('Plan and billing', 'Paket ve faturalama')) : ''}
+        ${roles.has('support') ? link(c, '/support', tr('Support', 'Destek')) : ''}
+        ${roles.has('privacy') ? link(c, '/migration', tr('Import and export', 'Veri aktarımı')) : ''}</div></section>` : '';
       return (
+        inbox + access +
         '<section class="welcome"><div><h2>' +
         (draft ? esc(draft.host || tr('Set up your status page', 'Durum sayfanızı hazırlayın')) : tr('Applications and invitations', 'Başvurular ve davetler')) +
         '</h2><p>' +
@@ -89,7 +107,7 @@ export function overview(c: Context, store: Store, user: Actor) {
         '</p><div class="row">' +
         (draft ? link(c, '/applications?id=' + encodeURIComponent(draft.id), tr('Continue application', 'Başvuruya devam et'), true)
           : link(c, '/applications', tr('My applications', 'Başvurularım'), true)) +
-        link(c, '/team', tr('Team invitations', 'Ekip davetleri')) +
+        (invitations || roles.size ? '' : link(c, '/team?view=mine', tr('Team invitations', 'Ekip davetleri'))) +
         '</div></div></section>'
       );
     }
@@ -102,7 +120,7 @@ export function overview(c: Context, store: Store, user: Actor) {
       <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
   }
   return (
-    `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
+    inbox + `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
     <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div>` +
     rows
       .map(
@@ -111,6 +129,9 @@ export function overview(c: Context, store: Store, user: Actor) {
     <div class="platform-links"><span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span>
     ${r.owner === user.id && r.state === 'active' && r.verified <= store.now && r.until > store.now && authorized(store, r)
       ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + (r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '') + ' →')
+      : ''}
+    ${user.operations && r.owner === user.id && r.state === 'active'
+      ? link(c, teamPath(r.domain, '', r.id), tr('Team access', 'Ekip erişimi') + ' →')
       : ''}</div></section>`
       )
       .join('')
@@ -311,8 +332,8 @@ function personnel(c: Context, store: Store, r: PageRecord, user: Actor, term: C
   if (store.config.operations)
     return link(
       c,
-      '/team?domain=' + encodeURIComponent(r.domain),
-      t(c)('Manage duties and invitations', 'Görevleri ve davetleri yönet'),
+      teamPath(r.domain, '', r.state === 'active' ? r.id : ''),
+      t(c)('Manage access to this page', 'Bu sayfanın erişimini yönet'),
       true
     );
   const tr = t(c),
@@ -1100,11 +1121,13 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         team: tr('Team', 'Ekip'),
         term: tr('Plan and promotion', 'Paket ve kampanya'),
       });
+    if (!owner && live && user.operations && teamRole(store, r.domain, user.id, 'admin'))
+      tabs.team = tr('Team', 'Ekip');
     check(Object.hasOwn(tabs, tab), 403);
     const nav = `<nav aria-label="${tr('Workspace', 'Çalışma alanı')}" class="workspace-tabs">${Object.entries(tabs)
       .map(
         ([k, v]) =>
-          `<a href="${esc(url(c, '/page?id=' + r.id + '&tab=' + k))}"${k === tab ? ' aria-current="page"' : ''}>${v}</a>`
+          `<a href="${esc(url(c, k === 'team' && user.operations ? teamPath(r.domain, '', live ? r.id : '') : '/page?id=' + r.id + '&tab=' + k))}"${k === tab ? ' aria-current="page"' : ''}>${v}</a>`
       )
       .join('')}${live && owner ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme')) : ''}</nav>`;
     let content: string;

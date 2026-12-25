@@ -522,3 +522,111 @@ test('Recipient and grant evidence cannot be changed by replaying a receipt or a
   db.run("UPDATE team_grant SET role='privacy' WHERE principal='spare' AND role='viewer'");
   assert.throws(() => validateTeam(db.raw), /Invalid team evidence/u);
 });
+
+test('team directory groups accepted people, separates inherited roles and confines contacts to managers', async (t) => {
+  const { page, authorize, http, accepted, proposal, change } = fixture(t);
+  page('a');
+  const invitation = await accepted('owner', proposal('extra', ['viewer']));
+  assert.doesNotMatch(await (await http('owner', '/team?domain=' + domain + '&view=requests')).text(), /extra@/u);
+  await accepted('owner', change(invitation, 'cancel'));
+  await authorize('owner', 'deputy', ['admin', 'publisher', 'custodian']);
+  await authorize('owner', 'spare', ['backup', 'custodian'], 'deputy');
+  await authorize('owner', 'spare', ['support'], 'deputy', 'a');
+  const path = '/team?lang=tr&domain=' + domain;
+  const list = await (await http('owner', path)).text();
+  assert.equal(list.match(/class="team-person"/gu)?.length, 3);
+  assert.equal(list.match(/spare@member.test/gu)?.length, 1);
+  assert.doesNotMatch(list, /neighbor@|extra@|example\.net/u);
+  const person = list.split('spare@member.test')[1]!.match(/person=([\w-]+)/u)![1]!;
+  const home = await (await http('owner', '/?lang=tr')).text();
+  assert.match(home, /team\?domain=example\.org&amp;scope=a/u);
+  const invite = await (await http('owner', path + '&view=invite&scope=a&person=' + person)).text();
+  assert.match(invite, /name="target" value="spare"/u);
+  assert.match(invite, /value="support" disabled/u);
+  assert.match(invite, /Platformda da atanmış/u);
+  const detail = path + '&view=member&person=' + person;
+  const scoped = await (await http('owner', detail + '&scope=a')).text();
+  assert.match(scoped, /Platformdan geliyor/u);
+  assert.match(scoped, /Tüm rolleri gör/u);
+  assert.doesNotMatch(scoped, /Kurtarma sorumlusu/u);
+  const member = await (await http('owner', detail)).text();
+  assert.match(member, /Önce başka birine/u);
+  assert.match(member, /name="role" value="support"/u);
+  assert.doesNotMatch(member, /name="role" value="(?:backup|custodian)"/u);
+  const filtered = await (await http('owner', path + '&scope=a&role=support')).text();
+  assert.equal(filtered.match(/class="team-person"/gu)?.length, 1);
+  assert.match(filtered, /Bu sayfa[\s\S]*Destek[\s\S]*Platformdan[\s\S]*Yedek yayıncı/u);
+  assert.doesNotMatch(filtered, /owner@|deputy@/u);
+  const own = await (await http('spare', '/team?lang=tr')).text();
+  assert.match(own, /status\.example\.org/u);
+  assert.match(own, /Kurtarma sorumlusu/u);
+  assert.doesNotMatch(own, /@member\.test|view=member/u);
+  for (const actor of ['spare', 'neighbor', 'deputy']) assert.equal((await http(actor, detail)).status, 403);
+  assert.equal((await http('owner', path + '&scope=foreign')).status, 403);
+});
+
+test('changing invitation scope and language is a preview, conflicts preserve input without expanding access', async (t) => {
+  const { page, db, post, proposal, http } = fixture(t);
+  page('a');
+  const preview = proposal('spare', ['viewer', 'admin'], 'scope', 'a');
+  const res = await http('owner', '/team?lang=tr', preview);
+  assert.equal(res.status, 200);
+  const body = await res.text();
+  assert.match(body, /name="target" value="spare"/u);
+  assert.match(body, /value="a"[^>]* selected/u);
+  assert.match(body, /value="viewer" checked/u);
+  assert.match(body, /data-platform-only hidden/u);
+  assert.match(body, /value="admin" disabled/u);
+  const refreshed = await post('owner', { ...preview, action: 'invite', shownScope: '', role: 'viewer' });
+  assert.equal(refreshed.status, 200);
+  assert.match(await refreshed.text(), /data-platform-only hidden/u);
+  assert.equal((await post('neighbor', preview)).status, 403);
+  assert.equal((await post('owner', { ...preview, action: 'invite' })).status, 422);
+  const stale = await post('owner', { ...preview, action: 'invite', version: '99', role: 'viewer' });
+  assert.equal(stale.status, 409);
+  assert.match(await stale.text(), /value="viewer" checked/u);
+  const gone = await post('owner', { ...preview, page: 'gone' });
+  assert.doesNotMatch(await gone.text(), /id="team-invite"/u);
+  assert.equal(db.get('SELECT 1 FROM team_request'), undefined);
+});
+
+test('dashboard points invitees to acceptance and hides expired approvals until review restarts', async (t) => {
+  const { http, advance, accepted, proposal, approve, change, login } = fixture(t);
+  const id = await accepted('owner', proposal('extra', ['billing']));
+  await approve(id);
+  const home = await (await http('extra', '/?lang=tr')).text();
+  assert.match(home, /Davetleri incele/u);
+  const inbox = async () => (await http('extra', '/team?view=mine&lang=tr')).text();
+  assert.match(await inbox(), /value="accept"/u);
+  advance(15 * minute);
+  await login('extra');
+  const expired = await inbox();
+  assert.match(expired, /Yeniden inceleme gerekli/u);
+  assert.doesNotMatch(expired, /value="accept"/u);
+  assert.equal((await http('extra', '/team', change(id, 'accept'))).status, 403);
+});
+
+test('billing-only members find their work on the dashboard without a page or roster', async (t) => {
+  const { authorize, http } = fixture(t);
+  await authorize('owner', 'extra', ['billing']);
+  const home = await (await http('extra', '/?lang=tr')).text();
+  assert.match(home, /Ekip yetkileriniz/u);
+  assert.match(home, /href="\/billing\?/u);
+  assert.doesNotMatch(home, /owner@member.test/u);
+});
+
+test('a manager switching platforms cannot reuse a member link or mix the two rosters', async (t) => {
+  const { create, authorize, http } = fixture(t);
+  create('second.example.com', 'owner');
+  await authorize('owner', 'spare', ['viewer']);
+  const picker = await (await http('owner', '/team?lang=tr')).text();
+  assert.match(picker, /second\.example\.com/u);
+  assert.match(picker, /example\.org/u);
+  assert.doesNotMatch(picker, /spare@|example\.net/u);
+  const first = await (await http('owner', '/team?domain=' + domain)).text();
+  const key = first.split('spare@member.test')[1]!.match(/person=([\w-]+)/u)![1]!;
+  const otherPlatform = '/team?domain=second.example.com';
+  assert.doesNotMatch(await (await http('owner', otherPlatform)).text(), /spare@/u);
+  assert.equal((await http('owner', otherPlatform + '&view=invite&person=' + key)).status, 403);
+  assert.equal((await http('spare', otherPlatform)).status, 403);
+});

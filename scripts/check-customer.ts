@@ -250,6 +250,18 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await check('/applications/workspace?id=' + app.id);
       await check('/opening?id=' + app.id);
       await check('/team?domain=' + app.fields.domain);
+      for (const view of ['requests', 'duties', 'advanced'])
+        await check('/team?domain=' + app.fields.domain + '&view=' + view);
+      await check('/team?domain=' + app.fields.domain + '&view=invite');
+      const invite = page.locator('#team-invite');
+      await invite.locator('[name=target]').fill('new-teammate');
+      await invite.locator('[value=viewer]').check();
+      await page.locator('header button[form=team-invite][value=scope]').click();
+      await page.waitForSelector('html[lang=tr]');
+      assert.equal(await invite.locator('[name=target]').inputValue(), 'new-teammate');
+      assert.ok(await invite.locator('[value=viewer]').isChecked());
+      await check('/team?view=mine');
+      await check('/team?view=platforms');
       for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
         await check(path);
         await check(path, true);

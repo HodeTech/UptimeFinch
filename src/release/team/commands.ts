@@ -1,10 +1,11 @@
+import { AppError } from '../../lib/errors.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { accountActive, currentSession, freshActor, linked, principal } from '../accounts/sessions.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
 import { applyPageRoles, checkCapacity, platform, roster, teamRole } from './authority.ts';
-import { roles, type Role } from './schema.ts';
+import { pageRoles, roles, type Role } from './schema.ts';
 
 type Purpose = 'invite' | 'remove' | 'transfer' | 'custody';
 export type Action = Purpose | 'approve' | 'accept' | 'decline' | 'expire' | 'cancel' | 'resend';
@@ -108,6 +109,19 @@ function reviewCount(store: Store, r: Request) {
   return votes.length;
 }
 
+// Reuse the same checks at read time for a useful recovery path. A command always
+// rechecks inside its own transaction, even if the form was just rendered.
+export function reviewAvailable(store: Store, r: Request) {
+  try {
+    eligible(store, r);
+    reviewCount(store, r);
+    return true;
+  } catch (error) {
+    if (error instanceof AppError && [403,409,422].includes(error.status)) return false;
+    throw error;
+  }
+}
+
 function reserve(store: Store, user: Actor, c: Command, purpose: Purpose) {
   const { db, now } = store;
   const p = platform(store, c.domain);
@@ -119,9 +133,7 @@ function reserve(store: Store, user: Actor, c: Command, purpose: Purpose) {
   check(duties.length === requested.length && duties.every((x) => roles.includes(x)));
   check(
     !page ||
-      (purpose !== 'transfer' &&
-        purpose !== 'custody' &&
-        duties.every((x) => ['responder', 'viewer', 'publisher', 'backup', 'support'].includes(x)))
+      (purpose !== 'transfer' && purpose !== 'custody' && duties.every((x) => pageRoles.includes(x)))
   );
   check(purpose === 'remove' || p.until > now, 403);
   if (purpose === 'transfer') check(!duties.length && p.owner === user.id, 403);

@@ -4,6 +4,19 @@
 
 Reviewed the website, customer portal and workforce portal from `81a9c78` through `2010ec3`. The separate [Helsinki release record](helsinki-uat-2026-12-20.md) describes the deployed experience.
 
+## Team management · 25 December 2026
+
+**Local change record · development after `df77e8c`.** The authenticated Management portal groups members by platform and shows direct and inherited rights for a selected status page. Operations reviewers have a separate queue. [Team management](../product/portal-workspaces.md#managing-a-team-in-the-local-package) describes the workflow. The existing page identifier and platform domain define the two scopes. This introduces no new role, identity lookup, tenancy layer or delivery channel.
+
+| Check | Observed result with synthetic accounts |
+| --- | --- |
+| People and roles | [Team tests](../../tests/release-team.test.ts) covered a manager with two platforms, member-link separation, ordinary members, contacts, scoped additions, protected removals, stale requests and billing-only entry. |
+| Invitation lifecycle | In a disposable local browser rehearsal an owner selected a page, changed language with a viewer role checked and submitted. Another administrator approved. The recipient accepted and saw the role. A reviewed removal ended membership. Both script modes passed. |
+| Navigation | [Customer browser checks](../../scripts/check-customer.ts) exercised the team screens and language switch. Local navigation covered 19 preview links with and without scripts, including the support form, staff queue, mobile menu, public help and paused entry points. |
+| Layout | A local crawl of 274 route and language combinations checked axe at 1360 px, layout at 1360, 375 and 320 px and 200% text at 320 px. Nine dedicated team views were checked at 1370, 375 and 320 px. No automated violations or horizontal document overflow were reported. A separate website pass covered 84 generated pages across 12 widths. |
+
+**Limits and rollback.** Browser results are local observations. Hosted identity, real email, live probes, production activation and assistive technology testing with users remain outside this exercise. Restore the prior portal code and matching assets together if needed. No storage migration is required. Accepted grants and pending requests remain authoritative and must be changed through the [reviewed access workflow](../reference/access.md#team-directory-and-invitations).
+
 ## Service applications and languages · 25 December 2026
 
 **Local change record · UTC.** On `development` after `d60822b`, the [customer application](../roadmap/phase04-customer-and-support-operations.md#f04-02--enable-self-registration-and-admin-assisted-onboarding) uses three steps and an explicit save. The [journey](../product/customer-journey.md#setup-wizard) describes the keyboard and no-script paths. Applicant-facing changes follow [ADR 18](../decisions/18-customer-operations.md) under the same decision owner and private review boundary. No change to the independent reader, monitoring thresholds, producer contract, external costs or delivery permissions.

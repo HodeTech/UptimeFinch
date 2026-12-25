@@ -60,12 +60,12 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/team',
       tr('Staff your team', 'Ekibinizi oluşturun'),
       tr(
-        'Check active and reserved seats. Invite a second administrator and recovery custodian. Choose different people for primary and backup publication.',
-        'Kullanılan ve ayrılan koltukları kontrol edin. İkinci yönetici ve kurtarma sorumlusu davet edin. Asıl ve yedek yayıncı olarak ayrı kişiler seçin.'
+        'Choose a platform in Team access. Ask your teammate for My account code. Select Invite member, choose the platform or one page, then select roles. The recipient accepts under My invitations after independent review.',
+        'Ekip erişiminde platformu seçin. Ekip arkadaşınızdan Hesap kodum bölümündeki kodu isteyin. Üye davet et ile kapsamı ve rolleri seçin. Bağımsız onaydan sonra ekip arkadaşınız Davetlerim bölümünden kabul eder.'
       ),
       tr(
-        'When a seat is unavailable, review outstanding invitations and release expired reservations before retrying.',
-        'Boş yer yoksa bekleyen davetleri inceleyin ve süresi dolmuş ayırmaları kaldırıp tekrar deneyin.'
+        'Manage existing roles from Members. Check Duties before removing a role. Expired invitations release their seats automatically. To switch roles, let the member accept the new role before removing the old one.',
+        'Mevcut rolleri Üyeler bölümünden yönetin. Rolü kaldırmadan önce Görevler bölümünü kontrol edin. Süresi dolan davetin yeri otomatik açılır. Rol değiştirirken önce yeni rolün kabul edilmesini bekleyin.'
       )
     );
   else

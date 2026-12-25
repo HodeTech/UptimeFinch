@@ -309,7 +309,7 @@ export function openingRoutes(management: Hono, store: Store) {
           action +
           '</section><div class="row">' +
           link(c, '/applications/workspace?id=' + item.id, tr('Review private preview', 'Özel önizlemeyi incele')) +
-          link(c, '/team?domain=' + item.domain, tr('Team duties', 'Ekip görevleri')) +
+          link(c, '/team?domain=' + item.domain + '&view=duties', tr('Team duties', 'Ekip görevleri')) +
           link(c, '/account', tr('Verify account', 'Hesabı doğrula')) +
           '</div>',
         user
