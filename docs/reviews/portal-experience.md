@@ -87,7 +87,7 @@ Use Newsreader for page titles and DM Sans for navigation, forms and operational
 | Application and review | Progress, revision IDs and preview competed for attention. The waiting screen promised real email. | Show the current step, group application details, keep references available on demand and explain how to follow or edit an application in the private test. |
 | Customer workspace | Repeated membership rows obscured seat usage. Inactive plans offered unavailable edits. | Group roles by member. Surface plan status and remaining time to permitted roles. Keep read-only settings, permitted emergency actions and closure available after expiry. Link to billing or support according to access. |
 | Workforce portal | A support-only session could land on an empty applications screen. Search lost its filters on language changes and missed Turkish names. Test payment forms preselected a successful result. | Route by capability, retain search state, compare normalized text and require a deliberate payment outcome. Keep technical references in expandable details. |
-| Support | A multiline message could fail validation and a long Turkish reply could exceed the encoded form limit. | Keep the 1,500-character limit, handle form line endings, show escaped paragraphs and allow room for encoded text within a bounded request. |
+| Support | A multiline message could fail validation and a long Turkish reply could exceed the encoded form limit. | Handle form line endings, show escaped paragraphs and allow room for encoded text within a bounded request. The [packaged support commands](../../src/release/support/commands.ts) now accept up to 3,000 characters. |
 
 ## Verification
 
@@ -100,7 +100,7 @@ node --test website/check.mjs
 UPTIMEFINCH_BROWSER="/path/to/chromium" npm run check:ui
 ```
 
-- Qualification passed with 197 application tests, static checks and the observation rehearsal. Website checks passed 12 tests. [Portal regression tests](../../tests/portal-experience.test.ts) cover brand resources, plan handoff, role visibility, session expiry, account state, support and localized search.
+- Qualification passed with 197 application tests, static checks and the observation rehearsal. At that revision 12 website tests passed. The [PR 8 run](../evidence/pr-8-remediation.md) covers 18. [Portal regression tests](../../tests/portal-experience.test.ts) cover brand resources, plan handoff, role visibility, session expiry, account state, support and localized search.
 - The browser check exercised 15 reference views at 320 and 1280 CSS pixels. It verifies logo and font loading under the actual content policy on staff screens. It also exercises staff sign-in, maintenance drafts, history and subscriber verification with synthetic data.
 - The private portal installation rehearsal ran in an isolated container. It served the common identity on both portal origins, checked asset availability and exercised upgrade and rollback after a simulated activation failure. Package the CSS, licensed fonts and marks together with the server revision. The [packager](../../infra/hetzner/package-commercial-test.sh) includes `portal-assets.json` in the release checksums.
 
