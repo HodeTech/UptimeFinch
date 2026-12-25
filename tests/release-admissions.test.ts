@@ -296,6 +296,12 @@ test('Returned work supersedes old authority. A private placement can be retried
   assert.equal(db.all("SELECT 1 FROM admission_notice WHERE kind='ready'").length, 1);
   assert.equal((await app.user.get(path + '/workspace?id=' + app.id)).status, 200);
   assert.equal((await app.user.get('/opening?id=' + app.id)).status, 200);
+  const list = await (await app.user.get('/applications?lang=tr')).text();
+  assert.ok(list.includes('/applications/workspace?id=' + app.id));
+  assert.match(list, /Çalışma alanını aç/u);
+  assert.match(list, /Yeni başvuru oluştur/u);
+  const platform = await (await app.user.get('/portfolio?lang=tr&domain=' + app.fields.domain)).text();
+  assert.match(platform, /Kuruluma devam et/u);
   validateAdmissions(db.raw, store.config.secret);
   validateTerms(db.raw);
   db.run("UPDATE admission_placement SET receipt='tampered'");

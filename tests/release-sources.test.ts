@@ -174,7 +174,7 @@ test('guided and JSON previews agree. At full capacity cut over producers exactl
   validateTargets(config);
   const before = store.db.all('SELECT * FROM pages');
   const screen = await (await owner.get('/sources?id=p&lang=tr')).text();
-  assert.match(screen, /Ölçüm kaynakları/u);
+  assert.match(screen, /<h1>Hizmet izleme<\/h1>/u);
   const option = screen.match(/<option value="([a-f0-9]+)"[^>]*>Web · HTTPS · a \+ b · series-next/u)![1]!;
   const guided = await owner.post('/sources', { action: 'preview', id: page, option, effectiveFrom: d.effectiveFrom });
   assert.equal(guided.status, 200);

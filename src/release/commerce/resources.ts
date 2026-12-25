@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { check, confirmAction, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
+import { meter } from '../management-ui.ts';
 import { acceptedUsage, period, usage } from '../subscribers/ledger.ts';
 import { seats } from '../team/authority.ts';
 import { transferVersion } from './quotes.ts';
@@ -63,13 +64,13 @@ const dimensions = ['pages', 'components', 'staff', 'checks', 'series', 'subscri
 function labels(c: Context) {
   const tr = t(c);
   return {
-    pages: tr('Shared pages including reservations', 'Ayrılanlar dahil ortak sayfalar'),
+    pages: tr('Status pages', 'Durum sayfaları'),
     components: tr('Most services on one page', 'Bir sayfadaki en fazla hizmet'),
-    staff: tr('Shared seats including reservations', 'Ayrılanlar dahil ortak koltuklar'),
-    checks: tr('Shared HTTP/HTTPS targets', 'Ortak HTTP/HTTPS hedefleri'),
-    series: tr('Shared traffic series', 'Ortak trafik serileri'),
+    staff: tr('Team members', 'Ekip üyeleri'),
+    checks: tr('HTTP/HTTPS targets', 'HTTP/HTTPS hedefleri'),
+    series: tr('Traffic series', 'Trafik serileri'),
     subscribers: tr('Subscribers', 'Aboneler'),
-    email: tr('Email capacity used or reserved', 'Kullanılan veya ayrılan e-posta kapasitesi'),
+    email: tr('Email capacity', 'E-posta kapasitesi'),
   };
 }
 function over(count: Counts, plan: Plan) {
@@ -185,37 +186,22 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
     hidden('domain', domain) +
     hidden('stamp', signature(store, user, scope, count)) +
     hidden('request', randomToken(18));
-  let html =
-    '<section><h2>' +
-    tr('Usage', 'Kullanım') +
-    ' · ' +
-    count.month +
-    ' UTC</h2>' +
-    dimensions
-      .map((k) => {
-        const limit = PLANS[row.plan][k],
-          percent = Math.floor((count[k] * 100) / limit);
-        return (
-          '<p>' +
-          names[k] +
-          ' · ' +
-          count[k] +
-          ' / ' +
-          limit +
-          (percent >= 70 ? ' <strong>' + percent + '%</strong>' : '') +
-          '</p>'
-        );
-      })
-      .join('') +
-    '<p>' +
-    tr('Accepted messages', 'Kabul edilen iletiler') +
-    ' · ' +
-    count.accepted +
-    ' · ' +
-    tr('Reserved, not billed', 'Ayrıldı, ücretlendirilmedi') +
-    ' · ' +
-    count.reserved +
-    '</p></section>';
+  let html = `<section class="work-panel"><h2>${tr('Usage', 'Kullanım')} · ${count.month} UTC</h2>
+   <p>${row.pool.startsWith('org/') ? tr('Page, team and monitoring limits are shared across the organization. Counts include reservations.', 'Sayfa, ekip ve izleme limitleri kuruluş genelinde paylaşılır. Ayrılan yerler de kullanıma dahildir.') : tr('Counts include reservations.', 'Ayrılan yerler de kullanıma dahildir.')}</p>
+   <div class="work-meters">${dimensions
+     .map((k) => {
+       const limit = PLANS[row.plan][k],
+         percent = Math.floor((count[k] * 100) / limit);
+       return meter(
+         names[k],
+         count[k],
+         limit,
+         percent >= 70 ? tr(percent + '% used', '%' + percent + ' kullanıldı') : ''
+       );
+     })
+     .join('')}</div>
+   <small>${tr('Accepted messages', 'Kabul edilen iletiler')} · ${count.accepted} · ${tr('Reserved, not billed', 'Ayrıldı, ücretlendirilmedi')} · ${count.reserved}</small>
+   </section>`;
   const current = previous(store, row);
   if (finance && current)
     html +=

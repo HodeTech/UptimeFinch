@@ -390,9 +390,9 @@ test('Bilingual guide distinguishes applicants, platform owners and private page
   );
   assert.match(await read(customer, 'lang=tr&topic=support'), /Destek talebini izleme/u);
   assert.match(await read(customer, 'lang=en&topic=people'), /Staff your team/u);
-  assert.doesNotMatch(await read(customer, 'lang=en&topic=restricted'), /On Scale, review/u);
+  assert.doesNotMatch(await read(customer, 'lang=en&topic=restricted'), /Select your Scale platform/u);
   db.run("UPDATE platforms SET plan='scale' WHERE domain=?", [domain]);
-  assert.match(await read(customer, 'lang=en&topic=restricted'), /On Scale, review/u);
+  assert.match(await read(customer, 'lang=en&topic=restricted'), /Select your Scale platform/u);
 });
 test('Staff authority changes block old sessions, and escalation cannot enter the customer queue', async (t) => {
   const { store, first, second, customer, open, send, db } = await setup(t);
@@ -552,4 +552,16 @@ test('billing cases need both support and finance scope before filtering and rea
   assert.ok((await (await authorized.get('/support')).text()).includes(id));
   assert.equal((await send(authorized, 'claim', { id, version: '1', purpose: 'billing' })).status, 303);
   assert.equal((await authorized.get('/support?id=' + id)).status, 200);
+});
+
+test('a portfolio shortcut only narrows the form to authorized destinations', async (t) => {
+  const { customer, other } = await setup(t);
+  const own = await (await customer.get('/support?lang=tr&for=' + domain)).text();
+  assert.match(own, /Destek konusu/u);
+  assert.ok(own.includes('value="service/' + domain + '/"'));
+  assert.doesNotMatch(own, /value="(?:billing|privacy)\//u);
+  const alternate = await (await other.get('/support?for=' + domain)).text();
+  assert.match(alternate, /That platform is unavailable/u);
+  assert.doesNotMatch(alternate, /value="service\/example\.org\//u);
+  assert.match(alternate, /value="service\/second\.example\.org\//u);
 });

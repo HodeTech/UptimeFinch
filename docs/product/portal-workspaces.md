@@ -76,6 +76,21 @@ Lead with a page preview for a new customer, active incidents for an on-duty res
 | Plan and billing | Show trial, paid or sponsored state and usage. Only delegated billing roles see invoices, failed charges, past payments, predicted next bill, renewals and commercial changes. [Billing experience](billing-lifecycle.md) |
 | Support and activity | Open and track a scoped request, reply or reopen it. Review changes to owned resources, export eligible data and follow a closure checklist. |
 
+### Managing a platform in the local package
+
+**25 December 2026 · development.** Start in [Portfolio](../../src/release/operations/portfolio.ts). Choose the platform by domain. The overview shows the current term, page verification, publication state and usage. The time zone stays with the platform when opening its plan and reviewing a coupon. Expand the term history for trial limits and UTC references. Closing a platform has a separate review step.
+
+| Task | Where to start | When the next action is unavailable |
+| --- | --- | --- |
+| Open a status page | Follow an approved application into its workspace. After opening, use **Manage page** from Applications or Portfolio. | Check the application state and access period. Expiry can prevent access to an earlier workspace. |
+| Check a service | Select a page in Monitoring, then a service to inspect its connection and evidence. | Check verification and the term. Registration counts alone cannot establish uptime. |
+| Review a plan | Compare the end date, estimated price and usage. A Scale owner can preview and separately accept a private coupon. | If the offer changed, review it again. The local package schedules no payment or automatic renewal. |
+| Get help | Use **Get support** on the platform. Check the scope, choose a topic and describe the impact. | If the requested scope is unavailable, the form warns the user. Only authorized destinations can be selected. |
+| Set up a private page | Choose an eligible Scale platform and prepare synthetic SAML metadata for review. | Wait for a pending review. Approval of a replacement ends previous reader access. |
+| Transfer data | Choose a page. Publishers can paste history or open a local JSON file, then explicitly submit a preview. Another publisher approves. Owners request exports and a separate privacy reviewer approves each file. | File selection works locally. If scripts are disabled, paste JSON. Check the size, service keys and translations before requesting review. |
+
+[Local review evidence](../reviews/portal-experience.md#platform-management--25-december-2026) describes the tested paths. The [customer permissions](#customer-permissions) below describe the target role model. Existing server checks still determine each operation.
+
 ### Customer permissions
 
 | Role | Permitted work | Denial example |

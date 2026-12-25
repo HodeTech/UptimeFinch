@@ -38,7 +38,7 @@ function wrap(c: Context, user: Actor, title: string, content: string, editing =
     translate
   );
 }
-function state(c: Context, a: Application) {
+function state(c: Context, a: Pick<Application, 'state'>) {
   const tr = t(c);
   return {
     draft: tr('Draft', 'Taslak'),
@@ -49,11 +49,11 @@ function state(c: Context, a: Application) {
     ready: tr('Workspace ready', 'Çalışma alanı hazır'),
   }[a.state];
 }
-function summary(c: Context, a: Application) {
+function summary(c: Context, a: Application, completed = false) {
   return (
     (a.host ? '<h2>' + esc(a.host) + '</h2>' : '') +
     '<p><strong>' +
-    state(c, a) +
+    (completed ? t(c)('Application completed', 'Başvuru tamamlandı') : state(c, a)) +
     '</strong> · ' +
     PLANS[a.plan].name +
     ' · ' +
@@ -218,6 +218,30 @@ export function confirm(c: Context, user: Actor, a: Application, d: Candidate, d
     'save'
   );
 }
+type CustomerItem = Pick<Application, 'id' | 'host' | 'updated' | 'plan' | 'state'> & {
+  workspace: string | null;
+  opened: string | null;
+};
+function item(c: Context, x: CustomerItem) {
+  const tr = t(c);
+  const next = {
+    draft: tr('Continue draft', 'Taslağa devam et'),
+    submitted: tr('View review status', 'İnceleme durumunu gör'),
+    changes: tr('Review corrections', 'Düzeltmeleri incele'),
+    declined: tr('View reason', 'Nedeni gör'),
+    preparing: tr('View progress', 'Kurulumu takip et'),
+    ready: tr('View application', 'Başvuru bilgileri'),
+  }[x.state];
+  const workspace = x.opened
+    ? link(c, '/page?id=' + x.opened, tr('Manage page', 'Sayfayı yönet'), true)
+    : x.workspace
+      ? link(c, path + '/workspace?id=' + x.workspace, tr('Open workspace', 'Çalışma alanını aç'), true)
+      : '';
+  return `<section class="work-panel"><div class="work-row"><div><h2>${esc(x.host || tr('New status page', 'Yeni durum sayfası'))}</h2>
+ <small>${PLANS[x.plan].name} · ${tr('Last updated', 'Son değişiklik')} · ${date(x.updated)}</small></div>
+ <span class="work-badge">${x.opened ? tr('Page opened', 'Sayfa açıldı') : x.state === 'ready' && !x.workspace ? tr('Application completed', 'Başvuru tamamlandı') : state(c, x)}</span></div>
+ <div class="work-actions">${workspace}${link(c, target(x.id), next, !workspace && ['draft', 'changes'].includes(x.state))}</div></section>`;
+}
 export function customer(
   c: Context,
   store: Store,
@@ -242,9 +266,17 @@ export function customer(
         '</p>'
     );
   if (!id) {
-    const rows = store.db.all<Application>(
-      'SELECT id,host,locale,state,version,plan,updated FROM admission_application WHERE owner=? ORDER BY updated DESC,id LIMIT 25',
-      [user.id]
+    const rows = store.db.all<CustomerItem>(
+      `SELECT a.id,a.host,a.plan,a.updated,a.state,
+       CASE WHEN t.retired IS NULL AND p.until>? AND w.ready<=? THEN w.id END workspace,
+       CASE WHEN t.retired IS NULL AND p.until>? THEN live.id END opened
+       FROM admission_application a
+       LEFT JOIN admission_workspace w ON w.application=a.id AND w.owner=a.owner
+       LEFT JOIN platforms p ON p.domain=w.domain AND p.owner=w.owner
+       LEFT JOIN platform_term t ON t.domain=p.domain
+       LEFT JOIN pages live ON live.id=w.id AND live.owner=a.owner AND live.state='active' AND live.domain=t.domain
+       WHERE a.owner=? ORDER BY a.state IN ('draft','submitted','changes','preparing') DESC,a.updated DESC,a.id LIMIT 25`,
+      [store.now, store.now, store.now, user.id]
     );
     const create = rows.every((x) => x.state === 'ready' || x.state === 'declined')
       ? form(
@@ -264,8 +296,10 @@ export function customer(
         )
       : '';
     const received = store.db.all<{ id: string; host: string }>(
-      'SELECT w.id,w.host FROM admission_workspace w JOIN admission_application a ON w.application=a.id WHERE w.owner=? AND a.owner<>? ORDER BY w.id LIMIT 25',
-      [user.id, user.id]
+      `SELECT w.id,w.host FROM admission_workspace w JOIN admission_application a ON w.application=a.id
+       JOIN platforms p ON p.domain=w.domain AND p.owner=w.owner JOIN platform_term t ON p.domain=t.domain
+       WHERE w.owner=? AND a.owner<>? AND t.retired IS NULL AND w.ready<=? AND p.until>? ORDER BY w.id LIMIT 25`,
+      [user.id, user.id, store.now, store.now]
     );
     return wrap(
       c,
@@ -280,21 +314,10 @@ export function customer(
           '</p>'
         : '') +
         received.map((w) => link(c, path + '/workspace?id=' + w.id, w.host)).join('') +
-        rows
-          .map(
-            (x) =>
-              '<section>' +
-              summary(c, x) +
-              link(
-                c,
-                target(x.id),
-                x.state === 'draft' ? tr('Continue draft', 'Taslağa devam et') : tr('Open application', 'Başvuruyu aç'),
-                true
-              ) +
-              '</section>'
-          )
-          .join('') +
-        create
+        rows.map((x) => item(c, x)).join('') +
+        (create && rows.length
+          ? `<details class="work-more"><summary>${tr('Start another application', 'Yeni başvuru oluştur')}</summary>${create}</details>`
+          : create)
     );
   }
   const a = application(store, id, user.id),
@@ -366,14 +389,24 @@ export function customer(
         'Kurulum sürüyor. Deneme süreniz henüz başlamadı.'
       ) +
       '</p>';
-  if (a.state === 'ready' && store.db.get('SELECT 1 FROM admission_workspace WHERE id=? AND owner=?', [id, user.id]))
+  if (
+    a.state === 'ready' &&
+    store.db.get(
+      `SELECT 1 FROM admission_workspace w JOIN platforms p USING(domain,owner)
+    JOIN platform_term t USING(domain) WHERE w.id=? AND w.owner=? AND t.retired IS NULL AND w.ready<=? AND p.until>?`,
+      [id, user.id, store.now, store.now]
+    )
+  )
     actions = link(c, path + '/workspace?id=' + id, tr('Open private workspace', 'Özel çalışma alanını aç'), true);
+  const completed = a.state === 'ready' && !actions;
+  if (completed) actions = link(c, '/portfolio', tr('Review your platforms', 'Platformlarınızı inceleyin'));
   return wrap(
     c,
     user,
     tr('Your application', 'Başvurunuz'),
     error +
-      summary(c, a) +
+      link(c, path, tr('← Applications', '← Başvurular')) +
+      summary(c, a, completed) +
       '<p>' +
       tr(
         'Trial starts at private readiness. The public address needs a separate approval.',
@@ -381,7 +414,7 @@ export function customer(
       ) +
       '</p>' +
       actions +
-      (a.state === 'draft' || a.state === 'ready' ? '' : preview(c, d))
+      (a.state === 'preparing' || a.state === 'declined' ? preview(c, d) : '')
   );
 }
 export function workspace(c: Context, store: Store, user: Actor, id: string) {
@@ -399,13 +432,14 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
     c,
     user,
     tr('Private workspace', 'Özel çalışma alanı'),
-    (opened
-      ? '<details><summary>' +
-        tr('Original application', 'İlk başvuru') +
-        '</summary>' +
-        preview(c, draft) +
-        '</details>'
-      : preview(c, draft)) +
+    link(c, path, tr('← Applications', '← Başvurular')) +
+      (opened
+        ? '<details><summary>' +
+          tr('Original application', 'İlk başvuru') +
+          '</summary>' +
+          preview(c, draft) +
+          '</details>'
+        : preview(c, draft)) +
       `<p>${tr('Ready', 'Hazır')} · ${date(row.ready)} · ${tr('Access ends', 'Erişim sonu')} · ${date(row.until)}</p>` +
       '<div class="row">' +
       link(
@@ -416,8 +450,11 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
           : tr('Plan and billing', 'Paket ve faturalama')
       ) +
       (opened
-        ? link(c, '/sources?id=' + id, tr('Review monitoring connections', 'İzleme bağlantılarını incele'), true)
+        ? link(c, '/page?id=' + id, tr('Manage page', 'Sayfayı yönet'), true)
         : link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'), true)) +
+      (opened && user.monitored
+        ? link(c, '/sources', tr('Review monitoring connections', 'İzleme bağlantılarını incele'))
+        : '') +
       '</div>'
   );
 }

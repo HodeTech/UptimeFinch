@@ -77,32 +77,47 @@ function compose(c: Context, domains: ReturnType<typeof customerDomains>, user: 
   const tr = t(c),
     labels = names(c);
   if (!domains.length)
-    return (
-      `<p>${tr('For questions before approval, open your application.', 'Onay öncesi sorular için başvurunuzu açın.')}</p>` +
-      link(c, '/applications', tr('Applications', 'Başvurular'))
-    );
-  const options = domains.flatMap((d) =>
+    return `<section class="work-panel"><h2>${tr('When can I open a case?', 'Ne zaman talep oluşturabilirim?')}</h2>
+       <p>${tr('You need access to a platform. For a new application, check its review status. If a teammate invited you, check your invitations.', 'Talep oluşturmak için bir platforma erişiminiz olmalı. Başvuru yaptıysanız inceleme durumuna, bir ekibe katılacaksanız davetlerinize bakın.')}</p>
+       <div class="work-actions">${link(c, '/applications', tr('Applications', 'Başvurular'))}${link(c, '/team?view=mine', tr('My invitations', 'Davetlerim'))}</div></section>`;
+  const requested = draft ? undefined : c.req.query('for');
+  const focused = domains.filter((d) => d.domain === requested);
+  const available = focused.length ? focused : domains;
+  const single = available.length === 1 ? available[0] : undefined;
+  const options = available.flatMap((d) =>
     categories
       .filter((k) => (k !== 'billing' && k !== 'privacy') || d[k])
-      .map((k) => [k + '/' + d.domain + '/' + d.page, (d.host ?? d.domain) + ' · ' + labels[k]])
+      .map((k) => [k + '/' + d.domain + '/' + d.page, single ? labels[k] : labels[k] + ' · ' + (d.host ?? d.domain)])
   );
   const selection = draft?.get('topic') ?? (draft ? draft.get('category') + '/' + draft.get('scope') : '');
   const title = tr('Open a case', 'Destek talebi oluştur');
+  const scope =
+    focused.length || single
+      ? `<div class="work-toolbar"><strong>${esc(single?.host ?? available[0]!.domain)}</strong>
+      ${available.length < domains.length ? link(c, '/support', tr('All platforms', 'Tüm platformlar')) : ''}</div>`
+      : '';
+  const incidents = tr(
+    'Include when the problem started, which page or service was affected and what you tried.',
+    'Sorunun ne zaman başladığını, etkilenen sayfa veya hizmeti ve denediğiniz adımları yazın.'
+  );
   return (
-    `<section id="new-case" tabindex="-1"><h2>${title}</h2><p>${tr(
-      'Describe what happened and who was affected. Only you and assigned staff can read this thread. Omit passwords, personal details and subscriber data.',
-      'Ne olduğunu ve kimlerin etkilendiğini açıklayın. Yazışmayı yalnızca siz ve görevlendirilen ekip üyesi okuyabilir. Şifre, kişisel bilgi veya abone verisi paylaşmayın.'
-    )}</p>` +
+    `<section id="new-case" tabindex="-1"><h2>${title}</h2>
+     ${requested && !focused.length ? `<p class="work-notice">${tr('That platform is unavailable. Check the platform before sending your case.', 'Seçilen platforma ulaşılamıyor. Talebinizi göndermeden önce platformu kontrol edin.')}</p>` : ''}
+     ${scope}<p>${tr(
+       'Describe what happened and who was affected. Only you and assigned staff can read this thread. Omit passwords, personal details and subscriber data.',
+       'Ne olduğunu ve kimlerin etkilendiğini açıklayın. Yazışmayı yalnızca siz ve görevlendirilen ekip üyesi okuyabilir. Şifre, kişisel bilgi veya abone verisi paylaşmayın.'
+     )}</p>` +
     command(
       c,
       user,
       select(
         'topic',
-        tr('Where do you need help?', 'Hangi konuda yardım gerekiyor?'),
-        [['', tr('Choose where to open the case', 'Talep için bir konu ve kapsam seçin')], ...options],
+        single ? tr('Support topic', 'Destek konusu') : tr('Topic and platform', 'Konu ve platform'),
+        [['', tr('Choose a topic', 'Konu seçin')], ...options],
         selection
       ) +
-        '<div class="case-options">' + select(
+        '<div class="case-options">' +
+        select(
           'priority',
           tr('Priority', 'Öncelik'),
           ['normal', 'urgent'].map((k) => [k, k === 'normal' ? labels.normal : labels.urgent]),
@@ -117,16 +132,22 @@ function compose(c: Context, domains: ReturnType<typeof customerDomains>, user: 
           ],
           draft?.get('locale') ?? lang(c)
         ) +
-        '</div><small id="priority-hint">' + tr(
+        '</div><small id="priority-hint">' +
+        tr(
           'Choose Urgent if visitors cannot reach the page or your team cannot post an active incident.',
           'Ziyaretçiler sayfaya ulaşamıyorsa veya devam eden kesintiyi duyuramıyorsanız Acil seçin.'
-        ) + '</small>' + input(
+        ) +
+        '</small>' +
+        input(
           'subject',
           tr('Subject', 'Konu başlığı'),
           draft?.get('subject')?.slice(0, 100),
-          'required maxlength="100" placeholder="' + tr('e.g. My page is waiting for DNS verification', 'Örn. Sayfam DNS doğrulaması bekliyor') + '"'
+          'required maxlength="100" placeholder="' +
+            tr('e.g. My page is waiting for DNS verification', 'Örn. Sayfam DNS doğrulaması bekliyor') +
+            '"'
         ) +
-        message(c, draft) +
+        `<label>${tr('Message', 'Mesaj')}<textarea required name="message" rows="5" aria-describedby="case-hint" maxlength="3000">${esc(draft?.get('message')?.slice(0, 3000) ?? '')}</textarea></label>
+         <small id="case-hint">${incidents}</small>` +
         `<details><summary>${tr('Link a previous inquiry (optional)', 'Önceki iletiyi bağla (isteğe bağlı)')}</summary>
     <p>${tr(
       'Use your original receipt and the same verified address. The case will record the link without copying the inquiry.',
@@ -170,7 +191,12 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
     <form method="get" action="/support">` +
     hidden('lang', lang(c)) +
     input('domain', tr('Platform domain', 'Platform alan adı'), f.domain, 'maxlength="238" autocapitalize="none"') +
-    input('reference', tr('Reference starts with', 'Talep numarasının başlangıcı'), f.reference, 'maxlength="24" autocapitalize="none" pattern="[a-zA-Z0-9_\\-]*"') +
+    input(
+      'reference',
+      tr('Reference starts with', 'Talep numarasının başlangıcı'),
+      f.reference,
+      'maxlength="24" autocapitalize="none" pattern="[a-zA-Z0-9_\\-]*"'
+    ) +
     select(
       'state',
       tr('State', 'Durum'),
@@ -185,7 +211,8 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
     '<button>' +
     tr('Filter', 'Filtrele') +
     '</button></form>' +
-    (filtered ? link(c, '/support', tr('Clear filters', 'Filtreleri temizle')) : '') + '</details>';
+    (filtered ? link(c, '/support', tr('Clear filters', 'Filtreleri temizle')) : '') +
+    '</details>';
   const items = rows
     .slice(0, 25)
     .map((r) => {
@@ -219,14 +246,19 @@ export function queue(c: Context, store: Store, user: Actor, draft?: URLSearchPa
   const domains = staff ? [] : customerDomains(store, user.id);
   const editor = staff ? '' : compose(c, domains, user, draft);
   if (!staff && !filtered && !items) return editor;
-  const create = domains.length && !draft
-    ? `<a class="button" href="#new-case">${tr('New case', 'Yeni talep')}</a>`
-    : '';
+  const create =
+    domains.length && !draft ? `<a class="button" href="#new-case">${tr('New case', 'Yeni talep')}</a>` : '';
   const empty = filtered
-    ? tr('No matching cases. Change or clear your filters.', 'Eşleşen talep yok. Filtreleri değiştirin veya temizleyin.')
-    : tr('No cases yet. New requests for your platforms will appear here.', 'Henüz talep yok. Sorumlu olduğunuz platformlara gelen yeni talepler burada görünecek.');
+    ? tr(
+        'No matching cases. Change or clear your filters.',
+        'Eşleşen talep yok. Filtreleri değiştirin veya temizleyin.'
+      )
+    : tr(
+        'No cases yet. New requests for your platforms will appear here.',
+        'Henüz talep yok. Sorumlu olduğunuz platformlara gelen yeni talepler burada görünecek.'
+      );
   const queue = `<div class="case-tools">${create}${filters}</div>${items || '<p class="empty-panel">' + empty + '</p>'}${next}`;
-  return draft ? editor + queue : queue + editor;
+  return draft || (!staff && domains.some((d) => d.domain === c.req.query('for'))) ? editor + queue : queue + editor;
 }
 function exportOffset(c: Context, r: Ticket) {
   const offset = Number(c.req.query('exportAfter') ?? 0);
@@ -346,7 +378,11 @@ function latestPage(total: number) {
   return Math.floor((total - 1) / messageLimit) * messageLimit;
 }
 
-export function threadPath(r: Pick<Ticket, 'id' | 'publicVersion'>, staff: boolean, after = latestPage(r.publicVersion)) {
+export function threadPath(
+  r: Pick<Ticket, 'id' | 'publicVersion'>,
+  staff: boolean,
+  after = latestPage(r.publicVersion)
+) {
   const path = '/support?id=' + r.id;
   if (!after) return path;
   const file = Math.floor(after / transcriptLimit) * transcriptLimit;
@@ -372,9 +408,7 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
   if (staff) assigned(store, r, user);
   const tr = t(c),
     labels = names(c);
-  const after = draft
-    ? latestPage(r.publicVersion)
-    : Number(c.req.query('after') ?? (staff ? 0 : exportOffset(c, r)));
+  const after = draft ? latestPage(r.publicVersion) : Number(c.req.query('after') ?? (staff ? 0 : exportOffset(c, r)));
   check(Number.isSafeInteger(after) && after >= 0 && after < r.publicVersion);
   const rows = transcript(store, r, user, after, messageLimit);
   const finished = r.state === 'closed' || r.state === 'resolved';
@@ -436,12 +470,23 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
     threadPages(c, r, staff, after) +
     rows
       .map(
-        (m) => `<article><small><strong>${m.author === 'support' ? tr('Support', 'Destek') : tr('Customer', 'Müşteri')}</strong> · ${stamp(m.at)} · ${activity[m.action]}</small>
+        (
+          m
+        ) => `<article><small><strong>${m.author === 'support' ? tr('Support', 'Destek') : tr('Customer', 'Müşteri')}</strong> · ${stamp(m.at)} · ${activity[m.action]}</small>
      <p class="verbatim">${esc(m.body)}</p></article>`
       )
       .join('') +
     (actions.length
-      ? command(c, user, message(c, draft) + audience + '<div class="row">' + actions.map((k, i) => button(labels[k], k, i > 0)).join('') + '</div>', r)
+      ? command(
+          c,
+          user,
+          message(c, draft) +
+            audience +
+            '<div class="row">' +
+            actions.map((k, i) => button(labels[k], k, i > 0)).join('') +
+            '</div>',
+          r
+        )
       : '') +
     '</section>' +
     (staff ? staffActions(c, store, user, r, draft) : customerActions(c, store, user, r))

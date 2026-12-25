@@ -159,11 +159,13 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await check('');
       const code = await page.locator('main code').textContent();
       assert.ok(code?.startsWith('UF-S-'));
-      await check(plan);
+      await check(plan + '&zone=Asia/Tokyo');
       await page.locator('input[name=code]').fill(code!);
       await page.locator('input[name=code]').press('Enter');
       await check('');
+      assert.match(await page.locator('.work-facts').innerText(), /Asia\/Tokyo/u);
       await page.locator('button[value=accept]').press('Enter');
+      assert.match(await page.locator('.plan-heading').innerText(), /Asia\/Tokyo/u);
     }
     await check(plan);
     assert.equal(await page.locator('button[value=stop]').count(), 1);
@@ -266,6 +268,16 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         await check(path);
         await check(path, true);
       }
+      await check('/portfolio?filter=active&zone=Asia/Tokyo');
+      await page.locator('a.work-link').filter({ hasText: app.fields.domain }).click();
+      await check('');
+      assert.match(await page.locator('.work-summary').innerText(), /Asia\/Tokyo/u);
+      await page.locator('main a[href^="/billing?domain="]').first().click();
+      assert.match(await page.locator('.plan-heading').innerText(), /Asia\/Tokyo/u);
+      await check('/restricted');
+      await page.locator('.private-setup summary').click();
+      await page.locator('.private-setup select[name=domain]').selectOption(app.fields.domain);
+      await check('');
       await check('/migration');
       await check('/retirement?domain=' + app.fields.domain);
       await check('/retirement', true);

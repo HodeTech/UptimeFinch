@@ -3,7 +3,8 @@ import { costHistory, resources } from './resources.ts';
 import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
 import { freshActor } from '../accounts/sessions.ts';
-import { PLANS } from '../../domain/plans.ts';
+import { destinationRow, instant, localDeadline, remaining, termZone } from '../management-ui.ts';
+import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -29,6 +30,9 @@ import {
 } from '../core.ts';
 import { access, active, authorityStamp, financeDomains, pending, sponsor, type Access } from './sponsor.ts';
 const path = '/billing';
+function preserveZone(c: Context, target: string) {
+  return c.req.query('zone') ? target + (target.includes('?') ? '&' : '?') + 'zone=' + termZone(c) : target;
+}
 const destination = (domain: string) => path + '?domain=' + encodeURIComponent(domain);
 const utc = (at: number) => new Date(at).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 function list(c: Context, store: Store, user: Actor) {
@@ -48,13 +52,13 @@ function list(c: Context, store: Store, user: Actor) {
       link(c, path + '?queue=terms', tr('Due within 14 days or expired', '14 gün içinde bitecek veya süresi dolmuş')) +
       '</p>'
     : '';
-  const rows = store.db.all<{ domain: string; attention: number; until: number; retired: number | null }>(
+  const rows = store.db.all<{ domain: string; plan: Plan; attention: number; until: number; retired: number | null }>(
     `WITH scope AS (${
       admin
         ? 'SELECT DISTINCT value domain FROM json_each(?)'
         : "SELECT domain FROM platforms WHERE owner=? UNION SELECT domain FROM team_grant WHERE principal=? AND role='billing' AND page=''"
     })
- SELECT s.domain,p.until,t.retired,${admin ? queueAttention : '0'} attention FROM scope s JOIN platform_term t USING(domain) JOIN platforms p USING(domain)
+ SELECT s.domain,p.plan,p.until,t.retired,${admin ? queueAttention : '0'} attention FROM scope s JOIN platform_term t USING(domain) JOIN platforms p USING(domain)
  WHERE s.domain>? ${admin ? '' : 'AND t.retired IS NULL'} ${queue === 'review' ? 'AND attention' : queue === 'terms' ? 'AND t.retired IS NULL AND p.until<=?' : ''} ORDER BY s.domain LIMIT 26`,
     admin
       ? [JSON.stringify(financeDomains(store, user)), after, ...(queue === 'terms' ? [store.now + 14 * day] : [])]
@@ -67,23 +71,62 @@ function list(c: Context, store: Store, user: Actor) {
   }
   if (!rows.length) {
     if (after) return menu + link(c, path + '?queue=' + queue, tr('Back to first page', 'İlk sayfaya dön'));
-    if (admin) return menu + '<p class="empty-panel">' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
-    return '<section><h2>' + tr('When will my plan appear?', 'Paketim ne zaman görünür?') + '</h2><p>' +
-      tr('Plans appear when a workspace is ready. Only the owner and team members with billing access can view them.',
-        'Çalışma alanı hazır olduğunda paketi hesap sahibi ve faturalama yetkisi olan ekip üyeleri görebilir.') +
-      '</p>' + link(c, '/applications', tr('View applications', 'Başvuruları aç')) + '</section>';
+    if (admin)
+      return menu + '<p class="empty-panel">' + tr('No platforms in this view.', 'Bu görünümde platform yok.') + '</p>';
+    return (
+      '<section><h2>' +
+      tr('When will my plan appear?', 'Paketim ne zaman görünür?') +
+      '</h2><p>' +
+      tr(
+        'Plans appear when a workspace is ready. Only the owner and team members with billing access can view them.',
+        'Çalışma alanı hazır olduğunda paketi hesap sahibi ve faturalama yetkisi olan ekip üyeleri görebilir.'
+      ) +
+      '</p>' +
+      link(c, '/applications', tr('View applications', 'Başvuruları aç')) +
+      '</section>'
+    );
   }
+  if (!admin)
+    return `<p class="lead">${tr('Choose a platform to view usage and any free access options. No payment will be taken.', 'Kullanımı ve varsa ücretsiz erişim seçeneklerini görmek için platform seçin. Ödeme alınmaz.')}</p>
+    <ul class="work-list">${rows
+      .slice(0, 25)
+      .map((r) =>
+        destinationRow(
+          c,
+          destination(r.domain) + '&zone=' + termZone(c),
+          r.domain,
+          PLANS[r.plan].name +
+            ' · ' +
+            remaining(c, r.until, store.now) +
+            ' · ' +
+            localDeadline(c, r.until, termZone(c)) +
+            ' · ' +
+            termZone(c),
+          tr('View plan', 'Paketi incele')
+        )
+      )
+      .join('')}</ul>
+    ${rows.length > 25 ? link(c, path + '?zone=' + termZone(c) + '&after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : ''}`;
   return (
     menu +
-    '<p class="lead">' + tr('Select a platform to review its plan, free access and statements.', 'Paket, ücretsiz kullanım ve hesap özetini incelemek için bir platform seçin.') +
+    '<p class="lead">' +
+    tr(
+      'Select a platform to review its plan, free access and statements.',
+      'Paket, ücretsiz kullanım ve hesap özetini incelemek için bir platform seçin.'
+    ) +
     '</p><ul class="destinations">' +
     rows
       .slice(0, 25)
       .map((r) => {
-        const info = [r.attention && tr('Review required', 'İnceleme gerekiyor'), termLabel(r)].filter(Boolean).join(' · ');
-        return '<li>' + link(c, destination(r.domain), r.domain) + (info ? '<small>' + info + '</small>' : '') + '</li>';
+        const info = [r.attention && tr('Review required', 'İnceleme gerekiyor'), termLabel(r)]
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          '<li>' + link(c, destination(r.domain), r.domain) + (info ? '<small>' + info + '</small>' : '') + '</li>'
+        );
       })
-      .join('') + '</ul>' +
+      .join('') +
+    '</ul>' +
     (rows.length > 25 ? link(c, path + '?queue=' + queue + '&after=' + rows[24]!.domain, tr('Next', 'Sonraki')) : '')
   );
 }
@@ -101,11 +144,15 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
       costHistory(c, store, scope, user) +
       history(c, store, user, scope, draft)
     );
-  const submit = (fields: string) => form(c, path, hidden('domain', domain) + fields, user);
+  const submit = (fields: string) => form(c, preserveZone(c, path), hidden('domain', domain) + fields, user);
   const current = active(store, domain);
   const termKind = row.benefit ? tr('Campaign', 'Kampanya') : tr('Trial', 'Deneme');
   let result =
-    '<section><h2>' +
+    (finance
+      ? ''
+      : `<div class="work-toolbar">${link(c, path + '?zone=' + termZone(c), tr('← All platforms', '← Tüm platformlar'))}
+     ${link(c, '/portfolio?domain=' + domain + '&zone=' + termZone(c), tr('Platform overview', 'Platform özeti'))}</div>`) +
+    '<section class="work-panel plan-heading"><h2>' +
     esc(domain) +
     ' · ' +
     PLANS[row.plan].name +
@@ -114,23 +161,31 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     ' · ' +
     (row.until <= store.now ? tr('Expired', 'Süresi doldu') : tr('Until', 'Bitiş')) +
     ' ' +
-    utc(row.until) +
-    '</p><p>' +
+    (finance ? utc(row.until) : localDeadline(c, row.until, termZone(c)) + ' · ' + termZone(c)) +
+    '</p><p class="work-notice">' +
     tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.') +
     '</p>';
   if (!current)
     result +=
       '<p>' +
-      tr('Monthly estimate before tax', 'Aylık vergi hariç tahmin') +
+      tr('Estimated monthly price before tax', 'Vergi hariç aylık fiyat tahmini') +
       ' · ' +
-      (row.plan === 'scale' ? tr('From ', 'Başlangıç ') : '') +
+      (row.plan === 'scale' ? tr('From ', 'En az ') : '') +
       money(c, PLANS[row.plan].monthlyCents) +
       '</p>';
   if (row.until <= store.now)
     result +=
-      '<p>' + tr('Contact support to review your next term.', 'Yeni dönem için destek ekibiyle görüşün.') + '</p>';
+      '<p>' +
+      tr('Contact support to review your next term.', 'Yeni dönem için destek ekibiyle görüşün.') +
+      '</p>' +
+      (finance ? '' : link(c, '/support?for=' + domain, tr('Get support', 'Destek al')));
   if (current) {
-    result += '<p>' + tr('Review', 'Gözden geçirme') + ' · ' + utc(current.review) + '</p>';
+    result +=
+      '<p>' +
+      tr('Review', 'Gözden geçirme') +
+      ' · ' +
+      (finance ? utc(current.review) : instant(c, current.review, termZone(c))) +
+      '</p>';
     if (current.stopped !== null)
       result += '<p>' + tr('End at expiry confirmed.', 'Dönem sonunda bitiş onaylandı.') + '</p>';
     else if (owner && row.until > store.now)
@@ -152,13 +207,20 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     resources(c, store, user, scope, draft) +
     history(c, store, user, scope, draft);
   if (row.plan !== 'scale' || (!owner && !finance)) return result + details;
+  const campaign = !!store.db.get('SELECT 1 FROM grants WHERE domain=?', [domain]);
   result +=
-    '<section><h2>' +
+    '<section class="work-panel"><h2>' +
     tr('Free Scale access', 'Ücretsiz Scale erişimi') +
     '</h2><p>' +
+    (owner && !campaign
+      ? tr(
+          'Review the code issued for this platform. Access changes only when you confirm the new end date.',
+          'Bu platform için verilen kodu girip yeni bitiş tarihini inceleyin. Değişiklik ancak onayınızla uygulanır.'
+        ) + ' '
+      : '') +
     tr('Sign in again if five minutes have passed.', 'Girişinizden itibaren beş dakika geçtiyse tekrar giriş yapın.') +
     '</p>';
-  const campaign = !!store.db.get('SELECT 1 FROM grants WHERE domain=?', [domain]);
+
   if (campaign)
     result +=
       '<p>' +
@@ -297,7 +359,8 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
         tr = t(c),
         domain = c.req.query('domain');
       const content = domain
-        ? controls(c, store, user, access(store, user, domain)) + link(c, path, tr('All platforms', 'Tüm platformlar'))
+        ? controls(c, store, user, access(store, user, domain)) +
+          (portal === 'admin' ? link(c, path, tr('All platforms', 'Tüm platformlar')) : '')
         : list(c, store, user);
       return c.html(page(c, portal, tr('Plans and billing', 'Paket ve faturalama'), content, user));
     });
@@ -314,10 +377,11 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       );
       store.limit('coupon', user.id, 20);
       store.limit('coupon-ip', ip(c), 80);
-      const back = link(c, destination(domain), tr('Back to plan', 'Pakete dön'));
+      const plan = preserveZone(c, destination(domain));
+      const back = link(c, plan, tr('Back to plan', 'Pakete dön'));
       try {
         const result = sponsor(store, user, f);
-        if (!result) return c.redirect(url(c, destination(domain)), 303);
+        if (!result) return c.redirect(url(c, plan), 303);
         if (result.kind === 'issued')
           return c.html(
             page(
@@ -350,36 +414,21 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
             201
           );
         const { o, at, stamp } = result;
+        const dates = [
+          [tr('Current end', 'Mevcut bitiş'), o.previous],
+          [tr('New end of free access', 'Ücretsiz erişimin yeni bitişi'), o.deadline],
+          [tr('Funding review', 'Bütçe incelemesi'), o.review],
+          [tr('Confirm before', 'Son onay zamanı'), Math.min(o.expires, at + 5 * minute, user.issued + 5 * minute)],
+        ] as const;
         const preview =
-          '<section><h2>' +
-          esc(domain) +
-          ' · Scale · ' +
-          money(c, 0) +
-          '</h2>' +
+          `<section class="work-panel"><h2>${esc(domain)} · Scale · ${money(c, 0)}</h2>
+          <p class="work-notice">${tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.')}</p>
+          <dl class="work-facts">${dates.map(([label, time]) => `<div><dt>${label}</dt><dd>${instant(c, time, termZone(c))}</dd></div>`).join('')}</dl>
+          <p>${tr('Free access starts when you confirm.', 'Ücretsiz erişim onayınızla başlar.')}</p>` +
           rights(c, JSON.parse(o.terms)) +
-          '<p>' +
-          tr('Current end', 'Mevcut bitiş') +
-          ' ' +
-          utc(o.previous) +
-          ' · ' +
-          tr('Funding review', 'Bütçe incelemesi') +
-          ' ' +
-          utc(o.review) +
-          '</p>' +
-          '<p>' +
-          tr('Free from confirmation through', 'Onaydan itibaren ücretsiz kullanım bitişi') +
-          ' ' +
-          utc(o.deadline) +
-          '</p><p>' +
-          tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.') +
-          '</p><p>' +
-          tr('Confirm before', 'Son onay zamanı') +
-          ' ' +
-          utc(Math.min(o.expires, at + 5 * minute, user.issued + 5 * minute)) +
-          '</p>' +
           form(
             c,
-            path,
+            preserveZone(c, path),
             hidden('domain', domain) +
               hidden('at', at) +
               hidden('offer', o.id) +

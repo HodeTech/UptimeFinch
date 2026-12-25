@@ -102,8 +102,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/billing',
       tr('Plan and deadlines', 'Paket ve süreler'),
       tr(
-        'Choose the platform. Scale owners can review a private coupon here, even before publication. Use Portfolio for the original trial dates.',
-        'Platformu seçin. Scale sahipleri özel kuponu yayından önce de burada inceleyebilir. İlk deneme tarihleri için Portföyü açın.'
+        'Open Portfolio for pages, usage and Term details and changes. In Plans and billing, Scale owners can review a coupon even before publication. Check the new end date before confirming.',
+        'Portföyde platformu seçin. Durum sayfalarını, kullanımı ve süre ayrıntılarını burada bulabilirsiniz. Scale platform sahipleri yayından önce de Paket ve faturalama bölümünde kuponu inceleyebilir. Onaylamadan önce yeni bitiş tarihini kontrol edin.'
       ),
       tr(
         'If a date looks wrong, keep the reference and contact support. Expiry alone does not close the platform.',
@@ -116,8 +116,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/restricted',
       tr('Private pages', 'Özel sayfalar'),
       tr(
-        'On Scale, review the separate audience and expiration before requesting a private page. Use a dedicated address and check the approved readers.',
-        'Scale paketinde özel sayfa istemeden önce ayrı okuyucu listesini ve süreyi inceleyin. Ayrı bir adres kullanın ve onaylı okuyucuları kontrol edin.'
+        'Select your Scale platform, then enter the test SAML metadata, public signing certificate and review digest. Replacing a page ends its prior access on approval.',
+        'Scale platformunuzu seçin. Test ortamına ait SAML bilgilerini, genel sertifikayı ve inceleme özetini girin. Mevcut sayfa değiştirildiğinde onayla birlikte eski izinler sona erer.'
       ),
       tr(
         'If a reader loses access, check the grant and the current address. Keep private content out of public updates.',
@@ -136,8 +136,8 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       '/migration',
       tr('Import and export', 'Veri aktarımı'),
       tr(
-        'Choose an approved page. Check dates, service keys and translations before a history import. Exports require an independent privacy review.',
-        'Onaylı bir sayfa seçin. Geçmişi aktarmadan önce tarihleri, hizmet anahtarlarını ve çevirileri kontrol edin. Dışa aktarmak için bağımsız gizlilik incelemesi gerekir.'
+        'Publishers can paste JSON or choose a local file to preview before review. Check dates, service keys and translations. Owners request exports and another person with the privacy role approves each file.',
+        'Yayıncılar JSON metnini yapıştırabilir veya dosya seçebilir. Önizlemede tarihleri, hizmet anahtarlarını ve çevirileri kontrol edin. Dışa aktarımı sayfa sahibi ister. Her dosyayı gizlilik rolü olan başka bir kişi onaylar.'
       ),
       tr(
         'If approval expires, start a new request against the current version. Keep downloaded files private.',

@@ -1,0 +1,75 @@
+/* Platform, plan and page navigation. Keep whole rows keyboard reachable. */
+.live :is(.work-list,.work-rows) {padding:0;margin:0;list-style:none}
+.live .work-list {background:var(--surface);border:var(--rule);border-radius:var(--radius);margin:1rem 0 1.6rem}
+.live :is(.work-list,.work-rows)>li {margin:0;padding:0}
+.live :is(.work-list,.work-rows)>li+li {border-top:var(--rule)}
+.work-toolbar,.work-toolbar>div,.work-actions,.work-row,.work-link {
+ display:flex;align-items:center;flex-wrap:wrap;gap:.6rem 1.25rem;min-width:0;overflow-wrap:anywhere
+}
+.work-toolbar,.work-row,.work-link {justify-content:space-between}
+.live .work-toolbar {margin:-.45rem 0 .9rem;row-gap:0}
+.live :is(.work-toolbar,.work-actions) a:not(.button) {display:inline-flex;align-items:center;min-height:2.75rem;font-size:.94rem;font-weight:600}
+.live .work-actions {margin:.95rem 0 0}
+.live .work-row .work-actions {margin:0}
+.live .work-list .work-row,.live .work-link {padding:1.15rem clamp(1rem,2.5vw,1.5rem)}
+.live .work-link {text-decoration:none;color:var(--ink);border-radius:var(--radius)}
+.live .work-link:hover {background:var(--quiet)}
+.work-link strong,.work-row strong {font-size:1.05rem;font-weight:670}
+.work-link small,.work-row small {display:block;margin:.22rem 0 0;font-weight:430;line-height:1.5}
+.work-link .work-action {color:var(--primary);font-size:.94rem;font-weight:630}
+.work-action span {margin-left:.32rem}
+.live .work-row h2 {margin:0 0 .3rem}
+.live .work-rows .work-row {padding:.85rem 0}
+.live .work-rows .work-row:last-child {padding-bottom:0}
+.work-badge {font-size:.87rem;color:var(--primary);padding:.35rem .75rem;border-radius:.55rem;background:var(--quiet);font-weight:620}
+.live :is(.work-panel,.work-summary) {padding:clamp(1rem,2.5vw,1.6rem);margin:1rem 0}
+.live .work-panel h2 {font-size:1.22rem;letter-spacing:-.02em}
+.live .work-summary {display:grid;grid-template-columns:1fr 1.2fr 1.55fr;line-height:1.4}
+.work-summary>div+div {padding-inline-start:clamp(1rem,2vw,1.6rem);border-left:var(--rule)}
+.work-summary>div {padding-right:.6rem}
+.work-summary strong,.work-summary small {display:block}
+.work-summary strong {font-size:clamp(1.05rem,1.65vw,1.28rem);font-weight:660;margin:.35rem 0 .16rem;letter-spacing:-.02em}
+.live .work-summary time {color:inherit;font-size:inherit}
+.live .work-panel .work-notice,.live .work-notice {margin:.8rem 0 1.15rem;padding:.9rem 1.1rem;background:var(--quiet);border-radius:.65rem;line-height:1.5;font-size:.95rem;color:var(--ink)}
+.live .work-panel p:last-child {margin-bottom:0}
+.work-meters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.4rem 2.2rem;margin:1rem 0 1.4rem}
+.work-meter>div {display:flex;align-items:baseline;justify-content:space-between;gap:.2rem .8rem;flex-wrap:wrap;font-size:.94rem}
+.work-meter strong {font-variant-numeric:tabular-nums}
+.work-meter progress {display:block;width:100%;height:.4rem;border-radius:1rem;margin:.45rem 0;overflow:hidden;accent-color:var(--primary);appearance:none;border:0;background:var(--quiet)}
+.work-meter progress::-webkit-progress-bar {background:var(--quiet)}
+.work-meter progress::-webkit-progress-value {background:var(--primary);border-radius:1rem}
+.live main>.work-more {background:var(--surface);border:var(--rule);padding:.4rem clamp(1rem,2.5vw,1.5rem);margin:1rem 0;border-radius:var(--radius);max-width:none}
+.live .work-more summary {min-height:2.75rem;padding:.7rem 0}
+.live .work-more[open]>summary {border-bottom:var(--rule);margin-bottom:1rem}
+.work-facts>div {display:grid;grid-template-columns:1fr 2fr;gap:.5rem 1.5rem;padding:.85rem 0}
+.work-facts>div+div {border-top:var(--rule)}
+.work-facts dd {margin:0}
+.work-facts dt {font-weight:600}
+.work-facts time {color:var(--ink)}
+.work-facts small {display:block;margin-top:.2rem}
+.live .private-setup form {max-width:42rem;padding-bottom:1rem}
+.live .private-setup fieldset {margin:1.6rem 0;padding:0;border:0;min-width:0}
+.live .private-setup legend {font-size:1.14rem;padding:0;font-weight:650;line-height:1.45;margin-bottom:.65rem}
+.live .private-setup label {margin:.75rem 0 .35rem}
+.live .private-setup small,.live #new-case small,.live [data-file-picker] small {display:block;margin:0 0 1.15rem;line-height:1.5}
+.live #new-case label:has([name=message]) {margin-bottom:.4rem}
+.live .work-steps {padding-inline-start:1.4rem;color:var(--muted);line-height:1.57}
+.live .work-steps li {margin:.55rem 0;padding-left:.3rem}
+.live .work-steps li::marker {font-weight:680;color:var(--primary)}
+.live .transfer-block {scroll-margin-top:1.5rem}
+.live .transfer-block pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.live .transfer-block form {max-width:41rem}
+.live .transfer-block form:has([name=grant]) {border-top:var(--rule);margin-top:1rem}
+.live .transfer-block form>code {display:block;overflow-wrap:anywhere}
+.live [data-file-picker] button {margin:0 0 .45rem}
+@media(max-width:49rem) {
+ .live .work-summary {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:1rem}
+ .live .work-summary>div:last-child {grid-column:1/-1;border-left:none;border-top:var(--rule);padding:1rem 0 0}
+ .live .work-summary>div:last-child strong {margin-top:.15rem}
+ .work-facts>div,.work-meters {grid-template-columns:minmax(0,1fr)}
+ .work-meters {gap:.85rem}
+ .live .work-actions,.live .work-toolbar>div {gap:.35rem 1rem}
+ .live .work-list .work-action {display:inline-block;padding-top:.15rem}
+ .live .work-row .work-actions {width:100%;justify-content:space-between}
+ .live .portfolio-controls button {width:100%}
+}

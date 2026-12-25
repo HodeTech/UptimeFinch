@@ -2,6 +2,17 @@
 
 **24 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
+## Platform yönetimi · 25 Aralık 2026 · development
+
+- **Portföy** içinde platformu seçerek paketi, hizmetin ne zaman sona ereceğini, durum sayfalarını ve kullanımı birlikte görebilirsiniz. Kurulumu tamamlamadıysanız çalışma alanına, sayfa açıksa doğrudan yönetimine geçebilirsiniz.
+- **Paket ve faturalama** içinde tahmini fiyatı ve kullanım sınırlarını inceleyebilirsiniz. Scale platform sahibi kuponun getireceği yeni bitiş tarihini görüp ayrıca onaylar. Ödeme alınmaz ve otomatik yenileme yapılmaz.
+- **İzleme** içinde sayfa seçerek hizmetlerin bağlantılarını ve varsa ölçüm sonuçlarını inceleyebilirsiniz. Kayıtlı kaynak sayısı bağlantının sağlıklı olduğunu göstermez.
+- **Başvurular** taslağa dönme, istenen düzeltmeleri inceleme ve açılan sayfayı yönetme adımlarını başvurunun durumuna göre gösterir. Platform özetinden **Destek al** bağlantısını açtığınızda talebin hangi platformla ilgili olduğunu görebilirsiniz.
+- **Özel sayfalar** bölümünde yetkili olduğunuz uygun Scale platformunu seçip test ortamının SAML bilgilerini incelemeye gönderebilirsiniz. Mevcut sayfanın değiştirilmesi onaylandığında eski erişim izinleri sona erer.
+- **Veri aktarımı** bölümünde yayıncı geçmiş kayıtları yapıştırabilir veya JSON dosyasını açabilir. Dosya seçmek içeriği göndermez. Önizlemeden sonra ikinci bir yayıncı onay verir. Dışa aktarımı sayfa sahibi ister ve ayrı bir gizlilik sorumlusu onaylar.
+
+[Yerel inceleme sonuçları](portal-experience.md#platform-management--25-december-2026) yalnızca geliştirme sürümünü kapsar. Canlı kontroller ve e-posta gönderimi kapalıdır.
+
 ## Ekip yönetimi · 25 Aralık 2026 · development
 
 - Yönetim Paneli’nde **Ekip erişimi** bölümünden platformu seçin. Tek bir durum sayfası için Genel bakış bölümündeki **Ekip erişimi** bağlantısını kullanın. Yöneticiler üyeleri e-posta adresiyle arayabilir, sayfa ve role göre süzebilir. Üyeler kendi rollerini ve davetlerini görür.

@@ -5,6 +5,8 @@ import type { Hono } from 'hono';
 // Only the branded portal entry points use these files. The independent public reader needs none of them.
 const packaged = import.meta.packagedPortal === true;
 const resources = {
+  'import-history.js': ['./import-history.js', 'text/javascript; charset=utf-8'],
+  'management.css': ['./management.css', 'text/css; charset=utf-8'],
   'team.css': ['./team.css', 'text/css; charset=utf-8'],
   'team.js': ['./team.js', 'text/javascript; charset=utf-8'],
   'application.css': ['./application.css', 'text/css; charset=utf-8'],

@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import type { Context, Hono } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
@@ -19,6 +20,7 @@ import {
   type Store,
   type Actor,
 } from '../core.ts';
+import { destinationRow } from '../management-ui.ts';
 import { archiveLimit } from '../reader-data/archive.ts';
 import { migrationAccess, type Access } from './access.ts';
 import { batchItems, history, preview, type Batch } from './history.ts';
@@ -31,20 +33,55 @@ const rangeTarget = (id: string, after: string | null) =>
 const stamp = (ms: number) => new Date(ms).toISOString();
 const fields = (a: Access) => hidden('id', a.page) + hidden('claim', a.alias);
 function list(c: Context, store: Store, user: Actor) {
-  const rows = store.db.all<{ id: string; host: string }>(
-    `SELECT p.id,p.host FROM pages p
+  const rows = store.db.all<{ id: string; host: string; owner: number; privacy: number; publisher: number }>(
+    `SELECT p.id,p.host,p.owner=? owner,
+       EXISTS(SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.page IN ('',p.id) AND g.principal=? AND role='privacy') privacy,
+       EXISTS(SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.page IN ('',p.id) AND g.principal=? AND role IN ('publisher','backup')) publisher
+     FROM pages p
  JOIN platform_term t ON t.domain=p.domain AND t.retired IS NULL
  WHERE p.state='active' AND (p.owner=? OR EXISTS(SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.page IN('',p.id)
  AND g.principal=? AND g.role IN('privacy','publisher','backup'))) ORDER BY p.host`,
-    [user.id, user.id]
+    [user.id, user.id, user.id, user.id, user.id]
   );
   const tr = t(c);
   return rows.length
-    ? '<p class="lead">' + tr('Select a page to review its import and export options.', 'İçe ve dışa aktarma seçeneklerini görmek için bir sayfa seçin.') + '</p><ul class="destinations">' + rows.map((r) => '<li>' + link(c, target(r.id), r.host) + '</li>').join('') + '</ul>'
-    : '<section><h2>' + tr('No eligible pages', 'Henüz uygun sayfa yok') + '</h2><p>' +
-      tr('You need an active page and permission to import or export. Review your page status or ask the owner for access.',
-        'Veri aktarımı için etkin bir sayfa ve aktarım yetkisi gerekir. Sayfanın durumunu kontrol edin veya sahibinden erişim isteyin.') +
-      '</p>' + link(c, '/', tr('Open overview', 'Genel bakışa dön')) + '</section>';
+    ? `<p class="lead">${tr('Choose a page. The available actions depend on your roles.', 'Sayfa seçin. Yapabileceğiniz işlemler her sayfanın altında gösterilir.')}</p>
+       <ul class="work-list">${rows
+         .map((r) =>
+           destinationRow(
+             c,
+             target(r.id),
+             r.host,
+             [
+               r.publisher ? tr('Import history', 'Geçmişi içe aktar') : '',
+               r.owner ? tr('Request an export', 'Dışa aktarma iste') : '',
+               r.privacy && !r.owner ? tr('Review exports', 'Dışa aktarımları incele') : '',
+               r.privacy ? tr('Review consent', 'İzinleri incele') : '',
+             ]
+               .filter(Boolean)
+               .join(' · '),
+             tr('View options', 'İşlemleri gör')
+           )
+         )
+         .join('')}</ul>`
+    : '<section><h2>' +
+        tr('No eligible pages', 'Henüz uygun sayfa yok') +
+        '</h2><p>' +
+        tr(
+          'You need an active page and permission to import or export. Review your page status or ask the owner for access.',
+          'Veri aktarımı için etkin bir sayfa ve aktarım yetkisi gerekir. Sayfanın durumunu kontrol edin veya sahibinden erişim isteyin.'
+        ) +
+        '</p>' +
+        link(c, '/', tr('Open overview', 'Genel bakışa dön')) +
+        '</section>';
+}
+function referenceInput(c: Context, key: string, label: string, example: string, required = true) {
+  return input(
+    key,
+    label,
+    '',
+    `${required ? 'required ' : ''}pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,63}" maxlength="64" placeholder="${t(c)('e.g. ', 'Örn. ')}${example}"`
+  );
 }
 function importer(c: Context, store: Store, user: Actor, a: Access) {
   const tr = t(c),
@@ -78,11 +115,15 @@ function importer(c: Context, store: Store, user: Actor, a: Access) {
         path,
         base +
           hidden('context', a.context) +
-          input('source', tr('Source ID', 'Kaynak kimliği')) +
-          input('evidence', tr('Evidence reference', 'Kanıt referansı')) +
-          '<label>' +
-          tr('History JSON', 'Geçmiş JSON dosyası') +
-          '<textarea rows="8" required name="history" aria-describedby="format"></textarea></label>' +
+          referenceInput(c, 'source', tr('Source system ID', 'Kaynak sistem kimliği'), 'status-archive') +
+          referenceInput(c, 'evidence', tr('Approval reference', 'Onay kaydının referansı'), 'review-42') +
+          `<div hidden data-file-picker>
+            <button type="button" class="secondary" aria-describedby="file-status">${tr('Choose a JSON file', 'JSON dosyası seç')}</button>
+            <input type="file" hidden accept=".json,application/json" aria-label="${tr('JSON file', 'JSON dosyası')}">
+            <small role="status" id="file-status"></small></div>
+           <label>${tr('History JSON · paste or review the content', 'Geçmiş kayıtları · JSON metnini yapıştırın veya kontrol edin')}
+           <textarea rows="8" required name="history" spellcheck="false" aria-describedby="format"></textarea></label>
+           <script src="/ui/import-history.js" defer></script>` +
           button(tr('Preview import', 'Aktarımı önizle'), 'stage'),
         user
       )
@@ -239,9 +280,11 @@ function importer(c: Context, store: Store, user: Actor, a: Access) {
     a.days +
     ' ' +
     tr('days', 'gün') +
-    '</p><ul>' +
+    '</p><details><summary>' +
+    tr('Service keys for the JSON file', 'JSON dosyasında kullanılacak hizmet anahtarları') +
+    '</summary><ul>' +
     catalog +
-    '</ul><details><summary>' +
+    '</ul></details><details><summary>' +
     tr('JSON example', 'JSON örneği') +
     '</summary><pre>' +
     esc(sample) +
@@ -252,11 +295,7 @@ function importer(c: Context, store: Store, user: Actor, a: Access) {
     ) +
     '</p>' +
     upload +
-    '<h3>' +
-    tr('Recent batches', 'Son paketler') +
-    '</h3><ul>' +
-    links +
-    '</ul>' +
+    (links ? '<h3>' + tr('Recent imports', 'Son aktarımlar') + '</h3><ul>' + links + '</ul>' : '') +
     (more ? link(c, target(a.page) + '&before=' + batches.at(-1)!.id, tr('Older batches', 'Önceki paketler')) : '') +
     '</section>'
   );
@@ -350,13 +389,27 @@ function files(c: Context, store: Store, user: Actor, a: Access) {
     .join('');
   return (
     '<section><h2>' +
-    tr('Export public content', 'Açık içeriği dışa aktar') +
+    (a.owner
+      ? tr('Export public content', 'Yayımlanan içeriği dışa aktar')
+      : tr('Review export requests', 'Dışa aktarma taleplerini incele')) +
     '</h2><p>' +
     tr(
-      'The owner can download approved page settings, service keys and retained reports as JSON after independent privacy review. Finish the review and download within five minutes of the owner’s verification, before either session ends. Keep the file private and delete it within 24 hours.',
-      'Sayfa sahibi bağımsız gizlilik incelemesinden sonra onaylı ayarları, hizmet anahtarlarını ve saklanan kayıtları JSON olarak indirebilir. İnceleme ve indirme işlemlerini sayfa sahibinin doğrulamasından sonraki beş dakika içinde, her iki oturum da açıkken tamamlayın. Dosyayı gizli tutun ve 24 saat içinde silin.'
+      'The JSON file includes approved page settings, service keys and retained reports.',
+      'JSON dosyası onaylı sayfa ayarlarını, hizmet anahtarlarını ve saklanan kayıtları içerir.'
     ) +
-    '</p><p>' +
+    '</p><ol class="work-steps"><li>' +
+    tr('The owner requests one file.', 'Sayfa sahibi tek bir dosya için talep oluşturur.') +
+    '</li><li>' +
+    tr(
+      'A separate privacy reviewer approves within five minutes of the owner signing in. Keep both sessions open.',
+      'Ayrı bir gizlilik sorumlusu, sahibin girişinden itibaren beş dakika içinde onay verir. İki oturumu da açık tutun.'
+    ) +
+    '</li><li>' +
+    tr(
+      'Within the same five minutes, the owner can download once. Keep the file private and delete it within 24 hours.',
+      'Sayfa sahibi aynı beş dakika içinde dosyayı bir kez indirir. Dosyayı gizli tutun ve 24 saat içinde silin.'
+    ) +
+    '</li></ol><p>' +
     tr(
       `Each file contains up to ${exportLimit} reports, oldest first. Request and approve each file separately.`,
       `Her dosyada en eskiden başlayarak en fazla ${exportLimit} kayıt bulunur. Her dosyayı ayrı ayrı isteyin ve onaylayın.`
@@ -374,12 +427,21 @@ function files(c: Context, store: Store, user: Actor, a: Access) {
             hidden('context', a.context) +
             hidden('afterReport', after ?? '') +
             hidden('operation', randomToken(18)) +
-            input('purpose', tr('Purpose', 'Amaç')) +
+            input(
+              'purpose',
+              tr('Reason for exporting', 'Dışa aktarma nedeni'),
+              '',
+              `required maxlength="100" placeholder="${tr('e.g. Moving the public archive', 'Örn. Herkese açık arşivi taşıma')}"`
+            ) +
             button(tr('Request export', 'Dışa aktarma iste'), 'request'),
           user
         )
       : '') +
-    rows +
+    (rows
+      ? '<h3>' + tr('Export requests', 'Dışa aktarma talepleri') + '</h3>' + rows
+      : a.owner
+        ? ''
+        : '<p class="empty-panel">' + tr('No requests to review.', 'İnceleme bekleyen talep yok.') + '</p>') +
     '</section>'
   );
 }
@@ -402,8 +464,8 @@ function consent(c: Context, store: Store, user: Actor, a: Access) {
       c,
       path,
       fields(a) +
-        input('source', tr('Source ID', 'Kaynak kimliği')) +
-        input('evidence', tr('Optional consent reference', 'Varsa izin referansı'), '', '') +
+        referenceInput(c, 'source', tr('Source ID', 'Kaynak kimliği'), 'subscriptions-1') +
+        referenceInput(c, 'evidence', tr('Optional consent reference', 'Varsa izin referansı'), 'consent-14', false) +
         button(tr('Assess evidence', 'Kanıtı değerlendir'), 'assess'),
       user
     ) +
@@ -430,22 +492,28 @@ export function migrationRoutes(management: Hono, _admin: Hono, store: Store) {
     const user = account(c, store, 'management'),
       tr = t(c);
     const id = c.req.query('id');
-    if (!id)
-      return c.html(
-        page(c, 'management', tr('History and exports', 'Geçmiş ve dışa aktarma'), list(c, store, user), user)
-      );
+    if (!id) return c.html(page(c, 'management', tr('Data transfer', 'Veri aktarımı'), list(c, store, user), user));
     const a = migrationAccess(store, id, user);
     const message = tr(
       'Complete each action within five minutes of signing in. Signing out cancels pending requests.',
       'Her işlemi giriş yaptıktan sonra beş dakika içinde tamamlayın. Çıkış yapmak bekleyen talepleri iptal eder.'
     );
+    const parts = [
+      { id: 'import', label: tr('Import history', 'İçe aktar'), html: a.publisher ? importer(c, store, user, a) : '' },
+      {
+        id: 'export',
+        label: tr('Exports', 'Dışa aktarım'),
+        html: a.owner || a.privacy ? files(c, store, user, a) : '',
+      },
+      { id: 'consent', label: tr('Consent', 'Abone izinleri'), html: a.privacy ? consent(c, store, user, a) : '' },
+    ].filter((part) => part.html);
     const content =
-      '<p>' +
-      message +
-      '</p>' +
-      (a.publisher ? importer(c, store, user, a) : '') +
-      (a.owner || a.privacy ? files(c, store, user, a) : '') +
-      (a.privacy ? consent(c, store, user, a) : '');
+      `<div class="work-toolbar">${link(c, path, tr('← All pages', '← Tüm sayfalar'))}
+       ${parts.length > 1 ? '<div>' + parts.map((part) => `<a href="#transfer-${part.id}">${part.label}</a>`).join('') + '</div>' : ''}</div>
+       <p class="work-notice">${message}</p>` +
+      parts
+        .map((part) => `<div id="transfer-${part.id}" class="transfer-block" tabindex="-1">${part.html}</div>`)
+        .join('');
     return c.html(page(c, 'management', a.r.host, content, user));
   });
   management.post(path, async (c) => {
@@ -455,17 +523,50 @@ export function migrationRoutes(management: Hono, _admin: Hono, store: Store) {
       action = field(f, 'action');
     freshActor(store, actor);
     store.limit('migration', actor.id, 60);
-    const response = store.db.transaction(() => {
-      const a = migrationAccess(store, id, actor);
-      check(field(f, 'claim') === a.alias, 409);
-      check(!store.onHold() || ['reverse', 'revoke'].includes(action), 503);
-      if (['stage', 'apply', 'reverse'].includes(action)) return { batch: history(store, a, actor, f) };
-      if (action === 'assess') {
-        assess(store, a, actor, f);
-        return {};
-      }
-      return { file: fileAction(store, a, actor, f) };
-    });
+    const execute = () =>
+      store.db.transaction(() => {
+        const a = migrationAccess(store, id, actor);
+        check(field(f, 'claim') === a.alias, 409);
+        check(!store.onHold() || ['reverse', 'revoke'].includes(action), 503);
+        if (['stage', 'apply', 'reverse'].includes(action)) return { batch: history(store, a, actor, f) };
+        if (action === 'assess') {
+          assess(store, a, actor, f);
+          return {};
+        }
+        return { file: fileAction(store, a, actor, f) };
+      });
+    let response;
+    try {
+      response = execute();
+    } catch (error) {
+      if (!(error instanceof AppError) || action !== 'stage' || ![400, 413, 422].includes(error.status)) throw error;
+      const tr = t(c);
+      const message =
+        error.status === 413
+          ? tr(
+              'The JSON must fit within 48 KiB. Split the file into smaller batches.',
+              'JSON boyutu en fazla 48 KiB olabilir. Dosyayı daha küçük paketlere bölün.'
+            )
+          : error.status === 400
+            ? tr(
+                'Check the JSON syntax and remove duplicate keys.',
+                'JSON biçimini kontrol edin ve yinelenen anahtarları kaldırın.'
+              )
+            : tr(
+                'Check both references and the example format. Include one to 25 reports.',
+                'İki referansı ve örnekteki JSON biçimini kontrol edin. 1 ile 25 arasında kayıt ekleyin.'
+              );
+      return c.html(
+        page(
+          c,
+          'management',
+          tr('Review the import', 'İçe aktarımı kontrol edin'),
+          `<p role="alert">${message}</p>${link(c, target(id), tr('Return to data transfer', 'Veri aktarımına dön'), true)}`,
+          actor
+        ),
+        error.status as 400 | 413 | 422
+      );
+    }
     if (response.file) {
       c.header('Content-Type', 'application/json; charset=utf-8');
       c.header('Content-Disposition', 'attachment; filename="public-history.json"');

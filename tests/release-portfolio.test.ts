@@ -475,3 +475,30 @@ test('Trial managers can repair invalid dates without losing reason or time zone
   assert.match(html, /America\/New_York/);
   assert.match((await first.post('/portfolio', form)).headers.get('location')!, /zone=America\/New_York/);
 });
+
+test('portfolio and plan preserve deadlines and scope while owner controls stay off the staff screen', async (t) => {
+  const { owner, first, other, db } = await fixture(t);
+  const list = await (await owner.get('/portfolio?lang=tr&zone=Asia/Tokyo&filter=active')).text();
+  assert.match(list, /Platformu aç/u);
+  assert.match(list, /zone=Asia\/Tokyo&amp;filter=active/u);
+  const screen = await (await owner.get(path + '&lang=tr&zone=Asia/Tokyo&filter=active')).text();
+  assert.ok(screen.includes('zone=Asia%2FTokyo&amp;filter=active'));
+  assert.match(screen, /<h1>example\.com<\/h1>/u);
+  assert.ok(screen.includes('/page?id=ready'));
+  assert.ok(screen.includes('/team?domain=' + domain));
+  assert.ok(screen.includes('/support?for=' + domain));
+  assert.ok(screen.includes('/billing?domain=' + domain + '&amp;zone=Asia/Tokyo'));
+  assert.match(screen, /<details class="work-more"><summary>Süre ayrıntıları/u);
+  const plans = await (await owner.get('/billing?domain=' + domain + '&zone=Asia/Tokyo&lang=tr')).text();
+  assert.match(plans, /Asia\/Tokyo/u);
+  assert.match(plans, /Planlanmış ödeme yok/u);
+  assert.match(plans, /<progress aria-label="Ekip üyeleri"/u);
+  const staff = await (await first.get(path)).text();
+  assert.match(staff, /Trial corrections/u);
+  assert.doesNotMatch(staff, /href="\/(?:page|team|support|billing)\?(?:id|domain|for)=/u);
+  db.run("UPDATE pages SET verified=0 WHERE id='ready'");
+  const unverified = await (await owner.get(path)).text();
+  assert.match(unverified, /Check domain verification/u);
+  assert.doesNotMatch(unverified, /href="\/sources\?id=/u);
+  assert.equal((await other.get('/billing?domain=' + domain)).status, 403);
+});

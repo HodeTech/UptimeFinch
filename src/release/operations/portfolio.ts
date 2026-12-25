@@ -20,19 +20,11 @@ import {
   type Store,
   type Actor,
 } from '../core.ts';
+import { authorized } from '../publication.ts';
+import { destinationRow, instant, localDeadline, meter, remaining, zones } from '../management-ui.ts';
 import { teamRole, seats } from '../team/authority.ts';
 import { confirmTerm, propose, selection, term, type Proposal, type Term } from './deadlines.ts';
 
-export function instant(c: Context, at: number, zone: string) {
-  const local = new Intl.DateTimeFormat(t(c)('en-GB', 'tr-TR'), {
-    dateStyle: 'medium',
-    timeStyle: 'long',
-    timeZone: zone,
-  }).format(at);
-  const iso = new Date(at).toISOString();
-  return '<time datetime="' + iso + '">' + esc(local) + ' · ' + esc(zone) + '</time> <small class="utc-reference">' + iso + ' · UTC</small>';
-}
-const zones = ['Europe/Istanbul', 'Europe/London', 'America/New_York', 'Asia/Tokyo', 'UTC'];
 function authority(user: Actor) {
   const manager = user.portal === 'admin' && user.roles.includes('terms');
   check(manager || user.portal === 'management' || user.roles.includes('operations'), 403);
@@ -42,26 +34,31 @@ function allowed(store: Store, user: Actor, row: Term) {
   return user.portal === 'admin' || user.id === row.owner || teamRole(store, row.domain, user.id, 'billing');
 }
 const path = '/portfolio';
-function summary(c: Context, row: Term, now: number, zone: string) {
+function benefit(c: Context, row: Term) {
   const tr = t(c);
-  let state = tr('Trial', 'Deneme');
-  if (row.benefit === 'sponsor') state = tr('Sponsored', 'Sponsorlu');
-  if (row.benefit === 'days') state = tr('Campaign days', 'Kampanya günleri');
-  if (row.retired !== null) state = tr('Closed', 'Kapalı');
-  else if (row.until <= now) state = tr('Expired', 'Süresi doldu');
-  const hours = row.retired === null ? Math.max(0, Math.ceil((row.until - now) / 3600000)) : 0;
-  return (
-    '<p>' +
-    PLANS[row.plan].name +
-    ' · ' +
-    state +
-    ' · ' +
-    hours +
-    ' ' +
-    tr('hours remaining', 'saat kaldı') +
-    '</p>' +
-    instant(c, row.until, zone)
-  );
+  if (row.benefit === 'sponsor') return tr('Sponsored', 'Sponsorlu');
+  if (row.benefit === 'days') return tr('Extra service days', 'Ek hizmet günleri');
+  if (row.benefit === 'percent') return tr('Discount quote', 'İndirim teklifi');
+  return tr('Trial', 'Deneme');
+}
+function back(c: Context, zone: string) {
+  const query = new URLSearchParams({ zone });
+  const filter = c.req.query('filter'),
+    after = c.req.query('after');
+  if (filter && ['all', 'active', 'soon', 'expired', 'closed'].includes(filter)) query.set('filter', filter);
+  if (after && /^\d{1,15}\/[a-z0-9.-]{0,238}$/u.test(after)) query.set('after', after);
+  return link(c, path + '?' + query, t(c)('← Platform list', '← Platform listesi'));
+}
+function overview(c: Context, row: Term, zone: string, now: number) {
+  const tr = t(c);
+  const closed = row.retired !== null;
+  const end = row.retired ?? row.until;
+  const status = closed ? tr('Closed', 'Kapatıldı') : remaining(c, end, now);
+  return `<section class="work-summary">
+ <div><small>${tr('Plan', 'Paket')}</small><strong>${PLANS[row.plan].name}</strong><small>${benefit(c, row)}</small></div>
+ <div><small>${tr('Service term', 'Hizmet süresi')}</small><strong>${status}</strong></div>
+ <div><small>${closed ? tr('Closed on', 'Kapanış tarihi') : tr('Service ends', 'Hizmet bitişi')}</small>
+ <strong><time datetime="${new Date(end).toISOString()}">${esc(localDeadline(c, end, zone))}</time></strong><small>${esc(zone)}</small></div></section>`;
 }
 function list(c: Context, store: Store, user: Actor, zone: string) {
   const tr = t(c),
@@ -100,7 +97,7 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
     '<form method="get" class="portfolio-controls">' +
     hidden('lang', tr('en', 'tr')) +
     '<label>' +
-    tr('Show', 'Göster') +
+    tr('Service status', 'Hizmet durumu') +
     '<select name="filter">' +
     Object.entries(labels)
       .map(([k, label]) => '<option value="' + k + '" ' + (k === filter ? 'selected' : '') + '>' + label + '</option>')
@@ -115,25 +112,39 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
     '</button></form>';
   const content = rows
     .slice(0, 25)
-    .map(
-      (row) =>
-        '<section><h2>' +
-        link(c, path + '?domain=' + row.domain + '&zone=' + zone, row.domain) +
-        '</h2>' +
-        summary(c, row, now, zone) +
-        '</section>'
-    )
+    .map((row) => {
+      const status = row.retired !== null ? tr('Closed', 'Kapalı') : remaining(c, row.until, now);
+      const deadline = row.retired === null ? ' · ' + tr('Ends ', 'Bitiş ') + localDeadline(c, row.until, zone) : '';
+      return destinationRow(
+        c,
+        path + '?domain=' + row.domain + '&zone=' + zone + '&filter=' + filter + '&after=' + encodeURIComponent(after),
+        row.domain,
+        PLANS[row.plan].name + ' · ' + benefit(c, row) + ' · ' + status + deadline,
+        tr('View platform', 'Platformu aç')
+      );
+    })
     .join('');
   const next =
     rows.length > 25
       ? link(c, address + filter + '&after=' + rows[24]!.until + '/' + rows[24]!.domain, tr('Next', 'Sonraki'))
       : '';
-  if (content) return controls + content + next;
+  if (content)
+    return `<p class="lead">${tr('Check when access ends, then open a platform to manage its pages and see usage.', 'Hizmet süresini, durum sayfalarını ve kullanımı incelemek için bir platform seçin.')}</p>
+  ${controls}<ul class="work-list">${content}</ul>${next}`;
   const reset = filter !== 'all' || !!domain || Number(deadline) > 0;
   const action = reset
     ? link(c, address + 'all', tr('Show all platforms', 'Tüm platformları göster'))
-    : customer ? link(c, '/team', tr('Check team access', 'Ekip erişimini kontrol et')) : '';
-  return controls + '<div class="empty-panel">' + tr('No matching platforms.', 'Eşleşen platform yok.') + ' ' + action + '</div>';
+    : customer
+      ? link(c, '/team', tr('Check team access', 'Ekip erişimini kontrol et'))
+      : '';
+  return (
+    controls +
+    '<div class="empty-panel">' +
+    tr('No matching platforms.', 'Eşleşen platform yok.') +
+    ' ' +
+    action +
+    '</div>'
+  );
 }
 
 function approvals(c: Context, store: Store, user: Actor, row: Term, zone: string, draft?: URLSearchParams) {
@@ -209,54 +220,23 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
    JOIN term_proposal p ON p.id=d.proposal WHERE d.domain=? ORDER BY d.version DESC LIMIT 1`,
     [row.domain]
   );
+  const owner = user.portal === 'management' && user.id === row.owner;
   let html =
-    link(c, path + '?zone=' + zone, tr('All platforms', 'Tüm platformlar')) +
-    '<section><h2>' +
-    esc(row.domain) +
-    '</h2>' +
-    summary(c, row, now, zone) +
-    '<p>' +
-    tr('Trial started', 'Deneme başlangıcı') +
-    '</p>' +
-    instant(c, row.originT, zone) +
-    '<p>' +
-    tr('Original maximum', 'İlk üst sınır') +
-    '</p>' +
-    instant(c, row.hardEnd, zone) +
-    '<p>' +
-    tr('Trial deadline', 'Deneme bitişi') +
-    ' · v' +
-    row.version +
-    '</p>' +
-    instant(c, row.effectiveEnd, zone) +
-    '<p>' +
-    tr('Campaign', 'Kampanya') +
-    ' · ' +
-    (row.benefit === 'percent'
-      ? tr('Discount quote', 'İndirim teklifi')
-      : row.benefit === 'sponsor'
-        ? tr('Sponsored', 'Sponsorlu')
-        : row.benefit
-          ? tr('Extra service days', 'Ek hizmet günleri')
-          : '—') +
-    '</p>' +
-    '<p>' +
-    (row.retired === null && user.portal === 'management'
-      ? link(
-          c,
-          '/billing?domain=' + row.domain,
-          row.plan === 'scale' && row.owner === user.id
-            ? tr('Plans and free access codes', 'Paketler ve ücretsiz kullanım kodları')
-            : tr('Plan and billing', 'Paket ve faturalama')
-        )
-      : tr('No payment scheduled.', 'Planlanmış ödeme yok.')) +
-    '</p>' +
-    (row.retired === null && user.portal === 'management' && teamRole(store, row.domain, user.id, 'admin')
-      ? link(c, '/team?domain=' + encodeURIComponent(row.domain), tr('Manage team', 'Ekibi yönet'))
-      : '') +
-    '</section>';
+    `<div class="work-toolbar">${back(c, zone)}
+   ${
+     user.portal === 'management' && row.retired === null
+       ? `<div>${teamRole(store, row.domain, user.id, 'admin') ? link(c, '/team?domain=' + row.domain, tr('Manage team', 'Ekibi yönet')) : ''}
+     ${link(c, '/billing?domain=' + row.domain + '&zone=' + zone, tr('Plans and billing', 'Paket ve faturalama'))}</div>`
+       : ''
+   }</div>` + overview(c, row, zone, now);
+  let dates = `<dl class="work-facts">
+    <div><dt>${tr('Trial started', 'Deneme başlangıcı')}</dt><dd>${instant(c, row.originT, zone)}</dd></div>
+    <div><dt>${tr('Latest permitted trial end', 'Denemenin uzatılabileceği son tarih')}</dt><dd>${instant(c, row.hardEnd, zone)}</dd></div>
+    <div><dt>${tr('Trial deadline', 'Deneme bitişi')} · v${row.version}</dt><dd>${instant(c, row.effectiveEnd, zone)}</dd></div>
+    ${row.until !== row.effectiveEnd ? `<div><dt>${tr('Service ends', 'Hizmet bitişi')}</dt><dd>${instant(c, row.until, zone)}</dd></div>` : ''}
+    </dl>`;
   if (audit && (manager || user.portal === 'management'))
-    html +=
+    dates +=
       '<section><h2>' +
       tr('Last adjustment', 'Son düzeltme') +
       '</h2>' +
@@ -274,7 +254,7 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
       [row.domain, row.owner]
     );
     if (reminders.length)
-      html +=
+      dates +=
         '<section><h2>' +
         tr('Trial reminders', 'Deneme hatırlatmaları') +
         '</h2>' +
@@ -292,9 +272,11 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
           .join('') +
         '</section>';
   }
+  const timeline = `<details class="work-more"${manager || (audit && user.portal === 'management') ? ' open' : ''}><summary>${tr('Term details and changes', 'Süre ayrıntıları ve değişiklikler')}</summary>${dates}</details>`;
   if (row.retired !== null)
     return (
       html +
+      timeline +
       (user.id === row.owner || user.roles.includes('review')
         ? link(c, '/retirement?domain=' + row.domain, tr('Closure receipt', 'Kapanış makbuzu'))
         : '')
@@ -302,74 +284,97 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
   const usage = seats(store, row.domain);
   const totals = db.get<{ subscriptions: number; sources: number }>(
     `WITH live AS MATERIALIZED(
-  SELECT p.id page,i.binding FROM pages p JOIN page_identity i ON p.id=i.page WHERE p.domain=? AND p.state='active')
+  SELECT p.id page,i.binding FROM pages p JOIN page_identity i ON p.id=i.page WHERE p.domain=? AND p.owner=? AND p.state='active')
   SELECT (SELECT count(*) FROM live JOIN enrollment USING(page,binding) WHERE withdrawn IS NULL) subscriptions,
   (SELECT count(*) FROM live JOIN source_registration r USING(page,binding) JOIN service s ON s.page=r.page AND s.publicKey=r.key
   WHERE s.retiredAt IS NULL AND r.suspended=0 AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)) sources`,
-    [row.domain, now, now]
+    [row.domain, row.owner, now, now]
   )!;
-  const pages = db.all<{ host: string; verified: number; dirty: number }>(
-    `SELECT host,verified,dirty FROM pages WHERE domain=? AND state='active' ORDER BY host LIMIT 10`,
-    [row.domain]
+  const pages = db.all<{ id: string; host: string; verified: number; dirty: number; services: number }>(
+    `SELECT id,host,verified,dirty,json_array_length(settings,'$.services') services
+     FROM pages WHERE domain=? AND owner=? AND state='active' ORDER BY host LIMIT 10`,
+    [row.domain, row.owner]
   );
-  html +=
-    '<section><h2>' +
-    tr('Capacity and publication', 'Kapasite ve yayın') +
-    '</h2><p>' +
-    tr('Shared seats in use', 'Kullanılan ortak koltuklar') +
-    ' · ' +
-    usage.used +
-    ' / ' +
-    usage.limit +
-    ' · ' +
-    usage.reserved +
-    ' ' +
-    tr('reserved', 'ayrıldı') +
-    '</p><p>' +
-    tr('Subscribers on this platform', 'Bu platformdaki aboneler') +
-    ' · ' +
-    totals.subscriptions +
-    ' / ' +
-    PLANS[row.plan].subscribers +
-    '</p><p>' +
-    tr('Current source registrations', 'Güncel kaynak kayıtları') +
-    ' · ' +
-    totals.sources +
-    '</p>' +
-    pages
-      .map(
-        (p) =>
-          '<p>' +
-          esc(p.host) +
-          ' · ' +
-          (!store.config.hosts?.includes(p.host) ||
-          p.verified > now ||
-          p.verified + day <= now ||
-          now >= row.until + day
-            ? tr('Proof required or publication ended', 'Doğrulama gerekli veya yayın sona erdi')
+  const expired = row.until <= now;
+  if (expired)
+    html += `<p class="work-notice">${tr(
+      'Contact support about renewal. Existing public pages depend on current proof for at most 24 further hours.',
+      'Yenileme için destekle iletişime geçin. Doğrulaması güncel olan sayfalar en fazla 24 saat daha yayında kalabilir.'
+    )}</p>`;
+  else if (row.until - now <= 7 * day && user.portal === 'management')
+    html += `<p class="work-notice">${tr('Access ends within seven days. There is no automatic renewal.', 'Hizmet süresi yedi gün içinde doluyor. Otomatik yenileme yapılmaz.')} ${link(c, '/billing?domain=' + row.domain + '&zone=' + zone, tr('Review plan', 'Paketi incele'))}</p>`;
+  const waiting =
+    owner && !expired && !pages.length
+      ? db.get<{ id: string }>(
+          `SELECT id FROM admission_workspace
+      WHERE domain=? AND owner=? AND ready<=? ORDER BY ready DESC,id LIMIT 1`,
+          [row.domain, row.owner, now]
+        )
+      : undefined;
+  const destinations = pages
+    .map((p) => {
+      const valid = authorized(store, p) && p.verified <= now;
+      const status =
+        now >= row.until + day
+          ? tr('Publication ended', 'Yayın sona erdi')
+          : !valid
+            ? tr('Check domain verification', 'Alan adı doğrulamasını kontrol edin')
             : p.dirty
               ? tr('Publication pending', 'Yayın bekliyor')
-              : tr('Verified', 'Doğrulandı')) +
-          '</p>'
-      )
-      .join('') +
-    '</section>';
-  if (row.until <= now)
-    html +=
-      '<p>' +
-      tr(
-        'Contact support about renewal. Existing public pages depend on current proof for at most 24 further hours.',
-        'Yenileme için destekle iletişime geçin. Mevcut açık sayfalar geçerli kanıtla en fazla 24 saat daha yayınlanır.'
-      ) +
-      '</p>';
+              : expired
+                ? tr('Temporary access', 'Geçici erişim')
+                : tr('Domain verified', 'Alan adı doğrulandı');
+      return `<li class="work-row"><div><strong>${esc(p.host)}</strong>
+       <small>${p.services} ${tr(p.services === 1 ? 'service' : 'services', 'hizmet')} · ${status}</small></div>
+       ${
+         owner
+           ? `<div class="work-actions">
+          ${user.monitored && valid && !expired ? link(c, '/sources?id=' + encodeURIComponent(p.id), tr('Monitoring', 'İzleme')) : ''}
+          ${link(c, '/page?id=' + encodeURIComponent(p.id), tr('Manage page', 'Sayfayı yönet'), true)}</div>`
+           : ''
+       }</li>`;
+    })
+    .join('');
+  html +=
+    `<section class="work-panel"><h2>${tr('Status pages', 'Durum sayfaları')}</h2>
+      ${
+        destinations
+          ? `<ul class="work-rows">${destinations}</ul>`
+          : `<p>${tr('There are no active pages on this platform.', 'Bu platformda henüz etkin durum sayfası yok.')}</p>
+       ${
+         waiting
+           ? link(
+               c,
+               '/applications/workspace?id=' + encodeURIComponent(waiting.id),
+               tr('Continue setup', 'Kuruluma devam et'),
+               true
+             )
+           : owner && !expired
+             ? link(c, '/applications', tr('Check applications', 'Başvuruları kontrol et'))
+             : ''
+       }`
+      }
+    </section>
+    <section class="work-panel"><h2>${tr('Usage', 'Kullanım')}</h2>
+      <div class="work-meters">
+      ${meter(
+        tr('Team members', 'Ekip üyeleri'),
+        usage.used + usage.reserved,
+        usage.limit,
+        (usage.reserved ? usage.reserved + tr(' reserved. ', ' davet için ayrıldı. ') : '') +
+          (row.pool.startsWith('org/') ? tr('Shared across your organization.', 'Kuruluş genelinde paylaşılır.') : '')
+      )}
+      ${meter(tr('Subscribers', 'Aboneler'), totals.subscriptions, PLANS[row.plan].subscribers)}</div>
+      <p>${tr('Monitoring sources registered on this platform', 'Platformdaki izleme kaynağı sayısı')} · <strong>${totals.sources}</strong></p>
+    </section>` + timeline;
   if (manager) html += approvals(c, store, user, row, zone);
-  if (user.id === row.owner)
-    html +=
-      '<div class="row">' +
-      link(c, '/support', tr('Get help', 'Destek al')) +
-      link(c, '/migration', tr('Export data', 'Veri aktar')) +
-      link(c, '/retirement?domain=' + row.domain, tr('Review closure', 'Kapanışı incele')) +
-      '</div>';
+  if (owner)
+    html += `<div class="work-actions">
+       ${link(c, '/support?for=' + row.domain, tr('Get support', 'Destek al'))}
+       ${link(c, pages.length === 1 ? '/migration?id=' + encodeURIComponent(pages[0]!.id) : '/migration', tr('Data transfer', 'Veri aktarımı'))}
+       </div><details class="work-more"><summary>${tr('Close this platform', 'Platformu kapatma')}</summary>
+       <p>${tr('Check the consequences and requirements before requesting closure.', 'Kapatma talebi oluşturmadan önce etkilerini ve gereken onayları inceleyin.')}</p>
+       ${link(c, '/retirement?domain=' + row.domain, tr('Review closure', 'Kapanış adımlarını incele'))}</details>`;
   return html;
 }
 export function portfolioRoutes(management: Hono, admin: Hono, store: Store) {
@@ -382,7 +387,7 @@ export function portfolioRoutes(management: Hono, admin: Hono, store: Store) {
       check(zones.includes(zone));
       const domain = c.req.query('domain');
       const main = domain ? detail(c, store, user, term(store, domain), zone, manager) : list(c, store, user, zone);
-      return c.html(page(c, portal, t(c)('Platform portfolio', 'Platform portföyü'), main, user));
+      return c.html(page(c, portal, domain || t(c)('Platform portfolio', 'Platform portföyü'), main, user));
     });
   }
   admin.post(path, async (c) => {

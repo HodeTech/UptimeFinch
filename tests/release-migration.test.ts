@@ -687,3 +687,30 @@ test('Review lists use a page-bound cursor for older batches and suppress expire
   store.expireCustomerData();
   assert.equal(store.db.get('SELECT 1 FROM migration_batch WHERE body IS NOT NULL'), undefined);
 });
+
+test('data transfer distinguishes the owner, publisher and privacy reviewer and helps correct invalid imports', async (t) => {
+  const { owner, author, reviewer, id, post, context, db } = await setup(t);
+  const url = path + '?id=' + id + '&lang=tr';
+  const publisher = await (await author.get(url)).text();
+  assert.match(publisher, /data-file-picker/u);
+  assert.match(publisher, /name="history"/u);
+  assert.doesNotMatch(publisher, /name="purpose"/u);
+  const customer = await (await owner.get(url)).text();
+  assert.match(customer, /Dışa aktarma nedeni/u);
+  assert.doesNotMatch(customer, /data-file-picker|name="history"/u);
+  const privacy = await (await reviewer.get(url)).text();
+  assert.match(privacy, /Dışa aktarma taleplerini incele/u);
+  assert.match(privacy, /href="#transfer-consent"/u);
+  assert.doesNotMatch(privacy, /name="purpose"/u);
+  const invalid = await post(author, 'stage', {
+    source: 'archive',
+    evidence: 'approval',
+    context: await context(author),
+    history: '{"private":"never-render-this",',
+  });
+  assert.equal(invalid.status, 400);
+  const retry = await invalid.text();
+  assert.match(retry, /Check the JSON syntax/u);
+  assert.doesNotMatch(retry, /never-render-this/u);
+  assert.equal(db.get('SELECT 1 FROM migration_batch'), undefined);
+});

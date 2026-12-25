@@ -343,12 +343,17 @@ test('custodian is limited to holding the binding, viewer and operator remain se
 });
 test('script-free proposal reviews keep reports private and honor ownership, hold and review authority', async (t) => {
   const j = await setup(t);
+  const setupForm = await (await j.owner.get('/restricted?lang=tr')).text();
+  assert.match(setupForm, /<select name="domain" required>/u);
+  assert.match(setupForm, /value="example\.com"/u);
+  assert.doesNotMatch(setupForm, /example\.org/u);
   const b = await j.propose();
   const own = await j.owner.get('/restricted?lang=tr');
   assert.equal(own.status, 200);
   const html = await own.text();
   assert.match(html, /Kısıtlı erişim/u);
   assert.ok(html.includes(b.proof));
+  assert.doesNotMatch(html, /name="certificate"/u);
   const queue = await (await j.reviewer.get('/restricted')).text();
   assert.match(queue, /Verify and approve/u);
   assert.ok(queue.includes(acs) && queue.includes(entity(b.id)));

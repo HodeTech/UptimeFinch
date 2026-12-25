@@ -4,6 +4,18 @@
 
 Reviewed the website, customer portal and workforce portal from `81a9c78` through `2010ec3`. The separate [Helsinki release record](helsinki-uat-2026-12-20.md) describes the deployed experience.
 
+## Platform management · 25 December 2026
+
+**Local change record · development after `c7ebc60`.** [Platform management](../product/portal-workspaces.md#managing-a-platform-in-the-local-package) connects Portfolio, Plans and billing, Monitoring, Applications, Support, Private pages and Data transfer. Customers can now identify a platform, see their next action and return to the list. The overview keeps term history and closure separate from routine page actions. Monitoring distinguishes a registered source from evidence of health. A local file chooser fills the existing history field. The publisher still submits the preview explicitly. No new permissions, payment, delivery or publication behavior was introduced.
+
+| Area | Local synthetic observation |
+| --- | --- |
+| Scope and recovery | The suite covered scoped portfolio links, unverified pages, expired access, application handoff, unavailable support destinations, pending private bindings and role-specific transfer actions. A malformed history submission displayed guidance without returning its contents. |
+| Browser journeys | [Customer checks](../../scripts/check-customer.ts) followed the selected time zone into billing, through a coupon preview and acceptance, and exercised the private platform selector. In an isolated browser rehearsal a local file over 48 KiB and a malformed JSON file produced warnings. Selecting valid JSON caused no POST. Explicit preview and opening a scoped case from Portfolio both succeeded with scripts and with manual entry without scripts. |
+| Navigation and layout | 28 local preview links passed in both script modes. Fourteen focused views passed automated axe and layout checks at 1370, 375 and 320 px, including a separate overflow check with 200% text at 320 px. A wider crawl of 292 route and language combinations checked axe at 1360 px and layout at 1360, 375 and 320 px including 200% text at 320 px. |
+
+**Limits and rollback.** This is browser and fixture evidence. Testing with assistive technology users, hosted identity, live checks, delivery, payments and deployment were outside this exercise. Restore the previous portal code and its assets together. No storage migration is needed. Existing access decisions, cases, coupon confirmations and import batches keep their normal review and retention rules.
+
 ## Team management · 25 December 2026
 
 **Local change record · development after `df77e8c`.** The authenticated Management portal groups members by platform and shows direct and inherited rights for a selected status page. Operations reviewers have a separate queue. [Team management](../product/portal-workspaces.md#managing-a-team-in-the-local-package) describes the workflow. The existing page identifier and platform domain define the two scopes. This introduces no new role, identity lookup, tenancy layer or delivery channel.
