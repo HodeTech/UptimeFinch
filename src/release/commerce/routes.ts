@@ -162,11 +162,9 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
   );
   const awaiting = first && first.total > 0 && first.confirmed === null;
   const pendingLabel = tr('Awaiting transfer confirmation', 'Havale onayı bekleniyor');
-  const termKind = first
-    ? tr('First month covered', 'İlk ay karşılandı')
-    : row.benefit
-      ? tr('Campaign', 'Kampanya')
-      : tr('Trial', 'Deneme');
+  let termKind = row.benefit ? tr('Campaign', 'Kampanya') : tr('Trial', 'Deneme');
+  if (first) termKind = awaiting ? pendingLabel : tr('First month covered', 'İlk ay karşılandı');
+  if (current) termKind = tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0);
   let result =
     (finance
       ? ''
@@ -177,7 +175,7 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     ' · ' +
     PLANS[row.plan].name +
     '</h2><p>' +
-    (current ? tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0) : awaiting ? pendingLabel : termKind) +
+    termKind +
     ' · ' +
     (row.until <= store.now ? tr('Expired', 'Süresi doldu') : tr('Until', 'Bitiş')) +
     ' ' +
@@ -185,8 +183,11 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     '</p><p class="work-notice">' +
     tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.') +
     '</p>';
-  if (first && (finance || (owner && user.id === first.owner)))
-    result += `<p>${awaiting ? pendingLabel : first.total === 0 ? tr('100% coupon', '%100 indirim') : tr('Transfer confirmed', 'Havale onaylandı')} · ${money(c, first.total)} · <code>${esc(first.reference)}</code></p>`;
+  if (first && (finance || (owner && user.id === first.owner))) {
+    const confirmed =
+      first.total === 0 ? tr('100% coupon', '%100 indirim') : tr('Transfer confirmed', 'Havale onaylandı');
+    result += `<p>${awaiting ? pendingLabel : confirmed} · ${money(c, first.total)} · <code>${esc(first.reference)}</code></p>`;
+  }
   if (!current)
     result +=
       '<p>' +

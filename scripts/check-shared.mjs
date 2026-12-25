@@ -64,6 +64,7 @@ function get(socket, host, path, post = false) {
   return new Promise((resolve, reject) => {
     const req = request(
       {
+        signal: AbortSignal.timeout(5000),
         socketPath: dir + '/' + socket + '.sock',
         path,
         method: post ? 'POST' : 'GET',
@@ -116,10 +117,11 @@ async function start(name) {
   return proc;
 }
 async function stop(proc) {
-  if (proc.exitCode === null) {
+  if (proc.exitCode === null && proc.signalCode === null) {
     const done = once(proc, 'exit');
     proc.kill('SIGTERM');
-    await done;
+    const kill = setTimeout(() => proc.kill('SIGKILL'), 18000);
+    try { await done; } finally { clearTimeout(kill); }
   }
   children.delete(proc);
 }
@@ -131,8 +133,18 @@ try {
   rejectStartup();
   writeFileSync(dir + '/private/hosts.json', '[]');
   rejectStartup({ UF_DISPOSABLE: '1' });
-  configure({ ...settings, mailKey: 're_' + settings.secret });
-  rejectStartup();
+  for (const invalid of [
+    { profile: undefined },
+    { profile: 'other' },
+    { operations: false },
+    { accounts: [{ domain: 'example.com' }] },
+    { monitoring: { targets: [], grants: [] } },
+    { subscribers: {} },
+    { mailKey: 're_' + settings.secret },
+  ]) {
+    configure({ ...settings, ...invalid });
+    rejectStartup();
+  }
   configure(settings);
   const writer = await start('writer');
   await start('reader');
@@ -151,11 +163,24 @@ try {
       assert.doesNotMatch(response.text, /<input|<form|example\.test/iu);
       assert.match(response.headers['content-security-policy'], /default-src/u);
     }
-    assert.equal((await get(portal, host, '/signin', true)).status, 503);
+    for (const path of ['/', '/signup', '/recover']) {
+      const held = await get(portal, host, path);
+      assert.equal(held.status, 200);
+      assert.match(held.text, /data-access="held"/u);
+      assert.doesNotMatch(held.text, /<input|<form/iu);
+    }
+    for (const path of ['/signin', '/signup', '/recover', '/applications']) {
+      const blocked = await get(portal, host, path, true);
+      assert.equal(blocked.status, 503);
+      assert.equal(blocked.headers['retry-after'], '3600');
+    }
     assert.equal((await get(portal, host, '/ui/portal.css')).status, 200);
   }
   assert.equal((await get(portal, 'uptimefinch.com', '/contact', true)).status, 503);
-  assert.equal((await get(portal, 'management.uptimefinch.com', '/v1/pages/unknown')).status, 503);
+  const unavailable = await get(portal, 'management.uptimefinch.com', '/v1/pages/unknown');
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.headers['retry-after'], '3600');
+  assert.equal(JSON.parse(unavailable.text).error, 'unavailable');
   assert.match((await get('writer/monitor', 'localhost', '/metrics')).text, /uptimefinch_writes_paused 1/u);
   const subscriber = 'subscribe.uptimefinch.com';
   for (const url of ['/check', '/updated', '/paused', '/confirm', '/preferences']) {

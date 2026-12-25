@@ -104,6 +104,12 @@ function exception(store: Store, quote: string | null, digest: string, reason: s
     store.event('simulator', 'finance_review', digest);
   return 'review' as const;
 }
+function validAmount(e: EventRow, a: Agreement) {
+  if (e.kind === 'capture' || e.kind === 'failed') return e.amount === a.total && a.total > 0;
+  if (e.kind === 'waive') return a.total === 0 && a.discount > 0 && e.amount === 0;
+  if (e.kind === 'cancel' || e.kind === 'hold') return e.amount === 0;
+  return e.amount > 0;
+}
 function valid(e: EventRow, a: Agreement) {
   return (
     typeof e.id === 'string' &&
@@ -123,13 +129,7 @@ function valid(e: EventRow, a: Agreement) {
     Number.isSafeInteger(e.amount) &&
     e.amount >= 0 &&
     e.amount <= 1_000_000_000 &&
-    (e.kind === 'capture' || e.kind === 'failed'
-      ? e.amount === a.total && a.total > 0
-      : e.kind === 'waive'
-        ? a.total === 0 && a.discount > 0 && e.amount === 0
-        : e.kind === 'cancel' || e.kind === 'hold'
-          ? e.amount === 0
-          : e.amount > 0)
+    validAmount(e, a)
   );
 }
 function same(a: EventRow, b: Fact) {

@@ -149,8 +149,9 @@ export class Continuity {
       'SELECT previous,stamp FROM staff_baseline WHERE principal=? AND credential=?',
       [id, credential]
     );
-    if (row && row.stamp === this.store.hash('staff-baseline', JSON.stringify([id, credential, row.previous])))
-      return row.previous;
+    if (!row) return;
+    const expected = this.store.hash('staff-baseline', JSON.stringify([id, credential, row.previous]));
+    if (row.stamp === expected) return row.previous;
   }
   // Only a positively acknowledged SQLite rollback can close a skipped revision.
   // A crash with an unknown COMMIT outcome still requires a matching checkpoint.

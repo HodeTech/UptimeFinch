@@ -66,6 +66,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     ['tr', false, 320],
     ['tr', true, 1280],
     ['en', true, 320],
+    ['en', false, 320],
   ] as const) {
     const context = await browser.newContext({
       locale,
@@ -154,6 +155,44 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       }
       await page.evaluate("document.documentElement.style.fontSize=''");
     };
+    const checkActivePlatform = async () => {
+      await check('/team?domain=' + app.fields.domain);
+      for (const view of ['requests', 'duties', 'advanced'])
+        await check('/team?domain=' + app.fields.domain + '&view=' + view);
+      await check('/team?domain=' + app.fields.domain + '&view=invite');
+      const invite = page.locator('#team-invite');
+      await invite.locator('[name=target]').fill('new-teammate');
+      await invite.locator('[value=viewer]').check();
+      await page.locator('header button[form=team-invite][value=scope]').click();
+      await page.waitForSelector('html[lang=tr]');
+      assert.equal(await invite.locator('[name=target]').inputValue(), 'new-teammate');
+      assert.ok(await invite.locator('[value=viewer]').isChecked());
+      await check('/team?view=mine');
+      await check('/team?view=platforms');
+      for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
+        await check(path);
+        await check(path, true);
+      }
+      await check('/portfolio?filter=active&zone=Asia/Tokyo');
+      await page.locator('a.work-link').filter({ hasText: app.fields.domain }).click();
+      await check('');
+      assert.match(await page.locator('.work-summary').innerText(), /Asia\/Tokyo/u);
+      await page.locator('main a[href^="/billing?domain="]').first().click();
+      assert.match(await page.locator('.plan-heading').innerText(), /Asia\/Tokyo/u);
+      await check('/restricted');
+      await page.locator('.private-setup summary').click();
+      await page.locator('.private-setup select[name=domain]').selectOption(app.fields.domain);
+      await check('');
+      await check('/migration');
+      await check('/retirement?domain=' + app.fields.domain);
+      await check('/retirement', true);
+    };
+    // Reuse the platform activated in the preceding English transfer journey.
+    if (locale === 'en' && !scripts) {
+      await checkActivePlatform();
+      await context.close();
+      continue;
+    }
     for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
     for (const path of [
       '/',
@@ -340,36 +379,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       assert.equal((await second.post('/applications', vote)).status, 303);
       await check('/applications/workspace?id=' + app.id);
       await check('/opening?id=' + app.id);
-      await check('/team?domain=' + app.fields.domain);
-      for (const view of ['requests', 'duties', 'advanced'])
-        await check('/team?domain=' + app.fields.domain + '&view=' + view);
-      await check('/team?domain=' + app.fields.domain + '&view=invite');
-      const invite = page.locator('#team-invite');
-      await invite.locator('[name=target]').fill('new-teammate');
-      await invite.locator('[value=viewer]').check();
-      await page.locator('header button[form=team-invite][value=scope]').click();
-      await page.waitForSelector('html[lang=tr]');
-      assert.equal(await invite.locator('[name=target]').inputValue(), 'new-teammate');
-      assert.ok(await invite.locator('[value=viewer]').isChecked());
-      await check('/team?view=mine');
-      await check('/team?view=platforms');
-      for (const path of ['/portfolio', '/portfolio?domain=' + app.fields.domain, '/support', '/restricted']) {
-        await check(path);
-        await check(path, true);
-      }
-      await check('/portfolio?filter=active&zone=Asia/Tokyo');
-      await page.locator('a.work-link').filter({ hasText: app.fields.domain }).click();
-      await check('');
-      assert.match(await page.locator('.work-summary').innerText(), /Asia\/Tokyo/u);
-      await page.locator('main a[href^="/billing?domain="]').first().click();
-      assert.match(await page.locator('.plan-heading').innerText(), /Asia\/Tokyo/u);
-      await check('/restricted');
-      await page.locator('.private-setup summary').click();
-      await page.locator('.private-setup select[name=domain]').selectOption(app.fields.domain);
-      await check('');
-      await check('/migration');
-      await check('/retirement?domain=' + app.fields.domain);
-      await check('/retirement', true);
+      await checkActivePlatform();
     }
     // Real GET form navigation must stay on-origin under form-action 'self'.
     const elapsed = Date.now() - env.store.now;

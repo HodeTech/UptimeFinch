@@ -219,11 +219,13 @@ function card(c: Context, scope: Access, user: Actor, doc: Document, store: Stor
             : tr('Rejected evidence', 'Reddedilen kayıt'))
       );
     if (available || (doc.issue && doc.assigned === user.id)) {
-      const label = available
-        ? tr('Take review for 24 hours', 'İncelemeyi 24 saatliğine üstlen')
-        : blocked
-          ? tr('Exclude invalid movement without changing amounts', 'Tutarları değiştirmeden geçersiz hareketi dışla')
-          : tr('Acknowledge rejected evidence', 'Reddedilen kaydın incelemesini tamamla');
+      const resolution = blocked
+        ? tr(
+            'Exclude invalid movement without changing amounts',
+            'Tutarları değiştirmeden geçersiz hareketi dışla'
+          )
+        : tr('Acknowledge rejected evidence', 'Reddedilen kaydın incelemesini tamamla');
+      const label = available ? tr('Take review for 24 hours', 'İncelemeyi 24 saatliğine üstlen') : resolution;
       html += form(
         c,
         preserveZone(c, '/billing'),

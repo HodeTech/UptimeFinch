@@ -84,63 +84,65 @@ export function retirement(store: Store, user: Actor, domain: string, scope: str
   store.continuity.retire(domain, receipt, user.id);
   return receipt;
 }
-function screen(c: Context, store: Store, user: Actor, domain: string) {
+function closureQueue(c: Context, store: Store, user: Actor) {
   const tr = t(c);
-  if (!domain) {
-    check(user.portal === 'admin' && user.roles.includes('review'), 403);
-    const after = c.req.query('after') ?? '';
-    check(/^[a-z0-9.-]{0,238}$/u.test(after));
-    const queue = c.req.query('queue') ?? 'all';
-    check(['all', 'pending', 'retained'].includes(queue));
-    const filter = { pending: ' AND e.reviewAt IS NULL', retained: ' AND e.reviewAt IS NOT NULL' }[queue] ?? '';
-    const rows = store.db.all<{ domain: string; reviewAt: number | null }>(
-      `SELECT x.domain,e.reviewAt FROM platform_term x LEFT JOIN exit_receipt e USING(domain)
-       WHERE x.domain IN (SELECT value FROM json_each(?)) AND x.domain>? AND (e.reviewAt IS NOT NULL OR
-       (x.retired IS NULL AND EXISTS(SELECT 1 FROM exit_request r WHERE r.domain=x.domain AND r.at>?)))
-       ${filter} ORDER BY x.domain LIMIT 26`,
-      [JSON.stringify(reviewDomains(store, user.email)), after, store.now - 5 * minute]
-    );
-    const items = rows
-      .slice(0, 25)
-      .map((x) => {
-        const request = x.reviewAt === null ? active(store, x.domain) : undefined;
-        if (!request && x.reviewAt === null) return '';
-        const deadline = x.reviewAt ?? request!.at + 5 * minute;
-        const retention =
-          deadline <= store.now
-            ? tr('Retention review due', 'Saklama incelemesi gerekli')
-            : tr('Retention review', 'Saklama incelemesi');
-        const status = request ? tr('Confirm before', 'Son onay zamanı') : retention;
-        return destinationRow(
-          c,
-          path + '?domain=' + x.domain,
-          x.domain,
-          status + ' · ' + new Date(deadline).toISOString(),
-          request ? tr('Review closure', 'Kapanışı incele') : tr('View receipt', 'Makbuzu görüntüle')
-        );
-      })
-      .join('');
-    return (
-      '<p class="lead">' +
-      tr(
-        'Confirm a closure within five minutes of the owner’s request. Review retention dates on closed platforms.',
-        'Sahibin talebinden itibaren beş dakika içinde kapanışı onaylayın. Kapanan platformların saklama tarihlerini takip edin.'
-      ) +
-      '</p>' +
-      views(c, tr('Closure filters', 'Kapanış filtreleri'), [
-        [path, tr('All', 'Tümü'), queue === 'all'],
-        [path + '?queue=pending', tr('Awaiting approval', 'Onay bekleyenler'), queue === 'pending'],
-        [path + '?queue=retained', tr('Closure receipts', 'Kapanış makbuzları'), queue === 'retained'],
-      ]) +
-      (items
-        ? '<ul class="work-list">' + items + '</ul>'
-        : '<p class="empty-panel">' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>') +
-      (rows.length > 25
-        ? link(c, path + '?after=' + rows[24]!.domain + '&queue=' + queue, tr('Next', 'Sonraki'))
-        : '') +
-      (after ? link(c, path + '?queue=' + queue, tr('First page', 'İlk sayfa')) : '')
-    );
-  }
+  check(user.portal === 'admin' && user.roles.includes('review'), 403);
+  const after = c.req.query('after') ?? '';
+  check(/^[a-z0-9.-]{0,238}$/u.test(after));
+  const queue = c.req.query('queue') ?? 'all';
+  check(['all', 'pending', 'retained'].includes(queue));
+  const filter = { pending: ' AND e.reviewAt IS NULL', retained: ' AND e.reviewAt IS NOT NULL' }[queue] ?? '';
+  const rows = store.db.all<{ domain: string; reviewAt: number | null }>(
+    `SELECT x.domain,e.reviewAt FROM platform_term x LEFT JOIN exit_receipt e USING(domain)
+     WHERE x.domain IN (SELECT value FROM json_each(?)) AND x.domain>? AND (e.reviewAt IS NOT NULL OR
+     (x.retired IS NULL AND EXISTS(SELECT 1 FROM exit_request r WHERE r.domain=x.domain AND r.at>?)))
+     ${filter} ORDER BY x.domain LIMIT 26`,
+    [JSON.stringify(reviewDomains(store, user.email)), after, store.now - 5 * minute]
+  );
+  const items = rows
+    .slice(0, 25)
+    .map((x) => {
+      const request = x.reviewAt === null ? active(store, x.domain) : undefined;
+      if (!request && x.reviewAt === null) return '';
+      const deadline = x.reviewAt ?? request!.at + 5 * minute;
+      const retention =
+        deadline <= store.now
+          ? tr('Retention review due', 'Saklama incelemesi gerekli')
+          : tr('Retention review', 'Saklama incelemesi');
+      const status = request ? tr('Confirm before', 'Son onay zamanı') : retention;
+      return destinationRow(
+        c,
+        path + '?domain=' + x.domain,
+        x.domain,
+        status + ' · ' + new Date(deadline).toISOString(),
+        request ? tr('Review closure', 'Kapanışı incele') : tr('View receipt', 'Makbuzu görüntüle')
+      );
+    })
+    .join('');
+  return (
+    '<p class="lead">' +
+    tr(
+      'Confirm a closure within five minutes of the owner’s request. Review retention dates on closed platforms.',
+      'Sahibin talebinden itibaren beş dakika içinde kapanışı onaylayın. Kapanan platformların saklama tarihlerini takip edin.'
+    ) +
+    '</p>' +
+    views(c, tr('Closure filters', 'Kapanış filtreleri'), [
+      [path, tr('All', 'Tümü'), queue === 'all'],
+      [path + '?queue=pending', tr('Awaiting approval', 'Onay bekleyenler'), queue === 'pending'],
+      [path + '?queue=retained', tr('Closure receipts', 'Kapanış makbuzları'), queue === 'retained'],
+    ]) +
+    (items
+      ? '<ul class="work-list">' + items + '</ul>'
+      : '<p class="empty-panel">' + tr('No closure requests.', 'Kapanış talebi yok.') + '</p>') +
+    (rows.length > 25
+      ? link(c, path + '?after=' + rows[24]!.domain + '&queue=' + queue, tr('Next', 'Sonraki'))
+      : '') +
+    (after ? link(c, path + '?queue=' + queue, tr('First page', 'İlk sayfa')) : '')
+  );
+}
+function screen(c: Context, store: Store, user: Actor, domain: string) {
+  if (!domain) return closureQueue(c, store, user);
+  const tr = t(c);
   const row = eligible(store, user, domain);
   if (row.retired !== null) {
     const done = store.db.get<{ reference: string; reviewAt: number }>('SELECT * FROM exit_receipt WHERE domain=?', [

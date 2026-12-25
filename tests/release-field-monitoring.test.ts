@@ -10,6 +10,7 @@ import { TransientDeliveryError, type Channel } from '../src/collector/channel.t
 import { approvedEndpoint } from '../src/collector/http.ts';
 import { classify } from '../src/collector/sample.ts';
 import { type Store, day, minute } from '../src/release/core.ts';
+import type { TargetPolicy } from '../src/release/monitoring/types.ts';
 import { validateSources, validateTargets } from '../src/release/monitoring/sources.ts';
 import { observations } from '../src/release/monitoring/intake.ts';
 import { sourceWork } from '../src/release/monitoring/sources.ts';
@@ -108,11 +109,13 @@ test('Plain HTTP needs operator opt-in. The original HTTPS contract and protecte
     assert.equal(classify({ status, body, durationMs: 22 }, 'ready'), 'response');
 });
 
-test('External source enrollment requires two matching diagnostic results. Neither vote enters history', async (t) => {
-  const { store, settings, user, west, east, advance, count } = await intakeFixture(t);
+async function queueDiagnostic(
+  fixture: Awaited<ReturnType<typeof intakeFixture>>,
+  source: TargetPolicy['source']
+) {
+  const { store, settings, user } = fixture;
   settings.mode = 'external';
   const old = settings.targets[0]!;
-  const source = { ...ready, targetRevision: 'target-next', url: 'https://gateway.example.com/new' };
   const next = { ...old, source, map: 'map-eight' };
   settings.targets.push(next);
   const draft = {
@@ -137,6 +140,18 @@ test('External source enrollment requires two matching diagnostic results. Neith
   );
   assert.equal((await user.post('/sources', { ...fields, action: 'submit' })).status, 303);
   assert.equal(sourceWork(store), 'idle');
+  return next;
+}
+
+test('External source enrollment requires two matching diagnostic results. Neither vote enters history', async (t) => {
+  const fixture = await intakeFixture(t);
+  const { store, settings, west, east, advance, count } = fixture;
+  const old = settings.targets[0]!;
+  const next = await queueDiagnostic(fixture, {
+    ...ready,
+    targetRevision: 'target-next',
+    url: 'https://gateway.example.com/new',
+  });
   const sample = async () => ({ result: 'pass' as const, durationMs: 6500 });
   advance(minute);
   assert.equal(await collect(old, 'a', pin, local(store, west), sample, store.clock), 'stored');
@@ -145,6 +160,26 @@ test('External source enrollment requires two matching diagnostic results. Neith
   assert.equal(await collect(next, 'b', pin, local(store, east), sample, store.clock), 'diagnostic');
   assert.equal(sourceWork(store), 'passed');
   assert.equal(count('observation'), 1);
+});
+
+test('A complete pending traffic export validates the connection without recording a history event', async (t) => {
+  const fixture = await intakeFixture(t);
+  const { store, settings, advance, count } = fixture;
+  const source = traffic();
+  const { page, binding } = fixture.scope;
+  const exporter = issue(page, binding, 'exporter', source.series);
+  settings.grants.push(exporter.grant);
+  const next = await queueDiagnostic(fixture, source);
+  advance(minute);
+  const complete = new TrafficMinute(next, startAt);
+  complete.record('ok', startAt);
+  const channel = local(store, exporter);
+  const partial = new TrafficMinute(next, startAt).close(false, store.now);
+  assert.equal(await exportTraffic(next, partial, channel, store.now), 'inactive');
+  assert.equal(sourceWork(store), 'idle');
+  assert.equal(await exportTraffic(next, complete.close(true, store.now), channel, store.now), 'diagnostic');
+  assert.equal(sourceWork(store), 'passed');
+  assert.equal(count('observation'), 0);
 });
 
 test('An exporter counts completed requests once and excludes invalid input from the success denominator', async (t) => {
